@@ -5,7 +5,7 @@ contract Beam {
     persistent access[user: Address]: [u32: u64] key user
     view fn initial_expiration() -> u64 { return 0u64 }
     pub fn set_fee_config(config: FeeConfig) { set_fees(config) }
-    view fn subscriptions(user: Address) -> [u32: u64] { return optional(access[user]) ?? [:] as [u32: u64] }
+    view fn subscriptions(user: Address) -> [u32: u64] { return read access[user] ?? [:] as [u32: u64] }
     local struct Query { entries: [u32: u64], result: [u64], feeds: [Asset], denom: Asset, chunk: [u64] }
     view fn until(q: Query, asset: Asset, i: u32) -> Query {
         let pos = index_of(q.feeds,asset)
@@ -63,7 +63,7 @@ contract Beam {
         call Token(get(f,0)).burn(sponsor,amount)
         let entries = subscriptions(consumer)
         let state = fold(keys(entries),Access(entries: [:] as [u32: u64],horizon: 0u64,original: entries,time: now()),prune)
-        let start = Purchase(state: state,duration: duration,expiry: require optional(ends) else trap,tracked: [:] as [Asset: u64],result: [] as [u64],ids: request.ids)
+        let start = Purchase(state: state,duration: duration,expiry: read ends else trap,tracked: [:] as [Asset: u64],result: [] as [u64],ids: request.ids)
         let p = fold(assets,start,extend_one)
         if len(keys(p.tracked)) > 0 {
             if p.expiry != start.expiry { write ends = p.expiry }
@@ -72,7 +72,7 @@ contract Beam {
             let minimum = if target > 518400i128 { target } else { 518400i128 }
             let limit = max_live_until_ledger-ledger_sequence
             let ttl = if minimum > wide(limit) { limit } else { as_u32(minimum) }
-            extend access[consumer](threshold: ttl,to: ttl)
+            extend access[consumer] to ttl threshold ttl
         }
         emit(topics: ['REFLECTOR','track',consumer],data: TrackEvent(sponsor: sponsor,amount: amount,assets: p.tracked))
         return p.result
@@ -80,7 +80,7 @@ contract Beam {
     fn allow(caller: Address, asset: Asset) {
         auth caller
         let pos = index_of(assets(),asset)
-        check asset == base() || (is_some(pos) && present(access[caller]) && wide(subscriptions(caller)[(require pos else trap)] ?? 0u64) >= now()) else AccessDenied
+        check asset == base() || (is_some(pos) && exists access[caller] && wide(subscriptions(caller)[(require pos else trap)] ?? 0u64) >= now()) else AccessDenied
     }
     pub fn price(caller: Address, asset: Asset, timestamp: u64) -> PriceData? { allow(caller,asset); return at(asset,timestamp) }
     pub fn lastprice(caller: Address, asset: Asset) -> PriceData? { allow(caller,asset); return latest_price(asset) }

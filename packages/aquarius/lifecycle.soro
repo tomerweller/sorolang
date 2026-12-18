@@ -8,7 +8,7 @@
     pub fn set_emergency_mode(emergency_admin: Address, value: bool) {
         auth emergency_admin
         bump()
-        let current = require optional(emergency) else Unauthorized
+        let current = read emergency else Unauthorized
         check emergency_admin == current else Unauthorized
         write emergency_mode = value
         let topic = if value { 'enable_emergency_mode' } else { 'disable_emergency_mode' }
@@ -16,23 +16,23 @@
     }
     pub fn get_emergency_mode() -> bool {
         bump()
-        return optional(emergency_mode) ?? false
+        return read emergency_mode ?? false
     }
     fn plan_upgrade(admin: Address, new_wasm_hash: Bytes32) {
         authorize(admin)
-        check optional(upgrade_end) ?? 0u64 == 0u64 else AnotherActionActive
+        check read upgrade_end ?? 0u64 == 0u64 else AnotherActionActive
         write upgrade_end = ledger_timestamp + 259200u64
         write future = new_wasm_hash
     }
     fn install_upgrade(admin: Address) -> Bytes32 {
         authorize(admin)
-        let end = optional(upgrade_end) ?? 0u64
+        let end = read upgrade_end ?? 0u64
         if !get_emergency_mode() {
             check ledger_timestamp >= end else ActionNotReadyYet
             check end != 0u64 else NoActionActive
         }
         write upgrade_end = 0u64
-        let hash = require optional(future) else ValueNotInitialized
+        let hash = read future else ValueNotInitialized
         upgrade hash
         return hash
     }

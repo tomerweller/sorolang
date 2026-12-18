@@ -36,31 +36,27 @@ fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
 #[test]
 fn adjacent_extension_reuses_only_the_same_local_key() {
     for (read, extend, expected) in [
+        ("read rows[i,j] else Missing", "extend rows[i,j]", 1),
+        ("read rows[i,j]", "extend rows[i,j]", 1),
+        ("read rows[i,j]", "extend rows[j,i]", 2),
+        ("read rows[i,j]", "extend other[i,j]", 2),
+        ("read rows[i,j]", "let k = i; extend rows[i,j]", 2),
         (
-            "require optional(rows[i,j]) else Missing",
-            "extend rows[i,j]",
-            1,
-        ),
-        ("optional(rows[i,j])", "extend rows[i,j]", 1),
-        ("optional(rows[i,j])", "extend rows[j,i]", 2),
-        ("optional(rows[i,j])", "extend other[i,j]", 2),
-        ("optional(rows[i,j])", "let k = i; extend rows[i,j]", 2),
-        (
-            "optional(rows[i,j])",
-            "if i == j { extend rows[i,j](threshold: 500, to: 900) }; extend rows[i,j]",
+            "read rows[i,j]",
+            "if i == j { extend rows[i,j] to 900 threshold 500 }; extend rows[i,j]",
             3,
         ),
         (
-            "if i == j { optional(rows[i,j]) } else { optional(rows[j,i]) }",
+            "if i == j { read rows[i,j] } else { read rows[j,i] }",
             "extend rows[i,j]",
             3,
         ),
         (
-            "optional(rows[i,ledger_sequence])",
+            "read rows[i,ledger_sequence]",
             "extend rows[i,ledger_sequence]",
             2,
         ),
-        ("optional(rows[i,j]) ?? 0", "extend rows[i,j]", 2),
+        ("read rows[i,j] ?? 0", "extend rows[i,j]", 2),
     ] {
         let src = format!(
             "contract C {{
@@ -69,7 +65,7 @@ fn adjacent_extension_reuses_only_the_same_local_key() {
             persistent other[account: u32, index: u32]: u32 key ['DifferentCheckpoint', account, index]
             pub fn renew(i: u32, j: u32) {{
                 let result = {read}
-                {extend}(threshold: 500, to: 900)
+                {extend} to 900 threshold 500
             }}
         }}"
         );

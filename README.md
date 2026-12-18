@@ -28,9 +28,9 @@ contract Counter {
     instance count: u32 key 'COUNTER'
 
     pub fn increment() -> u32 {
-        let next = (optional(count) ?? 0) + 1
+        let next = (read count ?? 0) + 1
         write count = next
-        extend instance(threshold: 50, to: 100)
+        extend instance to 100 threshold 50
         return next
     }
 }
@@ -41,7 +41,7 @@ test "increments persist" {
 }
 ```
 
-`optional(count) ?? 0` reads the stored count or starts at zero if the entry is absent. Each call saves the new count and asks the host to extend the contract’s lifetime. Calls in one test share state; each test starts with a fresh host.
+`read count ?? 0` reads the stored count or starts at zero if the entry is absent. Each call saves the new count and asks the host to extend the contract’s lifetime. Calls in one test share state; each test starts with a fresh host.
 
 [Deploy the counter](https://tomerweller.com/sorolang/start/#deploy-to-testnet) · [Add per-address storage and authorization](https://tomerweller.com/sorolang/tallies/) · [Markdown for coding agents](https://tomerweller.com/sorolang/llms.txt)
 

@@ -194,7 +194,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let src = "contract Expiry {
         errors { Denied = 1 }
         pub fn renew(ok: bool) {
-            extend instance(threshold: 5000, to: 10000)
+            extend instance to 10000 threshold 5000
             check ok else Denied
         }
     }";
@@ -226,7 +226,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let fail_init_src = "contract FailInit {
         errors { Bad = 1 }
         init() {
-            extend instance(threshold: 5000, to: 10000)
+            extend instance to 10000 threshold 5000
             check false else Bad
         }
     }";
@@ -264,7 +264,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let alt_src = "contract Expiry {
         errors { Denied = 1 }
         pub fn renew(ok: bool) {
-            extend instance(threshold: 5000, to: 9000)
+            extend instance to 9000 threshold 5000
             check ok else Denied
         }
     }";
@@ -742,7 +742,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     let light_src = "contract Reserved {
         instance x: u32
         init(n: u32) { write x = n }
-        pub fn get() -> u32 { return optional(x) ?? 0 }
+        pub fn get() -> u32 { return read x ?? 0 }
     }
     test \"t\" {
         assert env::init(7) == unit
@@ -753,7 +753,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     let heavy_src = "contract Reserved {
         instance x: u32
         init(n: u32) { write x = n }
-        pub fn get() -> u32 { return optional(x) ?? 0 }
+        pub fn get() -> u32 { return read x ?? 0 }
         pub fn extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
             return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
         }

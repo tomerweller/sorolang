@@ -1112,10 +1112,11 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
         if let Some(name) = e.op.strip_prefix('@') {
             pending.insert(name.into());
         }
-        // The v2 lock identifies a storage read with a lazy default by this
-        // tag. Keep it independent of source syntax and local function names.
+        // Preserve the v2 storage tags independently of source spellings.
         let op = match e.info.as_ref().map(|info| info.kind) {
             Some(Kind::Default) => "@read_or",
+            Some(Kind::Builtin(crate::ir::Op::Optional)) => "@optional",
+            Some(Kind::Builtin(crate::ir::Op::Present)) => "@present",
             _ => &e.op,
         };
         serde_json::json!([
@@ -1165,15 +1166,15 @@ fn policy_binding_preserves_storage_defaults_and_distinguishes_other_reads() {
             .process(|ir| Ok(policy_binding(&ir.contract, "paused", "Disabled")))
             .unwrap()
     };
-    let original = binding("return optional(stopped) ?? false");
+    let original = binding("return read stopped ?? false");
     assert_eq!(
         original,
         br#"[1000,{"paused":[["return","",[["@read_or",[["stopped",[]],["false",[]]]]]]]}]"#
     );
     for other in [
-        "return optional(stopped) ?? true",
-        "return optional(other) ?? false",
-        "let flag = optional(stopped); return flag ?? false",
+        "return read stopped ?? true",
+        "return read other ?? false",
+        "let flag = read stopped; return flag ?? false",
         "let flags = [0: true]; return flags[0] ?? false",
     ] {
         assert_ne!(original, binding(other), "{other}");
@@ -1462,7 +1463,7 @@ impl Summary {
         let mut body = f.body.as_slice();
         if let [guard, renew, end, rest @ ..] = body
             && guard.op == "$if"
-            && guard.args[0].op == "@present"
+            && guard.args[0].op == "exists:"
             && guard.args[0].args.iter().all(skippable)
             && renew.op == "extend"
             && renew.args.iter().all(skippable)

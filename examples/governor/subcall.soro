@@ -8,22 +8,22 @@ contract Subcall {
     instance parent: Address key 'gov'
     errors ContractError { Error = 256 }
     pub fn initialize(token: Address, governor: Address) {
-        check !present(started) else Error
+        check !exists started else Error
         write asset = token
         write parent = governor
         write started = true
-        extend instance(threshold: 518400,to: 535680)
+        extend instance to 535680 threshold 518400
     }
     pub fn no_auth_sc(amount: i128) {
-        call Token(require optional(asset) else trap).transfer(require optional(parent) else trap,self,amount)
+        call Token(read asset else trap).transfer(read parent else trap,self,amount)
     }
     pub fn subcall(amount: i128) {
-        let g = require optional(parent) else trap
+        let g = read parent else trap
         auth g
         no_auth_sc(amount)
     }
     pub fn call_subcall(subcall_address: Address, amount: i128, auth: bool) {
-        let g = require optional(parent) else trap
+        let g = read parent else trap
         auth g
         if auth { call Child(subcall_address).subcall(amount) }
         else { call Child(subcall_address).no_auth_sc(amount) }

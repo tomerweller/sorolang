@@ -20,7 +20,7 @@ fn audit_lock_is_optional_and_independent_of_proofs() {
     assert!(run(src, &["--lock"]).status.success());
     assert!(!dir.join("main.spec.lock").exists());
     assert!(run(&format!("\n{src}"), &[]).status.success());
-    let changed = src.replace("to: 100", "to: 150");
+    let changed = src.replace("to 100", "to 150");
     let diff = run(&changed, &[]);
     assert!(!diff.status.success());
     assert!(String::from_utf8_lossy(&diff.stderr).contains("target 150"));
@@ -40,7 +40,7 @@ fn audit_lock_is_optional_and_independent_of_proofs() {
     assert_eq!(lock(src), lock(&changed));
     let keyed = "contract Example {
         persistent x[id: u32]: u32 key ['A', id]
-        pub fn read(n: u32) -> u32 { return optional(x[n]) ?? 0 }
+        pub fn read(n: u32) -> u32 { return read x[n] ?? 0 }
     }";
     assert!(run(keyed, &["--lock"]).status.success());
     for edit in [
@@ -67,7 +67,7 @@ fn authority_must_precede_the_site_and_cover_the_hash() {
     let report = audit(good);
     assert!(report.contains("upgrade new_wasm_hash after stored(owner) for invocation"));
     assert!(!report.contains("review upgrade-authority"));
-    for change in ["", "if present(owner) { auth admin }", "auth admin for (1)"] {
+    for change in ["", "if exists owner { auth admin }", "auth admin for (1)"] {
         let report = audit(&good.replace("auth admin", change));
         assert!(report.contains("review upgrade-authority"), "{report}");
     }
@@ -102,7 +102,7 @@ fn lazy_default_cannot_authorize_a_later_write() {
         instance x: u32
         fn fallback(user: Address) -> u32 { auth user; return 0 }
         pub fn update(user: Address) {
-            let v = optional(x) ?? fallback(user)
+            let v = read x ?? fallback(user)
             write x = v
         }
     }",
@@ -122,7 +122,7 @@ fn public_writes_are_reviewable_not_forbidden() {
     assert!(unguarded.contains("mapping-authority") && unguarded.contains("public-mutation"));
     let counter = include_str!("../examples/soroban-examples/counter/counter.soro");
     assert!(!audit(counter).contains("mapping-authority"));
-    assert!(audit(&counter.replace("to: 100", "to: 50")).contains("ineffective-ttl"));
+    assert!(audit(&counter.replace("to 100", "to 50")).contains("ineffective-ttl"));
     assert!(!audit(counter).contains("ineffective-ttl"));
 }
 
@@ -146,7 +146,7 @@ fn distinguish_handover_from_self_appointment() {
         instance owner: Address
         init(who: Address) { write owner = who }
         pub fn set_owner(next: Address) {
-            auth require optional(owner) else trap
+            auth read owner else trap
             auth next
             write owner = next
         }
@@ -154,10 +154,7 @@ fn distinguish_handover_from_self_appointment() {
     let both = audit(src);
     assert!(!both.contains("admin-authority") && !both.contains("admin-acceptance"));
     assert!(audit(&src.replace("auth next", "")).contains("admin-acceptance"));
-    assert!(
-        audit(&src.replace("auth require optional(owner) else trap", ""))
-            .contains("admin-authority")
-    );
+    assert!(audit(&src.replace("auth read owner else trap", "")).contains("admin-authority"));
     let reset = src.replace("set_owner", "initialize");
     assert!(audit(&reset).contains("public-initialization"));
 }

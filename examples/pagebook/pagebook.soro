@@ -87,10 +87,10 @@ contract PageBook {
     }
     pub fn keepalive() {
         let ttl = max_live_until_ledger - ledger_sequence
-        extend instance(threshold: ttl, to: ttl)
+        extend instance to ttl threshold ttl
     }
     fn admin_config() -> Config {
-        let c = require optional(config) else NotInitialized
+        let c = read config else NotInitialized
         auth c.admin
         keepalive()
         return c
@@ -107,8 +107,8 @@ contract PageBook {
         let c = admin_config()
         write config = Config(paused: paused, ..c)
     }
-    view fn live() { check !(require optional(config) else NotInitialized).paused else Paused }
-    view fn load_market(id: u32) -> Market { return require optional(markets[id]) else UnknownMarket }
+    view fn live() { check !(read config else NotInitialized).paused else Paused }
+    view fn load_market(id: u32) -> Market { return read markets[id] else UnknownMarket }
     view fn bounds(m: Market) {
         // Divide the i128 headroom by positive factors before multiplying anything.
         let lots = wide(m.level_cap) * wide(m.max_order_lots)
@@ -158,7 +158,7 @@ contract PageBook {
         let c = concat(b, b)
         return concat(c, c)
     }
-    view fn word(id: u32, side: bool, w: u32) -> Bytes { return optional(words[id, side, w]) ?? blank() }
+    view fn word(id: u32, side: bool, w: u32) -> Bytes { return read words[id, side, w] ?? blank() }
     view fn marked(bits: Bytes, bit: u32) -> bool {
         return bit_and(byte_at(bits, bit / 8), shift_left(1, bit % 8)) != 0
     }
@@ -175,7 +175,7 @@ contract PageBook {
             let next = flip(bits, tick % 2048)
             write words[id, side, w] = next
             if bits == blank() || next == blank() {
-                let summary = optional(summaries[id, side]) ?? blank()
+                let summary = read summaries[id, side] ?? blank()
                 if marked(summary, w) != on { write summaries[id, side] = flip(summary, w) }
             }
         }
@@ -232,7 +232,7 @@ contract PageBook {
     }
     view fn next_word(id: u32, side: bool, w: u32, limit: u32) -> u32 {
         let up = !side
-        let next = beyond(optional(summaries[id, side]) ?? blank(), w, up)
+        let next = beyond(read summaries[id, side] ?? blank(), w, up)
         let front = if up { 0 } else { 2047 }
         let inside = if up { next <= limit / 2048 } else { next >= limit / 2048 }
         return if next == 2048 { 4194304 } else {
@@ -241,7 +241,7 @@ contract PageBook {
     }
 
     view fn top(id: u32, side: bool) -> BestTick {
-        return optional(tops[id, side]) ?? BestTick(empty: true, tick: 0)
+        return read tops[id, side] ?? BestTick(empty: true, tick: 0)
     }
     pub view fn best(market: u32, is_bid: bool) -> u32? {
         let b = top(market, is_bid)
@@ -265,7 +265,7 @@ contract PageBook {
         return fresh(l.generation + 1)
     }
     view fn load_level(id: u32, side: bool, tick: u32) -> Level {
-        return optional(levels[id, side, tick]) ?? fresh(0)
+        return read levels[id, side, tick] ?? fresh(0)
     }
     pub view fn level(market: u32, is_bid: bool, tick: u32) -> LevelInfo {
         let l = load_level(market, is_bid, tick)
@@ -280,7 +280,7 @@ contract PageBook {
     fn rest(owner: Address, id: u32, m: Market, bid: bool, tick: u32, qty: u64, nonce: u64, reuse: bool) {
         check_qty(m, qty)
         check_tick(m, tick)
-        check reuse || !present(orders[id, owner, nonce]) else OrderExists
+        check reuse || !exists orders[id, owner, nonce] else OrderExists
         let prev = load_level(id, bid, tick)
         let empty = prev.open_lots == 0u64
         let l = if empty && len(prev.slots) > 0 { reset(prev) } else { prev }
@@ -306,7 +306,7 @@ contract PageBook {
         return if past { 0u64 } else { if head && slot < o.qty_lots { slot } else { o.qty_lots } }
     }
     pub view fn order(market: u32, owner: Address, nonce: u64) -> OrderInfo {
-        let o = require optional(orders[market, owner, nonce]) else UnknownOrder
+        let o = read orders[market, owner, nonce] else UnknownOrder
         let refund = refundable(o, load_level(market, o.is_bid, o.tick))
         return OrderInfo(is_bid: o.is_bid, tick: o.tick, generation: o.generation, seq: o.seq,
             qty_lots: o.qty_lots, filled_lots: o.qty_lots - refund, refund_lots: refund)
@@ -333,7 +333,7 @@ contract PageBook {
     }
     local struct Payout { bid: bool, paid: i128, refunded: i128 }
     fn exit(owner: Address, id: u32, m: Market, nonce: u64, remove_order: bool) -> Payout {
-        let o = require optional(orders[id, owner, nonce]) else UnknownOrder
+        let o = read orders[id, owner, nonce] else UnknownOrder
         let l = load_level(id, o.is_bid, o.tick)
         let refund = refundable(o, l)
         let filled = o.qty_lots - refund
@@ -357,10 +357,10 @@ contract PageBook {
         return (r.paid, r.refunded)
     }
     view fn accrued(id: u32, token: Address) -> i128 {
-        return (optional(fees[id, token]) ?? FeeAccrual(accrued: 0i128)).accrued
+        return (read fees[id, token] ?? FeeAccrual(accrued: 0i128)).accrued
     }
     pub fn collect_fees(market: u32, token: Address) -> i128 {
-        let c = require optional(config) else NotInitialized
+        let c = read config else NotInitialized
         let m = load_market(market)
         check token == m.base || token == m.quote else UnknownMarket
         let amount = accrued(market, token)

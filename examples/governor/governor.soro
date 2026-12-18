@@ -106,7 +106,7 @@ contract Governor {
         AlreadyVotedError = 209, InvalidProposalType = 210, ProposalAlreadyOpenError = 211,
         OutsideOfVotePeriodError = 212, InvalidProposalActionError = 213
     }
-    fn bump() { extend instance(threshold: 725760,to: 777600) }
+    fn bump() { extend instance to 777600 threshold 725760 }
     view fn validate(s: GovernorSettings) {
         check s.vote_period >= 720 && s.vote_period <= 120960 else InvalidSettingsError
         check s.grace_period >= 17280 && s.grace_period <= 120960 else InvalidSettingsError
@@ -115,7 +115,7 @@ contract Governor {
         check s.quorum >= 10 && s.quorum <= 9900 && s.vote_threshold >= 10 && s.vote_threshold <= 9900 else InvalidSettingsError
     }
     pub fn initialize(votes: Address, council: Address, settings: GovernorSettings) {
-        check !present(started) else AlreadyInitializedError
+        check !exists started else AlreadyInitializedError
         validate(settings)
         write rules = settings
         write guardian = council
@@ -123,9 +123,9 @@ contract Governor {
         write started = true
         bump()
     }
-    pub view fn settings() -> GovernorSettings { return require optional(rules) else trap }
-    pub view fn council() -> Address { return require optional(guardian) else trap }
-    pub view fn vote_token() -> Address { return require optional(token) else trap }
+    pub view fn settings() -> GovernorSettings { return read rules else trap }
+    pub view fn council() -> Address { return read guardian else trap }
+    pub view fn vote_token() -> Address { return read token else trap }
     view fn kind(action: ProposalAction) -> u32 {
         return match action { Calldata(..) => 0, Upgrade(..) => 1, Settings(..) => 2, Council(..) => 3, Snapshot => 4 }
     }
@@ -136,55 +136,55 @@ contract Governor {
     pub fn propose(creator: Address, title: String, description: String, action: ProposalAction) -> u32 {
         auth creator
         bump()
-        check !present(open_by[creator]) else ProposalAlreadyOpenError
+        check !exists open_by[creator] else ProposalAlreadyOpenError
         check kind(action) != 1 || creator == council() else UnauthorizedError
         let s = settings()
         check call Voting(vote_token()).get_votes(creator) >= s.proposal_threshold else InsufficientVotingUnitsError
         valid_action(action)
-        let id = optional(counter) ?? 0
+        let id = read counter ?? 0
         let executable = kind(action) != 4
         let start = if executable { ledger_sequence+s.vote_delay } else { ledger_sequence }
         let end = start+s.vote_period
         write counter = id+1
-        extend counter(threshold: 725760,to: 777600)
+        extend counter to 777600 threshold 725760
         write configs[id] = ProposalConfig(title: title,description: description,action: action)
-        extend configs[id](threshold: 777600,to: 777600)
+        extend configs[id] to 777600 threshold 777600
         write proposals[id] = ProposalData(creator: creator,vote_start: start,vote_end: end,eta: 0,status: ProposalStatus.Open,executable: executable)
-        extend proposals[id](threshold: 777600,to: 777600)
+        extend proposals[id] to 777600 threshold 777600
         write tallies[id] = VoteCount(against: 0i128,_for: 0i128,abstain: 0i128)
-        extend tallies[id](threshold: 777600,to: 777600)
+        extend tallies[id] to 777600 threshold 777600
         write open_by[creator] = true
-        extend open_by[creator](threshold: 777600,to: 777600)
+        extend open_by[creator] to 777600 threshold 777600
         call Voting(vote_token()).set_vote_sequence(start)
         emit(topics: ['proposal_created',id,creator],data: (title,description,action,start,end))
         return id
     }
     pub view fn get_proposal(proposal_id: u32) -> Proposal? {
-        return if present(configs[proposal_id]) && present(proposals[proposal_id]) {
-            some(Proposal(id: proposal_id,config: require optional(configs[proposal_id]) else NonExistentProposalError,data: require optional(proposals[proposal_id]) else NonExistentProposalError))
+        return if exists configs[proposal_id] && exists proposals[proposal_id] {
+            some(Proposal(id: proposal_id,config: read configs[proposal_id] else NonExistentProposalError,data: read proposals[proposal_id] else NonExistentProposalError))
         } else { none as Proposal? }
     }
     pub view fn get_vote(voter: Address, proposal_id: u32) -> u32? {
         let key = VoterStatusKey(proposal_id: proposal_id,voter: voter)
-        return if present(supports[key]) { some(require optional(supports[key]) else trap) } else { none as u32? }
+        return if exists supports[key] { some(read supports[key] else trap) } else { none as u32? }
     }
     pub view fn get_proposal_votes(proposal_id: u32) -> VoteCount? {
-        return if present(tallies[proposal_id]) { some(require optional(tallies[proposal_id]) else trap) } else { none as VoteCount? }
+        return if exists tallies[proposal_id] { some(read tallies[proposal_id] else trap) } else { none as VoteCount? }
     }
     pub fn vote(voter: Address, proposal_id: u32, support: u32) {
         auth voter
         bump()
-        let p = require optional(proposals[proposal_id]) else NonExistentProposalError
+        let p = read proposals[proposal_id] else NonExistentProposalError
         check p.status == ProposalStatus.Open else ProposalClosedError
         check ledger_sequence >= p.vote_start && ledger_sequence <= p.vote_end else OutsideOfVotePeriodError
         let key = VoterStatusKey(proposal_id: proposal_id,voter: voter)
-        check !present(supports[key]) else AlreadyVotedError
+        check !exists supports[key] else AlreadyVotedError
         let n = call Voting(vote_token()).get_past_votes(voter,p.vote_start)
         check n > 0i128 else InsufficientVotingUnitsError
         check support <= 2 else InvalidProposalSupportError
-        let v = require optional(tallies[proposal_id]) else NonExistentProposalError
+        let v = read tallies[proposal_id] else NonExistentProposalError
         write supports[key] = support
-        extend supports[key](threshold: 725760,to: 777600)
+        extend supports[key] to 777600 threshold 725760
         write tallies[proposal_id] = if support == 0 { VoteCount(against: v.against+n, ..v) } else {
             if support == 1 { VoteCount(_for: v._for+n, ..v) } else { VoteCount(abstain: v.abstain+n, ..v) }
         }
@@ -193,9 +193,9 @@ contract Governor {
     pub fn cancel(from: Address, proposal_id: u32) {
         bump()
         auth from
-        let p = require optional(proposals[proposal_id]) else NonExistentProposalError
+        let p = read proposals[proposal_id] else NonExistentProposalError
         if from != p.creator {
-            check from == council() && kind((require optional(configs[proposal_id]) else NonExistentProposalError).action) != 3 else UnauthorizedError
+            check from == council() && kind((read configs[proposal_id] else NonExistentProposalError).action) != 3 else UnauthorizedError
         }
         check p.status == ProposalStatus.Open else ProposalClosedError
         check p.vote_start > ledger_sequence else ProposalVotePeriodStartedError
@@ -218,11 +218,11 @@ contract Governor {
     }
     pub fn close(proposal_id: u32) {
         bump()
-        let p = require optional(proposals[proposal_id]) else NonExistentProposalError
+        let p = read proposals[proposal_id] else NonExistentProposalError
         check p.status == ProposalStatus.Open else ProposalClosedError
         check ledger_sequence > p.vote_end else VotePeriodNotFinishedError
         let s = settings()
-        let v = require optional(tallies[proposal_id]) else NonExistentProposalError
+        let v = read tallies[proposal_id] else NonExistentProposalError
         let expired = ledger_sequence > p.vote_end+s.grace_period
         if expired { emit(topics: ['proposal_expired',proposal_id],data: unit) }
         let ok = !expired && passed(s,v,p.vote_start)
@@ -275,13 +275,13 @@ contract Governor {
     }
     pub fn execute(proposal_id: u32) {
         bump()
-        let p = require optional(proposals[proposal_id]) else NonExistentProposalError
+        let p = read proposals[proposal_id] else NonExistentProposalError
         check p.status == ProposalStatus.Successful && p.executable && p.eta != 0 else ProposalNotExecutableError
         check ledger_sequence >= p.eta else TimelockNotMetError
         let expired = ledger_sequence > p.eta+settings().grace_period
         if expired { emit(topics: ['proposal_expired',proposal_id],data: unit) }
         else {
-            apply((require optional(configs[proposal_id]) else NonExistentProposalError).action)
+            apply((read configs[proposal_id] else NonExistentProposalError).action)
             emit(topics: ['proposal_executed',proposal_id],data: unit)
         }
         write proposals[proposal_id] = ProposalData(status: if expired { ProposalStatus.Expired } else { ProposalStatus.Executed }, ..p)

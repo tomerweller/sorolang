@@ -16,7 +16,7 @@ contract Pulse {
         let bump = amount*86400000i128/get(f,1)
         check bump > 0i128 else InvalidAmount
         call Token(get(f,0)).burn(sponsor,amount)
-        let v = require optional(ends) else trap
+        let v = read ends else trap
         let old = wide(get(v,i))
         let end = as_u64((if old < now() { now() } else { old })+bump)
         write ends = vec_set(v,i,end)

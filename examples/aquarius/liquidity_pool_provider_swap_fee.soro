@@ -16,7 +16,7 @@ contract ProviderSwapFee {
     }
     errors MathError { NumberOverflow = 510 }
     errors StorageError { ValueNotInitialized = 501, ValueMissing = 502 }
-    fn bump() { extend instance(threshold: 2592000, to: 3110400) }
+    fn bump() { extend instance to 3110400 threshold 2592000 }
     init(router: Address, operator: Address, fee_destination: Address, max_swap_fee_fraction: u32) {
         bump()
         write route = router
@@ -24,12 +24,12 @@ contract ProviderSwapFee {
         write destination = fee_destination
         write maximum = max_swap_fee_fraction
     }
-    pub fn get_router() -> Address { bump(); return require optional(route) else trap }
-    pub fn get_fee_destination() -> Address { bump(); return require optional(destination) else trap }
-    pub fn get_max_swap_fee_fraction() -> u32 { bump(); return require optional(maximum) else trap }
+    pub fn get_router() -> Address { bump(); return read route else trap }
+    pub fn get_fee_destination() -> Address { bump(); return read destination else trap }
+    pub fn get_max_swap_fee_fraction() -> u32 { bump(); return read maximum else trap }
     fn authenticate(operator: Address) {
         auth operator
-        check operator == (require optional(account) else trap) else Unauthorized
+        check operator == (read account else trap) else Unauthorized
     }
     fn last(path: [([Address],Bytes32,Address)]) -> Address {
         check len(path) > 0 else PathIsEmpty

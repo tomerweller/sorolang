@@ -37,8 +37,8 @@
     ///
     /// * `e` - Access to the Soroban environment.
     pub fn get_claim_topics() -> [u32] {
-        if present(topics) { extend topics(threshold: 501120, to: 518400) }
-        return optional(topics) ?? [] as [u32]
+        if exists topics { extend topics to 518400 threshold 501120 }
+        return read topics ?? [] as [u32]
     }
     /// Returns all the trusted claim issuers stored.
     ///
@@ -46,8 +46,8 @@
     ///
     /// * `e` - Access to the Soroban environment.
     pub fn get_trusted_issuers() -> [Address] {
-        if present(trusted) { extend trusted(threshold: 501120, to: 518400) }
-        return optional(trusted) ?? [] as [Address]
+        if exists trusted { extend trusted to 518400 threshold 501120 }
+        return read trusted ?? [] as [Address]
     }
     /// Returns all the trusted issuers allowed for a given claim topic.
     ///
@@ -61,8 +61,8 @@
     /// * [`ClaimTopicsAndIssuersError::ClaimTopicDoesNotExist`] - If the claim
     /// topic does not exist.
     pub fn get_claim_topic_issuers(claim_topic: u32) -> [Address] {
-        let result = require optional(by_topic[claim_topic]) else ClaimTopicDoesNotExist
-        extend by_topic[claim_topic](threshold: 501120, to: 518400)
+        let result = read by_topic[claim_topic] else ClaimTopicDoesNotExist
+        extend by_topic[claim_topic] to 518400 threshold 501120
         return result
     }
     /// Returns all the claim topics of trusted claim issuer.
@@ -77,8 +77,8 @@
     /// * [`ClaimTopicsAndIssuersError::IssuerDoesNotExist`] - If the trusted
     /// issuer does not exist.
     pub fn get_trusted_issuer_claim_topics(trusted_issuer: Address) -> [u32] {
-        let result = require optional(by_issuer[trusted_issuer]) else IssuerDoesNotExist
-        extend by_issuer[trusted_issuer](threshold: 501120, to: 518400)
+        let result = read by_issuer[trusted_issuer] else IssuerDoesNotExist
+        extend by_issuer[trusted_issuer] to 518400 threshold 501120
         return result
     }
     fn collect(result: [u32: [Address]], topic: u32, i: u32) -> [u32: [Address]] {
@@ -128,7 +128,7 @@
     }
     fn drop_topic(issuer: Address, old: [u32], index: u32) { write by_issuer[issuer] = remove(old, index) }
     fn forget(topic: u32, issuer: Address, i: u32) -> u32 {
-        let old = optional(by_issuer[issuer]) ?? [] as [u32]
+        let old = read by_issuer[issuer] ?? [] as [u32]
         let index = index_of(old, topic)
         if is_some(index) { drop_topic(issuer, old, (require index else trap)) }
         return topic

@@ -8,7 +8,7 @@ contract Leaderboard {
         roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
     }
     pub fn set_score(user: Address, points: u32) { write scores[user] = Score(points: points) }
-    pub view fn get_score(user: Address) -> u32 { return (optional(scores[user]) ?? Score(points: 0)).points }
+    pub view fn get_score(user: Address) -> u32 { return (read scores[user] ?? Score(points: 0)).points }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator

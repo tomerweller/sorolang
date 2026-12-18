@@ -4,7 +4,7 @@ contract Old {
     init(admin: Address) { write owner = admin }
     pub view fn version() -> u32 { return 1 }
     pub fn upgrade(new_wasm_hash: Bytes32) {
-        let admin = require optional(owner) else trap
+        let admin = read owner else trap
         auth admin
         upgrade new_wasm_hash
     }

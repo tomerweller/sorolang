@@ -29,7 +29,7 @@ contract OzAccess {
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    pub view fn get_admin() -> Address? { return optional(chief) }
+    pub view fn get_admin() -> Address? { return read chief }
     /// Returns the total number of accounts that have the specified role.
     /// If the role does not exist, returns 0.
     ///
@@ -38,8 +38,8 @@ contract OzAccess {
     /// * `e` - Access to Soroban environment.
     /// * `role` - The role to get the count for.
     pub fn get_role_member_count(role: Symbol) -> u32 {
-        if present(sizes[role]) { extend sizes[role](threshold: 1537920, to: 1555200) }
-        return optional(sizes[role]) ?? 0
+        if exists sizes[role] { extend sizes[role] to 1555200 threshold 1537920 }
+        return read sizes[role] ?? 0
     }
     /// Returns the account at the specified index for a given role.
     ///
@@ -61,8 +61,8 @@ contract OzAccess {
     /// bounds for the role's member list.
     pub fn get_role_member(role: Symbol, index: u32) -> Address {
         let key = RoleAccountKey(role: role, index: index)
-        let account = require optional(members[key]) else IndexOutOfBounds
-        extend members[key](threshold: 1537920, to: 1555200)
+        let account = read members[key] else IndexOutOfBounds
+        extend members[key] to 1555200 threshold 1537920
         return account
     }
     /// Returns the admin role for a specific role.
@@ -73,14 +73,14 @@ contract OzAccess {
     /// * `e` - Access to Soroban environment.
     /// * `role` - The role to query the admin role for.
     pub fn get_role_admin(role: Symbol) -> Symbol? {
-        if present(managers[role]) { extend managers[role](threshold: 1537920, to: 1555200) }
-        return optional(managers[role])
+        if exists managers[role] { extend managers[role] to 1555200 threshold 1537920 }
+        return read managers[role]
     }
     fn authorize(caller: Address, role: Symbol) {
         auth caller
         let manager = get_role_admin(role)
         let delegated = is_some(manager) && is_some(has_role(caller, (require manager else trap)))
-        check delegated || (present(chief) && caller == (require optional(chief) else trap)) else AccessControlError.Unauthorized
+        check delegated || (exists chief && caller == (read chief else trap)) else AccessControlError.Unauthorized
     }
     /// Grants a role to an account.
     ///
@@ -110,7 +110,7 @@ contract OzAccess {
     /* Removing a member fills its slot from the tail. The list of roles,
        unlike the member list, preserves insertion order on removal. */
     fn move_last(role: Symbol, index: u32, last: u32) {
-        let moved = require optional(members[RoleAccountKey(role: role, index: last)]) else trap
+        let moved = read members[RoleAccountKey(role: role, index: last)] else trap
         write members[RoleAccountKey(role: role, index: index)] = moved
         write ranks[moved, role] = index
     }
@@ -122,7 +122,7 @@ contract OzAccess {
     fn revoke(account: Address, role: Symbol, caller: Address) {
         let index = has_role(account, role)
         check is_some(index) else RoleNotHeld
-        let n = optional(sizes[role]) ?? 0
+        let n = read sizes[role] ?? 0
         check n > 0 else RoleIsEmpty
         let last = n - 1
         if (require index else trap) != last { move_last(role, (require index else trap), last) }
@@ -185,7 +185,7 @@ contract OzAccess {
         revoke(caller, role, caller)
     }
     fn only_admin() -> Address {
-        let admin = require optional(chief) else AdminNotSet
+        let admin = read chief else AdminNotSet
         auth admin
         return admin
     }
@@ -211,12 +211,12 @@ contract OzAccess {
     /// * Authorization for the current admin is required.
     pub fn set_role_admin(role: Symbol, admin_role: Symbol) {
         let current = only_admin()
-        let old = optional(managers[role]) ?? ''
+        let old = read managers[role] ?? ''
         write managers[role] = admin_role
         emit RoleAdminChanged(role, old, admin_role)
     }
     fn cancel(new: Address) {
-        let p = require optional(pending) else NoPendingTransfer
+        let p = read pending else NoPendingTransfer
         check p.address == new else InvalidPendingAccount
         delete pending
     }
@@ -224,7 +224,7 @@ contract OzAccess {
         check deadline <= max_live_until_ledger && deadline >= ledger_sequence else RoleTransferError.InvalidLiveUntilLedger
         let ttl = deadline - ledger_sequence
         write pending = PendingTransfer(address: new, live_until_ledger: deadline)
-        extend pending(threshold: ttl, to: ttl)
+        extend pending to ttl threshold ttl
     }
     /// Initiates the admin role transfer.
     /// Admin privileges for the current admin are not revoked until the
@@ -273,8 +273,8 @@ contract OzAccess {
     /// there is no pending transfer to accept.
     /// * [`AccessControlError::AdminNotSet`] - If admin account is not set.
     pub fn accept_admin_transfer() {
-        let old = require optional(chief) else AdminNotSet
-        let p = require optional(pending) else NoPendingTransfer
+        let old = read chief else AdminNotSet
+        let p = read pending else NoPendingTransfer
         check ledger_sequence <= p.live_until_ledger else TransferExpired
         auth p.address
         delete pending
@@ -304,7 +304,7 @@ contract OzAccess {
     /// * Authorization for the current admin is required.
     pub fn renounce_admin() {
         let old = only_admin()
-        let nomination = optional(pending)
+        let nomination = read pending
         if is_some(nomination) {
             check ledger_sequence > (require nomination else trap).live_until_ledger else TransferInProgress
             delete pending

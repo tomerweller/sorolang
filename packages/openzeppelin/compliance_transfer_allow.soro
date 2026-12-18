@@ -30,12 +30,12 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require optional(controllers[token]) else ComplianceNotSet
-        extend controllers[token](threshold: 501120, to: 518400)
+        let controller = read controllers[token] else ComplianceNotSet
+        extend controllers[token] to 518400 threshold 501120
         return controller
     }
     fn renew(token: Address, user: Address) -> bool {
-        extend allowed[token, user](threshold: 501120, to: 518400)
+        extend allowed[token, user] to 518400 threshold 501120
         return true
     }
     /// Returns `true` if `user` is on the transfer allowlist for `token`.
@@ -46,7 +46,7 @@
     /// * `token` - The token whose allowlist is queried.
     /// * `user` - The address to check.
     pub fn is_user_allowed(token: Address, user: Address) -> bool {
-        return if present(allowed[token, user]) { renew(token, user) } else { false }
+        return if exists allowed[token, user] { renew(token, user) } else { false }
     }
     fn add(token: Address, user: Address) {
         write allowed[token, user] = unit

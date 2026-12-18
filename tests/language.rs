@@ -51,7 +51,7 @@ fn numeric_storage_keys_are_bare_u32s() {
             pub fn save() -> u32 {
                 write number = 7
                 write text = 8
-                return require optional(number) else trap
+                return read number else trap
             }
         }",
     );
@@ -364,13 +364,13 @@ fn conditional_statements_scope_bindings_and_check_both_branches() {
         instance x: u32
         pub fn choose(b: bool) -> u32 {
             if b { let n = 7; write x = n } else { let n = 3; if !b { write x = n } }
-            return optional(x) ?? 0
+            return read x ?? 0
         }
     }";
     let c = Contract::new(src);
     assert_eq!(c.number("choose", &[true.into()]), 7);
     assert_eq!(c.number("choose", &[false.into()]), 3);
-    assert!(soro::compile(&src.replace("optional(x) ?? 0", "n")).is_err());
+    assert!(soro::compile(&src.replace("read x ?? 0", "n")).is_err());
     assert!(soro::compile(&src.replace("pub fn", "pub view fn")).is_err());
     assert!(soro::compile(&src.replace("let n = 3", "let n = false")).is_err());
 }
@@ -627,12 +627,12 @@ fn bounded_iteration_stops_before_the_first_rejected_step() {
     let src = r#"contract Bounded {
         instance calls: u32
         fn keep(n:u32,i:u32) -> bool {
-            write calls = (optional(calls) ?? 0)+1
+            write calls = (read calls ?? 0)+1
             return n < 3
         }
         fn step(n:u32,i:u32) -> u32 { return n+1 }
         pub fn run(limit:u32) -> u32 { return repeat_while(limit,0,keep,step) }
-        pub view fn count() -> u32 { return optional(calls) ?? 0 }
+        pub view fn count() -> u32 { return read calls ?? 0 }
     }"#;
     let c = Contract::new(src);
     assert_eq!(c.number("run", &[0u32.into()]), 0);
@@ -997,34 +997,34 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
         persistent rows[id: u32]: u128 key ['TotalSupplyCheckpoint', id]
         instance cursor: u32
         fn next() -> u32 {
-            let n = (optional(cursor) ?? 0) + 1
+            let n = (read cursor ?? 0) + 1
             write cursor = n
             return n
         }
         pub fn required(i: u32) -> u128 {
-            let value = require optional(rows[i]) else Missing
-            extend rows[i](threshold: 500, to: 900)
+            let value = read rows[i] else Missing
+            extend rows[i] to 900 threshold 500
             return value
         }
         pub fn maybe(i: u32) -> u128? {
-            let value = optional(rows[i])
-            extend rows[i](threshold: 500, to: 1000)
+            let value = read rows[i]
+            extend rows[i] to 1000 threshold 500
             return value
         }
         pub fn advance() -> u128 {
-            let value = require optional(rows[next()]) else Missing
-            extend rows[next()](threshold: 500, to: 800)
+            let value = read rows[next()] else Missing
+            extend rows[next()] to 800 threshold 500
             return value
         }
         pub fn scoped(left: bool) {
             if left {
                 let i = 1
-                let value = optional(rows[i])
-                extend rows[i](threshold: 1000, to: 1100)
+                let value = read rows[i]
+                extend rows[i] to 1100 threshold 1000
             } else {
                 let i = 2
-                let value = optional(rows[i])
-                extend rows[i](threshold: 1000, to: 1200)
+                let value = read rows[i]
+                extend rows[i] to 1200 threshold 1000
             }
         }
     }
@@ -1067,8 +1067,8 @@ fn adjacent_extension_saves_host_cpu_and_memory() {
         persistent rows[account: u32, index: u32]: u32 key ['DelegateCheckpoint', account, index]
         pub fn seed() { write rows[1,2] = 42 }
         pub fn renew(i: u32, j: u32, k: u32) -> u32 {
-            let value = require optional(rows[i,j]) else Missing
-            extend rows[i,j](threshold: 500, to: 900)
+            let value = read rows[i,j] else Missing
+            extend rows[i,j] to 900 threshold 500
             return value
         }
     }";
@@ -1296,8 +1296,8 @@ fn symbol_ordering_unit_comparisons_empty_string_and_tuple_enum_validation() {
 
     // Negative compiler checks for audit fixes.
     for invalid in [
-        "contract C { instance x: u32?; pub view fn f() -> u32?? { return optional(x) } }",
-        "contract C { instance x: Unit; pub view fn f() -> Unit? { return optional(x) } }",
+        "contract C { instance x: u32?; pub view fn f() -> u32?? { return read x } }",
+        "contract C { instance x: Unit; pub view fn f() -> Unit? { return read x } }",
         "contract C { fn g() {} pub view fn f() -> bool { return g() == g() } }",
         "contract C { pub view fn f(a: Any, b: Any) -> bool { return a < b } }",
         "contract C { fn g() {} pub fn f() { emit(topics: [g()]) } }",

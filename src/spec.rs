@@ -146,7 +146,7 @@ impl Context<'_> {
             }
             ("neg:", [x]) => self.inferred_type(x),
             (
-                "@present" | "true" | "false" | "!" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&"
+                "exists:" | "true" | "false" | "!" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&"
                 | "||",
                 _,
             ) => Ok("bool".into()),
@@ -195,8 +195,7 @@ impl Context<'_> {
                 Box::new(self.rule_value(no, ty)?),
             ));
         }
-        if let ("@present", [key]) | ("read-default:", [key, _]) =
-            (e.op.as_str(), e.args.as_slice())
+        if let ("exists:", [key]) | ("read-default:", [key, _]) = (e.op.as_str(), e.args.as_slice())
         {
             let name = key.op.trim_start_matches('#');
             let field = self
@@ -330,7 +329,7 @@ impl Context<'_> {
         } else {
             return Err((
                 at,
-                "use optional(location) ?? fallback for possibly absent storage".into(),
+                "use read location ?? fallback for possibly absent storage".into(),
             ));
         };
         Ok((
@@ -371,7 +370,7 @@ impl Context<'_> {
         let fallback = &ret.args[0].args[1];
         if !prefix.is_empty()
             && !matches!(prefix, [guard, renew, end]
-            if guard.op == "$if" && guard.args[0].op == "@present"
+            if guard.op == "$if" && guard.args[0].op == "exists:"
                 && renew.op == "extend" && end.op == "$end")
         {
             return Err(bad());
@@ -431,13 +430,13 @@ impl Context<'_> {
                 if ty == Sort::OptionalAddress {
                     return Err((
                         at,
-                        "use optional(location) ?? fallback for optional conditional values".into(),
+                        "use read location ?? fallback for optional conditional values".into(),
                     ));
                 }
                 let no = self.expect(no, old, ty)?;
                 Ok((ty, Term::If(Box::new(cond), Box::new(yes), Box::new(no))))
             }
-            ("@present", [key]) if key.op.starts_with('#') || key.args.is_empty() => {
+            ("exists:", [key]) if key.op.starts_with('#') || key.args.is_empty() => {
                 let name = key.op.trim_start_matches('#');
                 let keys = self.storage_keys(at, old, name, &key.args)?;
                 Ok((

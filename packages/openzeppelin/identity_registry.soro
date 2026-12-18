@@ -63,18 +63,18 @@
         binder.unbind_token(token)
     }
     pub fn stored_identity(account: Address) -> Address {
-        let id = require optional(owners[account]) else IdentityNotFound
-        extend owners[account](threshold: 501120, to: 518400)
+        let id = read owners[account] else IdentityNotFound
+        extend owners[account] to 518400 threshold 501120
         return id
     }
     fn profile_for(account: Address) -> IdentityProfile {
-        let record = require optional(records[account]) else IdentityNotFound
-        extend records[account](threshold: 501120, to: 518400)
+        let record = read records[account] else IdentityNotFound
+        extend records[account] to 518400 threshold 501120
         return record
     }
     pub fn get_recovered_to(old: Address) -> Address? {
-        if present(targets[old]) { extend targets[old](threshold: 501120, to: 518400) }
-        return optional(targets[old])
+        if exists targets[old] { extend targets[old] to 518400 threshold 501120 }
+        return read targets[old]
     }
     /// Retrieves all country data entries for a given account.
     ///
@@ -83,7 +83,7 @@
     /// * `e` - The Soroban environment.
     /// * `account` - The account address to query.
     pub fn get_country_data_entries(account: Address) -> [Any] {
-        return if present(records[account]) { profile_for(account).countries } else { [] as [Any] }
+        return if exists records[account] { profile_for(account).countries } else { [] as [Any] }
     }
     /// Retrieves a specific country data entry by its index.
     ///
@@ -138,7 +138,7 @@
         check len(entries) > 0 else EmptyCountryList
         check len(entries) <= 15 else MaxCountryEntriesReached
         _ = fold(entries, true, validate)
-        check !present(owners[account]) else IdentityOverwrite
+        check !exists owners[account] else IdentityOverwrite
         write owners[account] = identity
         emit IdentityStored(account, identity)
         write records[account] = IdentityProfile(identity_type: IdentityType.Individual, countries: entries)
@@ -162,18 +162,18 @@
         return account
     }
     fn clear_source(account: Address) {
-        let old = require optional(sources[account]) else trap
+        let old = read sources[account] else trap
         _ = fold(linked_tokens(), old, check_balance)
         delete sources[account]
     }
     pub fn remove_identity(account: Address, operator: Address) {
         authorize(operator)
-        let id = require optional(owners[account]) else IdentityNotFound
+        let id = read owners[account] else IdentityNotFound
         _ = fold(linked_tokens(), account, check_balance)
-        if present(sources[account]) { clear_source(account) }
+        if exists sources[account] { clear_source(account) }
         delete owners[account]
         emit IdentityUnstored(account, id)
-        let old = require optional(records[account]) else trap
+        let old = read records[account] else trap
         delete records[account]
         _ = fold(old.countries, account, removed)
     }
@@ -183,11 +183,11 @@
         authorize(operator)
         check !is_some(get_recovered_to(new_account)) else AccountRecovered
         let id = stored_identity(old_account)
-        check !present(owners[new_account]) else IdentityOverwrite
-        if present(sources[old_account]) { clear_source(old_account) }
+        check !exists owners[new_account] else IdentityOverwrite
+        if exists sources[old_account] { clear_source(old_account) }
         write owners[new_account] = id
         delete owners[old_account]
-        write records[new_account] = require optional(records[old_account]) else trap
+        write records[new_account] = read records[old_account] else trap
         delete records[old_account]
         write targets[old_account] = new_account
         write sources[new_account] = old_account

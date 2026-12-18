@@ -962,16 +962,10 @@ impl<'a> Parser<'a> {
                 name = self.ident()?;
                 let mut args = self.indices()?;
                 if op == "extend" {
-                    self.need("(")?;
-                    self.need("threshold")?;
-                    self.need(":")?;
-                    args.push(self.expr(0)?);
-                    self.need(",")?;
                     self.need("to")?;
-                    self.need(":")?;
                     args.push(self.expr(0)?);
-                    self.eat(",");
-                    self.need(")")?;
+                    self.need("threshold")?;
+                    args.push(self.expr(0)?);
                 }
                 return Ok(Stmt {
                     annotation: None,

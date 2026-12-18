@@ -45,8 +45,8 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require optional(controllers[token]) else ComplianceNotSet
-        extend controllers[token](threshold: 501120, to: 518400)
+        let controller = read controllers[token] else ComplianceNotSet
+        extend controllers[token] to 518400 threshold 501120
         return controller
     }
     /// Returns the configured lockup period for `token`, in ledgers.
@@ -56,8 +56,8 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn get_lockup_period(token: Address) -> u32 {
-        if present(periods[token]) { extend periods[token](threshold: 501120, to: 518400) }
-        return optional(periods[token]) ?? 0
+        if exists periods[token] { extend periods[token] to 518400 threshold 501120 }
+        return read periods[token] ?? 0
     }
     view fn empty_details() -> LockedDetails { return LockedDetails(total_locked: 0i128, locks: [] as [LockedTokens]) }
     /// Returns the lock entries and their aggregate tracked for `wallet`
@@ -69,8 +69,8 @@
     /// * `token` - The token address.
     /// * `wallet` - The wallet address.
     pub fn get_locked_details(token: Address, wallet: Address) -> LockedDetails {
-        if present(schedules[token, wallet]) { extend schedules[token, wallet](threshold: 501120, to: 518400) }
-        return optional(schedules[token, wallet]) ?? empty_details()
+        if exists schedules[token, wallet] { extend schedules[token, wallet] to 518400 threshold 501120 }
+        return read schedules[token, wallet] ?? empty_details()
     }
     /// Returns `true` when the preset phase for `token` has been finalized.
     ///
@@ -79,8 +79,8 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn is_preset_completed(token: Address) -> bool {
-        let done = present(finalized[token])
-        if done { extend finalized[token](threshold: 501120, to: 518400) }
+        let done = exists finalized[token]
+        if done { extend finalized[token] to 518400 threshold 501120 }
         return done
     }
     pub fn set_lockup_period(token: Address, period: u32, operator: Address) {

@@ -7,7 +7,7 @@ contract Deployer {
     ///
     /// This has to be authorized by the `Deployer`s administrator.
     pub fn deploy(wasm_hash: Bytes32, salt: Bytes32, constructor_args: [Any]) -> Address {
-        let admin = require optional(owner) else trap
+        let admin = read owner else trap
         auth admin
         return host::deploy(wasm_hash, salt, constructor_args)
     }

@@ -31,14 +31,14 @@
     }
     pub fn register_key(auditor_id: u32, point: Bytes64, operator: Address) {
         authorize(operator)
-        check !present(entries[auditor_id]) else AuditorAlreadyRegistered
+        check !exists entries[auditor_id] else AuditorAlreadyRegistered
         validate(point)
         write entries[auditor_id] = point
         emit AuditorRegistered(auditor_id, point)
     }
     pub fn rotate_key(auditor_id: u32, new_point: Bytes64, operator: Address) {
         authorize(operator)
-        let old = require optional(entries[auditor_id]) else AuditorNotRegistered
+        let old = read entries[auditor_id] else AuditorNotRegistered
         validate(new_point)
         write entries[auditor_id] = new_point
         emit AuditorRotated(auditor_id, old, new_point)
@@ -55,7 +55,7 @@
     /// * [`AuditorError::AuditorNotRegistered`] - When `auditor_id` has no
     /// registered key.
     pub fn get_key(auditor_id: u32) -> Bytes64 {
-        let stored = require optional(entries[auditor_id]) else AuditorNotRegistered
-        extend entries[auditor_id](threshold: 501120, to: 518400)
+        let stored = read entries[auditor_id] else AuditorNotRegistered
+        extend entries[auditor_id] to 518400 threshold 501120
         return stored
     }

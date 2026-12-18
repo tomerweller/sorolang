@@ -5,9 +5,9 @@ contract Counter {
 
     /// Increment increments an internal counter, and returns the value.
     pub fn increment() -> u32 {
-        let next = (optional(count) ?? 0) + 1
+        let next = (read count ?? 0) + 1
         write count = next
-        extend instance(threshold: 50, to: 100)
+        extend instance to 100 threshold 50
         return next
     }
 }

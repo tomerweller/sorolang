@@ -27,7 +27,7 @@
     /// * data - `[]`
     pub fn allow(account: Address, operator: Address) {
         authorize(operator)
-        if !(present(listed[account])) { add(account) }
+        if !(exists listed[account]) { add(account) }
     }
     /// Unlists `account`. A no-op when `account` is not listed.
     ///
@@ -43,10 +43,10 @@
     /// * data - `[]`
     pub fn disallow(account: Address, operator: Address) {
         authorize(operator)
-        if present(listed[account]) { erase_listing(account) }
+        if exists listed[account] { erase_listing(account) }
     }
     fn renew(account: Address) -> bool {
-        extend listed[account](threshold: 501120, to: 518400)
+        extend listed[account] to 518400 threshold 501120
         return true
     }
     /// Returns whether `account` is listed.
@@ -56,6 +56,6 @@
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check.
     pub fn allowed(account: Address) -> bool {
-        return if present(listed[account]) { renew(account) } else { false }
+        return if exists listed[account] { renew(account) } else { false }
     }
     pub fn is_authorized(account: Address, token: Address) -> bool { return allowed(account) }

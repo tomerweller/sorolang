@@ -18,8 +18,8 @@
     temporary approvals[id: u32]: ApprovalData key ['Approval', id]
     temporary operators[owner: Address, operator: Address]: u32 key ['ApprovalForAll', owner, operator]
     pub fn balance(owner: Address) -> u32 {
-        if present(balances[owner]) { extend balances[owner](threshold: 501120, to: 518400) }
-        return optional(balances[owner]) ?? 0
+        if exists balances[owner] { extend balances[owner] to 518400 threshold 501120 }
+        return read balances[owner] ?? 0
     }
     fn credit(to: Address, amount: u32) {
         let n = balance(to)
@@ -27,21 +27,21 @@
         write balances[to] = n + amount
     }
     fn is_burned(id: u32) -> bool {
-        if present(burned[id]) { extend burned[id](threshold: 501120, to: 518400) }
-        return optional(burned[id]) ?? false
+        if exists burned[id] { extend burned[id] to 518400 threshold 501120 }
+        return read burned[id] ?? false
     }
-    fn exists(id: u32) { check !is_burned(id) && id < (optional(next) ?? 0) else NonExistentToken }
+    fn exists(id: u32) { check !is_burned(id) && id < (read next ?? 0) else NonExistentToken }
     // Each bit marks the inclusive end of an ownership range, most
     // significant bit first. A bucket holds 100 words, or 3,200 IDs.
     view fn zero(words: [u32], i: u32) -> [u32] { return push(words, 0) }
     fn load_bucket(index: u32) -> [u32] {
-        extend buckets[index](threshold: 501120, to: 518400)
-        return require optional(buckets[index]) else trap
+        extend buckets[index] to 518400 threshold 501120
+        return read buckets[index] else trap
     }
     fn store_bucket(index: u32, words: [u32]) { write buckets[index] = words }
     fn mark(id: u32) {
         let index = id / 3200
-        let words = if present(buckets[index]) { load_bucket(index) } else { repeat(100, [] as [u32], zero) }
+        let words = if exists buckets[index] { load_bucket(index) } else { repeat(100, [] as [u32], zero) }
         let pos = id - index * 3200
         let slot = pos / 32
         let mask = shift_right(2147483648, pos - slot * 32)
@@ -74,15 +74,15 @@
     view fn searching(s: Search, i: u32) -> bool { return s.end == 4294967295 }
     fn scan_bucket(s: Search, i: u32) -> Search {
         let index = s.first / 3200 + i
-        return if present(buckets[index]) { find_end(s, index) } else { s }
+        return if exists buckets[index] { find_end(s, index) } else { s }
     }
     fn read_owner(id: u32) -> Address {
-        let addr = require optional(owners[id]) else NonExistentToken
-        extend owners[id](threshold: 501120, to: 518400)
+        let addr = read owners[id] else NonExistentToken
+        extend owners[id] to 518400 threshold 501120
         return addr
     }
     pub fn owner_of(token_id: u32) -> Address {
-        let n = optional(next) ?? 0
+        let n = read next ?? 0
         check n > 0 else NonExistentToken
         exists(token_id)
         let count = (n - 1) / 3200 - token_id / 3200 + 1
@@ -90,11 +90,11 @@
         check result.end != 4294967295 else NonExistentToken
         return read_owner(result.end)
     }
-    pub view fn name() -> String { return (require optional(metadata) else UnsetMetadata).name }
-    pub view fn symbol() -> String { return (require optional(metadata) else UnsetMetadata).symbol }
+    pub view fn name() -> String { return (read metadata else UnsetMetadata).name }
+    pub view fn symbol() -> String { return (read metadata else UnsetMetadata).symbol }
     pub fn token_uri(token_id: u32) -> String {
         exists(token_id)
-        let prefix = bytes((require optional(metadata) else UnsetMetadata).base_uri)
+        let prefix = bytes((read metadata else UnsetMetadata).base_uri)
         return if len(prefix) == 0 { "" } else { compose(prefix, token_id) }
     }
     view fn active(entry: ApprovalData) -> Address? {
@@ -102,10 +102,10 @@
     }
     pub fn get_approved(token_id: u32) -> Address? {
         exists(token_id)
-        return if present(approvals[token_id]) { active(require optional(approvals[token_id]) else trap) } else { none as Address? }
+        return if exists approvals[token_id] { active(read approvals[token_id] else trap) } else { none as Address? }
     }
     pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
-        return present(operators[owner, operator]) && (require optional(operators[owner, operator]) else trap) >= ledger_sequence
+        return exists operators[owner, operator] && (read operators[owner, operator] else trap) >= ledger_sequence
     }
     view fn lifetime(expiry: u32) -> u32 {
         check expiry >= ledger_sequence && expiry <= max_live_until_ledger else InvalidLiveUntilLedger
@@ -114,7 +114,7 @@
     fn grant(id: u32, entry: ApprovalData) {
         let ttl = lifetime(entry.live_until_ledger)
         write approvals[id] = entry
-        extend approvals[id](threshold: ttl, to: ttl)
+        extend approvals[id] to ttl threshold ttl
     }
     fn clear(id: u32) { delete approvals[id] }
     pub fn approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
@@ -128,7 +128,7 @@
     fn grant_all(owner: Address, operator: Address, expiry: u32) {
         let ttl = lifetime(expiry)
         write operators[owner, operator] = expiry
-        extend operators[owner, operator](threshold: ttl, to: ttl)
+        extend operators[owner, operator] to ttl threshold ttl
     }
     fn clear_all(owner: Address, operator: Address) { delete operators[owner, operator] }
     pub fn approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
@@ -141,8 +141,8 @@
         mark(id)
     }
     fn preserve(owner: Address, id: u32) {
-        _ = if present(owners[id]) { read_owner(id) } else { owner }
-        if !present(owners[id]) && !is_burned(id) { endpoint(owner, id) }
+        _ = if exists owners[id] { read_owner(id) } else { owner }
+        if !exists owners[id] && !is_burned(id) { endpoint(owner, id) }
     }
     fn debit(from: Address, id: u32) {
         check owner_of(id) == from else IncorrectOwner

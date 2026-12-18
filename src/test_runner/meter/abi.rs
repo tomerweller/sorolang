@@ -627,7 +627,7 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
             write fee = bps
             write dep_hash = hash
         }
-        pub fn ping() -> u32 { return optional(fee) ?? 0 }
+        pub fn ping() -> u32 { return read fee ?? 0 }
     }";
     let heavy_src = "contract Sample {
         instance owner: Address
@@ -639,7 +639,7 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
             write fee = bps
             write dep_hash = hash
         }
-        pub fn ping() -> u32 { return optional(fee) ?? 0 }
+        pub fn ping() -> u32 { return read fee ?? 0 }
         pub fn extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
             return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
         }
@@ -654,7 +654,7 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
             write fee = bps + 1
             write dep_hash = hash
         }
-        pub fn ping() -> u32 { return optional(fee) ?? 0 }
+        pub fn ping() -> u32 { return read fee ?? 0 }
     }";
 
     let compile = |src: &str| {

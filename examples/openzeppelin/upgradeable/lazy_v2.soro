@@ -21,8 +21,8 @@ contract Leaderboard {
     /// being returned — this happens exactly once per entry.
     pub fn get_score(user: Address) -> Score {
         // Only the points field exists before the first read after upgrade.
-        let score = require optional(scores[user]) else trap
-        return if (optional(versions[user]) ?? 1) == 1 { migrate(user, score.points) } else { score }
+        let score = read scores[user] else trap
+        return if (read versions[user] ?? 1) == 1 { migrate(user, score.points) } else { score }
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized

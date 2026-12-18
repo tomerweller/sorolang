@@ -43,7 +43,7 @@ contract Registration {
         delete attendees[attendee]
     }
     pub view fn registered(attendee: Address) -> bool {
-        return present(attendees[attendee])
+        return exists attendees[attendee]
     }
 }
 

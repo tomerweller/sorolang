@@ -71,20 +71,20 @@ Add a `spec { ... }` block directly inside any `.soro` contract to state invaria
 contract Vault {
     instance total: u32 key 'Total'
     pub fn add(n: u32) -> u32 {
-        let next = (optional(total) ?? 0) + n
+        let next = (read total ?? 0) + n
         write total = next
         return next
     }
     spec {
-        invariant optional(total) ?? 0 >= 0
+        invariant read total ?? 0 >= 0
         add(n) {
-            ensures result == old(optional(total) ?? 0) + n
+            ensures result == old(read total ?? 0) + n
         }
         rule twice(x: u32) {
             assume x > 0
             let first = call add(x)
             call add(x)
-            assert result == first + x && first == old(optional(total) ?? 0) + x
+            assert result == first + x && first == old(read total ?? 0) + x
         }
         rule possible(x: u32) {
             call add(x)

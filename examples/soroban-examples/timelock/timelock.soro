@@ -9,7 +9,7 @@ contract Timelock {
 
     pub fn deposit(from: Address, token: Address, amount: i128, claimants: [Address], time_bound: TimeBound) {
         check len(claimants) <= 10 else trap
-        check !present(initialized) else "contract has been already initialized"
+        check !exists initialized else "contract has been already initialized"
         auth from
         call Token(token).transfer(from, self, amount)
         write escrow = ClaimableBalance(token: token, amount: amount, claimants: claimants, time_bound: time_bound)
@@ -18,7 +18,7 @@ contract Timelock {
 
     pub fn claim(claimant: Address) {
         auth claimant
-        let entry = require optional(escrow) else trap
+        let entry = read escrow else trap
         let bound = entry.time_bound
         check match bound.kind {
             Before => ledger_timestamp <= bound.timestamp,

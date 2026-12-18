@@ -14,8 +14,8 @@ contract Enumerable {
         nft.init(uri, name, symbol)
     }
     pub fn mint(to: Address) -> u32 {
-        auth (require optional(issuer) else trap)
-        let id = optional(next) ?? 0
+        auth (read issuer else trap)
+        let id = read next ?? 0
         check id < 4294967295 else TokenIDsAreDepleted
         write next = id + 1
         nft.mint_with_id(to, id)

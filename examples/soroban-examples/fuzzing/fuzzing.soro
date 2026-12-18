@@ -12,7 +12,7 @@ contract ClaimableBalanceContract {
         check amount > 0i128 else "deposit must be positive"
         check len(claimants) > 0 else "need more than 0 claimants"
         check len(claimants) <= 10 else "too many claimants"
-        check !present(initialized) else "contract has been already initialized"
+        check !exists initialized else "contract has been already initialized"
         auth from
         call Token(token).transfer(from, self, amount)
         write escrow = ClaimableBalance(token: token, amount: amount, claimants: claimants, time_bound: time_bound)
@@ -24,7 +24,7 @@ contract ClaimableBalanceContract {
     fn clear() { delete escrow }
     pub fn claim(claimant: Address, amount: i128) {
         auth claimant
-        let entry = require optional(escrow) else trap
+        let entry = read escrow else trap
         let bound = entry.time_bound
         check match bound.kind {
             Before => ledger_timestamp <= bound.timestamp,

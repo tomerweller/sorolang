@@ -37,14 +37,14 @@ contract LiquidityPoolRouter {
     persistent registry[hash: Bytes32]: [Bytes32: LiquidityPoolData] key ['TokensSetPools', hash]
     pub fn init_admin(account: Address) {
         bump()
-        check !present(owner) else AdminAlreadySet
+        check !exists owner else AdminAlreadySet
         write owner = account
     }
     pub fn set_token_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write lp_code = new_hash }
     pub fn set_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write standard_code = new_hash }
     pub fn set_stableswap_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write stable_code = new_hash }
     pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
-    pub view fn get_plane() -> Address { return require optional(plane_id) else ValueNotInitialized }
+    pub view fn get_plane() -> Address { return read plane_id else ValueNotInitialized }
     pub fn configure_init_pool_payment(admin: Address, token: Address, standard_pool_amount: u128, stable_pool_amount: u128, to: Address) {
         authorize(admin)
         write payment_token = token
@@ -52,10 +52,10 @@ contract LiquidityPoolRouter {
         write stable_price = stable_pool_amount
         write recipient = to
     }
-    pub view fn get_init_pool_payment_token() -> Address { return require optional(payment_token) else ValueNotInitialized }
-    pub view fn get_init_pool_payment_address() -> Address { return require optional(recipient) else ValueNotInitialized }
-    pub view fn get_standard_pool_payment_amount() -> u128 { return require optional(standard_price) else ValueNotInitialized }
-    pub view fn get_stable_pool_payment_amount() -> u128 { return require optional(stable_price) else ValueNotInitialized }
+    pub view fn get_init_pool_payment_token() -> Address { return read payment_token else ValueNotInitialized }
+    pub view fn get_init_pool_payment_address() -> Address { return read recipient else ValueNotInitialized }
+    pub view fn get_standard_pool_payment_amount() -> u128 { return read standard_price else ValueNotInitialized }
+    pub view fn get_stable_pool_payment_amount() -> u128 { return read stable_price else ValueNotInitialized }
     view fn ordered(prev: Address, token: Address, i: u32) -> Address {
         check i == 0 || prev <= token else TokensNotSorted
         check i == 0 || prev != token else DuplicatesNotAllowed
@@ -72,7 +72,7 @@ contract LiquidityPoolRouter {
         return Pools(addresses: put(p.addresses,id,row.address),stable: p.stable+if row.pool_type == LiquidityPoolType.StableSwap { 1 } else { 0 }, ..p)
     }
     view fn registered(key: Bytes32) -> Pools {
-        let entries = optional(registry[key]) ?? [:] as [Bytes32: LiquidityPoolData]
+        let entries = read registry[key] ?? [:] as [Bytes32: LiquidityPoolData]
         return fold(keys(entries),Pools(entries: entries,addresses: [:] as [Bytes32: Address],stable: 0),collect_pool)
     }
     pub view fn get_pools(tokens: [Address]) -> [Bytes32: Address] {
@@ -83,8 +83,8 @@ contract LiquidityPoolRouter {
         check contains(keys(pools),pool_index) else PoolError.PoolNotFound
         return (let fallback = self; pools[pool_index] ?? fallback)
     }
-    pub view fn get_tokens_sets_count() -> u128 { return optional(count) ?? 0u128 }
-    pub view fn get_tokens(index: u128) -> [Address] { return require optional(sets[index]) else ValueNotInitialized }
+    pub view fn get_tokens_sets_count() -> u128 { return read count ?? 0u128 }
+    pub view fn get_tokens(index: u128) -> [Address] { return read sets[index] else ValueNotInitialized }
     struct Page { start: u128, rows: [([Address],[Bytes32: Address])] }
     view fn page(p: Page, i: u32) -> Page {
         let k = p.start+i as u128
@@ -103,7 +103,7 @@ contract LiquidityPoolRouter {
         let pools = registered(key).entries
         if contains(keys(pools),pool_hash) {
             write registry[key] = erase(pools,pool_hash)
-            extend registry[key](threshold: 2592000, to: 3110400)
+            extend registry[key] to 3110400 threshold 2592000
         }
     }
     fn validate(n: u32, token: Address, i: u32) -> u32 {
@@ -111,7 +111,7 @@ contract LiquidityPoolRouter {
         return n+1
     }
     fn nonce() -> u128 {
-        let n = optional(counter) ?? 0u128
+        let n = read counter ?? 0u128
         write counter = n+1u128
         return n
     }
@@ -126,12 +126,12 @@ contract LiquidityPoolRouter {
         if price > 0u128 { call Token(get_init_pool_payment_token()).transfer(user,get_init_pool_payment_address(),as_i128(price)) }
         let id = merge(key,index)
         let salt = if stable { id } else { merge(id,sha256(frame(interop::to_xdr(nonce())))) }
-        let code = if stable { require optional(stable_code) else StableswapHashMissing } else { require optional(standard_code) else ValueNotInitialized }
+        let code = if stable { read stable_code else StableswapHashMissing } else { read standard_code else ValueNotInitialized }
         let pool = deploy(code,salt,[] as [Any])
-        let a = require optional(owner) else RoleNotFound
-        let privileged = (optional(emergency) ?? a,optional(rewards_admin_id) ?? a,optional(operations) ?? a,optional(pause) ?? a,optional(stoppers) ?? [] as [Address])
-        let config = (require optional(reward) else ValueNotInitialized,require optional(boost) else ValueNotInitialized,require optional(feed) else ValueNotInitialized)
-        let lp = require optional(lp_code) else ValueNotInitialized
+        let a = read owner else RoleNotFound
+        let privileged = (read emergency ?? a,read rewards_admin_id ?? a,read operations ?? a,read pause ?? a,read stoppers ?? [] as [Address])
+        let config = (read reward else ValueNotInitialized,read boost else ValueNotInitialized,read feed else ValueNotInitialized)
+        let lp = read lp_code else ValueNotInitialized
         if stable {
             check rows.stable < 3 else StableswapPoolsOverMax
             let n = tokens.length as u128
@@ -145,11 +145,11 @@ contract LiquidityPoolRouter {
         if len(keys(pools)) == 0 {
             let pos = get_tokens_sets_count()
             write sets[pos] = tokens
-            extend sets[pos](threshold: 2592000, to: 3110400)
+            extend sets[pos] to 3110400 threshold 2592000
             write count = pos+1u128
         }
         write registry[key] = put(pools,index,LiquidityPoolData(address: pool,pool_type: if stable { LiquidityPoolType.StableSwap } else { LiquidityPoolType.ConstantProduct }))
-        extend registry[key](threshold: 2592000, to: 3110400)
+        extend registry[key] to 3110400 threshold 2592000
         return pool
     }
     view fn power(v: (u128,u128), i: u32) -> (u128,u128) { return (get(v,0)*get(v,1),get(v,1)) }

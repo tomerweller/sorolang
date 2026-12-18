@@ -15,14 +15,14 @@
     }
     pub fn block_user(user: Address, operator: Address) {
         authorize(operator)
-        if !(present(listed[user])) { add(user) }
+        if !(exists listed[user]) { add(user) }
     }
     pub fn unblock_user(user: Address, operator: Address) {
         authorize(operator)
-        if present(listed[user]) { erase_listing(user) }
+        if exists listed[user] { erase_listing(user) }
     }
     fn renew(account: Address) -> bool {
-        extend listed[account](threshold: 501120, to: 518400)
+        extend listed[account] to 518400 threshold 501120
         return true
     }
     /// Returns the blocked status of an account.
@@ -32,7 +32,7 @@
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check the blocked status for.
     pub fn blocked(account: Address) -> bool {
-        return if present(listed[account]) { renew(account) } else { false }
+        return if exists listed[account] { renew(account) } else { false }
     }
     /// Transfers `amount` of tokens from `from` to `to`.
     ///

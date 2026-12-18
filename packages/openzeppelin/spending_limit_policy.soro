@@ -58,8 +58,8 @@
     persistent limits[account: Address, context: u32]: SpendingLimitData key ['AccountContext', account, context]
     /// Get the current spending limit data for a smart account
     pub fn get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
-        let data = require optional(limits[smart_account, context_rule_id]) else SmartAccountNotInstalled
-        extend limits[smart_account, context_rule_id](threshold: 501120, to: 518400)
+        let data = read limits[smart_account, context_rule_id] else SmartAccountNotInstalled
+        extend limits[smart_account, context_rule_id] to 518400 threshold 501120
         return data
     }
     /// Install the spending limit policy for a smart account.
@@ -74,7 +74,7 @@
         let limit = install_params.spending_limit
         let period = install_params.period_ledgers
         check limit > 0i128 && period > 0 else InvalidLimitOrPeriod
-        check !present(limits[smart_account, context_rule.id]) else AlreadyInstalled
+        check !exists limits[smart_account, context_rule.id] else AlreadyInstalled
         write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: limit, period_ledgers: period, spending_history: [] as [SpendingEntry], cached_total_spent: 0i128)
         emit SpendingLimitInstalled(smart_account, context_rule.id, limit, period)
     }

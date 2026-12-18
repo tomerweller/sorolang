@@ -95,7 +95,7 @@
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    pub view fn get_context_rules_count() -> u32 { return optional(count) ?? 0 }
+    pub view fn get_context_rules_count() -> u32 { return read count ?? 0 }
     /// Computes the digest that [`Signer::External`] signers sign for
     /// `preimage`, that is `sha256(preimage.to_xdr())`. A pure helper for
     /// off-chain clients: simulating it verifies a locally computed digest
@@ -109,8 +109,8 @@
     /// * `preimage` - The structured message that signers commit to.
     pub view fn auth_digest(preimage: AuthDigestPreimage) -> Bytes32 { return sha256(interop::to_xdr(preimage)) }
     fn lookup_signer(hash: Bytes32) -> u32 {
-        let id = require optional(signer_lookup[hash]) else SignerNotFound
-        extend signer_lookup[hash](threshold: 501120, to: 518400)
+        let id = read signer_lookup[hash] else SignerNotFound
+        extend signer_lookup[hash] to 518400 threshold 501120
         return id
     }
     /// Retrieves the global registry ID for a signer.
@@ -137,23 +137,23 @@
     /// * [`SmartAccountError::PolicyNotFound`] - When the policy is not
     /// registered in the global registry.
     pub fn get_policy_id(policy: Address) -> u32 {
-        let id = require optional(policy_lookup[policy]) else PolicyNotFound
-        extend policy_lookup[policy](threshold: 501120, to: 518400)
+        let id = read policy_lookup[policy] else PolicyNotFound
+        extend policy_lookup[policy] to 518400 threshold 501120
         return id
     }
     fn load_signer(out: [Signer], id: u32, i: u32) -> [Signer] {
-        let item = require optional(signer_data[id]) else trap
-        extend signer_data[id](threshold: 501120, to: 518400)
+        let item = read signer_data[id] else trap
+        extend signer_data[id] to 518400 threshold 501120
         return push(out, item.signer)
     }
     fn load_policy(out: [Address], id: u32, i: u32) -> [Address] {
-        let item = require optional(policy_data[id]) else trap
-        extend policy_data[id](threshold: 501120, to: 518400)
+        let item = read policy_data[id] else trap
+        extend policy_data[id] to 518400 threshold 501120
         return push(out, item.policy)
     }
     fn entry(id: u32) -> ContextRuleEntry {
-        let data = require optional(rules[id]) else ContextRuleNotFound
-        extend rules[id](threshold: 501120, to: 518400)
+        let data = read rules[id] else ContextRuleNotFound
+        extend rules[id] to 518400 threshold 501120
         return data
     }
     fn expand(id: u32, data: ContextRuleEntry) -> ContextRule {
@@ -184,7 +184,7 @@
         return id + 1
     }
     fn new_signer(signer: Signer, hash: Bytes32) -> u32 {
-        let id = optional(next_signer) ?? 0
+        let id = read next_signer ?? 0
         write signer_data[id] = SignerEntry(signer: signer, count: 1)
         write signer_lookup[hash] = id
         write next_signer = increment(id)
@@ -192,13 +192,13 @@
         return id
     }
     fn retain_signer(id: u32) -> u32 {
-        let item = require optional(signer_data[id]) else trap
+        let item = read signer_data[id] else trap
         write signer_data[id] = SignerEntry(signer: item.signer, count: item.count + 1)
         return id
     }
     fn register_signer(signer: Signer) -> u32 {
         let hash = sha256(interop::to_xdr(signer))
-        return if present(signer_lookup[hash]) { retain_signer(lookup_signer(hash)) } else { new_signer(signer, hash) }
+        return if exists signer_lookup[hash] { retain_signer(lookup_signer(hash)) } else { new_signer(signer, hash) }
     }
     fn collect_signer(ids: [u32], signer: Signer, i: u32) -> [u32] { return push(ids, register_signer(signer)) }
     fn delete_signer(id: u32, signer: Signer) {
@@ -208,12 +208,12 @@
     }
     fn reduce_signer(id: u32, item: SignerEntry) { write signer_data[id] = SignerEntry(signer: item.signer, count: item.count - 1) }
     fn release_signer(n: u32, id: u32, i: u32) -> u32 {
-        let item = require optional(signer_data[id]) else trap
+        let item = read signer_data[id] else trap
         _ = if item.count <= 1 { delete_signer(id, item.signer) } else { reduce_signer(id, item) }
         return n
     }
     fn new_policy(policy: Address) -> u32 {
-        let id = optional(next_policy) ?? 0
+        let id = read next_policy ?? 0
         write policy_data[id] = PolicyEntry(policy: policy, count: 1)
         write policy_lookup[policy] = id
         write next_policy = increment(id)
@@ -221,12 +221,12 @@
         return id
     }
     fn retain_policy(id: u32) -> u32 {
-        let item = require optional(policy_data[id]) else trap
+        let item = read policy_data[id] else trap
         write policy_data[id] = PolicyEntry(policy: item.policy, count: item.count + 1)
         return id
     }
     fn register_policy(policy: Address) -> u32 {
-        return if present(policy_lookup[policy]) { retain_policy(get_policy_id(policy)) } else { new_policy(policy) }
+        return if exists policy_lookup[policy] { retain_policy(get_policy_id(policy)) } else { new_policy(policy) }
     }
     fn collect_policy(ids: [u32], policy: Address, i: u32) -> [u32] { return push(ids, register_policy(policy)) }
     fn delete_policy(id: u32, policy: Address) {
@@ -236,7 +236,7 @@
     }
     fn reduce_policy(id: u32, item: PolicyEntry) { write policy_data[id] = PolicyEntry(policy: item.policy, count: item.count - 1) }
     fn release_policy(id: u32) {
-        let item = require optional(policy_data[id]) else trap
+        let item = read policy_data[id] else trap
         _ = if item.count <= 1 { delete_policy(id, item.policy) } else { reduce_policy(id, item) }
     }
     view fn check_signer(signer: Signer) {
@@ -266,7 +266,7 @@
     }
     fn create(kind: ContextRuleType, name: String, expiry: u32?, signers: [Signer], policies: [Address: Any]) -> ContextRule {
         check len(bytes(name)) <= 20 else NameTooLong
-        let id = optional(next_rule) ?? 0
+        let id = read next_rule ?? 0
         let checked = fold(signers, [], append_checked)
         checks.validate_unique(checked)
         validate_expiry(expiry)
@@ -355,7 +355,7 @@
     pub fn update_context_rule_name(context_rule_id: u32, name: String) -> ContextRule {
         auth self
         check len(bytes(name)) <= 20 else NameTooLong
-        let data = require optional(rules[context_rule_id]) else ContextRuleNotFound
+        let data = read rules[context_rule_id] else ContextRuleNotFound
         return update_meta(context_rule_id, data, name, data.valid_until)
     }
     /// Updates the expiration time of an existing context rule, returning the
@@ -393,7 +393,7 @@
     pub fn update_context_rule_valid_until(context_rule_id: u32, valid_until: u32?) -> ContextRule {
         auth self
         validate_expiry(valid_until)
-        let data = require optional(rules[context_rule_id]) else ContextRuleNotFound
+        let data = read rules[context_rule_id] else ContextRuleNotFound
         return update_meta(context_rule_id, data, data.name, valid_until)
     }
     fn uninstall(rule: ContextRule, policy: Address, i: u32) -> ContextRule {
@@ -434,7 +434,7 @@
     /// permanentl
     pub fn remove_context_rule(context_rule_id: u32) {
         auth self
-        let rule = expand(context_rule_id, require optional(rules[context_rule_id]) else ContextRuleNotFound)
+        let rule = expand(context_rule_id, read rules[context_rule_id] else ContextRuleNotFound)
         _ = fold(rule.policies, rule, uninstall)
         _ = fold(rule.signer_ids, 0, release_signer)
         delete rules[context_rule_id]

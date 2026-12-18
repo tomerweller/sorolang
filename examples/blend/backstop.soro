@@ -132,22 +132,22 @@ contract Backstop {
         let total = fold(drop_list, 0i128, sum_drop)
         check total + 100000000000000i128 <= 500000000000000i128 else BadRequest
         write drops = drop_list
-        extend drops(threshold: 1728000, to: 2073600)
+        extend drops to 2073600 threshold 1728000
         write source = emitter
     }
     view fn sum_drop(total: i128, item: (Address,i128), i: u32) -> i128 { return total + get(item, 1) }
-    fn renew() { extend instance(threshold: 518400, to: 535680) }
-    pub view fn backstop_token() -> Address { return require optional(lp) else trap }
+    fn renew() { extend instance to 535680 threshold 518400 }
+    pub view fn backstop_token() -> Address { return read lp else trap }
     fn read_zone() -> [Address] {
-        extend zone(threshold: 777600, to: 794880)
-        return require optional(zone) else trap
+        extend zone to 794880 threshold 777600
+        return read zone else trap
     }
     pub fn reward_zone() -> [Address] {
-        return if present(zone) { read_zone() } else { [] as [Address] }
+        return if exists zone { read_zone() } else { [] as [Address] }
     }
     fn save_zone(list: [Address]) {
         write zone = list
-        extend zone(threshold: 777600, to: 794880)
+        extend zone to 794880 threshold 777600
     }
     view fn eligible(data: PoolBackstopData) -> bool {
         let b = data.blnd / 10000000i128
@@ -155,11 +155,11 @@ contract Backstop {
         return b > 0i128 && u > 0i128 && 9999999999999999999999999i128 / b / b / b / b / u == 0i128
     }
     fn last_time() -> u64 {
-        extend last(threshold: 777600, to: 794880)
-        return require optional(last) else trap
+        extend last to 794880 threshold 777600
+        return read last else trap
     }
     fn recent() -> bool {
-        let t = if present(last) { last_time() } else { 0u64 }
+        let t = if exists last { last_time() } else { 0u64 }
         return t >= ledger_timestamp - 3600u64
     }
     struct Filter { exclude: Address, list: [Address] }
@@ -195,15 +195,15 @@ contract Backstop {
         emit(topics: ['rw_zone_remove'], data: to_remove)
     }
     fn read_backfill() -> i128 {
-        extend backfilled(threshold: 777600, to: 794880)
-        return require optional(backfilled) else trap
+        extend backfilled to 794880 threshold 777600
+        return read backfilled else trap
     }
     fn backfill_amount() -> i128 {
-        return if present(backfilled) { read_backfill() } else { 0i128 }
+        return if exists backfilled { read_backfill() } else { 0i128 }
     }
     pub fn drop() {
-        let list = require optional(drops) else trap
-        call Emitter(require optional(source) else trap).drop(push(list, (self, backfill_amount())))
+        let list = read drops else trap
+        call Emitter(read source else trap).drop(push(list, (self, backfill_amount())))
     }
     fn cap(n: i128) -> i128 {
         let old = backfill_amount()
@@ -211,15 +211,15 @@ contract Backstop {
         check left > 0i128 else MaxBackfillEmissions
         let amount = if n > left { left } else { n }
         write backfilled = old + amount
-        extend backfilled(threshold: 777600, to: 794880)
+        extend backfilled to 794880 threshold 777600
         return amount
     }
     fn pending(pool: Address) -> RzEmissions {
-        return if present(accrued[pool]) { require optional(accrued[pool]) else trap } else { RzEmissions(accrued: 0i128, last_time: 0u64) }
+        return if exists accrued[pool] { read accrued[pool] else trap } else { RzEmissions(accrued: 0i128, last_time: 0u64) }
     }
     fn set_pending(pool: Address, data: RzEmissions) {
         write accrued[pool] = data
-        extend accrued[pool](threshold: 777600, to: 794880)
+        extend accrued[pool] to 794880 threshold 777600
     }
     view fn active(p: PoolBalance) -> i128 {
         return if p.shares == 0i128 { p.tokens } else {
@@ -252,29 +252,29 @@ contract Backstop {
      */
     pub fn distribute() -> i128 {
         renew()
-        let response = try call Emitter(require optional(source) else trap).get_last_distro(self)
+        let response = try call Emitter(read source else trap).get_last_distro(self)
         let fallback = !is_some(response)
-        let known = present(backfill)
-        let prior = known && (require optional(backfill) else trap)
+        let known = exists backfill
+        let prior = known && (read backfill else trap)
         check !fallback || !known || prior else BadRequest
         if !known || prior != fallback { write backfill = fallback }
-        extend backfill(threshold: 777600, to: 794880)
+        extend backfill to 794880 threshold 777600
         let now = if fallback { ledger_timestamp } else { (require response else trap) }
-        let old = if present(last) { wide(last_time()) } else { 0i128 }
+        let old = if exists last { wide(last_time()) } else { 0i128 }
         let n = if old == 0i128 || (prior && !fallback) { 0i128 } else { divide(wide(now) - old, fallback) }
         write last = now
-        extend last(threshold: 777600, to: 794880)
+        extend last to 794880 threshold 777600
         emit(topics: ['distribute'], data: n)
         return n
     }
     fn save_stream(pool: Address, data: BackstopEmissionData) -> BackstopEmissionData {
         write stream[pool] = data
-        extend stream[pool](threshold: 777600, to: 794880)
+        extend stream[pool] to 794880 threshold 777600
         return data
     }
     fn advance(pool: Address, p: PoolBalance) -> BackstopEmissionData {
-        extend stream[pool](threshold: 777600, to: 794880)
-        let old = require optional(stream[pool]) else trap
+        extend stream[pool] to 794880 threshold 777600
+        let old = read stream[pool] else trap
         let end = if ledger_timestamp > old.expiration { old.expiration } else { ledger_timestamp }
         let shares = p.shares - p.q4w
         check shares >= 0i128 else NegativeAmountError
@@ -284,11 +284,11 @@ contract Backstop {
             (if shares == 0i128 { 0i128 } else { (wide(end) - wide(old.last_time)) * wide(old.eps) * 10000000i128 / shares }), last_time: ledger_timestamp)) }
     }
     fn schedule(pool: Address, p: PoolBalance, amount: i128, portion: i128) {
-        let token = require optional(blnd) else trap
+        let token = read blnd else trap
         let allowed = call Token(token).allowance(self, pool)
         call Token(token).approve(self, pool, allowed + portion, ledger_sequence + 2073600)
         set_pending(pool, RzEmissions(accrued: 0i128, last_time: ledger_timestamp))
-        let data = if present(stream[pool]) { advance(pool, p) } else {
+        let data = if exists stream[pool] { advance(pool, p) } else {
             BackstopEmissionData(expiration: ledger_timestamp, eps: 0u64, index: 0i128, last_time: ledger_timestamp)
         }
         let left = if data.expiration > ledger_timestamp {
@@ -310,15 +310,15 @@ contract Backstop {
         return portion
     }
     fn reward(pool: Address, user: Address, p: PoolBalance, u: UserBalance, claiming: bool) -> i128 {
-        check !claiming || present(stream[pool]) else BadRequest
-        return if present(stream[pool]) { account(PoolUserKey(pool: pool, user: user), advance(pool, p).index, u.shares, claiming) } else { 0i128 }
+        check !claiming || exists stream[pool] else BadRequest
+        return if exists stream[pool] { account(PoolUserKey(pool: pool, user: user), advance(pool, p).index, u.shares, claiming) } else { 0i128 }
     }
     fn account(key: PoolUserKey, index: i128, shares: i128, claiming: bool) -> i128 {
-        let old = if present(earned[key]) { require optional(earned[key]) else trap } else { UserEmissionData(index: 0i128, accrued: 0i128) }
+        let old = if exists earned[key] { read earned[key] else trap } else { UserEmissionData(index: 0i128, accrued: 0i128) }
         check shares == 0i128 || index >= old.index else NegativeAmountError
         let amount = old.accrued + shares * (index - old.index) / 100000000000000i128
         write earned[key] = UserEmissionData(index: index, accrued: if claiming { 0i128 } else { amount })
-        extend earned[key](threshold: 1728000, to: 2073600)
+        extend earned[key] to 2073600 threshold 1728000
         return if claiming { amount } else { 0i128 }
     }
     struct Claims { user: Address, total: i128, amounts: [Address: i128], output: i128 }
@@ -342,7 +342,7 @@ contract Backstop {
     }
     use "soro/invocation"
     fn convert(c: Claims, list: [Address], minimum: i128) -> i128 {
-        let token = require optional(blnd) else trap
+        let token = read blnd else trap
         let comet = backstop_token()
         let expiry = (ledger_sequence / 100000 + 1) * 100000
         let context = ContractContext(contract: token, fn_name: 'approve', args: interop::values(self, comet, c.total, expiry))
@@ -361,36 +361,36 @@ contract Backstop {
         return n
     }
     fn load_user(key: PoolUserKey) -> UserBalance {
-        extend users[key](threshold: 1728000, to: 2073600)
-        return require optional(users[key]) else trap
+        extend users[key] to 2073600 threshold 1728000
+        return read users[key] else trap
     }
     pub fn user_balance(pool: Address, user: Address) -> UserBalance {
         let key = PoolUserKey(pool: pool, user: user)
-        return if present(users[key]) { load_user(key) } else { UserBalance(shares: 0i128, q4w: [] as [Q4W]) }
+        return if exists users[key] { load_user(key) } else { UserBalance(shares: 0i128, q4w: [] as [Q4W]) }
     }
     fn save_user(pool: Address, user: Address, balance: UserBalance) {
         let key = PoolUserKey(pool: pool, user: user)
         write users[key] = balance
-        extend users[key](threshold: 1728000, to: 2073600)
+        extend users[key] to 2073600 threshold 1728000
     }
     fn load_pool(pool: Address) -> PoolBalance {
-        extend pools[pool](threshold: 777600, to: 794880)
-        return require optional(pools[pool]) else trap
+        extend pools[pool] to 794880 threshold 777600
+        return read pools[pool] else trap
     }
     fn balance(pool: Address) -> PoolBalance {
-        return if present(pools[pool]) { load_pool(pool) } else { PoolBalance(shares: 0i128, tokens: 0i128, q4w: 0i128) }
+        return if exists pools[pool] { load_pool(pool) } else { PoolBalance(shares: 0i128, tokens: 0i128, q4w: 0i128) }
     }
     fn save_pool(pool: Address, value: PoolBalance) {
         write pools[pool] = value
-        extend pools[pool](threshold: 777600, to: 794880)
+        extend pools[pool] to 794880 threshold 777600
     }
     pub fn pool_data(pool: Address) -> PoolBackstopData {
         let p = balance(pool)
         let q = if p.shares > 0i128 { ceil_pct(p.q4w, p.shares) } else { 0i128 }
         let token = backstop_token()
         let supply = call Comet(token).get_total_supply()
-        let b = call Comet(token).get_balance(require optional(blnd) else trap)
-        let u = call Comet(token).get_balance(require optional(usdc) else trap)
+        let b = call Comet(token).get_balance(read blnd else trap)
+        let u = call Comet(token).get_balance(read usdc else trap)
         let x = b * 10000000i128 / supply
         let y = u * 10000000i128 / supply
         return PoolBackstopData(tokens: p.tokens, shares: p.shares, q4w_pct: q, blnd: p.tokens * x / 10000000i128,
@@ -409,7 +409,7 @@ contract Backstop {
     fn checked_pool(from: Address, pool: Address) -> PoolBalance {
         check from != pool && from != self else BadRequest
         let p = balance(pool)
-        check p.shares != 0i128 || call Factory(require optional(factory) else trap).is_pool(pool) else NotPool
+        check p.shares != 0i128 || call Factory(read factory else trap).is_pool(pool) else NotPool
         return p
     }
     view fn shares_for(p: PoolBalance, amount: i128) -> i128 {

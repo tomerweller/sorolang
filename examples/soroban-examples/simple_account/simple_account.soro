@@ -3,10 +3,10 @@ contract SimpleAccount {
     use "stellar/auth"
     instance owner: Bytes32 key ['Owner']
     init(public_key: Bytes32) {
-        check !present(owner) else trap
+        check !exists owner else trap
         write owner = public_key
     }
     authorize(signature_payload: Bytes32, signature: Bytes64, auth_context: [Context]) {
-        verify_ed25519(require optional(owner) else trap, signature_payload, signature)
+        verify_ed25519(read owner else trap, signature_payload, signature)
     }
 }

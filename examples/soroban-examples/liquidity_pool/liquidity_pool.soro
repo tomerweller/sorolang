@@ -16,27 +16,27 @@ contract Pool {
         write ra = 0i128
         write rb = 0i128
     }
-    pub view fn balance_shares(user: Address) -> i128 { return optional(shares[user]) ?? 0i128 }
-    pub view fn get_rsrvs() -> (i128,i128) { return (require optional(ra) else trap, require optional(rb) else trap) }
+    pub view fn balance_shares(user: Address) -> i128 { return read shares[user] ?? 0i128 }
+    pub view fn get_rsrvs() -> (i128,i128) { return (read ra else trap, read rb else trap) }
     view fn min(a: i128, b: i128) -> i128 { return if a < b { a } else { b } }
 
     pub fn deposit(to: Address, desired_a: i128, min_a: i128, desired_b: i128, min_b: i128) {
         auth to
-        let a = require optional(ra) else trap
-        let b = require optional(rb) else trap
+        let a = read ra else trap
+        let b = read rb else trap
         let first = a == 0i128 && b == 0i128
         let quote = if first { desired_b } else { desired_a * b / a }
         let take_a = if quote <= desired_b { desired_a } else { desired_b * a / b }
         let take_b = min(quote, desired_b)
         check first || (if quote <= desired_b { take_b >= min_b } else { take_a <= desired_a && take_a >= min_a }) else trap
         check take_a > 0i128 && take_b > 0i128 else trap
-        let left = require optional(x) else trap
-        let right = require optional(y) else trap
+        let left = read x else trap
+        let right = read y else trap
         call Token(left).transfer(to, self, take_a)
         call Token(right).transfer(to, self, take_b)
         let ca = call Token(left).balance(self)
         let cb = call Token(right).balance(self)
-        let old = require optional(total) else trap
+        let old = read total else trap
         let next = if first { sqrt(ca * cb) } else { min(ca * old / a, cb * old / b) }
         write shares[to] = balance_shares(to) + (next - old)
         write total = next
@@ -50,15 +50,15 @@ contract Pool {
     }
     pub fn swap(to: Address, buy_a: bool, out: i128, in_max: i128) {
         auth to
-        let a = require optional(ra) else trap
-        let b = require optional(rb) else trap
+        let a = read ra else trap
+        let b = read rb else trap
         let sell = if buy_a { b } else { a }
         let buy = if buy_a { a } else { b }
         check out > 0i128 && out < buy else trap
         let cost = sell * out * 1000i128 / ((buy - out) * 997i128) + 1i128
         check cost <= in_max else trap
-        let left = require optional(x) else trap
-        let right = require optional(y) else trap
+        let left = read x else trap
+        let right = read y else trap
         call Token(if buy_a { right } else { left }).transfer(to, self, cost)
         let ca = call Token(left).balance(self)
         let cb = call Token(right).balance(self)
@@ -77,11 +77,11 @@ contract Pool {
         auth to
         let owned = balance_shares(to)
         check share_amount > 0i128 && owned >= share_amount else trap
-        let left = require optional(x) else trap
-        let right = require optional(y) else trap
+        let left = read x else trap
+        let right = read y else trap
         let ca = call Token(left).balance(self)
         let cb = call Token(right).balance(self)
-        let old = require optional(total) else trap
+        let old = read total else trap
         let oa = ca * share_amount / old
         let ob = cb * share_amount / old
         check oa >= min_a && ob >= min_b else trap

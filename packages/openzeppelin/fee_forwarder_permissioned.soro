@@ -30,13 +30,13 @@
     persistent tokens[index: u32]: Address key ['Token', index]
     persistent indices[id: Address]: u32 key ['TokenIndex', id]
     fn renew(token: Address, index: u32) {
-        extend indices[token](threshold: 501120, to: 518400)
-        extend tokens[index](threshold: 501120, to: 518400)
+        extend indices[token] to 518400 threshold 501120
+        extend tokens[index] to 518400 threshold 501120
     }
     pub fn enable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
-        let index = optional(count) ?? 0
-        check !present(indices[token]) else FeeTokenAlreadyAllowed
+        let index = read count ?? 0
+        check !exists indices[token] else FeeTokenAlreadyAllowed
         write tokens[index] = token
         write indices[token] = index
         check index < 4294967295 else TokenCountOverflow
@@ -44,15 +44,15 @@
         emit FeeTokenAllowlistUpdated(token, true)
     }
     fn move_last(index: u32, last: u32) {
-        let moved = require optional(tokens[last]) else trap
+        let moved = read tokens[last] else trap
         write tokens[index] = moved
         write indices[moved] = index
         renew(moved, index)
     }
     pub fn disable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
-        let index = require optional(indices[token]) else FeeTokenNotAllowed
-        let last = (optional(count) ?? 0) - 1
+        let index = read indices[token] else FeeTokenNotAllowed
+        let last = (read count ?? 0) - 1
         if index != last { move_last(index, last) }
         delete tokens[last]
         delete indices[token]
@@ -78,8 +78,8 @@
         target_args: [Any], user: Address, relayer: Address) -> Any {
         authorize(relayer, 'executor')
         auth user for (fee_token, max_fee_amount, expiration_ledger, target_contract, target_fn, target_args)
-        if (optional(count) ?? 0) != 0 {
-            renew(fee_token, require optional(indices[fee_token]) else FeeTokenNotAllowed)
+        if (read count ?? 0) != 0 {
+            renew(fee_token, read indices[fee_token] else FeeTokenNotAllowed)
         }
         check user != self else InvalidUser
         check fee_amount > 0i128 && fee_amount <= max_fee_amount else InvalidFeeBounds

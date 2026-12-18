@@ -272,10 +272,7 @@ impl Checker<'_> {
                     }
                 } else {
                     let Shape::Optional(v) = self.value(&mut source)?.shape else {
-                        return Err((
-                            at,
-                            "expected an option, map index or optional(storage)".into(),
-                        ));
+                        return Err((at, "expected an option, map index or storage read".into()));
                     };
                     e.args.insert(0, source);
                     (Op::OrElse, *v)

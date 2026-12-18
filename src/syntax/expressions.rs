@@ -136,25 +136,32 @@ impl Parser<'_> {
                     at,
                     info: None,
                 }
-            } else if self.eat("require") {
-                let mut target = self.expr(7)?;
-                self.need("else")?;
-                let storage = !self.testing && target.op == "@optional" && target.args.len() == 1;
-                let error = self.failure_target()?;
-                Expr {
-                    op: if storage {
-                        format!("require:{error}")
-                    } else {
-                        format!("demand:{error}")
-                    },
-                    args: if storage {
-                        std::mem::take(&mut target.args)
-                    } else {
-                        vec![target]
-                    },
-                    at,
-                    info: None,
+            } else if self.storage_verb() {
+                let verb = self.token();
+                self.pos += 1;
+                let pos = self.at();
+                let mut name = self.ident()?;
+                let indices = self.indices()?;
+                if !indices.is_empty() {
+                    name.insert(0, '#');
                 }
+                let location = Expr::node(pos, name, indices);
+                // An adjacent else belongs to the nearest read. Parentheses
+                // close an optional read before an enclosing check's else.
+                let op = if verb == "read" && self.eat("else") {
+                    format!("require:{}", self.failure_target()?)
+                } else {
+                    format!("{verb}:")
+                };
+                Expr::node(at, op, vec![location])
+            } else if self.eat("require") {
+                let target = self.expr(7)?;
+                self.need("else")?;
+                Expr::node(
+                    at,
+                    format!("demand:{}", self.failure_target()?),
+                    vec![target],
+                )
             } else if self.eat("if") {
                 self.if_expr(at)?
             } else if self.eat("match") {
@@ -313,7 +320,7 @@ impl Parser<'_> {
                 if (lhs.op.starts_with("require:") || lhs.op.starts_with("demand:"))
                     && self.tokens[self.pos - 2].0 != ")"
                 {
-                    return Err((at, "parenthesize require before field access".into()));
+                    return Err((at, "parenthesize the expression before field access".into()));
                 }
                 if chain >= MAX_DEPTH {
                     return Err((at, "too many fields".into()));
@@ -379,7 +386,7 @@ impl Parser<'_> {
                 "in" => Expr::node(at, "@contains", vec![rhs, lhs]),
                 "++" if self.testing => Expr::node(at, "++", vec![lhs, rhs]),
                 "++" => Expr::node(at, "@concat", vec![lhs, rhs]),
-                "??" if !self.testing && lhs.op == "@optional" && lhs.args.len() == 1 => {
+                "??" if lhs.op == "read:" => {
                     Expr::node(at, "read-default:", vec![lhs.args.remove(0), rhs])
                 }
                 "??" => Expr::node(at, "default:", vec![lhs, rhs]),
@@ -406,6 +413,18 @@ impl Parser<'_> {
         } else {
             self.ident()
         }
+    }
+
+    // Contextual verbs leave names like `exists` available for callbacks,
+    // locals and contract methods, including across statement boundaries.
+    fn storage_verb(&self) -> bool {
+        if self.testing || !matches!(self.token(), "read" | "exists") {
+            return false;
+        }
+        let (next, pos) = self.tokens[self.pos + 1];
+        next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            && !matches!(next, "else" | "as" | "in")
+            && !self.src[self.offset() + self.token().len()..pos].contains('\n')
     }
 
     fn if_expr(&mut self, at: usize) -> Result<Expr> {

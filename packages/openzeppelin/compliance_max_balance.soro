@@ -41,8 +41,8 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require optional(controllers[token]) else ComplianceNotSet
-        extend controllers[token](threshold: 501120, to: 518400)
+        let controller = read controllers[token] else ComplianceNotSet
+        extend controllers[token] to 518400 threshold 501120
         return controller
     }
     pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
@@ -52,8 +52,8 @@
     fn registry(token: Address, amount: i128) -> Address {
         auth get_compliance_address(token)
         check amount >= 0i128 else InvalidAmount
-        let irs = require optional(registries[token]) else IdentityRegistryNotSet
-        extend registries[token](threshold: 501120, to: 518400)
+        let irs = read registries[token] else IdentityRegistryNotSet
+        extend registries[token] to 518400 threshold 501120
         return irs
     }
     /// Returns the configured per-identity maximum balance for `token`.
@@ -63,8 +63,8 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn get_max_balance(token: Address) -> i128 {
-        if present(limits[token]) { extend limits[token](threshold: 501120, to: 518400) }
-        return optional(limits[token]) ?? 0i128
+        if exists limits[token] { extend limits[token] to 518400 threshold 501120 }
+        return read limits[token] ?? 0i128
     }
     /// Returns the aggregate balance tracked for `identity` under `token`.
     ///
@@ -74,8 +74,8 @@
     /// * `token` - The token address.
     /// * `identity` - The identity address.
     pub fn get_id_balance(token: Address, identity: Address) -> i128 {
-        if present(holdings[token, identity]) { extend holdings[token, identity](threshold: 501120, to: 518400) }
-        return optional(holdings[token, identity]) ?? 0i128
+        if exists holdings[token, identity] { extend holdings[token, identity] to 518400 threshold 501120 }
+        return read holdings[token, identity] ?? 0i128
     }
     /// Returns `true` when the preset phase for `token` has been finalized.
     ///
@@ -84,8 +84,8 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn is_preset_completed(token: Address) -> bool {
-        let done = present(finalized[token])
-        if done { extend finalized[token](threshold: 501120, to: 518400) }
+        let done = exists finalized[token]
+        if done { extend finalized[token] to 518400 threshold 501120 }
         return done
     }
     pub fn set_max_balance(token: Address, max: i128, operator: Address) {

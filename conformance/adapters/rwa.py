@@ -18,11 +18,11 @@ def rwa_tests(tree, crate, src, run, root):
     }
     instance ceiling: i128 key ['Cap']
     pub fn set_cap(limit: i128) { write ceiling = limit }
-    pub view fn cap() -> i128 { return require optional(ceiling) else trap }
+    pub view fn cap() -> i128 { return read ceiling else trap }
     """, code, count=1, flags=re.S)
     code = code.replace("check muxed_id(to) == none as u64? else IdentityVerificationFailed", "")
     code = code.replace("fn create(to: Address, amount: i128) {", """fn create(to: Address, amount: i128) {
-        check !present(ceiling) || total_supply() + amount <= cap() else FungibleTokenError.ExceededCap""")
+        check !exists ceiling || total_supply() + amount <= cap() else FungibleTokenError.ExceededCap""")
     test_src = crate / "package.soro"
     test_src.write_text(code)
     run(root / "target/debug/soro", "build", test_src, "--protocol", "28")

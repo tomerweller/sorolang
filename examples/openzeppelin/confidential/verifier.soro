@@ -18,7 +18,7 @@ contract ConfidentialVerifierContract {
     }
     pub fn register_verification_key(circuit_type: CircuitType, verification_key: Bytes, operator: Address) {
         authorize(operator)
-        check !present(entries[circuit_type]) else VerificationKeyAlreadyRegistered
+        check !exists entries[circuit_type] else VerificationKeyAlreadyRegistered
         write entries[circuit_type] = verification_key
         emit VerificationKeyRegistered(circuit_type, verification_key)
     }
@@ -40,7 +40,7 @@ contract ConfidentialVerifierContract {
     /// * [`VerifierError::VerificationKeyNotRegistered`] - When `circuit_type`
     /// has no registered key.
     pub view fn get_verification_key(circuit_type: CircuitType) -> Bytes {
-        return require optional(entries[circuit_type]) else VerificationKeyNotRegistered
+        return read entries[circuit_type] else VerificationKeyNotRegistered
     }
     /// Verifies an UltraHonk proof against the verification key registered
     /// under `circuit_type` and returns `true` iff the proof is valid for the

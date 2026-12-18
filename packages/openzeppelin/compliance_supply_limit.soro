@@ -34,8 +34,8 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require optional(controllers[token]) else ComplianceNotSet
-        extend controllers[token](threshold: 501120, to: 518400)
+        let controller = read controllers[token] else ComplianceNotSet
+        extend controllers[token] to 518400 threshold 501120
         return controller
     }
     /// Returns the configured supply cap for `token`.
@@ -45,8 +45,8 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn get_supply_limit(token: Address) -> i128 {
-        if present(limits[token]) { extend limits[token](threshold: 501120, to: 518400) }
-        return optional(limits[token]) ?? 0i128
+        if exists limits[token] { extend limits[token] to 518400 threshold 501120 }
+        return read limits[token] ?? 0i128
     }
     /// Returns the running supply counter tracked by this module for `token`.
     ///
@@ -55,8 +55,8 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn get_supply_count(token: Address) -> i128 {
-        if present(counts[token]) { extend counts[token](threshold: 501120, to: 518400) }
-        return optional(counts[token]) ?? 0i128
+        if exists counts[token] { extend counts[token] to 518400 threshold 501120 }
+        return read counts[token] ?? 0i128
     }
     /// Returns `true` when the preset phase for `token` has been finalized.
     ///
@@ -65,8 +65,8 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn is_preset_completed(token: Address) -> bool {
-        let done = present(finalized[token])
-        if done { extend finalized[token](threshold: 501120, to: 518400) }
+        let done = exists finalized[token]
+        if done { extend finalized[token] to 518400 threshold 501120 }
         return done
     }
     pub fn set_supply_limit(token: Address, limit: i128, operator: Address) {

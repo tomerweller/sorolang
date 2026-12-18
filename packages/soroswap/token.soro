@@ -8,25 +8,25 @@ instance metadata: TokenMetadata key 'METADATA'
 persistent balances[user: Address]: i128 key ['Balance', user]
 temporary grants[k: AllowanceDataKey]: AllowanceValue key ['Allowance', k]
 
-pub view fn decimals() -> u32 { return (require optional(metadata) else trap).decimal }
-pub view fn name() -> String { return (require optional(metadata) else trap).name }
-pub view fn symbol() -> String { return (require optional(metadata) else trap).symbol }
+pub view fn decimals() -> u32 { return (read metadata else trap).decimal }
+pub view fn name() -> String { return (read metadata else trap).name }
+pub view fn symbol() -> String { return (read metadata else trap).symbol }
 pub fn balance(id: Address) -> i128 {
     bump()
-    if present(balances[id]) { keep(id) }
-    return optional(balances[id]) ?? 0i128
+    if exists balances[id] { keep(id) }
+    return read balances[id] ?? 0i128
 }
 pub fn allowance(from: Address, spender: Address) -> i128 {
     bump()
     let key = AllowanceDataKey(from: from, spender: spender)
-    let grant = optional(grants[key]) ?? AllowanceValue(amount: 0i128, expiration_ledger: 0)
+    let grant = read grants[key] ?? AllowanceValue(amount: 0i128, expiration_ledger: 0)
     return if grant.expiration_ledger < ledger_sequence { 0i128 } else { grant.amount }
 }
 fn save_grant(key: AllowanceDataKey, amount: i128, end: u32) {
     write grants[key] = AllowanceValue(amount: amount, expiration_ledger: end)
     if amount > 0i128 {
         let ttl = end - ledger_sequence
-        extend grants[key](threshold: ttl, to: ttl)
+        extend grants[key] to ttl threshold ttl
     }
 }
 pub fn approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
@@ -42,7 +42,7 @@ fn spend(spender: Address, from: Address, amount: i128) {
     allowed(available, amount)
     if amount > 0i128 {
         let key = AllowanceDataKey(from: from, spender: spender)
-        let grant = require optional(grants[key]) else trap
+        let grant = read grants[key] else trap
         save_grant(key, available - amount, grant.expiration_ledger)
     }
 }

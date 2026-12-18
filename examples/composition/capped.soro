@@ -27,7 +27,7 @@ contract CappedToken {
     pub fn mint(operator: Address, to: Address, amount: i128) {
         auth operator
         check is_some(roles.has_role(operator, 'minter')) else AccessControlError.Unauthorized
-        check amount <= (require optional(cap) else trap) - total_supply() else CapExceeded
+        check amount <= (read cap else trap) - total_supply() else CapExceeded
         token.issue(to, amount)
     }
 }
