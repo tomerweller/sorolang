@@ -40,7 +40,7 @@ substitute for a prover reachability check.
      framing `unchanged`/`unchanged_except`, arithmetic bounds, single-principal
      authorization and inferred nonnegativity invariants).
    - Canonical `.spec.lock` rendering with a semantic SHA-256 obligations digest.
-2. **WASM rule compilation (`src/certora.rs`):** parses the unmodified release
+2. **WASM rule compilation (`src/certora/compile.rs`, `src/certora/support.rs`, `src/certora/wasm.rs`):** parses the unmodified release
    WASM module, adds verifier imports, relocates function references and
    appends exported Certora rules. It compares decoded sections and original
    instructions modulo relocation, not byte-for-byte module identity:
@@ -63,7 +63,7 @@ substitute for a prover reachability check.
      successful return) that must report `FAIL`, preventing vacuous method rules.
    - `__certora_inv_<idx>_<fn>`: preservation step for a supported entry point.
      Missing entries or an unproved domain-closure condition limit coverage.
-3. **Prover execution and lock comparison (`src/certora.rs`, `src/test_runner/verification.rs`):**
+3. **Prover execution and lock comparison (`src/certora/runner.rs`, `src/test_runner/verification.rs`):**
    runs `java -jar certora-prover-8.22.0.jar <bundle.wasm> -smt_useBV -multiAssertCheck -t 45 -rule <rules>`
    in an isolated temporary directory, rejects duplicate `rules` fields and
    repeated rule names in `Reports/output.json`, and checks

@@ -113,5 +113,5 @@ The compiler is written in Rust. Run `cargo test --locked` from the repository r
 | Contracts | [Examples, native tests and companion proofs](examples/) · [Stellar Soroban ports](examples/soroban-examples/) |
 | Compiler tests | [Rust integration suites and fixtures](tests/) · [Generated correctness checks](correctness/) |
 | SDK comparisons | [Benchmarks and replay](conformance/) · [Stellar](conformance/stellar-tests.txt) and [OpenZeppelin](conformance/oz-tests.txt) inventories |
-| Formal verification | [Certora rule compiler and runner](src/certora.rs) · [Semantics and proof scope](spec/) |
+| Formal verification | [Certora rule compiler and runner](src/certora/mod.rs) · [Semantics and proof scope](spec/) |
 | Documentation | [Reference site and executable snippets](docs/) · [Design reports](reports/) · [Acceptance criteria](PLAN.md) |

@@ -7,7 +7,7 @@ use super::{I, RuleBuilder, ValSort, ValType};
 const MASK: i64 = u32::MAX as i64;
 type Words = [u32; 5]; // WASM local indices
 
-pub(super) fn literal(text: &str) -> Option<(bool, u128)> {
+pub(in crate::certora) fn literal(text: &str) -> Option<(bool, u128)> {
     let negative = text.starts_with('-');
     let n = text.strip_prefix('-').unwrap_or(text).parse().ok()?;
     Some((negative && n != 0, n))
