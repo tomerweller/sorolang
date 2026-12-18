@@ -65,9 +65,8 @@ for current measurements. For size, source and CPU, take the median of
 `(Rust − Soro) / Rust` across pairs. [Rebuilds](#contract-build-times) use a separate sample and ratio.
 These are upstream cases, not unique binaries: some workspaces reuse the
 same contract. Deep authorization deploys one module at three addresses.
-The pending OpenZeppelin confidential verifier and Soro-only examples have
-no matched pair. Sizes include embedded specs. Size and source include the
-[Stellar auth port](../examples/auth/auth.soro). The separate
+Soro-only examples have no matched pair. Sizes include embedded specs.
+Size and source include the [Stellar auth port](../examples/auth/auth.soro). The separate
 [Tallies example](../examples/tallies/tallies.soro) adds `total` and retains
 its own tests and proof lock. The OpenZeppelin
 identity registry comparison uses the manager-only SDK interface. The separate
@@ -245,13 +244,13 @@ python3 correctness/generate.py
 python3 conformance/metadata.py differential
 ```
 
-The matched gate covers 42 Stellar and 54 OpenZeppelin rows (including
+The matched gate covers 42 Stellar and 55 OpenZeppelin rows (including
 four dependency-only rows each), plus the pinned Votes package facade.
 The strict invocation jobs cover 10 Aquarius, 5 Soroswap, 5 Governor
 (including the subcall fixture) and 2 Reflector contracts. Soroswap uses
-three builds per contract: **119 cases, 129 reference WASMs** in all.
-The pending confidential verifier has no counterpart. Shared mocks and
-private test-only wrappers without independent SDK binaries are not pairs.
+three builds per contract: **120 cases, 130 reference WASMs** in all.
+Shared mocks and private test-only wrappers without independent SDK binaries
+are not pairs.
 The differential gate also checks the 19 separately built Stellar benchmark
 artifacts, 100 generated WASM batches and the primitives module, plus the
 three Blend releases.
@@ -620,6 +619,8 @@ combines 22 example tests with 91 package tests. The package hosts start
 without compliance configuration and expose internal setters and hooks.
 They retain the upstream mock proof verifiers; these cases test token logic,
 including address hashing, commitment arithmetic and replay protection.
+The [registry](#confidential-verifier) has a separate row and runs with
+the real verifier, including in the token integration graph.
 The RWA token example has no test module. Its row runs all 84 tests from
 `packages/tokens/src/rwa/test.rs`. The issuer test uses the production WASM.
 The package tests use a separate build without constructor events, with the
@@ -660,6 +661,41 @@ The build verifies the [pinned Stellar sources](upstream.py) and builds the list
 modules with the CLI optimizer and upstream lockfiles. The differential tests
 invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side
 without downloading reference contracts.
+
+### Confidential verifier
+
+The [registry example](../examples/openzeppelin/confidential/verifier.soro)
+uses the OpenZeppelin revision in [upstream.py](upstream.py) with **only**
+the UltraHonk lock entry upgraded to 0.1.1. All other examples keep the
+original lock. [The selector](oz_upgrade.py) authenticates both archived
+trees, the patch, crate checksums and both optimized WASMs. No fallback to
+the 0.1.0 control is permitted. Run from the repository root:
+
+```sh
+python3 conformance/replay.py oz
+python3 conformance/oz_selector_checks.py
+python3 conformance/oz_gate.py
+python3 conformance/votes.py
+SORO_STRICT_PARITY=1 SORO_METER_CASE=examples/ RUST_TEST_THREADS=1 \
+  cargo test --locked -j2 --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture --test-threads=1
+```
+
+Replay runs five example tests and ten package tests on the native SDK,
+the canonical WASM and Soro. The package adapter keeps the outer contract
+as the authorized manager. The serial differential gate measures 1,021
+root calls and 107 children, covering all 18 exports, deployment, role
+capacity, expiry, recovery, proof controls and two fixed token graphs.
+It compares 16 counters per operation and checks physical ledger entries,
+authorization trees and ordered events. The [decisions](PARITY.md) require
+1,123 exact observations and five separately reported differences: four
+stock results and one child memory counter. The gate also mutates the
+observations to ensure these decisions cannot cover unrelated changes.
+
+Each registry gate run writes a fresh directory under `target/oz-runs`. `costs.jsonl`
+lists canonical and Soro vectors in [meter order](../src/test_runner/meter/resources.rs).
+`historical.json` retains the separate comparison against the original
+lock. Run `oz_gate.py --historical` to also fail on historical differences.
+See [fixture derivation](oz-fixtures/README.md) for the real circuit inputs.
 
 ### Supplemental governor token histories
 

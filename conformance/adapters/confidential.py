@@ -64,6 +64,8 @@ def confidential_tests(tree, src, root, run):
 
     text = re.sub(r"ComplianceHooks::on_(\w+)\(\s*&h.e,(.*?)\);", forward, text, flags=re.S)
     path.write_text(text + bindings + "\n#[contract] struct Frame;\n")
+    # The ten verifier helpers run separately through the actual registry
+    # in oz_replay.py; this workspace has the token-specific mock adapter.
     return run("cargo", "test", "--locked", "--manifest-path", package / "Cargo.toml",
                "--lib", "--", "test::", "compliance::test::", "--include-ignored", "--skip", "auditor::",
                "--skip", "verifier::", stdout=subprocess.PIPE).stdout

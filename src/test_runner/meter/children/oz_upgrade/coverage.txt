@@ -1,0 +1,129 @@
+acl
+get_admin - @1 - -
+has_role @2,manager 0 - -
+has_role @3,manager void - -
+get_existing_roles - [manager] - -
+get_role_member_count manager 1 - -
+get_role_member_count writer 0 - -
+get_role_member manager,0 @2 - -
+get_role_member manager,1 !2002 - -
+get_role_admin writer void - -
+grant_role @3,writer,@3 !2000 - -
+grant_role @3,writer,@1 !auth - -
+set_role_admin writer,manager void @1 role_admin_changed,writer previous_admin_role=empty_symbol,new_admin_role=manager
+get_role_admin writer manager - -
+grant_role @3,writer,@2 void @2 role_granted,writer,@3 caller=@2
+grant_role @3,writer,@2 void @2 -
+grant_role @4,writer,@1 void @1 role_granted,writer,@4 caller=@1
+get_existing_roles - [manager,writer] - -
+get_role_member_count writer 2 - -
+get_role_member writer,1 @4 - -
+has_role @4,writer 1 - -
+revoke_role @3,writer,@4 !2000 - -
+revoke_role @3,writer,@2 void @2 role_revoked,writer,@3 caller=@2
+get_role_member writer,0 @4 - -
+has_role @4,writer 0 - -
+has_role @3,writer void - -
+revoke_role @3,writer,@1 !2007 - -
+renounce_role writer,@4 void @4 role_revoked,writer,@4 caller=@4
+renounce_role writer,@4 !2007 - -
+get_existing_roles - [manager] - -
+get_role_member_count writer 0 - -
+get_role_member writer,0 !2002 - -
+grant_role @3,manager,@1 void @1 role_granted,manager,@3 caller=@1
+register_verification_key 0,vk:register,@3 void @3 verification_key_registered,0 verification_key=vk:register
+revoke_role @3,manager,@1 void @1 role_revoked,manager,@3 caller=@1
+update_verification_key 0,vk:withdraw,@3 !2000 - -
+get_verification_key 0 vk:register - -
+accept_admin_transfer - !2200 - -
+transfer_admin_role @3,4294967295 !2201 - -
+transfer_admin_role @3,0 !2200 - -
+transfer_admin_role @3,1000 void @1 admin_transfer_initiated,@1 new_admin=@3,live_until_ledger=1000
+renounce_admin - !2009 - -
+transfer_admin_role @4,0 !2202 - -
+transfer_admin_role @3,0 void @1 admin_transfer_initiated,@1 new_admin=@3,live_until_ledger=0
+accept_admin_transfer - !2200 - -
+transfer_admin_role @3,1 void @1 admin_transfer_initiated,@1 new_admin=@3,live_until_ledger=1
+accept_admin_transfer - !auth - -
+accept_admin_transfer - !2203 - - ledger=2
+transfer_admin_role @3,2 void @1 admin_transfer_initiated,@1 new_admin=@3,live_until_ledger=2
+accept_admin_transfer - void @3 admin_transfer_completed,@3 previous_admin=@1
+get_admin - @3 - -
+grant_role @4,manager,@1 !2000 - -
+renounce_admin - void @3 admin_renounced,@3
+get_admin - void - -
+renounce_admin - !2001 - -
+accept_admin_transfer - !2001 - -
+set_role_admin writer,manager !2001 - -
+transfer_admin_role @4,1000 !2001 - -
+
+sdk1
+register_verification_key 0,vk:register,@2 void @2 verification_key_registered,0 verification_key=vk:register
+get_verification_key 0 vk:register - -
+
+sdk2-3
+register_verification_key 0,vk:register,@2 void @2 verification_key_registered,0 verification_key=vk:register
+verify_proof 0,b00,b00 false - -
+register_verification_key 1,vk:withdraw,@2 void @2 verification_key_registered,1 verification_key=vk:withdraw
+verify_proof 1,b00,b00 false - -
+register_verification_key 2,vk:transfer,@2 void @2 verification_key_registered,2 verification_key=vk:transfer
+verify_proof 2,b00,b00 false - -
+register_verification_key 4,vk:set_spender,@2 void @2 verification_key_registered,4 verification_key=vk:set_spender
+verify_proof 4,b00,b00 false - -
+register_verification_key 3,vk:spender_transfer,@2 void @2 verification_key_registered,3 verification_key=vk:spender_transfer
+verify_proof 3,b00,b00 false - -
+register_verification_key 100,vk:clawback,@2 void @2 verification_key_registered,100 verification_key=vk:clawback
+verify_proof 100,b00,b00 false - -
+
+sdk4
+register_verification_key 0,vk:register,@2 void @2 verification_key_registered,0 verification_key=vk:register
+update_verification_key 0,vk:withdraw,@2 void @2 verification_key_updated,0 old_verification_key=vk:register,new_verification_key=vk:withdraw
+get_verification_key 0 vk:withdraw - -
+
+sdk5
+register_verification_key 0,vk:register,@3 !2000 - -
+
+pkg1
+register_verification_key 0,bab,@2 void @2 verification_key_registered,0 verification_key=bab
+get_verification_key 0 bab - -
+
+pkg2
+register_verification_key 0,b00,@2 void @2 verification_key_registered,0 verification_key=b00
+get_verification_key 0 b00 - -
+register_verification_key 1,b01,@2 void @2 verification_key_registered,1 verification_key=b01
+get_verification_key 1 b01 - -
+register_verification_key 2,b02,@2 void @2 verification_key_registered,2 verification_key=b02
+get_verification_key 2 b02 - -
+register_verification_key 3,b03,@2 void @2 verification_key_registered,3 verification_key=b03
+get_verification_key 3 b03 - -
+register_verification_key 4,b04,@2 void @2 verification_key_registered,4 verification_key=b04
+get_verification_key 4 b04 - -
+register_verification_key 100,b05,@2 void @2 verification_key_registered,100 verification_key=b05
+get_verification_key 100 b05 - -
+
+pkg3
+register_verification_key 1,b01,@2 void @2 verification_key_registered,1 verification_key=b01
+register_verification_key 1,b02,@2 !3400 - -
+get_verification_key 1 b01 - -
+
+pkg4
+get_verification_key 2 !3401 - -
+
+pkg5
+register_verification_key 2,b10,@2 void @2 verification_key_registered,2 verification_key=b10
+update_verification_key 2,b20,@2 void @2 verification_key_updated,2 old_verification_key=b10,new_verification_key=b20
+get_verification_key 2 b20 - -
+
+pkg6
+update_verification_key 4,bff,@2 !3401 - -
+
+pkg7
+register_verification_key 3,b10,@2 void @2 verification_key_registered,3 verification_key=b10
+update_verification_key 3,b20,@2 void @2 verification_key_updated,3 old_verification_key=b10,new_verification_key=b20
+
+pkg8-write
+register_verification_key 100,b77,@2 void @2 verification_key_registered,100 verification_key=b77
+
+pkg10
+register_verification_key 2,bab,@2 void @2 verification_key_registered,2 verification_key=bab
+verify_proof 2,empty,empty !3403 - -

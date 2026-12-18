@@ -137,7 +137,22 @@ examples/confidential/factory	openzeppelin/confidential/confidential_factory.sor
   test::every_argument_changes_the_address
   test::repeating_a_deploy_fails
   test::token_is_gated_by_the_allowlist_deployed_alongside_it
-examples/confidential/verifier	PENDING
+examples/confidential/verifier	openzeppelin/confidential/verifier.soro	15
+  package::verifier::test::get_unregistered_panics_with_not_registered - should panic
+  package::verifier::test::register_and_get_verification_key_works
+  package::verifier::test::register_each_circuit_round_trips
+  package::verifier::test::register_twice_panics_with_already_registered - should panic
+  package::verifier::test::storage_key_round_trip
+  package::verifier::test::update_emits_update_event
+  package::verifier::test::update_unregistered_panics_with_not_registered - should panic
+  package::verifier::test::update_verification_key_replaces_in_place
+  package::verifier::test::verify_proof_malformed_vk_panics_with_invalid_vk - should panic
+  package::verifier::test::verify_proof_unregistered_panics_with_not_registered - should panic
+  test::every_committed_vk_parses_under_the_backend
+  test::register_and_get_verification_key_works
+  test::register_by_non_manager_panics - should panic
+  test::update_verification_key_replaces_in_place
+  test::verify_proof_runs_backend_on_real_vk
 examples/fee-forwarder-permissioned	openzeppelin/fee_forwarder_permissioned/fee_forwarder_permissioned.soro	2
   test::forward_basic
   test::forward_two_subinvokes

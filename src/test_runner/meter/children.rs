@@ -2,6 +2,7 @@
 //! The original fixed-child comparison is still required: switching children
 //! can otherwise obscure a regression in the parent.
 use super::*;
+pub(super) mod oz_upgrade;
 mod peak;
 mod sibling;
 
@@ -28,6 +29,13 @@ fn frame_identity(topics: &[ScVal]) -> Result<(ContractId, ScSymbol)> {
 }
 
 pub(in crate::test_runner) fn nested(host: &Host) -> Result<Vec<Nested>> {
+    nested_observed(host, |_, _| {})
+}
+
+fn nested_observed(
+    host: &Host,
+    mut observe: impl FnMut(&ContractEvent, bool),
+) -> Result<Vec<Nested>> {
     let tree = host
         .get_detailed_last_invocation_resources()
         .ok_or("missing graph meter")?;
@@ -36,6 +44,7 @@ pub(in crate::test_runner) fn nested(host: &Host) -> Result<Vec<Nested>> {
     let tag = symbol("fn_call")?;
     let mut entries = vec![];
     for e in host.get_diagnostic_events().map_err(err)?.0 {
+        observe(&e.event, e.failed_call);
         let ContractEventBody::V0(body) = e.event.body;
         if body.topics.first() == Some(&tag) {
             let identity = frame_identity(body.topics.as_slice())?;
@@ -351,7 +360,7 @@ impl Graph {
         t.verify_mocks()?;
         let mut mocks = BTreeMap::new();
         for id in t.mocks.keys() {
-            let hash = snapshot(&t.h, id, None)?
+            let hash = snapshot(&t.h, id, None, None)?
                 .implementation
                 .ok_or("missing mock")?;
             mocks.insert(id.clone(), hash);

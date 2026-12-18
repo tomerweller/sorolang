@@ -31,7 +31,7 @@ sum over the ledger or that a live allowance was spent correctly.
 | NFTs | [Sequential minting](nft_sequential_minting/nft_sequential_minting.soro), [royalties](nft_royalties/nft_royalties.soro), [enumeration](nft_enumerable/nft_enumerable.soro) |
 | Governance | [Voting token](governance/governance_token.soro), [governor](governance/governor.soro), [timelock controller](timelock_controller/timelock_controller.soro) |
 | Accounts | [Factory](multisig_smart_account/account_factory.soro), [multisig](multisig_smart_account/multisig_account.soro), [WebAuthn](multisig_smart_account/webauthn_verifier.soro) |
-| Identity and compliance | [Registry](rwa/identity_registry.soro), [country restrictions](rwa/compliance_country_restrict.soro), [real-world assets](rwa/rwa_token.soro), [confidential token](confidential/compliant_token.soro) |
+| Identity and compliance | [Registry](rwa/identity_registry.soro), [country restrictions](rwa/compliance_country_restrict.soro), [real-world assets](rwa/rwa_token.soro), [confidential token](confidential/compliant_token.soro), [proof verifier](confidential/verifier.soro) |
 
 [IdentityRegistry](rwa/identity_registry.soro) grants the manager role at
 construction. Only the manager can change identities, country data and bound

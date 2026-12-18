@@ -61,7 +61,7 @@ class Sizes(unittest.TestCase):
         matched = {"blend/factory", "blend/pool", "blend/backstop"}
         for repo in REPOS:
             for line in (root / f"{repo}-tests.txt").read_text().splitlines():
-                if not line.startswith(" ") and not line.endswith("\tPENDING"):
+                if not line.startswith(" "):
                     matched.add(line.split("\t")[0])
         stellar = {Path(case).name for case in STELLAR_MODULES}
         for name, inventory, cohort in (("status", matched, matched),

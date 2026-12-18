@@ -49,7 +49,7 @@ The M0–M8 vertical prototypes have working demonstrations. Release gates below
 | M6–M7 | [SEP-41 client](tests/token.rs), [policies and negative compositions](tests/modules.rs), [Certora policy rules](tests/certora.rs). `approve` in Harbor writes grants only; the guard applies on local and exported mutation paths. |
 | M8 | [16 differential traces against 19 reference modules](conformance/README.md), [paired size, CPU, memory, footprint and source reports](conformance/RESULTS.md). Run `cargo test --locked` for local tests, `python conformance/build.py` then `python conformance/report.py` for paired runs. The [Certora proofs](spec/verification.md) run separately under Certora Prover 8.22.0. |
 
-Outstanding beyond these demonstrations: full nested ABI validation, [recoverable calls](docs/src/content/docs/language/calls.md) for results beyond void, integers, addresses and Booleans, more general module and generic support, the [pending OpenZeppelin confidential verifier](conformance/oz-tests.txt), production tooling, assurance and developer studies. Live testnet evidence is for the M0 constant and source counter only. The measured scenarios are not a statement of equivalence for arbitrary inputs.
+Outstanding beyond these demonstrations: full nested ABI validation, [recoverable calls](docs/src/content/docs/language/calls.md) for results beyond void, integers, addresses and Booleans, more general module and generic support, production tooling, assurance and developer studies. Live testnet evidence is for the M0 constant and source counter only. The measured scenarios are not a statement of equivalence for arbitrary inputs.
 
 ## Release gates
 

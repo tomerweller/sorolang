@@ -304,8 +304,11 @@ contract OzAccess {
     /// * Authorization for the current admin is required.
     entry renounce_admin() {
         let old = only_admin()
-        check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
-        delete pending
+        let nomination = optional(pending)
+        if is_some(nomination) {
+            check ledger_sequence > unwrap(nomination).live_until_ledger else TransferInProgress
+            delete pending
+        }
         delete chief
         emit AdminRenounced(old)
     }

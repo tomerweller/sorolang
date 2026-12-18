@@ -1,0 +1,4 @@
+proofs/*/public_inputs binary
+proofs/*/proof binary
+gen/*/vk binary
+gen/*/*.vk.bin binary

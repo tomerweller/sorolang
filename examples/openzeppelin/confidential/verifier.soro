@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: MIT
+// Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/confidential/verifier
+contract ConfidentialVerifierContract {
+    use "openzeppelin/access_control"
+    use "ultrahonk/verifier"
+    use "openzeppelin/verifier_types"
+    /// Event emitted when a new verification key is registered.
+    event VerificationKeyRegistered('verification_key_registered') { topic circuit_type: CircuitType, verification_key: Bytes }
+    /// Event emitted when a verification key is updated.
+    event VerificationKeyUpdated('verification_key_updated') { topic circuit_type: CircuitType, old_verification_key: Bytes, new_verification_key: Bytes }
+    instance entries[CircuitType]: Bytes key 'VerificationKey'
+    init(admin: Address, manager: Address) {
+        roles.init(admin, [manager], ['manager'], [] as [Address])
+    }
+    fn authorize(operator: Address) {
+        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
+        auth operator
+    }
+    entry register_verification_key(circuit_type: CircuitType, verification_key: Bytes, operator: Address) {
+        authorize(operator)
+        check !present(entries[circuit_type]) else VerificationKeyAlreadyRegistered
+        write entries[circuit_type] = verification_key
+        emit VerificationKeyRegistered(circuit_type, verification_key)
+    }
+    entry update_verification_key(circuit_type: CircuitType, new_verification_key: Bytes, operator: Address) {
+        authorize(operator)
+        let old = get_verification_key(circuit_type)
+        write entries[circuit_type] = new_verification_key
+        emit VerificationKeyUpdated(circuit_type, old, new_verification_key)
+    }
+    /// Returns the UltraHonk verification key registered under `circuit_type`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `circuit_type` - The circuit whose key is requested.
+    ///
+    /// # Errors
+    ///
+    /// * [`VerifierError::VerificationKeyNotRegistered`] - When `circuit_type`
+    /// has no registered key.
+    view get_verification_key(circuit_type: CircuitType) -> Bytes {
+        return require entries[circuit_type] else VerificationKeyNotRegistered
+    }
+    /// Verifies an UltraHonk proof against the verification key registered
+    /// under `circuit_type` and returns `true` iff the proof is valid for the
+    /// given `public_inputs`.
+    ///
+    /// # Arguments
+    ///
+    /// * `e` - Access to the Soroban environment.
+    /// * `circuit_type` - The circuit the proof was produced against.
+    /// * `public_inputs` - The serialized public inputs the prover committed
+    /// to.
+    /// * `proof` - The serialized UltraHonk proof.
+    ///
+    /// # Errors
+    ///
+    /// * [`VerifierError::VerificationKeyNotRegistered`] - When `circuit_type`
+    /// has no registered key.
+    /// * [`VerifierError::InvalidVerificationKey`] - When the registered key
+    /// cannot be parsed as a valid UltraHonk verification key.
+    ///
+    /// # Notes
+    ///
+    /// The default implementation delegates to [`storage::verify_proof`], which
+    /// runs the UltraHonk verifier from
+    /// [`NethermindEth/rs-soroban-ultrahonk`](https://github.com/NethermindEth/rs-soroban-ultrahonk).
+    view verify_proof(circuit_type: CircuitType, public_inputs: Bytes, proof: Bytes) -> bool {
+        let vk = get_verification_key(circuit_type)
+        check key_error(vk) == 0 else InvalidVerificationKey
+        let keys = key_points(vk)
+        check keys.valid else InvalidVerificationKey
+        return honk(vk, keys.points, public_inputs, proof)
+    }
+}
