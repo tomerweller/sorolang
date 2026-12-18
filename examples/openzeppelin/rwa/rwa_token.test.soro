@@ -1429,14 +1429,14 @@ fixture package {
         token.init()
         roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
     }
-    entry get_free_tokens(a: Address) -> i128 { return balance(a) - get_frozen_tokens(a) }
-    entry set_onchain_id(a: Address) {
+    pub fn get_free_tokens(a: Address) -> i128 { return balance(a) - get_frozen_tokens(a) }
+    pub fn set_onchain_id(a: Address) {
         write identity = a
         emit(topics: ['token_onchain_id_updated', a])
     }
     instance ceiling: i128 key ['Cap']
-    entry set_cap(limit: i128) { write ceiling = limit }
-    view cap() -> i128 { return require ceiling else trap }
+    pub fn set_cap(limit: i128) { write ceiling = limit }
+    pub view fn cap() -> i128 { return require ceiling else trap }
 
     fn create(to: Address, amount: i128) {
         check !present(ceiling) || total_supply() + amount <= cap() else FungibleTokenError.ExceededCap
@@ -1448,7 +1448,7 @@ fixture package {
         call Compliance(compliance()).created(before, amount, self)
         emit(topics: ['mint', to], data: Amount(amount: amount))
     }
-    entry transfer(from: Address, to: MuxedAddress, amount: i128) {
+    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         auth from
         standard(from, address(to), amount, none as Address?, false, muxed_id(to))
     }

@@ -31,19 +31,19 @@ instance last: u64 key "last_timestamp"
 instance history: Bytes key "history"
 instance recent: [(u64,PriceUpdate)] key "cache"
 temporary rows[timestamp: u64]: PriceUpdate key timestamp
-view version() -> u32 { return 7 }
-view admin() -> Address? { return optional(owner) }
-view base() -> Asset { return require denom else trap }
-view decimals() -> u32 { return require digits else trap }
-view assets() -> [Asset] { return read_or(feeds,[] as [Asset]) }
-view resolution() -> u32 { return (require tick else trap)/1000 }
-view cache_size() -> u32 { return read_or(capacity,2) }
-view fee_config() -> FeeConfig { return read_or(fees,FeeConfig.None) }
+pub view fn version() -> u32 { return 7 }
+pub view fn admin() -> Address? { return optional(owner) }
+pub view fn base() -> Asset { return require denom else trap }
+pub view fn decimals() -> u32 { return require digits else trap }
+pub view fn assets() -> [Asset] { return read_or(feeds,[] as [Asset]) }
+pub view fn resolution() -> u32 { return (require tick else trap)/1000 }
+pub view fn cache_size() -> u32 { return read_or(capacity,2) }
+pub view fn fee_config() -> FeeConfig { return read_or(fees,FeeConfig.None) }
 view fn seconds(ms: u64) -> u64 { return ms/1000u64 }
 view fn now() -> i128 { return wide(ledger_timestamp)*1000i128 }
 view fn step() -> i128 { return wide(require tick else trap) }
-view last_timestamp() -> u64 { return seconds(read_or(last,0u64)) }
-view history_retention_period() -> u64? {
+pub view fn last_timestamp() -> u64 { return seconds(read_or(last,0u64)) }
+pub view fn history_retention_period() -> u64? {
     let ms = read_or(retention,0u64)
     return if ms == 0u64 { none as u64? } else { some(seconds(ms)) }
 }
@@ -52,7 +52,7 @@ view fn index(asset: Asset) -> u32 {
     check is_some(pos) else AssetMissing
     return unwrap(pos)
 }
-view expires(asset: Asset) -> u64? {
+pub view fn expires(asset: Asset) -> u64? {
     return if asset == base() { some(32503680000u64) } else { some(seconds(get(require ends else trap,index(asset)))) }
 }
 fn authorize() { let a = require owner else Unauthorized; auth a }
@@ -67,7 +67,7 @@ fn list_assets(items: [Asset]) {
     write feeds = l.items
     write ends = l.expiries
 }
-entry config(config: ConfigData) {
+pub fn config(config: ConfigData) {
     let a = config.admin
     auth a
     check !present(retention) else AlreadyInitialized
@@ -81,10 +81,10 @@ entry config(config: ConfigData) {
     write protocol_id = 2
     list_assets(config.assets)
 }
-entry add_assets(assets: [Asset]) { authorize(); list_assets(assets) }
-entry set_cache_size(cache_size: u32) { authorize(); write capacity = cache_size }
-entry set_history_retention_period(period: u64) { authorize(); write retention = period }
-entry update_contract(wasm_hash: Bytes32) { authorize(); upgrade wasm_hash }
+pub fn add_assets(assets: [Asset]) { authorize(); list_assets(assets) }
+pub fn set_cache_size(cache_size: u32) { authorize(); write capacity = cache_size }
+pub fn set_history_retention_period(period: u64) { authorize(); write retention = period }
+pub fn update_contract(wasm_hash: Bytes32) { authorize(); upgrade wasm_hash }
 view fn init_expiry(v: [u64], i: u32) -> [u64] { return push(v,initial_expiration()) }
 fn set_fees(f: FeeConfig) {
     authorize()
@@ -197,7 +197,7 @@ fn save_old(b: Backfill, asset: Asset, i: u32) -> Backfill {
 view fn keep(v: [(u64,PriceUpdate)], row: (u64,PriceUpdate), i: u32) -> [(u64,PriceUpdate)] {
     return if len(v) < cache_size() { push(v,row) } else { v }
 }
-entry set_price(updates: PriceUpdate, timestamp: u64) {
+pub fn set_price(updates: PriceUpdate, timestamp: u64) {
     authorize()
     let all = assets()
     let count = len(updates.prices)

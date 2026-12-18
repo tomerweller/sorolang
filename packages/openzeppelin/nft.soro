@@ -28,7 +28,7 @@ contract OzNft {
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address for which the balance is being queried.
-    entry balance(account: Address) -> u32 {
+    pub fn balance(account: Address) -> u32 {
         if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
         return read_or(balances[account], 0)
     }
@@ -43,7 +43,7 @@ contract OzNft {
     ///
     /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
     /// exist.
-    entry owner_of(token_id: u32) -> Address {
+    pub fn owner_of(token_id: u32) -> Address {
         let owner = require owners[token_id] else NonExistentToken
         extend owners[token_id](threshold: 501120, to: 518400)
         return owner
@@ -53,13 +53,13 @@ contract OzNft {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    view name() -> String { return (require metadata else UnsetMetadata).name }
+    pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
     /// Returns the token collection symbol.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    view symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
     /// Returns the Uniform Resource Identifier (URI) for the token with
     /// `token_id`.
     ///
@@ -71,7 +71,7 @@ contract OzNft {
     /// # Notes
     ///
     /// If the token does not exist, this function is expected to panic.
-    entry token_uri(token_id: u32) -> String {
+    pub fn token_uri(token_id: u32) -> String {
         let owner = owner_of(token_id)
         let prefix = bytes((require metadata else UnsetMetadata).base_uri)
         return if len(prefix) == 0 { "" } else { compose(prefix, token_id) }
@@ -90,7 +90,7 @@ contract OzNft {
     ///
     /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
     /// exist.
-    entry get_approved(token_id: u32) -> Address? {
+    pub fn get_approved(token_id: u32) -> Address? {
         let owner = owner_of(token_id)
         return if present(approvals[token_id]) { active(require approvals[token_id] else trap) } else { none as Address? }
     }
@@ -102,7 +102,7 @@ contract OzNft {
     /// * `e` - Access to the Soroban environment.
     /// * `owner` - Account of the token's owner.
     /// * `operator` - Account to be checked.
-    view is_approved_for_all(owner: Address, operator: Address) -> bool {
+    pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
         return present(operators[owner, operator]) && (require operators[owner, operator] else trap) >= ledger_sequence
     }
     view fn lifetime(expiry: u32) -> u32 {
@@ -141,7 +141,7 @@ contract OzNft {
     /// * [`NonFungibleTokenError::InvalidApprover`] - If the owner address is
     /// not the actual owner of the token.
     /// * [`NonFungibleTokenError::InvalidLiveUntilLedger`] - If the ledge
-    entry approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
+    pub fn approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
         auth approver
         let owner = owner_of(token_id)
         check approver == owner || is_approved_for_all(owner, approver) else InvalidApprover
@@ -177,7 +177,7 @@ contract OzNft {
     ///
     /// * topics - `["approve_for_all", owner: Address]`
     /// * data - `[operator: Address, live_until_ledger: u32]`
-    entry approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
+    pub fn approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
         auth owner
         _ = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
         emit(topics: ['approve_for_all', owner], data: OperatorData(operator: operator, live_until_ledger: live_until_ledger))
@@ -202,7 +202,7 @@ contract OzNft {
         write owners[id] = to
     }
     // As in Base::mint_with_id, callers must guarantee token ID uniqueness.
-    entry mint_with_id(to: Address, token_id: u32) {
+    pub fn mint_with_id(to: Address, token_id: u32) {
         credit(to, token_id)
         emit Mint(to, token_id)
     }
@@ -235,7 +235,7 @@ contract OzNft {
     ///
     /// * topics - `["transfer", from: Address, to: Address]`
     /// * data - `[token_id: u32]`
-    entry transfer(from: Address, to: Address, token_id: u32) {
+    pub fn transfer(from: Address, to: Address, token_id: u32) {
         auth from
         move_token(from, to, token_id)
     }
@@ -269,7 +269,7 @@ contract OzNft {
     /// exist.
     ///
     /// # Events
-    entry transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
+    pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
         authorize(spender, from, token_id)
         move_token(from, to, token_id)
     }
@@ -297,7 +297,7 @@ contract OzNft {
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
-    entry burn(from: Address, token_id: u32) {
+    pub fn burn(from: Address, token_id: u32) {
         auth from
         destroy(from, token_id)
     }
@@ -325,7 +325,7 @@ contract OzNft {
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
-    entry burn_from(spender: Address, from: Address, token_id: u32) {
+    pub fn burn_from(spender: Address, from: Address, token_id: u32) {
         authorize(spender, from, token_id)
         destroy(from, token_id)
     }

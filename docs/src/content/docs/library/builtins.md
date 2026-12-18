@@ -21,7 +21,7 @@ Read these names without parentheses.
 
 ```soro
 contract Rates {
-    view percent(amount: i128, rate: u32) -> i128 {
+    pub view fn percent(amount: i128, rate: u32) -> i128 {
         return mul_div(amount, wide(rate), 100i128)
     }
 }

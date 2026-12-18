@@ -16,7 +16,7 @@ contract AccountFactory {
     }
     /// Returns the hash of the account wasm that every deployment
     /// instantiates.
-    view pinned_account_wasm_hash() -> Bytes32 { return require pinned else trap }
+    pub view fn pinned_account_wasm_hash() -> Bytes32 { return require pinned else trap }
     view fn insert(signers: [Signer: bool], signer: Signer, i: u32) -> [Signer: bool] {
         return put(signers, signer, true)
     }
@@ -38,7 +38,7 @@ contract AccountFactory {
     /// parameters.
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// accounts.
-    entry predict_address(signers: [Signer], policies: [Address: Any], salt: u32) -> Address {
+    pub fn predict_address(signers: [Signer], policies: [Address: Any], salt: u32) -> Address {
         return deployed_address(chain_salt(ordered(signers), policies, salt))
     }
     /// Deploys the account for this tuple and returns its address, which is
@@ -52,7 +52,7 @@ contract AccountFactory {
     /// parameters.
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// accounts.
-    entry deploy(signers: [Signer], policies: [Address: Any], salt: u32) -> Address {
+    pub fn deploy(signers: [Signer], policies: [Address: Any], salt: u32) -> Address {
         let hash = pinned_account_wasm_hash()
         let sorted = ordered(signers)
         return host::deploy(hash, chain_salt(sorted, policies, salt), interop::values(sorted, policies))

@@ -99,7 +99,7 @@ test "council cancellation, snapshot expiry and upgrade" {
 fixture voting_rules {
     expose over_quorum
     expose over_threshold
-    view valid(min: i128, delay: u32, period: u32, lock: u32, grace: u32, q: u32, mode: u32, threshold: u32) {
+    pub view fn valid(min: i128, delay: u32, period: u32, lock: u32, grace: u32, q: u32, mode: u32, threshold: u32) {
         validate(GovernorSettings(proposal_threshold: min,vote_delay: delay,vote_period: period,timelock: lock,grace_period: grace,quorum: q,counting_type: mode,vote_threshold: threshold))
     }
 }

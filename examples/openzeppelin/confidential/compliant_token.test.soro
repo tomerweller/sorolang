@@ -2013,7 +2013,7 @@ fixture host {
 }
 
 fixture bare {
-    view delegation(point: Bytes64, field: Bytes32) -> SpenderDelegation {
+    pub view fn delegation(point: Bytes64, field: Bytes32) -> SpenderDelegation {
         return SpenderDelegation(allowance_commitment: point, a_tilde: field, escrowed_dvk: point, allowance_salt: field, live_until_ledger: 0)
     }
     init() { roles.init(self, [] as [Address], [] as [Symbol], [] as [Address]) }

@@ -19,7 +19,7 @@ view fn schedule(s: Schedule, n: u32, i: u32) -> Schedule {
     let v = if insert { push(s.items,s.target) } else { s.items }
     return Schedule(added: s.added || insert || (keep && n == s.target),items: if keep { push(v,n) } else { v }, ..s)
 }
-entry set_vote_sequence(sequence: u32) {
+pub fn set_vote_sequence(sequence: u32) {
     let g = require gov else trap
     auth g
     bump()
@@ -60,11 +60,11 @@ view fn past(word: u128, sequence: u32, items: [u128]) -> i128 {
     check sequence < ledger_sequence else SequenceNotClosedError
     return if seq(word) <= sequence { units(word) } else { fold(items,Lookup(at: sequence,result: 0i128),upper).result }
 }
-entry get_past_total_supply(sequence: u32) -> i128 {
+pub fn get_past_total_supply(sequence: u32) -> i128 {
     bump()
     return past(supply_word(),sequence,read_or(supply_history,[] as [u128]))
 }
-entry get_past_votes(user: Address, sequence: u32) -> i128 {
+pub fn get_past_votes(user: Address, sequence: u32) -> i128 {
     bump()
     return past(vote_word(user),sequence,read_or(unit_history[user],[] as [u128]))
 }

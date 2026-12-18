@@ -3,5 +3,5 @@ contract ApprovingAccount {
     authorize(payload: Bytes32, signature: Any, contexts: [Any]) {
         write approved = contexts
     }
-    view contexts() -> [Any] { return require approved else trap }
+    pub view fn contexts() -> [Any] { return require approved else trap }
 }

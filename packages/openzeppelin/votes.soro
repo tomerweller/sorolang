@@ -48,17 +48,17 @@ contract OzVotes {
     persistent history[account: Address, index: u32]: Checkpoint key ['DelegateCheckpoint', account, index]
     instance supply_count: u32 key ['NumTotalSupplyCheckpoints']
     persistent supply_history[id: u32]: Checkpoint key ['TotalSupplyCheckpoint', id]
-    entry get_delegate(account: Address) -> Address? {
+    pub fn get_delegate(account: Address) -> Address? {
         let delegatee = optional(delegates[account])
         if is_some(delegatee) { extend delegates[account](threshold: 501120, to: 518400) }
         return delegatee
     }
-    entry get_voting_units(account: Address) -> u128 {
+    pub fn get_voting_units(account: Address) -> u128 {
         let value = optional(units[account])
         if is_some(value) { extend units[account](threshold: 501120, to: 518400) }
         return if is_some(value) { unwrap(value) } else { 0u128 }
     }
-    entry num_checkpoints(account: Address) -> u32 {
+    pub fn num_checkpoints(account: Address) -> u32 {
         let count = optional(counts[account])
         if is_some(count) { extend counts[account](threshold: 501120, to: 518400) }
         return if is_some(count) { unwrap(count) } else { 0 }
@@ -78,14 +78,14 @@ contract OzVotes {
         extend supply_history[index](threshold: 501120, to: 518400)
         return cp
     }
-    entry get_checkpoint(account: Address?, index: u32) -> Checkpoint {
+    pub fn get_checkpoint(account: Address?, index: u32) -> Checkpoint {
         return if is_some(account) { account_at(unwrap(account), index) } else { supply_at(index) }
     }
     fn latest(account: Address?, count: u32) -> Checkpoint {
         return if count == 0 { Checkpoint(ledger: 0, votes: 0u128) } else { get_checkpoint(account, count - 1) }
     }
-    entry get_votes(account: Address) -> u128 { return latest(some(account), num_checkpoints(account)).votes }
-    entry get_total_supply() -> u128 { return latest(none as Address?, read_or(supply_count, 0)).votes }
+    pub fn get_votes(account: Address) -> u128 { return latest(some(account), num_checkpoints(account)).votes }
+    pub fn get_total_supply() -> u128 { return latest(none as Address?, read_or(supply_count, 0)).votes }
     fn bisect(s: Search, i: u32) -> Search {
         let mid = s.high - (s.high - s.low) / 2
         return if get_checkpoint(s.account, mid).ledger <= s.ledger {
@@ -105,10 +105,10 @@ contract OzVotes {
             if get_checkpoint(account, 0).ledger > ledger { 0u128 } else { find(account, ledger, n) }
         }
     }
-    entry get_votes_at_checkpoint(account: Address, ledger: u32) -> u128 {
+    pub fn get_votes_at_checkpoint(account: Address, ledger: u32) -> u128 {
         return historical(some(account), ledger)
     }
-    entry get_total_supply_at_checkpoint(ledger: u32) -> u128 {
+    pub fn get_total_supply_at_checkpoint(ledger: u32) -> u128 {
         return historical(none as Address?, ledger)
     }
     view fn add_votes(before: u128, delta: u128) -> u128 {
@@ -146,7 +146,7 @@ contract OzVotes {
         if changed && is_some(from) { record(from, false, amount) }
         if changed && is_some(to) { record(to, true, amount) }
     }
-    entry delegate(account: Address, delegatee: Address) {
+    pub fn delegate(account: Address, delegatee: Address) {
         auth account
         let old = get_delegate(account)
         check !is_some(old) || unwrap(old) != delegatee else SameDelegate
@@ -170,7 +170,7 @@ contract OzVotes {
         } else { record(to, false, amount) }
         move_votes(src, dst, amount)
     }
-    entry transfer_voting_units(from: Address?, to: Address?, amount: u128) {
+    pub fn transfer_voting_units(from: Address?, to: Address?, amount: u128) {
         if amount != 0u128 { update(from, to, amount) }
     }
 }

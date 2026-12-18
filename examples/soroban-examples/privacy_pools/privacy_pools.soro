@@ -34,31 +34,31 @@ contract PrivacyPools {
     /// # Returns
     ///
     /// * The address of the admin (contract deployer)
-    view get_admin() -> Address { return require owner else trap }
+    pub view fn get_admin() -> Address { return require owner else trap }
     /// Gets the current merkle root of the commitment tree
-    view get_merkle_root() -> Bytes32 { return require root else trap }
+    pub view fn get_merkle_root() -> Bytes32 { return require root else trap }
     /// Gets the current depth of the merkle tree
-    view get_merkle_depth() -> u32 { return read_or(depth, 0) }
+    pub view fn get_merkle_depth() -> u32 { return read_or(depth, 0) }
     /// Gets all commitments (leaves) in the merkle tree
-    view get_commitments() -> [Bytes32] { return read_or(leaves, [] as [Bytes32]) }
+    pub view fn get_commitments() -> [Bytes32] { return read_or(leaves, [] as [Bytes32]) }
     /// Gets the number of commitments (leaves) in the merkle tree
-    view get_commitment_count() -> u32 { return len(get_commitments()) }
-    view get_nullifiers() -> [Bytes32] { return read_or(spent, [] as [Bytes32]) }
+    pub view fn get_commitment_count() -> u32 { return len(get_commitments()) }
+    pub view fn get_nullifiers() -> [Bytes32] { return read_or(spent, [] as [Bytes32]) }
     /// Gets the balance of the configured token held by the contract
-    entry get_balance() -> i128 { return call Token(require asset else trap).balance(self) }
+    pub fn get_balance() -> i128 { return call Token(require asset else trap).balance(self) }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
     /// Gets the current association set root
     ///
     /// # Returns
     ///
     /// * The current association set root, or zero bytes if not set
-    view get_association_root() -> Bytes32 { return read_or(association, zero()) }
+    pub view fn get_association_root() -> Bytes32 { return read_or(association, zero()) }
     /// Checks if an association set is currently configured
     ///
     /// # Returns
     ///
     /// * `true` if an association set root is configured, `false` otherwise
-    view has_association_set() -> bool { return get_association_root() != zero() }
+    pub view fn has_association_set() -> bool { return get_association_root() != zero() }
     fn set(value: Bytes32) -> [String] {
         write association = value
         return ["Association root set successfully"]
@@ -85,7 +85,7 @@ contract PrivacyPools {
     ///
     /// * Requires authentication from the caller
     /// * Only the contract deployer (admin) can update association sets
-    entry set_association_root(caller: Address, association_root: Bytes32) -> [String] {
+    pub fn set_association_root(caller: Address, association_root: Bytes32) -> [String] {
         auth caller
         return if caller == get_admin() { set(association_root) } else { ["Only the admin can set association root"] }
     }
@@ -148,7 +148,7 @@ contract PrivacyPools {
     ///
     /// * Updates the merkle tree with the new commitment
     /// * Transfers the asset from the depositor to the contract
-    entry deposit(from: Address, commitment: Bytes32) -> u32 throws HostError {
+    pub fn deposit(from: Address, commitment: Bytes32) -> u32 throws HostError {
         auth from
         call Token(require asset else trap).transfer(from, self, 1000000000i128)
         let index = get_commitment_count()
@@ -227,7 +227,7 @@ contract PrivacyPools {
     /// * `["Nullifier already used"]` if the nullifier has been used before
     /// * `["Couldn't verify coin ownership proof"]` if the zero-knowledge proof verification fails
     /// * `["Insufficient balance"]` if the contract doesn't h
-    entry withdraw(to: Address, proof_bytes: Bytes, pub_signals_bytes: Bytes) -> [String] {
+    pub fn withdraw(to: Address, proof_bytes: Bytes, pub_signals_bytes: Bytes) -> [String] {
         auth to
         check has_association_set() else "Association root must be set before withdrawal"
         return if get_balance() < 1000000000i128 { ["Insufficient balance"] } else {

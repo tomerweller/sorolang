@@ -50,19 +50,19 @@
     persistent records[account: Address]: IdentityProfile key ['IdentityProfile', account]
     persistent targets[account: Address]: Address key ['RecoveredTo', account]
     persistent sources[account: Address]: Address key ['RecoveredFrom', account]
-    entry bind_token(token: Address, operator: Address) {
+    pub fn bind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.bind_token(token)
     }
-    entry bind_tokens(tokens: [Address], operator: Address) {
+    pub fn bind_tokens(tokens: [Address], operator: Address) {
         authorize(operator)
         binder.bind_tokens(tokens)
     }
-    entry unbind_token(token: Address, operator: Address) {
+    pub fn unbind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.unbind_token(token)
     }
-    entry stored_identity(account: Address) -> Address {
+    pub fn stored_identity(account: Address) -> Address {
         let id = require owners[account] else IdentityNotFound
         extend owners[account](threshold: 501120, to: 518400)
         return id
@@ -72,7 +72,7 @@
         extend records[account](threshold: 501120, to: 518400)
         return record
     }
-    entry get_recovered_to(old: Address) -> Address? {
+    pub fn get_recovered_to(old: Address) -> Address? {
         if present(targets[old]) { extend targets[old](threshold: 501120, to: 518400) }
         return optional(targets[old])
     }
@@ -82,7 +82,7 @@
     ///
     /// * `e` - The Soroban environment.
     /// * `account` - The account address to query.
-    entry get_country_data_entries(account: Address) -> [Any] {
+    pub fn get_country_data_entries(account: Address) -> [Any] {
         return if present(records[account]) { profile_for(account).countries } else { [] as [Any] }
     }
     /// Retrieves a specific country data entry by its index.
@@ -92,7 +92,7 @@
     /// * `e` - The Soroban environment.
     /// * `account` - The account address to query.
     /// * `index` - The index of the country data to retrieve.
-    entry get_country_data(account: Address, index: u32) -> Any {
+    pub fn get_country_data(account: Address, index: u32) -> Any {
         let entries = profile_for(account).countries
         check index < len(entries) else CountryDataNotFound
         return get(entries, index)
@@ -144,7 +144,7 @@
         write records[account] = IdentityProfile(identity_type: IdentityType.Individual, countries: entries)
         _ = fold(entries, account, added)
     }
-    entry add_identity(account: Address, identity: Address, initial_profiles: [Any], operator: Address) {
+    pub fn add_identity(account: Address, identity: Address, initial_profiles: [Any], operator: Address) {
         authorize(operator)
         insert(account, identity, initial_profiles)
     }
@@ -152,7 +152,7 @@
         insert(account, get(batch.identities, i), get(batch.profiles, i))
         return batch
     }
-    entry batch_add_identity(accounts: [Address], identities: [Address], initial_profiles: [[Any]], operator: Address) {
+    pub fn batch_add_identity(accounts: [Address], identities: [Address], initial_profiles: [[Any]], operator: Address) {
         authorize(operator)
         check len(accounts) == len(identities) && len(accounts) == len(initial_profiles) else BatchSizeMismatch
         _ = fold(accounts, Batch(identities: identities, profiles: initial_profiles), insert_one)
@@ -166,7 +166,7 @@
         _ = fold(linked_tokens(), old, check_balance)
         delete sources[account]
     }
-    entry remove_identity(account: Address, operator: Address) {
+    pub fn remove_identity(account: Address, operator: Address) {
         authorize(operator)
         let id = require owners[account] else IdentityNotFound
         _ = fold(linked_tokens(), account, check_balance)
@@ -179,7 +179,7 @@
     }
     // A second recovery must wait until every bound token has moved the
     // balance out of the previous wallet.
-    entry recover_identity(old_account: Address, new_account: Address, operator: Address) {
+    pub fn recover_identity(old_account: Address, new_account: Address, operator: Address) {
         authorize(operator)
         check !is_some(get_recovered_to(new_account)) else AccountRecovered
         let id = stored_identity(old_account)
@@ -194,7 +194,7 @@
         emit IdentityRecovered(old_account, new_account)
     }
     view fn append(entries: [Any], raw: Any, i: u32) -> [Any] { return push(entries, raw) }
-    entry add_country_data_entries(account: Address, profiles: [Any], operator: Address) {
+    pub fn add_country_data_entries(account: Address, profiles: [Any], operator: Address) {
         authorize(operator)
         check len(profiles) > 0 else EmptyCountryList
         _ = fold(profiles, true, validate)
@@ -203,7 +203,7 @@
         write records[account] = IdentityProfile(identity_type: old.identity_type, countries: fold(profiles, old.countries, append))
         _ = fold(profiles, account, added)
     }
-    entry modify_country_data(account: Address, index: u32, profile: Any, operator: Address) {
+    pub fn modify_country_data(account: Address, index: u32, profile: Any, operator: Address) {
         authorize(operator)
         let checked = validate(true, profile, index)
         let old = profile_for(account)
@@ -211,7 +211,7 @@
         write records[account] = IdentityProfile(identity_type: old.identity_type, countries: vec_set(old.countries, index, profile))
         emit CountryDataModified(account, profile)
     }
-    entry delete_country_data(account: Address, index: u32, operator: Address) {
+    pub fn delete_country_data(account: Address, index: u32, operator: Address) {
         authorize(operator)
         let old = profile_for(account)
         check len(old.countries) != 1 else EmptyCountryList

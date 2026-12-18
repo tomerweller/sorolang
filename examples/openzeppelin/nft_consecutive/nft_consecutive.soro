@@ -12,7 +12,7 @@ contract Consecutive {
         check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
         write metadata = Metadata(base_uri: uri, name: name, symbol: symbol)
     }
-    entry mint_range(to: Address, amount: u32) -> u32 {
+    pub fn mint_range(to: Address, amount: u32) -> u32 {
         auth (require issuer else trap)
         check amount > 0 && amount <= 32000 else InvalidAmount
         let first = read_or(next, 0)

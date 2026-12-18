@@ -20,20 +20,20 @@ contract SacAdminGeneric {
         write operators[operator] = true
         write limits[operator] = Limit(max, curr)
     }
-    view get_sac_address() -> Address { return require asset else SACNotSet }
-    entry assign_operator(operator: Bytes32) {
+    pub view fn get_sac_address() -> Address { return require asset else SACNotSet }
+    pub fn assign_operator(operator: Bytes32) {
         auth self
         write operators[operator] = true
     }
-    entry remove_operator(operator: Bytes32) {
+    pub fn remove_operator(operator: Bytes32) {
         auth self
         delete operators[operator]
     }
-    entry set_minting_limit(operator: Bytes32, limit: i128) {
+    pub fn set_minting_limit(operator: Bytes32, limit: i128) {
         auth self
         write limits[operator] = Limit(limit, 0i128)
     }
-    entry update_minting_limit(operator: Bytes32, new_limit: i128) {
+    pub fn update_minting_limit(operator: Bytes32, new_limit: i128) {
         auth self
         let old = require limits[operator] else trap
         write limits[operator] = Limit(new_limit, get(old, 1))

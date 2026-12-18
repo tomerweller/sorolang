@@ -4,7 +4,7 @@ contract Beam {
     errors AccessError { AccessDenied = 102, InvalidRequest = 103 }
     persistent access[user: Address]: [u32: u64] key user
     view fn initial_expiration() -> u64 { return 0u64 }
-    entry set_fee_config(config: FeeConfig) { set_fees(config) }
+    pub fn set_fee_config(config: FeeConfig) { set_fees(config) }
     view fn subscriptions(user: Address) -> [u32: u64] { return read_or(access[user],[:] as [u32: u64]) }
     local struct Query { entries: [u32: u64], result: [u64], feeds: [Asset], denom: Asset, chunk: [u64] }
     view fn until(q: Query, asset: Asset, i: u32) -> Query {
@@ -17,7 +17,7 @@ contract Beam {
             Query(result: concat(q.result,chunk),chunk: [] as [u64], ..q)
         } else { Query(chunk: chunk, ..q) }
     }
-    view tracked_until(consumer: Address, assets: [Asset]) -> [u64] {
+    pub view fn tracked_until(consumer: Address, assets: [Asset]) -> [u64] {
         let empty: [u64] = []
         let q = fold(assets,Query(entries: subscriptions(consumer),result: empty,feeds: assets(),denom: base(),chunk: empty),until)
         return if len(assets) < 32 { q.chunk } else { if len(q.chunk) == 0 { q.result } else { concat(q.result,q.chunk) } }
@@ -52,7 +52,7 @@ contract Beam {
         return if id == 256 { Purchase(result: push(p.result,32503680000u64), ..p) } else { buy(p,asset,id) }
     }
     struct TrackEvent { sponsor: Address, amount: i128, assets: [Asset: u64] }
-    entry track(sponsor: Address, consumer: Address, assets: [Asset], amount: i128) -> [u64] {
+    pub fn track(sponsor: Address, consumer: Address, assets: [Asset], amount: i128) -> [u64] {
         auth sponsor
         check len(assets) > 0 else InvalidRequest
         check amount > 0i128 else InvalidAmount
@@ -82,7 +82,7 @@ contract Beam {
         let pos = index_of(assets(),asset)
         check asset == base() || (is_some(pos) && present(access[caller]) && wide(lookup(subscriptions(caller),unwrap(pos),0u64)) >= now()) else AccessDenied
     }
-    entry price(caller: Address, asset: Asset, timestamp: u64) -> PriceData? { allow(caller,asset); return at(asset,timestamp) }
-    entry lastprice(caller: Address, asset: Asset) -> PriceData? { allow(caller,asset); return latest_price(asset) }
-    entry prices(caller: Address, asset: Asset, records: u32) -> [PriceData]? { allow(caller,asset); return series(asset,records) }
+    pub fn price(caller: Address, asset: Asset, timestamp: u64) -> PriceData? { allow(caller,asset); return at(asset,timestamp) }
+    pub fn lastprice(caller: Address, asset: Asset) -> PriceData? { allow(caller,asset); return latest_price(asset) }
+    pub fn prices(caller: Address, asset: Asset, records: u32) -> [PriceData]? { allow(caller,asset); return series(asset,records) }
 }

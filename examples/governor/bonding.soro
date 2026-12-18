@@ -10,12 +10,12 @@ contract BondingVotes {
     persistent config: EmissionConfig key 'EMIS_CFG'
     persistent emission: EmissionData key 'EMIS_DATA'
     persistent users[user: Address]: UserEmissionData key [user]
-    entry initialize(token: Address, governor: Address, name: String, symbol: String) {
+    pub fn initialize(token: Address, governor: Address, name: String, symbol: String) {
         check !present(initialized) else AlreadyInitializedError
         setup(governor,call Token(token).decimals(),name,symbol)
         write underlying = token
     }
-    entry deposit(from: Address, amount: i128) {
+    pub fn deposit(from: Address, amount: i128) {
         check amount >= 0i128 else NegativeAmountError
         auth from
         bump()
@@ -23,7 +23,7 @@ contract BondingVotes {
         change(from,amount)
         emit(topics: ['deposit',from],data: amount)
     }
-    entry withdraw(from: Address, amount: i128) {
+    pub fn withdraw(from: Address, amount: i128) {
         check amount >= 0i128 else NegativeAmountError
         auth from
         bump()
@@ -54,7 +54,7 @@ contract BondingVotes {
             extend users[user](threshold: 1900800,to: 2073600)
         }
     }
-    entry claim(address: Address) -> i128 {
+    pub fn claim(address: Address) -> i128 {
         auth address
         accrue(address,read_balance(address),units(supply_word()))
         let old = read_or(users[address],UserEmissionData(index: 0i128,accrued: 0i128))
@@ -65,7 +65,7 @@ contract BondingVotes {
         }
         return old.accrued
     }
-    entry set_emis(tokens: i128, expiration: u64) {
+    pub fn set_emis(tokens: i128, expiration: u64) {
         let governor = require gov else trap
         auth governor
         call Token(require underlying else trap).transfer(governor,self,tokens)

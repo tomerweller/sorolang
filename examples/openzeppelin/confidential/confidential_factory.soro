@@ -46,7 +46,7 @@ contract ConfidentialFactory {
     /// * `compliance` - The token's initial compliance configuration.
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// tokens.
-    view predict_token_address(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig, salt: u32) -> Address {
+    pub view fn predict_token_address(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig, salt: u32) -> Address {
         let args = interop::values(admin, underlying_asset, verifier, auditor, compliance)
         return deployed_address(chain_salt(args, salt))
     }
@@ -59,7 +59,7 @@ contract ConfidentialFactory {
     /// * `manager` - The account granted the `manager` role.
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// allowlists.
-    view predict_allowlist_address(admin: Address, manager: Address, salt: u32) -> Address {
+    pub view fn predict_allowlist_address(admin: Address, manager: Address, salt: u32) -> Address {
         return deployed_address(chain_salt(interop::values(admin, manager), salt))
     }
     /// Deploys a compliant token and returns its address, which is the address
@@ -75,7 +75,7 @@ contract ConfidentialFactory {
     /// `policy` binds an existing policy contract, or none.
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// tokens.
-    entry deploy_token(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig, salt: u32) -> Address {
+    pub fn deploy_token(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig, salt: u32) -> Address {
         let args = interop::values(admin, underlying_asset, verifier, auditor, compliance)
         return deploy(require token_hash else trap, chain_salt(args, salt), args)
     }
@@ -88,7 +88,7 @@ contract ConfidentialFactory {
     /// * `manager` - The account granted the `manager` role.
     /// * `salt` - Caller-chosen value that lets one configuration have several
     /// allowlists.
-    entry deploy_allowlist(admin: Address, manager: Address, salt: u32) -> Address {
+    pub fn deploy_allowlist(admin: Address, manager: Address, salt: u32) -> Address {
         let args = interop::values(admin, manager)
         return deploy(require policy_hash else trap, chain_salt(args, salt), args)
     }
@@ -107,7 +107,7 @@ contract ConfidentialFactory {
     /// * `auditor` - The confidential auditor registry.
     /// * `sac_passthrough` - The token's `compliance.sac_passthrough`.
     /// * `salt` - Caller-chosen value passed to both deployments.
-    entry deploy_allowlist_and_token(policy_admin: Address, policy_manager: Address, token_admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, sac_passthrough: bool, salt: u32) -> (Address,Address) {
+    pub fn deploy_allowlist_and_token(policy_admin: Address, policy_manager: Address, token_admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, sac_passthrough: bool, salt: u32) -> (Address,Address) {
         let policy = deploy_allowlist(policy_admin, policy_manager, salt)
         let compliance = ComplianceConfig(policy: some(policy), sac_passthrough: sac_passthrough)
         let token = deploy_token(token_admin, underlying_asset, verifier, auditor, compliance, salt)

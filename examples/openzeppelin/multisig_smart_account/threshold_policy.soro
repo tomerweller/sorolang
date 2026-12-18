@@ -29,7 +29,7 @@ contract ThresholdPolicy {
     }
     persistent thresholds[account: Address, context: u32]: u32 key ['AccountContext', account, context]
     /// Get the current threshold for a smart account
-    entry get_threshold(context_rule_id: u32, smart_account: Address) -> u32 {
+    pub fn get_threshold(context_rule_id: u32, smart_account: Address) -> u32 {
         let value = require thresholds[smart_account, context_rule_id] else SmartAccountNotInstalled
         extend thresholds[smart_account, context_rule_id](threshold: 501120, to: 518400)
         return value
@@ -41,14 +41,14 @@ contract ThresholdPolicy {
     /// Install the threshold policy for a smart account.
     ///
     /// Stores the threshold configuration for the given context rule.
-    entry install(install_params: SimpleThresholdAccountParams, context_rule: ContextRule, smart_account: Address) {
+    pub fn install(install_params: SimpleThresholdAccountParams, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check !present(thresholds[smart_account, context_rule.id]) else AlreadyInstalled
         store(smart_account, context_rule, install_params.threshold)
         emit SimpleInstalled(smart_account, context_rule.id, install_params.threshold)
     }
     /// Set a new threshold for a smart account
-    entry set_threshold(threshold: u32, context_rule: ContextRule, smart_account: Address) {
+    pub fn set_threshold(threshold: u32, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         store(smart_account, context_rule, threshold)
         emit SimpleThresholdChanged(smart_account, context_rule.id, threshold)
@@ -58,7 +58,7 @@ contract ThresholdPolicy {
     /// Validates that the number of authenticated signers meets the
     /// configured threshold, records that authorization occurred and
     /// emits an event.
-    entry enforce(context: Context, authenticated_signers: [Signer], context_rule: ContextRule, smart_account: Address) {
+    pub fn enforce(context: Context, authenticated_signers: [Signer], context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check len(authenticated_signers) >= get_threshold(context_rule.id, smart_account) else NotAllowed
         emit SimpleEnforced(smart_account, context, context_rule.id, authenticated_signers)
@@ -66,7 +66,7 @@ contract ThresholdPolicy {
     /// Uninstall the threshold policy for a smart account.
     ///
     /// Removes the threshold configuration for the given context rule.
-    entry uninstall(context_rule: ContextRule, smart_account: Address) {
+    pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check present(thresholds[smart_account, context_rule.id]) else SmartAccountNotInstalled
         delete thresholds[smart_account, context_rule.id]

@@ -7,7 +7,7 @@ contract IncrementWithPause {
 
     init(pause: Address) { write guard = pause }
     /// Increment increments an internal counter, and returns the value.
-    entry increment() -> u32 throws Error {
+    pub fn increment() -> u32 throws Error {
         check !call Pause(require guard else trap).paused() else Paused
         let next = (read_or(count, 0)) + 1
         write count = next

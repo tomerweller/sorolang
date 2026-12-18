@@ -4,13 +4,13 @@
 contract WeightedThresholdPolicy {
     use "openzeppelin/weighted_threshold_policy"
     module types = "openzeppelin/account_types"()
-    entry enforce(context: Context, authenticated_signers: [Signer], context_rule: ContextRule, smart_account: Address) {
+    pub fn enforce(context: Context, authenticated_signers: [Signer], context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         let p = require params[smart_account, context_rule.id] else SmartAccountNotInstalled
         check calculate_weight(authenticated_signers, context_rule, smart_account) >= p.threshold else NotAllowed
         emit(topics: ['weighted_enforced', smart_account], data: Enforcement(context: context, context_rule_id: context_rule.id, authenticated_signers: authenticated_signers))
     }
-    entry uninstall(context_rule: ContextRule, smart_account: Address) {
+    pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check present(params[smart_account, context_rule.id]) else SmartAccountNotInstalled
         delete params[smart_account, context_rule.id]

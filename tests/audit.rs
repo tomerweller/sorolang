@@ -40,7 +40,7 @@ fn audit_lock_is_optional_and_independent_of_proofs() {
     assert_eq!(lock(src), lock(&changed));
     let keyed = "contract Example {
         persistent x[id: u32]: u32 key ['A', id]
-        entry read(n: u32) -> u32 { return read_or(x[n], 0) }
+        pub fn read(n: u32) -> u32 { return read_or(x[n], 0) }
     }";
     assert!(run(keyed, &["--lock"]).status.success());
     for edit in [
@@ -89,7 +89,7 @@ fn trace_scope_and_external_arguments_through_helpers() {
     );
     let src = "contract C {
         interface Other { fn ping() }
-        entry act(target: Address) { _ = try call Other(target).ping() }
+        pub fn act(target: Address) { _ = try call Other(target).ping() }
     }";
     let r = audit(src);
     assert!(r.contains("failure recover") && r.contains("ignored-outcome"));
@@ -101,7 +101,7 @@ fn lazy_default_cannot_authorize_a_later_write() {
         "contract Lazy {
         instance x: u32
         fn fallback(user: Address) -> u32 { auth user; return 0 }
-        entry update(user: Address) {
+        pub fn update(user: Address) {
             let v = read_or(x, fallback(user))
             write x = v
         }
@@ -131,7 +131,7 @@ fn bound_callback_writes_even_when_loop_might_be_empty() {
     let src = "contract Loop {
         instance value: u32
         fn step(acc: u32, i: u32) -> u32 { write value = i; return acc }
-        entry run(limit: u32) -> u32 { return repeat(limit, 0, step) }
+        pub fn run(limit: u32) -> u32 { return repeat(limit, 0, step) }
     }";
     let report = audit(src);
     assert!(
@@ -145,7 +145,7 @@ fn distinguish_handover_from_self_appointment() {
     let src = "contract Handover {
         instance owner: Address
         init(who: Address) { write owner = who }
-        entry set_owner(next: Address) {
+        pub fn set_owner(next: Address) {
             auth require owner else trap
             auth next
             write owner = next
@@ -162,7 +162,7 @@ fn distinguish_handover_from_self_appointment() {
 #[test]
 fn inspect_precision_across_let_bindings() {
     let src = "contract Math {
-        entry quote(value: u32, rate: u32) -> u32 {
+        pub fn quote(value: u32, rate: u32) -> u32 {
             let units = value / 100
             return units * rate
         }

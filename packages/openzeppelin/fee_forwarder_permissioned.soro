@@ -33,7 +33,7 @@
         extend indices[token](threshold: 501120, to: 518400)
         extend tokens[index](threshold: 501120, to: 518400)
     }
-    entry enable_fee_token(token: Address, operator: Address) {
+    pub fn enable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
         let index = read_or(count, 0)
         check !present(indices[token]) else FeeTokenAlreadyAllowed
@@ -49,7 +49,7 @@
         write indices[moved] = index
         renew(moved, index)
     }
-    entry disable_fee_token(token: Address, operator: Address) {
+    pub fn disable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
         let index = require indices[token] else FeeTokenNotAllowed
         let last = (read_or(count, 0)) - 1
@@ -59,7 +59,7 @@
         write count = last
         emit FeeTokenAllowlistUpdated(token, false)
     }
-    entry sweep_tokens(token: Address, recipient: Address, operator: Address) -> i128 {
+    pub fn sweep_tokens(token: Address, recipient: Address, operator: Address) -> i128 {
         authorize(operator, 'manager')
         let balance = call Token(token).balance(self)
         check balance != 0i128 else NoTokensToSweep
@@ -73,7 +73,7 @@
     fn validate(expiry: u32) { check expiry >= ledger_sequence else InvalidExpirationLedger }
     /// This function can be invoked only with authorizatons from both sides:
     /// user and relayer.
-    entry forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
+    pub fn forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
         expiration_ledger: u32, target_contract: Address, target_fn: Symbol,
         target_args: [Any], user: Address, relayer: Address) -> Any {
         authorize(relayer, 'executor')

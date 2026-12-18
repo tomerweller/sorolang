@@ -16,11 +16,11 @@ fn export_docs_are_scoped_to_the_published_spec() {
         }
         group Both { read, other }
         /// Original \x20
-        view read(
+        pub view fn read(
             /// Argument \x20
             n: u32
         ) -> u32 { return n }
-        view other() -> u32 { return 2 }
+        pub view fn other() -> u32 { return 2 }
     }"#,
     )
     .unwrap();
@@ -155,7 +155,7 @@ fn export_docs_are_scoped_to_the_published_spec() {
 fn guard_covers_exported_and_local_calls() {
     let src = HARBOR.replacen(
         "errors {",
-        "entry via(to: Address) { mint(to, 1i128) } errors {",
+        "pub fn via(to: Address) { mint(to, 1i128) } errors {",
         1,
     );
     let wasm = soro::compile(&src).unwrap();
@@ -199,12 +199,12 @@ fn qualified_expressions_keep_module_visibility_guards_and_effects() {
         }
         errors { Disabled = 1 }
         view fn enabled() -> bool { return false }
-        entry empty(account: Address) -> bool { return token.balance(account) == 0i128 }
+        pub fn empty(account: Address) -> bool { return token.balance(account) == 0i128 }
     }
     test "guarded" { assert env::fails(empty(env::address(1))) == env::error(1) }"#;
     assert_eq!(soro::run_tests(src).unwrap(), 1);
     for invalid in [
-        src.replace("entry empty", "view empty"),
+        src.replace("pub fn empty", "pub view fn empty"),
         src.replace("token.balance(account)", "token.add(0i128, 0i128)"),
         src.replace("token.balance(account)", "balance(account)"),
         src.replace("token.balance(account)", "token.balance(1)"),
@@ -226,11 +226,11 @@ fn reject_incomplete_policies_and_hidden_access() {
         ),
         HARBOR.replace(
             "export mint",
-            "entry bypass() { token.issue(self, 100i128) } export mint",
+            "pub fn bypass() { token.issue(self, 100i128) } export mint",
         ),
         HARBOR.replace(
             "export mint",
-            "entry bypass() { token.init(self, 100i128) } export mint",
+            "pub fn bypass() { token.init(self, 100i128) } export mint",
         ),
     ] {
         assert!(soro::compile(&src).is_err(), "{src}")
@@ -302,10 +302,10 @@ fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
         r#"contract Child {
         errors Inner { Denied = 301 }
         instance val: u32
-        entry checked() { check false else Denied }
-        entry required() -> u32 { return require val else Denied }
-        entry failed() -> u32 { return fail Denied }
-        entry guarded() {}
+        pub fn checked() { check false else Denied }
+        pub fn required() -> u32 { return require val else Denied }
+        pub fn failed() -> u32 { return fail Denied }
+        pub fn guarded() {}
     }"#,
     )
     .unwrap();
@@ -381,7 +381,7 @@ fn throws_checks_defining_scope_and_reexported_policy() {
     let child = root.join("child.soro");
     let inner = "contract Child {
         errors Inner { Denied = 301 }
-        entry checked() throws Inner { check false else Denied }
+        pub fn checked() throws Inner { check false else Denied }
     }";
     fs::write(&child, inner).unwrap();
     let parent = r#"contract Parent {
@@ -390,7 +390,7 @@ fn throws_checks_defining_scope_and_reexported_policy() {
         view fn allowed() -> bool { return false }
         policy child { always: checked }
         export checked from child
-        entry call_child() throws Inner { child.checked() }
+        pub fn call_child() throws Inner { child.checked() }
     }"#;
     let compile = |src: &str| soro::Source::new(src, &root).compile(30);
     compile(parent).unwrap();
@@ -513,7 +513,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     for namespace in ["stellar", "std"] {
         let package = root.join("packages").join(namespace);
         fs::create_dir_all(&package).unwrap();
-        fs::write(package.join("local.soro"), "entry surprise() {}").unwrap();
+        fs::write(package.join("local.soro"), "pub fn surprise() {}").unwrap();
         let source = format!(r#"contract App {{ use "{namespace}/local" }}"#);
         assert!(
             soro::Source::new(&source, &app)
@@ -536,7 +536,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     let src = r#"contract App {
         use "local-math/math"
         use "./helper"
-        view get() -> u32 { return value() }
+        pub view fn get() -> u32 { return value() }
     } test "answer" { assert get() == 7 }"#;
     fs::write(app.join("main.soro"), src).unwrap();
     let project = soro::Source::new(src, &app);
@@ -546,7 +546,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
         soro::compile(
             r#"contract App {
         view fn value() -> u32 { return 7 }
-        view get() -> u32 { return value() }
+        pub view fn get() -> u32 { return value() }
     }"#
         )
         .unwrap()
@@ -570,7 +570,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     // A vendored module can use another module relative to its own file.
     fs::write(
         lib.join("inner.soro"),
-        "contract Inner { view number() -> u32 { return 7 } }",
+        "contract Inner { pub view fn number() -> u32 { return 7 } }",
     )
     .unwrap();
     fs::write(
@@ -602,7 +602,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     // The parent must not supply a missing dependency of a vendored module.
     fs::write(
         lib.join("inner.soro"),
-        "contract Inner { view number() -> u32 { return accidental() } }",
+        "contract Inner { pub view fn number() -> u32 { return accidental() } }",
     )
     .unwrap();
     let capture = nested.replace(
@@ -659,20 +659,20 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
             instance step: u32
             const Color = 7
             enum Color { Red, Blue }
-            view tag() -> u32 {
+            pub view fn tag() -> u32 {
                 return match Color.Red { Red => Color, Blue => 0 }
             }
             view fn wide(n: u32, extra: u32) -> u32 { return n + extra }
             view fn repeat() -> u32 { return 1 }
-            view convert(n: u32) -> i128 {
+            pub view fn convert(n: u32) -> i128 {
                 return wide(wide(n, repeat()))
             }
-            view inc(amount: u32) -> u32 {
+            pub view fn inc(amount: u32) -> u32 {
                 let next = amount + 1
                 return repeat(2, next, add_one)
             }
             view fn add_one(acc: u32, i: u32) -> u32 { return acc + i }
-            entry bump() -> u32 {
+            pub fn bump() -> u32 {
                 let v = read_or(long_key, 0) + 1
                 write long_key = v
                 return v
@@ -688,7 +688,7 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
         module m = "./child"()
         policy m { always: bump }
         export inc, bump, convert, tag from m
-        view parent_next() -> u32 { return next }
+        pub view fn parent_next() -> u32 { return next }
     }
     test "hygiene" {
         assert inc(10) == 12

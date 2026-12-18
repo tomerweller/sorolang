@@ -7,7 +7,7 @@ contract Totals {
     view fn add(acc: u32, item: u32, index: u32) -> u32 {
         return acc + item
     }
-    view sum(n: u32) -> u32 {
+    pub view fn sum(n: u32) -> u32 {
         let items = [1, 2]
         return fold(items.append(n), 0, add)
     }
@@ -31,11 +31,11 @@ Invalid sequence indices trap. Use `key in scores` to check map membership. `sco
 
 ```soro
 contract Defaults {
-    view read(n: u32?) -> u32 {
+    pub view fn read(n: u32?) -> u32 {
         let scores = ['alice': 7]
         return n ?? (scores['bob'] ?? 0)
     }
-    view empty() -> [u32: u32] { return [:] }
+    pub view fn empty() -> [u32: u32] { return [:] }
 }
 test "present and absent" {
     assert read(7) == 7
@@ -60,7 +60,7 @@ Use `repeat_while(limit, initial, keep, step)` to stop early. Before each step, 
 contract Search {
     view fn keep(n: u32, i: u32) -> bool { return n < 10 }
     view fn double(n: u32, i: u32) -> u32 { return n * 2 }
-    view first(limit: u32) -> u32 {
+    pub view fn first(limit: u32) -> u32 {
         return repeat_while(limit, 1, keep, double)
     }
 }
@@ -73,7 +73,7 @@ test "stop at the bound or the first power at least ten" {
 ```soro
 contract Powers {
     view fn twice(acc: u32, i: u32) -> u32 { return acc * 2 }
-    view power(n: u32) -> u32 { return repeat(n, 1, twice) }
+    pub view fn power(n: u32) -> u32 { return repeat(n, 1, twice) }
 }
 test "powers" {
     assert power(0) == 1

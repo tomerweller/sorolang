@@ -30,11 +30,11 @@ contract PoolFactory {
         extend deployed[pool](threshold: 1728000, to: 2073600)
         return value
     }
-    entry is_pool(pool_address: Address) -> bool {
+    pub fn is_pool(pool_address: Address) -> bool {
         renew()
         return if present(deployed[pool_address]) { registered(pool_address) } else { false }
     }
-    entry deploy(admin: Address, name: String, salt: Bytes32, oracle: Address,
+    pub fn deploy(admin: Address, name: String, salt: Bytes32, oracle: Address,
                   backstop_take_rate: u32, max_positions: u32, min_collateral: i128) -> Address {
         auth admin
         renew()

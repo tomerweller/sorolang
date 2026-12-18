@@ -7,20 +7,20 @@ def account_storage_tests(package, helper, run, root):
     # These suites call storage functions directly, without the trait's self
     # authorization. Keep production auth in the separate signed-entry suite.
     code = helper.read_text().replace("        auth self\n", "")
-    code = code.replace("authorize(", "entry do_check_auth(")
-    code = code.replace("view fn validate_ids(", "view validate_signers_and_policies(")
+    code = code.replace("authorize(", "pub fn do_check_auth(")
+    code = code.replace("view fn validate_ids(", "pub view fn validate_signers_and_policies(")
     code = code.replace("validate_ids(", "validate_signers_and_policies(")
     code = code.replace("fn authenticate(", "fn check_signature(").replace(", authenticate)", ", check_signature)")
     code = code.rstrip()[:-1] + """
-    entry validate_no_canonical_duplicates(signers: [Signer]) {
+    pub fn validate_no_canonical_duplicates(signers: [Signer]) {
         checks.validate_unique(signers)
     }
-    entry get_validated_context_by_id(context: Context, signers: [Signer], id: u32) -> (ContextRule, Context, [Signer]) {
+    pub fn get_validated_context_by_id(context: Context, signers: [Signer], id: u32) -> (ContextRule, Context, [Signer]) {
         let start = Plan(ids: [id], supplied: signers, allowed: [] as [Signer], contexts: [] as [Validated])
         let v = get(resolve(start, context, 0).contexts, 0)
         return (v.rule, v.context, v.matched)
     }
-    entry authenticate(preimage: AuthDigestPreimage, signer: Signer, sig: Bytes) {
+    pub fn authenticate(preimage: AuthDigestPreimage, signer: Signer, sig: Bytes) {
         let signatures = put([:] as [Signer: Bytes], signer, sig)
         let a = Authentication(preimage: preimage, signatures: signatures, allowed: [signer], contexts: [] as [Context])
         let checked = check_signature(a, signer, 0)

@@ -19,7 +19,7 @@ contract NftRoyalties {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
-    entry mint(to: Address) -> u32 {
+    pub fn mint(to: Address) -> u32 {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
@@ -29,7 +29,7 @@ contract NftRoyalties {
         nft.mint_with_id(to, id)
         return id
     }
-    entry mint_with_royalty(to: Address, receiver: Address, basis_points: u32) -> u32 {
+    pub fn mint_with_royalty(to: Address, receiver: Address, basis_points: u32) -> u32 {
         let id = mint(to)
         set_specific(id, receiver, basis_points)
         return id

@@ -8,15 +8,15 @@ instance metadata: TokenMetadata key 'METADATA'
 persistent balances[user: Address]: i128 key ['Balance', user]
 temporary grants[k: AllowanceDataKey]: AllowanceValue key ['Allowance', k]
 
-view decimals() -> u32 { return (require metadata else trap).decimal }
-view name() -> String { return (require metadata else trap).name }
-view symbol() -> String { return (require metadata else trap).symbol }
-entry balance(id: Address) -> i128 {
+pub view fn decimals() -> u32 { return (require metadata else trap).decimal }
+pub view fn name() -> String { return (require metadata else trap).name }
+pub view fn symbol() -> String { return (require metadata else trap).symbol }
+pub fn balance(id: Address) -> i128 {
     bump()
     if present(balances[id]) { keep(id) }
     return read_or(balances[id], 0i128)
 }
-entry allowance(from: Address, spender: Address) -> i128 {
+pub fn allowance(from: Address, spender: Address) -> i128 {
     bump()
     let key = AllowanceDataKey(from: from, spender: spender)
     let grant = read_or(grants[key], AllowanceValue(amount: 0i128, expiration_ledger: 0))
@@ -29,7 +29,7 @@ fn save_grant(key: AllowanceDataKey, amount: i128, end: u32) {
         extend grants[key](threshold: ttl, to: ttl)
     }
 }
-entry approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+pub fn approve(from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
     auth from
     nonnegative(amount)
     bump()
@@ -63,13 +63,13 @@ fn move(from: Address, to: Address, amount: i128) {
     after_move(from, to)
     emit(topics: ['transfer', from, to], data: amount)
 }
-entry transfer(from: Address, to: Address, amount: i128) {
+pub fn transfer(from: Address, to: Address, amount: i128) {
     auth from
     nonnegative(amount)
     before_move(from, to)
     move(from, to, amount)
 }
-entry transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
     auth spender
     nonnegative(amount)
     before_move(from, to)
@@ -81,12 +81,12 @@ fn destroy(from: Address, amount: i128) {
     reduce(amount)
     emit(topics: ['burn', from], data: amount)
 }
-entry burn(from: Address, amount: i128) {
+pub fn burn(from: Address, amount: i128) {
     auth from
     nonnegative(amount)
     destroy(from, amount)
 }
-entry burn_from(spender: Address, from: Address, amount: i128) {
+pub fn burn_from(spender: Address, from: Address, amount: i128) {
     auth spender
     nonnegative(amount)
     spend(spender, from, amount)

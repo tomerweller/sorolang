@@ -17,42 +17,42 @@ contract CountryRestrict {
         roles.init(admin, [manager], ['manager'], [] as [Address])
         countries.init()
     }
-    view name() -> String { return "CountryRestrictModule" }
+    pub view fn name() -> String { return "CountryRestrictModule" }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
-    entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
         countries.set_controller(token, compliance)
     }
-    entry set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
+    pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
         authorize(operator)
         countries.set_registry(token, irs)
     }
-    entry add_country_restriction(token: Address, country: u32, operator: Address) {
+    pub fn add_country_restriction(token: Address, country: u32, operator: Address) {
         authorize(operator)
         countries.restrict(token, [country])
     }
-    entry remove_country_restriction(token: Address, country: u32, operator: Address) {
+    pub fn remove_country_restriction(token: Address, country: u32, operator: Address) {
         authorize(operator)
         countries.unrestrict(token, [country])
     }
-    entry batch_restrict_countries(token: Address, countries: [u32], operator: Address) {
+    pub fn batch_restrict_countries(token: Address, countries: [u32], operator: Address) {
         authorize(operator)
         countries.restrict(token, countries)
     }
-    entry batch_unrestrict_countries(token: Address, countries: [u32], operator: Address) {
+    pub fn batch_unrestrict_countries(token: Address, countries: [u32], operator: Address) {
         authorize(operator)
         countries.unrestrict(token, countries)
     }
-    entry on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         countries.transfer(token, to.address, kind, true)
     }
-    entry on_created(to: AccountSnapshot, amount: i128, token: Address) {
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
         countries.receive(token, to.address, true)
     }
-    entry on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
 }

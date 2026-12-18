@@ -24,11 +24,11 @@ contract OzTokenBinder {
     /// # Arguments
     ///
     /// * `e` - The Soroban environment
-    entry linked_tokens() -> [Address] {
+    pub fn linked_tokens() -> [Address] {
         if present(bound) { extend bound(threshold: 501120, to: 518400) }
         return read_or(bound, [] as [Address])
     }
-    entry bind_token(token: Address) {
+    pub fn bind_token(token: Address) {
         let old = linked_tokens()
         check !contains(old, token) else TokenAlreadyBound
         check len(old) < 75 else MaxTokensReached
@@ -49,13 +49,13 @@ contract OzTokenBinder {
         emit TokenBound(token)
         return next
     }
-    entry bind_tokens(tokens: [Address]) {
+    pub fn bind_tokens(tokens: [Address]) {
         let old = linked_tokens()
         check len(old) + len(tokens) <= 75 else MaxTokensReached
         write bound = if len(old) == 0 { fold(tokens, old, first_batch) }
             else { fold(fold(tokens, [] as [Address], unique), old, bind) }
     }
-    entry unbind_token(token: Address) {
+    pub fn unbind_token(token: Address) {
         let old = linked_tokens()
         let index = index_of(old, token)
         check is_some(index) else TokenNotFound

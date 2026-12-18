@@ -6,19 +6,19 @@ contract Token {
     fn keep(id: Address) { extend balances[id](threshold: 501120, to: 518400) }
     instance owner: Address key ['Admin']
     fn reduce(amount: i128) {}
-    entry initialize(admin: Address, decimal: u32, name: String, symbol: String) {
+    pub fn initialize(admin: Address, decimal: u32, name: String, symbol: String) {
         check !present(owner) && decimal <= 255 else trap
         write owner = admin
         write metadata = TokenMetadata(decimal: decimal, name: name, symbol: symbol)
     }
-    entry mint(to: Address, amount: i128) {
+    pub fn mint(to: Address, amount: i128) {
         nonnegative(amount)
         let admin = require owner else trap
         auth admin
         credit(to, amount)
         emit(topics: ['mint', admin, to], data: amount)
     }
-    entry set_admin(new_admin: Address) {
+    pub fn set_admin(new_admin: Address) {
         let admin = require owner else trap
         auth admin
         bump()

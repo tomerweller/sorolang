@@ -11,12 +11,12 @@ contract ProviderSwapFeeFactory {
         write router_id = router
         write code = swap_fee_contract_wasm
     }
-    entry set_swap_fee_contract_wasm(admin: Address, swap_fee_contract_wasm: Bytes32) {
+    pub fn set_swap_fee_contract_wasm(admin: Address, swap_fee_contract_wasm: Bytes32) {
         authorize(admin)
         write code = swap_fee_contract_wasm
         emit(topics: ['set_wasm'], data: [swap_fee_contract_wasm])
     }
-    entry deploy_swap_fee_contract(operator: Address, fee_destination: Address, max_max_swap_fee_fraction: u32) -> Address {
+    pub fn deploy_swap_fee_contract(operator: Address, fee_destination: Address, max_max_swap_fee_fraction: u32) -> Address {
         auth operator
         bump()
         let n = read_or(nonce[operator], 0)

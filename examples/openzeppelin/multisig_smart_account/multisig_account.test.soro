@@ -949,15 +949,15 @@ fixture account {
 fixture storage {
     init() { checks.init() }
     expose validate_ids
-    entry validate_no_canonical_duplicates(signers: [Signer]) {
+    pub fn validate_no_canonical_duplicates(signers: [Signer]) {
         checks.validate_unique(signers)
     }
-    entry get_validated_context_by_id(context: Context, signers: [Signer], id: u32) -> (ContextRule,Context,[Signer]) {
+    pub fn get_validated_context_by_id(context: Context, signers: [Signer], id: u32) -> (ContextRule,Context,[Signer]) {
         let start = Plan(ids: [id], supplied: signers, allowed: [] as [Signer], contexts: [] as [Validated])
         let v = get(resolve(start, context, 0).contexts, 0)
         return (v.rule, v.context, v.matched)
     }
-    entry test_authenticate(preimage: AuthDigestPreimage, signer: Signer, sig: Bytes) {
+    pub fn test_authenticate(preimage: AuthDigestPreimage, signer: Signer, sig: Bytes) {
         let signatures = put([:] as [Signer: Bytes], signer, sig)
         let a = Authentication(preimage: preimage, signatures: signatures, allowed: [signer], contexts: [] as [Context])
         let checked = authenticate(a, signer, 0)

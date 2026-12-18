@@ -37,31 +37,31 @@ contract OzFungible {
     persistent balances[user: Address]: i128 key ['Balance', user]
     temporary grants[k: AllowanceKey]: AllowanceData key ['Allowance', k]
     init() {}
-    entry set_metadata(precision: u32, name: String, symbol: String) { write metadata = Metadata(decimals: precision, name: name, symbol: symbol) }
+    pub fn set_metadata(precision: u32, name: String, symbol: String) { write metadata = Metadata(decimals: precision, name: name, symbol: symbol) }
     /// Returns the number of decimals used to represent amounts of this token.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    view decimals() -> u32 { return (require metadata else UnsetMetadata).decimals }
+    pub view fn decimals() -> u32 { return (require metadata else UnsetMetadata).decimals }
     /// Returns the name for this token.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    view name() -> String { return (require metadata else UnsetMetadata).name }
+    pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
     /// Returns the symbol for this token.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    view symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
     /// Returns the total amount of tokens in circulation.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    entry total_supply() -> i128 {
+    pub fn total_supply() -> i128 {
         if present(supply) { extend supply(threshold: 501120, to: 518400) }
         return read_or(supply, 0i128)
     }
@@ -71,7 +71,7 @@ contract OzFungible {
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address for which the balance is being queried.
-    entry balance(account: Address) -> i128 {
+    pub fn balance(account: Address) -> i128 {
         if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
         return read_or(balances[account], 0i128)
     }
@@ -88,15 +88,15 @@ contract OzFungible {
         check funds >= amount else InsufficientBalance
         write balances[from] = funds - amount
     }
-    entry issue(to: Address, amount: i128) {
+    pub fn issue(to: Address, amount: i128) {
         increase_supply(amount)
         issue_untracked(to, amount)
     }
-    entry increase_supply(amount: i128) {
+    pub fn increase_supply(amount: i128) {
         check amount >= 0i128 else LessThanZero
         write supply = add(total_supply(), amount)
     }
-    entry issue_untracked(to: Address, amount: i128) {
+    pub fn issue_untracked(to: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
         credit(to, amount)
         emit(topics: ['mint', to], data: Amount(amount: amount))
@@ -113,7 +113,7 @@ contract OzFungible {
     /// * `e` - Access to Soroban environment.
     /// * `owner` - The address holding the tokens.
     /// * `spender` - The address authorized to spend the tokens.
-    view allowance(owner: Address, spender: Address) -> i128 {
+    pub view fn allowance(owner: Address, spender: Address) -> i128 {
         return read(AllowanceKey(owner: owner, spender: spender)).amount
     }
     fn renew(key: AllowanceKey, ttl: u32) { extend grants[key](threshold: ttl, to: ttl) }
@@ -147,7 +147,7 @@ contract OzFungible {
     ///
     /// * topics - `["approve", owner: Address, spender: Address]`
     /// * data - `[amount: i128, live_until_ledger: u32]`
-    entry approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+    pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         auth owner
         grant(AllowanceKey(owner: owner, spender: spender), amount, live_until_ledger)
         emit(topics: ['approve', owner, spender], data: AllowanceData(amount: amount, live_until_ledger: live_until_ledger))
@@ -166,17 +166,17 @@ contract OzFungible {
     }
     // Vault entry points authenticate the operator and emit Deposit/Withdraw
     // instead of the mint/burn events used by standalone fungible tokens.
-    entry issue_shares(receiver: Address, shares: i128) {
+    pub fn issue_shares(receiver: Address, shares: i128) {
         increase_supply(shares)
         credit(receiver, shares)
     }
-    entry redeem_shares(owner: Address, operator: Address, shares: i128) {
+    pub fn redeem_shares(owner: Address, operator: Address, shares: i128) {
         _ = if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
         decrease(shares)
     }
     // The composing contract authenticates first, then runs its compliance
     // hook between the ledger update and the transfer event.
-    entry move_authorized(from: Address, to: Address, amount: i128, spender: Address?) {
+    pub fn move_authorized(from: Address, to: Address, amount: i128, spender: Address?) {
         _ = if is_some(spender) { spend_authorized(unwrap(spender), from, amount) } else { debit(from, amount) }
         credit(to, amount)
     }
@@ -207,7 +207,7 @@ contract OzFungible {
     /// * data - `amount: i128` (when `to` has no muxed ID)
     /// * data - `{to_muxed_id: Option<u64>, amount: i128}` (when `to` has a
     /// muxed ID)
-    entry transfer(from: Address, to: MuxedAddress, amount: i128) {
+    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         auth from
         debit(from, amount)
         let dest = address(to)
@@ -240,7 +240,7 @@ contract OzFungible {
     ///
     /// * topics - `["transfer", from: Address, to: Address]`
     /// * data - `[amount: i128]`
-    entry transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(spender, from, amount)
         credit(to, amount)
         plain(from, to, amount)
@@ -273,7 +273,7 @@ contract OzFungible {
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[amount: i128]`
-    entry burn(from: Address, amount: i128) {
+    pub fn burn(from: Address, amount: i128) {
         burn_untracked(from, amount)
         decrease(amount)
     }
@@ -301,16 +301,16 @@ contract OzFungible {
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[amount: i128]`
-    entry burn_from(spender: Address, from: Address, amount: i128) {
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
         burn_from_untracked(spender, from, amount)
         decrease(amount)
     }
-    entry burn_untracked(from: Address, amount: i128) {
+    pub fn burn_untracked(from: Address, amount: i128) {
         auth from
         debit(from, amount)
         emit(topics: ['burn', from], data: Amount(amount: amount))
     }
-    entry burn_from_untracked(spender: Address, from: Address, amount: i128) {
+    pub fn burn_from_untracked(spender: Address, from: Address, amount: i128) {
         spend(spender, from, amount)
         emit(topics: ['burn', from], data: Amount(amount: amount))
     }

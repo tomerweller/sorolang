@@ -16,11 +16,11 @@ contract Pool {
         write ra = 0i128
         write rb = 0i128
     }
-    view balance_shares(user: Address) -> i128 { return read_or(shares[user], 0i128) }
-    view get_rsrvs() -> (i128,i128) { return (require ra else trap, require rb else trap) }
+    pub view fn balance_shares(user: Address) -> i128 { return read_or(shares[user], 0i128) }
+    pub view fn get_rsrvs() -> (i128,i128) { return (require ra else trap, require rb else trap) }
     view fn min(a: i128, b: i128) -> i128 { return if a < b { a } else { b } }
 
-    entry deposit(to: Address, desired_a: i128, min_a: i128, desired_b: i128, min_b: i128) {
+    pub fn deposit(to: Address, desired_a: i128, min_a: i128, desired_b: i128, min_b: i128) {
         auth to
         let a = require ra else trap
         let b = require rb else trap
@@ -48,7 +48,7 @@ contract Pool {
         let delta = balance - reserve - out
         return 1000i128 * reserve + (if delta > 0i128 { 997i128 } else { 1000i128 }) * delta
     }
-    entry swap(to: Address, buy_a: bool, out: i128, in_max: i128) {
+    pub fn swap(to: Address, buy_a: bool, out: i128, in_max: i128) {
         auth to
         let a = require ra else trap
         let b = require rb else trap
@@ -73,7 +73,7 @@ contract Pool {
         write rb = next_b
     }
 
-    entry withdraw(to: Address, share_amount: i128, min_a: i128, min_b: i128) -> (i128,i128) {
+    pub fn withdraw(to: Address, share_amount: i128, min_a: i128, min_b: i128) -> (i128,i128) {
         auth to
         let owned = balance_shares(to)
         check share_amount > 0i128 && owned >= share_amount else trap

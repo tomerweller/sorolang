@@ -36,7 +36,7 @@ test "groth16_verifier/contracts/bn254_verifier::caller_rejects_noncanonical_pub
 }
 
 fixture caller {
-    view canonical(input: Bytes32) -> bool {
+    pub view fn canonical(input: Bytes32) -> bool {
         return from_be(bytes(input)) < from_be(bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001")))
     }
 }

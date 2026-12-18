@@ -9,11 +9,11 @@ contract Upgrader {
         OwnerAlreadySet = 2102
     }
     init(owner: Address) { write admin = owner }
-    entry upgrade(contract_address: Address, operator: Address, wasm_hash: Bytes32) {
+    pub fn upgrade(contract_address: Address, operator: Address, wasm_hash: Bytes32) {
         auth require admin else OwnerNotSet
         call Target(contract_address).upgrade(wasm_hash, operator)
     }
-    entry upgrade_and_migrate(contract_address: Address, operator: Address, wasm_hash: Bytes32, migration_data: [Any]) {
+    pub fn upgrade_and_migrate(contract_address: Address, operator: Address, wasm_hash: Bytes32, migration_data: [Any]) {
         auth require admin else OwnerNotSet
         call Target(contract_address).upgrade(wasm_hash, operator)
         let result = interop::invoke(contract_address, 'migrate', migration_data)

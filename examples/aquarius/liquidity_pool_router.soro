@@ -35,27 +35,27 @@ contract LiquidityPoolRouter {
     enum LiquidityPoolType: u32 { MissingPool = 0, ConstantProduct = 1, StableSwap = 2, Custom = 3 }
     record LiquidityPoolData { address: Address, pool_type: LiquidityPoolType }
     persistent registry[hash: Bytes32]: [Bytes32: LiquidityPoolData] key ['TokensSetPools', hash]
-    entry init_admin(account: Address) {
+    pub fn init_admin(account: Address) {
         bump()
         check !present(owner) else AdminAlreadySet
         write owner = account
     }
-    entry set_token_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write lp_code = new_hash }
-    entry set_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write standard_code = new_hash }
-    entry set_stableswap_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write stable_code = new_hash }
-    entry set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
-    view get_plane() -> Address { return require plane_id else ValueNotInitialized }
-    entry configure_init_pool_payment(admin: Address, token: Address, standard_pool_amount: u128, stable_pool_amount: u128, to: Address) {
+    pub fn set_token_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write lp_code = new_hash }
+    pub fn set_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write standard_code = new_hash }
+    pub fn set_stableswap_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write stable_code = new_hash }
+    pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
+    pub view fn get_plane() -> Address { return require plane_id else ValueNotInitialized }
+    pub fn configure_init_pool_payment(admin: Address, token: Address, standard_pool_amount: u128, stable_pool_amount: u128, to: Address) {
         authorize(admin)
         write payment_token = token
         write standard_price = standard_pool_amount
         write stable_price = stable_pool_amount
         write recipient = to
     }
-    view get_init_pool_payment_token() -> Address { return require payment_token else ValueNotInitialized }
-    view get_init_pool_payment_address() -> Address { return require recipient else ValueNotInitialized }
-    view get_standard_pool_payment_amount() -> u128 { return require standard_price else ValueNotInitialized }
-    view get_stable_pool_payment_amount() -> u128 { return require stable_price else ValueNotInitialized }
+    pub view fn get_init_pool_payment_token() -> Address { return require payment_token else ValueNotInitialized }
+    pub view fn get_init_pool_payment_address() -> Address { return require recipient else ValueNotInitialized }
+    pub view fn get_standard_pool_payment_amount() -> u128 { return require standard_price else ValueNotInitialized }
+    pub view fn get_stable_pool_payment_amount() -> u128 { return require stable_price else ValueNotInitialized }
     view fn ordered(prev: Address, token: Address, i: u32) -> Address {
         check i == 0 || prev <= token else TokensNotSorted
         check i == 0 || prev != token else DuplicatesNotAllowed
@@ -75,29 +75,29 @@ contract LiquidityPoolRouter {
         let entries = read_or(registry[key],[:] as [Bytes32: LiquidityPoolData])
         return fold(keys(entries),Pools(entries: entries,addresses: [:] as [Bytes32: Address],stable: 0),collect_pool)
     }
-    view get_pools(tokens: [Address]) -> [Bytes32: Address] {
+    pub view fn get_pools(tokens: [Address]) -> [Bytes32: Address] {
         return registered(key_for(tokens)).addresses
     }
-    view get_pool(tokens: [Address], pool_index: Bytes32) -> Address {
+    pub view fn get_pool(tokens: [Address], pool_index: Bytes32) -> Address {
         let pools = get_pools(tokens)
         check contains(keys(pools),pool_index) else PoolError.PoolNotFound
         return lookup(pools,pool_index,self)
     }
-    view get_tokens_sets_count() -> u128 { return read_or(count,0u128) }
-    view get_tokens(index: u128) -> [Address] { return require sets[index] else ValueNotInitialized }
+    pub view fn get_tokens_sets_count() -> u128 { return read_or(count,0u128) }
+    pub view fn get_tokens(index: u128) -> [Address] { return require sets[index] else ValueNotInitialized }
     struct Page { start: u128, rows: [([Address],[Bytes32: Address])] }
     view fn page(p: Page, i: u32) -> Page {
         let k = p.start+as_u128(wide(i))
         let tokens = get_tokens(k)
         return Page(rows: push(p.rows,(tokens,get_pools(tokens))), ..p)
     }
-    view get_pools_for_tokens_range(start: u128, end: u128) -> [([Address],[Bytes32: Address])] {
+    pub view fn get_pools_for_tokens_range(start: u128, end: u128) -> [([Address],[Bytes32: Address])] {
         let p = Page(start: start,rows: [] as [([Address],[Bytes32: Address])])
         let n = if end <= start { 0u128 } else { end-start }
         check n <= get_tokens_sets_count() else ValueNotInitialized
         return repeat(as_u32(as_i128(n)),p,page).rows
     }
-    entry remove_pool(user: Address, tokens: [Address], pool_hash: Bytes32) {
+    pub fn remove_pool(user: Address, tokens: [Address], pool_hash: Bytes32) {
         operate(user)
         let key = key_for(tokens)
         let pools = registered(key).entries
@@ -153,7 +153,7 @@ contract LiquidityPoolRouter {
         return pool
     }
     view fn power(v: (u128,u128), i: u32) -> (u128,u128) { return (get(v,0)*get(v,1),get(v,1)) }
-    entry init_standard_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
+    pub fn init_standard_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
         auth user
         _ = fold(tokens,0,validate)
         let pools = get_pools(tokens)
@@ -162,7 +162,7 @@ contract LiquidityPoolRouter {
         let pool = if contains(keys(pools),id) { lookup(pools,id,self) } else { deploy_pool(user,tokens,fee_fraction,false,id) }
         return (id,pool)
     }
-    entry init_stableswap_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
+    pub fn init_stableswap_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
         auth user
         _ = fold(tokens,0,validate)
         _ = key_for(tokens)

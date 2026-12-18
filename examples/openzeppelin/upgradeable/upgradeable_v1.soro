@@ -34,7 +34,7 @@ contract TokenV1 {
         token.set_metadata(7, "My Token", "MTK")
         issue_legacy(admin, initial_supply)
     }
-    view total_supply() -> i128 { return read_or(legacy, 0i128) }
+    pub view fn total_supply() -> i128 { return read_or(legacy, 0i128) }
     fn issue_legacy(to: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
         let before = total_supply()
@@ -42,20 +42,20 @@ contract TokenV1 {
         write legacy = before + amount
         token.issue_untracked(to, amount)
     }
-    entry mint(to: Address, amount: i128, caller: Address) {
+    pub fn mint(to: Address, amount: i128, caller: Address) {
         check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
         auth caller
         issue_legacy(to, amount)
     }
-    entry burn(from: Address, amount: i128) {
+    pub fn burn(from: Address, amount: i128) {
         token.burn_untracked(from, amount)
         write legacy = total_supply() - amount
     }
-    entry burn_from(spender: Address, from: Address, amount: i128) {
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
         token.burn_from_untracked(spender, from, amount)
         write legacy = total_supply() - amount
     }
-    entry upgrade(new_wasm_hash: Bytes32, operator: Address) {
+    pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
         upgrade new_wasm_hash

@@ -2,8 +2,8 @@ use std::path::Path;
 
 const TALLIES: &str = "contract Counts {
     persistent totals[user: Address]: u32 key ['Counter', user]
-    view total(user: Address) -> u32 { return read_or(totals[user], 0) }
-    entry increment(user: Address, value: u32) -> u32 { return value }
+    pub view fn total(user: Address) -> u32 { return read_or(totals[user], 0) }
+    pub fn increment(user: Address, value: u32) -> u32 { return value }
     spec {
         increment(user, value) {
             ensures authorized(user)
@@ -48,7 +48,7 @@ fn specifications_are_erased() {
 #[test]
 fn plain_address_rule_arguments_do_not_narrow_muxed_inputs() {
     let src = r#"contract Pay {
-        entry pay(to: MuxedAddress) {}
+        pub fn pay(to: MuxedAddress) {}
         spec { rule plain(to: Address) { call pay(to); assert true } }
     }"#;
     soro::emit_certora(src).unwrap();
@@ -65,8 +65,8 @@ fn plain_address_rule_arguments_do_not_narrow_muxed_inputs() {
     }
     let wrong_key = src
         .replace(
-            "entry pay",
-            "persistent n[k: MuxedAddress]: u32 key ['N', k]\n entry pay",
+            "pub fn pay",
+            "persistent n[k: MuxedAddress]: u32 key ['N', k]\n pub fn pay",
         )
         .replace(
             "call pay(to)",

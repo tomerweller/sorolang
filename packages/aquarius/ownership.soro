@@ -37,12 +37,12 @@
         schedule(role, ledger_timestamp + 259200u64)
         if role == 'Admin' { write successor = candidate } else { write rescue = candidate }
     }
-    entry commit_transfer_ownership(admin: Address, role_name: Symbol, new_address: Address) {
+    pub fn commit_transfer_ownership(admin: Address, role_name: Symbol, new_address: Address) {
         authorize(admin)
         nominate(role_name, new_address)
         emit(topics: ['commit_transfer_ownership', role_name], data: [new_address])
     }
-    entry get_future_address(role_name: Symbol) -> Address {
+    pub fn get_future_address(role_name: Symbol) -> Address {
         let active = pending(role_name) != 0u64
         return if role_name == 'Admin' {
             if active { require successor else NoActionActive } else { require owner else RoleNotFound }
@@ -59,15 +59,15 @@
         if role == 'Admin' { write owner = next } else { write emergency = next }
         return next
     }
-    entry apply_transfer_ownership(admin: Address, role_name: Symbol) {
+    pub fn apply_transfer_ownership(admin: Address, role_name: Symbol) {
         authorize(admin)
         let next = accept(role_name)
         emit(topics: ['apply_transfer_ownership', role_name], data: [next])
     }
-    entry revert_transfer_ownership(admin: Address, role_name: Symbol) {
+    pub fn revert_transfer_ownership(admin: Address, role_name: Symbol) {
         authorize(admin)
         _ = pending(role_name)
         schedule(role_name, 0u64)
         emit(topics: ['revert_transfer_ownership', role_name], data: unit)
     }
-    view version() -> u32 { return 150 }
+    pub view fn version() -> u32 { return 150 }

@@ -38,11 +38,11 @@ impl Drop for Project {
     }
 }
 
-const ID: &str = "contract Example { entry value(n: u32) -> u32 { return n } }";
+const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
 fn companion_selects_protocol_without_changing_production_inputs() {
-    let source = "contract Example { entry double(n: u32) -> u32 { return n + n } }";
+    let source = "contract Example { pub fn double(n: u32) -> u32 { return n + n } }";
     let project = Project::new("suite-target", source);
     let test = r#"test "double" { assert double(2) == 4 }"#;
     fs::write(
@@ -126,7 +126,7 @@ fn failed_compilation_cannot_leave_a_previous_success_for_the_same_contract() {
 fn repeated_obligations_count_each_invocation_once() {
     let src = "contract Example {
         spec { value(n) { ensures result == n; ensures result == n } }
-        entry value(n: u32) -> u32 { return n }
+        pub fn value(n: u32) -> u32 { return n }
     }";
     let report = Project::new("witnesses", src).check(&[], true);
     let successes = report["coverage"]["value"]["success"].as_u64().unwrap();
@@ -153,8 +153,8 @@ fn reads_use_the_state_after_the_index_is_evaluated() {
         persistent y[account: Address]: Address key ['y', account]
         fn seed(a: Address) -> Address { write x[a] = 1; return a }
         fn set(a: Address) -> Address { write y[a] = a; return a }
-        entry get(a: Address) -> u32 { return read_or(x[seed(a)], 0) }
-        entry lookup(a: Address) -> Address { return require y[set(a)] else trap }
+        pub fn get(a: Address) -> u32 { return read_or(x[seed(a)], 0) }
+        pub fn lookup(a: Address) -> Address { return require y[set(a)] else trap }
     }
     test "initializing keys" {
         let a = env::address(1)
@@ -172,12 +172,12 @@ fn evaluated_operands_cannot_hide_helper_writes() {
         interface Other { fn send(n: u32) }
         persistent x: u32
         fn bump() -> u32 { write x = 1; return 1 }
-        entry publish() { emit(topics: ['done'], data: bump()) }
-        entry send(to: Address) { call Other(to).send(bump() + 1) }
-        entry renew() {
+        pub fn publish() { emit(topics: ['done'], data: bump()) }
+        pub fn send(to: Address) { call Other(to).send(bump() + 1) }
+        pub fn renew() {
             if present(x) { extend x(threshold: bump(), to: 100) }
         }
-        entry replace() { write x = bump() + 1 }
+        pub fn replace() { write x = bump() + 1 }
     }
     test "exercise operands" {
         assert publish() == unit
@@ -207,7 +207,7 @@ fn present_storage_skips_the_overflowing_default() {
     let src = r#"contract Example {
         instance x: u32
         init() { write x = 1 }
-        entry value(n: u32) -> u32 { return read_or(x, n + 1) }
+        pub fn value(n: u32) -> u32 { return read_or(x, n + 1) }
     }
     test "present" { assert value(4294967295) == 1 }"#;
     soro::run_tests(src).unwrap();
@@ -220,7 +220,7 @@ fn reserved_calls_cannot_redeploy_or_supply_constructor_coverage() {
     let source = r#"contract Example {
         instance x: u32
         init(n: u32) { write x = n }
-        entry get() -> u32 { return read_or(x, 0) }
+        pub fn get() -> u32 { return read_or(x, 0) }
     }
     test "reserved" {
         assert env::init(7) == unit
@@ -239,11 +239,11 @@ fn exhausted_calls_keep_costs_rollback_and_limits_for_the_next_call() {
     let src = r#"contract Example {
         instance count: u32
         view fn inc(n: u32, i: u32) -> u32 { return n + 1 }
-        entry slow(n: u32) -> u32 {
+        pub fn slow(n: u32) -> u32 {
             write count = n
             return repeat(n, 0, inc)
         }
-        entry get() -> u32 { return read_or(count, 0) }
+        pub fn get() -> u32 { return read_or(count, 0) }
     }
     test "budget" {
         let exhausted = env::xdr("000000020000000700000005")
@@ -268,7 +268,7 @@ fn exhausted_calls_keep_costs_rollback_and_limits_for_the_next_call() {
 fn explicit_calls_check_other_instances_of_the_same_code() {
     let src = r#"contract Example {
         spec { value(n) { ensures result == n } }
-        entry value(n: u32) -> u32 { return n + 1 }
+        pub fn value(n: u32) -> u32 { return n + 1 }
     }
     test "second instance" {
         let other = env::address(2)
@@ -284,9 +284,9 @@ fn shrink_a_stateful_failure_without_losing_its_setup() {
     let source = "contract Example {
         instance enabled: bool
         spec { status() { ensures !result } }
-        entry unrelated() -> u32 { return 1 }
-        entry enable() { write enabled = true }
-        entry status() -> bool { return read_or(enabled, false) }
+        pub fn unrelated() -> u32 { return 1 }
+        pub fn enable() { write enabled = true }
+        pub fn status() -> bool { return read_or(enabled, false) }
     }";
     let p = Project::new("shrink", source);
     p.check(&[], false);
@@ -335,7 +335,7 @@ fn generated_cases_are_replayable_and_require_a_witness() {
 #[test]
 fn successful_calls_refute_native_claims_and_rejections_are_not_witnesses() {
     let source = "contract Example { spec { value(n) { ensures result == n } }
-        entry value(n: u32) -> u32 { return n + 1 } }";
+        pub fn value(n: u32) -> u32 { return n + 1 } }";
     let p = Project::new("claims", source);
     let report = p.check(&[], false);
     assert!(
@@ -349,7 +349,7 @@ fn successful_calls_refute_native_claims_and_rejections_are_not_witnesses() {
     assert!(err.contains("violated ensures result == n"), "{err}");
     fs::write(
         p.0.join("main.soro"),
-        "contract Example { errors { Denied = 1 } entry stop() { check false else Denied } }",
+        "contract Example { errors { Denied = 1 } pub fn stop() { check false else Denied } }",
     )
     .unwrap();
     let report = p.check(&[], true);
@@ -368,7 +368,7 @@ fn differential_replay_checks_constructor_rejection_and_events() {
             "contract Example {{
             errors {{ Denied = 1 }}
             init() {{ {body} }}
-            entry value(n: u32) -> u32 {{ return n }}
+            pub fn value(n: u32) -> u32 {{ return n }}
         }}"
         );
         fs::write(

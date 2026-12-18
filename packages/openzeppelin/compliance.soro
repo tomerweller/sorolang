@@ -99,15 +99,15 @@
         fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address)
     }
     persistent hooks[hook: ComplianceHook]: [Address] key ['HookModules', hook]
-    entry bind_token(token: Address, operator: Address) {
+    pub fn bind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.bind_token(token)
     }
-    entry bind_tokens(tokens: [Address], operator: Address) {
+    pub fn bind_tokens(tokens: [Address], operator: Address) {
         authorize(operator)
         binder.bind_tokens(tokens)
     }
-    entry unbind_token(token: Address, operator: Address) {
+    pub fn unbind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.unbind_token(token)
     }
@@ -121,7 +121,7 @@
     /// # Returns
     ///
     /// A vector of module addresses registered for the specified hook.
-    entry get_modules_for_hook(hook: ComplianceHook) -> [Address] {
+    pub fn get_modules_for_hook(hook: ComplianceHook) -> [Address] {
         if present(hooks[hook]) { extend hooks[hook](threshold: 501120, to: 518400) }
         return read_or(hooks[hook], [] as [Address])
     }
@@ -136,10 +136,10 @@
     /// # Returns
     ///
     /// `true` if the module is registered for the hook, `false` otherwise.
-    entry is_module_registered(hook: ComplianceHook, module: Address) -> bool {
+    pub fn is_module_registered(hook: ComplianceHook, module: Address) -> bool {
         return contains(get_modules_for_hook(hook), module)
     }
-    entry add_module_to(hook: ComplianceHook, module: Address, operator: Address) {
+    pub fn add_module_to(hook: ComplianceHook, module: Address, operator: Address) {
         authorize(operator)
         let old = get_modules_for_hook(hook)
         check !contains(old, module) else ModuleAlreadyRegistered
@@ -147,7 +147,7 @@
         write hooks[hook] = push(old, module)
         emit ModuleAdded(hook, module)
     }
-    entry remove_module_from(hook: ComplianceHook, module: Address, operator: Address) {
+    pub fn remove_module_from(hook: ComplianceHook, module: Address, operator: Address) {
         authorize(operator)
         let old = get_modules_for_hook(hook)
         let index = index_of(old, module)
@@ -188,7 +188,7 @@
     /// [`TransferKind`].
     /// * `token` - The address of the token contract that is performing the
     /// transfer.
-    entry transferred(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+    pub fn transferred(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Transferred)
         _ = fold(targets, Transfer(from: from, to: to, amount: amount, kind: kind, token: token), notify_transfer)
@@ -205,7 +205,7 @@
     /// * `to` - Snapshot of the receiver, as of before the mint.
     /// * `amount` - The amount of tokens involved in the minting.
     /// * `token` - The address of the contract that is performing the minting.
-    entry created(to: AccountSnapshot, amount: i128, token: Address) {
+    pub fn created(to: AccountSnapshot, amount: i128, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Created)
         _ = fold(targets, Change(account: to, amount: amount, token: token), notify_creation)
@@ -223,7 +223,7 @@
     /// * `amount` - The amount of tokens involved in the burn.
     /// * `token` - The address of the token contract that is performing the
     /// burn.
-    entry destroyed(from: AccountSnapshot, amount: i128, token: Address) {
+    pub fn destroyed(from: AccountSnapshot, amount: i128, token: Address) {
         verify(token)
         let targets = get_modules_for_hook(ComplianceHook.Destroyed)
         _ = fold(targets, Change(account: from, amount: amount, token: token), notify_destruction)

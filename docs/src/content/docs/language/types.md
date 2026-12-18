@@ -6,7 +6,7 @@ Parameter, field, return and storage types are explicit. There is no implicit wi
 
 ```soro
 contract Fees {
-    view fee(n: u32) -> i128 {
+    pub view fn fee(n: u32) -> i128 {
         return wide(n) * 25i128
     }
 }

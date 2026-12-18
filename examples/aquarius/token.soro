@@ -16,14 +16,14 @@ contract Token {
     fn funded(available: i128, amount: i128) { check available >= amount else InsufficientBalance }
     fn keep(id: Address) { extend balances[id](threshold: 2592000, to: 3110400) }
     fn reduce(amount: i128) {}
-    entry initialize(admin: Address, decimal: u32, name: String, symbol: String) {
+    pub fn initialize(admin: Address, decimal: u32, name: String, symbol: String) {
         bump()
         check !present(owner) else AlreadyInitialized
         check decimal <= 255 else DecimalTooLarge
         write owner = admin
         write metadata = TokenMetadata(decimal: decimal, name: name, symbol: symbol)
     }
-    entry mint(to: Address, amount: i128) {
+    pub fn mint(to: Address, amount: i128) {
         nonnegative(amount)
         let admin = require owner else RoleNotFound
         auth admin
@@ -40,7 +40,7 @@ contract Token {
         if from != pool { call Pool(pool).checkpoint_working_balance(self, from, as_u128(balance(from))) }
         if to != pool { call Pool(pool).checkpoint_working_balance(self, to, as_u128(balance(to))) }
     }
-    entry upgrade(admin: Address, new_wasm_hash: Bytes32) {
+    pub fn upgrade(admin: Address, new_wasm_hash: Bytes32) {
         authorize(admin)
         upgrade new_wasm_hash
     }

@@ -7,7 +7,7 @@ contract Timelock {
     instance initialized: Unit key ['Init']
     instance escrow: ClaimableBalance key ['Balance']
 
-    entry deposit(from: Address, token: Address, amount: i128, claimants: [Address], time_bound: TimeBound) {
+    pub fn deposit(from: Address, token: Address, amount: i128, claimants: [Address], time_bound: TimeBound) {
         check len(claimants) <= 10 else trap
         check !present(initialized) else "contract has been already initialized"
         auth from
@@ -16,7 +16,7 @@ contract Timelock {
         write initialized = unit
     }
 
-    entry claim(claimant: Address) {
+    pub fn claim(claimant: Address) {
         auth claimant
         let entry = require escrow else trap
         let bound = entry.time_bound

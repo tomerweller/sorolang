@@ -63,7 +63,7 @@ def rename_soro(text, method, name):
             raise ValueError(f"expected one {prefix}{method}(, found {count}")
         return edited
 
-    text = rename(text, "    entry ")
+    text = rename(text, "    pub fn ")
     body, marker, spec = text.partition("\n    spec {\n")
     if method == "swap" and marker:
         spec = rename(spec, "        ")
@@ -84,7 +84,7 @@ def measure(upstream, work, case, method, example):
                 ["stellar", "contract", "build", "--locked", "-q"]]
     originals = [p.read_text() for p in sources]
     signature = f"pub fn {method}("
-    if originals[0].count(f"entry {method}(") != 1 or originals[1].count(signature) != 1:
+    if originals[0].count(f"pub fn {method}(") != 1 or originals[1].count(signature) != 1:
         raise ValueError(f"{case}: expected exactly one export of {method} on each side")
 
     # Warm both pipelines and require the exact artifacts used by report.py.

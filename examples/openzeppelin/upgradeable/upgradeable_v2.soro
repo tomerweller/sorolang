@@ -15,7 +15,7 @@ contract TokenV2 {
     export total_supply from token
     instance legacy: i128 key ['TotalSupply']
     instance version: u32 key ['SchemaVersion']
-    entry mint(to: Address, amount: i128, caller: Address) {
+    pub fn mint(to: Address, amount: i128, caller: Address) {
         check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
         auth caller
         token.issue(to, amount)
@@ -32,14 +32,14 @@ contract TokenV2 {
     /// Tokens minted between the upgrade and this call stay accounted for,
     /// but burns in that window panic, so upgrading and migrating in the same
     /// transaction (see the "upgrader" example) is preferable.
-    entry migrate(operator: Address) {
+    pub fn migrate(operator: Address) {
         check is_some(has_role(operator, 'migrator')) else AccessControlError.Unauthorized
         auth operator
         check (read_or(version, 0)) < 2 else "already migrated"
         if present(legacy) { move_supply() }
         write version = 2
     }
-    entry upgrade(new_wasm_hash: Bytes32, operator: Address) {
+    pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
         upgrade new_wasm_hash

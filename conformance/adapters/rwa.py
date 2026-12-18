@@ -11,14 +11,14 @@ def rwa_tests(tree, crate, src, run, root):
         token.init()
         roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
     }
-    entry get_free_tokens(a: Address) -> i128 { return balance(a) - get_frozen_tokens(a) }
-    entry set_onchain_id(a: Address) {
+    pub fn get_free_tokens(a: Address) -> i128 { return balance(a) - get_frozen_tokens(a) }
+    pub fn set_onchain_id(a: Address) {
         write identity = a
         emit(topics: ['token_onchain_id_updated', a])
     }
     instance ceiling: i128 key ['Cap']
-    entry set_cap(limit: i128) { write ceiling = limit }
-    view cap() -> i128 { return require ceiling else trap }
+    pub fn set_cap(limit: i128) { write ceiling = limit }
+    pub view fn cap() -> i128 { return require ceiling else trap }
     """, code, count=1, flags=re.S)
     code = code.replace("check muxed_id(to) == none as u64? else IdentityVerificationFailed", "")
     code = code.replace("fn create(to: Address, amount: i128) {", """fn create(to: Address, amount: i128) {

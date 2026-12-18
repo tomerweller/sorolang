@@ -25,9 +25,9 @@ fn setup(governor: Address, decimal: u32, name: String, symbol: String) {
     write gov = governor
     write metadata = TokenMetadata(decimal: decimal,name: name,symbol: symbol)
 }
-view decimals() -> u32 { return (require metadata else trap).decimal }
-view name() -> String { return (require metadata else trap).name }
-view symbol() -> String { return (require metadata else trap).symbol }
+pub view fn decimals() -> u32 { return (require metadata else trap).decimal }
+pub view fn name() -> String { return (require metadata else trap).name }
+pub view fn symbol() -> String { return (require metadata else trap).symbol }
 fn supply_word() -> u128 {
     if present(supply) { extend supply(threshold: 1900800,to: 2073600) }
     return read_or(supply,0u128)
@@ -36,7 +36,7 @@ fn vote_word(account: Address) -> u128 {
     if present(power[account]) { extend power[account](threshold: 1900800,to: 2073600) }
     return read_or(power[account],0u128)
 }
-entry balance(id: Address) -> i128 {
+pub fn balance(id: Address) -> i128 {
     bump()
     return read_balance(id)
 }
@@ -44,9 +44,9 @@ fn read_balance(id: Address) -> i128 {
     if present(holdings[id]) { extend holdings[id](threshold: 1900800,to: 2073600) }
     return read_or(holdings[id],0i128)
 }
-entry get_votes(account: Address) -> i128 { bump(); return units(vote_word(account)) }
-entry total_supply() -> i128 { bump(); return units(supply_word()) }
-entry get_delegate(account: Address) -> Address {
+pub fn get_votes(account: Address) -> i128 { bump(); return units(vote_word(account)) }
+pub fn total_supply() -> i128 { bump(); return units(supply_word()) }
+pub fn get_delegate(account: Address) -> Address {
     bump()
     if present(delegates[account]) { extend delegates[account](threshold: 1900800,to: 2073600) }
     return read_or(delegates[account],account)
@@ -74,7 +74,7 @@ fn move_votes(from: Address, to: Address, amount: i128) {
         adjust(to,amount)
     }
 }
-entry delegate(account: Address, delegatee: Address) {
+pub fn delegate(account: Address, delegatee: Address) {
     auth account
     let old = get_delegate(account)
     check old != delegatee else InvalidDelegateeError

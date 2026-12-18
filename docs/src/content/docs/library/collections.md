@@ -32,7 +32,7 @@ Indices are zero-based. Invalid positions or slice bounds can trap.
 
 ```soro
 contract Scores {
-    view score(id: u32) -> i128 {
+    pub view fn score(id: u32) -> i128 {
         let scores = put([:] as [u32: i128], 7, 42i128)
         return lookup(scores, id, 0i128)
     }

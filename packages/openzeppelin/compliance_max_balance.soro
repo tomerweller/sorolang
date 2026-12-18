@@ -18,8 +18,8 @@
     persistent limits[account: Address]: i128 key ['MaxBalance', account]
     persistent holdings[token: Address, identity: Address]: i128 key ['IdBalance', token, identity]
     persistent finalized[account: Address]: Unit key ['PresetCompleted', account]
-    view name() -> String { return "MaxBalanceModule" }
-    entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
+    pub view fn name() -> String { return "MaxBalanceModule" }
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
@@ -40,12 +40,12 @@
     ///
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
-    entry get_compliance_address(token: Address) -> Address {
+    pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
-    entry set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
+    pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
         authorize(operator)
         write registries[token] = irs
     }
@@ -62,7 +62,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
-    entry get_max_balance(token: Address) -> i128 {
+    pub fn get_max_balance(token: Address) -> i128 {
         if present(limits[token]) { extend limits[token](threshold: 501120, to: 518400) }
         return read_or(limits[token], 0i128)
     }
@@ -73,7 +73,7 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     /// * `identity` - The identity address.
-    entry get_id_balance(token: Address, identity: Address) -> i128 {
+    pub fn get_id_balance(token: Address, identity: Address) -> i128 {
         if present(holdings[token, identity]) { extend holdings[token, identity](threshold: 501120, to: 518400) }
         return read_or(holdings[token, identity], 0i128)
     }
@@ -83,12 +83,12 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
-    entry is_preset_completed(token: Address) -> bool {
+    pub fn is_preset_completed(token: Address) -> bool {
         let done = present(finalized[token])
         if done { extend finalized[token](threshold: 501120, to: 518400) }
         return done
     }
-    entry set_max_balance(token: Address, max: i128, operator: Address) {
+    pub fn set_max_balance(token: Address, max: i128, operator: Address) {
         authorize(operator)
         check max >= 0i128 else InvalidAmount
         write limits[token] = max
@@ -100,7 +100,7 @@
         write holdings[token, identity] = balance
         emit IdBalancePreset(token, identity, balance)
     }
-    entry preset_id_balance(token: Address, identity: Address, balance: i128, operator: Address) {
+    pub fn preset_id_balance(token: Address, identity: Address, balance: i128, operator: Address) {
         authorize(operator)
         preset(token, identity, balance)
     }
@@ -108,12 +108,12 @@
         preset(batch.token, identity, get(batch.balances, index))
         return batch
     }
-    entry batch_preset_id_balances(token: Address, identities: [Address], balances: [i128], operator: Address) {
+    pub fn batch_preset_id_balances(token: Address, identities: [Address], balances: [i128], operator: Address) {
         authorize(operator)
         check len(identities) == len(balances) else BatchSizeMismatch
         _ = fold(identities, Batch(token: token, balances: balances), apply_one)
     }
-    entry mark_preset_completed(token: Address, operator: Address) {
+    pub fn mark_preset_completed(token: Address, operator: Address) {
         authorize(operator)
         write finalized[token] = unit
         emit PresetCompleted(token)
@@ -139,7 +139,7 @@
         let wallet = call Registry(irs).get_recovered_to(account)
         return call Registry(irs).stored_identity(if is_some(wallet) { unwrap(wallet) } else { account })
     }
-    entry on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         let irs = registry(token, amount)
         let dest = call Registry(irs).stored_identity(to.address)
         let found = try call Registry(irs).stored_identity(from.address)
@@ -147,11 +147,11 @@
         // Moving funds between wallets of one investor leaves the aggregate unchanged.
         if source != dest { move_balance(token, source, dest, amount, kind) }
     }
-    entry on_created(to: AccountSnapshot, amount: i128, token: Address) {
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
         let id = call Registry(registry(token, amount)).stored_identity(to.address)
         credit(token, id, amount, false)
     }
-    entry on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {
         let id = call Registry(registry(token, amount)).stored_identity(from.address)
         debit(token, id, amount)
     }

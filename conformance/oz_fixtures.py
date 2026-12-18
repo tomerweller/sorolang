@@ -47,7 +47,7 @@ def cases(tree, case, source, wasm):
     ]))
     published = {r["function_v0"]["name"] for r in specs if "function_v0" in r}
     tests = source.read_text()
-    helpers = set(re.findall(r"^    (?:expose |entry |view |pub (?:view )?fn )(\w+)", tests, re.M)) - published
+    helpers = set(re.findall(r"^    (?:expose |pub (?:view )?fn )(\w+)", tests, re.M)) - published
     for name, profile, body in re.findall(
         r'^test "([^"]+)"(?: with (\w+))? \{\n(.*?)^\}', tests, re.M | re.S
     ):

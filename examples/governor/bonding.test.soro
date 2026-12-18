@@ -24,18 +24,18 @@ test "bond, accrue emissions and withdraw" {
 fixture emissions {
     expose configure
     expose accrue
-    entry seed(exp: u64, rate: u64, idx: i128, ts: u64) {
+    pub fn seed(exp: u64, rate: u64, idx: i128, ts: u64) {
         write config = EmissionConfig(expiration: exp,eps: rate)
         write emission = EmissionData(index: idx,last_time: ts)
     }
-    entry user(a: Address, idx: i128, amount: i128) {
+    pub fn user(a: Address, idx: i128, amount: i128) {
         write users[a] = UserEmissionData(index: idx,accrued: amount)
     }
-    view result(a: Address) -> (i128,i128) {
+    pub view fn result(a: Address) -> (i128,i128) {
         let u = require users[a] else trap
         return (u.index,u.accrued)
     }
-    view data() -> (i128,u64,u64,u64) {
+    pub view fn data() -> (i128,u64,u64,u64) {
         let d = require emission else trap
         let c = require config else trap
         return (d.index,d.last_time,c.eps,c.expiration)

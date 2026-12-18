@@ -6,7 +6,7 @@
 //! ```
 //! let source = r#"
 //! contract Answer {
-//!     view answer() -> u32 { return 42 }
+//!     pub view fn answer() -> u32 { return 42 }
 //! }
 //! test "answer" { assert answer() == 42 }
 //! "#;

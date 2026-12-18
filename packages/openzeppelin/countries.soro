@@ -20,7 +20,7 @@ contract OzCountries {
     persistent allowed[token: Address, country: u32]: Unit key ['AllowedCountry', token, country]
     persistent restricted[token: Address, country: u32]: Unit key ['RestrictedCountry', token, country]
     init() {}
-    entry set_controller(token: Address, compliance: Address) { write controllers[token] = compliance }
+    pub fn set_controller(token: Address, compliance: Address) { write controllers[token] = compliance }
     /// Returns the dispatcher address authorized to drive hooks for `token`.
     ///
     /// State-mutating modules should call this and `require_auth()` on the
@@ -36,12 +36,12 @@ contract OzCountries {
     ///
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
-    entry get_compliance_address(token: Address) -> Address {
+    pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
-    entry set_registry(token: Address, irs: Address) { write registries[token] = irs }
+    pub fn set_registry(token: Address, irs: Address) { write registries[token] = irs }
     /// Returns `true` if `country` is allowed for `token`.
     ///
     /// # Arguments
@@ -49,7 +49,7 @@ contract OzCountries {
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token whose allowlist is queried.
     /// * `country` - The ISO 3166-1 numeric country code to check.
-    entry is_country_allowed(token: Address, country: u32) -> bool {
+    pub fn is_country_allowed(token: Address, country: u32) -> bool {
         let found = present(allowed[token, country])
         if found { extend allowed[token, country](threshold: 501120, to: 518400) }
         return found
@@ -61,7 +61,7 @@ contract OzCountries {
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token whose restriction list is queried.
     /// * `country` - The ISO 3166-1 numeric country code to check.
-    entry is_country_restricted(token: Address, country: u32) -> bool {
+    pub fn is_country_restricted(token: Address, country: u32) -> bool {
         let found = present(restricted[token, country])
         if found { extend restricted[token, country](threshold: 501120, to: 518400) }
         return found
@@ -98,10 +98,10 @@ contract OzCountries {
         if is_country_restricted(token, country) { unblock(token, country) }
         return token
     }
-    entry allow(token: Address, countries: [u32]) { let done = fold(countries, token, allow_one) }
-    entry disallow(token: Address, countries: [u32]) { let done = fold(countries, token, disallow_one) }
-    entry restrict(token: Address, countries: [u32]) { let done = fold(countries, token, restrict_one) }
-    entry unrestrict(token: Address, countries: [u32]) { _ = fold(countries, token, unrestrict_one) }
+    pub fn allow(token: Address, countries: [u32]) { let done = fold(countries, token, allow_one) }
+    pub fn disallow(token: Address, countries: [u32]) { let done = fold(countries, token, disallow_one) }
+    pub fn restrict(token: Address, countries: [u32]) { let done = fold(countries, token, restrict_one) }
+    pub fn unrestrict(token: Address, countries: [u32]) { _ = fold(countries, token, unrestrict_one) }
     view fn code(relation: CountryRelation) -> u32 {
         return match relation {
             Individual(person) => match person {
@@ -121,7 +121,7 @@ contract OzCountries {
         } else { is_country_allowed(state.token, country) }
         return Lookup(token: state.token, restrict: state.restrict, found: found)
     }
-    entry receive(token: Address, recipient: Address, restrict: bool) {
+    pub fn receive(token: Address, recipient: Address, restrict: bool) {
         let irs = require registries[token] else IdentityRegistryNotSet
         extend registries[token](threshold: 501120, to: 518400)
         let entries = call CountryRegistry(irs).get_country_data_entries(recipient)
@@ -129,7 +129,7 @@ contract OzCountries {
         check restrict || result.found else CountryNotAllowed
         check !restrict || !result.found else CountryRestricted
     }
-    entry transfer(token: Address, recipient: Address, kind: TransferKind, restrict: bool) {
+    pub fn transfer(token: Address, recipient: Address, kind: TransferKind, restrict: bool) {
         let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
         if !(exempt) { receive(token, recipient, restrict) }
     }

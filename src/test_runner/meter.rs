@@ -193,7 +193,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     std::fs::create_dir_all(&dir).unwrap();
     let src = "contract Expiry {
         errors { Denied = 1 }
-        entry renew(ok: bool) {
+        pub fn renew(ok: bool) {
             extend instance(threshold: 5000, to: 10000)
             check ok else Denied
         }
@@ -263,7 +263,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     // Negative control 1: pure ContractCode TTL difference (identical storage/outcomes) fails.
     let alt_src = "contract Expiry {
         errors { Denied = 1 }
-        entry renew(ok: bool) {
+        pub fn renew(ok: bool) {
             extend instance(threshold: 5000, to: 9000)
             check ok else Denied
         }
@@ -407,7 +407,7 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
 
     // Pre-22 implicit deployment runs through real CreateContractV2 metering.
     let legacy_src =
-        "contract Legacy { entry ping() -> u32 { return 1 } } test \"t\" { assert ping() == 1 }";
+        "contract Legacy { pub fn ping() -> u32 { return 1 } } test \"t\" { assert ping() == 1 }";
     let (mut legacy, _) = syntax::parse_suite(legacy_src, root).unwrap();
     let legacy_checks = std::mem::take(&mut legacy.tests)[0].checks.clone();
     let p20 = compile_contract(legacy, 20).unwrap();
@@ -477,7 +477,7 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
             auth admin
             write owner = admin
         }
-        entry touch(caller: Address) {
+        pub fn touch(caller: Address) {
             auth caller
         }
     }";
@@ -560,7 +560,7 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
 
     // Enforcing mode must remain active for subsequent method calls after deployment.
     let no_auth_ctor = "contract OpenInit {
-        entry touch(caller: Address) { auth caller }
+        pub fn touch(caller: Address) { auth caller }
     }";
     let (open, _) = syntax::parse_suite(no_auth_ctor, root).unwrap();
     let p_open = compile_contract(open, 30).unwrap();
@@ -580,12 +580,12 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
 fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_ids() {
     let root = Path::new(".");
     let light_src = "contract Pair {
-        entry ping() -> u32 { return 1 }
+        pub fn ping() -> u32 { return 1 }
     }
     test \"t\" { assert ping() == 1 }";
     let heavy_src = "contract Pair {
-        entry ping() -> u32 { return 1 }
-        entry extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
+        pub fn ping() -> u32 { return 1 }
+        pub fn extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
             return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
         }
     }
@@ -623,7 +623,7 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     );
     // Custom-ID pre-22 deployments remain fail-closed as unmetered constructors.
     let custom_src = "contract Pair {
-        entry ping() -> u32 { return 1 }
+        pub fn ping() -> u32 { return 1 }
     }
     test \"t\" {
         env::target(env::address(9))
@@ -688,7 +688,7 @@ fn paired_observations_reject_shadow_exhaustion_but_keep_real_budget_errors() {
     let root = Path::new(".");
     let src = "contract Budget {
         view fn inc(n: u32, i: u32) -> u32 { return n + 1 }
-        entry run(n: u32) -> u32 { return repeat(n, 0, inc) }
+        pub fn run(n: u32) -> u32 { return repeat(n, 0, inc) }
     }";
     let (contract, _) = syntax::parse_suite(src, root).unwrap();
     let p = compile_contract(contract, 30).unwrap();
@@ -742,7 +742,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     let light_src = "contract Reserved {
         instance x: u32
         init(n: u32) { write x = n }
-        entry get() -> u32 { return read_or(x, 0) }
+        pub fn get() -> u32 { return read_or(x, 0) }
     }
     test \"t\" {
         assert env::init(7) == unit
@@ -753,8 +753,8 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     let heavy_src = "contract Reserved {
         instance x: u32
         init(n: u32) { write x = n }
-        entry get() -> u32 { return read_or(x, 0) }
-        entry extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
+        pub fn get() -> u32 { return read_or(x, 0) }
+        pub fn extra(a: u32, b: u32, c: u32, d: u32) -> u32 {
             return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
         }
     }";

@@ -29,8 +29,8 @@
     persistent registries[account: Address]: Address key ['Registry', account]
     persistent windows[account: Address]: [TransferLimit] key ['Limits', account]
     persistent counters[k: TransferCounterKey]: TransferCounter key ['Counter', k]
-    view name() -> String { return "TimeTransfersLimitsModule" }
-    entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
+    pub view fn name() -> String { return "TimeTransfersLimitsModule" }
+    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
@@ -51,12 +51,12 @@
     ///
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
-    entry get_compliance_address(token: Address) -> Address {
+    pub fn get_compliance_address(token: Address) -> Address {
         let controller = require controllers[token] else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
-    entry set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
+    pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
         authorize(operator)
         write registries[token] = irs
     }
@@ -66,7 +66,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token whose limits are queried.
-    entry get_time_transfer_limits(token: Address) -> [TransferLimit] {
+    pub fn get_time_transfer_limits(token: Address) -> [TransferLimit] {
         if present(windows[token]) { extend windows[token](threshold: 501120, to: 518400) }
         return read_or(windows[token], [] as [TransferLimit])
     }
@@ -79,7 +79,7 @@
     /// * `token` - The token whose counter is queried.
     /// * `identity` - The identity address.
     /// * `limit_duration` - The window duration in ledgers.
-    entry get_transfer_counter(token: Address, identity: Address, limit_duration: u32) -> TransferCounter {
+    pub fn get_transfer_counter(token: Address, identity: Address, limit_duration: u32) -> TransferCounter {
         let key = TransferCounterKey(token: token, identity: identity, limit_duration: limit_duration)
         if present(counters[key]) { extend counters[key](threshold: 501120, to: 518400) }
         return read_or(counters[key], TransferCounter(value: 0i128, deadline: 0))
@@ -104,19 +104,19 @@
         emit TimeTransferLimitRemoved(token, duration)
         return token
     }
-    entry set_time_transfer_limit(token: Address, limit: TransferLimit, operator: Address) {
+    pub fn set_time_transfer_limit(token: Address, limit: TransferLimit, operator: Address) {
         authorize(operator)
         let result = configure(token, limit, 0)
     }
-    entry batch_set_time_transfer_limit(token: Address, limits: [TransferLimit], operator: Address) {
+    pub fn batch_set_time_transfer_limit(token: Address, limits: [TransferLimit], operator: Address) {
         authorize(operator)
         _ = fold(limits, token, configure)
     }
-    entry remove_time_transfer_limit(token: Address, limit_duration: u32, operator: Address) {
+    pub fn remove_time_transfer_limit(token: Address, limit_duration: u32, operator: Address) {
         authorize(operator)
         let result = discard(token, limit_duration, 0)
     }
-    entry batch_remove_time_transfer_limit(token: Address, limit_durations: [u32], operator: Address) {
+    pub fn batch_remove_time_transfer_limit(token: Address, limit_durations: [u32], operator: Address) {
         authorize(operator)
         _ = fold(limit_durations, token, discard)
     }
@@ -145,11 +145,11 @@
         let limits = get_time_transfer_limits(token)
         if len(limits) != 0 { track(token, sender, amount, limits) }
     }
-    entry on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
+    pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         auth get_compliance_address(token)
         check amount >= 0i128 else InvalidAmount
         let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
         if !(exempt) { enforce(token, from.address, amount) }
     }
-    entry on_created(to: AccountSnapshot, amount: i128, token: Address) {}
-    entry on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
+    pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {}
+    pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}

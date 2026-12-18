@@ -56,8 +56,8 @@
     ///
     /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
     /// vault's underlying asset address has not been initialized.
-    view query_asset() -> Address { return require underlying else VaultAssetAddressNotSet }
-    entry decimals() -> u32 {
+    pub view fn query_asset() -> Address { return require underlying else VaultAssetAddressNotSet }
+    pub fn decimals() -> u32 {
         let base = call Token(query_asset()).decimals()
         let extra = read_or(offset, 0)
         check base <= 4294967295 - extra else VaultTokenError.MathOverflow
@@ -76,7 +76,7 @@
     ///
     /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
     /// vault's underlying asset address has not been initialized.
-    entry total_assets() -> i128 { return call Token(query_asset()).balance(self) }
+    pub fn total_assets() -> i128 { return call Token(query_asset()).balance(self) }
     view fn maximum() -> i128 { return 170141183460469231731687303715884105727i128 }
     // The constructor caps the offset at ten. These powers fit in the
     // immediate representation, including 10^10.
@@ -132,7 +132,7 @@
     /// assets < 0.
     /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
     /// operations result in overflow.
-    entry convert_to_shares(assets: i128) -> i128 { return to_shares(assets, false) }
+    pub fn convert_to_shares(assets: i128) -> i128 { return to_shares(assets, false) }
     /// Converts an amount of vault shares to the equivalent amount of
     /// underlying assets (rounded down).
     ///
@@ -147,7 +147,7 @@
     /// shares < 0.
     /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
     /// operations result in overflow.
-    entry convert_to_assets(shares: i128) -> i128 { return to_assets(shares, false) }
+    pub fn convert_to_assets(shares: i128) -> i128 { return to_assets(shares, false) }
     /// Simulates and returns the amount of vault shares that would be minted
     /// for a given deposit of underlying assets (rounded down).
     ///
@@ -162,7 +162,7 @@
     /// assets < 0.
     /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
     /// operations result in overflow.
-    entry preview_deposit(assets: i128) -> i128 { return convert_to_shares(assets) }
+    pub fn preview_deposit(assets: i128) -> i128 { return convert_to_shares(assets) }
     /// Simulates and returns the amount of underlying assets required to mint
     /// a given amount of vault shares (rounded up).
     ///
@@ -177,7 +177,7 @@
     /// shares < 0.
     /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
     /// operations result in overflow.
-    entry preview_mint(shares: i128) -> i128 { return to_assets(shares, true) }
+    pub fn preview_mint(shares: i128) -> i128 { return to_assets(shares, true) }
     /// Simulates and returns the amount of vault shares that would be burned
     /// to withdraw a given amount of underlying assets (rounded up).
     ///
@@ -192,7 +192,7 @@
     /// assets < 0.
     /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
     /// operations result in overflow.
-    entry preview_withdraw(assets: i128) -> i128 { return to_shares(assets, true) }
+    pub fn preview_withdraw(assets: i128) -> i128 { return to_shares(assets, true) }
     /// Simulates and returns the amount of underlying assets that would be
     /// received for redeeming a given amount of vault shares (rounded down).
     ///
@@ -207,7 +207,7 @@
     /// shares < 0.
     /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
     /// operations result in overflow.
-    entry preview_redeem(shares: i128) -> i128 { return convert_to_assets(shares) }
+    pub fn preview_redeem(shares: i128) -> i128 { return convert_to_assets(shares) }
     fn available() -> i128 {
         let remaining = maximum() - virtual_shares() - total_supply()
         return if remaining > 0i128 { remaining } else { 0i128 }
@@ -246,7 +246,7 @@
     ///
     /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
     /// vault's underlying asset address has not been initialized.
-    entry max_mint(receiver: Address) -> i128 {
+    pub fn max_mint(receiver: Address) -> i128 {
         let limit = available()
         return if limit == 0i128 { 0i128 } else { mint_bound(limit) }
     }
@@ -275,7 +275,7 @@
     ///
     /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
     /// vault's underlying asset address has not been initialized.
-    entry max_deposit(receiver: Address) -> i128 {
+    pub fn max_deposit(receiver: Address) -> i128 {
         let shares = max_mint(receiver)
         return if shares == 0i128 { 0i128 } else { asset_bound(shares) }
     }
@@ -293,7 +293,7 @@
     /// shares < 0.
     /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
     /// operations result in overflow.
-    entry max_withdraw(owner: Address) -> i128 { return convert_to_assets(balance(owner)) }
+    pub fn max_withdraw(owner: Address) -> i128 { return convert_to_assets(balance(owner)) }
     /// Returns the maximum amount of vault shares that can be redeemed
     /// by the given owner.
     ///
@@ -310,7 +310,7 @@
     ///
     /// * [`crate::vault::VaultTokenError::MathOverflow`] - When mathematical
     /// operations result in overflow.
-    entry max_redeem(owner: Address) -> i128 {
+    pub fn max_redeem(owner: Address) -> i128 {
         let shares = balance(owner)
         return if convert_to_assets(shares) == 0i128 { 0i128 } else { shares }
     }
@@ -354,7 +354,7 @@
     /// * data - `[assets: i128, shares: i128]`
     ///
     /// # Note
-    entry deposit(assets: i128, receiver: Address, from: Address, operator: Address) -> i128 {
+    pub fn deposit(assets: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         auth operator
         check assets >= 0i128 else VaultInvalidAssetsAmount
         let supply = effective_supply()
@@ -395,7 +395,7 @@
     /// # Notes
     ///
     /// Authorization from `operator` is required.
-    entry mint(shares: i128, receiver: Address, from: Address, operator: Address) -> i128 {
+    pub fn mint(shares: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         auth operator
         check shares <= max_mint(receiver) else VaultExceededMaxMint
         let assets = preview_mint(shares)
@@ -434,7 +434,7 @@
     /// # Notes
     ///
     /// Authorization from `operator` is required.
-    entry withdraw(assets: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
+    pub fn withdraw(assets: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
         auth operator
         check assets <= max_withdraw(owner) else VaultExceededMaxWithdraw
         let shares = preview_withdraw(assets)
@@ -465,7 +465,7 @@
     /// * [`crate::vault::VaultTokenError::VaultInvalidSharesAmount`] - When
     /// `shares < 0`.
     /// * [`crate::vault::VaultTok
-    entry redeem(shares: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
+    pub fn redeem(shares: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
         auth operator
         check shares <= max_redeem(owner) else VaultExceededMaxRedeem
         let assets = preview_redeem(shares)

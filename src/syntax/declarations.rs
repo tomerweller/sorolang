@@ -602,8 +602,8 @@ impl Parser<'_> {
                 continue;
             }
             let published = self.eat("pub");
-            if published && !matches!(self.token(), "enum" | "union") {
-                return Err((at, "expected `pub enum` or `pub union`; use `record` for published records and `entry` or `view` for public methods".into()));
+            if published && !matches!(self.token(), "enum" | "union" | "fn" | "view") {
+                return Err((at, "expected `pub fn`, `pub view fn`, `pub enum` or `pub union`; use `record` for published records".into()));
             }
             let local_record = self.eat("local");
             if local_record && self.token() != "struct" {
@@ -796,15 +796,17 @@ impl Parser<'_> {
             } else if self.eat("authorize") {
                 ("__check_auth".into(), true, false)
             } else {
+                if self.token() == "entry" {
+                    return Err((
+                        at,
+                        "use `pub fn` or `pub view fn` to export a method".into(),
+                    ));
+                }
                 let view = self.eat("view");
-                let public = if view {
-                    !self.eat("fn")
-                } else if self.eat("entry") {
-                    true
-                } else {
-                    self.need("fn")?;
-                    false
-                };
+                if view && self.token() != "fn" {
+                    return Err((at, "use `pub view fn` for a public read-only method or `view fn` for a private helper".into()));
+                }
+                self.need("fn")?;
                 let name = self.ident()?;
                 if name.starts_with("__") {
                     return Err((
@@ -812,7 +814,7 @@ impl Parser<'_> {
                         "reserved function name; use `init` or `authorize` for host hooks".into(),
                     ));
                 }
-                (name, public, view)
+                (name, published, view)
             };
             if c.functions.iter().any(|f| f.name == name) {
                 return Err((at, "duplicate function name".into()));

@@ -9,7 +9,7 @@ The [counter](/start/) shares one instance value. [Tallies](https://github.com/t
 ```soro example=tallies/tallies.soro
 ```
 
-`totals[user]` selects the [storage key](/language/storage/#keys-and-indices) formed from `'Counter'` and `user`. `view` exposes a read-only method. `entry` exposes a method that can change state. `auth user` requests [authorization](/language/auth/) for the current invocation, including `value`.
+`totals[user]` selects the [storage key](/language/storage/#keys-and-indices) formed from `'Counter'` and `user`. `pub view fn` exposes a read-only method. `pub fn` exposes a method that can change state. `auth user` requests [authorization](/language/auth/) for the current invocation, including `value`.
 
 ## Test the authorization request
 

@@ -48,8 +48,8 @@ fn inference_is_not_an_authored_detection() {
     let data = deep(
         "Bare",
         "contract Bare {
-        entry next(n: u32) -> u32 { return n + 1 }
-        entry same(n: u32) -> u32 { return n + 0 }
+        pub fn next(n: u32) -> u32 { return n + 1 }
+        pub fn same(n: u32) -> u32 { return n + 0 }
     }",
     );
     let summary = &data["mutation_summary"];
@@ -70,8 +70,8 @@ fn authored_checks_take_precedence_over_inference() {
     let data = deep(
         "Authored",
         r#"contract Authored {
-        entry next(n: u32) -> u32 { return n + 1 }
-        entry more(n: u32) -> u32 { return n + 1 }
+        pub fn next(n: u32) -> u32 { return n + 1 }
+        pub fn more(n: u32) -> u32 { return n + 1 }
         spec { more(n) { ensures result > n } }
     }
     test "weak" { assert next(2) > 0 }
@@ -92,7 +92,7 @@ fn storage_failure_expectations_detect_removed_deletes() {
         "Gone",
         r#"contract Gone {
         persistent x: u32
-        entry go() { write x = 1; delete x }
+        pub fn go() { write x = 1; delete x }
     }
     test "must delete" {
         assert go() == unit
@@ -110,7 +110,7 @@ fn evaluator_errors_are_not_test_detections() {
     let data = deep(
         "BrokenOracle",
         r#"contract BrokenOracle {
-        entry next(n: u32) -> u32 { return n + 1 }
+        pub fn next(n: u32) -> u32 { return n + 1 }
     }
     test "unexpected mock call" {
         assert 2 / next(1) == 1
@@ -125,7 +125,7 @@ fn evaluator_errors_are_not_test_detections() {
 fn discarded_properties_are_not_detections() {
     let data = deep(
         "Discarded",
-        r#"contract Discarded { entry next(n: u32) -> u32 { return n + 1 } }
+        r#"contract Discarded { pub fn next(n: u32) -> u32 { return n + 1 } }
         test "edge, expected values" (n: u32) {
             assume next(2) == 3
             assert n == n

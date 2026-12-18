@@ -13,7 +13,7 @@
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    view total_supply() -> u32 { return read_or(supply, 0) }
+    pub view fn total_supply() -> u32 { return read_or(supply, 0) }
     /// Returns the `token_id` owned by `owner` at a given `index` in the
     /// owner's local list. Use along with
     /// [`crate::non_fungible::NonFungibleToken::balance`] to enumerate all of
@@ -29,7 +29,7 @@
     ///
     /// * [`crate::non_fungible::NonFungibleTokenError::TokenNotFoundInOwnerList`] - When the token
     /// ID is not found in the owner's enumeration.
-    entry get_owner_token_id(owner: Address, index: u32) -> u32 {
+    pub fn get_owner_token_id(owner: Address, index: u32) -> u32 {
         let key = OwnerTokensKey(owner: owner, index: index)
         let id = require owned[key] else TokenNotFoundInOwnerList
         extend owned[key](threshold: 501120, to: 518400)
@@ -54,7 +54,7 @@
     ///
     /// * [`crate::non_fungible::NonFungibleTokenError::TokenNotFoundInGlobalList`] - When the token
     /// ID is not found in the global enumeration.
-    entry get_token_id(index: u32) -> u32 {
+    pub fn get_token_id(index: u32) -> u32 {
         let id = require tokens[index] else TokenNotFoundInGlobalList
         extend tokens[index](threshold: 501120, to: 518400)
         return id
@@ -106,7 +106,7 @@
     ///
     /// * topics - `["transfer", from: Address, to: Address]`
     /// * data - `[token_id: u32]`
-    entry transfer(from: Address, to: Address, token_id: u32) {
+    pub fn transfer(from: Address, to: Address, token_id: u32) {
         nft.transfer(from, to, token_id)
         if from != to { move_index(from, to, token_id) }
     }
@@ -140,7 +140,7 @@
     /// exist.
     ///
     /// # Events
-    entry transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
+    pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
         nft.transfer_from(spender, from, to, token_id)
         if from != to { move_index(from, to, token_id) }
     }
@@ -177,7 +177,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
-    entry burn(from: Address, token_id: u32) {
+    pub fn burn(from: Address, token_id: u32) {
         nft.burn(from, token_id)
         erase_index(from, token_id)
     }
@@ -205,7 +205,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
-    entry burn_from(spender: Address, from: Address, token_id: u32) {
+    pub fn burn_from(spender: Address, from: Address, token_id: u32) {
         nft.burn_from(spender, from, token_id)
         erase_index(from, token_id)
     }
