@@ -18,7 +18,7 @@ contract Scores {
     }
 
     /** Publish the latest score. */
-    entry update(player: Address, score: u32) {
+    pub fn update(player: Address, score: u32) {
         auth player
         emit ScoreChanged(player, score)
     }
@@ -52,8 +52,8 @@ Two named enums can use the same case name for different numbers. In that case, 
 contract Router {
     errors RouterError { PoolNotFound = 301 }
     errors PoolError { PoolNotFound = 404 }
-    entry route() { check false else RouterError.PoolNotFound }
-    entry get_pool() -> u32 { return fail PoolError.PoolNotFound }
+    pub fn route() { check false else RouterError.PoolNotFound }
+    pub fn get_pool() -> u32 { return fail PoolError.PoolNotFound }
 }
 test "missing pool" {
     assert route() fails 301
@@ -69,11 +69,11 @@ For a method with no return value, put `throws` after the parameters.
 ```soro
 contract Limits {
     errors LimitError { TooHigh = 17 }
-    view double(n: u32) -> u32 throws LimitError {
+    pub view fn double(n: u32) -> u32 throws LimitError {
         check n < 10 else TooHigh
         return n * 2
     }
-    entry accept(n: u32) throws LimitError {
+    pub fn accept(n: u32) throws LimitError {
         check n < 10 else TooHigh
     }
 }
@@ -90,7 +90,7 @@ a named set of contract error codes.
 
 Omitting the return type with `throws` publishes a `Void` success type.
 For an existing contract that publishes an empty tuple instead, write
-`entry accept() throws LimitError abi tuple { … }`. Both return the same value at runtime. Account
+`pub fn accept() throws LimitError abi tuple { … }`. Both return the same value at runtime. Account
 `__check_auth` methods also support these fallible signatures.
 For a fallible constructor, `init(owner: Address) throws HostError`
 publishes a `Result` with a `Void` success type. Constructors cannot return
@@ -98,7 +98,7 @@ a value. A named error group is checked just as it is on public methods.
 
 ```soro
 contract Registry {
-    entry accept() -> Unit throws HostError {
+    pub fn accept() -> Unit throws HostError {
         return unit
     }
 }

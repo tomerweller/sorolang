@@ -19,19 +19,19 @@ contract LiquidityPool {
         write reserve_a = get(r,0)
         write reserve_b = get(r,1)
     }
-    view get_tokens() -> [Address] {
+    pub view fn get_tokens() -> [Address] {
         return [require token_a else ValueNotInitialized,require token_b else ValueNotInitialized]
     }
-    view get_reserves() -> [u128] {
+    pub view fn get_reserves() -> [u128] {
         return [require reserve_a else ValueNotInitialized,require reserve_b else ValueNotInitialized]
     }
-    view pool_type() -> Symbol { return 'constant_product' }
-    entry initialize(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, lp_token_wasm_hash: Bytes32, tokens: [Address], fee_fraction: u32) {
+    pub view fn pool_type() -> Symbol { return 'constant_product' }
+    pub fn initialize(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, lp_token_wasm_hash: Bytes32, tokens: [Address], fee_fraction: u32) {
         check !present(owner) else AlreadyInitialized
         check len(tokens) == 2 else WrongInputVecSize
         setup(admin,privileged_addrs,router,lp_token_wasm_hash,tokens,fee_fraction)
     }
-    entry initialize_all(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, lp_token_wasm_hash: Bytes32, tokens: [Address], fee_fraction: u32, reward_config: (Address,Address,Address), plane: Address) {
+    pub fn initialize_all(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, lp_token_wasm_hash: Bytes32, tokens: [Address], fee_fraction: u32, reward_config: (Address,Address,Address), plane: Address) {
         init_pools_plane(plane)
         initialize(admin,privileged_addrs,router,lp_token_wasm_hash,tokens,fee_fraction)
         configure(reward_config)
@@ -39,16 +39,16 @@ contract LiquidityPool {
     fn publish_pool(r: [u128]) {
         call Plane(get_pools_plane()).update(self,'standard',[as_u128(wide(get_fee_fraction()))],r)
     }
-    view get_info() -> [Symbol: Any] {
+    pub view fn get_info() -> [Symbol: Any] {
         let m = put([:] as [Symbol: Any],'pool_type',get(interop::values(pool_type()),0))
         return put(m,'fee',get(interop::values(get_fee_fraction()),0))
     }
-    view estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 {
+    pub view fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 {
         valid(in_idx,out_idx)
         let r = get_reserves()
         return if in_amount == 0u128 { 0u128 } else { after_fee(ratio(in_amount,get(r,out_idx),get(r,in_idx)+in_amount)) }
     }
-    view estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 {
+    pub view fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 {
         valid(in_idx,out_idx)
         let r = get_reserves()
         let n = gross(out_amount)
@@ -56,7 +56,7 @@ contract LiquidityPool {
         check out_amount == 0u128 || n < y else InsufficientBalance
         return if out_amount == 0u128 { 0u128 } else { ratio(n,get(r,in_idx),y-n)+1u128 }
     }
-    entry deposit(user: Address, desired_amounts: [u128], min_shares: u128) -> ([u128],u128) {
+    pub fn deposit(user: Address, desired_amounts: [u128], min_shares: u128) -> ([u128],u128) {
         auth user
         check !get_is_killed_deposit() else PoolDepositKilled
         check len(desired_amounts) == 2 else WrongInputVecSize

@@ -9,7 +9,7 @@ contract Limits {
     /* Amounts are integers.
        /* This comment is nested. */
     */
-    view double(n: u32) -> u32 {
+    pub view fn double(n: u32) -> u32 {
         let factor = 2 // inferred u32
         return n * factor
     }
@@ -38,7 +38,7 @@ Put one optional `spec` block inside the root contract. It can contain invariant
 contract Score {
     errors { TooHigh = 1 }
     instance best: u32
-    entry submit(n: u32) -> u32 {
+    pub fn submit(n: u32) -> u32 {
         check n <= 100 else TooHigh
         if n > read_or(best, 0) { write best = n }
         return read_or(best, 0)
@@ -80,7 +80,7 @@ For example, the method can extract an address from a muxed destination, but the
 
 ```soro compile_fail unsupported specification type MuxedAddress
 contract Recipient {
-    entry recipient(to: MuxedAddress) -> Address { return address(to) }
+    pub fn recipient(to: MuxedAddress) -> Address { return address(to) }
     spec { recipient(to) { ensures result == to } }
 }
 ```
@@ -109,7 +109,7 @@ The compiler rejects the second `let` below with `duplicate binding`:
 
 ```soro compile_fail duplicate binding
 contract Invalid {
-    entry answer() -> u32 {
+    pub fn answer() -> u32 {
         let n = 1
         let n = 2
         return n

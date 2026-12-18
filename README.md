@@ -27,7 +27,7 @@ The test should pass and the build should create `demo/main.wasm`. Open `demo/ma
 contract Counter {
     instance count: u32 key 'COUNTER'
 
-    entry increment() -> u32 {
+    pub fn increment() -> u32 {
         let next = read_or(count, 0) + 1
         write count = next
         extend instance(threshold: 50, to: 100)

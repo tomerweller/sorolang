@@ -10,7 +10,7 @@ Suppose splitting a deposit should preserve the final balance. Compare related i
 ```soro
 contract Deposits {
     instance balance: u32
-    entry deposit(amount: u32) -> u32 {
+    pub fn deposit(amount: u32) -> u32 {
         let next = read_or(balance, 0) + amount
         write balance = next
         return next

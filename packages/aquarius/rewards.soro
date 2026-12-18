@@ -16,11 +16,11 @@ view fn config_now() -> PoolRewardConfig {
 view fn pool_now() -> PoolRewardData {
     return read_or(pool_data,PoolRewardData(block: 0u64,accumulated: 0u128,claimed: 0u128,last_time: 0u64))
 }
-entry initialize_rewards_config(reward_token: Address) {
+pub fn initialize_rewards_config(reward_token: Address) {
     check !present(reward) else RewardsAlreadyInitialized
     write reward = reward_token
 }
-entry initialize_boost_config(reward_boost_token: Address, reward_boost_feed: Address) {
+pub fn initialize_boost_config(reward_boost_token: Address, reward_boost_feed: Address) {
     check !present(boost) else RewardsAlreadyInitialized
     write boost = reward_boost_token
     write feed = reward_boost_feed
@@ -29,7 +29,7 @@ fn configure(config: (Address,Address,Address)) {
     initialize_rewards_config(get(config,0))
     initialize_boost_config(get(config,1),get(config,2))
 }
-entry set_reward_boost_config(admin: Address, reward_boost_token: Address, reward_boost_feed: Address) {
+pub fn set_reward_boost_config(admin: Address, reward_boost_token: Address, reward_boost_feed: Address) {
     authorize(admin)
     write boost = reward_boost_token
     write feed = reward_boost_feed
@@ -93,7 +93,7 @@ fn accrue() {
         advance(now,as_u128(wide(now-prev))*config.tps)
     }
 }
-entry set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
+pub fn set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
     if admin != (require parent else Unauthorized) { reward_access(admin) } else { auth admin }
     let end = config_now().expired_at
     check tps == 0u128 || expired_at != end else SameRewardsConfig
@@ -134,29 +134,29 @@ fn working(user: Address, shares: u128) {
     write weights[user] = next
     extend weights[user](threshold: 2592000, to: 3110400)
 }
-entry checkpoint_reward(token_contract: Address, user: Address, user_shares: u128) {
+pub fn checkpoint_reward(token_contract: Address, user: Address, user_shares: u128) {
     auth token_contract
     check token_contract == share_id() else Unauthorized
     checkpoint(user,user_shares)
 }
-entry checkpoint_working_balance(token_contract: Address, user: Address, user_shares: u128) {
+pub fn checkpoint_working_balance(token_contract: Address, user: Address, user_shares: u128) {
     auth token_contract
     check token_contract == share_id() else Unauthorized
     working(user,user_shares)
 }
-entry get_total_accumulated_reward() -> u128 { accrue(); return pool_now().accumulated }
-entry get_total_configured_reward() -> u128 {
+pub fn get_total_accumulated_reward() -> u128 { accrue(); return pool_now().accumulated }
+pub fn get_total_configured_reward() -> u128 {
     let total = get_total_accumulated_reward()
     let end = config_now().expired_at
     return if end <= ledger_timestamp { total } else { total + as_u128(wide(end-ledger_timestamp))*config_now().tps }
 }
-entry get_total_claimed_reward() -> u128 { accrue(); return pool_now().claimed }
-entry get_user_reward(user: Address) -> u128 {
+pub fn get_total_claimed_reward() -> u128 { accrue(); return pool_now().claimed }
+pub fn get_user_reward(user: Address) -> u128 {
     let shares = as_u128(call Token(share_id()).balance(user))
     checkpoint(user,shares)
     return (require accounts[user] else ValueNotInitialized).to_claim
 }
-entry get_rewards_info(user: Address) -> [Symbol: i128] {
+pub fn get_rewards_info(user: Address) -> [Symbol: i128] {
     let m = put([:] as [Symbol: i128],'tps',as_i128(config_now().tps))
     let e = put(m,'exp_at',wide(config_now().expired_at))
     let s = put(e,'supply',as_i128(get_total_shares()))
@@ -178,7 +178,7 @@ entry get_rewards_info(user: Address) -> [Symbol: i128] {
     let v = put(c,'new_working_supply',as_i128(read_or(weight,0u128)))
     return put(v,'to_claim',as_i128(n))
 }
-entry claim(user: Address) -> u128 {
+pub fn claim(user: Address) -> u128 {
     check !get_is_killed_claim() else PoolClaimKilled
     let n = get_user_reward(user)
     let account = require accounts[user] else ValueNotInitialized
@@ -194,7 +194,7 @@ entry claim(user: Address) -> u128 {
     emit(topics: ['claim_reward',token,user],data: [as_i128(n)])
     return n
 }
-entry get_unused_reward() -> u128 {
+pub fn get_unused_reward() -> u128 {
     let token = require reward else ValueNotInitialized
     let index = index_of(get_tokens(),token)
     let reserved = if is_some(index) { get(get_reserves(),unwrap(index)) } else { 0u128 }
@@ -202,7 +202,7 @@ entry get_unused_reward() -> u128 {
     let owed = reserved + get_total_configured_reward() - get_total_claimed_reward()
     return if held > owed { held-owed } else { 0u128 }
 }
-entry return_unused_reward(admin: Address) -> u128 {
+pub fn return_unused_reward(admin: Address) -> u128 {
     reward_access(admin)
     let n = get_unused_reward()
     if n > 0u128 { call Token(require reward else ValueNotInitialized).transfer(self,require parent else ValueNotInitialized,as_i128(n)) }

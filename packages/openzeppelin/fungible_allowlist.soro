@@ -13,11 +13,11 @@
         delete listed[user]
         emit UserDisallowed(user)
     }
-    entry allow_user(user: Address, operator: Address) {
+    pub fn allow_user(user: Address, operator: Address) {
         authorize(operator)
         if !(present(listed[user])) { add(user) }
     }
-    entry disallow_user(user: Address, operator: Address) {
+    pub fn disallow_user(user: Address, operator: Address) {
         authorize(operator)
         if present(listed[user]) { erase_listing(user) }
     }
@@ -31,7 +31,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check the allowed status for.
-    entry allowed(account: Address) -> bool {
+    pub fn allowed(account: Address) -> bool {
         return if present(listed[account]) { renew(account) } else { false }
     }
     // The extension checks the owner and recipient, not the spender.
@@ -56,7 +56,7 @@
     /// * data - `amount: i128` (when `to` has no muxed ID)
     /// * data - `{to_muxed_id: Option<u64>, amount: i128}` (when `to` has a
     /// muxed ID)
-    entry transfer(from: Address, to: MuxedAddress, amount: i128) {
+    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         check allowed(from) && allowed(address(to)) else UserNotAllowed
         token.transfer(from, to, amount)
     }
@@ -85,7 +85,7 @@
     ///
     /// * topics - `["transfer", from: Address, to: Address]`
     /// * data - `[amount: i128]`
-    entry transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         check allowed(from) && allowed(to) else UserNotAllowed
         token.transfer_from(spender, from, to, amount)
     }
@@ -113,7 +113,7 @@
     ///
     /// * topics - `["approve", owner: Address, spender: Address]`
     /// * data - `[amount: i128, live_until_ledger: u32]`
-    entry approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+    pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         check allowed(owner) else UserNotAllowed
         token.approve(owner, spender, amount, live_until_ledger)
     }
@@ -138,7 +138,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[amount: i128]`
-    entry burn(from: Address, amount: i128) {
+    pub fn burn(from: Address, amount: i128) {
         check allowed(from) else UserNotAllowed
         token.burn(from, amount)
     }
@@ -166,7 +166,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[amount: i128]`
-    entry burn_from(spender: Address, from: Address, amount: i128) {
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
         check allowed(from) else UserNotAllowed
         token.burn_from(spender, from, amount)
     }

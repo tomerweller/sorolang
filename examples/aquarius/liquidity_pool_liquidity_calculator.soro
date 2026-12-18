@@ -5,12 +5,12 @@ contract LiquidityCalculator {
     errors LiquidityPoolCalculatorError { MaxIterationsReached = 209 }
     interface Plane { fn get(pools: [Address]) -> [(Symbol,[u128],[u128])] }
     instance registry: Address key ['Plane']
-    entry init_admin(account: Address) {
+    pub fn init_admin(account: Address) {
         bump()
         if !present(owner) { write owner = account }
     }
-    entry set_pools_plane(admin: Address, plane: Address) { authorize(admin); write registry = plane }
-    view get_pools_plane() -> Address { return require registry else trap }
+    pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write registry = plane }
+    pub view fn get_pools_plane() -> Address { return require registry else trap }
     view fn standard(x: u128, fee: u128) -> u128 {
         // Split before scaling so even u128::MAX fits the intermediate.
         let d = 56u128*(10000u128-fee)
@@ -150,7 +150,7 @@ contract LiquidityCalculator {
         } else { if m == 0u128 { 0u256 } else { stable(args,r,m,fee) } }
         return push(v,n)
     }
-    entry get_liquidity(pools: [Address]) -> [u256] {
+    pub fn get_liquidity(pools: [Address]) -> [u256] {
         let rows = call Plane(get_pools_plane()).get(pools)
         return fold(rows,[] as [u256],calculate)
     }

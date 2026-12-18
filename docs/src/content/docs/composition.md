@@ -10,7 +10,7 @@ Start with the operations callers need. For each one, decide who owns the state 
 | When you need… | Use | What callers can reach |
 | --- | --- | --- |
 | A component with its own state and helpers | `module control = "soro/pause"()` | Only the methods you export or call through your own public functions |
-| Declarations that share the surrounding contract's names | `use "./helpers"` | Each `entry` and public `view` in the imported source becomes an entry point in that scope |
+| Declarations that share the surrounding contract's names | `use "./helpers"` | Each `pub fn` and `pub view fn` in the imported source becomes an entry point in that scope |
 | A service deployed at another address | An `interface` and `call` | The other contract keeps its own public API and storage |
 
 `module` and `use` compile into the same WASM contract. A module file contains a `contract` declaration; a `use` file contains members without the wrapper. You can write either in a neighboring `.soro` file and import it with a relative path. Use a [cross-contract call](/language/calls/) when the state should live at a separate address. Declaring an interface checks your call against the declared signature; it does not verify the deployed implementation.
@@ -33,16 +33,16 @@ contract Registration {
 
     init(organizer: Address) { control.init(organizer) }
 
-    entry register(attendee: Address) {
+    pub fn register(attendee: Address) {
         check !control.paused() else Closed
         auth attendee
         write attendees[attendee] = unit
     }
-    entry cancel(attendee: Address) {
+    pub fn cancel(attendee: Address) {
         auth attendee
         delete attendees[attendee]
     }
-    view registered(attendee: Address) -> bool {
+    pub view fn registered(attendee: Address) -> bool {
         return present(attendees[attendee])
     }
 }

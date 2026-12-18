@@ -1,5 +1,5 @@
 // Protected operations used by the delegated-authority test vectors.
 contract Probe {
-    entry ping(caller: Address) { auth caller }
-    entry protected(account: Address) { auth account }
+    pub fn ping(caller: Address) { auth caller }
+    pub fn protected(account: Address) { auth account }
 }

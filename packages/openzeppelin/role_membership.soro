@@ -49,7 +49,7 @@
     /// * `e` - Access to Soroban environment.
     /// * `account` - The account to check.
     /// * `role` - The role to check for.
-    entry has_role(account: Address, role: Symbol) -> u32? {
+    pub fn has_role(account: Address, role: Symbol) -> u32? {
         if present(ranks[account, role]) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
         return optional(ranks[account, role])
     }
@@ -64,7 +64,7 @@
     ///
     /// This function returns all roles that currently have at least one member.
     /// The maximum number of roles is limited by [`MAX_ROLES`].
-    entry get_existing_roles() -> [Symbol] {
+    pub fn get_existing_roles() -> [Symbol] {
         if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
         return read_or(groups, [] as [Symbol])
     }

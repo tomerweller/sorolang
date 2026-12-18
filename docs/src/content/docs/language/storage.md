@@ -31,11 +31,11 @@ Indexed storage requires named indices and an explicit `key`. Use each index onc
 contract Grants {
     persistent limits[owner: Address, spender: Address]: i128
         key ['Grant', owner, spender]
-    entry set(owner: Address, spender: Address, amount: i128) {
+    pub fn set(owner: Address, spender: Address, amount: i128) {
         auth owner
         write limits[owner, spender] = amount
     }
-    view limit(owner: Address, spender: Address) -> i128 {
+    pub view fn limit(owner: Address, spender: Address) -> i128 {
         return read_or(limits[owner, spender], 0i128)
     }
 }

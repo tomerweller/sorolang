@@ -23,9 +23,9 @@ contract ReferenceToken {
         write owner = admin
         write metadata = TokenMetadata(decimal: decimal, name: name, symbol: symbol)
     }
-    view decimals() -> u32 { return (require metadata else trap).decimal }
-    view name() -> String { return (require metadata else trap).name }
-    view symbol() -> String { return (require metadata else trap).symbol }
+    pub view fn decimals() -> u32 { return (require metadata else trap).decimal }
+    pub view fn name() -> String { return (require metadata else trap).name }
+    pub view fn symbol() -> String { return (require metadata else trap).symbol }
     fn renew() { extend instance(threshold: 103680, to: 120960) }
     fn renew_balance(id: Address) { extend balances[id](threshold: 501120, to: 518400) }
     fn read(id: Address) -> i128 {
@@ -42,18 +42,18 @@ contract ReferenceToken {
         write balances[from] = funds - amount
         renew_balance(from)
     }
-    entry balance(id: Address) -> i128 {
+    pub fn balance(id: Address) -> i128 {
         renew()
         return read(id)
     }
-    entry mint(to: Address, amount: i128) {
+    pub fn mint(to: Address, amount: i128) {
         check amount >= 0i128 else trap
         auth require owner else trap
         renew()
         credit(to, amount)
         emit MintWithAmountOnly(to, amount)
     }
-    entry set_admin(new_admin: Address) {
+    pub fn set_admin(new_admin: Address) {
         let admin = require owner else trap
         auth admin
         renew()
@@ -72,11 +72,11 @@ contract ReferenceToken {
     view fn available(g: AllowanceValue) -> i128 {
         return if g.live_until_ledger < ledger_sequence { 0i128 } else { g.amount }
     }
-    entry allowance(from: Address, spender: Address) -> i128 {
+    pub fn allowance(from: Address, spender: Address) -> i128 {
         renew()
         return available(read_or(approvals[AllowanceDataKey(from: from, spender: spender)], AllowanceValue(amount: 0i128, live_until_ledger: 0)))
     }
-    entry approve(from: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+    pub fn approve(from: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         auth from
         check amount >= 0i128 else trap
         renew()
@@ -99,22 +99,22 @@ contract ReferenceToken {
         renew()
         debit(from, amount)
     }
-    entry transfer(from: Address, to_muxed: MuxedAddress, amount: i128) {
+    pub fn transfer(from: Address, to_muxed: MuxedAddress, amount: i128) {
         take(from, amount)
         let to = address(to_muxed)
         credit(to, amount)
         emit Transfer(from, to, muxed_id(to_muxed), amount)
     }
-    entry transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(from, spender, amount)
         credit(to, amount)
         emit Transfer(from, to, none as u64?, amount)
     }
-    entry burn(from: Address, amount: i128) {
+    pub fn burn(from: Address, amount: i128) {
         take(from, amount)
         emit Burn(from, amount)
     }
-    entry burn_from(spender: Address, from: Address, amount: i128) {
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
         spend(from, spender, amount)
         emit Burn(from, amount)
     }

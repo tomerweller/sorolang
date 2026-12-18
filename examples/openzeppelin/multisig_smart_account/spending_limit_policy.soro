@@ -9,7 +9,7 @@ contract SpendingLimitPolicy {
     /// Validates that the transaction amount does not exceed the remaining
     /// spending limit, records the transaction amount and updates the
     /// spending history.
-    entry enforce(context: Context, authenticated_signers: [Signer], context_rule: ContextRule, smart_account: Address) {
+    pub fn enforce(context: Context, authenticated_signers: [Signer], context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check len(authenticated_signers) > 0 else NotAllowed
         let data = get_spending_limit_data(context_rule.id, smart_account)
@@ -23,7 +23,7 @@ contract SpendingLimitPolicy {
     ///
     /// Removes the spending limit configuration and history for the given
     /// context rule.
-    entry uninstall(context_rule: ContextRule, smart_account: Address) {
+    pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check present(limits[smart_account, context_rule.id]) else SmartAccountNotInstalled
         delete limits[smart_account, context_rule.id]

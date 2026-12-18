@@ -18,50 +18,50 @@ contract CustomTypesContract {
         NumberMustBeOdd = 1
     }
     persistent counter: u32 key 'COUNTER'
-    view hello(hello: Symbol) -> Symbol { return hello }
-    entry auth(addr: Address, world: Symbol) -> Address {
+    pub view fn hello(hello: Symbol) -> Symbol { return hello }
+    pub fn auth(addr: Address, world: Symbol) -> Address {
         auth addr
         emit AuthEvent(addr, world)
         return addr
     }
-    view get_count() -> u32 { return read_or(counter, 0) }
-    entry inc() -> u32 {
+    pub view fn get_count() -> u32 { return read_or(counter, 0) }
+    pub fn inc() -> u32 {
         let next = get_count() + 1
         write counter = next
         return next
     }
-    view woid() {}
-    view val() -> Any { return unit }
-    view u32_fail_on_even(u32_: u32) -> u32 throws Error {
+    pub view fn woid() {}
+    pub view fn val() -> Any { return unit }
+    pub view fn u32_fail_on_even(u32_: u32) -> u32 throws Error {
         check (u32_ / 2) * 2 != u32_ else NumberMustBeOdd
         return u32_
     }
-    view u32_(u32_: u32) -> u32 { return u32_ }
-    view i32_(i32_: i32) -> i32 { return i32_ }
-    view i64_(i64_: i64) -> i64 { return i64_ }
+    pub view fn u32_(u32_: u32) -> u32 { return u32_ }
+    pub view fn i32_(i32_: i32) -> i32 { return i32_ }
+    pub view fn i64_(i64_: i64) -> i64 { return i64_ }
     /// Example contract method which takes a struct
-    view strukt_hel(strukt: Test) -> [Symbol] { return ['Hello', strukt.c] }
-    view strukt(strukt: Test) -> Test { return strukt }
-    view simple(simple: SimpleEnum) -> SimpleEnum { return simple }
-    view complex(complex: ComplexEnum) -> ComplexEnum { return complex }
-    view addresse(addresse: Address) -> Address { return addresse }
-    view bytes(bytes: Bytes) -> Bytes { return bytes }
-    view bytes_n(bytes_n: Bytes9) -> Bytes9 { return bytes_n }
-    view card(card: RoyalCard) -> RoyalCard { return card }
-    view boolean(boolean: bool) -> bool { return boolean }
+    pub view fn strukt_hel(strukt: Test) -> [Symbol] { return ['Hello', strukt.c] }
+    pub view fn strukt(strukt: Test) -> Test { return strukt }
+    pub view fn simple(simple: SimpleEnum) -> SimpleEnum { return simple }
+    pub view fn complex(complex: ComplexEnum) -> ComplexEnum { return complex }
+    pub view fn addresse(addresse: Address) -> Address { return addresse }
+    pub view fn bytes(bytes: Bytes) -> Bytes { return bytes }
+    pub view fn bytes_n(bytes_n: Bytes9) -> Bytes9 { return bytes_n }
+    pub view fn card(card: RoyalCard) -> RoyalCard { return card }
+    pub view fn boolean(boolean: bool) -> bool { return boolean }
     /// Negates a boolean value
-    view not(boolean: bool) -> bool { return !boolean }
-    view i128(i128: i128) -> i128 { return i128 }
-    view u128(u128: u128) -> u128 { return u128 }
-    view multi_args(a: u32, b: bool) -> u32 { return if b { a } else { 0 } }
-    view map(map: [u32: bool]) -> [u32: bool] { return map }
-    view vec(vec: [u32]) -> [u32] { return vec }
-    view tuple(tuple: (Symbol, u32)) -> (Symbol, u32) { return tuple }
+    pub view fn not(boolean: bool) -> bool { return !boolean }
+    pub view fn i128(i128: i128) -> i128 { return i128 }
+    pub view fn u128(u128: u128) -> u128 { return u128 }
+    pub view fn multi_args(a: u32, b: bool) -> u32 { return if b { a } else { 0 } }
+    pub view fn map(map: [u32: bool]) -> [u32: bool] { return map }
+    pub view fn vec(vec: [u32]) -> [u32] { return vec }
+    pub view fn tuple(tuple: (Symbol, u32)) -> (Symbol, u32) { return tuple }
     /// Example of an optional argument
-    view option(option: u32?) -> u32? { return option }
-    view u256(u256: u256) -> u256 { return u256 }
-    view i256(i256: i256) -> i256 { return i256 }
-    view string(string: String) -> String { return string }
-    view tuple_strukt(tuple_strukt: TupleStruct) -> TupleStruct { return tuple_strukt }
-    view complex_struct(config: ComplexStruct) -> ComplexStruct { return config }
+    pub view fn option(option: u32?) -> u32? { return option }
+    pub view fn u256(u256: u256) -> u256 { return u256 }
+    pub view fn i256(i256: i256) -> i256 { return i256 }
+    pub view fn string(string: String) -> String { return string }
+    pub view fn tuple_strukt(tuple_strukt: TupleStruct) -> TupleStruct { return tuple_strukt }
+    pub view fn complex_struct(config: ComplexStruct) -> ComplexStruct { return config }
 }

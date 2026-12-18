@@ -6,7 +6,7 @@ title: Operators and control flow
 
 ```soro
 contract Ratio {
-    view divide(n: u32, d: u32) -> u32 {
+    pub view fn divide(n: u32, d: u32) -> u32 {
         return if d == 0 { 0 } else { n / d }
     }
 }

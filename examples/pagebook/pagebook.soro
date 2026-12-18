@@ -85,7 +85,7 @@ contract PageBook {
     init(admin: Address, fee_recipient: Address) {
         write config = Config(admin: admin, fee_recipient: fee_recipient, paused: false, market_counter: 0)
     }
-    entry keepalive() {
+    pub fn keepalive() {
         let ttl = max_live_until_ledger - ledger_sequence
         extend instance(threshold: ttl, to: ttl)
     }
@@ -95,15 +95,15 @@ contract PageBook {
         keepalive()
         return c
     }
-    entry set_admin(new_admin: Address) {
+    pub fn set_admin(new_admin: Address) {
         let c = admin_config()
         write config = Config(admin: new_admin, ..c)
     }
-    entry set_fee_recipient(recipient: Address) {
+    pub fn set_fee_recipient(recipient: Address) {
         let c = admin_config()
         write config = Config(fee_recipient: recipient, ..c)
     }
-    entry set_paused(paused: bool) {
+    pub fn set_paused(paused: bool) {
         let c = admin_config()
         write config = Config(paused: paused, ..c)
     }
@@ -116,7 +116,7 @@ contract PageBook {
         let room = 170141183460469231731687303715884105727i128 / 16i128 / lots
         check wide(m.tick_size) * wide(m.tick_max) <= room && wide(m.lot_size) <= room else Overflow
     }
-    entry create_market(base: Address, quote: Address, lot_size: u64, tick_size: u64,
+    pub fn create_market(base: Address, quote: Address, lot_size: u64, tick_size: u64,
         tick_min: u32, tick_max: u32, taker_fee_bps: u32, min_order_lots: u64, max_order_lots: u64) -> u32 {
         let c = admin_config()
         check base != quote else SameToken
@@ -136,7 +136,7 @@ contract PageBook {
         write markets[id] = m
         return id
     }
-    entry set_market_caps(market: u32, max_levels_crossed: u32, taker_fee_bps: u32,
+    pub fn set_market_caps(market: u32, max_levels_crossed: u32, taker_fee_bps: u32,
         min_order_lots: u64, max_order_lots: u64, level_cap: u32) {
         let c = admin_config()
         let m = load_market(market)
@@ -243,7 +243,7 @@ contract PageBook {
     view fn top(id: u32, side: bool) -> BestTick {
         return read_or(tops[id, side], BestTick(empty: true, tick: 0))
     }
-    view best(market: u32, is_bid: bool) -> u32? {
+    pub view fn best(market: u32, is_bid: bool) -> u32? {
         let b = top(market, is_bid)
         return if b.empty { none as u32? } else { some(b.tick) }
     }
@@ -267,7 +267,7 @@ contract PageBook {
     view fn load_level(id: u32, side: bool, tick: u32) -> Level {
         return read_or(levels[id, side, tick], fresh(0))
     }
-    view level(market: u32, is_bid: bool, tick: u32) -> LevelInfo {
+    pub view fn level(market: u32, is_bid: bool, tick: u32) -> LevelInfo {
         let l = load_level(market, is_bid, tick)
         return LevelInfo(generation: l.generation, head_seq: l.head_seq, depth: len(l.slots), open_lots: l.open_lots)
     }
@@ -305,7 +305,7 @@ contract PageBook {
         let slot = if head && o.seq < len(l.slots) { get(l.slots, o.seq) } else { 0u64 }
         return if past { 0u64 } else { if head && slot < o.qty_lots { slot } else { o.qty_lots } }
     }
-    view order(market: u32, owner: Address, nonce: u64) -> OrderInfo {
+    pub view fn order(market: u32, owner: Address, nonce: u64) -> OrderInfo {
         let o = require orders[market, owner, nonce] else UnknownOrder
         let refund = refundable(o, load_level(market, o.is_bid, o.tick))
         return OrderInfo(is_bid: o.is_bid, tick: o.tick, generation: o.generation, seq: o.seq,
@@ -348,7 +348,7 @@ contract PageBook {
     fn transfer(token: Address, from: Address, to: Address, amount: i128) {
         if amount != 0i128 { call Asset(token).transfer(from, to, amount) }
     }
-    entry settle(owner: Address, market: u32, nonce: u64) -> (i128, i128) {
+    pub fn settle(owner: Address, market: u32, nonce: u64) -> (i128, i128) {
         auth owner
         let m = load_market(market)
         let r = exit(owner, market, m, nonce, true)
@@ -359,7 +359,7 @@ contract PageBook {
     view fn accrued(id: u32, token: Address) -> i128 {
         return read_or(fees[id, token], FeeAccrual(accrued: 0i128)).accrued
     }
-    entry collect_fees(market: u32, token: Address) -> i128 {
+    pub fn collect_fees(market: u32, token: Address) -> i128 {
         let c = require config else NotInitialized
         let m = load_market(market)
         check token == m.base || token == m.quote else UnknownMarket
@@ -420,7 +420,7 @@ contract PageBook {
     }
     /// Batched replace (architecture §10): one auth, one pause check, settlement
     /// deltas netted, one transfer per token. All-or-nothing.
-    entry replace_batch(owner: Address, market: u32, items: [ReplaceItem]) -> [(i128, i128)] {
+    pub fn replace_batch(owner: Address, market: u32, items: [ReplaceItem]) -> [(i128, i128)] {
         auth owner
         live()
         check len(items) <= 40 else BatchTooLarge
@@ -431,7 +431,7 @@ contract PageBook {
         flush(owner, b.net)
         return b.results
     }
-    entry replace(owner: Address, market: u32, nonce: u64, is_bid: bool, tick: u32, qty_lots: u64) -> (i128, i128) {
+    pub fn replace(owner: Address, market: u32, nonce: u64, is_bid: bool, tick: u32, qty_lots: u64) -> (i128, i128) {
         let item = ReplaceItem(nonce: nonce, is_bid: is_bid, tick: tick, qty_lots: qty_lots)
         return get(replace_batch(owner, market, [item]), 0)
     }
@@ -524,7 +524,7 @@ contract PageBook {
         let both = push(push(own, DataKey.TickSummary(w.id, w.bid)), DataKey.BestTick(w.id, w.bid))
         return push(push(both, DataKey.FeeAccrual(w.id, m.base)), DataKey.FeeAccrual(w.id, m.quote))
     }
-    entry quote_place(market: u32, is_bid: bool, limit_tick: u32, qty: u64) -> QuoteResult {
+    pub fn quote_place(market: u32, is_bid: bool, limit_tick: u32, qty: u64) -> QuoteResult {
         let m = load_market(market)
         check_tick(m, limit_tick)
         check_qty(m, qty)
@@ -597,7 +597,7 @@ contract PageBook {
     /// Multi-leg atomic route (architecture §8): one auth, one pause check, ONE
     /// shared level budget across all legs (clamped to every leg market's
     /// caps), deltas netted in memory, one SAC transfer per token at the end.
-    entry route(taker: Address, legs: [PlaceLeg]) -> [(bool, u64, i128)] {
+    pub fn route(taker: Address, legs: [PlaceLeg]) -> [(bool, u64, i128)] {
         auth taker
         live()
         check len(legs) <= 4 else TooManyLegs
@@ -608,7 +608,7 @@ contract PageBook {
         flush(taker, r.net)
         return r.results
     }
-    entry place(taker: Address, market: u32, is_bid: bool, limit_tick: u32, qty_lots: u64,
+    pub fn place(taker: Address, market: u32, is_bid: bool, limit_tick: u32, qty_lots: u64,
         start_tick: u32, nonce: u64, flags: PlaceFlags) -> (bool, u64, i128) {
         auth taker
         live()

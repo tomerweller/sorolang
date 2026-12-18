@@ -24,9 +24,9 @@ contract ProviderSwapFee {
         write destination = fee_destination
         write maximum = max_swap_fee_fraction
     }
-    entry get_router() -> Address { bump(); return require route else trap }
-    entry get_fee_destination() -> Address { bump(); return require destination else trap }
-    entry get_max_swap_fee_fraction() -> u32 { bump(); return require maximum else trap }
+    pub fn get_router() -> Address { bump(); return require route else trap }
+    pub fn get_fee_destination() -> Address { bump(); return require destination else trap }
+    pub fn get_max_swap_fee_fraction() -> u32 { bump(); return require maximum else trap }
     fn authenticate(operator: Address) {
         auth operator
         check operator == (require account else trap) else Unauthorized
@@ -45,13 +45,13 @@ contract ProviderSwapFee {
         call Token(out).transfer(self, get_fee_destination(), as_i128(received))
         emit(topics: ['withdraw_fee'], data: (token, amount, out, received))
     }
-    entry claim_fees(operator: Address, token: Address) -> u128 {
+    pub fn claim_fees(operator: Address, token: Address) -> u128 {
         authenticate(operator)
         let amount = as_u128(call Token(token).balance(self))
         pay(token,amount,token,amount)
         return amount
     }
-    entry claim_fees_and_swap(operator: Address, swaps_chain: [([Address],Bytes32,Address)], token: Address, out_min: u128) -> u128 {
+    pub fn claim_fees_and_swap(operator: Address, swaps_chain: [([Address],Bytes32,Address)], token: Address, out_min: u128) -> u128 {
         authenticate(operator)
         let out = last(swaps_chain)
         let amount = as_u128(call Token(token).balance(self))
@@ -67,7 +67,7 @@ contract ProviderSwapFee {
         call Token(token).transfer(user,self,as_i128(amount))
         return out
     }
-    entry swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, in_amount: u128, out_min: u128, fee_fraction: u32) -> u128 {
+    pub fn swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, in_amount: u128, out_min: u128, fee_fraction: u32) -> u128 {
         let out = collect(user,swaps_chain,token_in,in_amount,fee_fraction)
         let router = permit(token_in,in_amount)
         let gross = call Router(router).swap_chained(self,swaps_chain,token_in,in_amount,out_min)
@@ -78,7 +78,7 @@ contract ProviderSwapFee {
         emit(topics: ['charge_provider_fee'], data: (out,fee))
         return net
     }
-    entry swap_chained_strict_receive(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, out_amount: u128, in_max: u128, fee_fraction: u32) -> u128 {
+    pub fn swap_chained_strict_receive(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, out_amount: u128, in_max: u128, fee_fraction: u32) -> u128 {
         let out = collect(user,swaps_chain,token_in,in_max,fee_fraction)
         let router = permit(token_in,in_max)
         let cost = call Router(router).swap_chained_strict_receive(self,swaps_chain,token_in,out_amount,in_max)

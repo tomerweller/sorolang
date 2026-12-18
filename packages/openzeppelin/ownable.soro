@@ -32,13 +32,13 @@ contract OzOwnable {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    view get_owner() -> Address? { return optional(admin) }
+    pub view fn get_owner() -> Address? { return optional(admin) }
     fn authorize() -> Address {
         let current = require admin else OwnerNotSet
         auth current
         return current
     }
-    entry only_owner() { let current = authorize() }
+    pub fn only_owner() { let current = authorize() }
     /* Zero cancels a nomination. The logical deadline is inclusive and
        can be shorter than the temporary entry's minimum ledger lifetime. */
     fn cancel(new: Address) {
@@ -78,7 +78,7 @@ contract OzOwnable {
     /// # Notes
     ///
     /// * Authorization for the current owner is required.
-    entry transfer_ownership(new_owner: Address, live_until_ledger: u32) {
+    pub fn transfer_ownership(new_owner: Address, live_until_ledger: u32) {
         let old = authorize()
         _ = if live_until_ledger == 0 { cancel(new_owner) } else { nominate(new_owner, live_until_ledger) }
         emit OwnershipTransfer(old, new_owner, live_until_ledger)
@@ -98,7 +98,7 @@ contract OzOwnable {
     ///
     /// * topics - `["ownership_transfer_completed"]`
     /// * data - `[new_owner: Address]`
-    entry accept_ownership() {
+    pub fn accept_ownership() {
         let p = require pending else NoPendingTransfer
         check ledger_sequence <= p.live_until_ledger else TransferExpired
         auth p.address
@@ -124,7 +124,7 @@ contract OzOwnable {
     /// # Notes
     ///
     /// * Authorization for the current owner is required.
-    entry renounce_ownership() {
+    pub fn renounce_ownership() {
         let old = authorize()
         check !present(pending) || ledger_sequence > (require pending else trap).live_until_ledger else TransferInProgress
         delete pending

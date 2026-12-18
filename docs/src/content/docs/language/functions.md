@@ -10,7 +10,7 @@ title: Contracts and functions
 ## Declarations
 
 - `init(parameters) { … }` runs at deployment as `__constructor`. It cannot return a value or be called as a regular function.
-- `entry name(parameters) { … }` exports a method. Use `view name(parameters) { … }` to export a read-only method.
+- `pub fn name(parameters) { … }` exports a method. Use `pub view fn name(parameters) { … }` to export a read-only method.
 - `fn` and `view fn` declare private helpers. The expanded contract needs at least one public function.
 - `-> T` requires a `return expression` of type `T` on every path. Unreachable statements are rejected. A standalone call must return void. Use `_ = expression` to evaluate a result and discard it. A `let` binding cannot hold void.
 - Use at most 32 parameters. `memory` and names starting with `__` are reserved. Declare the [account hook](/language/auth/#custom-accounts) with `authorize`.
@@ -24,7 +24,7 @@ stay inside their branch. Use `else if` for another condition. A branch may retu
 ```soro
 contract Score {
     instance best: u32
-    entry submit(n: u32) -> u32 {
+    pub fn submit(n: u32) -> u32 {
         if n > read_or(best, 0) { write best = n }
         return read_or(best, 0)
     }
@@ -45,7 +45,7 @@ A view can only call local helpers declared `view`:
 contract Incorrect {
     instance n: u32
     fn store() { write n = 1 }
-    view read() { store() }
+    pub view fn read() { store() }
 }
 ```
 

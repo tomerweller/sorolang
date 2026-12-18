@@ -96,7 +96,7 @@ soroban-sdk = "=30.0.0"
     for fn, ty, expr, reference in programs:
         signature = f"{fn}(a: {ty}, b: {ty}) -> {ty}"
         rust += f"pub fn {signature} {{ {reference} }}\n"
-        soro += f"entry {signature} {{ return {expr} }}\n"
+        soro += f"pub fn {signature} {{ return {expr} }}\n"
     (path / "lib.rs").write_text(rust + "}\n")
     (path / "pair.soro").write_text(soro + "}\n")
 

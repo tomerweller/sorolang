@@ -38,24 +38,24 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 
 | Case | Lines | Tokens |
 |---|---:|---:|
-| account | 62 / 167 | 591 / 1,016 |
-| atomic_multiswap | 39 / 53 | 466 / 255 |
-| atomic_swap | 18 / 51 | 174 / 304 |
-| auth | 9 / 19 | 59 / 141 |
-| contract_b | 9 / 26 | 76 / 155 |
-| custom_types | 12 / 27 | 81 / 189 |
-| deployer | 14 / 42 | 98 / 300 |
-| errors | 10 / 26 | 51 / 195 |
-| events | 10 / 19 | 55 / 149 |
-| hello_world | 5 / 10 | 23 / 75 |
-| increment | 9 / 16 | 48 / 141 |
-| liquidity_pool | 91 / 254 | 938 / 1,989 |
-| old_contract | 27 / 60 | 155 / 454 |
-| timelock | 28 / 88 | 225 / 527 |
-| token | 118 / 302 | 1,025 / 2,094 |
-| ttl | 13 / 29 | 97 / 209 |
+| account | 62 / 167 | 592 / 1,016 |
+| atomic_multiswap | 39 / 53 | 467 / 255 |
+| atomic_swap | 18 / 51 | 175 / 304 |
+| auth | 9 / 19 | 60 / 141 |
+| contract_b | 9 / 26 | 79 / 155 |
+| custom_types | 12 / 27 | 84 / 189 |
+| deployer | 14 / 42 | 101 / 300 |
+| errors | 10 / 26 | 52 / 195 |
+| events | 10 / 19 | 56 / 149 |
+| hello_world | 5 / 10 | 25 / 75 |
+| increment | 9 / 16 | 49 / 141 |
+| liquidity_pool | 91 / 254 | 945 / 1,989 |
+| old_contract | 27 / 60 | 164 / 454 |
+| timelock | 28 / 88 | 227 / 527 |
+| token | 118 / 302 | 1,040 / 2,094 |
+| ttl | 13 / 29 | 101 / 209 |
 
-Median reduction: **58.2%** lines and **57.2%** tokens.
+Median reduction: **58.2%** lines and **56.2%** tokens.
 
 ## All WASM artifacts
 

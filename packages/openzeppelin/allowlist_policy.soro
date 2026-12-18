@@ -25,7 +25,7 @@
     ///
     /// * topics - `["user_allowed", user: Address]`
     /// * data - `[]`
-    entry allow(account: Address, operator: Address) {
+    pub fn allow(account: Address, operator: Address) {
         authorize(operator)
         if !(present(listed[account])) { add(account) }
     }
@@ -41,7 +41,7 @@
     ///
     /// * topics - `["user_disallowed", user: Address]`
     /// * data - `[]`
-    entry disallow(account: Address, operator: Address) {
+    pub fn disallow(account: Address, operator: Address) {
         authorize(operator)
         if present(listed[account]) { erase_listing(account) }
     }
@@ -55,7 +55,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check.
-    entry allowed(account: Address) -> bool {
+    pub fn allowed(account: Address) -> bool {
         return if present(listed[account]) { renew(account) } else { false }
     }
-    entry is_authorized(account: Address, token: Address) -> bool { return allowed(account) }
+    pub fn is_authorized(account: Address, token: Address) -> bool { return allowed(account) }

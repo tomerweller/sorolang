@@ -63,7 +63,7 @@ Put typed parameters after the title, as in `test "independent" (a: Address, b: 
 ```soro
 contract Counter {
     instance n: u32
-    entry next() -> u32 {
+    pub fn next() -> u32 {
         let value = read_or(n, 0) + 1
         write n = value
         return value
@@ -134,7 +134,7 @@ Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual 
 ```soro
 contract Reader {
     interface Feed { fn price(id: u32) -> u32 }
-    entry quote(feed: Address) -> u32 { return call Feed(feed).price(7) }
+    pub fn quote(feed: Address) -> u32 { return call Feed(feed).price(7) }
 }
 test "uses the requested feed" {
     let feed = address(2)
@@ -164,7 +164,7 @@ For example, put this in `main.soro`:
 ```soro
 contract Prices {
     view fn fee(n: u32) -> u32 { return n / 10 }
-    view total(n: u32) -> u32 { return n + fee(n) }
+    pub view fn total(n: u32) -> u32 { return n + fee(n) }
 }
 ```
 

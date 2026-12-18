@@ -13,21 +13,21 @@ contract SacAdminWrapper {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
-    entry set_admin(new_admin: Address, operator: Address) {
+    pub fn set_admin(new_admin: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
         call SacAdmin(require asset else SACNotSet).set_admin(new_admin)
     }
-    entry set_authorized(id: Address, authorize: bool, operator: Address) {
+    pub fn set_authorized(id: Address, authorize: bool, operator: Address) {
         manager_auth(operator)
         call SacAdmin(require asset else SACNotSet).set_authorized(id, authorize)
     }
-    entry mint(to: Address, amount: i128, operator: Address) {
+    pub fn mint(to: Address, amount: i128, operator: Address) {
         manager_auth(operator)
         call SacAdmin(require asset else SACNotSet).mint(to, amount)
     }
-    entry clawback(from: Address, amount: i128, operator: Address) {
+    pub fn clawback(from: Address, amount: i128, operator: Address) {
         manager_auth(operator)
         call SacAdmin(require asset else SACNotSet).clawback(from, amount)
     }

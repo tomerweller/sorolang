@@ -1,12 +1,12 @@
 use super::*;
 
 const EXACT: &str = r#"contract Exact {
-    entry square(x: u32) -> u32 { return x }
-    entry unsigned(x: u64) -> u64 { return x }
-    entry signed(x: i64) -> i64 { return x }
-    entry refund(x: i128, y: i128) -> i128 { return x - y }
-    entry high() -> i128 { return 18446744073709551617i128 }
-    entry low() -> i128 { return -170141183460469231731687303715884105728i128 }
+    pub fn square(x: u32) -> u32 { return x }
+    pub fn unsigned(x: u64) -> u64 { return x }
+    pub fn signed(x: i64) -> i64 { return x }
+    pub fn refund(x: i128, y: i128) -> i128 { return x - y }
+    pub fn high() -> i128 { return 18446744073709551617i128 }
+    pub fn low() -> i128 { return -170141183460469231731687303715884105728i128 }
     spec {
         square(x) {
             ensures result * x + 1 > 0
@@ -118,7 +118,7 @@ fn prove_integer_controls() {
 }
 
 const OVERFLOW: &str = r#"contract Outside {
-    entry id(x: u64) -> u64 { return x }
+    pub fn id(x: u64) -> u64 { return x }
     spec {
         id(x) {
             ensures true || result + 340282366920938463463374607431768211455 > 0
@@ -147,7 +147,7 @@ const OVERFLOW: &str = r#"contract Outside {
 fn outside_integer_domain() {
     for ty in ["u128", "i256", "u256"] {
         let src = format!(
-            "contract Wide {{ entry id(x: {ty}) -> {ty} {{ return x }} spec {{ id(x) {{ ensures result == x }} }} }}"
+            "contract Wide {{ pub fn id(x: {ty}) -> {ty} {{ return x }} spec {{ id(x) {{ ensures result == x }} }} }}"
         );
         let b = soro::emit_certora(&src).unwrap();
         assert!(

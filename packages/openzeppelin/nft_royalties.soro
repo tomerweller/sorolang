@@ -20,15 +20,15 @@
         write specific[id] = RoyaltyInfo(receiver: receiver, basis_points: rate)
         emit SetTokenRoyalty(receiver, id, rate)
     }
-    entry set_default_royalty(receiver: Address, basis_points: u32, operator: Address) {
+    pub fn set_default_royalty(receiver: Address, basis_points: u32, operator: Address) {
         authorize(operator)
         set_default(receiver, basis_points)
     }
-    entry set_token_royalty(token_id: u32, receiver: Address, basis_points: u32, operator: Address) {
+    pub fn set_token_royalty(token_id: u32, receiver: Address, basis_points: u32, operator: Address) {
         authorize(operator)
         set_specific(token_id, receiver, basis_points)
     }
-    entry remove_token_royalty(token_id: u32, operator: Address) {
+    pub fn remove_token_royalty(token_id: u32, operator: Address) {
         authorize(operator)
         let owner = owner_of(token_id)
         delete specific[token_id]
@@ -52,7 +52,7 @@
     ///
     /// * [`crate::non_fungible::NonFungibleTokenError::NonExistentToken`] - If
     /// the token does not exist.
-    entry royalty_info(token_id: u32, sale_price: i128) -> (Address,i128) {
+    pub fn royalty_info(token_id: u32, sale_price: i128) -> (Address,i128) {
         let owner = owner_of(token_id)
         let rate = if present(specific[token_id]) { override_for(token_id) } else { read_or(standard, RoyaltyInfo(receiver: self, basis_points: 0)) }
         return (rate.receiver, sale_price * wide(rate.basis_points) / 10000i128)

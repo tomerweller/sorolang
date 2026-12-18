@@ -22,7 +22,7 @@ contract Account {
         write registered[key] = unit
         return n + 1
     }
-    entry add_limit(token: Address, limit: i128) {
+    pub fn add_limit(token: Address, limit: i128) {
         auth self
         write limits[token] = limit
     }

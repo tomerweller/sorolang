@@ -53,7 +53,7 @@ contract Register {
     instance count: u32 key 'Count'
     init(admin: Address) { write owner = admin }
 
-    entry add(n: u32) -> u32 {
+    pub fn add(n: u32) -> u32 {
         auth (require owner else trap)
         check n > 0 else Empty
         let next = read_or(count, 0) + n

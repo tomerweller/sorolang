@@ -13,11 +13,11 @@
         delete listed[user]
         emit UserUnblocked(user)
     }
-    entry block_user(user: Address, operator: Address) {
+    pub fn block_user(user: Address, operator: Address) {
         authorize(operator)
         if !(present(listed[user])) { add(user) }
     }
-    entry unblock_user(user: Address, operator: Address) {
+    pub fn unblock_user(user: Address, operator: Address) {
         authorize(operator)
         if present(listed[user]) { erase_listing(user) }
     }
@@ -31,7 +31,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check the blocked status for.
-    entry blocked(account: Address) -> bool {
+    pub fn blocked(account: Address) -> bool {
         return if present(listed[account]) { renew(account) } else { false }
     }
     /// Transfers `amount` of tokens from `from` to `to`.
@@ -55,7 +55,7 @@
     /// * data - `amount: i128` (when `to` has no muxed ID)
     /// * data - `{to_muxed_id: Option<u64>, amount: i128}` (when `to` has a
     /// muxed ID)
-    entry transfer(from: Address, to: MuxedAddress, amount: i128) {
+    pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
         check !blocked(from) && !blocked(address(to)) else UserBlocked
         token.transfer(from, to, amount)
     }
@@ -84,7 +84,7 @@
     ///
     /// * topics - `["transfer", from: Address, to: Address]`
     /// * data - `[amount: i128]`
-    entry transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
+    pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         check !blocked(from) && !blocked(to) else UserBlocked
         token.transfer_from(spender, from, to, amount)
     }
@@ -112,7 +112,7 @@
     ///
     /// * topics - `["approve", owner: Address, spender: Address]`
     /// * data - `[amount: i128, live_until_ledger: u32]`
-    entry approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
+    pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         check !blocked(owner) else UserBlocked
         token.approve(owner, spender, amount, live_until_ledger)
     }
@@ -137,7 +137,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[amount: i128]`
-    entry burn(from: Address, amount: i128) {
+    pub fn burn(from: Address, amount: i128) {
         check !blocked(from) else UserBlocked
         token.burn_untracked(from, amount)
     }
@@ -165,7 +165,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[amount: i128]`
-    entry burn_from(spender: Address, from: Address, amount: i128) {
+    pub fn burn_from(spender: Address, from: Address, amount: i128) {
         check !blocked(from) else UserBlocked
         token.burn_from_untracked(spender, from, amount)
     }

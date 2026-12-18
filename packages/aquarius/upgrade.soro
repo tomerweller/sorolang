@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 use "./lifecycle"
-entry commit_upgrade(admin: Address, new_wasm_hash: Bytes32) {
+pub fn commit_upgrade(admin: Address, new_wasm_hash: Bytes32) {
     plan_upgrade(admin,new_wasm_hash)
     emit(topics: ['commit_upgrade'], data: [new_wasm_hash])
 }
-entry apply_upgrade(admin: Address) -> Bytes32 {
+pub fn apply_upgrade(admin: Address) -> Bytes32 {
     let hash = install_upgrade(admin)
     emit(topics: ['apply_upgrade'], data: [hash])
     return hash

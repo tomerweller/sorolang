@@ -35,7 +35,7 @@ contract MerkleDistribution {
     /// * `receiver` - The address of the receiver claiming the tokens.
     /// * `amount` - The amount of tokens the receiver is claiming.
     /// * `proof` - The Merkle proof (a list of sibling hashes)
-    entry claim(index: u32, receiver: Address, amount: i128, proof: [Bytes32]) -> Unit throws Error {
+    pub fn claim(index: u32, receiver: Address, amount: i128, proof: [Bytes32]) -> Unit throws Error {
         check !present(claimed[index]) else AlreadyClaimed
         let leaf = sha256(interop::to_xdr(Receiver(index: index, address: receiver, amount: amount)))
         check fold(proof, leaf, branch) == (require root else trap) else InvalidProof

@@ -17,7 +17,7 @@
     persistent balances[user: Address]: u32 key ['Balance', user]
     temporary approvals[id: u32]: ApprovalData key ['Approval', id]
     temporary operators[owner: Address, operator: Address]: u32 key ['ApprovalForAll', owner, operator]
-    entry balance(owner: Address) -> u32 {
+    pub fn balance(owner: Address) -> u32 {
         if present(balances[owner]) { extend balances[owner](threshold: 501120, to: 518400) }
         return read_or(balances[owner], 0)
     }
@@ -81,7 +81,7 @@
         extend owners[id](threshold: 501120, to: 518400)
         return addr
     }
-    entry owner_of(token_id: u32) -> Address {
+    pub fn owner_of(token_id: u32) -> Address {
         let n = read_or(next, 0)
         check n > 0 else NonExistentToken
         exists(token_id)
@@ -90,9 +90,9 @@
         check result.end != 4294967295 else NonExistentToken
         return read_owner(result.end)
     }
-    view name() -> String { return (require metadata else UnsetMetadata).name }
-    view symbol() -> String { return (require metadata else UnsetMetadata).symbol }
-    entry token_uri(token_id: u32) -> String {
+    pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
+    pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    pub fn token_uri(token_id: u32) -> String {
         exists(token_id)
         let prefix = bytes((require metadata else UnsetMetadata).base_uri)
         return if len(prefix) == 0 { "" } else { compose(prefix, token_id) }
@@ -100,11 +100,11 @@
     view fn active(entry: ApprovalData) -> Address? {
         return if entry.live_until_ledger >= ledger_sequence { some(entry.approved) } else { none as Address? }
     }
-    entry get_approved(token_id: u32) -> Address? {
+    pub fn get_approved(token_id: u32) -> Address? {
         exists(token_id)
         return if present(approvals[token_id]) { active(require approvals[token_id] else trap) } else { none as Address? }
     }
-    view is_approved_for_all(owner: Address, operator: Address) -> bool {
+    pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
         return present(operators[owner, operator]) && (require operators[owner, operator] else trap) >= ledger_sequence
     }
     view fn lifetime(expiry: u32) -> u32 {
@@ -117,7 +117,7 @@
         extend approvals[id](threshold: ttl, to: ttl)
     }
     fn clear(id: u32) { delete approvals[id] }
-    entry approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
+    pub fn approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
         auth approver
         let owner = owner_of(token_id)
         check approver == owner || is_approved_for_all(owner, approver) else InvalidApprover
@@ -131,7 +131,7 @@
         extend operators[owner, operator](threshold: ttl, to: ttl)
     }
     fn clear_all(owner: Address, operator: Address) { delete operators[owner, operator] }
-    entry approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
+    pub fn approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
         auth owner
         _ = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
         emit(topics: ['approve_for_all', owner], data: OperatorData(operator: operator, live_until_ledger: live_until_ledger))
@@ -159,11 +159,11 @@
         endpoint(to, id)
         emit(topics: ['transfer', from, to], data: TokenData(token_id: id))
     }
-    entry transfer(from: Address, to: Address, token_id: u32) {
+    pub fn transfer(from: Address, to: Address, token_id: u32) {
         auth from
         move_token(from, to, token_id)
     }
-    entry transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
+    pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
         authorize(spender, from, token_id)
         move_token(from, to, token_id)
     }
@@ -192,7 +192,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
-    entry burn(from: Address, token_id: u32) {
+    pub fn burn(from: Address, token_id: u32) {
         auth from
         destroy(from, token_id)
     }
@@ -220,7 +220,7 @@
     ///
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
-    entry burn_from(spender: Address, from: Address, token_id: u32) {
+    pub fn burn_from(spender: Address, from: Address, token_id: u32) {
         authorize(spender, from, token_id)
         destroy(from, token_id)
     }

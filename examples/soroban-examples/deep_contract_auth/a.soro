@@ -2,7 +2,7 @@
 contract ContractA {
     use "soro/invocation"
     interface B { fn authorized_fn_b(authorizer: Address, contract_c_address: Address) }
-    entry call_b(contract_b_address: Address, contract_c_address: Address) {
+    pub fn call_b(contract_b_address: Address, contract_c_address: Address) {
         /* The immediate caller already authorizes B. Scope the additional
            authorization to C's exact method, arguments and empty subtree. */
         let ctx = ContractContext(contract: contract_c_address, fn_name: 'authorized_fn_c', args: interop::values(self))

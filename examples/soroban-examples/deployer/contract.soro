@@ -2,5 +2,5 @@
 contract Child {
     instance stored: u32 key 'value'
     init(value: u32) { write stored = value }
-    view value() -> u32 { return require stored else trap }
+    pub view fn value() -> u32 { return require stored else trap }
 }

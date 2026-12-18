@@ -40,10 +40,10 @@
         extend params[account, id](threshold: 501120, to: 518400)
         return p
     }
-    entry get_threshold(context_rule_id: u32, smart_account: Address) -> u32 {
+    pub fn get_threshold(context_rule_id: u32, smart_account: Address) -> u32 {
         return read(smart_account, context_rule_id).threshold
     }
-    entry get_signer_weights(context_rule: ContextRule, smart_account: Address) -> [Signer: u32] {
+    pub fn get_signer_weights(context_rule: ContextRule, smart_account: Address) -> [Signer: u32] {
         return read(smart_account, context_rule.id).signer_weights
     }
     view fn accumulate(total: Total, signer: Signer, i: u32) -> Total {
@@ -62,20 +62,20 @@
         check p.threshold > 0 && p.threshold <= total.value else InvalidThreshold
         write params[account, id] = p
     }
-    entry install(install_params: WeightedThresholdAccountParams, context_rule: ContextRule, smart_account: Address) {
+    pub fn install(install_params: WeightedThresholdAccountParams, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check !present(params[smart_account, context_rule.id]) else AlreadyInstalled
         store(smart_account, context_rule.id, install_params)
         emit WeightedInstalled(smart_account, context_rule.id, install_params.threshold, install_params.signer_weights)
     }
-    entry set_threshold(threshold: u32, context_rule: ContextRule, smart_account: Address) {
+    pub fn set_threshold(threshold: u32, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check threshold > 0 else InvalidThreshold
         let p = require params[smart_account, context_rule.id] else SmartAccountNotInstalled
         store(smart_account, context_rule.id, WeightedThresholdAccountParams(signer_weights: p.signer_weights, threshold: threshold))
         emit WeightedThresholdChanged(smart_account, context_rule.id, threshold)
     }
-    entry set_signer_weight(signer: Signer, weight: u32, context_rule: ContextRule, smart_account: Address) {
+    pub fn set_signer_weight(signer: Signer, weight: u32, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         let p = require params[smart_account, context_rule.id] else SmartAccountNotInstalled
         store(smart_account, context_rule.id, WeightedThresholdAccountParams(signer_weights: put(p.signer_weights, signer, weight), threshold: p.threshold))

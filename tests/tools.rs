@@ -38,7 +38,7 @@ fn tests_execute_isolated_wasm_and_do_not_ship() {
 fn fixture_exports_are_scoped_and_tokenized() {
     let suite = r#"contract C {
         fn hidden() -> u32 { return 7 }
-        entry value() -> u32 { return hidden() }
+        pub fn value() -> u32 { return hidden() }
     }
     test "override" with changed { assert value() == 9 }
     test "expose" with inspect { assert hidden() == 7 }
@@ -74,7 +74,7 @@ fn failed_expectations_cannot_pass_as_contract_errors() {
 
 #[test]
 fn formatter_preserves_literals_and_comments() {
-    let src = "contract C {\n// }\n/*\n  keep  spacing\n}\n*/\nentry s() -> String {\nreturn \"{  // \"\n}\n}";
+    let src = "contract C {\n// }\n/*\n  keep  spacing\n}\n*/\npub fn s() -> String {\nreturn \"{  // \"\n}\n}";
     let text = soro::format_source(src).unwrap();
     assert!(text.contains("    // }\n"));
     assert!(text.contains("  keep  spacing\n}\n"));
@@ -90,7 +90,7 @@ fn test_runner_try_call_tuple_structs_and_resources() {
         init(ok: bool) {
             check ok else Bad
         }
-        entry ping(p: Pair) -> u32 {
+        pub fn ping(p: Pair) -> u32 {
             emit(topics: ['ping'], data: get(p, 0))
             return get(p, 0)
         }

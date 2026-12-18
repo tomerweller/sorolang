@@ -12,7 +12,7 @@ Declare a local `interface` with the expected method signatures. `call Adder(con
 ```soro
 contract Reader {
     interface Source { fn price() -> i128 }
-    entry quote(target: Address) -> i128? {
+    pub fn quote(target: Address) -> i128? {
         return try call Source(target).price()
     }
 }
@@ -25,7 +25,7 @@ For a void interface method, match the reserved `Outcome` enum:
 ```soro
 contract Watch {
     interface Child { fn run() }
-    entry attempt(target: Address) -> u32 {
+    pub fn attempt(target: Address) -> u32 {
         return match try call Child(target).run() {
             Ok => 0,
             ContractError => 1,

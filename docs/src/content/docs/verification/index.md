@@ -70,7 +70,7 @@ Add a `spec { ... }` block directly inside any `.soro` contract to state invaria
 ```soro
 contract Vault {
     instance total: u32 key 'Total'
-    entry add(n: u32) -> u32 {
+    pub fn add(n: u32) -> u32 {
         let next = read_or(total, 0) + n
         write total = next
         return next

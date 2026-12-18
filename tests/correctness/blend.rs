@@ -62,7 +62,7 @@ fn callable_types_require_transitive_definitions() {
         "contract C {
             struct Item { amount: i128 }
             union Page { Empty, Entries([Item]) }
-            entry echo(page: Page) -> Page { return page }
+            pub fn echo(page: Page) -> Page { return page }
         }",
     )
     .unwrap();

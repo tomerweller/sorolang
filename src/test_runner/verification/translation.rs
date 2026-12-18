@@ -6,8 +6,8 @@ use soroban_env_common::{
 };
 use wasmparser::{Parser, Payload, Validator};
 
-const ADD: &str = "contract Arithmetic { entry calc(a: u32, b: u32) -> u32 { return a + b } }";
-const SUB: &str = "contract Arithmetic { entry calc(a: u32, b: u32) -> u32 { return a - b } }";
+const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
+const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
 
 pub(super) fn validate(source: &str, wasm: &[u8]) -> Option<bool> {
     let source = source.trim();

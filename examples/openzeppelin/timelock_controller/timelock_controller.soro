@@ -85,8 +85,8 @@ contract TimelockController {
     ///
     /// * [`TimelockError::MinDelayNotSet`] - If the minimum delay has not been
     /// initialized.
-    view get_min_delay() -> u32 { return require minimum else MinDelayNotSet }
-    entry update_delay(new_delay: u32, operator: Address) {
+    pub view fn get_min_delay() -> u32 { return require minimum else MinDelayNotSet }
+    pub fn update_delay(new_delay: u32, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth unwrap(admin)
@@ -102,7 +102,7 @@ contract TimelockController {
     /// * `args` - The arguments to pass to the function.
     /// * `predecessor` - The predecessor operation ID.
     /// * `salt` - The salt for uniqueness.
-    view hash_operation(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32) -> Bytes32 {
+    pub view fn hash_operation(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32) -> Bytes32 {
         let invocation = concat(concat(interop::to_xdr(target), interop::to_xdr(function)), interop::to_xdr(args))
         return keccak256(concat(invocation, concat(bytes(predecessor), bytes(salt))))
     }
@@ -112,7 +112,7 @@ contract TimelockController {
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `operation_id` - The unique identifier of the operation.
-    entry get_operation_ledger(operation_id: Bytes32) -> u32 {
+    pub fn get_operation_ledger(operation_id: Bytes32) -> u32 {
         if present(ready[operation_id]) { extend ready[operation_id](threshold: 501120, to: 518400) }
         return read_or(ready[operation_id], 0)
     }
@@ -122,7 +122,7 @@ contract TimelockController {
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `operation_id` - The unique identifier of the operation.
-    entry get_operation_state(operation_id: Bytes32) -> OperationState {
+    pub fn get_operation_state(operation_id: Bytes32) -> OperationState {
         let when = get_operation_ledger(operation_id)
         return if when == 0 { OperationState.Unset } else {
             if when == 1 { OperationState.Done } else {
@@ -130,7 +130,7 @@ contract TimelockController {
             }
         }
     }
-    entry schedule(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32, delay: u32, proposer: Address) -> Bytes32 {
+    pub fn schedule(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32, delay: u32, proposer: Address) -> Bytes32 {
         check is_some(has_role(proposer, 'proposer')) else AccessControlError.Unauthorized
         auth proposer
         let id = hash_operation(target, function, args, predecessor, salt)
@@ -140,7 +140,7 @@ contract TimelockController {
         emit OperationScheduled(id, target, function, args, predecessor, salt, delay)
         return id
     }
-    entry cancel(operation_id: Bytes32, canceller: Address) {
+    pub fn cancel(operation_id: Bytes32, canceller: Address) {
         check is_some(has_role(canceller, 'canceller')) else AccessControlError.Unauthorized
         auth canceller
         let state = get_operation_state(operation_id)
@@ -160,7 +160,7 @@ contract TimelockController {
         check is_some(has_role(executor, 'executor')) else AccessControlError.Unauthorized
         auth executor
     }
-    entry execute(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32, executor: Address?) -> Any {
+    pub fn execute(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32, executor: Address?) -> Any {
         if get_role_member_count('executor') != 0 { authorize(unwrap(executor)) }
         consume(target, function, args, predecessor, salt)
         return interop::invoke(target, function, args)

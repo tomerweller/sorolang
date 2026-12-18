@@ -80,7 +80,7 @@ contract OzSigners {
         _ = if len(batch) > 1 { fold(canonical, [] as [Bytes], unique) } else { canonical }
         return g
     }
-    entry validate_unique(signers: [Signer]) {
+    pub fn validate_unique(signers: [Signer]) {
         let groups = fold(signers, Groups(delegated: [] as [Address], external: [:] as [Address: [Bytes]]), group)
         _ = fold(keys(groups.external), groups, validate)
     }

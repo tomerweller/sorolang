@@ -36,7 +36,7 @@
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    entry get_claim_topics() -> [u32] {
+    pub fn get_claim_topics() -> [u32] {
         if present(topics) { extend topics(threshold: 501120, to: 518400) }
         return read_or(topics, [] as [u32])
     }
@@ -45,7 +45,7 @@
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    entry get_trusted_issuers() -> [Address] {
+    pub fn get_trusted_issuers() -> [Address] {
         if present(trusted) { extend trusted(threshold: 501120, to: 518400) }
         return read_or(trusted, [] as [Address])
     }
@@ -60,7 +60,7 @@
     ///
     /// * [`ClaimTopicsAndIssuersError::ClaimTopicDoesNotExist`] - If the claim
     /// topic does not exist.
-    entry get_claim_topic_issuers(claim_topic: u32) -> [Address] {
+    pub fn get_claim_topic_issuers(claim_topic: u32) -> [Address] {
         let result = require by_topic[claim_topic] else ClaimTopicDoesNotExist
         extend by_topic[claim_topic](threshold: 501120, to: 518400)
         return result
@@ -76,7 +76,7 @@
     ///
     /// * [`ClaimTopicsAndIssuersError::IssuerDoesNotExist`] - If the trusted
     /// issuer does not exist.
-    entry get_trusted_issuer_claim_topics(trusted_issuer: Address) -> [u32] {
+    pub fn get_trusted_issuer_claim_topics(trusted_issuer: Address) -> [u32] {
         let result = require by_issuer[trusted_issuer] else IssuerDoesNotExist
         extend by_issuer[trusted_issuer](threshold: 501120, to: 518400)
         return result
@@ -90,7 +90,7 @@
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    entry get_claim_topics_and_issuers() -> [u32: [Address]] {
+    pub fn get_claim_topics_and_issuers() -> [u32: [Address]] {
         return fold(get_claim_topics(), [:] as [u32: [Address]], collect)
     }
     /// Checks if the claim issuer contract is trusted.
@@ -99,7 +99,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `issuer` - The address of the claim issuer contract.
-    entry is_trusted_issuer(issuer: Address) -> bool { return contains(get_trusted_issuers(), issuer) }
+    pub fn is_trusted_issuer(issuer: Address) -> bool { return contains(get_trusted_issuers(), issuer) }
     /// Checks if the trusted claim issuer is allowed to emit a certain claim
     /// topic.
     ///
@@ -114,10 +114,10 @@
     ///
     /// * [`ClaimTopicsAndIssuersError::IssuerDoesNotExist`] - If the trusted
     /// issuer does not exist.
-    entry has_claim_topic(issuer: Address, claim_topic: u32) -> bool {
+    pub fn has_claim_topic(issuer: Address, claim_topic: u32) -> bool {
         return contains(get_trusted_issuer_claim_topics(issuer), claim_topic)
     }
-    entry add_claim_topic(claim_topic: u32, operator: Address) {
+    pub fn add_claim_topic(claim_topic: u32, operator: Address) {
         authorize(operator)
         let old = get_claim_topics()
         check len(old) < 15 else MaxClaimTopicsLimitReached
@@ -133,7 +133,7 @@
         if is_some(index) { drop_topic(issuer, old, unwrap(index)) }
         return topic
     }
-    entry remove_claim_topic(claim_topic: u32, operator: Address) {
+    pub fn remove_claim_topic(claim_topic: u32, operator: Address) {
         authorize(operator)
         let old = get_claim_topics()
         let index = index_of(old, claim_topic)
@@ -175,7 +175,7 @@
         if !(contains(d.exclude, topic)) { detach(topic, d.issuer) }
         return d
     }
-    entry add_trusted_issuer(trusted_issuer: Address, claim_topics: [u32], operator: Address) {
+    pub fn add_trusted_issuer(trusted_issuer: Address, claim_topics: [u32], operator: Address) {
         authorize(operator)
         validate(claim_topics)
         let old = get_trusted_issuers()
@@ -186,7 +186,7 @@
         _ = fold(claim_topics, Diff(issuer: trusted_issuer, exclude: [] as [u32]), link)
         emit TrustedIssuerAdded(trusted_issuer, claim_topics)
     }
-    entry remove_trusted_issuer(trusted_issuer: Address, operator: Address) {
+    pub fn remove_trusted_issuer(trusted_issuer: Address, operator: Address) {
         authorize(operator)
         let old = get_trusted_issuers()
         let index = index_of(old, trusted_issuer)
@@ -197,7 +197,7 @@
         _ = fold(selected, Diff(issuer: trusted_issuer, exclude: [] as [u32]), unlink)
         emit TrustedIssuerRemoved(trusted_issuer)
     }
-    entry update_issuer_claim_topics(trusted_issuer: Address, claim_topics: [u32], operator: Address) {
+    pub fn update_issuer_claim_topics(trusted_issuer: Address, claim_topics: [u32], operator: Address) {
         authorize(operator)
         validate(claim_topics)
         check is_trusted_issuer(trusted_issuer) else IssuerDoesNotExist

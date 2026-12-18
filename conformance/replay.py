@@ -172,7 +172,7 @@ def policy_tests(tree, crate, binary, policy, client):
         # those tests, leaving the measured production ABI untouched.
         helper = crate / "helper.soro"
         helper.write_text(binary.with_suffix(".soro").read_text().replace(
-            "    fn calculate_weight(", "    entry calculate_weight("))
+            "    fn calculate_weight(", "    pub fn calculate_weight("))
         run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
         source = source.replace("policies::weighted_threshold::*", "policies::weighted_threshold::WeightedThresholdAccountParams")
     elif policy == "spending_limit":
@@ -228,7 +228,7 @@ def webauthn_tests(tree, crate, src):
     # Internal flag and challenge validators have standalone package tests.
     # Export them only from a disposable build.
     helper = crate / "validators.soro"
-    helper.write_text(src.read_text().replace("    view fn validate_", "    view validate_"))
+    helper.write_text(src.read_text().replace("    view fn validate_", "    pub view fn validate_"))
     run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
     source = (tree / "packages/accounts/src/verifiers/test/webauthn.rs").read_text()
     source = source.replace("use crate::verifiers::{", """
@@ -345,7 +345,7 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
     if case == "token":
         # Mirror the SDK's #[cfg(test)] accessor only for the upstream test client.
         src.write_text(src.read_text().rstrip().removesuffix("}") + """
-    view get_allowance(from: Address, spender: Address) -> AllowanceValue? {
+    pub view fn get_allowance(from: Address, spender: Address) -> AllowanceValue? {
         return optional(approvals[AllowanceDataKey(from: from, spender: spender)])
     }
 }

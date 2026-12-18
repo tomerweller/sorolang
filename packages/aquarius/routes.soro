@@ -12,30 +12,30 @@ interface Pool {
     fn swap(user: Address, i: u32, j: u32, amount: u128, min: u128) -> u128
     fn swap_strict_receive(user: Address, i: u32, j: u32, amount: u128, max: u128) -> u128
 }
-entry pool_type(tokens: [Address], pool_index: Bytes32) -> Symbol { return call Pool(get_pool(tokens,pool_index)).pool_type() }
-entry share_id(tokens: [Address], pool_index: Bytes32) -> Address { return call Pool(get_pool(tokens,pool_index)).share_id() }
-entry get_info(tokens: [Address], pool_index: Bytes32) -> [Symbol: Any] { return call Pool(get_pool(tokens,pool_index)).get_info() }
-entry get_total_shares(tokens: [Address], pool_index: Bytes32) -> u128 { return call Pool(get_pool(tokens,pool_index)).get_total_shares() }
-entry get_reserves(tokens: [Address], pool_index: Bytes32) -> [u128] { return call Pool(get_pool(tokens,pool_index)).get_reserves() }
-entry deposit(user: Address, tokens: [Address], pool_index: Bytes32, desired_amounts: [u128], min_shares: u128) -> ([u128],u128) {
+pub fn pool_type(tokens: [Address], pool_index: Bytes32) -> Symbol { return call Pool(get_pool(tokens,pool_index)).pool_type() }
+pub fn share_id(tokens: [Address], pool_index: Bytes32) -> Address { return call Pool(get_pool(tokens,pool_index)).share_id() }
+pub fn get_info(tokens: [Address], pool_index: Bytes32) -> [Symbol: Any] { return call Pool(get_pool(tokens,pool_index)).get_info() }
+pub fn get_total_shares(tokens: [Address], pool_index: Bytes32) -> u128 { return call Pool(get_pool(tokens,pool_index)).get_total_shares() }
+pub fn get_reserves(tokens: [Address], pool_index: Bytes32) -> [u128] { return call Pool(get_pool(tokens,pool_index)).get_reserves() }
+pub fn deposit(user: Address, tokens: [Address], pool_index: Bytes32, desired_amounts: [u128], min_shares: u128) -> ([u128],u128) {
     auth user
     let pool = get_pool(tokens,pool_index)
     let result = call Pool(pool).deposit(user,desired_amounts,min_shares)
     emit(topics: ['deposit',tokens,user],data: (pool,get(result,0),get(result,1)))
     return result
 }
-entry withdraw(user: Address, tokens: [Address], pool_index: Bytes32, share_amount: u128, min_amounts: [u128]) -> [u128] {
+pub fn withdraw(user: Address, tokens: [Address], pool_index: Bytes32, share_amount: u128, min_amounts: [u128]) -> [u128] {
     auth user
     let pool = get_pool(tokens,pool_index)
     let amounts = call Pool(pool).withdraw(user,share_amount,min_amounts)
     emit(topics: ['withdraw',tokens,user],data: (pool,share_amount,amounts))
     return amounts
 }
-entry estimate_swap(tokens: [Address], token_in: Address, token_out: Address, pool_index: Bytes32, in_amount: u128) -> u128 {
+pub fn estimate_swap(tokens: [Address], token_in: Address, token_out: Address, pool_index: Bytes32, in_amount: u128) -> u128 {
     let pool = get_pool(tokens,pool_index)
     return call Pool(pool).estimate_swap(unwrap(index_of(tokens,token_in)),unwrap(index_of(tokens,token_out)),in_amount)
 }
-entry swap(user: Address, tokens: [Address], token_in: Address, token_out: Address, pool_index: Bytes32, in_amount: u128, out_min: u128) -> u128 {
+pub fn swap(user: Address, tokens: [Address], token_in: Address, token_out: Address, pool_index: Bytes32, in_amount: u128, out_min: u128) -> u128 {
     auth user
     let pool = get_pool(tokens,pool_index)
     let out = call Pool(pool).swap(user,unwrap(index_of(tokens,token_in)),unwrap(index_of(tokens,token_out)),in_amount,out_min)
@@ -69,7 +69,7 @@ fn estimate(r: Reverse, i: u32) -> Reverse {
     let n = call Pool(pool).estimate_swap_strict_receive(unwrap(index_of(tokens,input)),unwrap(index_of(tokens,get(step,2))),get(r.required,i))
     return Reverse(required: push(r.required,n), ..r)
 }
-entry swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, in_amount: u128, out_min: u128) -> u128 {
+pub fn swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, in_amount: u128, out_min: u128) -> u128 {
     auth user
     let n = len(swaps_chain)
     check n > 0 else PathIsEmpty
@@ -78,7 +78,7 @@ entry swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], to
     call Token(r.token).transfer(self,user,as_i128(r.amount))
     return r.amount
 }
-entry swap_chained_strict_receive(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, out_amount: u128, max_in: u128) -> u128 {
+pub fn swap_chained_strict_receive(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, out_amount: u128, max_in: u128) -> u128 {
     auth user
     let n = len(swaps_chain)
     check n > 0 else PathIsEmpty

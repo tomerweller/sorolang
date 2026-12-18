@@ -4,7 +4,7 @@ contract Math {
         return n * 2
     }
 
-    view sum(a: u32, b: u32) -> u32 {
+    pub view fn sum(a: u32, b: u32) -> u32 {
         let total = a + double(b)
         return total
     }

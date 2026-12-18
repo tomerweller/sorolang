@@ -28,7 +28,7 @@ contract FeeForwarder {
     }
     /// This function can be invoked only with authorizatons from both sides:
     /// user and relayer.
-    entry forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
+    pub fn forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
         expiration_ledger: u32, target_contract: Address, target_fn: Symbol,
         target_args: [Any], user: Address, relayer: Address) -> Any {
         auth relayer

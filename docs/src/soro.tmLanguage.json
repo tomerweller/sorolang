@@ -10,7 +10,7 @@
     { "name": "constant.numeric.soro", "match": "\\b(0x[0-9a-fA-F_]+|[0-9][0-9_]*)([iu](32|64|128|256))?\\b" },
     { "name": "keyword.control.soro", "match": "\\b(use|group|fixture|with|const|fail|env|host|write|read_or|expose|in|protocol|event|topic|single)\\b" },
     { "name": "constant.language.soro", "match": "\\b(true|false|unit|self|network_id|ledger_timestamp|ledger_sequence|max_live_until_ledger)\\b" },
-    { "match": "\\b(fn|entry|view)\\s+([a-zA-Z_][a-zA-Z_0-9]*)(?=\\s*\\()", "captures": { "1": { "name": "keyword.control.soro" }, "2": { "name": "entity.name.function.soro" } } },
+    { "match": "\\b(fn)\\s+([a-zA-Z_][a-zA-Z_0-9]*)(?=\\s*\\()", "captures": { "1": { "name": "keyword.control.soro" }, "2": { "name": "entity.name.function.soro" } } },
     { "name": "keyword.control.soro", "match": "\\b(record|local|private|authorize|authorizes|setup|inspect|mock|deny|as|in|fails|upgrade|abi|none|auths|events|interop)\\b" },
     { "name": "keyword.control.soro", "match": "\\b(contract|init|pub|view|fn|return|let|if|else|match|struct|enum|union|module|policy|when|always|export|existing|interface|try|call|error|errors|throws|check|require|trap|auth|for|emit|delete|extend|key|persistent|temporary|instance|test|assert|assume|spec|invariant|ensures|old|result|authorized|present|rule|rejects|satisfy)\\b" },
     { "name": "keyword.control.soro", "match": "\\b(topics|data|threshold|to)\\b(?=\\s*:(?!:))|\\bfrom\\b(?=\\s+\\w+)" },

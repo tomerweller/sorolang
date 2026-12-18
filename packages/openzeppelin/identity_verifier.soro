@@ -57,23 +57,23 @@
         write topics = addr
         emit ClaimTopicsAndIssuersSet(addr)
     }
-    entry set_identity_registry_storage(identity_registry_storage: Address, operator: Address) {
+    pub fn set_identity_registry_storage(identity_registry_storage: Address, operator: Address) {
         authorize()
         set_registry(identity_registry_storage)
     }
-    entry set_claim_topics_and_issuers(claim_topics_and_issuers: Address, operator: Address) {
+    pub fn set_claim_topics_and_issuers(claim_topics_and_issuers: Address, operator: Address) {
         authorize()
         set_topics(claim_topics_and_issuers)
     }
-    view identity_registry_storage() -> Address { return require registry else IdentityRegistryStorageNotSet }
+    pub view fn identity_registry_storage() -> Address { return require registry else IdentityRegistryStorageNotSet }
     /// Returns the Claim Topics and Issuers contract linked to the token.
     ///
     /// # Errors
     ///
     /// * [`crate::rwa::RWAError::ClaimTopicsAndIssuersNotSet`] - When the claim
     /// topics and issuers contract is not set.
-    view claim_topics_and_issuers() -> Address { return require topics else ClaimTopicsAndIssuersNotSet }
-    entry recovery_target(old_account: Address) -> Address? {
+    pub view fn claim_topics_and_issuers() -> Address { return require topics else ClaimTopicsAndIssuersNotSet }
+    pub fn recovery_target(old_account: Address) -> Address? {
         return call Registry(identity_registry_storage()).get_recovered_to(old_account)
     }
     fn validate(identity: Address, topic: u32, issuer: Address, id: Bytes32) -> bool {
@@ -100,7 +100,7 @@
         check len(issuers) == 0 || result.valid else IdentityVerificationFailed
         return r
     }
-    entry verify_identity(account: Address) {
+    pub fn verify_identity(account: Address) {
         let identity = call Registry(identity_registry_storage()).stored_identity(account)
         let requirements = call Topics(claim_topics_and_issuers()).get_claim_topics_and_issuers()
         _ = fold(keys(requirements), Requirements(identity: identity, issuers: requirements), check_topic)

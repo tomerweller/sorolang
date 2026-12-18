@@ -10,7 +10,7 @@ contract IncrementContract {
         write dst = bytes("BLSSIG-V01-CS01-with-BLS12381G2_XMD:SHA-256_SSWU_RO_")
         write count = 0
     }
-    entry increment() -> u32 {
+    pub fn increment() -> u32 {
         auth self
         let next = (read_or(count, 0)) + 1
         write count = next

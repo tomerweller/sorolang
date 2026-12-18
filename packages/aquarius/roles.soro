@@ -9,12 +9,12 @@ fn roles(rewards: Address, ops: Address, pauser: Address, stop: [Address]) {
     write pause = pauser
     write stoppers = stop
 }
-entry set_privileged_addrs(admin: Address, rewards_admin: Address, operations_admin: Address, pause_admin: Address, emergency_pause_admins: [Address]) {
+pub fn set_privileged_addrs(admin: Address, rewards_admin: Address, operations_admin: Address, pause_admin: Address, emergency_pause_admins: [Address]) {
     authorize(admin)
     roles(rewards_admin,operations_admin,pause_admin,emergency_pause_admins)
     emit(topics: ['set_privileged_addrs'], data: (rewards_admin,operations_admin,pause_admin,emergency_pause_admins))
 }
-entry get_privileged_addrs() -> [Symbol: [Address]] {
+pub fn get_privileged_addrs() -> [Symbol: [Address]] {
     bump()
     let a = require owner else RoleNotFound
     let m = put([:] as [Symbol: [Address]],'Admin',[a])

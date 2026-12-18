@@ -57,7 +57,7 @@
     struct Window { cutoff: u32, first: u32, total: i128 }
     persistent limits[account: Address, context: u32]: SpendingLimitData key ['AccountContext', account, context]
     /// Get the current spending limit data for a smart account
-    entry get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
+    pub fn get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
         let data = require limits[smart_account, context_rule_id] else SmartAccountNotInstalled
         extend limits[smart_account, context_rule_id](threshold: 501120, to: 518400)
         return data
@@ -65,7 +65,7 @@
     /// Install the spending limit policy for a smart account.
     ///
     /// Stores the spending limit configuration for the given context rule.
-    entry install(install_params: SpendingLimitAccountParams, context_rule: ContextRule, smart_account: Address) {
+    pub fn install(install_params: SpendingLimitAccountParams, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         let allowed = match context_rule.context_type {
             Default => false, CallContract(..) => true, CreateContract(..) => false, CreateContractExternalRef(..) => false
@@ -79,7 +79,7 @@
         emit SpendingLimitInstalled(smart_account, context_rule.id, limit, period)
     }
     /// Set a new spending limit for a smart account
-    entry set_spending_limit(spending_limit: i128, context_rule: ContextRule, smart_account: Address) {
+    pub fn set_spending_limit(spending_limit: i128, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check spending_limit > 0i128 else InvalidLimitOrPeriod
         let old = get_spending_limit_data(context_rule.id, smart_account)

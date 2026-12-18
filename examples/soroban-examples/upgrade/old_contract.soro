@@ -2,8 +2,8 @@
 contract Old {
     instance owner: Address key ['Admin']
     init(admin: Address) { write owner = admin }
-    view version() -> u32 { return 1 }
-    entry upgrade(new_wasm_hash: Bytes32) {
+    pub view fn version() -> u32 { return 1 }
+    pub fn upgrade(new_wasm_hash: Bytes32) {
         let admin = require owner else trap
         auth admin
         upgrade new_wasm_hash

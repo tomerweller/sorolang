@@ -30,7 +30,7 @@ Use these definitions in a [custom account](/language/auth/#custom-accounts) or 
 ```soro
 contract Inspect {
     use "stellar/auth"
-    view is_call(ctx: Context) -> bool {
+    pub view fn is_call(ctx: Context) -> bool {
         return match ctx {
             Contract(..) => true,
             CreateContractHostFn(..) => false,

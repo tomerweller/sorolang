@@ -8,7 +8,7 @@ contract Groth16Verifier {
         let point = get(acc.points, i + 1)
         return Acc(points: acc.points, sum: g1_add(acc.sum, g1_mul(point, signal)))
     }
-    view verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: [u256]) -> bool throws Groth16Error {
+    pub view fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: [u256]) -> bool throws Groth16Error {
         let vk = verification_key
         check len(public_inputs) + 1 == len(vk.ic) else MalformedVerifyingKey
         let x = fold(public_inputs, Acc(points: vk.ic, sum: get(vk.ic, 0)), term)

@@ -15,7 +15,7 @@ contract Portfolio {
     use "stellar/token"
     use "stellar/sac_admin"
 
-    entry authorized_balance(
+    pub fn authorized_balance(
         sac: Address,
         owner: Address
     ) -> i128 {

@@ -9,21 +9,21 @@ contract MintLock {
     temporary usage[contract: Address, minter: Address, length: u32, epoch: u32]: MinterStats key ['MinterStats', contract, minter, length, epoch]
     init(admin: Address) { write owner = admin }
     /// Return the admin address.
-    view admin() -> Address { return require owner else trap }
+    pub view fn admin() -> Address { return require owner else trap }
     /// Set the admin.
-    entry set_admin(new_admin: Address) {
+    pub fn set_admin(new_admin: Address) {
         auth admin()
         write owner = new_admin
     }
     /// Set the config of a minter for the given contract. Requires auth from
     /// the admin.
-    entry set_minter(contract: Address, minter: Address, config: MinterConfig) {
+    pub fn set_minter(contract: Address, minter: Address, config: MinterConfig) {
         auth admin()
         write quotas[contract, minter] = config
     }
     /// Returns the config, current epoch, and current epoch's stats for a
     /// minter.
-    view minter(contract: Address, minter: Address) -> (MinterConfig, u32, MinterStats) throws Error {
+    pub view fn minter(contract: Address, minter: Address) -> (MinterConfig, u32, MinterStats) throws Error {
         let config = require quotas[contract, minter] else NotAuthorizedMinter
         let epoch = ledger_sequence / config.epoch_length
         let stats = read_or(usage[contract, minter, config.epoch_length, epoch], MinterStats(consumed_limit: 0i128))
@@ -44,7 +44,7 @@ contract MintLock {
     /// Calls the 'mint' function of the 'contract' with 'to' and 'amount'.
     /// Authorized by the 'minter'. Uses some of the authorized 'minter's
     /// current epoch's limit.
-    entry mint(contract: Address, minter: Address, to: Address, amount: i128) -> Unit throws Error {
+    pub fn mint(contract: Address, minter: Address, to: Address, amount: i128) -> Unit throws Error {
         auth minter for (contract, to, amount)
         check amount >= 0i128 else NegativeAmount
         if admin() != minter { charge(contract, minter, amount) }

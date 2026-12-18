@@ -35,7 +35,7 @@
     ///
     /// * `key_data` - Bytes containing the 65-byte public key followed by an
     /// optional credential ID.
-    view canonicalize_key(key_data: Bytes) -> Bytes {
+    pub view fn canonicalize_key(key_data: Bytes) -> Bytes {
         check len(key_data) >= 65 else KeyDataInvalid
         return slice(key_data, 0, 65)
     }
@@ -48,7 +48,7 @@
     ///
     /// * `keys_data` - A vector with bytes containing the 65-byte public key
     /// followed by an optional credential ID.
-    view batch_canonicalize_key(keys_data: [Bytes]) -> [Bytes] {
+    pub view fn batch_canonicalize_key(keys_data: [Bytes]) -> [Bytes] {
         return fold(keys_data, [] as [Bytes], append)
     }
     view fn validate_challenge(challenge: Bytes, payload: Bytes) {

@@ -104,16 +104,16 @@ fixture internals {
     expose distance
     expose available
     expose marked
-    entry old_config(a: Address) {
+    pub fn old_config(a: Address) {
         write owner = a
         write denom = Asset.Other('USD')
         write tick = 300000
         write retention = 86400000u64
         list_assets([Asset.Other('BTC'),Asset.Other('ETH')])
     }
-    view version_state() -> (u32,u64) { return (read_or(protocol_id,1),read_or(scheduled,0u64)) }
-    view v1(id: u32, t: u64) -> PriceData? { return old_price(id,t) }
-    entry gap(n: u32) {
+    pub view fn version_state() -> (u32,u64) { return (read_or(protocol_id,1),read_or(scheduled,0u64)) }
+    pub view fn v1(id: u32, t: u64) -> PriceData? { return old_price(id,t) }
+    pub fn gap(n: u32) {
         let a = if n == 256 { blank() } else { to_be(shl256(from_be(set_byte(blank(),31,1)),n)) }
         write history = concat(a,set_byte(blank(),31,1))
     }
@@ -122,7 +122,7 @@ fixture internals {
     view fn feed(v: [Asset], i: u32) -> [Asset] {
         return push(v,Asset.Stellar(deployed_address(sha256(interop::to_xdr(i)))))
     }
-    entry seed(a: Address, count: u32) {
+    pub fn seed(a: Address, count: u32) {
         write owner = a
         write denom = Asset.Other('USD')
         write tick = 300000
@@ -130,11 +130,11 @@ fixture internals {
         write feeds = repeat(count,[] as [Asset],feed)
     }
     view fn hundred(v: [i128], i: u32) -> [i128] { return push(v,100i128) }
-    entry full(t: u64) {
+    pub fn full(t: u64) {
         set_price(PriceUpdate(prices: repeat(255,[] as [i128],hundred),mask: bytes(hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))),t)
     }
-    view first() -> Asset { return get(assets(),0) }
-    entry period(i: u32) {
+    pub view fn first() -> Asset { return get(assets(),0) }
+    pub fn period(i: u32) {
         let mask = 2+if i%2 == 0 { 4 } else { 0 }
         let n = mask+(if i%3 == 0 { 8 } else { 0 })+(if i%4 == 0 { 16 } else { 0 })
         set_price(PriceUpdate(prices: repeat(5,[] as [i128],hundred),mask: set_byte(blank(),0,n)),as_u64((wide(i)+1i128)*300000i128))
@@ -150,7 +150,7 @@ fixture internals {
         check marked(p.bits,i) == (bit_and(p.round,i) == 0) else InvalidPricesUpdate
         return p
     }
-    view check_mask(i: u32) {
+    pub view fn check_mask(i: u32) {
         let p = repeat(254,Pattern(round: i,bits: blank()),mark)
         _ = repeat(254,p,verify)
     }
@@ -158,7 +158,7 @@ fixture internals {
     view fn magnitude(s: Shift, i: u32) -> Shift {
         return if s.value >= 10i128 { Shift(value: s.value/10i128,left: s.left-1) } else { s }
     }
-    view fixed_div_floor(a: i128, b: i128, decimals: u32) -> i128? {
+    pub view fn fixed_div_floor(a: i128, b: i128, decimals: u32) -> i128? {
         let room = repeat(38,Shift(value: a,left: 38),magnitude).left
         let n = if room < decimals { room } else { decimals }
         let factor = repeat(n,1i128,ten)

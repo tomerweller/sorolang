@@ -16,13 +16,13 @@ contract ConfidentialVerifierContract {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
         auth operator
     }
-    entry register_verification_key(circuit_type: CircuitType, verification_key: Bytes, operator: Address) {
+    pub fn register_verification_key(circuit_type: CircuitType, verification_key: Bytes, operator: Address) {
         authorize(operator)
         check !present(entries[circuit_type]) else VerificationKeyAlreadyRegistered
         write entries[circuit_type] = verification_key
         emit VerificationKeyRegistered(circuit_type, verification_key)
     }
-    entry update_verification_key(circuit_type: CircuitType, new_verification_key: Bytes, operator: Address) {
+    pub fn update_verification_key(circuit_type: CircuitType, new_verification_key: Bytes, operator: Address) {
         authorize(operator)
         let old = get_verification_key(circuit_type)
         write entries[circuit_type] = new_verification_key
@@ -39,7 +39,7 @@ contract ConfidentialVerifierContract {
     ///
     /// * [`VerifierError::VerificationKeyNotRegistered`] - When `circuit_type`
     /// has no registered key.
-    view get_verification_key(circuit_type: CircuitType) -> Bytes {
+    pub view fn get_verification_key(circuit_type: CircuitType) -> Bytes {
         return require entries[circuit_type] else VerificationKeyNotRegistered
     }
     /// Verifies an UltraHonk proof against the verification key registered
@@ -66,7 +66,7 @@ contract ConfidentialVerifierContract {
     /// The default implementation delegates to [`storage::verify_proof`], which
     /// runs the UltraHonk verifier from
     /// [`NethermindEth/rs-soroban-ultrahonk`](https://github.com/NethermindEth/rs-soroban-ultrahonk).
-    view verify_proof(circuit_type: CircuitType, public_inputs: Bytes, proof: Bytes) -> bool {
+    pub view fn verify_proof(circuit_type: CircuitType, public_inputs: Bytes, proof: Bytes) -> bool {
         let vk = get_verification_key(circuit_type)
         check key_error(vk) == 0 else InvalidVerificationKey
         let keys = key_points(vk)

@@ -25,17 +25,17 @@ instance token_upgrade: Bytes32 key ['TokenFutureWASM']
 instance swap_paused: bool key ['IsKilledSwap']
 instance deposit_paused: bool key ['IsKilledDeposit']
 instance claim_paused: bool key ['IsKilledClaim']
-view share_id() -> Address { return require share else ValueNotInitialized }
-view get_total_shares() -> u128 { return read_or(supply,0u128) }
-view get_fee_fraction() -> u32 { return require fee_rate else ValueNotInitialized }
-view get_pools_plane() -> Address { return require plane_id else ValueNotInitialized }
-entry init_pools_plane(plane: Address) {
+pub view fn share_id() -> Address { return require share else ValueNotInitialized }
+pub view fn get_total_shares() -> u128 { return read_or(supply,0u128) }
+pub view fn get_fee_fraction() -> u32 { return require fee_rate else ValueNotInitialized }
+pub view fn get_pools_plane() -> Address { return require plane_id else ValueNotInitialized }
+pub fn init_pools_plane(plane: Address) {
     bump()
     check !present(plane_id) else PlaneAlreadyInitialized
     write plane_id = plane
 }
-entry set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
-entry backfill_plane_data() { publish_pool(get_reserves()) }
+pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
+pub fn backfill_plane_data() { publish_pool(get_reserves()) }
 fn stop(admin: Address, op: Symbol, value: bool) {
     auth admin
     let a = require owner else Unauthorized
@@ -44,28 +44,28 @@ fn stop(admin: Address, op: Symbol, value: bool) {
     if op == 'deposit' { write deposit_paused = value }
     if op == 'claim' { write claim_paused = value }
 }
-entry kill_swap(admin: Address) { stop(admin,'swap',true); emit(topics: ['kill_swap'],data: unit) }
-entry kill_deposit(admin: Address) { stop(admin,'deposit',true); emit(topics: ['kill_deposit'],data: unit) }
-entry kill_claim(admin: Address) { stop(admin,'claim',true); emit(topics: ['kill_claim'],data: unit) }
-entry unkill_swap(admin: Address) { stop(admin,'swap',false); emit(topics: ['unkill_swap'],data: unit) }
-entry unkill_deposit(admin: Address) { stop(admin,'deposit',false); emit(topics: ['unkill_deposit'],data: unit) }
-entry unkill_claim(admin: Address) { stop(admin,'claim',false); emit(topics: ['unkill_claim'],data: unit) }
-view get_is_killed_swap() -> bool { return read_or(swap_paused,false) }
-view get_is_killed_deposit() -> bool { return read_or(deposit_paused,false) }
-view get_is_killed_claim() -> bool { return read_or(claim_paused,false) }
-entry commit_upgrade(admin: Address, new_wasm_hash: Bytes32, token_new_wasm_hash: Bytes32) {
+pub fn kill_swap(admin: Address) { stop(admin,'swap',true); emit(topics: ['kill_swap'],data: unit) }
+pub fn kill_deposit(admin: Address) { stop(admin,'deposit',true); emit(topics: ['kill_deposit'],data: unit) }
+pub fn kill_claim(admin: Address) { stop(admin,'claim',true); emit(topics: ['kill_claim'],data: unit) }
+pub fn unkill_swap(admin: Address) { stop(admin,'swap',false); emit(topics: ['unkill_swap'],data: unit) }
+pub fn unkill_deposit(admin: Address) { stop(admin,'deposit',false); emit(topics: ['unkill_deposit'],data: unit) }
+pub fn unkill_claim(admin: Address) { stop(admin,'claim',false); emit(topics: ['unkill_claim'],data: unit) }
+pub view fn get_is_killed_swap() -> bool { return read_or(swap_paused,false) }
+pub view fn get_is_killed_deposit() -> bool { return read_or(deposit_paused,false) }
+pub view fn get_is_killed_claim() -> bool { return read_or(claim_paused,false) }
+pub fn commit_upgrade(admin: Address, new_wasm_hash: Bytes32, token_new_wasm_hash: Bytes32) {
     plan_upgrade(admin,new_wasm_hash)
     write token_upgrade = token_new_wasm_hash
     emit(topics: ['commit_upgrade'],data: [new_wasm_hash,token_new_wasm_hash])
 }
-entry apply_upgrade(admin: Address) -> (Bytes32,Bytes32) {
+pub fn apply_upgrade(admin: Address) -> (Bytes32,Bytes32) {
     let hash = install_upgrade(admin)
     let token = require token_upgrade else FutureShareIdNotSet
     call Share(share_id()).upgrade(self,token)
     emit(topics: ['apply_upgrade'],data: [hash,token])
     return (hash,token)
 }
-entry upgrade_token_legacy(admin: Address, new_token_wasm: Bytes32) {
+pub fn upgrade_token_legacy(admin: Address, new_token_wasm: Bytes32) {
     authorize(admin)
     call Share(share_id()).upgrade(self,new_token_wasm)
 }
@@ -127,10 +127,10 @@ fn trade(user: Address, i: u32, j: u32, amount: u128, limit: u128, strict: bool)
     emit(topics: ['trade',get(tokens,i),get(tokens,j),user],data: (as_i128(cost),as_i128(out),as_i128(fee)))
     return if strict { cost } else { out }
 }
-entry swap(user: Address, in_idx: u32, out_idx: u32, in_amount: u128, out_min: u128) -> u128 {
+pub fn swap(user: Address, in_idx: u32, out_idx: u32, in_amount: u128, out_min: u128) -> u128 {
     return trade(user,in_idx,out_idx,in_amount,out_min,false)
 }
-entry swap_strict_receive(user: Address, in_idx: u32, out_idx: u32, out_amount: u128, in_max: u128) -> u128 {
+pub fn swap_strict_receive(user: Address, in_idx: u32, out_idx: u32, out_amount: u128, in_max: u128) -> u128 {
     return trade(user,in_idx,out_idx,out_amount,in_max,true)
 }
 struct Flow { user: Address, amounts: [u128], reserves: [u128], next: [u128], incoming: bool, skip_zero: bool }
@@ -186,7 +186,7 @@ view fn portion(p: Portion, minimum: u128, i: u32) -> Portion {
     check out >= minimum else OutMinNotSatisfied
     return Portion(amounts: push(p.amounts,out), ..p)
 }
-entry withdraw(user: Address, share_amount: u128, min_amounts: [u128]) -> [u128] {
+pub fn withdraw(user: Address, share_amount: u128, min_amounts: [u128]) -> [u128] {
     auth user
     check len(min_amounts) == len(get_tokens()) else WrongInputVecSize
     let p = Portion(shares: share_amount,total: get_total_shares(),reserves: get_reserves(),amounts: [] as [u128])

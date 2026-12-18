@@ -237,10 +237,10 @@ fn sample(mut n: u64) -> i128 {
 fn critical() {
     let bytes = soro::compile(
         "contract Probe {
-        entry plus(a: u32, b: u32) -> u32 { return a + b }
-        entry wide(a: i128, b: i128) -> i128 { return a + b }
-        entry product(a: i128, b: i128) -> i128 { return a * b }
-        entry branch(a: u32, b: u32) -> u32 { return if a >= b { 1 } else { 1 / 0 } }
+        pub fn plus(a: u32, b: u32) -> u32 { return a + b }
+        pub fn wide(a: i128, b: i128) -> i128 { return a + b }
+        pub fn product(a: i128, b: i128) -> i128 { return a * b }
+        pub fn branch(a: u32, b: u32) -> u32 { return if a >= b { 1 } else { 1 / 0 } }
     }",
     )
     .unwrap();
@@ -257,7 +257,7 @@ fn critical() {
     );
     assert_eq!(invoke(&e, &id, "branch", 7u32, 7), Ok(1), "critical branch");
     let additive =
-        soro::compile("contract Additive { entry add(a:i128,b:i128)->i128 { return a+b } }")
+        soro::compile("contract Additive { pub fn add(a:i128,b:i128)->i128 { return a+b } }")
             .unwrap();
     let additive = e.register(additive.as_slice(), ());
     assert_eq!(

@@ -51,7 +51,7 @@
         let entries = read_or(pairs[key], [] as [Registration])
         return fold(entries, RegistrySearch(registry: registry, found: false), by_registry).found
     }
-    entry is_key_allowed(public_key: Bytes, registry: Address, claim_topic: u32) -> bool {
+    pub fn is_key_allowed(public_key: Bytes, registry: Address, claim_topic: u32) -> bool {
         let key = SigningKey(public_key: public_key, scheme: 101)
         return has_key(key, claim_topic) && has_registry(key, registry)
     }
@@ -60,7 +60,7 @@
         check len(old) < 50 else LimitExceeded
         write topics[topic] = push(old, key)
     }
-    entry allow_key(public_key: Bytes, registry: Address, claim_topic: u32) {
+    pub fn allow_key(public_key: Bytes, registry: Address, claim_topic: u32) {
         owner_role.only_owner()
         check len(public_key) > 0 else KeyIsEmpty
         check call Registry(registry).has_claim_topic(self, claim_topic) else NotAllowed
@@ -82,7 +82,7 @@
     }
     fn drop_pairs(key: SigningKey) { delete pairs[key] }
     fn store_pairs(key: SigningKey, entries: [Registration]) { write pairs[key] = entries }
-    entry remove_key(public_key: Bytes, registry: Address, claim_topic: u32) {
+    pub fn remove_key(public_key: Bytes, registry: Address, claim_topic: u32) {
         owner_role.only_owner()
         let key = SigningKey(public_key: public_key, scheme: 101)
         let old = require pairs[key] else KeyNotFound
@@ -96,7 +96,7 @@
     }
     // Strip the four-byte XDR discriminant to obtain a big-endian integer.
     view fn word(n: u32) -> Bytes { return slice(interop::to_xdr(n), 4, 8) }
-    entry is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes) {
+    pub fn is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes) {
         check scheme == 101 && len(sig_data) == 96 else SigDataMismatch
         let key = slice(sig_data, 0, 32)
         check has_key(SigningKey(public_key: key, scheme: 101), claim_topic) else NotAllowed

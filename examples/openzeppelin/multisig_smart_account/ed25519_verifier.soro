@@ -13,7 +13,7 @@ contract Ed25519Verifier {
     ///
     /// * `true` if the signature is valid
     /// * `false` otherwise
-    view verify(signature_payload: Bytes, key_data: Bytes32, sig_data: Bytes64) -> bool {
+    pub view fn verify(signature_payload: Bytes, key_data: Bytes32, sig_data: Bytes64) -> bool {
         verify_ed25519(key_data, signature_payload, sig_data)
         return true
     }
@@ -22,7 +22,7 @@ contract Ed25519Verifier {
     /// # Arguments
     ///
     /// * `key_data` - The 32-byte Ed25519 public key
-    view canonicalize_key(key_data: Bytes32) -> Bytes { return bytes(key_data) }
+    pub view fn canonicalize_key(key_data: Bytes32) -> Bytes { return bytes(key_data) }
     view fn append(keys: [Bytes], key: Bytes32, i: u32) -> [Bytes] {
         return push(keys, canonicalize_key(key))
     }
@@ -31,7 +31,7 @@ contract Ed25519Verifier {
     /// # Arguments
     ///
     /// * `keys_data` - A vector with 32-byte Ed25519 public keys.
-    view batch_canonicalize_key(keys_data: [Bytes32]) -> [Bytes] {
+    pub view fn batch_canonicalize_key(keys_data: [Bytes32]) -> [Bytes] {
         return fold(keys_data, [] as [Bytes], append)
     }
 }
