@@ -1,10 +1,97 @@
 //! Interpret pure guarantee terms on XDR snapshots. Never call a
 //! getter here: a getter may renew TTL or fail for reasons unrelated to a read.
 use super::*;
-use crate::guarantees::Observation;
+use crate::guarantees::{ClaimFacet, ClaimKind, Guarantees, requirement};
 use crate::spec::Term;
 use meter::{Call, Storage};
 use num_bigint::BigInt;
+
+#[derive(Clone)]
+struct Check {
+    id: ClaimId,
+    kind: ClaimKind,
+}
+
+#[derive(Default)]
+pub(in crate::test_runner) struct Checks {
+    derived: BTreeMap<String, Vec<Check>>,
+    invariants: Vec<Check>,
+    postconditions: BTreeMap<String, Vec<Check>>,
+}
+
+impl Checks {
+    pub(in crate::test_runner) fn new(g: &Guarantees, spec: &crate::spec::Checked) -> Self {
+        let mut checks = Self::default();
+        // Preserve first-failure order. Requests before an upgrade cannot be
+        // reconstructed from the final authorization tree alone.
+        for (method, group) in &g.methods {
+            for claim in &group.claims {
+                if matches!(claim.facet, ClaimFacet::Native | ClaimFacet::BeforeUpgrade) {
+                    continue;
+                }
+                checks
+                    .derived
+                    .entry(method.clone())
+                    .or_default()
+                    .push(Check {
+                        id: ClaimId::ensures(method, &claim.text),
+                        kind: claim.kind.clone(),
+                    });
+            }
+        }
+        // Retain every native clause, including duplicates. Only observation
+        // counts are deduplicated, never the checks themselves.
+        let native = |id, term: &Term| Check {
+            id,
+            kind: ClaimKind::Predicate(term.clone()),
+        };
+        for (_, term) in &spec.invariants {
+            checks
+                .invariants
+                .push(native(ClaimId::invariant(requirement(term, false)), term));
+        }
+        for (method, terms) in &spec.methods {
+            checks.postconditions.insert(
+                method.clone(),
+                terms
+                    .iter()
+                    .map(|(_, term)| {
+                        native(ClaimId::ensures(method, requirement(term, false)), term)
+                    })
+                    .collect(),
+            );
+        }
+        checks
+    }
+
+    fn applicable(&self, method: &str) -> impl Iterator<Item = &Check> {
+        self.derived
+            .get(method)
+            .into_iter()
+            .flatten()
+            .chain(&self.invariants)
+            .chain(self.postconditions.get(method).into_iter().flatten())
+    }
+
+    pub(super) fn native_only(&self) -> Self {
+        Self {
+            invariants: self.invariants.clone(),
+            postconditions: self.postconditions.clone(),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn derived_only(&self) -> Self {
+        Self {
+            derived: self.derived.clone(),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.derived.is_empty() && self.invariants.is_empty() && self.postconditions.is_empty()
+    }
+}
 
 #[derive(Debug, PartialEq)]
 enum Value {
@@ -112,16 +199,24 @@ fn record(fields: &[(&str, &ScVal)]) -> Result<ScVal> {
     Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
 }
 impl Frame<'_> {
-    fn test(&self, check: &Observation) -> Result<Option<bool>> {
+    fn test(&self, check: &ClaimKind) -> Result<Option<bool>> {
         let call = self.call;
         Ok(Some(match check {
-            Observation::Upgrade => {
+            ClaimKind::AuthCount(_)
+            | ClaimKind::SingleEventTopics(_)
+            | ClaimKind::ExternalCallsZero
+            | ClaimKind::Monotone { .. } => return Ok(None),
+            ClaimKind::Upgrade { .. } => {
                 let Some(hash) = &call.upgrade else {
                     return Ok(None);
                 };
                 matches!(call.args.first(),Some(ScVal::Bytes(bytes)) if bytes.as_slice()==hash.0)
             }
-            Observation::TokenEvent(start, i, payload) => {
+            ClaimKind::TokenEvent {
+                start,
+                amount_index: i,
+                payload,
+            } => {
                 let action = call.name.trim_end_matches("_from");
                 let mut topics = vec![symbol(action)?];
                 let mut mux = None;
@@ -155,7 +250,7 @@ impl Frame<'_> {
                     .collect::<Vec<_>>();
                 matches!(own.as_slice(),[event] if event[1]==topics && (!payload||event[2]==data))
             }
-            Observation::Allowance(name) => {
+            ClaimKind::Allowance { field: name, .. } => {
                 let st = &self.c.storage[name];
                 let key = record(&[("owner", &call.args[1]), ("spender", &call.args[0])])?;
                 let before = read(&call.before, &call.id, st, vec![key.clone()])?;
@@ -184,8 +279,8 @@ impl Frame<'_> {
                             ])?)
                 }
             }
-            Observation::Predicate(t) => self.eval(t)? == Value::Bool(true),
-            Observation::Fits(ty, t) => {
+            ClaimKind::Predicate(t) => self.eval(t)? == Value::Bool(true),
+            ClaimKind::Fits { ty, expr: t } => {
                 let Value::Int(n) = self.eval(t)? else {
                     return Err("expected integer".into());
                 };
@@ -198,8 +293,21 @@ impl Frame<'_> {
                         n >= 0.into()
                     }
             }
-            Observation::Present(t) => matches!(self.eval(t)?, Value::Address(Some(_))),
-            Observation::Store(name, keys, t) => {
+            ClaimKind::Present { field, keys } => matches!(
+                self.eval(&Term::Read {
+                    old: true,
+                    name: field.clone(),
+                    getter: None,
+                    keys: keys.clone(),
+                    default: None,
+                })?,
+                Value::Address(Some(_))
+            ),
+            ClaimKind::Store {
+                field: name,
+                keys,
+                value: t,
+            } => {
                 let st = &self.c.storage[name];
                 let indices = keys
                     .iter()
@@ -209,7 +317,7 @@ impl Frame<'_> {
                 let value = read(&call.storage, &call.id, st, indices)?;
                 value == Some(&self.eval(t)?.wire(&st.ty)?)
             }
-            Observation::Events(n) => call
+            ClaimKind::EventCount(n) => call
                 .events
                 .iter()
                 .filter(
@@ -217,7 +325,11 @@ impl Frame<'_> {
                 )
                 .count()
                 == *n,
-            Observation::Auth(who, scope) => {
+            ClaimKind::Authorized {
+                principal: who,
+                scoped: scope,
+                ..
+            } => {
                 let signer = self.eval(who)?;
                 let params = match scope {
                     Some(args) => args
@@ -230,7 +342,10 @@ impl Frame<'_> {
                 // a full invocation from an identical custom argument tuple.
                 call.auth.iter().any(|(a,inv)|signer==Value::Address(Some(a.clone()))&&matches!(&inv.function,SorobanAuthorizedFunction::ContractFn(f) if f.function_name.to_utf8_string_lossy()==call.name && f.contract_address==ScAddress::Contract(call.id.clone()) && f.args.as_slice()==params))
             }
-            Observation::Unchanged(name, except) => {
+            ClaimKind::Unchanged {
+                field: name,
+                except,
+            } => {
                 let st = &self.c.storage[name];
                 if st.indices.is_empty() {
                     read(&call.before, &call.id, st, vec![])?
@@ -368,7 +483,7 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
             if call.success {
                 return Err("host allowed direct constructor invocation".into());
             }
-            e.hit("*", "on_failure rollback");
+            e.hit(ClaimId::rollback());
             continue;
         }
         let name = &call.name;
@@ -381,7 +496,7 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
                 .failures
                 .entry(format!("{:?}", call.outcome))
                 .or_default() += 1;
-            e.hit("*", "on_failure rollback");
+            e.hit(ClaimId::rollback());
             continue;
         }
         count.success += 1;
@@ -394,28 +509,12 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
         // A single successful invocation is one witness even when several
         // observers or repeated clauses establish the same obligation.
         let mut witnessed = std::collections::BTreeSet::new();
-        let mut hit = |target: &str, claim: &str| {
-            if witnessed.insert((target.to_owned(), claim.to_owned())) {
-                e.hit(target, claim);
-            }
-        };
-        for (label, check) in program.observations.get(name).into_iter().flatten() {
-            match frame.test(check)? {
-                Some(false) => return Err(e.violation(name, label)),
-                Some(true) => hit(name, label),
-                None => (),
-            }
-        }
-        for (target, terms, kind) in [
-            ("*", Some(&program.spec.invariants), "invariant"),
-            (name.as_str(), program.spec.methods.get(name), "ensures"),
-        ] {
-            for t in terms.into_iter().flatten() {
-                let text = format!("{kind} {}", crate::guarantees::requirement(t, false));
-                if frame.eval(t)? != Value::Bool(true) {
-                    return Err(e.violation(target, &text));
-                }
-                hit(target, &text);
+        for check in program.checks.applicable(name) {
+            let id = &check.id;
+            match frame.test(&check.kind)? {
+                Some(false) => return Err(e.violation(id)),
+                Some(true) if witnessed.insert(id) => e.hit(id.clone()),
+                _ => (),
             }
         }
         // Reading archived entries can restore TTL even for a pure view.

@@ -11,9 +11,9 @@ pub(super) fn save(
     out: &Path,
     e: &Evidence,
     guarantees: &crate::guarantees::Guarantees,
-    checked_claims: &std::collections::BTreeSet<(String, String)>,
-    partial_claims: &std::collections::BTreeSet<(String, String)>,
-    skipped_reasons: &BTreeMap<(String, String), String>,
+    checked_claims: &std::collections::BTreeSet<ClaimId>,
+    partial_claims: &std::collections::BTreeSet<ClaimId>,
+    skipped_reasons: &BTreeMap<ClaimId, String>,
     mut data: Json,
     errors: &[String],
 ) -> Result<()> {
@@ -24,8 +24,11 @@ pub(super) fn save(
         .filter(|(_, m)| m.partial)
         .map(|(name, _)| name)
         .collect();
-    for (method, claim, origin) in guarantees.report_claims() {
-        let key = (method.clone(), claim.clone());
+    for row in guarantees.report_claims() {
+        let key = row.id;
+        let method = &key.method;
+        let claim = key.statement();
+        let origin = row.origin;
         let hits = e.hits.get(&key).copied().unwrap_or_default();
         let status = if e.refuted.as_ref() == Some(&key) {
             "refuted"
@@ -34,12 +37,13 @@ pub(super) fn save(
         } else {
             "not observed"
         };
-        let scope = claim.split_whitespace().next().unwrap();
+        let scope = key.scope();
         let proof_ran = data["proof"] == "checked" || data["proof"] == "partial";
         // A named-error policy is reported as two claims so the prover is
         // credited for non-return only, never for the identity of the error.
-        if proof_ran && let Some(non_return) = crate::guarantees::policy_non_return_claim(&claim) {
-            let proven = checked_claims.contains(&(method.clone(), non_return.clone()));
+        if proof_ran && let Some(facet) = key.non_return() {
+            let proven = checked_claims.contains(&facet);
+            let non_return = facet.statement();
             rows.push(json!({"method":method,"claim":non_return,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":if proven { "checked" } else { "unmodeled" }}));
         }
         let (proof_status, proof_note) = if proof_ran {
@@ -47,7 +51,7 @@ pub(super) fn save(
                 ("checked", None)
             } else if partial_claims.contains(&key) {
                 ("partial", skipped_reasons.get(&key).cloned())
-            } else if claim == "on_failure rollback" && hits > 0 {
+            } else if key == ClaimId::rollback() && hits > 0 {
                 ("host-checked", None)
             } else {
                 ("unmodeled", skipped_reasons.get(&key).cloned())

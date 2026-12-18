@@ -859,8 +859,7 @@ fn suite_source(path: &Path) -> Result<(String, u32)> {
 struct Program {
     wasm: Vec<u8>,
     schema: syntax::Contract,
-    spec: crate::spec::Checked,
-    observations: BTreeMap<String, Vec<(String, crate::guarantees::Observation)>>,
+    checks: verification::observe::Checks,
 }
 fn check_contract(c: syntax::Contract) -> Result<crate::ir::Typed> {
     let expanded = crate::modules::expand(c).map_err(err)?;
@@ -878,9 +877,8 @@ fn release(
 ) -> Result<Program> {
     Ok(Program {
         wasm: crate::backend::emit(&ir, protocol).map_err(err)?,
-        observations: guarantees.observations(),
+        checks: verification::observe::Checks::new(guarantees, &ir.spec),
         schema: ir.contract,
-        spec: ir.spec,
     })
 }
 fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {

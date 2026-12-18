@@ -9,51 +9,128 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-type ClaimKey = (String, String);
-
-/// Provenance of a contract guarantee claim.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ClaimOrigin {
-    /// Authored directly inside a contract `spec { ... }` block.
-    Explicit,
-    /// Inferred automatically from the contract implementation.
-    Inferred,
-    /// Standard SEP-41 / Fungible interface requirement.
-    Fungible,
-    /// OpenZeppelin Ownable profile requirement.
-    Ownable,
-    /// OpenZeppelin Pausable profile requirement.
-    Pausable,
-    /// Upgradeable contract profile requirement.
-    Upgradeable,
+/// Canonical evidence key. Identical obligations share observations across
+/// origins, but never across methods or distinct policy facets.
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct ClaimId {
+    /// Public method or `*` for a contract-wide obligation.
+    pub method: String,
+    obligation: Obligation,
 }
 
-impl ClaimOrigin {
-    /// Display label used in `.spec.lock` comments and verification reports.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Explicit => "explicit",
-            Self::Inferred => "inferred",
-            Self::Fungible => "Fungible",
-            Self::Ownable => "Ownable",
-            Self::Pausable => "Pausable",
-            Self::Upgradeable => "Upgradeable",
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum Obligation {
+    Rollback,
+    Policy { guard: String, facet: PolicyFacet },
+    Scenario(String),
+    Invariant(String),
+    Denial(String),
+    Ensures(String),
+    MethodCoverage,
+    Witness(String),
+}
+
+impl ClaimId {
+    fn new(method: &str, obligation: Obligation) -> Self {
+        Self {
+            method: method.into(),
+            obligation,
+        }
+    }
+
+    pub(crate) fn at_method(mut self, method: &str) -> Self {
+        self.method = method.into();
+        self
+    }
+    pub(crate) fn rollback() -> Self {
+        Self::new("*", Obligation::Rollback)
+    }
+    pub(crate) fn scenario(statement: String) -> Self {
+        Self::new("*", Obligation::Scenario(statement))
+    }
+    pub(crate) fn witness(statement: String) -> Self {
+        Self::new("*", Obligation::Witness(statement))
+    }
+    pub(crate) fn uncovered(method: &str) -> Self {
+        Self::new(method, Obligation::MethodCoverage)
+    }
+    pub(crate) fn denial(method: &str, principal: &str) -> Self {
+        Self::new(method, Obligation::Denial(principal.into()))
+    }
+    pub(crate) fn invariant(body: impl Into<String>) -> Self {
+        Self::new("*", Obligation::Invariant(body.into()))
+    }
+    pub(crate) fn ensures(method: &str, body: impl Into<String>) -> Self {
+        Self::new(method, Obligation::Ensures(body.into()))
+    }
+
+    /// The separate non-return part of a policy naming a specific error.
+    pub fn non_return(&self) -> Option<Self> {
+        match &self.obligation {
+            Obligation::Policy {
+                guard,
+                facet: PolicyFacet::ErrorIdentity(_),
+            } => Some(Self::new(
+                "*",
+                Obligation::Policy {
+                    guard: guard.clone(),
+                    facet: PolicyFacet::NonReturn,
+                },
+            )),
+            _ => None,
+        }
+    }
+
+    /// Category shown in the claim table.
+    pub fn scope(&self) -> &'static str {
+        match self.obligation {
+            Obligation::Rollback => "on_failure",
+            Obligation::Policy { .. } => "policy",
+            Obligation::Scenario(_) => "rule",
+            Obligation::Invariant(_) => "invariant",
+            Obligation::Denial(_) => "rejects",
+            Obligation::Ensures(_) => "ensures",
+            Obligation::MethodCoverage => "method",
+            Obligation::Witness(_) => "witness",
+        }
+    }
+
+    /// Render only at the report, lock or diagnostics boundary.
+    pub fn statement(&self) -> String {
+        match &self.obligation {
+            Obligation::Rollback => "on_failure rollback".into(),
+            Obligation::Policy { guard, facet } => match facet {
+                PolicyFacet::NonReturn => format!("policy {guard} (no return on guard failure)"),
+                PolicyFacet::Trap => format!("policy {guard} else trap"),
+                PolicyFacet::ErrorIdentity(label) => format!("policy {guard} else {label}"),
+            },
+            Obligation::Scenario(text) | Obligation::Witness(text) => text.clone(),
+            Obligation::Invariant(body) => format!("invariant {body}"),
+            Obligation::Denial(who) => denial_claim(who),
+            Obligation::Ensures(body) => format!("ensures {body}"),
+            Obligation::MethodCoverage => "method coverage".into(),
         }
     }
 }
 
-#[derive(Clone, Debug)]
-pub(crate) enum Observation {
-    Upgrade,
-    TokenEvent(usize, usize, bool),
-    Allowance(String),
-    Predicate(Term),
-    Fits(String, Term),
-    Store(String, Vec<Term>, Term),
-    Present(Term),
-    Auth(Term, Option<Vec<(String, Term)>>),
-    Events(usize),
-    Unchanged(String, Option<Term>),
+/// Backend-owned information printed in a proof-annotated lock.
+#[derive(Clone, Copy)]
+pub struct BackendMeta {
+    /// Prover name used in the coverage summary.
+    pub name: &'static str,
+    /// Version, execution mode and verification bounds.
+    pub assumptions: &'static str,
+    /// Protocol of the release module.
+    pub protocol: u32,
+}
+
+pub use crate::spec::ClaimOrigin;
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+enum PolicyFacet {
+    NonReturn,
+    Trap,
+    ErrorIdentity(String),
 }
 
 /// Module-boundary policy guard guarantee.
@@ -77,12 +154,19 @@ pub struct PolicyGuarantee {
 }
 
 impl PolicyGuarantee {
-    /// Canonical policy claim text, including the failure outcome.
-    pub fn claim(&self) -> String {
+    /// The complete guarded requirement, including the failure outcome.
+    pub fn id(&self) -> ClaimId {
         let sign = if self.negated { "!" } else { "" };
-        format!(
-            "policy {} when {}{}() else {}",
-            self.path, sign, self.display_pred, self.error_label
+        ClaimId::new(
+            "*",
+            Obligation::Policy {
+                guard: format!("{} when {}{}()", self.path, sign, self.display_pred),
+                facet: if self.names_error() {
+                    PolicyFacet::ErrorIdentity(self.error_label.clone())
+                } else {
+                    PolicyFacet::Trap
+                },
+            },
         )
     }
 
@@ -90,18 +174,6 @@ impl PolicyGuarantee {
     pub fn names_error(&self) -> bool {
         self.error_label != "trap"
     }
-}
-
-/// Text of the non-return half of a named-error policy claim: the guarded
-/// function does not return normally when the guard fails. `None` for
-/// `else trap` policies, whose whole claim is already non-return, and for
-/// non-policy claims.
-///
-/// Named-error identity is tracked separately under the full claim text, so a
-/// backend that models failures as untyped traps cannot credit it.
-pub fn policy_non_return_claim(claim: &str) -> Option<String> {
-    let (head, label) = claim.strip_prefix("policy ")?.rsplit_once(" else ")?;
-    (label != "trap").then(|| format!("policy {head} (no return on guard failure)"))
 }
 
 /// Contract-wide invariant preserved across public entry points.
@@ -170,6 +242,15 @@ pub(crate) enum ClaimKind {
     },
 }
 
+/// Distinguish a permission from the stronger request or ordering condition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimFacet {
+    Whole,
+    Native,
+    Principal,
+    BeforeUpgrade,
+}
+
 /// One guarantee claim attached to a public method.
 #[derive(Clone, Debug)]
 pub struct Claim {
@@ -178,7 +259,7 @@ pub struct Claim {
     /// Provenance of this claim.
     pub origin: ClaimOrigin,
     pub(crate) kind: ClaimKind,
-    pub(crate) observation: Option<Observation>,
+    pub(crate) facet: ClaimFacet,
 }
 
 /// Guarantees extracted for a single public contract method.
@@ -298,89 +379,68 @@ pub(crate) fn denial_claim(who: &str) -> String {
     )
 }
 
+/// A source obligation before proof-specific expansion.
+pub struct ReportClaim {
+    /// Identity shared by the host and proof coverage.
+    pub id: ClaimId,
+    /// Source or standard that introduced the claim.
+    pub origin: &'static str,
+}
+
 impl Guarantees {
     /// Source obligations in lock order, before splitting named policies into
     /// proof facets. Each row holds the method, complete statement and origin.
-    pub fn report_claims(&self) -> Vec<(String, String, String)> {
-        let mut rows = vec![("*".into(), "on_failure rollback".into(), "Core_v1".into())];
+    pub fn report_claims(&self) -> Vec<ReportClaim> {
+        let row = |id, origin| ReportClaim { id, origin };
+        let mut rows = vec![row(ClaimId::rollback(), "Core_v1")];
         for policy in &self.policies {
-            rows.push(("*".into(), policy.claim(), "policy".into()));
+            rows.push(row(policy.id(), "policy"));
         }
         for (name, rule) in &self.rules {
-            rows.push(("*".into(), rule.statement(name), "explicit".into()));
+            rows.push(row(ClaimId::scenario(rule.statement(name)), "explicit"));
         }
         for inv in &self.invariants {
-            rows.push((
-                "*".into(),
-                format!("invariant {}", inv.display),
-                inv.origin.label().into(),
-            ));
+            rows.push(row(ClaimId::invariant(&inv.display), inv.origin.label()));
         }
         for (method, guarantees) in &self.methods {
             if let Some(who) = &guarantees.denial_auth {
-                rows.push((method.clone(), denial_claim(who), "inferred".into()));
+                rows.push(row(ClaimId::denial(method, who), "inferred"));
             }
             for claim in &guarantees.claims {
-                rows.push((
-                    method.clone(),
-                    format!("ensures {}", claim.text),
-                    claim.origin.label().into(),
+                rows.push(row(
+                    ClaimId::ensures(method, &claim.text),
+                    claim.origin.label(),
                 ));
             }
         }
         rows
     }
 
-    /// Extract executable host observations for every public method.
-    pub(crate) fn observations(&self) -> BTreeMap<String, Vec<(String, Observation)>> {
-        self.methods
-            .iter()
-            .map(|(name, method)| {
-                let checks = method
-                    .claims
-                    .iter()
-                    .filter_map(|claim| {
-                        // Explicit and standard Checked.methods clauses are evaluated directly
-                        // as `Term`s by `observe::check`, avoiding duplicate hits.
-                        if matches!(claim.origin, ClaimOrigin::Explicit) {
-                            return None;
-                        }
-                        let obs = claim.observation.clone()?;
-                        Some((format!("ensures {}", claim.text), obs))
-                    })
-                    .collect();
-                (name.clone(), checks)
-            })
-            .collect()
-    }
-
-    /// Render the canonical human-readable specification lock and semantic digest.
+    /// Render the standalone guarantee baseline without proof annotations.
     pub fn render_lock(&self) -> String {
-        self.render_lock_inner(None, None)
+        self.render_lock_inner(None)
     }
 
     /// Render the canonical specification lock annotated with exact prover coverage
     /// so unmodeled and partially-proven obligations are never presented as fully proven.
     pub fn render_lock_with_coverage(
         &self,
-        protocol: u32,
-        checked: &BTreeSet<(String, String)>,
-        partial: &BTreeSet<(String, String)>,
+        backend: BackendMeta,
+        checked: &BTreeSet<ClaimId>,
+        partial: &BTreeSet<ClaimId>,
     ) -> String {
-        self.render_lock_inner(Some(protocol), Some((checked, partial)))
+        self.render_lock_inner(Some((backend, checked, partial)))
     }
 
     fn render_lock_inner(
         &self,
-        protocol: Option<u32>,
-        coverage: Option<(&BTreeSet<ClaimKey>, &BTreeSet<ClaimKey>)>,
+        coverage: Option<(BackendMeta, &BTreeSet<ClaimId>, &BTreeSet<ClaimId>)>,
     ) -> String {
-        let annotate = |method: &str, claim: &str, origin: Option<&str>| -> String {
-            let status = coverage.map(|(checked, partial)| {
-                let key = (method.to_owned(), claim.to_owned());
-                if checked.contains(&key) {
+        let annotate = |key: &ClaimId, origin: Option<&str>| -> String {
+            let status = coverage.map(|(_, checked, partial)| {
+                if checked.contains(key) {
                     None
-                } else if partial.contains(&key) {
+                } else if partial.contains(key) {
                     Some("partial")
                 } else {
                     Some("unmodeled")
@@ -395,7 +455,8 @@ impl Guarantees {
         };
 
         let mut out = String::new();
-        let header = if let Some((checked, _)) = coverage {
+        let header = if let Some((backend, checked, _)) = coverage {
+            let prover = backend.name;
             // A named-error policy counts as two claims (non-return and error identity).
             let mut total = self.rules.len()
                 + self.invariants.len()
@@ -410,12 +471,12 @@ impl Guarantees {
             let proven = checked.len();
             if proven == total && self.methods.values().all(|m| !m.claims.is_empty()) {
                 format!(
-                    "// {} guarantees (Certora: {proven}/{total} claims proven).",
+                    "// {} guarantees ({prover}: {proven}/{total} claims proven).",
                     if self.checked { "Checked" } else { "Inferred" }
                 )
             } else {
                 format!(
-                    "// Partial Certora verification ({proven}/{total} claims proven; {} unmodeled).",
+                    "// Partial {prover} verification ({proven}/{total} claims proven; {} unmodeled).",
                     total.saturating_sub(proven)
                 )
             }
@@ -426,30 +487,36 @@ impl Guarantees {
             )
         };
         writeln!(out, "{header}\nguarantees {} {{", self.contract).unwrap();
-        if let Some(protocol) = protocol {
-            writeln!(out,"    // Soroban {protocol}; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]").unwrap();
+        if let Some((backend, _, _)) = coverage {
+            writeln!(
+                out,
+                "    // Soroban {}; {} {}",
+                backend.protocol, backend.name, backend.assumptions
+            )
+            .unwrap();
             out.push_str("    standard Core_v1\n    on_failure rollback // host-only\n");
         } else {
             out.push_str("    standard Core_v1\n    on_failure rollback\n");
         }
         for policy in &self.policies {
-            let text = policy.claim();
-            let note = match (coverage, policy_non_return_claim(&text)) {
+            let id = policy.id();
+            let text = id.statement();
+            let note = match (coverage, id.non_return()) {
                 // A named-error policy is two claims: non-return on guard failure
                 // and the identity of the returned error. Report each separately.
-                (Some((checked, _)), Some(non_return)) => {
-                    let identity = if checked.contains(&("*".to_owned(), text.clone())) {
+                (Some((_, checked, _)), Some(non_return)) => {
+                    let identity = if checked.contains(&id) {
                         "error identity proven"
                     } else {
                         "error identity unmodeled"
                     };
-                    if checked.contains(&("*".to_owned(), non_return)) {
+                    if checked.contains(&non_return) {
                         format!(" // non-return proven; {identity}")
                     } else {
                         format!(" // non-return unmodeled; {identity}")
                     }
                 }
-                _ => annotate("*", &text, None),
+                _ => annotate(&id, None),
             };
             writeln!(out, "    {text}{note}").unwrap();
         }
@@ -457,14 +524,16 @@ impl Guarantees {
             out.push_str("    standard Fungible\n");
         }
         for (name, rule) in &self.rules {
-            let text = rule.statement(name);
-            let note = annotate("*", &text, Some("explicit"));
+            let id = ClaimId::scenario(rule.statement(name));
+            let text = id.statement();
+            let note = annotate(&id, Some("explicit"));
             writeln!(out, "    {text}{note}").unwrap();
         }
         for inv in &self.invariants {
-            let text = format!("invariant {}", inv.display);
+            let id = ClaimId::invariant(&inv.display);
+            let text = id.statement();
             let origin = (inv.origin != ClaimOrigin::Inferred).then_some(inv.origin.label());
-            let note = annotate("*", &text, origin);
+            let note = annotate(&id, origin);
             writeln!(out, "    {text}{note}").unwrap();
         }
         for (name, method) in &self.methods {
@@ -486,18 +555,20 @@ impl Guarantees {
             };
             writeln!(out, "\n    {label}({params}){result} {{").unwrap();
             if let Some(who) = &method.denial_auth {
-                let text = denial_claim(who);
-                let note = annotate(name, &text, None);
+                let id = ClaimId::denial(name, who);
+                let text = id.statement();
+                let note = annotate(&id, None);
                 writeln!(out, "        {text}{note}").unwrap();
             }
             if method.partial {
                 out.push_str("        partial // Inference did not cover the entire method.\n");
             }
             for claim in &method.claims {
-                let text = format!("ensures {}", claim.text);
+                let id = ClaimId::ensures(name, &claim.text);
+                let text = id.statement();
                 let origin =
                     (claim.origin != ClaimOrigin::Inferred).then_some(claim.origin.label());
-                let note = annotate(name, &text, origin);
+                let note = annotate(&id, origin);
                 writeln!(out, "        {text}{note}").unwrap();
             }
             out.push_str("    }\n");
@@ -848,14 +919,8 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
     let checked = c.spec.is_some() || ir.spec.fungible || !profiles.is_empty();
 
     let mut invariants = vec![];
-    let explicit_invs = c.spec.as_ref().map_or(0, |s| s.invariants.len());
-    let total_invs = ir.spec.invariants.len();
-    for (i, term) in ir.spec.invariants.iter().enumerate() {
-        let origin = if i < total_invs - explicit_invs {
-            ClaimOrigin::Fungible
-        } else {
-            ClaimOrigin::Explicit
-        };
+    for (origin, term) in &ir.spec.invariants {
+        let origin = *origin;
         invariants.push(Invariant {
             binders: vec![],
             display: requirement(term, false),
@@ -943,23 +1008,13 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         }
         let post = ir.spec.methods.get(&f.name);
         if let Some(terms) = post {
-            let explicit = c
-                .spec
-                .as_ref()
-                .and_then(|s| s.methods.get(&f.name))
-                .map_or(0, |(_, _, xs)| xs.len());
-            for (i, term) in terms.iter().enumerate() {
-                let origin = if i < terms.len() - explicit {
-                    ClaimOrigin::Fungible
-                } else {
-                    ClaimOrigin::Explicit
-                };
+            for (origin, term) in terms {
+                let origin = *origin;
                 claims.push(Claim {
                     text: requirement(term, false),
                     origin,
                     kind: ClaimKind::Predicate(term.clone()),
-                    // Checked.methods terms are evaluated directly by observe.rs
-                    observation: None,
+                    facet: ClaimFacet::Native,
                 });
             }
         }
@@ -979,8 +1034,8 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         if let Some(summary) = summary {
             claims.extend(summary.claims);
         }
-        // The Sunbeam auth query has no invocation tuple or ordering. Keep
-        // the stronger host claim, and prove principal authorization separately.
+        // Permission and exact invocation are independent evidence facets.
+        // Reuse an existing principal obligation when one is already present.
         for i in 0..claims.len() {
             let claim = &claims[i];
             if let ClaimKind::Authorized {
@@ -995,8 +1050,8 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                     claims.push(Claim {
                         text,
                         origin: claim.origin,
-                        kind: ClaimKind::Predicate(term.clone()),
-                        observation: Some(Observation::Predicate(term)),
+                        kind: ClaimKind::Predicate(term),
+                        facet: ClaimFacet::Principal,
                     });
                 }
             }
@@ -1201,12 +1256,12 @@ pub(crate) fn skippable(e: &Expr) -> bool {
 }
 
 impl Summary {
-    fn add(&mut self, text: String, kind: ClaimKind, observation: Option<Observation>) {
+    fn add(&mut self, text: String, kind: ClaimKind) {
         self.claims.push(Claim {
             text,
             origin: ClaimOrigin::Inferred,
             kind,
-            observation,
+            facet: ClaimFacet::Whole,
         });
     }
 
@@ -1258,7 +1313,6 @@ impl Summary {
                         field: field.into(),
                         keys: loc.keys,
                     },
-                    Some(Observation::Present(term.clone())),
                 );
                 Value::new(term, format!("old({label})"))
             }
@@ -1304,7 +1358,6 @@ impl Summary {
                             ty: t.into(),
                             expr: term.clone(),
                         },
-                        Some(Observation::Fits(t.into(), term.clone())),
                     );
                 }
                 let origin = match (op, x.origin, y.origin) {
@@ -1393,11 +1446,7 @@ impl Summary {
                 "return" => return self.expr(c, &env, &a[0]),
                 "check" => {
                     let x = self.expr(c, &env, &a[0])?;
-                    self.add(
-                        x.text,
-                        ClaimKind::Predicate(x.term.clone()),
-                        Some(Observation::Predicate(x.term)),
-                    );
+                    self.add(x.text, ClaimKind::Predicate(x.term.clone()));
                 }
                 "auth" => {
                     let who = self.expr(c, &env, &a[0])?;
@@ -1420,11 +1469,10 @@ impl Summary {
                     self.add(
                         format!("authorized({}) for {label}", who.text),
                         ClaimKind::Authorized {
-                            principal: who.term.clone(),
+                            principal: who.term,
                             optional,
-                            scoped: scoped.clone(),
+                            scoped,
                         },
-                        Some(Observation::Auth(who.term, scoped)),
                     );
                     self.auth_count += 1;
                 }
@@ -1443,11 +1491,6 @@ impl Summary {
                             keys: loc.keys.clone(),
                             value: x.term.clone(),
                         },
-                        Some(Observation::Store(
-                            n.clone(),
-                            loc.keys.clone(),
-                            x.term.clone(),
-                        )),
                     );
                     if let [k] = loc.keys.as_slice() {
                         let key_text = requirement(k, false);
@@ -1457,7 +1500,6 @@ impl Summary {
                                 field: n.clone(),
                                 except: Some(k.clone()),
                             },
-                            Some(Observation::Unchanged(n.clone(), Some(k.clone()))),
                         );
                     }
                     if let Origin::Increment {
@@ -1478,7 +1520,6 @@ impl Summary {
                                 op: ">=".into(),
                                 when: None,
                             },
-                            None,
                         );
                         if let Some(positive) = constant {
                             let op = if *positive { ">" } else { "==" };
@@ -1490,7 +1531,6 @@ impl Summary {
                                     op: op.into(),
                                     when: None,
                                 },
-                                None,
                             );
                         } else {
                             self.add(
@@ -1505,7 +1545,6 @@ impl Summary {
                                         Box::new(Term::Literal("0".into())),
                                     )),
                                 },
-                                None,
                             );
                             self.add(
                                 format!("{label} == {old} when {amount_text} == 0"),
@@ -1519,7 +1558,6 @@ impl Summary {
                                         Box::new(Term::Literal("0".into())),
                                     )),
                                 },
-                                None,
                             );
                         }
                     }
@@ -1583,8 +1621,7 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         );
         summary.add(
             format!("result == {}", result.text),
-            ClaimKind::Predicate(eq.clone()),
-            Some(Observation::Predicate(eq)),
+            ClaimKind::Predicate(eq),
         );
         if let Some((index, label, loc, value)) = summary.stored.take()
             && value == result.term
@@ -1597,7 +1634,7 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
                     keys: loc.keys.clone(),
                     value: Term::Result,
                 },
-                observation: Some(Observation::Store(loc.field, loc.keys, Term::Result)),
+                facet: ClaimFacet::Whole,
             };
         }
     }
@@ -1609,19 +1646,16 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
                     field: n.clone(),
                     except: None,
                 },
-                Some(Observation::Unchanged(n.clone(), None)),
             );
         }
     }
     summary.add(
         format!("auth_count() == {}", summary.auth_count),
         ClaimKind::AuthCount(summary.auth_count),
-        None,
     );
     summary.add(
         format!("event_count() == {}", summary.events),
         ClaimKind::EventCount(summary.events),
-        Some(Observation::Events(summary.events)),
     );
     if summary.events == 1
         && let Some(topic) = summary.event_topics.first()
@@ -1629,15 +1663,10 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         summary.add(
             format!("single_event_topics({topic})"),
             ClaimKind::SingleEventTopics(vec![topic.clone()]),
-            None,
         );
     }
     if !summary.external {
-        summary.add(
-            "external_calls() == 0".into(),
-            ClaimKind::ExternalCallsZero,
-            None,
-        );
+        summary.add("external_calls() == 0".into(), ClaimKind::ExternalCallsZero);
     }
     Some(summary)
 }
@@ -1689,7 +1718,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                         optional: true,
                         scoped: None,
                     },
-                    observation: None,
+                    facet: ClaimFacet::BeforeUpgrade,
                 });
                 claims.push(Claim {
                     text: format!("upgraded_to({})", arg(0)),
@@ -1698,7 +1727,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                         hash_param: arg(0).into(),
                         owner_field: owner.clone(),
                     },
-                    observation: Some(Observation::Upgrade),
+                    facet: ClaimFacet::Whole,
                 });
             } else {
                 claims.push(Claim {
@@ -1709,7 +1738,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                         optional: true,
                         scoped: None,
                     },
-                    observation: Some(Observation::Auth(principal, None)),
+                    facet: ClaimFacet::Whole,
                 });
                 claims.push(Claim {
                     text: format!("{owner} == {}", arg(0)),
@@ -1719,11 +1748,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                         keys: vec![],
                         value: Term::Param(arg(0).into()),
                     },
-                    observation: Some(Observation::Store(
-                        owner.clone(),
-                        vec![],
-                        Term::Param(arg(0).into()),
-                    )),
+                    facet: ClaimFacet::Whole,
                 });
             }
         }
@@ -1765,8 +1790,8 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 claims.push(Claim {
                     text,
                     origin: ClaimOrigin::Pausable,
-                    kind: ClaimKind::Predicate(pred.clone()),
-                    observation: Some(Observation::Predicate(pred)),
+                    kind: ClaimKind::Predicate(pred),
+                    facet: ClaimFacet::Whole,
                 });
             }
         }
@@ -1790,8 +1815,8 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 claims.push(Claim {
                     text: format!("authorized({})", arg(0)),
                     origin: ClaimOrigin::Fungible,
-                    kind: ClaimKind::Predicate(auth_term.clone()),
-                    observation: Some(Observation::Predicate(auth_term)),
+                    kind: ClaimKind::Predicate(auth_term),
+                    facet: ClaimFacet::Whole,
                 });
             }
             let nonneg = Term::Binary(
@@ -1802,11 +1827,11 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             claims.push(Claim {
                 text: format!("{} >= 0", arg(i)),
                 origin: ClaimOrigin::Fungible,
-                kind: ClaimKind::Predicate(nonneg.clone()),
-                observation: Some(Observation::Predicate(nonneg)),
+                kind: ClaimKind::Predicate(nonneg),
+                facet: ClaimFacet::Whole,
             });
             if burn || delegated {
-                let Term::Binary(_, supply, _) = &ir.spec.invariants[0] else {
+                let Term::Binary(_, supply, _) = &ir.spec.invariants[0].1 else {
                     return None;
                 };
                 let delta = if burn {
@@ -1829,8 +1854,8 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 claims.push(Claim {
                     text: format!("total_supply() == old(total_supply()){delta}"),
                     origin: ClaimOrigin::Fungible,
-                    kind: ClaimKind::Predicate(pred.clone()),
-                    observation: Some(Observation::Predicate(pred)),
+                    kind: ClaimKind::Predicate(pred),
+                    facet: ClaimFacet::Whole,
                 });
             }
             let action = method.trim_end_matches("_from");
@@ -1886,7 +1911,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                     amount_index: i,
                     payload,
                 },
-                observation: Some(Observation::TokenEvent(start, i, payload)),
+                facet: ClaimFacet::Whole,
             });
             if delegated
                 && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
@@ -1915,7 +1940,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                         spender: arg(0).into(),
                         amount: arg(i).into(),
                     },
-                    observation: Some(Observation::Allowance(field.clone())),
+                    facet: ClaimFacet::Whole,
                 });
             }
         }
