@@ -158,7 +158,7 @@ jobs:
     runs-on: *runner
     # Both full 72-rule bundles hit the 3600s process watchdog in run 49779929995.
     # Allow 15 minutes beyond the token JVM for setup and failure artifacts.
-    timeout-minutes: ${{ (matrix.suite == 'pausable' || matrix.suite == 'mutations') && 195 || 25 }}
+    timeout-minutes: &proof-limit ${{ (matrix.suite == 'pausable' || matrix.suite == 'mutations') && 195 || 25 }}
     # Matrix outputs are combined by key, regardless of completion order.
     outputs:
       pausable: ${{ steps.check.outputs.pausable }}
@@ -166,6 +166,11 @@ jobs:
       other: ${{ steps.check.outputs.other }}
       controls: ${{ steps.check.outputs.controls }}
     steps:
+      # Explicit saves avoid unbounded post-job cache uploads. Reserve two
+      # minutes for runner setup/cleanup beyond the five-minute save budget.
+      - &start-clock
+        id: clock
+        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
       - &checkout
         uses: *checkout-action
         with:
@@ -175,10 +180,10 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: &cache actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: &restore actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: certora-cache
         with:
-          path: certora-tools
+          path: &tool-path certora-tools
           key: certora-8.22.0-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-v3
       - if: steps.certora-cache.outputs.cache-hit != 'true'
         run: |
@@ -200,7 +205,7 @@ jobs:
         run: |
           key=$(rustc -V | sha256sum | cut -c1-12)
           echo "key=$key" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: *restore
         id: cargo-cache
         with:
           path: &proof-cache-paths |
@@ -217,7 +222,7 @@ jobs:
           export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
           cargo build --locked
           if [[ '${{ matrix.suite }}' == pausable || '${{ matrix.suite }}' == mutations ]]; then
-            export JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=2
+            export JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3
             export SORO_CERTORA_WALL_SECS=10800 SORO_KEEP_CERTORA=1
             export TMPDIR="$PWD/target/token-${{ matrix.suite }}"
             mkdir -p "$TMPDIR"
@@ -260,10 +265,28 @@ jobs:
           if [ -d target/debug/deps ]; then
             find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
           fi
+      - id: budget
+        env:
+          MINUTES: *proof-limit
+        run: &check-budget |
+          if (( $(date +%s) - ${{ steps.clock.outputs.start }} <= (MINUTES - 7) * 60 )); then
+            echo "save=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping optional cache saves near job deadline"
+          fi
+      - uses: &save actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        if: steps.budget.outputs.save == 'true' && steps.certora-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          path: *tool-path
+          key: ${{ steps.certora-cache.outputs.cache-primary-key }}
       # The four suites share a key. Keep the large cold upload off the
       # 25-minute jobs and avoid racing to reserve the same cache.
-      - uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: matrix.suite == 'pausable' && steps.cargo-cache.outputs.cache-hit != 'true'
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && matrix.suite == 'pausable' && steps.cargo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
         with:
           path: *proof-cache-paths
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
@@ -290,10 +313,11 @@ jobs:
     runs-on: *runner
     outputs:
       evidence: ${{ steps.correctness.outputs.evidence }}
-    timeout-minutes: 30
+    timeout-minutes: &replay-limit 30
     env:
       SORO_DIFFERENTIAL: "1"
     steps:
+      - *start-clock
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
       - name: Install pinned Stellar and WASM tools
@@ -308,23 +332,25 @@ jobs:
           tar xzf wasm.tgz --strip-components=1
           dirname "$(find "$PWD" -type f -name stellar -print -quit)" >> "$GITHUB_PATH"
           echo "$PWD" >> "$GITHUB_PATH"
-      - uses: *cache
+      - uses: *restore
+        id: stellar-cache
         with:
-          path: |
+          path: &stellar-paths |
             target/reference/*.wasm
             target/reference/.stellar-build-stamp
           key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/build.py', 'conformance/blend.py', 'conformance/blend-markers.txt') }}
-      - uses: *cache
+      - uses: *restore
+        id: generated-cache
         with:
-          path: |
+          path: &generated-paths |
             target/generated/wasm
             target/generated/*/pair.soro
             target/generated/.stamp
           key: ref-generated-1.95.0-30.0.1-${{ hashFiles('correctness/generate.py', 'Cargo.lock') }}
-      - uses: *cache
+      - uses: *restore
         id: cargo-cache
         with:
-          path: |
+          path: &diff-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
@@ -338,18 +364,20 @@ jobs:
       - run: python3 conformance/build.py
       - run: python3 conformance/report.py
       - run: python3 conformance/blend.py
-      - uses: *cache
+      - uses: *restore
+        id: amm-cache
         with:
-          path: |
+          path: &amm-paths |
             target/reference/matched/soroswap_*
             target/reference/matched/aquarius_*
           key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt') }}
       - run: python3 conformance/amm.py
         env:
           RUSTUP_TOOLCHAIN: 1.95.0
-      - uses: *cache
+      - uses: *restore
+        id: protocols-cache
         with:
-          path: |
+          path: &protocols-paths |
             target/reference/matched/reflector_*
             target/reference/matched/governor_*
           key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/protocols.py', 'conformance/protocol-tests.txt') }}
@@ -460,12 +488,52 @@ jobs:
         with:
           name: ultrahonk-costs
           path: target/ultrahonk.log
+      - &replay-budget
+        id: budget
+        env:
+          MINUTES: *replay-limit
+        run: *check-budget
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.stellar-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          path: *stellar-paths
+          key: ${{ steps.stellar-cache.outputs.cache-primary-key }}
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.generated-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          path: *generated-paths
+          key: ${{ steps.generated-cache.outputs.cache-primary-key }}
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.amm-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          path: *amm-paths
+          key: ${{ steps.amm-cache.outputs.cache-primary-key }}
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.protocols-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          path: *protocols-paths
+          key: ${{ steps.protocols-cache.outputs.cache-primary-key }}
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          path: *diff-paths
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   protocol-replay:
     needs: [changes]
     if: needs.changes.outputs.differential == 'true'
     runs-on: *runner
-    timeout-minutes: 30
+    timeout-minutes: *replay-limit
     strategy:
       fail-fast: false
       matrix:
@@ -473,12 +541,13 @@ jobs:
     env:
       CARGO_INCREMENTAL: "0"
     steps:
+      - *start-clock
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal
-      - uses: *cache
+      - uses: *restore
         id: replay-cache
         with:
-          path: |
+          path: &protocol-paths |
             ~/.cargo/registry
             target/debug/deps
             target/debug/build
@@ -491,17 +560,26 @@ jobs:
       - name: Prune test binaries before cache save
         if: steps.replay-cache.outputs.cache-hit != 'true'
         run: find target/debug/deps target/reference/replay-build-${{ matrix.suite }}/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
+      - *replay-budget
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.replay-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
+        with:
+          path: *protocol-paths
+          key: ${{ steps.replay-cache.outputs.cache-primary-key }}
 
   replay:
     needs: [changes]
     if: needs.changes.outputs.differential == 'true'
     runs-on: *runner
-    timeout-minutes: 30
+    timeout-minutes: *replay-limit
     strategy:
       fail-fast: false
       matrix:
         suite: [stellar, oz]
     steps:
+      - *start-clock
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
       - name: Install pinned Stellar and WASM tools
@@ -516,15 +594,16 @@ jobs:
           tar xzf wasm.tgz --strip-components=1
           dirname "$(find "$PWD" -type f -name stellar -print -quit)" >> "$GITHUB_PATH"
           echo "$PWD" >> "$GITHUB_PATH"
-      - uses: *cache
+      - uses: *restore
+        id: matched-cache
         with:
-          path: target/reference/matched
+          path: &matched-path target/reference/matched
           key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/replay.py', 'conformance/oz_upgrade.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt') }}
           restore-keys: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-
-      - uses: *cache
+      - uses: *restore
         id: replay-cache
         with:
-          path: |
+          path: &replay-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
@@ -567,12 +646,29 @@ jobs:
         run: |
           find target/debug/deps target/reference/replay-build-${{ matrix.suite }}/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
 
+      - *replay-budget
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.matched-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          path: *matched-path
+          key: ${{ steps.matched-cache.outputs.cache-primary-key }}
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.replay-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
+        with:
+          path: *replay-paths
+          key: ${{ steps.replay-cache.outputs.cache-primary-key }}
+
   benchmarks:
     needs: [changes, replay]
     if: needs.changes.outputs.differential == 'true'
     runs-on: *runner
-    timeout-minutes: 15
+    timeout-minutes: &bench-limit 15
     steps:
+      - *start-clock
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -580,10 +676,10 @@ jobs:
           pattern: replay-*
           path: target
           merge-multiple: true
-      - uses: *cache
+      - uses: *restore
         id: cargo-cache
         with:
-          path: |
+          path: &bench-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
@@ -657,10 +753,23 @@ jobs:
         run: |
           find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
 
+      - id: budget
+        env:
+          MINUTES: *bench-limit
+        run: *check-budget
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
+        with:
+          path: *bench-paths
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
   test:
-    timeout-minutes: 45
+    timeout-minutes: &test-limit 45
     runs-on: *runner
     steps:
+      - *start-clock
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
       - id: rustc
@@ -668,10 +777,10 @@ jobs:
         run: |
           key=$(rustc -V | sha256sum | cut -c1-12)
           echo "key=$key" >> "$GITHUB_OUTPUT"
-      - uses: *cache
+      - uses: *restore
         id: cargo-cache
         with:
-          path: |
+          path: &test-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
@@ -696,6 +805,18 @@ jobs:
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
           find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
+
+      - id: budget
+        env:
+          MINUTES: *test-limit
+        run: *check-budget
+      - uses: *save
+        if: steps.budget.outputs.save == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 4
+        with:
+          path: *test-paths
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   docs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
