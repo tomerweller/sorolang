@@ -21,7 +21,7 @@ impl Parser<'_> {
         }
         Self::checked_doc(&decoded, offset).map(Some)
     }
-    fn event(&mut self, c: &mut Contract, at: usize, doc: usize, private: bool) -> Result<()> {
+    fn event(&mut self, c: &mut Contract, at: usize, doc: usize) -> Result<()> {
         let name = self.ident()?;
         self.document(c, doc, format!("event {name}"))?;
         self.need("(")?;
@@ -87,7 +87,6 @@ impl Parser<'_> {
                 name,
                 Event {
                     at,
-                    private,
                     prefix,
                     fields,
                     topics,
@@ -431,10 +430,8 @@ impl Parser<'_> {
                 self.import(c, imports, dir, at, None)?;
                 continue;
             }
-            let private = self.eat("private");
-            if private || self.token() == "event" {
-                self.need("event")?;
-                self.event(c, at, doc, private)?;
+            if self.eat("event") {
+                self.event(c, at, doc)?;
                 continue;
             }
             if self.eat("module") {

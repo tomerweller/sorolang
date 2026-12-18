@@ -45,14 +45,6 @@ contract PageBook {
         start_tick: u32, crossed: [CrossedLevel], filled_lots: u64, quote_atoms: i128, keys: [DataKey]
     }
 
-    private event Rested('rested') vec {
-        topic market: u32, owner: Address, nonce: u64, is_bid: bool, tick: u32, generation: u32, seq: u32
-    }
-    private event Filled('filled') vec { topic market: u32, is_bid: bool, tick: u32, lots: u64, quote: i128 }
-    private event Swept('swept') vec { topic market: u32, is_bid: bool, tick: u32, generation: u32 }
-    private event Settled('settled') vec { topic market: u32, owner: Address, nonce: u64, filled_lots: u64, refunded_lots: u64 }
-    private event TopChanged('top_changed') vec { topic market: u32, is_bid: bool, old: u32, new: u32 }
-
     /// Venue configuration (architecture §1). Instance storage; a plain named
     /// struct — its rent rides on the instance TTL the `keepalive` crank pays, so
     /// the map encoding's extra bytes cost nothing that matters (ADR-022).
@@ -258,7 +250,8 @@ contract PageBook {
     fn change_top(id: u32, side: bool, old: BestTick, next: BestTick) {
         if old.empty != next.empty || (!next.empty && old.tick != next.tick) {
             write tops[id, side] = next
-            emit TopChanged(id, side, if old.empty { 0 } else { old.tick }, if next.empty { 0 } else { next.tick })
+            emit(topics: ['top_changed', id],
+                data: (side, if old.empty { 0 } else { old.tick }, if next.empty { 0 } else { next.tick }))
         }
     }
     view fn crosses(bid: bool, tick: u32, limit: u32) -> bool {
@@ -301,7 +294,7 @@ contract PageBook {
             change_top(id, bid, old, BestTick(empty: false, tick: tick))
         }
         write orders[id, owner, nonce] = Order(is_bid: bid, tick: tick, generation: l.generation, seq: seq, qty_lots: qty)
-        emit Rested(id, owner, nonce, bid, tick, l.generation, seq)
+        emit(topics: ['rested', id], data: (owner, nonce, bid, tick, l.generation, seq))
     }
 
     // Only the head can be partially filled. Older generations and
@@ -348,7 +341,7 @@ contract PageBook {
             write levels[id, o.is_bid, o.tick] = cancel(l, o.seq, refund)
         }
         if remove_order { delete orders[id, owner, nonce] }
-        emit Settled(id, owner, nonce, filled, refund)
+        emit(topics: ['settled', id], data: (owner, nonce, filled, refund))
         return Payout(bid: o.is_bid, paid: escrow(m, !o.is_bid, o.tick, filled),
             refunded: escrow(m, o.is_bid, o.tick, refund))
     }
@@ -483,8 +476,8 @@ contract PageBook {
                 write levels[w.id, side, w.cur] = Level(head_seq: p.head, open_lots: l.open_lots - take, slots: p.slots, ..l)
             }
             if take > 0u64 {
-                emit Filled(w.id, side, w.cur, take, q)
-                if full { emit Swept(w.id, side, w.cur, l.generation) }
+                emit(topics: ['filled', w.id], data: (side, w.cur, take, q))
+                if full { emit(topics: ['swept', w.id], data: (side, w.cur, l.generation)) }
             }
         }
         let trace = if w.apply { w.crossed } else { push(w.crossed, CrossedLevel(tick: w.cur, open_lots: l.open_lots)) }

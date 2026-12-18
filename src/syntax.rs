@@ -24,7 +24,6 @@ pub enum EventFormat {
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Event {
-    pub private: bool,
     pub at: usize,
     pub prefix: Vec<String>,
     pub fields: Vec<(String, String)>,
@@ -34,8 +33,7 @@ pub struct Event {
 
 impl Event {
     pub fn same_shape(&self, other: &Self) -> bool {
-        self.private == other.private
-            && self.prefix == other.prefix
+        self.prefix == other.prefix
             && self.fields == other.fields
             && self.topics == other.topics
             && self.format == other.format
