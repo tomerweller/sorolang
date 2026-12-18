@@ -16,7 +16,7 @@
     event AuditorRotated('auditor_rotated') { topic auditor_id: u32, old_point: Bytes64, new_point: Bytes64 }
     /// Event emitted when a new auditor key is registered.
     event AuditorRegistered('auditor_registered') { topic auditor_id: u32, point: Bytes64 }
-    persistent entries[u32]: Bytes64 key 'Key'
+    persistent entries[id: u32]: Bytes64 key ['Key', id]
     view fn validate(point: Bytes64) {
         /* Grumpkin is defined over BN254's scalar field. Check canonical
            coordinates before modular arithmetic can reduce them. */

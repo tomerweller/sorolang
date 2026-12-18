@@ -163,7 +163,7 @@ contract Pool {
     struct PoolBackstopData { tokens: i128, shares: i128, q4w_pct: i128, blnd: i128, usdc: i128, token_spot_price: i128 }
     struct FlashLoan { contract: Address, asset: Address, amount: i128 }
     interface Receiver { fn exec_op(caller: Address, token: Address, amount: i128, fee: i128) }
-    temporary auctions[AuctionKey]: AuctionData key 'Auction'
+    temporary auctions[k: AuctionKey]: AuctionData key ['Auction', k]
     struct Actions { user: Address, pos: Positions, incoming: [Address: i128], outgoing: [Address: i128], health: bool, borrowed: [Address], pending: [Address: Reserve?] }
     struct Payment { spender: Address, to: Address, amounts: [Address: i128], allowance: bool, incoming: bool }
     struct Health { pos: Positions, collateral: i128, debt: i128, raw_c: i128, raw_d: i128, prices: [Address: i128], last: Reserve?, pending: [Address: Reserve?] }
@@ -185,14 +185,14 @@ contract Pool {
     instance backstop: Address key 'Backstop'
     instance blnd: Address key 'BLNDTkn'
     instance config: PoolConfig key 'Config'
-    persistent positions[Address]: Positions key 'Positions'
+    persistent positions[account: Address]: Positions key ['Positions', account]
     persistent assets: [Address] key 'ResList'
-    temporary queue[Address]: QueuedReserveInit key 'ResInit'
-    persistent settings[Address]: ReserveConfig key 'ResConfig'
-    persistent state[Address]: ReserveData key 'ResData'
+    temporary queue[account: Address]: QueuedReserveInit key ['ResInit', account]
+    persistent settings[account: Address]: ReserveConfig key ['ResConfig', account]
+    persistent state[account: Address]: ReserveData key ['ResData', account]
     persistent weights: [u32: u64] key 'PoolEmis'
-    persistent emissions[u32]: ReserveEmissionData key 'EmisData'
-    persistent earnings[UserReserveKey]: UserEmissionData key 'UserEmis'
+    persistent emissions[id: u32]: ReserveEmissionData key ['EmisData', id]
+    persistent earnings[k: UserReserveKey]: UserEmissionData key ['UserEmis', k]
 
     /*
      * Each reserve has two independent reward streams: 2*i for debt and

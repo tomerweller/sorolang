@@ -50,6 +50,8 @@ buyer the amount due and returns the remainder to the seller.
 
 `"soro/fungible"()` initializes the administrator and credits the initial supply. It uses seven decimals, the name “Soro Dollar” and symbol `SRD`. The owner authorizes minting. Transfers authorize the sender; delegated transfers and burns use the spender's allowance. An allowance is valid through its expiration ledger.
 
+The module uses `['token_balances', user]` and `['token_grants', owner, spender]` as explicit ledger keys. These match the original `token` import. For upgrades from a different alias, check the deployed keys before changing the module.
+
 `export SEP41 from token` exposes `allowance`, `approve`, `balance`, `transfer`, `transfer_from`, `burn`, `burn_from`, `decimals`, `name` and `symbol`. Export `mint` or `total_supply` separately. See [Harbor](/language/modules/) for a complete policy.
 
 Cross-contract token calls are checked on the local host; see [verification scope](/verification/host/#domain-bounds-and-unmodeled-host-functions).

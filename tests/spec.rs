@@ -1,7 +1,7 @@
 use std::path::Path;
 
 const TALLIES: &str = "contract Counts {
-    persistent totals[Address]: u32 key 'Counter'
+    persistent totals[user: Address]: u32 key ['Counter', user]
     view total(user: Address) -> u32 { return read_or(totals[user], 0) }
     entry increment(user: Address, value: u32) -> u32 { return value }
     spec {
@@ -66,7 +66,7 @@ fn plain_address_rule_arguments_do_not_narrow_muxed_inputs() {
     let wrong_key = src
         .replace(
             "entry pay",
-            "persistent n[MuxedAddress]: u32 key 'N'\n entry pay",
+            "persistent n[k: MuxedAddress]: u32 key ['N', k]\n entry pay",
         )
         .replace(
             "call pay(to)",

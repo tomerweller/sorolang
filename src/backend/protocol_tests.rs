@@ -61,8 +61,8 @@ fn adjacent_extension_reuses_only_the_same_local_key() {
         let src = format!(
             "contract C {{
             errors {{ Missing = 1 }}
-            persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
-            persistent other[u32,u32]: u32 key 'DifferentCheckpoint'
+            persistent rows[account: u32, index: u32]: u32 key ['DelegateCheckpoint', account, index]
+            persistent other[account: u32, index: u32]: u32 key ['DifferentCheckpoint', account, index]
             entry renew(i: u32, j: u32) {{
                 let result = {read}
                 {extend}(threshold: 500, to: 900)

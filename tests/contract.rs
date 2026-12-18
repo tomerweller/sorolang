@@ -14,7 +14,7 @@ fn published_storage_types_reach_xdr_without_changing_code() {
         pub enum Status: u32 { Pending = 1, Active = 2 }
         pub enum Kind { Basic, Extended }
         enum Internal { Hidden }
-        persistent states[Key]: Status
+        persistent states[k: Key]: Status key ['states', k]
         view ready() -> bool { return present(states[Key.Current]) }
     }"#;
     let private = source
@@ -234,7 +234,7 @@ fn unpack_validates_records_and_preserves_cached_fields() {
 fn required_read_uses_diagnostic_only_on_absence() {
     let source = r#"
     contract Scores {
-        persistent score[Address]: u32
+        persistent score[account: Address]: u32 key ['score', account]
         entry set(n: u32) { write score[self] = n }
         view get_score(who: Address) -> u32 {
             return require score[who] else "missing score"
@@ -1037,8 +1037,8 @@ fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
 fn emits_local_if_joins_and_bulk_vector_keys() {
     let nested = r#"
     contract Nested {
-        persistent scores[Address]: i128 key 'Score'
-        persistent sole[Address]: u32 layout singleton
+        persistent scores[account: Address]: i128 key ['Score', account]
+        persistent sole[account: Address]: u32 key [account]
 
         entry pick(user: Address, a: i128, b: i128, flag: bool) -> i128 {
             let best = if a > b { if flag { a } else { b } } else { b }

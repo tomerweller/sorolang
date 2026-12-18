@@ -326,6 +326,55 @@ impl Parser<'_> {
         Ok(())
     }
 
+    fn key_symbol(&mut self) -> Result<String> {
+        let token = self.token();
+        if !token.starts_with('\'') {
+            return Err((self.at(), "expected storage key symbol".into()));
+        }
+        let symbol = &token[1..token.len() - 1];
+        if !valid_symbol(symbol) {
+            return Err((self.at(), "invalid storage key symbol".into()));
+        }
+        self.pos += 1;
+        Ok(symbol.into())
+    }
+
+    // Index names are local to the declaration. Validate the exact wire
+    // shape here; storage operations already supply the indices in order.
+    fn indexed_key(&mut self, names: &[String], types: &[String]) -> Result<String> {
+        let at = self.at();
+        let vector = self.eat("[");
+        let tag = if vector && self.token().starts_with('\'') {
+            let tag = self.key_symbol()?;
+            self.need(",")?;
+            Some(tag)
+        } else {
+            None
+        };
+        for (i, name) in names.iter().enumerate() {
+            if i != 0 {
+                self.need(",")?;
+            }
+            if !self.eat(name) {
+                return Err((
+                    self.at(),
+                    format!("expected index `{name}`; use each index once in declaration order"),
+                ));
+            }
+        }
+        if vector {
+            self.need("]")?;
+        }
+        match (tag, vector, types) {
+            (Some(tag), _, _) => Ok(tag),
+            (None, true, [ty]) if ty == "Address" => Ok("@".into()),
+            (None, false, [ty]) if matches!(ty.as_str(), "Address" | "u64" | "u128") => {
+                Ok(format!("!{ty}"))
+            }
+            _ => Err((at, "expected a symbol-prefixed vector, a single Address in brackets, or a bare Address, u64 or u128 index".into())),
+        }
+    }
+
     pub(super) fn members(
         &mut self,
         c: &mut Contract,
@@ -660,8 +709,16 @@ impl Parser<'_> {
             {
                 let name = self.ident()?;
                 let mut indices = vec![];
+                let mut names = vec![];
                 if self.eat("[") {
                     loop {
+                        let pos = self.at();
+                        let index = self.ident()?;
+                        if names.contains(&index) {
+                            return Err((pos, format!("duplicate storage index `{index}`")));
+                        }
+                        names.push(index);
+                        self.need(":")?;
                         indices.push(self.type_name()?);
                         if self.list_end("]")? {
                             break;
@@ -670,75 +727,42 @@ impl Parser<'_> {
                 }
                 self.need(":")?;
                 let ty = self.type_name()?;
-                let layout = self.eat("layout");
-                let explicit_key = layout || self.eat("key");
-                let key = if layout && self.eat("singleton") {
-                    if indices != ["Address"] {
-                        return Err((at, "singleton keys require one Address index".into()));
-                    }
-                    "@".into()
-                } else if layout {
-                    if !self.eat("raw") {
+                if self.token() == "layout" {
+                    return Err((self.at(), "use `key` to specify the ledger key".into()));
+                }
+                let explicit_key = self.eat("key");
+                let key = if !indices.is_empty() {
+                    if !explicit_key {
                         return Err((
                             self.at(),
-                            "expected `layout raw` or `layout singleton`; use `key` for a literal"
-                                .into(),
+                            "indexed storage requires an explicit `key`".into(),
                         ));
                     }
-                    let [index] = indices.as_slice() else {
-                        return Err((at, "raw keys require exactly one index".into()));
-                    };
-                    if !matches!(index.as_str(), "Address" | "u64" | "u128") {
-                        return Err((at, "raw key must be Address, u64 or u128".into()));
-                    }
-                    format!("!{index}")
-                } else if explicit_key && self.token().starts_with('"') {
-                    if !indices.is_empty() {
-                        return Err((at, "string keys cannot be indexed".into()));
-                    }
+                    self.indexed_key(&names, &indices)?
+                } else if !explicit_key {
+                    name.clone()
+                } else if self.token().starts_with('"') {
                     let lit = expressions::literal(self.token(), self.at())?;
                     self.pos += 1;
                     lit[..lit.len() - 1].to_owned()
-                } else if explicit_key
-                    && self
-                        .token()
-                        .as_bytes()
-                        .first()
-                        .is_some_and(u8::is_ascii_digit)
+                } else if self
+                    .token()
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_digit)
                 {
-                    if !indices.is_empty() {
-                        return Err((at, "numeric storage keys cannot be indexed".into()));
-                    }
                     let value = self
                         .token()
                         .parse::<u32>()
                         .map_err(|_| (self.at(), "expected u32 storage key".to_string()))?;
                     self.pos += 1;
                     format!(":{value}")
-                } else if explicit_key {
-                    let tagged = self.eat("[");
-                    let k = self.token();
-                    if !k.starts_with('\'') {
-                        return Err((self.at(), "expected a literal key; use `layout raw` or `layout singleton` for index layouts".into()));
-                    }
-                    self.pos += 1;
-                    let key = &k[1..k.len() - 1];
-                    // Keep symbol text distinct from the internal markers
-                    // for numeric and single-element vector keys.
-                    if !key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-                        return Err((at, "invalid storage key symbol".into()));
-                    }
-                    if tagged {
-                        self.need("]")?;
-                        if !indices.is_empty() {
-                            return Err((at, "indexed keys already use vectors".into()));
-                        }
-                        format!("#{key}")
-                    } else {
-                        key.into()
-                    }
+                } else if self.eat("[") {
+                    let key = self.key_symbol()?;
+                    self.need("]")?;
+                    format!("#{key}")
                 } else {
-                    name.clone()
+                    self.key_symbol()?
                 };
                 if c.storage.contains_key(&name)
                     || c.storage

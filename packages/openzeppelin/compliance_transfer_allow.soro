@@ -5,8 +5,8 @@
     event UserAllowed('user_allowed') { topic token: Address, user: Address }
     /// Emitted when an address is removed from the transfer allowlist.
     event UserDisallowed('user_disallowed') { topic token: Address, user: Address }
-    persistent controllers[Address]: Address key 'Compliance'
-    persistent allowed[Address, Address]: Unit key 'AllowedUser'
+    persistent controllers[account: Address]: Address key ['Compliance', account]
+    persistent allowed[token: Address, user: Address]: Unit key ['AllowedUser', token, user]
     view name() -> String { return "TransferAllowModule" }
     entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()

@@ -39,13 +39,15 @@ fn audit_lock_is_optional_and_independent_of_proofs() {
     };
     assert_eq!(lock(src), lock(&changed));
     let keyed = "contract Example {
-        persistent x[u32]: u32 key 'A'
+        persistent x[id: u32]: u32 key ['A', id]
         entry read(n: u32) -> u32 { return read_or(x[n], 0) }
     }";
     assert!(run(keyed, &["--lock"]).status.success());
     for edit in [
         keyed.replace("'A'", "'B'"),
-        keyed.replace("[u32]", "[i32]").replace("n: u32", "n: i32"),
+        keyed
+            .replace("id: u32", "id: i32")
+            .replace("n: u32", "n: i32"),
     ] {
         let result = run(&edit, &[]);
         assert!(!result.status.success());

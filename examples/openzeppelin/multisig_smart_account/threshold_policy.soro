@@ -27,7 +27,7 @@ contract ThresholdPolicy {
         /// The minimum number of signers required for authorization.
         threshold: u32
     }
-    persistent thresholds[Address, u32]: u32 key 'AccountContext'
+    persistent thresholds[account: Address, context: u32]: u32 key ['AccountContext', account, context]
     /// Get the current threshold for a smart account
     entry get_threshold(context_rule_id: u32, smart_account: Address) -> u32 {
         let value = require thresholds[smart_account, context_rule_id] else SmartAccountNotInstalled

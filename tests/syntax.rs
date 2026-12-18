@@ -13,10 +13,34 @@ fn declarations_have_one_spelling_per_visibility_and_layout() {
             "authorize",
         ),
         ("entry f() throws host::Error {}", "HostError"),
-        ("persistent n[u64]: u32 key raw", "layout raw"),
+        ("persistent n[t: u64]: u32 key raw", "expected index `t`"),
         (
-            "persistent n[Address]: u32 key singleton",
-            "layout singleton",
+            "persistent n[a: Address]: u32 key singleton",
+            "expected index `a`",
+        ),
+        ("persistent n[t: u64]: u32 layout raw", "key"),
+        ("persistent n[a: Address]: u32 layout singleton", "key"),
+        ("persistent n[Address]: u32 key 'N'", "expected `:`"),
+        ("persistent n[a: Address]: u32", "explicit `key`"),
+        (
+            "persistent n[a: Address]: u32 key 'N'",
+            "expected index `a`",
+        ),
+        (
+            "persistent n[a: Address, a: u32]: u32 key ['N', a, a]",
+            "duplicate storage index",
+        ),
+        (
+            "persistent n[a: Address, b: Address]: u32 key ['N', b, a]",
+            "expected index `a`",
+        ),
+        (
+            "persistent n[a: Address, b: Address]: u32 key ['N', a, a]",
+            "expected index `b`",
+        ),
+        (
+            "persistent n[a: Address]: u32 key ['N', a, a]",
+            "expected `]`",
         ),
         ("instance n: u32 layout 'N'", "key"),
         ("instance n: u32 layout 42", "key"),
@@ -177,7 +201,7 @@ fn scoped_authorization_encodes_the_declared_subcall() {
 #[test]
 fn typed_scenarios_preserve_exact_observations_and_mock_order() {
     let suite = r#"contract Ledger {
-        persistent counts[Address]: u64 key 'C'
+        persistent counts[account: Address]: u64 key ['C', account]
         interface Feed { fn quote(n: u32) -> u32 }
         errors { Empty = 9 }
         event Added('add') { topic owner: Address, count: u64, previous: u64? }
@@ -244,7 +268,7 @@ fn expression_depth_includes_else_if_and_composed_chains() {
 fn repeated_deposits_and_skipped_fallbacks() {
     let source = r#"contract Balances {
         instance reads: u32
-        persistent funds[u32]: u32
+        persistent funds[id: u32]: u32 key ['funds', id]
         fn key() -> u32 {
             write reads = read_or(reads, 0) + 1
             return 7

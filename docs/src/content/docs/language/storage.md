@@ -17,22 +17,20 @@ Storage starts absent. An archived entry needs restoration; it is not equivalent
 
 ## Keys and indices
 
-The name supplies the default key. `key 'Counter'` selects an explicit symbol. On unindexed storage `key ['Counter']` instead uses a one-element vector, useful for matching existing SDK layouts. A symbol and a vector containing that symbol are distinct ledger keys.
+Scalar storage can omit `key`: `instance owner: Address` uses the symbol `'owner'`. Renaming the field changes this default. Use `key 'owner'` to keep the ledger key fixed. A symbol and a one-element vector such as `key ['owner']` are distinct keys. In a [module](/language/modules/), the alias prefixes default keys only.
 
 Use `instance reserve: i128 key 2` to match a contract that stores a bare
 `u32` key. The decimal number must fit in `u32` and is distinct from the
 symbol `'2'`. Numeric keys are only available for unindexed storage.
 
-`key "period"` uses a string rather than a symbol. For a single `Address`,
-`u64` or `u128` index, `layout raw` uses the index itself without a vector or
-prefix. For example, `temporary prices[u64]: i128 layout raw` stores each price
-under its timestamp. Only one raw index of each type can exist per storage class.
-For a one-field SDK tuple struct wrapping an address, `layout singleton` stores
-the address in a one-element vector without a leading symbol.
+`key "period"` uses a string rather than a symbol.
+
+Indexed storage requires named indices and an explicit `key`. Use each index once, in declaration order. The names are local to the declaration. For example, `limits[alice, bob]` below selects the ledger key `['Grant', alice, bob]`.
 
 ```soro
 contract Grants {
-    persistent limits[Address, Address]: i128 key 'Grant'
+    persistent limits[owner: Address, spender: Address]: i128
+        key ['Grant', owner, spender]
     entry set(owner: Address, spender: Address, amount: i128) {
         auth owner
         write limits[owner, spender] = amount
@@ -43,7 +41,15 @@ contract Grants {
 }
 ```
 
-By default, indexed keys are vectors: the key symbol followed by the typed indices in order. `layout raw` and `layout singleton` omit the symbol. Do not add brackets around the symbol in the default encoding. Storage names are unique, and keys cannot collide within a storage class. Changing a key, class or index order changes which entry you read.
+Use a symbol followed by the indices in a vector to keep different collections distinct. Two other forms match contracts that omit the symbol:
+
+| Declaration | Ledger key |
+| --- | --- |
+| `persistent totals[user: Address]: u32 key ['Counter', user]` | Vector containing the symbol and address |
+| `persistent users[user: Address]: u32 key [user]` | One-element vector containing an `Address` |
+| `temporary prices[time: u64]: i128 key time` | The index itself (`Address`, `u64` or `u128`) |
+
+Storage names are unique, and keys cannot collide within a storage class. Only one collection per class can use a given bare index type. Changing a key, class or index order changes which entry you read.
 
 ## Read, write and delete
 

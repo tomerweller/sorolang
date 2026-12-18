@@ -5,7 +5,7 @@ contract Airdrop {
     use "stellar/token"
     struct Receiver { index: u32, address: Address, amount: i128 }
     instance root: Bytes32 key ['Root']
-    persistent claimed[u32]: bool key 'Claimed'
+    persistent claimed[id: u32]: bool key ['Claimed', id]
     instance asset: Address key ['TokenAddress']
     init(root_hash: Bytes32, token: Address, funding_amount: i128, funding_source: Address) {
         write root = root_hash

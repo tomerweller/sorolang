@@ -4,10 +4,10 @@
     instance issuer: Address key ['Owner']
     instance next: u32 key ['TokenIdCounter']
     instance supply: u32 key ['TotalSupply']
-    persistent owned[OwnerTokensKey]: u32 key 'OwnerTokens'
-    persistent positions[u32]: u32 key 'OwnerTokensIndex'
-    persistent tokens[u32]: u32 key 'GlobalTokens'
-    persistent indices[u32]: u32 key 'GlobalTokensIndex'
+    persistent owned[k: OwnerTokensKey]: u32 key ['OwnerTokens', k]
+    persistent positions[id: u32]: u32 key ['OwnerTokensIndex', id]
+    persistent tokens[index: u32]: u32 key ['GlobalTokens', index]
+    persistent indices[id: u32]: u32 key ['GlobalTokensIndex', id]
     /// Returns the total amount of tokens stored by the contract.
     ///
     /// # Arguments

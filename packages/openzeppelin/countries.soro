@@ -15,10 +15,10 @@ contract OzCountries {
     interface CountryRegistry { fn get_country_data_entries(account: Address) -> [CountryData] }
     struct Lookup { token: Address, restrict: bool, found: bool }
     struct CountryChange { country: u32 }
-    persistent controllers[Address]: Address key 'Compliance'
-    persistent registries[Address]: Address key 'Registry'
-    persistent allowed[Address, u32]: Unit key 'AllowedCountry'
-    persistent restricted[Address, u32]: Unit key 'RestrictedCountry'
+    persistent controllers[account: Address]: Address key ['Compliance', account]
+    persistent registries[account: Address]: Address key ['Registry', account]
+    persistent allowed[token: Address, country: u32]: Unit key ['AllowedCountry', token, country]
+    persistent restricted[token: Address, country: u32]: Unit key ['RestrictedCountry', token, country]
     init() {}
     entry set_controller(token: Address, compliance: Address) { write controllers[token] = compliance }
     /// Returns the dispatcher address authorized to drive hooks for `token`.

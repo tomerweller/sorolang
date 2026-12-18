@@ -13,11 +13,11 @@
         fn get_recovered_to(account: Address) -> Address?
     }
     struct Batch { token: Address, balances: [i128] }
-    persistent controllers[Address]: Address key 'Compliance'
-    persistent registries[Address]: Address key 'Registry'
-    persistent limits[Address]: i128 key 'MaxBalance'
-    persistent holdings[Address, Address]: i128 key 'IdBalance'
-    persistent finalized[Address]: Unit key 'PresetCompleted'
+    persistent controllers[account: Address]: Address key ['Compliance', account]
+    persistent registries[account: Address]: Address key ['Registry', account]
+    persistent limits[account: Address]: i128 key ['MaxBalance', account]
+    persistent holdings[token: Address, identity: Address]: i128 key ['IdBalance', token, identity]
+    persistent finalized[account: Address]: Unit key ['PresetCompleted', account]
     view name() -> String { return "MaxBalanceModule" }
     entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()

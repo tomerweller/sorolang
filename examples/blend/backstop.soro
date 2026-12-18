@@ -106,14 +106,14 @@ contract Backstop {
     instance factory: Address key 'PoolFact'
     persistent drops: [(Address,i128)] key 'DropList'
     persistent zone: [Address] key 'RZ'
-    persistent users[PoolUserKey]: UserBalance key 'UserBalance'
-    persistent pools[Address]: PoolBalance key 'PoolBalance'
+    persistent users[k: PoolUserKey]: UserBalance key ['UserBalance', k]
+    persistent pools[pool: Address]: PoolBalance key ['PoolBalance', pool]
     persistent last: u64 key 'LastDist'
     persistent backfill: bool key 'Backfill'
     persistent backfilled: i128 key 'BackfillEmis'
-    persistent accrued[Address]: RzEmissions key 'RzEmis'
-    persistent stream[Address]: BackstopEmissionData key 'BEmisData'
-    persistent earned[PoolUserKey]: UserEmissionData key 'UEmisData'
+    persistent accrued[account: Address]: RzEmissions key ['RzEmis', account]
+    persistent stream[account: Address]: BackstopEmissionData key ['BEmisData', account]
+    persistent earned[k: PoolUserKey]: UserEmissionData key ['UEmisData', k]
     /// Construct the backstop contract
     ///
     /// ### Arguments

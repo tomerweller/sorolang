@@ -158,7 +158,7 @@ rule overflow(x: u32) {
 ### Local values and storage observers
 
 Use `let name: Type = expression` to save an immutable value before, between
-or after calls. For a `persistent n[u32]: u32` field and a `put(k, v)` method
+or after calls. For a `persistent n[id: u32]: u32 key ['n', id]` field and a `put(k, v)` method
 that writes one slot, this rule checks even an unrelated symbolic slot:
 
 ```soro

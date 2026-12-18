@@ -4,7 +4,7 @@
     event UserAllowed('user_allowed') { topic user: Address }
     /// Event emitted when a user is disallowed from transferring tokens.
     event UserDisallowed('user_disallowed') { topic user: Address }
-    persistent listed[Address]: Unit key 'Allowed'
+    persistent listed[account: Address]: Unit key ['Allowed', account]
     fn add(account: Address) {
         write listed[account] = unit
         emit UserAllowed(account)

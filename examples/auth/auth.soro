@@ -1,6 +1,6 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/auth
 contract IncrementContract {
-    persistent totals[Address]: u32 key 'Counter'
+    persistent totals[user: Address]: u32 key ['Counter', user]
 
     /// Increment increments a counter for the user, and returns the value.
     entry increment(user: Address, value: u32) -> u32 {

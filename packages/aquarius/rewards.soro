@@ -7,9 +7,9 @@ instance feed: Address key ['RewardBoostFeed']
 instance config_data: PoolRewardConfig key ['PoolRewardConfig']
 instance pool_data: PoolRewardData key ['PoolRewardData']
 instance weight: u128 key ['WorkingSupply']
-persistent weights[Address]: u128 key 'WorkingBalance'
-persistent accounts[Address]: UserRewardData key 'UserRewardData'
-persistent history[u32,u64]: [u128] key 'RewardInvDataV2'
+persistent weights[account: Address]: u128 key ['WorkingBalance', account]
+persistent accounts[account: Address]: UserRewardData key ['UserRewardData', account]
+persistent history[level: u32, page: u64]: [u128] key ['RewardInvDataV2', level, page]
 view fn config_now() -> PoolRewardConfig {
     return read_or(config_data,PoolRewardConfig(tps: 0u128,expired_at: 0u64))
 }

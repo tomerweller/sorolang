@@ -111,8 +111,8 @@ fn repeated_obligations_count_each_invocation_once() {
 #[test]
 fn reads_use_the_state_after_the_index_is_evaluated() {
     let src = r#"contract Example {
-        persistent x[Address]: u32
-        persistent y[Address]: Address
+        persistent x[account: Address]: u32 key ['x', account]
+        persistent y[account: Address]: Address key ['y', account]
         fn seed(a: Address) -> Address { write x[a] = 1; return a }
         fn set(a: Address) -> Address { write y[a] = a; return a }
         entry get(a: Address) -> u32 { return read_or(x[seed(a)], 0) }

@@ -2,7 +2,7 @@
 contract Beam {
     use "reflector/oracle"
     errors AccessError { AccessDenied = 102, InvalidRequest = 103 }
-    persistent access[Address]: [u32: u64] layout raw
+    persistent access[user: Address]: [u32: u64] key user
     view fn initial_expiration() -> u64 { return 0u64 }
     entry set_fee_config(config: FeeConfig) { set_fees(config) }
     view fn subscriptions(user: Address) -> [u32: u64] { return read_or(access[user],[:] as [u32: u64]) }

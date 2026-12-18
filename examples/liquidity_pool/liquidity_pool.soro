@@ -6,7 +6,7 @@ contract Pool {
     instance total: i128 key ['TotalShares']
     instance ra: i128 key ['ReserveA']
     instance rb: i128 key ['ReserveB']
-    persistent shares[Address]: i128 key 'Shares'
+    persistent shares[user: Address]: i128 key ['Shares', user]
 
     init(token_a: Address, token_b: Address) {
         check token_a < token_b else trap

@@ -29,8 +29,8 @@
     struct Diff { issuer: Address, exclude: [u32] }
     persistent topics: [u32] key ['ClaimTopics']
     persistent trusted: [Address] key ['TrustedIssuers']
-    persistent by_issuer[Address]: [u32] key 'IssuerClaimTopics'
-    persistent by_topic[u32]: [Address] key 'ClaimTopicIssuers'
+    persistent by_issuer[issuer: Address]: [u32] key ['IssuerClaimTopics', issuer]
+    persistent by_topic[topic: u32]: [Address] key ['ClaimTopicIssuers', topic]
     /// Returns the claim topics for the security token.
     ///
     /// # Arguments

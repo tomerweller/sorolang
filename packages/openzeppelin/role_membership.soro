@@ -18,9 +18,9 @@
     struct RoleAccountKey { role: Symbol, index: u32 }
     instance chief: Address key ['Admin']
     persistent groups: [Symbol] key ['ExistingRoles']
-    persistent ranks[Address, Symbol]: u32 key 'HasRole'
-    persistent members[RoleAccountKey]: Address key 'RoleAccounts'
-    persistent sizes[Symbol]: u32 key 'RoleAccountsCount'
+    persistent ranks[account: Address, role: Symbol]: u32 key ['HasRole', account, role]
+    persistent members[k: RoleAccountKey]: Address key ['RoleAccounts', k]
+    persistent sizes[role: Symbol]: u32 key ['RoleAccountsCount', role]
     init(admin: Address, initial: [Address], roles: [Symbol], executors: [Address]) {
         check !present(chief) else AdminAlreadySet
         write chief = admin

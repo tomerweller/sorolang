@@ -18,7 +18,7 @@ record GlobalRewardsConfig { tps: u128, expired_at: u64 }
 record LiquidityPoolRewardInfo { voting_share: u32, processed: bool, total_liquidity: u256 }
 temporary global: GlobalRewardsConfig key ['RewardsConfig']
 temporary votes: [[Address]: LiquidityPoolRewardInfo] key ['RewardTokensList']
-temporary allocations[Bytes32]: [Bytes32: (u256,bool)] key 'RewardTokensPoolsLiquidity'
+temporary allocations[hash: Bytes32]: [Bytes32: (u256,bool)] key ['RewardTokensPoolsLiquidity', hash]
 entry set_liquidity_calculator(admin: Address, calculator: Address) { authorize(admin); write calculator_id = calculator }
 view get_liquidity_calculator() -> Address { return require calculator_id else ValueNotInitialized }
 entry set_reward_token(admin: Address, reward_token: Address) { authorize(admin); write reward = reward_token }

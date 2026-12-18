@@ -9,9 +9,9 @@ contract Account {
     }
     struct AccSignature { public_key: Bytes32, signature: Bytes64 }
     struct Verification { payload: Bytes32, signatures: [AccSignature] }
-    instance registered[Bytes32]: Unit key 'Signer'
+    instance registered[hash: Bytes32]: Unit key ['Signer', hash]
     instance count: u32 key ['SignerCnt']
-    instance limits[Address]: i128 key 'SpendLimit'
+    instance limits[account: Address]: i128 key ['SpendLimit', account]
 
     init(signers: [Bytes32]) {
         check len(signers) > 0 else NotEnoughSigners

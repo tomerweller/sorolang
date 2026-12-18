@@ -25,10 +25,10 @@
     struct TransferCounterKey { token: Address, identity: Address, limit_duration: u32 }
     struct Search { duration: u32, index: u32 }
     struct Spend { token: Address, identity: Address, amount: i128, now: u32 }
-    persistent controllers[Address]: Address key 'Compliance'
-    persistent registries[Address]: Address key 'Registry'
-    persistent windows[Address]: [TransferLimit] key 'Limits'
-    persistent counters[TransferCounterKey]: TransferCounter key 'Counter'
+    persistent controllers[account: Address]: Address key ['Compliance', account]
+    persistent registries[account: Address]: Address key ['Registry', account]
+    persistent windows[account: Address]: [TransferLimit] key ['Limits', account]
+    persistent counters[k: TransferCounterKey]: TransferCounter key ['Counter', k]
     view name() -> String { return "TimeTransfersLimitsModule" }
     entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
