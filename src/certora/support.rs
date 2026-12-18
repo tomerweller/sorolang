@@ -1,0 +1,226 @@
+//! Decide which source obligations the symbolic model can represent.
+use super::compile::{RuleBuilder, literal, val_sort};
+use crate::{
+    guarantees::{Claim, ClaimKind},
+    ir::integer,
+    spec::Term,
+    syntax::Contract,
+};
+
+pub(super) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
+
+pub(super) fn unsupported_integer(ty: &str) -> bool {
+    integer(ty) && val_sort(ty).is_none()
+}
+
+pub(super) fn uses_result(t: &Term) -> bool {
+    match t {
+        Term::Result => true,
+        Term::If(c, a, b) => uses_result(c) || uses_result(a) || uses_result(b),
+        Term::Present { keys, .. } => keys.iter().any(uses_result),
+        Term::Unary(_, t) | Term::Authorized(t, _) => uses_result(t),
+        Term::Binary(_, a, b) => uses_result(a) || uses_result(b),
+        Term::Read { keys, default, .. } => {
+            keys.iter().any(uses_result) || default.as_deref().is_some_and(uses_result)
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn claim_support(c: &Contract, claim: &Claim) -> std::result::Result<(), &'static str> {
+    match &claim.kind {
+        ClaimKind::Predicate(t) => term_support(c, t),
+        ClaimKind::Fits { ty, expr } => {
+            if !matches!(ty.as_str(), "u32" | "i32" | "u64" | "i64" | "i128") {
+                return Err(WIDE_ABI);
+            }
+            term_support(c, expr)
+        }
+        ClaimKind::Store { field, keys, value } => {
+            storage_key_support(c, field, keys)?;
+            let st = c.storage.get(field).ok_or("unknown storage field")?;
+            val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
+            term_support(c, value)
+        }
+        ClaimKind::Present { field, keys } => storage_key_support(c, field, keys),
+        ClaimKind::Authorized { scoped: None, .. } => {
+            Err("is_auth proves the principal only, not invocation arguments or ordering")
+        }
+        ClaimKind::Authorized {
+            scoped: Some(_), ..
+        } => Err("require_auth_for_args is not modeled in Certora 8.22.0"),
+        ClaimKind::Unchanged { field, except } => {
+            let st = c.storage.get(field).ok_or("unknown storage field")?;
+            if st.key.starts_with('"')
+                || (!st.key.starts_with(['!', ':', '@'])
+                    && st.key.trim_start_matches('#').len() > 32)
+            {
+                return Err("storage key shape not supported in Certora rule");
+            }
+            if st.indices.len() > 1 || (st.indices.len() == 1 && st.indices[0] != "Address") {
+                return Err("only unindexed or Address-indexed unchanged checks supported");
+            }
+            if let Some(ex) = except {
+                term_support(c, ex)?;
+            }
+            Ok(())
+        }
+        ClaimKind::Monotone {
+            field, keys, when, ..
+        } => {
+            storage_key_support(c, field, keys)?;
+            if let Some(cond) = when {
+                term_support(c, cond)?;
+            }
+            Ok(())
+        }
+        ClaimKind::AuthCount(_) => Err("auth_count() is not exposed by Certora 8.22.0"),
+        ClaimKind::EventCount(_)
+        | ClaimKind::SingleEventTopics(_)
+        | ClaimKind::TokenEvent { .. } => Err("contract_event is a no-op in Certora 8.22.0"),
+        ClaimKind::ExternalCallsZero => {
+            Err("cross-contract call tracking is not modeled in Certora 8.22.0")
+        }
+        ClaimKind::Upgrade { .. } => {
+            Err("update_current_contract_wasm is not modeled in Certora 8.22.0")
+        }
+        ClaimKind::Allowance { .. } => {
+            Err("temporary storage expiry and map_put digests are not modeled in Certora 8.22.0")
+        }
+    }
+}
+
+fn storage_key_support(
+    c: &Contract,
+    field: &str,
+    keys: &[Term],
+) -> std::result::Result<(), &'static str> {
+    let st = c.storage.get(field).ok_or("unknown storage field")?;
+    if st.class == 0 {
+        return Err("temporary storage expiry is not modeled in Certora 8.22.0");
+    }
+    if st.key.starts_with('"')
+        || (!st.key.starts_with(['!', ':', '@']) && st.key.trim_start_matches('#').len() > 32)
+    {
+        return Err("storage key shape not supported in Certora rule");
+    }
+    if keys.len() != st.indices.len() {
+        return Err("wrong number of storage indices");
+    }
+    for (k, ty) in keys.iter().zip(&st.indices) {
+        match k {
+            Term::Literal(lit) => {
+                let sort = val_sort(ty).ok_or("unsupported storage index type")?;
+                RuleBuilder::encode_literal_val(lit, sort)
+                    .ok_or("storage index literal cannot be encoded at the declared key type")?;
+            }
+            Term::Param(_)
+            | Term::Read {
+                old: true,
+                default: None,
+                ..
+            } => term_support(c, k)?,
+            _ => return Err("computed storage index is not supported in Certora rules"),
+        }
+    }
+    Ok(())
+}
+
+// Sunbeam exposes a permission bit, not a log of auth requests. A positive
+// implication on successful return is meaningful; an unused permission is
+// not evidence that the contract requested it.
+pub(super) fn contains_auth(t: &Term) -> bool {
+    match t {
+        Term::Authorized(..) => true,
+        Term::If(c, a, b) => contains_auth(c) || contains_auth(a) || contains_auth(b),
+        Term::Present { keys, .. } => keys.iter().any(contains_auth),
+        Term::Unary(_, x) => contains_auth(x),
+        Term::Binary(_, x, y) => contains_auth(x) || contains_auth(y),
+        Term::Read { keys, default, .. } => {
+            keys.iter().any(contains_auth) || default.as_deref().is_some_and(contains_auth)
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
+    if !matches!(term, Term::Authorized(..)) && contains_auth(term) {
+        return Err(
+            "authorized must be a standalone positive implication; Sunbeam models permission, not requests",
+        );
+    }
+    term_support_inner(c, term, false)
+}
+
+fn term_support_inner(
+    c: &Contract,
+    term: &Term,
+    in_branch: bool,
+) -> std::result::Result<(), &'static str> {
+    match term {
+        Term::Literal(lit) if !matches!(lit.as_str(), "true" | "false") => {
+            literal(lit).ok_or("Certora integer literal magnitude exceeds 2^128 - 1; use a smaller literal or a host test")?;
+            Ok(())
+        }
+        Term::Literal(_) | Term::Param(_) | Term::Result => Ok(()),
+        Term::OldAddressField { storage, .. } | Term::AddressField { storage, .. } => {
+            storage_key_support(c, storage, &[])
+        }
+        Term::Present { name, keys, .. } => storage_key_support(c, name, keys),
+        Term::If(cond, a, b) => {
+            term_support_inner(c, cond, in_branch)?;
+            term_support_inner(c, a, true)?;
+            term_support_inner(c, b, true)
+        }
+        Term::Read {
+            name,
+            keys,
+            default,
+            ..
+        } => {
+            if in_branch && default.is_none() {
+                return Err("bare storage read inside negation or disjunction not supported");
+            }
+            storage_key_support(c, name, keys)?;
+            let st = c.storage.get(name).ok_or("unknown storage field")?;
+            if unsupported_integer(&st.ty) {
+                return Err(WIDE_ABI);
+            }
+            let sort =
+                val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
+            if let Some(d) = default {
+                let Term::Literal(lit) = d.as_ref() else {
+                    return Err("non-literal read_or default not supported in Certora rule");
+                };
+                RuleBuilder::encode_literal_val(lit, sort)
+                    .ok_or("read_or default must fit the declared immediate storage type and its proof domain")?;
+            }
+            Ok(())
+        }
+        Term::Authorized(who, optional) => {
+            if *optional
+                && let Term::Read {
+                    old: true,
+                    name,
+                    keys,
+                    default: None,
+                    ..
+                } = who.as_ref()
+            {
+                storage_key_support(c, name, keys)?;
+                let st = c.storage.get(name).ok_or("unknown storage field")?;
+                if st.ty != "Address" {
+                    return Err("authorized principal storage field must be Address");
+                }
+                return Ok(());
+            }
+            term_support_inner(c, who, in_branch)
+        }
+        Term::Unary(op, inner) => term_support_inner(c, inner, in_branch || op == "!"),
+        Term::Binary(op, a, b) => {
+            let branch = in_branch || op == "||";
+            term_support_inner(c, a, branch)?;
+            term_support_inner(c, b, branch)
+        }
+    }
+}
