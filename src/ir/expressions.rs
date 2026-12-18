@@ -291,13 +291,13 @@ impl Checker<'_> {
                 self.effects.insert("trap:decode".into());
                 (builtin(), "void".into())
             }
-            "@present" | "@optional" if a.len() == 1 => {
+            "exists:" | "read:" if a.len() == 1 => {
                 let n = a[0].op.trim_start_matches('#').to_owned();
                 let t = self.key(&n, &mut a[0].args, at)?;
                 let inner = Type::from(t.as_str());
                 mark(&mut a[0], Read, inner.clone().optional());
                 self.effects.insert(format!("read:{n}"));
-                if op == "@present" {
+                if op == "exists:" {
                     (builtin(), "bool".into())
                 } else {
                     if !inner.option_element(self.c) {

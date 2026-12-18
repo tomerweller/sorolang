@@ -21,7 +21,7 @@ contract Registry {
     pub union Key { Current, Saved(Entry) }
     pub enum Status: u32 { Pending = 1, Active = 2 }
     persistent states[k: Key]: Status key ['states', k]
-    pub view fn ready() -> bool { return present(states[Key.Current]) }
+    pub view fn ready() -> bool { return exists states[Key.Current] }
 }
 ```
 

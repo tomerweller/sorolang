@@ -25,8 +25,8 @@ contract OzTokenBinder {
     ///
     /// * `e` - The Soroban environment
     pub fn linked_tokens() -> [Address] {
-        if present(bound) { extend bound(threshold: 501120, to: 518400) }
-        return optional(bound) ?? [] as [Address]
+        if exists bound { extend bound to 518400 threshold 501120 }
+        return read bound ?? [] as [Address]
     }
     pub fn bind_token(token: Address) {
         let old = linked_tokens()

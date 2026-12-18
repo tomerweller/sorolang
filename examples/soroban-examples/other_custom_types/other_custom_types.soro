@@ -24,7 +24,7 @@ contract CustomTypesContract {
         emit AuthEvent(addr, world)
         return addr
     }
-    pub view fn get_count() -> u32 { return optional(counter) ?? 0 }
+    pub view fn get_count() -> u32 { return read counter ?? 0 }
     pub fn inc() -> u32 {
         let next = get_count() + 1
         write counter = next

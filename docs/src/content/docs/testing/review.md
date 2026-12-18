@@ -11,7 +11,7 @@ Suppose splitting a deposit should preserve the final balance. Compare related i
 contract Deposits {
     instance balance: u32
     pub fn deposit(amount: u32) -> u32 {
-        let next = (optional(balance) ?? 0) + amount
+        let next = (read balance ?? 0) + amount
         write balance = next
         return next
     }

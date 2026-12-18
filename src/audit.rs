@@ -417,11 +417,11 @@ impl Review<'_> {
                     let path = site(&self.ir.contract, n, &a[..i]);
                     self.note(format!(
                         "renew {path} threshold {} target {}",
-                        a[i],
-                        a[i + 1]
+                        a[i + 1],
+                        a[i]
                     ));
                     let number = |v: &str| v.trim_end_matches("u32").parse::<u32>();
-                    match (number(&a[i]), number(&a[i + 1])) {
+                    match (number(&a[i + 1]), number(&a[i])) {
                         (Ok(t), Ok(u)) if t >= u => self.review("ineffective-ttl", path),
                         (Ok(_), Ok(_)) => (),
                         _ => {

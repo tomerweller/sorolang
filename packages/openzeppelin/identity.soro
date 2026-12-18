@@ -40,8 +40,8 @@
     /// * `e` - The Soroban environment.
     /// * `topic` - The claim topic to filter by.
     pub fn get_claim_ids_by_topic(topic: u32) -> [Bytes32] {
-        if present(indices[topic]) { extend indices[topic](threshold: 501120, to: 518400) }
-        return optional(indices[topic]) ?? [] as [Bytes32]
+        if exists indices[topic] { extend indices[topic] to 518400 threshold 501120 }
+        return read indices[topic] ?? [] as [Bytes32]
     }
     /// Retrieves a claim by its ID.
     ///
@@ -54,12 +54,12 @@
     ///
     /// * [`ClaimsError::ClaimNotFound`] - If the claim ID does not exist.
     pub fn get_claim(claim_id: Bytes32) -> Claim {
-        let claim = require optional(claims[claim_id]) else ClaimNotFound
-        extend claims[claim_id](threshold: 501120, to: 518400)
+        let claim = read claims[claim_id] else ClaimNotFound
+        extend claims[claim_id] to 518400 threshold 501120
         return claim
     }
     fn added(claim: Claim, id: Bytes32) {
-        write indices[claim.topic] = push(optional(indices[claim.topic]) ?? [] as [Bytes32], id)
+        write indices[claim.topic] = push(read indices[claim.topic] ?? [] as [Bytes32], id)
         emit ClaimAdded(claim)
     }
     fn changed(claim: Claim) { emit(topics: ['claim_changed', claim]) }
@@ -68,7 +68,7 @@
         call Issuer(issuer).is_claim_valid(self, topic, scheme, signature, data)
         // Renewing a claim from the same issuer replaces it in place.
         let id = keccak256(concat(interop::to_xdr(issuer), slice(interop::to_xdr(topic), 4, 8)))
-        let exists = present(claims[id])
+        let exists = exists claims[id]
         let claim = Claim(topic: topic, scheme: scheme, issuer: issuer, signature: signature, data: data, uri: uri)
         write claims[id] = claim
         _ = if exists { changed(claim) } else { added(claim, id) }
@@ -82,9 +82,9 @@
     }
     pub fn remove_claim(claim_id: Bytes32) {
         owner_role.only_owner()
-        let claim = require optional(claims[claim_id]) else ClaimNotFound
+        let claim = read claims[claim_id] else ClaimNotFound
         delete claims[claim_id]
-        let ids = optional(indices[claim.topic]) ?? [] as [Bytes32]
+        let ids = read indices[claim.topic] ?? [] as [Bytes32]
         let index = index_of(ids, claim_id)
         if is_some(index) { unlink(claim.topic, ids, (require index else trap)) }
         emit ClaimRemoved(claim)

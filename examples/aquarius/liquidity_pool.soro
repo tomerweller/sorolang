@@ -20,14 +20,14 @@ contract LiquidityPool {
         write reserve_b = get(r,1)
     }
     pub view fn get_tokens() -> [Address] {
-        return [require optional(token_a) else ValueNotInitialized,require optional(token_b) else ValueNotInitialized]
+        return [read token_a else ValueNotInitialized,read token_b else ValueNotInitialized]
     }
     pub view fn get_reserves() -> [u128] {
-        return [require optional(reserve_a) else ValueNotInitialized,require optional(reserve_b) else ValueNotInitialized]
+        return [read reserve_a else ValueNotInitialized,read reserve_b else ValueNotInitialized]
     }
     pub view fn pool_type() -> Symbol { return 'constant_product' }
     pub fn initialize(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, lp_token_wasm_hash: Bytes32, tokens: [Address], fee_fraction: u32) {
-        check !present(owner) else AlreadyInitialized
+        check !exists owner else AlreadyInitialized
         check len(tokens) == 2 else WrongInputVecSize
         setup(admin,privileged_addrs,router,lp_token_wasm_hash,tokens,fee_fraction)
     }

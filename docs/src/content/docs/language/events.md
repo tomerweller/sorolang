@@ -120,11 +120,11 @@ error on the host; callers cannot distinguish their origin from the code alone.
 | Form | Failure condition |
 | --- | --- |
 | `check condition else LimitReached` | The Boolean expression is false |
-| `require optional(field) else Missing` | The requested storage entry is absent |
+| `read field else Missing` | The requested storage entry is absent |
 | `check condition else trap` | Explicit trap without a contract error code |
 | `check condition else "invalid"` | Trap with a message rather than a named ABI error |
 | `fail LimitReached` | Reject immediately when this expression is selected |
 | `fail trap` | Trap immediately when this expression is selected |
 | `fail "invalid"` | Log a diagnostic and trap when this expression is selected |
 
-`require` is an expression. `check` is a statement. Both take a declared error, `trap` or a diagnostic string after `else`. Parenthesize a required read before accessing a field: `(require optional(config) else Missing).limit`. Use a named error for conditions a client should distinguish. Traps can also arise from arithmetic or bad decoding. See [recoverable calls](/language/calls/#recoverable-calls).
+`read` and `require` are expressions. `check` is a statement. All three take a declared error, `trap` or a diagnostic string after `else`. Parenthesize a required read before accessing a field: `(read config else Missing).limit`. Use a named error for conditions a client should distinguish. Traps can also arise from arithmetic or bad decoding. See [recoverable calls](/language/calls/#recoverable-calls).

@@ -6,18 +6,18 @@ contract LiquidityPoolPlane {
 
     pub fn init_admin(account: Address) {
         bump()
-        check !present(owner) else AdminAlreadySet
+        check !exists owner else AdminAlreadySet
         write owner = account
     }
     pub fn update(pool: Address, pool_type: Symbol, init_args: [u128], reserves: [u128]) {
         auth pool
         write data[pool] = PoolPlane(pool_type: pool_type, init_args: init_args, reserves: reserves)
-        extend data[pool](threshold: 2592000, to: 3110400)
+        extend data[pool] to 3110400 threshold 2592000
     }
     fn collect(rows: [(Symbol,[u128],[u128])], pool: Address, i: u32) -> [(Symbol,[u128],[u128])] {
-        if present(data[pool]) { extend data[pool](threshold: 2592000, to: 3110400) }
+        if exists data[pool] { extend data[pool] to 3110400 threshold 2592000 }
         let zero = as_u128(0i128)
-        let row = optional(data[pool]) ?? PoolPlane(pool_type: 'standard', init_args: [as_u128(30i128)], reserves: [zero, zero])
+        let row = read data[pool] ?? PoolPlane(pool_type: 'standard', init_args: [as_u128(30i128)], reserves: [zero, zero])
         return push(rows, (row.pool_type, row.init_args, row.reserves))
     }
     pub fn get(pools: [Address]) -> [(Symbol,[u128],[u128])] {

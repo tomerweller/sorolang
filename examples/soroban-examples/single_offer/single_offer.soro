@@ -4,12 +4,12 @@ contract SingleOffer {
     struct Offer { seller: Address, sell_token: Address, buy_token: Address, sell_price: u32, buy_price: u32 }
     instance current: Offer key ['Offer']
     pub fn create(seller: Address, sell_token: Address, buy_token: Address, sell_price: u32, buy_price: u32) {
-        check !present(current) else "offer is already created"
+        check !exists current else "offer is already created"
         check buy_price != 0 && sell_price != 0 else "zero price is not allowed"
         auth seller
         write current = Offer(seller: seller, sell_token: sell_token, buy_token: buy_token, sell_price: sell_price, buy_price: buy_price)
     }
-    pub view fn get_offer() -> Offer { return require optional(current) else trap }
+    pub view fn get_offer() -> Offer { return read current else trap }
     pub fn trade(buyer: Address, buy_token_amount: i128, min_sell_token_amount: i128) {
         auth buyer
         let offer = get_offer()

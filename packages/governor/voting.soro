@@ -18,38 +18,38 @@ persistent supply: u128 key 'SUPPLY'
 persistent holdings[account: Address]: i128 key ['Balance', account]
 persistent power[account: Address]: u128 key ['Votes', account]
 persistent delegates[account: Address]: Address key ['Delegate', account]
-fn bump() { extend instance(threshold: 518400,to: 535680) }
+fn bump() { extend instance to 535680 threshold 518400 }
 fn setup(governor: Address, decimal: u32, name: String, symbol: String) {
     bump()
     write initialized = true
     write gov = governor
     write metadata = TokenMetadata(decimal: decimal,name: name,symbol: symbol)
 }
-pub view fn decimals() -> u32 { return (require optional(metadata) else trap).decimal }
-pub view fn name() -> String { return (require optional(metadata) else trap).name }
-pub view fn symbol() -> String { return (require optional(metadata) else trap).symbol }
+pub view fn decimals() -> u32 { return (read metadata else trap).decimal }
+pub view fn name() -> String { return (read metadata else trap).name }
+pub view fn symbol() -> String { return (read metadata else trap).symbol }
 fn supply_word() -> u128 {
-    if present(supply) { extend supply(threshold: 1900800,to: 2073600) }
-    return optional(supply) ?? 0u128
+    if exists supply { extend supply to 2073600 threshold 1900800 }
+    return read supply ?? 0u128
 }
 fn vote_word(account: Address) -> u128 {
-    if present(power[account]) { extend power[account](threshold: 1900800,to: 2073600) }
-    return optional(power[account]) ?? 0u128
+    if exists power[account] { extend power[account] to 2073600 threshold 1900800 }
+    return read power[account] ?? 0u128
 }
 pub fn balance(id: Address) -> i128 {
     bump()
     return read_balance(id)
 }
 fn read_balance(id: Address) -> i128 {
-    if present(holdings[id]) { extend holdings[id](threshold: 1900800,to: 2073600) }
-    return optional(holdings[id]) ?? 0i128
+    if exists holdings[id] { extend holdings[id] to 2073600 threshold 1900800 }
+    return read holdings[id] ?? 0i128
 }
 pub fn get_votes(account: Address) -> i128 { bump(); return units(vote_word(account)) }
 pub fn total_supply() -> i128 { bump(); return units(supply_word()) }
 pub fn get_delegate(account: Address) -> Address {
     bump()
-    if present(delegates[account]) { extend delegates[account](threshold: 1900800,to: 2073600) }
-    return optional(delegates[account]) ?? account
+    if exists delegates[account] { extend delegates[account] to 2073600 threshold 1900800 }
+    return read delegates[account] ?? account
 }
 fn adjust(account: Address, delta: i128) {
     let old = vote_word(account)
@@ -57,13 +57,13 @@ fn adjust(account: Address, delta: i128) {
     let after = before+delta
     check after >= 0i128 else InsufficientVotesError
     write power[account] = pack(after)
-    extend power[account](threshold: 1900800,to: 2073600)
-    if present(sequences) {
-        let items = optional(unit_history[account]) ?? [] as [u128]
+    extend power[account] to 2073600 threshold 1900800
+    if exists sequences {
+        let items = read unit_history[account] ?? [] as [u128]
         let next = checkpoint(items,old)
         if items != next {
             write unit_history[account] = next
-            extend unit_history[account](threshold: 259200,to: 259200)
+            extend unit_history[account] to 259200 threshold 259200
         }
     }
     emit(topics: ['votes_changed',account],data: (before,after))
@@ -79,13 +79,13 @@ pub fn delegate(account: Address, delegatee: Address) {
     let old = get_delegate(account)
     check old != delegatee else InvalidDelegateeError
     write delegates[account] = delegatee
-    extend delegates[account](threshold: 1900800,to: 2073600)
+    extend delegates[account] to 2073600 threshold 1900800
     move_votes(old,delegatee,balance(account))
     emit(topics: ['delegate',account,delegatee],data: old)
 }
 fn store_balance(id: Address, n: i128) {
     write holdings[id] = n
-    extend holdings[id](threshold: 1900800,to: 2073600)
+    extend holdings[id] to 2073600 threshold 1900800
 }
 fn change(user: Address, delta: i128) {
     if delta != 0i128 {
@@ -96,13 +96,13 @@ fn change(user: Address, delta: i128) {
         accrue(user,b,n)
         check delta <= 170141183460469231731687303715884105727i128-n else OverflowError
         write supply = pack(n+delta)
-        extend supply(threshold: 1900800,to: 2073600)
-        if present(sequences) {
-            let items = optional(supply_history) ?? [] as [u128]
+        extend supply to 2073600 threshold 1900800
+        if exists sequences {
+            let items = read supply_history ?? [] as [u128]
             let next = checkpoint(items,old)
             if items != next {
                 write supply_history = next
-                extend supply_history(threshold: 259200,to: 259200)
+                extend supply_history to 259200 threshold 259200
             }
         }
         adjust(get_delegate(user),delta)

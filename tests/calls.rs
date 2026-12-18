@@ -126,7 +126,7 @@ fn recoverable_call_outcomes() {
             &soro::compile(&format!(
                 "contract Child {{
                     instance value: u32 key 'VALUE'
-                    pub view fn read() -> u32 {{ return optional(value) ?? 0 }}
+                    pub view fn read() -> u32 {{ return read value ?? 0 }}
                     {body}
                 }}"
             ))

@@ -25,7 +25,7 @@ contract SpendingLimitPolicy {
     /// context rule.
     pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
-        check present(limits[smart_account, context_rule.id]) else SmartAccountNotInstalled
+        check exists limits[smart_account, context_rule.id] else SmartAccountNotInstalled
         delete limits[smart_account, context_rule.id]
         emit(topics: ['spending_limit_uninstalled', smart_account], data: Removal(context_rule_id: context_rule.id))
     }

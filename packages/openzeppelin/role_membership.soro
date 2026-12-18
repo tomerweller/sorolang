@@ -22,7 +22,7 @@
     persistent members[k: RoleAccountKey]: Address key ['RoleAccounts', k]
     persistent sizes[role: Symbol]: u32 key ['RoleAccountsCount', role]
     init(admin: Address, initial: [Address], roles: [Symbol], executors: [Address]) {
-        check !present(chief) else AdminAlreadySet
+        check !exists chief else AdminAlreadySet
         write chief = admin
         _ = fold(initial, roles, seed_account)
         _ = fold(executors, 'executor', seed)
@@ -32,11 +32,11 @@
         return roles
     }
     fn seed_role(account: Address, role: Symbol, i: u32) -> Address {
-        grant(account, role, require optional(chief) else AdminNotSet)
+        grant(account, role, read chief else AdminNotSet)
         return account
     }
     fn seed(role: Symbol, account: Address, i: u32) -> Symbol {
-        grant(account, role, require optional(chief) else AdminNotSet)
+        grant(account, role, read chief else AdminNotSet)
         return role
     }
     /// Returns `Some(index)` if the account has the specified role,
@@ -50,8 +50,8 @@
     /// * `account` - The account to check.
     /// * `role` - The role to check for.
     pub fn has_role(account: Address, role: Symbol) -> u32? {
-        if present(ranks[account, role]) { extend ranks[account, role](threshold: 1537920, to: 1555200) }
-        return optional(ranks[account, role])
+        if exists ranks[account, role] { extend ranks[account, role] to 1555200 threshold 1537920 }
+        return read ranks[account, role]
     }
     /// Returns a vector containing all existing roles.
     /// Defaults to empty vector if no roles exist.
@@ -65,8 +65,8 @@
     /// This function returns all roles that currently have at least one member.
     /// The maximum number of roles is limited by [`MAX_ROLES`].
     pub fn get_existing_roles() -> [Symbol] {
-        if present(groups) { extend groups(threshold: 1537920, to: 1555200) }
-        return optional(groups) ?? [] as [Symbol]
+        if exists groups { extend groups to 1555200 threshold 1537920 }
+        return read groups ?? [] as [Symbol]
     }
     fn new_group(role: Symbol) {
         let roles = get_existing_roles()
@@ -74,7 +74,7 @@
         write groups = push(roles, role)
     }
     fn append(account: Address, role: Symbol, caller: Address) {
-        let n = optional(sizes[role]) ?? 0
+        let n = read sizes[role] ?? 0
         if n == 0 { new_group(role) }
         write members[RoleAccountKey(role: role, index: n)] = account
         write ranks[account, role] = n

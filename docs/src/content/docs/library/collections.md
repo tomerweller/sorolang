@@ -66,10 +66,10 @@ For a map of optional values, a present `none` is a hit. To check both kinds of 
 | `is_some(T?) → bool` | Presence test |
 | `require value else trap → T` | Return the value or trap on absence. A declared error can replace `trap`. |
 | `value ?? fallback → T` | Return the value or evaluate the fallback on absence |
-| `present(location) → bool` | Existence of a ledger entry |
-| `optional(location) → T?` | Optional storage read. For `Unit` or option values, use `present` to check membership instead. |
+| `exists location → bool` | Existence of a ledger entry |
+| `read location → T?` | Optional storage read. For `Unit` or option values, use `exists` to check membership instead. |
 
-For a storage location holding `T`, `optional(location) ?? fallback` returns `T` and evaluates the fallback only if the entry is absent. Use `require optional(location) else Missing` to fail instead.
+For a storage location holding `T`, `read location ?? fallback` returns `T` and evaluates the fallback only if the entry is absent. Use `read location else Missing` to fail instead.
 
 An option can hold any valid value type `T` except `Unit`, `Any` and another option. Absence uses the host's void value. For example, `none as [Bytes32]?` represents an absent vector, distinct from `some([] as [Bytes32])`.
 

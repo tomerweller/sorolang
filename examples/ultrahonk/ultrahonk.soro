@@ -24,7 +24,7 @@ contract UltraHonkVerifierContract {
     /// Validates the VK bytes by parsing them before storage so that empty or
     /// malformed VKs are rejected at deployment time.
     init(vk_bytes: Bytes) throws HostError {
-        check !present(stored) else AlreadyInitialized
+        check !exists stored else AlreadyInitialized
         let err = key_error(vk_bytes)
         check err != 1 else VkInvalidLength
         check err != 2 else VkInvalidParameters
@@ -32,7 +32,7 @@ contract UltraHonkVerifierContract {
         write stored = vk_bytes
     }
     /// Return the stored verification key bytes for auditability.
-    pub view fn vk_bytes() -> Bytes throws HostError { return require optional(stored) else VkNotSet }
+    pub view fn vk_bytes() -> Bytes throws HostError { return read stored else VkNotSet }
     // The sole writer validates every point before committing the immutable key.
     view fn load_point(s: Points, i: u32) -> Points {
         let p = slice(s.data, 32 + i * 64, 96 + i * 64) as Bytes64

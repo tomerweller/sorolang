@@ -30,8 +30,8 @@ contract ThresholdPolicy {
     persistent thresholds[account: Address, context: u32]: u32 key ['AccountContext', account, context]
     /// Get the current threshold for a smart account
     pub fn get_threshold(context_rule_id: u32, smart_account: Address) -> u32 {
-        let value = require optional(thresholds[smart_account, context_rule_id]) else SmartAccountNotInstalled
-        extend thresholds[smart_account, context_rule_id](threshold: 501120, to: 518400)
+        let value = read thresholds[smart_account, context_rule_id] else SmartAccountNotInstalled
+        extend thresholds[smart_account, context_rule_id] to 518400 threshold 501120
         return value
     }
     fn store(account: Address, rule: ContextRule, value: u32) {
@@ -43,7 +43,7 @@ contract ThresholdPolicy {
     /// Stores the threshold configuration for the given context rule.
     pub fn install(install_params: SimpleThresholdAccountParams, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
-        check !present(thresholds[smart_account, context_rule.id]) else AlreadyInstalled
+        check !exists thresholds[smart_account, context_rule.id] else AlreadyInstalled
         store(smart_account, context_rule, install_params.threshold)
         emit SimpleInstalled(smart_account, context_rule.id, install_params.threshold)
     }
@@ -68,7 +68,7 @@ contract ThresholdPolicy {
     /// Removes the threshold configuration for the given context rule.
     pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
-        check present(thresholds[smart_account, context_rule.id]) else SmartAccountNotInstalled
+        check exists thresholds[smart_account, context_rule.id] else SmartAccountNotInstalled
         delete thresholds[smart_account, context_rule.id]
         emit SimpleUninstalled(smart_account, context_rule.id)
     }

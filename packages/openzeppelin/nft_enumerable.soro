@@ -13,7 +13,7 @@
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    pub view fn total_supply() -> u32 { return optional(supply) ?? 0 }
+    pub view fn total_supply() -> u32 { return read supply ?? 0 }
     /// Returns the `token_id` owned by `owner` at a given `index` in the
     /// owner's local list. Use along with
     /// [`crate::non_fungible::NonFungibleToken::balance`] to enumerate all of
@@ -31,8 +31,8 @@
     /// ID is not found in the owner's enumeration.
     pub fn get_owner_token_id(owner: Address, index: u32) -> u32 {
         let key = OwnerTokensKey(owner: owner, index: index)
-        let id = require optional(owned[key]) else TokenNotFoundInOwnerList
-        extend owned[key](threshold: 501120, to: 518400)
+        let id = read owned[key] else TokenNotFoundInOwnerList
+        extend owned[key] to 518400 threshold 501120
         return id
     }
     /// Returns the `token_id` at a given `index` in the global token list.
@@ -55,8 +55,8 @@
     /// * [`crate::non_fungible::NonFungibleTokenError::TokenNotFoundInGlobalList`] - When the token
     /// ID is not found in the global enumeration.
     pub fn get_token_id(index: u32) -> u32 {
-        let id = require optional(tokens[index]) else TokenNotFoundInGlobalList
-        extend tokens[index](threshold: 501120, to: 518400)
+        let id = read tokens[index] else TokenNotFoundInGlobalList
+        extend tokens[index] to 518400 threshold 501120
         return id
     }
     fn link(owner: Address, pos: u32, id: u32) {
@@ -71,8 +71,8 @@
     // The base operation has already decremented the balance. Its new value
     // is the last occupied index before we compact the owner's list.
     fn detach(owner: Address, id: u32) {
-        let pos = require optional(positions[id]) else TokenNotFoundInOwnerList
-        extend positions[id](threshold: 501120, to: 518400)
+        let pos = read positions[id] else TokenNotFoundInOwnerList
+        extend positions[id] to 518400 threshold 501120
         let last = balance(owner)
         if pos != last { link(owner, pos, get_owner_token_id(owner, last)) }
         delete owned[OwnerTokensKey(owner: owner, index: last)]
@@ -150,8 +150,8 @@
         check count > 0 else MathOverflow
         let last = count - 1
         write supply = last
-        let pos = require optional(indices[id]) else TokenNotFoundInGlobalList
-        extend indices[id](threshold: 501120, to: 518400)
+        let pos = read indices[id] else TokenNotFoundInGlobalList
+        extend indices[id] to 518400 threshold 501120
         let moved = get_token_id(last)
         write tokens[pos] = moved
         write indices[moved] = pos

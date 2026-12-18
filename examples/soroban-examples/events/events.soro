@@ -5,7 +5,7 @@ contract Events {
 
     /// Increment increments an internal counter, and returns the value.
     pub fn increment() -> u32 {
-        let next = (optional(count) ?? 0) + 1
+        let next = (read count ?? 0) + 1
         write count = next
         emit IncrementEvent(next)
         return next

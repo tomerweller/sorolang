@@ -15,7 +15,7 @@ fn published_storage_types_reach_xdr_without_changing_code() {
         pub enum Kind { Basic, Extended }
         enum Internal { Hidden }
         persistent states[k: Key]: Status key ['states', k]
-        pub view fn ready() -> bool { return present(states[Key.Current]) }
+        pub view fn ready() -> bool { return exists states[Key.Current] }
     }"#;
     let private = source
         .replace("pub union", "union")
@@ -154,7 +154,7 @@ fn checked_projections_across_returns_and_effects() {
             write saved = bid.minimum
             return order.amount - bid.minimum
         }
-        pub fn last() -> i128 { return require optional(saved) else trap }
+        pub fn last() -> i128 { return read saved else trap }
     }
     test "guards and checked values" {
         let ask = ['amount': 100i128, 'minimum': 3i128]
@@ -237,7 +237,7 @@ fn required_read_uses_diagnostic_only_on_absence() {
         persistent score[account: Address]: u32 key ['score', account]
         pub fn set(n: u32) { write score[self] = n }
         pub view fn get_score(who: Address) -> u32 {
-            return require optional(score[who]) else "missing score"
+            return read score[who] else "missing score"
         }
     }
     test "present and absent keys" {
@@ -618,7 +618,7 @@ fn error_cases_accept_up_to_sixty_characters() {
         errors { LIMIT_CASE = 4 }
         instance reserve: u32
         pub fn deposit() { check false else SoroswapPairError.DepositInsufficientFirstLiquidity }
-        pub fn withdraw() -> u32 { return require optional(reserve) else SoroswapPairError.WithdrawInsufficientLiquidityBurned }
+        pub fn withdraw() -> u32 { return read reserve else SoroswapPairError.WithdrawInsufficientLiquidityBurned }
         pub fn mint() -> u32 { return fail SoroswapPairError.DepositInsufficientLiquidityMinted }
         pub fn limit() { check false else LIMIT_CASE }
         pub fn initialize() { check false else RouterInitializeAlreadyInitialized }
@@ -669,7 +669,7 @@ fn qualified_errors_keep_distinct_host_codes_and_published_cases() {
         }
         instance pool: u32
         pub fn route() { check false else LiquidityPoolRouterError.PoolNotFound }
-        pub fn get_pool() -> u32 { return require optional(pool) else PoolError.PoolNotFound }
+        pub fn get_pool() -> u32 { return read pool else PoolError.PoolNotFound }
         pub fn missing() -> u32 { return fail PoolError.PoolNotFound }
         pub fn exists() { check false else PoolAlreadyExists }
     }
@@ -922,7 +922,7 @@ fn packing_unsigned_words_preserves_all_bits_and_evaluation_order() {
     contract Pack {
         instance n: u32
         fn next() -> u32 {
-            let v = (optional(n) ?? 0) + 1
+            let v = (read n ?? 0) + 1
             write n = v
             return v
         }
@@ -1046,7 +1046,7 @@ fn emits_local_if_joins_and_bulk_vector_keys() {
             let best = if a > b { if flag { a } else { b } } else { b }
             write scores[user] = best
             write sole[user] = if best >= 0i128 { 1 } else { 0 }
-            return optional(scores[user]) ?? 0i128
+            return read scores[user] ?? 0i128
         }
     }
     test "nested joins" {

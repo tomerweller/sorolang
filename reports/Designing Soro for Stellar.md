@@ -7,11 +7,11 @@ contract Counter {
     instance count: u32 key 'COUNTER'
 
     pub fn increment() -> u32 {
-        let old = count ?? 0
+        let old = read count ?? 0
         log("count: {}", old)
         let next = old + 1
-        count = next
-        extend instance(threshold: 50, to: 100)
+        write count = next
+        extend instance to 100 threshold 50
         return next
     }
 }
@@ -51,24 +51,24 @@ Consider Stellar’s per-user counter. Here the owner of the address must approv
 
 ```soro
 contract Tallies {
-    persistent totals[Address]: u32 key 'Counter'
+    persistent totals[user: Address]: u32 key ['Counter', user]
 
     pub view fn total(user: Address) -> u32 {
-        return totals[user] ?? 0
+        return read totals[user] ?? 0
     }
 
     pub fn increment(user: Address, value: u32) -> u32 {
         auth user
         let next = total(user) + value
-        totals[user] = next
+        write totals[user] = next
         return next
     }
 }
 ```
 
-`totals[user]` denotes one entry keyed by the ordered vector `['Counter', user]`, **not a single stored map of all users**. Reads yield `T?`. The `??` operator evaluates its fallback only for absence. `require totals[user] else Missing` unwraps or fails with a named error; `delete totals[user]` removes the entry. A value of the wrong type fails decoding, never silently resets the counter. An archived record is not a missing one. These distinctions follow the SDK’s treatment of optional reads and Stellar’s separate storage lifetimes ([SDK read path](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/storage.rs#L173-L191), [Stellar storage guide](https://developers.stellar.org/docs/build/guides/storage/choosing-the-right-storage)).
+`totals[user]` denotes one entry keyed by the ordered vector `['Counter', user]`, **not a single stored map of all users**. Reads yield `T?`. The `??` operator evaluates its fallback only for absence. `read totals[user] else Missing` unwraps or fails with a named error; `delete totals[user]` removes the entry. A value of the wrong type fails decoding, never silently resets the counter. An archived record is not a missing one. These distinctions follow the SDK’s treatment of optional reads and Stellar’s separate storage lifetimes ([SDK read path](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/storage.rs#L173-L191), [Stellar storage guide](https://developers.stellar.org/docs/build/guides/storage/choosing-the-right-storage)).
 
-`instance` suits small configuration loaded together. `persistent` entries can be restored after archival; expired `temporary` entries are gone. `extend totals[user](threshold: 50, to: 100)` targets just that entry. At or below 50 remaining ledgers, renewal targets 100 remaining, **not 100 more**. The counter’s `extend instance` checks the instance and contract code separately. There is no implicit renewal on assignment. Anyone can extend a lifetime, so a business deadline must consult the ledger clock ([SDK renewal](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/storage.rs#L618-L632), [Stellar TTL example](https://github.com/stellar/soroban-examples/blob/53536cff84f45f2a436f00afd3a9e7eb208cc783/ttl/src/lib.rs)).
+`instance` suits small configuration loaded together. `persistent` entries can be restored after archival; expired `temporary` entries are gone. `extend totals[user] to 100 threshold 50` targets just that entry. At or below 50 remaining ledgers, renewal targets 100 remaining, **not 100 more**. The counter’s `extend instance` checks the instance and contract code separately. There is no implicit renewal on assignment. Anyone can extend a lifetime, so a business deadline must consult the ledger clock ([SDK renewal](https://github.com/stellar/rs-soroban-sdk/blob/v30.0.0/soroban-sdk/src/storage.rs#L618-L632), [Stellar TTL example](https://github.com/stellar/soroban-examples/blob/53536cff84f45f2a436f00afd3a9e7eb208cc783/ttl/src/lib.rs)).
 
 Stellar’s timelock shows why deletion deserves its own verb. A successful claim pays one eligible claimant the entire balance and deletes the balance **but leaves the initialization marker**. Deleting both would reopen deposits. Its time predicates are inclusive: `Before(t)` accepts `ledger.timestamp <= t`, and `After(t)` accepts `ledger.timestamp >= t`. Soro provides tagged unions and exhaustive `match` for choices like these, with distinct types for timestamps, ledger heights and ledger durations. The contract author still chooses what happens at equality ([timelock source](https://github.com/stellar/soroban-examples/blob/53536cff84f45f2a436f00afd3a9e7eb208cc783/timelock/src/lib.rs)).
 
@@ -164,7 +164,7 @@ contract Harbor {
     }
 
     init(name: String, symbol: String, admin: Address, initial_supply: i128) {
-        owner = admin
+        write owner = admin
         stop.init(paused: false)
         coin.init(name: name, symbol: symbol, decimals: 18)
         coin.mint(admin, initial_supply)
@@ -175,14 +175,14 @@ contract Harbor {
     export paused from stop
 
     pub fn mint(to: Address, amount: i128) {
-        let admin = require owner else MissingOwner
+        let admin = read owner else MissingOwner
         auth admin
         coin.mint(to, amount)
     }
 
     fn check_owner(caller: Address) {
         auth caller
-        let admin = require owner else MissingOwner
+        let admin = read owner else MissingOwner
         check caller == admin else Unauthorized
     }
 

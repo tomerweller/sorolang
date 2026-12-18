@@ -436,6 +436,7 @@ impl Lower<'_> {
                 self.host("del_contract_data");
             }
             "extend" => {
+                use crate::ir::Kind;
                 let (args, ttl) = a.split_at(a.len() - 2);
                 let host = if s.name == "instance" && args.is_empty() {
                     "extend_current_contract_instance_and_code_ttl"
@@ -449,8 +450,23 @@ impl Lower<'_> {
                     self.push(I::I64Const(st.class));
                     "extend_contract_data_ttl"
                 };
-                for arg in ttl {
-                    self.expr(arg)?
+                // The host takes threshold first. A literal or local can be
+                // loaded out of order; otherwise preserve source evaluation.
+                let (target, threshold) = (&ttl[0], &ttl[1]);
+                let same_field = target.kind() == Kind::Field
+                    && threshold.kind() == Kind::Field
+                    && target.op == threshold.op
+                    && matches!((&target.args[..], &threshold.args[..]), ([a], [b])
+                        if a.kind() == Kind::Value && b.kind() == Kind::Value && a.op == b.op);
+                if target.kind() == Kind::Value || threshold.kind() == Kind::Value || same_field {
+                    self.expr(threshold)?;
+                    self.expr(target)?;
+                } else {
+                    let slot = self.slot();
+                    self.expr(target)?;
+                    self.push(I::LocalSet(slot));
+                    self.expr(threshold)?;
+                    self.push(I::LocalGet(slot));
                 }
                 self.host(host);
             }

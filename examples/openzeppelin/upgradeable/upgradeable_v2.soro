@@ -22,7 +22,7 @@ contract TokenV2 {
     }
     fn move_supply() {
         // Add rather than overwrite: minting may have resumed since upgrade.
-        token.increase_supply(require optional(legacy) else trap)
+        token.increase_supply(read legacy else trap)
         delete legacy
     }
     /// Moves the total supply from its v0.7.x `instance` entry to the
@@ -35,8 +35,8 @@ contract TokenV2 {
     pub fn migrate(operator: Address) {
         check is_some(has_role(operator, 'migrator')) else AccessControlError.Unauthorized
         auth operator
-        check (optional(version) ?? 0) < 2 else "already migrated"
-        if present(legacy) { move_supply() }
+        check (read version ?? 0) < 2 else "already migrated"
+        if exists legacy { move_supply() }
         write version = 2
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {

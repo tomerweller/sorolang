@@ -209,22 +209,22 @@ contract Pool {
         renew()
         auth get_admin()
         write weights = fold(res_emission_metadata, Allocation(count: len(get_reserve_list()), shares: [:] as [u32: u64]), assign).shares
-        extend weights(threshold: 777600, to: 794880)
+        extend weights to 794880 threshold 777600
     }
     fn touch_res(id: u32) {
-        extend emissions[id](threshold: 777600, to: 794880)
+        extend emissions[id] to 794880 threshold 777600
     }
     fn touch_user(key: UserReserveKey) {
-        extend earnings[key](threshold: 1728000, to: 2073600)
+        extend earnings[key] to 2073600 threshold 1728000
     }
     pub fn get_reserve_emissions(reserve_token_index: u32) -> ReserveEmissionData? {
-        if present(emissions[reserve_token_index]) { touch_res(reserve_token_index) }
-        return optional(emissions[reserve_token_index])
+        if exists emissions[reserve_token_index] { touch_res(reserve_token_index) }
+        return read emissions[reserve_token_index]
     }
     pub fn get_user_emissions(user: Address, reserve_token_index: u32) -> UserEmissionData? {
         let key = UserReserveKey(user: user, reserve_id: reserve_token_index)
-        if present(earnings[key]) { touch_user(key) }
-        return optional(earnings[key])
+        if exists earnings[key] { touch_user(key) }
+        return read earnings[key]
     }
     fn record_index(id: u32, data: ReserveEmissionData) -> ReserveEmissionData {
         write emissions[id] = data
@@ -233,7 +233,7 @@ contract Pool {
     }
     fn advance(id: u32, supply: i128, scalar: i128) -> ReserveEmissionData {
         touch_res(id)
-        let old = require optional(emissions[id]) else trap
+        let old = read emissions[id] else trap
         let end = if ledger_timestamp > old.expiration { old.expiration } else { ledger_timestamp }
         return if old.last_time >= old.expiration || ledger_timestamp == old.last_time || old.eps == 0u64 || supply == 0i128 {
             old
@@ -250,8 +250,8 @@ contract Pool {
         }
         let current = advance(id, if debt { r.data.d_supply } else { r.data.b_supply }, r.scalar)
         let key = UserReserveKey(user: user, reserve_id: id)
-        let known = present(earnings[key])
-        let old = if known { require optional(earnings[key]) else trap } else { UserEmissionData(index: 0i128, accrued: 0i128) }
+        let known = exists earnings[key]
+        let old = if known { read earnings[key] else trap } else { UserEmissionData(index: 0i128, accrued: 0i128) }
         check balance == 0i128 || current.index >= old.index else NegativeAmountError
         let due = old.accrued + mul_div(balance, current.index - old.index, r.scalar * 10000000i128)
         if !known || claiming || current.index != old.index {
@@ -261,12 +261,12 @@ contract Pool {
         return if claiming { due } else { 0i128 }
     }
     fn reward(user: Address, pos: Positions, r: Reserve, id: u32, claiming: bool) -> i128 {
-        return if present(emissions[id]) { account(user, pos, r, id, claiming) } else { 0i128 }
+        return if exists emissions[id] { account(user, pos, r, id, claiming) } else { 0i128 }
     }
     fn stored(asset: Address) -> Reserve {
         let m = metadata_for(asset)
-        extend state[asset](threshold: 777600, to: 794880)
-        return Reserve(asset: asset, config: m, data: require optional(state[asset]) else trap, scalar: scale(m.decimals))
+        extend state[asset] to 794880 threshold 777600
+        return Reserve(asset: asset, config: m, data: read state[asset] else trap, scalar: scale(m.decimals))
     }
     struct Claim { user: Address, pos: Positions, list: [Address], total: i128 }
     fn collect(c: Claim, id: u32, i: u32) -> Claim {
@@ -279,7 +279,7 @@ contract Pool {
         auth from
         let total = fold(reserve_token_ids, Claim(user: from, pos: get_positions(from), list: get_reserve_list(), total: 0i128), collect).total
         if total > 0i128 {
-            call Token(require optional(blnd) else trap).transfer_from(self, require optional(backstop) else trap, to, total)
+            call Token(read blnd else trap).transfer_from(self, read backstop else trap, to, total)
         }
         emit(topics: ['claim', from], data: (reserve_token_ids, total))
         return total
@@ -294,7 +294,7 @@ contract Pool {
         let share = mul_div(wide(d.shares[id] ?? 0u64), 10000000i128, d.total)
         let amount = mul_div(share, d.amount, 10000000i128)
         let supply = if id / 2 * 2 == id { r.data.d_supply } else { r.data.b_supply }
-        let old = if present(emissions[id]) { advance(id, supply, r.scalar) }
+        let old = if exists emissions[id] { advance(id, supply, r.scalar) }
             else { ReserveEmissionData(expiration: ledger_timestamp, eps: 0u64, index: 0i128, last_time: ledger_timestamp) }
         let left = if old.expiration > ledger_timestamp {
             mul_div(wide(old.eps), wide(old.expiration) - wide(ledger_timestamp), 10000000i128)
@@ -310,14 +310,14 @@ contract Pool {
         return d
     }
     fn read_weights() -> [u32: u64] {
-        extend weights(threshold: 777600, to: 794880)
-        return require optional(weights) else trap
+        extend weights to 794880 threshold 777600
+        return read weights else trap
     }
     pub fn gulp_emissions() -> i128 {
         renew()
-        let amount = call Backstop(require optional(backstop) else trap).gulp_emissions(self)
+        let amount = call Backstop(read backstop else trap).gulp_emissions(self)
         check amount >= 10000000i128 else BadRequest
-        let shares = if present(weights) { read_weights() } else { [:] as [u32: u64] }
+        let shares = if exists weights { read_weights() } else { [:] as [u32: u64] }
         let ids = keys(shares)
         let d = fold(ids, Distribution(shares: shares, list: get_reserve_list(), total: 0i128, amount: amount), sum_enabled)
         _ = fold(ids, d, distribute)
@@ -352,18 +352,18 @@ contract Pool {
     fn validate(rate: u32, limit: u32, minimum: i128) {
         check rate < 10000000 && limit >= 2 && limit <= 60 && minimum >= 0i128 else InvalidPoolConfigArgs
     }
-    fn renew() { extend instance(threshold: 518400, to: 535680) }
-    pub view fn get_admin() -> Address { return require optional(owner) else trap }
-    pub view fn get_config() -> PoolConfig { return require optional(config) else trap }
+    fn renew() { extend instance to 535680 threshold 518400 }
+    pub view fn get_admin() -> Address { return read owner else trap }
+    pub view fn get_config() -> PoolConfig { return read config else trap }
     pub fn propose_admin(new_admin: Address) {
         renew()
         auth get_admin()
         write proposed = new_admin
-        extend proposed(threshold: 172800, to: 172800)
+        extend proposed to 172800 threshold 172800
     }
     pub fn accept_admin() {
         renew()
-        let next = require optional(proposed) else BadRequest
+        let next = read proposed else BadRequest
         auth next
         let old = get_admin()
         write owner = next
@@ -381,23 +381,23 @@ contract Pool {
         emit(topics: ['update_pool', admin], data: (backstop_take_rate, max_positions, min_collateral))
     }
     fn read_positions(user: Address) -> Positions {
-        extend positions[user](threshold: 1728000, to: 2073600)
-        return require optional(positions[user]) else trap
+        extend positions[user] to 2073600 threshold 1728000
+        return read positions[user] else trap
     }
     pub fn get_positions(address: Address) -> Positions {
-        return if present(positions[address]) { read_positions(address) }
+        return if exists positions[address] { read_positions(address) }
             else { Positions(liabilities: [:] as [u32: i128], collateral: [:] as [u32: i128], supply: [:] as [u32: i128]) }
     }
     fn read_list() -> [Address] {
-        extend assets(threshold: 777600, to: 794880)
-        return require optional(assets) else trap
+        extend assets to 794880 threshold 777600
+        return read assets else trap
     }
     pub fn get_reserve_list() -> [Address] {
-        return if present(assets) { read_list() } else { [] as [Address] }
+        return if exists assets { read_list() } else { [] as [Address] }
     }
     fn metadata_for(asset: Address) -> ReserveConfig {
-        extend settings[asset](threshold: 777600, to: 794880)
-        return require optional(settings[asset]) else trap
+        extend settings[asset] to 794880 threshold 777600
+        return read settings[asset] else trap
     }
     fn validate_change(asset: Address, next: ReserveConfig) -> bool {
         let old = metadata_for(asset)
@@ -407,15 +407,15 @@ contract Pool {
         renew()
         let admin = get_admin()
         auth admin
-        check !present(queue[asset]) else BadRequest
+        check !exists queue[asset] else BadRequest
         check metadata.decimals <= 18 && metadata.c_factor <= 10000000 && metadata.l_factor <= 10000000
             && metadata.util <= 9000000 && metadata.max_util <= 10000000 && metadata.max_util > metadata.util
             && metadata.r_base >= 1000 && metadata.r_base < 10000000 && metadata.r_one <= metadata.r_two
             && metadata.r_two <= metadata.r_three && metadata.reactivity <= 1000 else InvalidReserveMetadata
-        check !present(settings[asset]) || validate_change(asset, metadata) else InvalidReserveMetadata
+        check !exists settings[asset] || validate_change(asset, metadata) else InvalidReserveMetadata
         let unlock = if get_config().status == 6 { ledger_timestamp } else { ledger_timestamp + 604800u64 }
         write queue[asset] = QueuedReserveInit(new_config: metadata, unlock_time: unlock)
-        extend queue[asset](threshold: 1728000, to: 2073600)
+        extend queue[asset] to 2073600 threshold 1728000
         emit(topics: ['queue_set_reserve', admin], data: (asset, metadata))
     }
     pub fn cancel_set_reserve(asset: Address) {
@@ -427,13 +427,13 @@ contract Pool {
     }
     fn save(asset: Address, data: ReserveData) {
         write state[asset] = data
-        extend state[asset](threshold: 777600, to: 794880)
+        extend state[asset] to 794880 threshold 777600
     }
     fn fresh(asset: Address) -> u32 {
         let list = get_reserve_list()
         check len(list) < 30 else BadRequest
         write assets = push(list, asset)
-        extend assets(threshold: 777600, to: 794880)
+        extend assets to 794880 threshold 777600
         save(asset, ReserveData(d_rate: 1000000000000i128, b_rate: 1000000000000i128, ir_mod: 10000000i128, b_supply: 0i128, d_supply: 0i128, backstop_credit: 0i128, last_time: ledger_timestamp))
         return len(list)
     }
@@ -453,14 +453,14 @@ contract Pool {
     }
     pub fn set_reserve(asset: Address) -> u32 {
         renew()
-        let pending = require optional(queue[asset]) else trap
+        let pending = read queue[asset] else trap
         check pending.unlock_time <= ledger_timestamp else InitNotUnlocked
         delete queue[asset]
         let m = pending.new_config
-        let i = if present(settings[asset]) { existing(asset, m) } else { fresh(asset) }
+        let i = if exists settings[asset] { existing(asset, m) } else { fresh(asset) }
         write settings[asset] = ReserveConfig(index: i, decimals: m.decimals, c_factor: m.c_factor, l_factor: m.l_factor, util: m.util, max_util: m.max_util,
             r_base: m.r_base, r_one: m.r_one, r_two: m.r_two, r_three: m.r_three, reactivity: m.reactivity, supply_cap: m.supply_cap, enabled: m.enabled)
-        extend settings[asset](threshold: 777600, to: 794880)
+        extend settings[asset] to 794880 threshold 777600
         emit(topics: ['set_reserve'], data: (asset, i))
         return i
     }
@@ -474,8 +474,8 @@ contract Pool {
     }
     pub fn get_reserve(asset: Address) -> Reserve {
         let m = metadata_for(asset)
-        extend state[asset](threshold: 777600, to: 794880)
-        let d = require optional(state[asset]) else trap
+        extend state[asset] to 794880 threshold 777600
+        let d = read state[asset] else trap
         let data = if d.last_time == ledger_timestamp { d } else { if d.b_supply == 0i128 || d.d_supply == 0i128 {
             ReserveData(last_time: ledger_timestamp, ..d)
         } else { accrue(m, d) } }
@@ -542,7 +542,7 @@ contract Pool {
         renew()
         let admin = get_admin()
         auth admin
-        let data = call Backstop(require optional(backstop) else trap).pool_data(self)
+        let data = call Backstop(read backstop else trap).pool_data(self)
         check pool_status == 0 || pool_status == 2 || pool_status == 3 || pool_status == 4 else BadRequest
         check pool_status == 4 || (if pool_status == 0 { funded(data) && data.q4w_pct < 5000000i128 }
             else { data.q4w_pct < 7500000i128 }) else StatusNotAllowed
@@ -552,7 +552,7 @@ contract Pool {
     pub fn update_status() -> u32 {
         renew()
         let old = get_config().status
-        let data = call Backstop(require optional(backstop) else trap).pool_data(self)
+        let data = call Backstop(read backstop else trap).pool_data(self)
         let q = data.q4w_pct
         check old != 6 && old != 4 else StatusNotAllowed
         let next = if old == 2 { if q >= 7500000i128 { 5 } else { 2 } } else {
@@ -775,14 +775,14 @@ contract Pool {
     fn execute(initial: Actions, requests: [Request], old: Positions) -> Actions {
         let a = fold(requests, initial, apply)
         check count(a.pos) <= count(old) || count(a.pos) <= get_config().max_positions else MaxPositionsExceeded
-        check !present(auctions[AuctionKey(user: a.user, auct_type: 0)]) else AuctionInProgress
+        check !exists auctions[AuctionKey(user: a.user, auct_type: 0)] else AuctionInProgress
         let checked = fold(a.borrowed, a.pending, check_util)
         check !a.health || len(a.pos.liabilities) == 0 || healthy(a.pos, checked) else InvalidHf
         return a
     }
     fn store_positions(from: Address, pos: Positions) {
         write positions[from] = pos
-        extend positions[from](threshold: 1728000, to: 2073600)
+        extend positions[from] to 2073600 threshold 1728000
     }
     fn finish(a: Actions, spender: Address, to: Address, allowance: bool) -> Positions {
         settle(a, spender, to, allowance)
@@ -804,7 +804,7 @@ contract Pool {
         return finish(a, from, from, true)
     }
     pub view fn get_auction(auction_type: u32, user: Address) -> AuctionData {
-        return require optional(auctions[AuctionKey(user: user, auct_type: auction_type)]) else trap
+        return read auctions[AuctionKey(user: user, auct_type: auction_type)] else trap
     }
     fn remove_auction(key: AuctionKey) {
         delete auctions[key]
@@ -820,7 +820,7 @@ contract Pool {
     }
     fn post(key: AuctionKey, data: AuctionData) {
         write auctions[key] = data
-        extend auctions[key](threshold: 777600, to: 794880)
+        extend auctions[key] to 794880 threshold 777600
     }
     pub fn new_auction(auction_type: u32, user: Address, bid: [Address], lot: [Address], percent: u32) -> AuctionData {
         renew()
@@ -844,9 +844,9 @@ contract Pool {
             total: q.total + mul_div(price(asset), underlying, r.scalar)) }
     }
     fn backstop_quote(key: AuctionKey, bid: [Address], lot: [Address], percent: u32) -> AuctionData {
-        let insurer = require optional(backstop) else trap
+        let insurer = read backstop else trap
         check key.user == insurer && percent == 100 else BadRequest
-        check !present(auctions[key]) else AuctionInProgress
+        check !exists auctions[key] else AuctionInProgress
         let debt = key.auct_type == 1
         let list = if debt { bid } else { lot }
         check len(list) < get_config().max_positions else MaxPositionsExceeded
@@ -882,8 +882,8 @@ contract Pool {
         return fold(keys(m), Portion(list: get_reserve_list(), amounts: m, fraction: fraction, scalar: scalar, selected: [:] as [Address: i128]), portion).selected
     }
     fn liquidation(key: AuctionKey, bid: [Address], lot: [Address], percent: u32) -> AuctionData {
-        check key.user != self && key.user != (require optional(backstop) else trap) else InvalidLiquidation
-        check !present(auctions[key]) else AuctionInProgress
+        check key.user != self && key.user != (read backstop else trap) else InvalidLiquidation
+        check !exists auctions[key] else AuctionInProgress
         check percent > 0 && percent <= 100 else InvalidLiquidation
         check len(bid) + len(lot) <= get_config().max_positions else MaxPositionsExceeded
         let pos = get_positions(key.user)
@@ -993,19 +993,19 @@ contract Pool {
         if insured { draw(key.user, a.user, data.lot) }
         let loss = full && len(old.liabilities) > 0 && (if insured { underwater(key.user) } else { len(old.collateral) == 0 })
         if !loss { store_positions(key.user, old) }
-        let pending = if loss { resolve(key.user, old, require optional(backstop) else trap, insured, next.pending) } else { next.pending }
+        let pending = if loss { resolve(key.user, old, read backstop else trap, insured, next.pending) } else { next.pending }
         return Actions(pos: next.pos, health: true, pending: pending, ..a)
     }
     pub fn del_auction(auction_type: u32, user: Address) {
         renew()
         let key = AuctionKey(user: user, auct_type: auction_type)
-        let auction = require optional(auctions[key]) else BadRequest
+        let auction = read auctions[key] else BadRequest
         check auction.block + 500 <= ledger_sequence else BadRequest
         remove_auction(key)
     }
     fn cancel_liquidation(a: Actions) -> Actions {
         let key = AuctionKey(user: a.user, auct_type: 0)
-        check present(auctions[key]) else BadRequest
+        check exists auctions[key] else BadRequest
         remove_auction(key)
         return Actions(health: true, ..a)
     }
@@ -1041,9 +1041,9 @@ contract Pool {
     pub fn bad_debt(user: Address) {
         renew()
         let p = get_positions(user)
-        let insurer = require optional(backstop) else trap
+        let insurer = read backstop else trap
         let defaulting = user == insurer
-        check !present(auctions[AuctionKey(user: user, auct_type: if defaulting { 1 } else { 0 })]) else AuctionInProgress
+        check !exists auctions[AuctionKey(user: user, auct_type: if defaulting { 1 } else { 0 })] else AuctionInProgress
         check len(p.liabilities) > 0 && (if defaulting { underwater(insurer) } else { len(p.collateral) == 0 }) else BadRequest
         flush(resolve(user, p, insurer, defaulting, [:] as [Address: Reserve?]))
     }

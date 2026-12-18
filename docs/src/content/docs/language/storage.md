@@ -36,7 +36,7 @@ contract Grants {
         write limits[owner, spender] = amount
     }
     pub view fn limit(owner: Address, spender: Address) -> i128 {
-        return optional(limits[owner, spender]) ?? 0i128
+        return read limits[owner, spender] ?? 0i128
     }
 }
 ```
@@ -53,22 +53,29 @@ Storage names are unique, and keys cannot collide within a storage class. Only o
 
 ## Read, write and delete
 
-For a location `entry` holding `T`:
+The declaration names a location and gives the type of its contents. It does not create an entry. `read` fetches the value; `exists` tests membership without decoding the value. For a location `entry` holding `T`:
 
 | Form | Behavior |
 | --- | --- |
-| `optional(entry) ?? fallback` | Return `T`, evaluating the fallback only on absence |
-| `require optional(entry) else Missing` | Return `T` or fail with the declared error |
-| `require optional(entry) else "missing entry"` | Return the stored `T` when present. Only an absent entry logs the message and traps. |
-| `present(entry)` | Test existence without a fallback |
-| `optional(entry)` | Read as `T?`. For `Unit` or an option, use `present` to check membership; `Unit?` and nested options are invalid. |
+| `read entry ?? fallback` | Return `T`, evaluating the fallback only on absence |
+| `read entry else Missing` | Return `T` or fail with the declared error |
+| `read entry else trap` | Return `T` or trap on absence |
+| `read entry else "missing entry"` | Return the stored `T` when present. Only an absent entry logs the message and traps. |
+| `exists entry` | Test existence without a fallback |
+| `read entry` | Read as `T?`. For `Unit` or an option, use `exists` to check membership; `Unit?` and nested options are invalid. |
 | `write entry = value` | Create or replace the stored value |
 | `delete entry` | Remove the entry |
 
 Substitute `limits[owner, spender]` for `entry` to address an indexed value. Indices are evaluated once, from left to right. A bare storage name is not an ordinary local value.
 
-In `(optional(count) ?? 0) + 1`, the addition runs on both a hit and a miss. Without parentheses, `optional(count) ?? 0 + 1` adds only on a miss. An immediate `??` or `require` checks whether the entry exists, even when its stored value is `none`. The same rule applies to [map keys](/library/collections/#maps).
+In `(read count ?? 0) + 1`, the addition runs on both a hit and a miss. Without parentheses, `read count ?? 0 + 1` adds only on a miss.
+
+For `instance saved: u32?`, a stored `none` is a hit. `exists saved` is true and both `read saved ?? some(7)` and `read saved else Missing` return `none`. A standalone `read saved` would require a nested option and is rejected. Use `require value else Missing` for an ordinary option or [map lookup](/library/collections/#maps).
+
+An `else` immediately after a location belongs to the read. In `check read enabled else Missing else Disabled`, an absent key fails with `Missing` and a stored `false` fails with `Disabled`. To compare options, close the read first: `check expected == (read count) else Mismatch`. For field access, use `(read config else Missing).limit`.
 
 ## Extend a lifetime
 
-`extend durable(threshold: 1000, to: 5000)` requests a remaining lifetime of 5,000 ledgers when the host's threshold condition is met. `to` is a target, not a delta or absolute ledger number. Both arguments are `u32`. Use `extend instance(...)` for the instance and contract code together, not an individual instance field. Extensions are effects and cannot run in a view.
+`extend durable to 5000 threshold 1000` requests 5,000 remaining ledgers when the entry has **1,000 or fewer** left. `to` is a target, not a delta or absolute ledger number. An extension never shortens an entry's lifetime.
+
+In `extend balances[user] to target threshold limit`, Soro evaluates the indices, target and threshold once each, in that order. Both TTL expressions must be `u32`. Use `extend instance to 100 threshold 50` for the instance and contract code together, not an individual instance field. The host checks their thresholds separately. Extensions are effects and cannot run in a view.

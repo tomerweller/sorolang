@@ -43,27 +43,27 @@ contract OzFungible {
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    pub view fn decimals() -> u32 { return (require optional(metadata) else UnsetMetadata).decimals }
+    pub view fn decimals() -> u32 { return (read metadata else UnsetMetadata).decimals }
     /// Returns the name for this token.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    pub view fn name() -> String { return (require optional(metadata) else UnsetMetadata).name }
+    pub view fn name() -> String { return (read metadata else UnsetMetadata).name }
     /// Returns the symbol for this token.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to Soroban environment.
-    pub view fn symbol() -> String { return (require optional(metadata) else UnsetMetadata).symbol }
+    pub view fn symbol() -> String { return (read metadata else UnsetMetadata).symbol }
     /// Returns the total amount of tokens in circulation.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
     pub fn total_supply() -> i128 {
-        if present(supply) { extend supply(threshold: 501120, to: 518400) }
-        return optional(supply) ?? 0i128
+        if exists supply { extend supply to 518400 threshold 501120 }
+        return read supply ?? 0i128
     }
     /// Returns the amount of tokens held by `account`.
     ///
@@ -72,8 +72,8 @@ contract OzFungible {
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address for which the balance is being queried.
     pub fn balance(account: Address) -> i128 {
-        if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
-        return optional(balances[account]) ?? 0i128
+        if exists balances[account] { extend balances[account] to 518400 threshold 501120 }
+        return read balances[account] ?? 0i128
     }
     view fn add(before: i128, amount: i128) -> i128 {
         // Nonnegative balances and amounts below 2^54 fit even after addition.
@@ -102,7 +102,7 @@ contract OzFungible {
         emit(topics: ['mint', to], data: Amount(amount: amount))
     }
     view fn read(key: AllowanceKey) -> AllowanceData {
-        let grant = optional(grants[key]) ?? AllowanceData(amount: 0i128, live_until_ledger: 0)
+        let grant = read grants[key] ?? AllowanceData(amount: 0i128, live_until_ledger: 0)
         return if grant.live_until_ledger < ledger_sequence { AllowanceData(amount: 0i128, live_until_ledger: 0) } else { grant }
     }
     /// Returns the amount of tokens a `spender` is allowed to spend on behalf
@@ -116,7 +116,7 @@ contract OzFungible {
     pub view fn allowance(owner: Address, spender: Address) -> i128 {
         return read(AllowanceKey(owner: owner, spender: spender)).amount
     }
-    fn renew(key: AllowanceKey, ttl: u32) { extend grants[key](threshold: ttl, to: ttl) }
+    fn renew(key: AllowanceKey, ttl: u32) { extend grants[key] to ttl threshold ttl }
     fn grant(key: AllowanceKey, amount: i128, expiry: u32) {
         check amount >= 0i128 else LessThanZero
         check expiry <= max_live_until_ledger && (amount == 0i128 || expiry >= ledger_sequence) else InvalidLiveUntilLedger

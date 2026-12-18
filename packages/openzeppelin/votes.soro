@@ -49,33 +49,33 @@ contract OzVotes {
     instance supply_count: u32 key ['NumTotalSupplyCheckpoints']
     persistent supply_history[id: u32]: Checkpoint key ['TotalSupplyCheckpoint', id]
     pub fn get_delegate(account: Address) -> Address? {
-        let delegatee = optional(delegates[account])
-        if is_some(delegatee) { extend delegates[account](threshold: 501120, to: 518400) }
+        let delegatee = read delegates[account]
+        if is_some(delegatee) { extend delegates[account] to 518400 threshold 501120 }
         return delegatee
     }
     pub fn get_voting_units(account: Address) -> u128 {
-        let value = optional(units[account])
-        if is_some(value) { extend units[account](threshold: 501120, to: 518400) }
+        let value = read units[account]
+        if is_some(value) { extend units[account] to 518400 threshold 501120 }
         return if is_some(value) { (require value else trap) } else { 0u128 }
     }
     pub fn num_checkpoints(account: Address) -> u32 {
-        let count = optional(counts[account])
-        if is_some(count) { extend counts[account](threshold: 501120, to: 518400) }
+        let count = read counts[account]
+        if is_some(count) { extend counts[account] to 518400 threshold 501120 }
         return if is_some(count) { (require count else trap) } else { 0 }
     }
     // None denotes total supply. Delegate and supply histories use separate
     // SDK keys but share the same search and same-ledger replacement rules.
     fn count_for(account: Address?) -> u32 {
-        return if is_some(account) { num_checkpoints((require account else trap)) } else { optional(supply_count) ?? 0 }
+        return if is_some(account) { num_checkpoints((require account else trap)) } else { read supply_count ?? 0 }
     }
     fn account_at(account: Address, index: u32) -> Checkpoint {
-        let cp = require optional(history[account, index]) else CheckpointNotFound
-        extend history[account, index](threshold: 501120, to: 518400)
+        let cp = read history[account, index] else CheckpointNotFound
+        extend history[account, index] to 518400 threshold 501120
         return cp
     }
     fn supply_at(index: u32) -> Checkpoint {
-        let cp = require optional(supply_history[index]) else CheckpointNotFound
-        extend supply_history[index](threshold: 501120, to: 518400)
+        let cp = read supply_history[index] else CheckpointNotFound
+        extend supply_history[index] to 518400 threshold 501120
         return cp
     }
     pub fn get_checkpoint(account: Address?, index: u32) -> Checkpoint {
@@ -85,7 +85,7 @@ contract OzVotes {
         return if count == 0 { Checkpoint(ledger: 0, votes: 0u128) } else { get_checkpoint(account, count - 1) }
     }
     pub fn get_votes(account: Address) -> u128 { return latest(some(account), num_checkpoints(account)).votes }
-    pub fn get_total_supply() -> u128 { return latest(none as Address?, optional(supply_count) ?? 0).votes }
+    pub fn get_total_supply() -> u128 { return latest(none as Address?, read supply_count ?? 0).votes }
     fn bisect(s: Search, i: u32) -> Search {
         let mid = s.high - (s.high - s.low) / 2
         return if get_checkpoint(s.account, mid).ledger <= s.ledger {

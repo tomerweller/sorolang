@@ -17,18 +17,18 @@ contract SacAdminWrapper {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
         auth (require admin else trap)
-        call SacAdmin(require optional(asset) else SACNotSet).set_admin(new_admin)
+        call SacAdmin(read asset else SACNotSet).set_admin(new_admin)
     }
     pub fn set_authorized(id: Address, authorize: bool, operator: Address) {
         manager_auth(operator)
-        call SacAdmin(require optional(asset) else SACNotSet).set_authorized(id, authorize)
+        call SacAdmin(read asset else SACNotSet).set_authorized(id, authorize)
     }
     pub fn mint(to: Address, amount: i128, operator: Address) {
         manager_auth(operator)
-        call SacAdmin(require optional(asset) else SACNotSet).mint(to, amount)
+        call SacAdmin(read asset else SACNotSet).mint(to, amount)
     }
     pub fn clawback(from: Address, amount: i128, operator: Address) {
         manager_auth(operator)
-        call SacAdmin(require optional(asset) else SACNotSet).clawback(from, amount)
+        call SacAdmin(read asset else SACNotSet).clawback(from, amount)
     }
 }

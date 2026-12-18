@@ -17,17 +17,17 @@
     instance deadline: u64 key ['TransferOwnershipDeadline']
     instance rescue_end: u64 key ['EmAdminTransferOwnershipDeadline']
 
-    fn bump() { extend instance(threshold: 2592000, to: 3110400) }
+    fn bump() { extend instance to 3110400 threshold 2592000 }
     fn authorize(admin: Address) {
         auth admin
         bump()
-        let current = require optional(owner) else Unauthorized
+        let current = read owner else Unauthorized
         check admin == current else Unauthorized
     }
     fn pending(role: Symbol) -> u64 {
         bump()
         check role == 'Admin' || role == 'EmergencyAdmin' else BadRoleUsage
-        return if role == 'Admin' { optional(deadline) ?? 0u64 } else { optional(rescue_end) ?? 0u64 }
+        return if role == 'Admin' { read deadline ?? 0u64 } else { read rescue_end ?? 0u64 }
     }
     fn schedule(role: Symbol, end: u64) {
         if role == 'Admin' { write deadline = end } else { write rescue_end = end }
@@ -45,15 +45,15 @@
     pub fn get_future_address(role_name: Symbol) -> Address {
         let active = pending(role_name) != 0u64
         return if role_name == 'Admin' {
-            if active { require optional(successor) else NoActionActive } else { require optional(owner) else RoleNotFound }
+            if active { read successor else NoActionActive } else { read owner else RoleNotFound }
         } else {
-            if active { require optional(rescue) else NoActionActive } else { require optional(emergency) else RoleNotFound }
+            if active { read rescue else NoActionActive } else { read emergency else RoleNotFound }
         }
     }
     fn accept(role: Symbol) -> Address {
         let end = pending(role)
         check end != 0u64 else NoActionActive
-        check ledger_timestamp >= end || (role == 'EmergencyAdmin' && !present(emergency)) else ActionNotReadyYet
+        check ledger_timestamp >= end || (role == 'EmergencyAdmin' && !exists emergency) else ActionNotReadyYet
         let next = get_future_address(role)
         schedule(role, 0u64)
         if role == 'Admin' { write owner = next } else { write emergency = next }

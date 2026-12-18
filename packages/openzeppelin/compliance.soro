@@ -122,8 +122,8 @@
     ///
     /// A vector of module addresses registered for the specified hook.
     pub fn get_modules_for_hook(hook: ComplianceHook) -> [Address] {
-        if present(hooks[hook]) { extend hooks[hook](threshold: 501120, to: 518400) }
-        return optional(hooks[hook]) ?? [] as [Address]
+        if exists hooks[hook] { extend hooks[hook] to 518400 threshold 501120 }
+        return read hooks[hook] ?? [] as [Address]
     }
     /// Checks if a module is registered for a specific hook type.
     ///

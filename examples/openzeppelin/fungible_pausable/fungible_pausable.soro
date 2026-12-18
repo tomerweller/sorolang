@@ -32,13 +32,13 @@ contract PausableToken {
     }
     pub fn mint(to: Address, amount: i128) {
         check !paused() else EnforcedPause
-        auth require optional(admin) else trap
+        auth read admin else trap
         token.issue(to, amount)
     }
-    pub view fn paused() -> bool { return optional(stopped) ?? false }
+    pub view fn paused() -> bool { return read stopped ?? false }
     fn authorize(caller: Address) {
         auth caller
-        check caller == (require optional(admin) else trap) else Unauthorized
+        check caller == (read admin else trap) else Unauthorized
     }
     pub fn pause(caller: Address) {
         authorize(caller)

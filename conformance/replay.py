@@ -346,7 +346,7 @@ def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
         # Mirror the SDK's #[cfg(test)] accessor only for the upstream test client.
         src.write_text(src.read_text().rstrip().removesuffix("}") + """
     pub view fn get_allowance(from: Address, spender: Address) -> AllowanceValue? {
-        return optional(approvals[AllowanceDataKey(from: from, spender: spender)])
+        return read approvals[AllowanceDataKey(from: from, spender: spender)]
     }
 }
 """)

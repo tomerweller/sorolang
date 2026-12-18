@@ -56,10 +56,10 @@
     ///
     /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
     /// vault's underlying asset address has not been initialized.
-    pub view fn query_asset() -> Address { return require optional(underlying) else VaultAssetAddressNotSet }
+    pub view fn query_asset() -> Address { return read underlying else VaultAssetAddressNotSet }
     pub fn decimals() -> u32 {
         let base = call Token(query_asset()).decimals()
-        let extra = optional(offset) ?? 0
+        let extra = read offset ?? 0
         check base <= 4294967295 - extra else VaultTokenError.MathOverflow
         return base + extra
     }
@@ -81,7 +81,7 @@
     // The constructor caps the offset at ten. These powers fit in the
     // immediate representation, including 10^10.
     view fn virtual_shares() -> i128 {
-        let n = optional(offset) ?? 0
+        let n = read offset ?? 0
         check n <= 10 else VaultMaxDecimalsOffsetExceeded
         let a = if n >= 8 { 100000000i128 } else { 1i128 }
         let b = if bit_and(n, 4) != 0 { a * 10000i128 } else { a }

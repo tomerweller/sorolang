@@ -20,7 +20,7 @@ contract SacAdminGeneric {
         write operators[operator] = true
         write limits[operator] = Limit(max, curr)
     }
-    pub view fn get_sac_address() -> Address { return require optional(asset) else SACNotSet }
+    pub view fn get_sac_address() -> Address { return read asset else SACNotSet }
     pub fn assign_operator(operator: Bytes32) {
         auth self
         write operators[operator] = true
@@ -35,11 +35,11 @@ contract SacAdminGeneric {
     }
     pub fn update_minting_limit(operator: Bytes32, new_limit: i128) {
         auth self
-        let old = require optional(limits[operator]) else trap
+        let old = read limits[operator] else trap
         write limits[operator] = Limit(new_limit, get(old, 1))
     }
     fn charge(caller: Bytes32, amount: i128) {
-        let limit = require optional(limits[caller]) else trap
+        let limit = read limits[caller] else trap
         let next = get(limit, 1) + amount
         check next <= get(limit, 0) else MintingLimitExceeded
         write limits[caller] = Limit(get(limit, 0), next)
@@ -51,11 +51,11 @@ contract SacAdminGeneric {
         let arg = get(ctx.args, 1)
         let valid = if ctx.fn_name == 'set_authorized' { is_bool(arg) } else { is_i128(arg) }
         check valid else SACInvalidFnParam
-        check optional(operators[caller]) ?? false else Unauthorized
+        check read operators[caller] ?? false else Unauthorized
         if ctx.fn_name == 'mint' { charge(caller, arg as i128) }
     }
     fn chief_call(caller: Bytes32) {
-        check caller == (require optional(controller) else trap) else Unauthorized
+        check caller == (read controller else trap) else Unauthorized
     }
     fn authorize(caller: Bytes32, ctx: ContractContext) -> Bytes32 {
         check ctx.contract == get_sac_address() else SACAddressMismatch

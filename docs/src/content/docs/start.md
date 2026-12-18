@@ -27,7 +27,7 @@ Expect `1 tests passed` and `demo/main.wasm`. The scaffold puts the contract and
 ```soro template
 ```
 
-`instance` selects instance storage. `optional(count) ?? 0` returns zero for the missing key. Each call writes the new count and requests a TTL extension. Calls in one test share state; each test gets a fresh host.
+`instance` selects instance storage. `read count ?? 0` returns zero for the missing key. Each call writes the new count and requests a TTL extension. Calls in one test share state; each test gets a fresh host.
 
 Try removing `assert` from `assert increment() == 1`. Rerun `soro test demo/main.soro`: the runner reports `unused test expression` because a comparison alone checks nothing. Restore `assert` to check the result, or write `_ = increment()` to make the call and deliberately ignore its return value.
 

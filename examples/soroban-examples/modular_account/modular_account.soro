@@ -11,7 +11,7 @@ contract ModularAccount {
         return unit
     }
     view fn verify(acc: Unit, signer: Address, i: u32) -> Unit {
-        check present(members[signer]) else UnknownDelegate
+        check exists members[signer] else UnknownDelegate
         return unit
     }
     fn delegate(acc: Unit, signer: Address, i: u32) -> Unit {

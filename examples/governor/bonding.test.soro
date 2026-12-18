@@ -32,12 +32,12 @@ fixture emissions {
         write users[a] = UserEmissionData(index: idx,accrued: amount)
     }
     pub view fn result(a: Address) -> (i128,i128) {
-        let u = require optional(users[a]) else trap
+        let u = read users[a] else trap
         return (u.index,u.accrued)
     }
     pub view fn data() -> (i128,u64,u64,u64) {
-        let d = require optional(emission) else trap
-        let c = require optional(config) else trap
+        let d = read emission else trap
+        let c = read config else trap
         return (d.index,d.last_time,c.eps,c.expiration)
     }
 }

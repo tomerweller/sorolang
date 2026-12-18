@@ -14,29 +14,29 @@ contract Token {
     fn valid_expiry(n: i128, end: u32) { check n == 0i128 || end >= ledger_sequence else PastTimeNotAllowed }
     fn allowed(available: i128, amount: i128) { check available >= amount else InsufficientAllowance }
     fn funded(available: i128, amount: i128) { check available >= amount else InsufficientBalance }
-    fn keep(id: Address) { extend balances[id](threshold: 2592000, to: 3110400) }
+    fn keep(id: Address) { extend balances[id] to 3110400 threshold 2592000 }
     fn reduce(amount: i128) {}
     pub fn initialize(admin: Address, decimal: u32, name: String, symbol: String) {
         bump()
-        check !present(owner) else AlreadyInitialized
+        check !exists owner else AlreadyInitialized
         check decimal <= 255 else DecimalTooLarge
         write owner = admin
         write metadata = TokenMetadata(decimal: decimal, name: name, symbol: symbol)
     }
     pub fn mint(to: Address, amount: i128) {
         nonnegative(amount)
-        let admin = require optional(owner) else RoleNotFound
+        let admin = read owner else RoleNotFound
         auth admin
         credit(to, amount)
         emit(topics: ['mint', admin, to], data: amount)
     }
     fn before_move(from: Address, to: Address) {
-        let pool = require optional(owner) else RoleNotFound
+        let pool = read owner else RoleNotFound
         if from != pool { call Pool(pool).checkpoint_reward(self, from, as_u128(balance(from))) }
         if to != pool { call Pool(pool).checkpoint_reward(self, to, as_u128(balance(to))) }
     }
     fn after_move(from: Address, to: Address) {
-        let pool = require optional(owner) else RoleNotFound
+        let pool = read owner else RoleNotFound
         if from != pool { call Pool(pool).checkpoint_working_balance(self, from, as_u128(balance(from))) }
         if to != pool { call Pool(pool).checkpoint_working_balance(self, to, as_u128(balance(to))) }
     }

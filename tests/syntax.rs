@@ -8,7 +8,7 @@ fn absence_is_checked_once_at_the_requested_layer() {
         instance saved: u32?
         errors { Missing = 9 }
         fn tick() -> u32 {
-            let next = (optional(hits) ?? 0) + 1
+            let next = (read hits ?? 0) + 1
             write hits = next
             return next
         }
@@ -21,7 +21,7 @@ fn absence_is_checked_once_at_the_requested_layer() {
             check !is_some(result) else trap
             let values: [u32: u32?] = [1: none]
             write saved = require values[1] else Missing
-            return (optional(saved) ?? some(tick())) ?? 7
+            return (read saved ?? some(tick())) ?? 7
         }
         pub fn checked(v: u32?) -> u32 { return require v else Missing }
         pub view fn projected(v: [u32?], t: (u32?, bool)) -> u32 {
@@ -37,7 +37,14 @@ fn absence_is_checked_once_at_the_requested_layer() {
             let id = 1
             return (let local = m; let previous = local[id] ?? tick(); local[id] ?? previous)
         }
-        pub fn stored() -> u32? { return require optional(saved) else Missing }
+        pub fn stored() -> u32? { return read saved else Missing }
+        pub view fn has_saved() -> bool { return exists saved }
+        pub view fn same(v: u32?) {
+            check v == (read hits) else Missing
+        }
+        pub view fn positive() {
+            check read hits else Missing > 0 else trap
+        }
         pub fn absent() -> u32 {
             let m: [u32: u32] = [:]
             return require m[tick()] else Missing
@@ -52,11 +59,18 @@ fn absence_is_checked_once_at_the_requested_layer() {
             let id = 1
             return (let fallback = tick(); m[id] ?? fallback)
         }
-        pub view fn count() -> u32 { return optional(hits) ?? 0 }
+        pub view fn count() -> u32 { return read hits ?? 0 }
     }
     test "miss, present none, rollback and lazy authorization" {
         assert stored() fails Missing
+        assert !has_saved()
+        assert same(none) == unit
+        assert positive() fails Missing
         assert check_map() == 7
+        assert has_saved()
+        assert same(2) == unit
+        assert same(none) fails Missing
+        assert positive() == unit
         assert stored() == none
         assert count() == 2
         assert checked(none) fails Missing
@@ -85,20 +99,68 @@ fn absence_is_checked_once_at_the_requested_layer() {
         assert (m[2] ?? 9) == 9
     }"#;
     assert_eq!(run_tests(source).unwrap(), 1);
+    assert!(compile(&source.replace("read saved else Missing", "read saved")).is_err());
     for bad in [
         "require hits else trap",
         "hits ?? 0",
         "read_or(hits, 0)",
-        "unwrap(optional(hits))",
+        "optional(hits) ?? 0",
+        "require optional(hits) else trap",
+        "read(hits) ?? 0",
+        "if present(hits) { 1 } else { 0 }",
+        "if exists(hits) { 1 } else { 0 }",
+        "read hits else Unknown",
+        "unwrap(read hits)",
         "lookup([1: 2], 1, 3)",
         "require some(0) else Unknown",
-        "optional(hits) ?? false",
+        "read hits ?? false",
     ] {
         assert!(
-            compile(&source.replace("return optional(hits) ?? 0", &format!("return {bad}")))
-                .is_err(),
+            compile(&source.replace("return read hits ?? 0", &format!("return {bad}"))).is_err(),
             "{bad}"
         );
+    }
+}
+
+#[test]
+fn extension_evaluates_key_target_threshold_in_order_and_includes_the_boundary() {
+    let source = r#"contract Renew {
+        instance trace: u32
+        persistent rows[k: u32]: u32 key ['Row', k]
+        errors { First = 1, Second = 2 }
+        fn step(n: u32, value: u32) -> u32 {
+            write trace = (read trace ?? 0) * 10 + n
+            return value
+        }
+        pub fn renew(limit: u32) -> u32 {
+            write trace = 0
+            extend rows[step(1, 7)] to step(2, 900) threshold step(3, limit)
+            return read trace else trap
+        }
+        pub fn reject() {
+            extend instance to fail First threshold fail Second
+        }
+    }
+    test "target is absolute remaining TTL" {
+        env::ttl_limits(500, 100, 15000)
+        env::init()
+        let key = ['Row', 7]
+        env::store('Persistent', key, 1)
+        assert renew(498) == 123
+        assert env::ttl('Persistent', key) == 499
+        assert renew(499) == 123
+        assert env::ttl('Persistent', key) == 900
+        assert reject() fails First
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+    for bad in [
+        "(threshold: 499, to: 900)",
+        " to 900",
+        " threshold 499 to 900",
+        " to true threshold 499",
+        " to 900 threshold false",
+    ] {
+        assert!(compile(&source.replace(" to fail First threshold fail Second", bad)).is_err());
     }
 }
 
@@ -108,7 +170,7 @@ fn view_effects_and_exports_are_independent() {
     let source = "contract Counter {
         instance n: u32
         fn store() { write n = 1 }
-        view fn load() -> u32 { return optional(n) ?? 0 }
+        view fn load() -> u32 { return read n ?? 0 }
         pub fn reset() { store() }
         pub view fn total() -> u32 { return load() }
     }";
@@ -290,7 +352,7 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
         record Frame { old: [u128], length: i64 }
         instance calls: u32
         fn next() -> u32 {
-            let n = (optional(calls) ?? 0) + 1
+            let n = (read calls ?? 0) + 1
             write calls = n
             return n
         }
@@ -357,7 +419,7 @@ fn native_collections_are_typed_and_fallbacks_are_lazy() {
         record Quote { amount: i128, id: u32 }
         instance touches: u32
         fn miss() -> i128 {
-            write touches = (optional(touches) ?? 0)+1
+            write touches = (read touches ?? 0)+1
             return -1
         }
         pub fn price(k: Symbol, supplied: i128?) -> (i128, u32) {
@@ -422,7 +484,7 @@ fn typed_scenarios_preserve_exact_observations_and_mock_order() {
         pub fn add(owner: Address, n: u64) {
             auth owner
             check n > 0 else Empty
-            let next=(optional(counts[owner]) ?? 0)+n
+            let next=(read counts[owner] ?? 0)+n
             write counts[owner]=next
             emit Added(owner,next,none)
         }
@@ -484,15 +546,15 @@ fn repeated_deposits_and_skipped_fallbacks() {
         instance reads: u32
         persistent funds[id: u32]: u32 key ['funds', id]
         fn key() -> u32 {
-            write reads = (optional(reads) ?? 0) + 1
+            write reads = (read reads ?? 0) + 1
             return 7
         }
         pub fn deposit(n: u32) -> u32 {
-            let next = (optional(funds[key()]) ?? 0) + n
+            let next = (read funds[key()] ?? 0) + n
             write funds[7] = next
-            return optional(funds[7]) ?? 1 / 0
+            return read funds[7] ?? 1 / 0
         }
-        pub fn counted() -> u32 { return require optional(reads) else trap }
+        pub fn counted() -> u32 { return read reads else trap }
     }
     test "two deposits" {
         assert deposit(8) == 8
@@ -501,7 +563,7 @@ fn repeated_deposits_and_skipped_fallbacks() {
     }"#;
     assert_eq!(run_tests(source).unwrap(), 1);
     for bad in [
-        source.replace("optional(funds[key()]) ?? 0", "funds[key()] ?? 0"),
+        source.replace("read funds[key()] ?? 0", "funds[key()] ?? 0"),
         source.replace("write funds", "funds"),
         source.replace("reads", "instance"),
     ] {
@@ -518,7 +580,7 @@ fn records_branches_and_numeric_boundaries() {
     enum Rate: u32 { Low = 1, High = 42 }
     errors { Bad = 1 }
     pub fn deposit() -> u32 {
-        let old = Payment(amount: optional(balance) ?? 0, fee: 1)
+        let old = Payment(amount: read balance ?? 0, fee: 1)
         let next = Payment(amount: old.amount + STEP, ..old)
         write balance = next.amount
         return next.amount

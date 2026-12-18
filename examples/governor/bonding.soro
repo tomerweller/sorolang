@@ -11,7 +11,7 @@ contract BondingVotes {
     persistent emission: EmissionData key 'EMIS_DATA'
     persistent users[user: Address]: UserEmissionData key [user]
     pub fn initialize(token: Address, governor: Address, name: String, symbol: String) {
-        check !present(initialized) else AlreadyInitializedError
+        check !exists initialized else AlreadyInitializedError
         setup(governor,call Token(token).decimals(),name,symbol)
         write underlying = token
     }
@@ -19,7 +19,7 @@ contract BondingVotes {
         check amount >= 0i128 else NegativeAmountError
         auth from
         bump()
-        call Token(require optional(underlying) else trap).transfer(from,self,amount)
+        call Token(read underlying else trap).transfer(from,self,amount)
         change(from,amount)
         emit(topics: ['deposit',from],data: amount)
     }
@@ -28,14 +28,14 @@ contract BondingVotes {
         auth from
         bump()
         change(from,0i128-amount)
-        call Token(require optional(underlying) else trap).transfer(self,from,amount)
+        call Token(read underlying else trap).transfer(self,from,amount)
         emit(topics: ['withdraw',from],data: amount)
     }
     fn update(total: i128) -> i128 {
-        let cfg = require optional(config) else trap
-        let old = require optional(emission) else trap
-        extend config(threshold: 1900800,to: 2073600)
-        extend emission(threshold: 1900800,to: 2073600)
+        let cfg = read config else trap
+        let old = read emission else trap
+        extend config to 2073600 threshold 1900800
+        extend emission to 2073600 threshold 1900800
         let end = if ledger_timestamp > cfg.expiration { cfg.expiration } else { ledger_timestamp }
         let changed = old.last_time < cfg.expiration && ledger_timestamp != old.last_time && cfg.eps > 0u64 && total > 0i128
         let delta = if changed { mul_div((wide(end)-wide(old.last_time))*wide(cfg.eps),10000000i128,total) } else { 0i128 }
@@ -43,21 +43,21 @@ contract BondingVotes {
         return old.index+delta
     }
     fn accrue(user: Address, b: i128, supply_now: i128) {
-        if present(config) {
+        if exists config {
             let next = update(supply_now)
-            let old = optional(users[user]) ?? UserEmissionData(index: 0i128,accrued: 0i128)
+            let old = read users[user] ?? UserEmissionData(index: 0i128,accrued: 0i128)
             // A balance change at an already-settled index only renews the entry.
-            if old.index < next || !present(users[user]) {
+            if old.index < next || !exists users[user] {
                 let added = mul_div(b,next-old.index,10000000i128)
                 write users[user] = UserEmissionData(index: next,accrued: old.accrued+added)
             }
-            extend users[user](threshold: 1900800,to: 2073600)
+            extend users[user] to 2073600 threshold 1900800
         }
     }
     pub fn claim(address: Address) -> i128 {
         auth address
         accrue(address,read_balance(address),units(supply_word()))
-        let old = optional(users[address]) ?? UserEmissionData(index: 0i128,accrued: 0i128)
+        let old = read users[address] ?? UserEmissionData(index: 0i128,accrued: 0i128)
         if old.accrued > 0i128 {
             write users[address] = UserEmissionData(accrued: 0i128, ..old)
             change(address,old.accrued)
@@ -66,21 +66,21 @@ contract BondingVotes {
         return old.accrued
     }
     pub fn set_emis(tokens: i128, expiration: u64) {
-        let governor = require optional(gov) else trap
+        let governor = read gov else trap
         auth governor
-        call Token(require optional(underlying) else trap).transfer(governor,self,tokens)
+        call Token(read underlying else trap).transfer(governor,self,tokens)
         configure(units(supply_word()),tokens,expiration)
     }
     fn configure(total: i128, tokens: i128, expiration: u64) {
         check expiration > ledger_timestamp && tokens > 0i128 else InvalidEmissionConfigError
-        let old = optional(config) ?? EmissionConfig(expiration: 0u64,eps: 0u64)
+        let old = read config ?? EmissionConfig(expiration: 0u64,eps: 0u64)
         let carry = if old.expiration > ledger_timestamp { (wide(old.expiration)-wide(ledger_timestamp))*wide(old.eps) } else { 0i128 }
         let rate = as_u64((tokens+carry)/(wide(expiration)-wide(ledger_timestamp)))
-        let index = if present(config) { update(total) } else { 0i128 }
+        let index = if exists config { update(total) } else { 0i128 }
         write emission = EmissionData(index: index,last_time: ledger_timestamp)
         write config = EmissionConfig(expiration: expiration,eps: rate)
-        extend emission(threshold: 1900800,to: 2073600)
-        extend config(threshold: 1900800,to: 2073600)
+        extend emission to 2073600 threshold 1900800
+        extend config to 2073600 threshold 1900800
         emit(topics: ['set_emissions',rate,expiration],data: unit)
     }
 }

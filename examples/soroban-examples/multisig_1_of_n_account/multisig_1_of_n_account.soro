@@ -12,7 +12,7 @@ contract OneOfN {
         return unit
     }
     authorize(signature_payload: Bytes32, signature: Signature, auth_context: [Context]) -> Unit throws Error {
-        check present(keys[signature.public_key]) else UnknownSigner
+        check exists keys[signature.public_key] else UnknownSigner
         verify_ed25519(signature.public_key, signature_payload, signature.signature)
         return unit
     }

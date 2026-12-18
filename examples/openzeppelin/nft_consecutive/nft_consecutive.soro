@@ -13,9 +13,9 @@ contract Consecutive {
         write metadata = Metadata(base_uri: uri, name: name, symbol: symbol)
     }
     pub fn mint_range(to: Address, amount: u32) -> u32 {
-        auth (require optional(issuer) else trap)
+        auth (read issuer else trap)
         check amount > 0 && amount <= 32000 else InvalidAmount
-        let first = optional(next) ?? 0
+        let first = read next ?? 0
         check first <= 4294967295 - amount else TokenIDsAreDepleted
         write next = first + amount
         credit(to, amount)

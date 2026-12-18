@@ -65,14 +65,14 @@
         authorize()
         set_topics(claim_topics_and_issuers)
     }
-    pub view fn identity_registry_storage() -> Address { return require optional(registry) else IdentityRegistryStorageNotSet }
+    pub view fn identity_registry_storage() -> Address { return read registry else IdentityRegistryStorageNotSet }
     /// Returns the Claim Topics and Issuers contract linked to the token.
     ///
     /// # Errors
     ///
     /// * [`crate::rwa::RWAError::ClaimTopicsAndIssuersNotSet`] - When the claim
     /// topics and issuers contract is not set.
-    pub view fn claim_topics_and_issuers() -> Address { return require optional(topics) else ClaimTopicsAndIssuersNotSet }
+    pub view fn claim_topics_and_issuers() -> Address { return read topics else ClaimTopicsAndIssuersNotSet }
     pub fn recovery_target(old_account: Address) -> Address? {
         return call Registry(identity_registry_storage()).get_recovered_to(old_account)
     }

@@ -16,7 +16,7 @@ contract AccountFactory {
     }
     /// Returns the hash of the account wasm that every deployment
     /// instantiates.
-    pub view fn pinned_account_wasm_hash() -> Bytes32 { return require optional(pinned) else trap }
+    pub view fn pinned_account_wasm_hash() -> Bytes32 { return read pinned else trap }
     view fn insert(signers: [Signer: bool], signer: Signer, i: u32) -> [Signer: bool] {
         return put(signers, signer, true)
     }

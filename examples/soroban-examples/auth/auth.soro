@@ -5,7 +5,7 @@ contract IncrementContract {
     /// Increment increments a counter for the user, and returns the value.
     pub fn increment(user: Address, value: u32) -> u32 {
         auth user
-        let next = (optional(totals[user]) ?? 0) + value
+        let next = (read totals[user] ?? 0) + value
         write totals[user] = next
         return next
     }

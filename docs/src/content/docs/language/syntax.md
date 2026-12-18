@@ -40,11 +40,11 @@ contract Score {
     instance best: u32
     pub fn submit(n: u32) -> u32 {
         check n <= 100 else TooHigh
-        if n > optional(best) ?? 0 { write best = n }
-        return optional(best) ?? 0
+        if n > read best ?? 0 { write best = n }
+        return read best ?? 0
     }
     spec {
-        invariant optional(best) ?? 0 <= 100
+        invariant read best ?? 0 <= 100
         rule reachable(n: u32) {
             assume n == 100
             call submit(n)
@@ -52,7 +52,7 @@ contract Score {
         }
         submit(n) {
             ensures result >= n
-            ensures result >= old(optional(best) ?? 0)
+            ensures result >= old(read best ?? 0)
         }
     }
 }
@@ -68,9 +68,9 @@ test "a lower score cannot replace the best" {
 - Name each specified public method once. Bind its parameters in order, without types. Names are local to the specification: `identity(x) { ensures result == x }` works even when the implementation calls its parameter `result`. All `ensures` clauses must hold. Use an invariant for initial state and a test for constructor arguments and errors.
 - Inside `ensures`, `result` names the return value and is reserved. Reads use the post-state unless wrapped in `old(...)`. You cannot nest `old` or use `result` or `authorized(...)` inside it. `authorized(a)` asks whether the call requested authorization from `a`, not which arguments were signed.
 - Expressions support mathematical integers, `bool` and `Address`, comparisons, `+`, `-`, `*`, `!`, `&&`, `||` and `if … { … } else { … }`. Use contract constants or unsuffixed numbers for mathematical predicates. An explicit suffix must fit its type, but arithmetic and equality still use mathematical values. You must list a `MuxedAddress` parameter but cannot use its value in a native expression. [Test muxed IDs directly](/test-reference/#values-and-assertions).
-- Use `optional(location) ?? fallback` for instance and persistent storage. A public getter that returns `optional(location) ?? fallback` with its parameters as keys and a literal default can stand for the read. The observer reads snapshots without executing the getter or renewing TTL. A stored address may also appear in `authorized(old(owner))`; absence fails that condition. Temporary storage and expiry are tested on the local host rather than in `spec` blocks.
+- Use `read location ?? fallback` for instance and persistent storage. A public getter that returns `read location ?? fallback` with its parameters as keys and a literal default can stand for the read. The observer reads snapshots without executing the getter or renewing TTL. A stored address may also appear in `authorized(old(owner))`; absence fails that condition. Temporary storage and expiry are tested on the local host rather than in `spec` blocks.
 
-Use `present(entry)` to distinguish absence from a stored default. `old(present(entry))` inspects the state before the call. For an unindexed record with an address field, `authorized(current.seller)` checks the seller at return; `authorized(old(current.seller))` checks the seller before the call.
+Use `exists entry` to distinguish absence from a stored default. `old(exists entry)` inspects the state before the call. For an unindexed record with an address field, `authorized(current.seller)` checks the seller at return; `authorized(old(current.seller))` checks the seller before the call.
 
 `rule name(parameter: Type, ...) { ... }` describes a symbolic scenario. Use `assume` to restrict inputs, `let` to bind values and `call` to invoke a method. End with `assert condition` for successful sequences, `satisfy condition` for an existential witness or `rejects` for non-return of the last call. Only the prover runs [named rules](/verification/); `test` and `verify --quick` do not.
 
