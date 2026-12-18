@@ -872,6 +872,7 @@ fn only_map_events_omit_absent_fields() {
 #[test]
 fn event_declarations_enforce_the_published_shape() {
     for (declaration, call) in [
+        ("private event A('a') single { n: u32 }", "emit A(1)"),
         ("event A('a') single { n: u32 }", "emit A(true)"),
         ("event A('a') vec { topic n: u32 }", "emit A()"),
         ("event A('a', 'b', 'c') {}", "emit A()"),
