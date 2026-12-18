@@ -1,36 +1,36 @@
-account	account/account.soro	1
+account	soroban-examples/account/account.soro	1
   test::test_token_auth
-alloc	alloc/alloc.soro	1
+alloc	soroban-examples/alloc/alloc.soro	1
   test::test
-atomic_multiswap	atomic_multiswap/atomic_multiswap.soro	2
+atomic_multiswap	soroban-examples/atomic_multiswap/atomic_multiswap.soro	2
   test::test_atomic_multi_swap
   test::test_multi_swap_with_duplicate_account
-atomic_swap	swap/sdk_swap.soro	1
+atomic_swap	soroban-examples/atomic_swap/sdk_swap.soro	1
   test::test_atomic_swap
-auth	auth/auth.soro	1
+auth	soroban-examples/auth/auth.soro	1
   test::test
-bls_signature	bls_signature/bls_signature.soro	1
+bls_signature	soroban-examples/bls_signature/bls_signature.soro	1
   test::test
-cross_contract/contract_a	cross_contract/contract_a.soro	dependency
-cross_contract/contract_b	cross_contract/contract_b.soro	1
+cross_contract/contract_a	soroban-examples/cross_contract/contract_a.soro	dependency
+cross_contract/contract_b	soroban-examples/cross_contract/contract_b.soro	1
   test::test
-custom_types	custom_types/custom_types.soro	1
+custom_types	soroban-examples/custom_types/custom_types.soro	1
   test::test
-deep_contract_auth	deep_contract_auth/deep_contract_auth.soro	1
+deep_contract_auth	soroban-examples/deep_contract_auth/deep_contract_auth.soro	1
   test::test
-deployer/contract	deployer/contract.soro	dependency
-deployer/deployer	deployer/deployer.soro	1
+deployer/contract	soroban-examples/deployer/contract.soro	dependency
+deployer/deployer	soroban-examples/deployer/deployer.soro	1
   test::test
-errors	errors/errors.soro	2
+errors	soroban-examples/errors/errors.soro	2
   test::test
   test::test_panic - should panic
-eth_abi	eth_abi/eth_abi.soro	1
+eth_abi	soroban-examples/eth_abi/eth_abi.soro	1
   test::test_exec
-events	events/events.soro	1
+events	soroban-examples/events/events.soro	1
   test::test
-fuzzing	fuzzing/fuzzing.soro	1
+fuzzing	soroban-examples/fuzzing/fuzzing.soro	1
   proptest::test
-groth16_verifier/contracts/bls12_381_verifier	groth16/bls12_381.soro	10
+groth16_verifier/contracts/bls12_381_verifier	soroban-examples/groth16/bls12_381.soro	10
   caller_accepts_largest_canonical_public_input
   caller_rejects_noncanonical_public_input - should panic
   rejects_arkworks_fixture_with_wrong_public_signal
@@ -41,58 +41,58 @@ groth16_verifier/contracts/bls12_381_verifier	groth16/bls12_381.soro	10
   verifies_arkworks_fixture_with_supplied_vk
   verifies_circom_fixture_with_supplied_vk
   verifies_gnark_fixture_with_supplied_vk
-groth16_verifier/contracts/bn254_verifier	groth16/bn254.soro	6
+groth16_verifier/contracts/bn254_verifier	soroban-examples/groth16/bn254.soro	6
   caller_accepts_largest_canonical_public_input
   caller_rejects_noncanonical_public_input - should panic
   rejects_gnark_fixture_with_wrong_public_signal
   rejects_wrong_public_signal_count
   supplied_verification_key_is_used_without_admin_or_storage
   verifies_gnark_fixture_with_supplied_vk
-hello_world	hello_world/hello_world.soro	1
+hello_world	soroban-examples/hello_world/hello_world.soro	1
   test::test
-import_ark_bn254	import_ark_bn254/import_ark_bn254.soro	2
+import_ark_bn254	soroban-examples/import_ark_bn254/import_ark_bn254.soro	2
   test::test_running_contract_as_native
   test::test_running_contract_as_wasm
-increment	counter/counter.soro	1
+increment	soroban-examples/counter/counter.soro	1
   test::test
-increment_with_fuzz	counter/counter.soro	1
+increment_with_fuzz	soroban-examples/counter/counter.soro	1
   test::test
-increment_with_pause	increment_with_pause/increment_with_pause.soro	3
+increment_with_pause	soroban-examples/increment_with_pause/increment_with_pause.soro	3
   test_mock::test_notpaused
   test_mock::test_paused
   test_real::test
-liquidity_pool	liquidity_pool/liquidity_pool.soro	3
+liquidity_pool	soroban-examples/liquidity_pool/liquidity_pool.soro	3
   test::deposit_amount_zero_should_panic - should panic
   test::swap_reserve_one_nonzero_other_zero - should panic
   test::test
-logging	logging/logging.soro	1
+logging	soroban-examples/logging/logging.soro	1
   test::test
-merkle_distribution	merkle_distribution/merkle_distribution.soro	3
+merkle_distribution	soroban-examples/merkle_distribution/merkle_distribution.soro	3
   test::test_bad_claim - should panic
   test::test_double_claim - should panic
   test::test_valid_claim
-mint-lock	mint_lock/mint_lock.soro	2
+mint-lock	soroban-examples/mint_lock/mint_lock.soro	2
   test::test
   test::test_disallow_negative
-ml_dsa_account	ml_dsa_account/ml_dsa_account.soro	4
+ml_dsa_account	soroban-examples/ml_dsa_account/ml_dsa_account.soro	4
   test::test_signature_by_other_key
   test::test_signature_of_other_payload
   test::test_signature_with_non_empty_context
   test::test_valid_signature
-modular_account	modular_account/modular_account.soro	3
+modular_account	soroban-examples/modular_account/modular_account.soro	3
   test::test
   test::test_empty_delegates_is_rejected
   test::test_unknown_delegate_is_rejected
-multisig_1_of_n_account/contract	multisig_1_of_n_account/multisig_1_of_n_account.soro	4
+multisig_1_of_n_account/contract	soroban-examples/multisig_1_of_n_account/multisig_1_of_n_account.soro	4
   test::test_1of2_failed_verification
   test::test_1of2_invalid_signature_structure
   test::test_1of2_success
   test::test_1of2_unknown_signer
-other_custom_types	other_custom_types/other_custom_types.soro	1
+other_custom_types	soroban-examples/other_custom_types/other_custom_types.soro	1
   test::test
-pause	pause/pause.soro	1
+pause	soroban-examples/pause/pause.soro	1
   test::test
-privacy-pools/contract	privacy_pools/privacy_pools.soro	9
+privacy-pools/contract	soroban-examples/privacy_pools/privacy_pools.soro	9
   test::test_contract_initialization
   test::test_deposit_and_withdraw_correct_proof
   test::test_deposit_and_withdraw_wrong_proof
@@ -102,31 +102,31 @@ privacy-pools/contract	privacy_pools/privacy_pools.soro	9
   test::test_withdraw_insufficient_balance
   test::test_withdraw_requires_association_root - should panic
   test::test_withdraw_without_association_set - should panic
-simple_account	simple_account/simple_account.soro	1
+simple_account	soroban-examples/simple_account/simple_account.soro	1
   test::test_account
-single_offer	single_offer/single_offer.soro	1
+single_offer	soroban-examples/single_offer/single_offer.soro	1
   test::test
-timelock	timelock/timelock.soro	6
+timelock	soroban-examples/timelock/timelock.soro	6
   test::test_deposit_after_claim_not_possible - should panic
   test::test_deposit_and_claim
   test::test_double_claim_not_possible - should panic
   test::test_double_deposit_not_possible - should panic
   test::test_out_of_time_bound_claim_not_possible - should panic
   test::test_unauthorized_claim_not_possible - should panic
-token	reference_token/reference_token.soro	6
+token	soroban-examples/reference_token/reference_token.soro	6
   test::decimal_is_over_eighteen - should panic
   test::test
   test::test_burn
   test::test_zero_allowance
   test::transfer_from_insufficient_allowance - should panic
   test::transfer_insufficient_balance - should panic
-ttl	ttl/ttl.soro	3
+ttl	soroban-examples/ttl/ttl.soro	3
   test::test_extend_ttl_behavior
   test::test_persistent_entry_auto_restored
   test::test_temp_entry_removal
-upgradeable_contract/new_contract	upgrade/new_contract.soro	dependency
-upgradeable_contract/old_contract	upgrade/old_contract.soro	1
+upgradeable_contract/new_contract	soroban-examples/upgrade/new_contract.soro	dependency
+upgradeable_contract/old_contract	soroban-examples/upgrade/old_contract.soro	1
   test::test
-workspace/contract_a	cross_contract/contract_a.soro	dependency
-workspace/contract_b	cross_contract/contract_b.soro	1
+workspace/contract_a	soroban-examples/cross_contract/contract_a.soro	dependency
+workspace/contract_b	soroban-examples/cross_contract/contract_b.soro	1
   test::test

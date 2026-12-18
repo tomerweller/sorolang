@@ -4,7 +4,7 @@ title: Authorization
 
 `auth user` asks the host to verify an `Address` for the current invocation. A caller-supplied address alone establishes no authority. To restrict an operation to an administrator, read the stored administrator and authorize that address.
 
-```soro example=deployer/deployer.soro
+```soro example=soroban-examples/deployer/deployer.soro
 ```
 
 ## Scoped authorization
@@ -20,7 +20,7 @@ Each trader commits to the assets, their offer and their own minimum receipt. Th
 
 The host calls `authorize(payload: Bytes32, signatures: T, contexts: [Any])` with no result or a [fallible signature](/language/events/#reject-an-invocation) such as `-> Unit throws Error`. The contract chooses the signature type. Import [Stellar authentication contexts](/library/accounts/#stellar-authentication-contexts) to use `[Context]` instead. A successful return accepts authorization; reject invalid inputs before returning.
 
-```soro example=modular_account/modular_account.soro
+```soro example=soroban-examples/modular_account/modular_account.soro
 ```
 
 This example requires at least one delegate, validates membership for the whole list, then delegates each authorization. For contract-initiated nested calls see [authorization built-ins](/library/builtins/#invocations-and-lifecycle).

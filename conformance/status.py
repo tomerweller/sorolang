@@ -10,7 +10,7 @@ import sys
 from build_times import SNAPSHOT, summarize
 from measurements import check_costs, soro_sources
 from sizes import TABLE, build_tools, matched, replay_sizes, table_row
-from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, source_size, rust_sources
+from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
 
 def contract(case, files, crate, reference, evidence):
@@ -132,10 +132,7 @@ os.chdir(ROOT)
 build_tools()
 for key in REPOS:
     repo = ensure_source(key)
-    for line in Path(f"conformance/{key}-tests.txt").read_text().splitlines():
-        if line.startswith(" "):
-            continue
-        case, source, _ = line.split("\t")
+    for case, source in matched_sources(key):
         files = [Path("examples", source)]
         if case not in sizes:
             raise SystemExit(f"Missing replay size: {case}")

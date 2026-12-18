@@ -47,7 +47,7 @@ fn swap_fixture(wasm: &[u8]) -> (Env, Address, soroban_sdk::Vec<Val>) {
 #[ignore = "requires pinned atomic_swap.wasm"]
 fn signed_swaps() {
     for source in [
-        include_str!("../examples/swap/sdk_swap.soro"),
+        include_str!("../examples/soroban-examples/atomic_swap/sdk_swap.soro"),
         include_str!("../examples/swap/swap.soro"),
     ] {
         signed_swap_cases(source);
@@ -451,12 +451,13 @@ fn trace_examples() {
     for case in ["errors", "events", "ttl", "swap", "sdk_swap"] {
         let swap = matches!(case, "swap" | "sdk_swap");
         let reference = if swap { "atomic_swap" } else { case };
-        let folder = if swap { "swap" } else { case };
+        let source = match case {
+            "swap" => "examples/swap/swap.soro".to_owned(),
+            "sdk_swap" => "examples/soroban-examples/atomic_swap/sdk_swap.soro".to_owned(),
+            _ => format!("examples/soroban-examples/{case}/{case}.soro"),
+        };
         let modules = [
-            soro::compile(
-                &std::fs::read_to_string(format!("examples/{folder}/{case}.soro")).unwrap(),
-            )
-            .unwrap(),
+            soro::compile(&std::fs::read_to_string(source).unwrap()).unwrap(),
             std::fs::read(format!("target/reference/{reference}.wasm")).unwrap(),
         ];
         let [s, r] = modules.map(|m| {
@@ -504,7 +505,7 @@ fn token_model() {
     use soroban_sdk::{MuxedAddress, testutils::MuxedAddress as _};
     let modules = [
         soro::compile(include_str!(
-            "../examples/reference_token/reference_token.soro"
+            "../examples/soroban-examples/reference_token/reference_token.soro"
         ))
         .unwrap(),
         std::fs::read("target/reference/token.wasm").unwrap(),
@@ -591,7 +592,7 @@ fn token_model() {
 #[ignore = "requires pinned auth.wasm"]
 fn stateful() {
     let modules = [
-        soro::compile(include_str!("../examples/auth/auth.soro")).unwrap(),
+        soro::compile(include_str!("../examples/soroban-examples/auth/auth.soro")).unwrap(),
         soro::compile(include_str!("../examples/tallies/tallies.soro")).unwrap(),
         std::fs::read("target/reference/auth.wasm").unwrap(),
     ];

@@ -31,7 +31,7 @@ fn expected(count: u32, cliff: u32) -> ScVal {
 #[test]
 #[ignore = "requires pinned Stellar alloc WASM; run via conformance/allocation.py"]
 fn paired_allocation_limits() {
-    let root = Path::new("examples/alloc");
+    let root = Path::new("examples/soroban-examples/alloc");
     let src = std::fs::read_to_string(root.join("alloc.soro")).unwrap();
     let sdk = std::fs::read("target/reference/matched/alloc/reference.wasm").unwrap();
     let (contract, _) = syntax::parse_suite(&src, root).unwrap();

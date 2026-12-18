@@ -2,9 +2,8 @@
 //! implementation as an independent control and cost comparison.
 use super::*;
 
-const CHILD: &str = "../swap/sdk_swap.soro";
-const MULTI: &str = "examples/atomic_multiswap/atomic_multiswap.soro";
-const SDK_SWAP: &str = "examples/swap/sdk_swap.soro";
+const CHILD: &str = "../atomic_swap/sdk_swap.soro";
+const MULTI: &str = "examples/soroban-examples/atomic_multiswap/atomic_multiswap.soro";
 const MULTI_CASE: &str = "atomic_multiswap::test::test_atomic_multi_swap";
 
 fn workload(path: &Path, label: &str) -> syntax::TestCase {
@@ -66,18 +65,18 @@ fn paired_sdk_sibling() {
     let path = Path::new(SDK_SWAP);
     let root = path.parent().unwrap();
     let sibling = Pair::load_as("atomic_swap", "sdk_swap", path, &mut gaps).unwrap();
-    let numbered = root.join("swap.soro");
-    let control = compile(&numbered, sibling.protocol);
+    let numbered = Path::new(NUMBERED_SWAP);
+    let control = compile(numbered, sibling.protocol);
     assert_ne!(
         abi::sha256(&control.wasm),
         abi::sha256(&sibling.program.wasm)
     );
     println!("CONTROL numbered_swap {}", abi::sha256(&control.wasm));
-    let success = workload(&numbered, "atomic_swap::test::test_atomic_swap");
+    let success = workload(numbered, "atomic_swap::test::test_atomic_swap");
     let run = |wasm: &[u8]| {
         measure(
             wasm,
-            root,
+            numbered.parent().unwrap(),
             sibling.protocol,
             "numbered_swap",
             &control.schema,
@@ -172,7 +171,7 @@ fn numbered_swap_cannot_supply_sibling_fills() {
     let path = Path::new(MULTI);
     let root = path.parent().unwrap();
     let parent = compile(path, 30);
-    let numbered = compile(&root.join("../swap/swap.soro"), 30);
+    let numbered = compile(Path::new(NUMBERED_SWAP), 30);
     let sibling = compile(Path::new(SDK_SWAP), 30);
     let bindings = BTreeMap::from([(CHILD, numbered.wasm.as_slice())]);
     let mut t = Test::new(&parent.wasm, &parent.schema, root, 30).unwrap();

@@ -94,7 +94,7 @@ fn run(wasm: &[u8], root: &Path, schema: &syntax::Contract, checks: &[Expr]) -> 
 #[test]
 #[ignore = "requires pinned Stellar account WASM; run via conformance/security.py"]
 fn account_security() {
-    let root = Path::new("examples/account");
+    let root = Path::new("examples/soroban-examples/account");
     let (src, protocol) = suite_source(&root.join("account.soro")).unwrap();
     assert_eq!(protocol, 30);
     let (mut contract, _) = syntax::parse_suite(&src, root).unwrap();

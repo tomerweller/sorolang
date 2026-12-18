@@ -13,7 +13,7 @@ import tempfile
 from time import perf_counter_ns
 import tomllib
 
-from upstream import ROOT, REFERENCE, PINS, exports, source_tree
+from upstream import ROOT, REFERENCE, PINS, exports, matched_sources, source_tree
 
 # The five source pairs on the comparison page. Account is not included:
 # its __check_auth uses different SDK and Soro argument and result types.
@@ -125,8 +125,7 @@ def summarize(data):
 
 def benchmark(upstream, work):
     os.environ.update(CARGO_NET_OFFLINE="true", CARGO_TARGET_DIR=str(work / "target"))
-    paths = dict(line.split("\t")[:2] for line in (ROOT / "conformance/stellar-tests.txt")
-                 .read_text().splitlines() if "\t" in line)
+    paths = dict(matched_sources("stellar"))
     cpu = platform.processor()
     if platform.system() == "Linux":
         info = Path("/proc/cpuinfo").read_text().splitlines()

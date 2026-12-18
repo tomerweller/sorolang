@@ -47,7 +47,7 @@ export function expand(node) {
   if (meta === 'template') return source('src/template.soro').trimEnd();
   if (meta.startsWith('example=')) {
     const path = meta.slice(8);
-    if (!/^(?:\w+\/)*\w+(?:\.test)?\.soro$/.test(path)) throw Error(`Bad example: ${path}`);
+    if (!/^(?:[\w-]+\/)*\w+(?:\.test)?\.soro$/.test(path)) throw Error(`Bad example: ${path}`);
     return source(`examples/${path}`).trimEnd();
   }
   if (meta.startsWith('api=')) {

@@ -1,4 +1,4 @@
-UNRESOLVED account examples/account/account.soro protocol=30 sdk=c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f
+UNRESOLVED account examples/soroban-examples/account/account.soro protocol=30 sdk=c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f
 contract spec mismatch
 Soro {"function_v0":{"doc":"","name":"__check_auth","inputs":[{"doc":"","name":"signature_payload","type":{"bytes_n":{"n":32}}},{"doc":"","name":"signatures","type":{"vec":{"element_type":{"udt":{"name":"AccSignature"}}}}},{"doc":"","name":"auth_context","type":{"vec":{"element_type":"val"}}}],"outputs":[]}}
 Soro {"function_v0":{"doc":"","name":"__constructor","inputs":[{"doc":"","name":"keys","type":{"vec":{"element_type":{"bytes_n":{"n":32}}}}}],"outputs":[]}}
@@ -13,7 +13,7 @@ SDK {"udt_union_v0":{"doc":"Context of a single authorized call performed by an 
 SDK {"udt_union_v0":{"doc":"Contract executable used for creating a new contract and used in\\n`CreateContractHostFnContext`.","lib":"","name":"ContractExecutable","cases":[{"tuple_v0":{"doc":"Executable specified by the contract instance as a specific Wasm contract code entry identified by its Wasm sha256 hash.","name":"Wasm","type":[{"bytes_n":{"n":32}}]}},{"tuple_v0":{"doc":"Executable reference via a persistent storage entry owned by this contract or another contract.","name":"ExternalRef","type":[{"udt":{"name":"ContractExecutableRef"}}]}}]}}
 SDK {"udt_error_enum_v0":{"doc":"","lib":"","name":"AccError","cases":[{"doc":"","name":"NotEnoughSigners","value":1},{"doc":"","name":"NegativeAmount","value":2},{"doc":"","name":"BadSignatureOrder","value":3},{"doc":"","name":"UnknownSigner","value":4}]}}
 
-UNRESOLVED alloc examples/alloc/alloc.soro protocol=30 sdk=cb3d5d3b00812a8712465baf756b3ffc476cb57e6d36a7c8f02a3052be5e54bf
+UNRESOLVED alloc examples/soroban-examples/alloc/alloc.soro protocol=30 sdk=cb3d5d3b00812a8712465baf756b3ffc476cb57e6d36a7c8f02a3052be5e54bf
 contract spec mismatch
 Soro {"function_v0":{"doc":"","name":"sum","inputs":[{"doc":"","name":"count","type":"u32"}],"outputs":["u32"]}}
 SDK {"function_v0":{"doc":"Allocates a temporary vector holding values (0..count), then computes and returns their sum.","name":"sum","inputs":[{"doc":"","name":"count","type":"u32"}],"outputs":["u32"]}}
@@ -30,7 +30,7 @@ Soro {"function_v0":{"doc":"","name":"increment","inputs":[{"doc":"","name":"use
 Soro {"function_v0":{"doc":"","name":"total","inputs":[{"doc":"","name":"user","type":"address"}],"outputs":["u32"]}}
 SDK {"function_v0":{"doc":"Increment increments a counter for the user, and returns the value.","name":"increment","inputs":[{"doc":"","name":"user","type":"address"},{"doc":"","name":"value","type":"u32"}],"outputs":["u32"]}}
 
-UNRESOLVED deep_contract_auth examples/deep_contract_auth/a.soro protocol=30 sdk=45943c7a494e041a66b6c6eacc02eb6ed5606a5b3c1b8321758317cbf0084c31
+UNRESOLVED deep_contract_auth examples/soroban-examples/deep_contract_auth/a.soro protocol=30 sdk=45943c7a494e041a66b6c6eacc02eb6ed5606a5b3c1b8321758317cbf0084c31
 raw function export mismatch
 SDK export "authorized_fn_b": FuncType { params: [I64, I64], results: [I64] }
 SDK export "authorized_fn_c": FuncType { params: [I64], results: [I64] }

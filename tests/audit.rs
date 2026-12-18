@@ -5,7 +5,7 @@ use std::path::Path;
 fn audit_lock_is_optional_and_independent_of_proofs() {
     let dir = std::env::temp_dir().join(format!("soro-audit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let src = include_str!("../examples/counter/counter.soro");
+    let src = include_str!("../examples/soroban-examples/counter/counter.soro");
     let run = |text: &str, flags: &[&str]| {
         std::fs::write(dir.join("main.soro"), text).unwrap();
         std::process::Command::new(env!("CARGO_BIN_EXE_soro"))
@@ -63,7 +63,7 @@ fn audit(src: &str) -> String {
 
 #[test]
 fn authority_must_precede_the_site_and_cover_the_hash() {
-    let good = include_str!("../examples/upgrade/old_contract.soro");
+    let good = include_str!("../examples/soroban-examples/upgrade/old_contract.soro");
     let report = audit(good);
     assert!(report.contains("upgrade new_wasm_hash after stored(owner) for invocation"));
     assert!(!report.contains("review upgrade-authority"));
@@ -120,7 +120,7 @@ fn public_writes_are_reviewable_not_forbidden() {
     assert!(!report.contains("mapping-authority"));
     let unguarded = audit(&tally.replace("auth user", ""));
     assert!(unguarded.contains("mapping-authority") && unguarded.contains("public-mutation"));
-    let counter = include_str!("../examples/counter/counter.soro");
+    let counter = include_str!("../examples/soroban-examples/counter/counter.soro");
     assert!(!audit(counter).contains("mapping-authority"));
     assert!(audit(&counter.replace("to: 100", "to: 50")).contains("ineffective-ttl"));
     assert!(!audit(counter).contains("ineffective-ttl"));

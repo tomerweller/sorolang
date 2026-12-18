@@ -42,13 +42,14 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
         _ => case,
     };
     let folder = match name {
-        "sdk_swap" => "swap",
+        "sdk_swap" => "atomic_swap",
         "contract_a" | "contract_b" => "cross_contract",
         "contract" => "deployer",
         "old_contract" | "new_contract" => "upgrade",
         _ => name,
     };
-    let src = std::fs::read_to_string(format!("examples/{folder}/{name}.soro")).unwrap();
+    let src =
+        std::fs::read_to_string(format!("examples/soroban-examples/{folder}/{name}.soro")).unwrap();
     let bytes = soro::compile(&src).unwrap();
     if std::env::var_os("SORO_DIFFERENTIAL").is_some() {
         use sha2::{Digest, Sha256};

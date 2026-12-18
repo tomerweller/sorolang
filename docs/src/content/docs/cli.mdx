@@ -14,10 +14,10 @@ Run `soro --help` for this list. Commands that accept a `.soro` file default to 
 ## Build
 
 ```sh
-soro check examples/counter/counter.soro
-soro build examples/counter/counter.soro
-soro build examples/counter/counter.soro --protocol 28
-soro build examples/counter/counter.soro --out target/counter.wasm
+soro check examples/soroban-examples/counter/counter.soro
+soro build examples/soroban-examples/counter/counter.soro
+soro build examples/soroban-examples/counter/counter.soro --protocol 28
+soro build examples/soroban-examples/counter/counter.soro --out target/counter.wasm
 ```
 
 Generated WASM and lock files replace regular files at the destination. Soro rejects symbolic links as output paths. Replacing a hard link leaves other names for the old file intact.
@@ -26,7 +26,7 @@ Generated WASM and lock files replace regular files at the destination. Soro rej
 
 ## Develop
 
-`soro audit examples/upgrade/old_contract.soro` shows possible storage changes, authorization scopes, TTL renewals, events, external calls and upgrades. `review` lines are advisory. `--lock` saves or replaces an optional `.audit.lock` for static effects. A plain `audit` fails on source errors or a changed baseline. The command needs no prover installation. Use `soro analyze` for the compact effect sets, including private helpers.
+`soro audit examples/soroban-examples/upgrade/old_contract.soro` shows possible storage changes, authorization scopes, TTL renewals, events, external calls and upgrades. `review` lines are advisory. `--lock` saves or replaces an optional `.audit.lock` for static effects. A plain `audit` fails on source errors or a changed baseline. The command needs no prover installation. Use `soro analyze` for the compact effect sets, including private helpers.
 
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
 Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-discovery) is an error.

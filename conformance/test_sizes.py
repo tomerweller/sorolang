@@ -21,7 +21,7 @@ class Sizes(unittest.TestCase):
     def test_real_artifact_and_same_length_drift(self):
         build_tools()
         with TemporaryDirectory(dir=ROOT / "target") as folder:
-            soro = compile_module(ROOT / "examples/counter/counter.soro", Path(folder) / "s.wasm")
+            soro = compile_module(ROOT / "examples/soroban-examples/counter/counter.soro", Path(folder) / "s.wasm")
             reference = Path(folder) / "r.wasm"
             original = soro.read_bytes()
             # A valid additional custom section: id, length, name length, name.

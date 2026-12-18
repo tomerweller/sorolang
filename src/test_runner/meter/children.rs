@@ -138,7 +138,7 @@ fn edges(case: &str) -> &'static [Edge] {
     match case {
         "cross_contract/contract_b" => &[("contract_a.soro", "cross_contract/contract_a")],
         "workspace/contract_b" => &[("contract_a.soro", "workspace/contract_a")],
-        "atomic_multiswap" => &[("../swap/sdk_swap.soro", "atomic_swap")],
+        "atomic_multiswap" => &[("../atomic_swap/sdk_swap.soro", "atomic_swap")],
         "deployer/deployer" => &[("contract.soro", "deployer/contract")],
         "increment_with_pause" => &[("../pause/pause.soro", "pause")],
         "privacy-pools/contract" => &[
@@ -626,7 +626,7 @@ fn incomplete_frame_identity_is_not_a_call() {
 
 #[test]
 fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
-    let root = Path::new("examples/cross_contract");
+    let root = Path::new("examples/soroban-examples/cross_contract");
     let pair = |file: &str, case: &str| {
         let src = std::fs::read_to_string(root.join(file)).unwrap();
         let (contract, _) = syntax::parse_suite(&src, root).unwrap();

@@ -16,7 +16,7 @@ The measured failures in `[489023, 533035]` have different host error
 codes. Both implementations roll back.
 
 Only the fixed probes and independently checked binary-search steps in
-[`allocation.py`](../../conformance/allocation.py) with those specific
+[`allocation.py`](../../../conformance/allocation.py) with those specific
 outcomes are `APPROVED_DIFFERENCE`. The test discovers each cutoff on
 unchanged stock hosts. It checks the exact probes, outcomes, deployment,
 storage and code TTLs, authorization, events, all 16 costs and a fresh

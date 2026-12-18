@@ -99,7 +99,7 @@ fn strict_jobs_cover_all_amm_and_protocol_rows() {
 
 #[test]
 fn doc_and_signature_drift_fail_independently() {
-    let path = Path::new("examples/alloc/alloc.soro");
+    let path = Path::new("examples/soroban-examples/alloc/alloc.soro");
     let mut a = interface(path, 30);
     let mut b = interface(path, 30);
     assert!(compare("alloc", &a, &b).is_ok());
@@ -208,18 +208,13 @@ fn matched_metadata() {
             let wasm = format!("target/reference/matched/{case}/reference.wasm");
             differences += &audit(case, &path, &wasm);
             if case == "atomic_swap" {
+                assert_eq!(path, Path::new(SDK_SWAP));
                 let sdk = std::fs::read(&wasm).unwrap();
-                let numbered = interface(
-                    &path.with_file_name("swap.soro"),
-                    wasm_protocol(&sdk).unwrap(),
-                );
+                let numbered = interface(Path::new(NUMBERED_SWAP), wasm_protocol(&sdk).unwrap());
                 let reference = Interface::read(&sdk).unwrap();
                 assert_eq!(numbered.exports, reference.exports);
                 let mismatch = compare("numbered_swap", &numbered, &reference).unwrap_err();
                 assert!(mismatch.contains("TooLittleA") && mismatch.contains("TooLittleB"));
-                if path.file_name().unwrap() != "sdk_swap.soro" {
-                    differences += &audit("sdk_swap", &path.with_file_name("sdk_swap.soro"), &wasm);
-                }
             }
             if case == "examples/fungible-votes" {
                 let mut gaps = vec![];
