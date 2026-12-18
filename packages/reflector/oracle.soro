@@ -181,7 +181,7 @@ fn current_format() -> bool {
     return current || ready
 }
 view fn legacy_key(ts: u64, id: u32) -> u128 {
-    return as_u128(wide(ts))*18446744073709551616u128+as_u128(wide(id))
+    return ts as u128*18446744073709551616u128+id as u128
 }
 local struct Backfill { ts: u64, ttl: u32, row: PriceUpdate, offset: u32 }
 fn save_old(b: Backfill, asset: Asset, i: u32) -> Backfill {

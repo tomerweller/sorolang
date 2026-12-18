@@ -824,8 +824,8 @@ contract Pool {
     }
     pub fn new_auction(auction_type: u32, user: Address, bid: [Address], lot: [Address], percent: u32) -> AuctionData {
         renew()
-        _ = fold(bid, [:] as [Address: i128], unique)
-        _ = fold(lot, [:] as [Address: i128], unique)
+        _ = fold(bid, [:], unique)
+        _ = fold(lot, [:], unique)
         check auction_type <= 2 else BadRequest
         let key = AuctionKey(user: user, auct_type: auction_type)
         let data = if auction_type == 0 { liquidation(key, bid, lot, percent) }

@@ -90,7 +90,7 @@ fn accrue() {
     let now = if end < ledger_timestamp { end } else { ledger_timestamp }
     let prev = pool_now().last_time
     if ledger_timestamp <= end || now > prev {
-        advance(now,as_u128(wide(now-prev))*config.tps)
+        advance(now,(now-prev) as u128*config.tps)
     }
 }
 pub fn set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
@@ -148,7 +148,7 @@ pub fn get_total_accumulated_reward() -> u128 { accrue(); return pool_now().accu
 pub fn get_total_configured_reward() -> u128 {
     let total = get_total_accumulated_reward()
     let end = config_now().expired_at
-    return if end <= ledger_timestamp { total } else { total + as_u128(wide(end-ledger_timestamp))*config_now().tps }
+    return if end <= ledger_timestamp { total } else { total + (end-ledger_timestamp) as u128*config_now().tps }
 }
 pub fn get_total_claimed_reward() -> u128 { accrue(); return pool_now().claimed }
 pub fn get_user_reward(user: Address) -> u128 {

@@ -87,7 +87,7 @@ contract LiquidityPoolRouter {
     pub view fn get_tokens(index: u128) -> [Address] { return require optional(sets[index]) else ValueNotInitialized }
     struct Page { start: u128, rows: [([Address],[Bytes32: Address])] }
     view fn page(p: Page, i: u32) -> Page {
-        let k = p.start+as_u128(wide(i))
+        let k = p.start+i as u128
         let tokens = get_tokens(k)
         return Page(rows: push(p.rows,(tokens,get_pools(tokens))), ..p)
     }
@@ -134,7 +134,7 @@ contract LiquidityPoolRouter {
         let lp = require optional(lp_code) else ValueNotInitialized
         if stable {
             check rows.stable < 3 else StableswapPoolsOverMax
-            let n = as_u128(wide(len(tokens)))
+            let n = tokens.length as u128
             let amp = repeat(len(tokens)-1,(750u128,n),power)
             call Stable(pool).initialize_all(a,privileged,self,lp,tokens,get(amp,0),fee,config,get_plane())
             emit(topics: ['add_pool',tokens],data: (pool,'stable',index,interop::values(fee,get(amp,0))))

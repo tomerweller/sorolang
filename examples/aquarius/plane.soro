@@ -21,6 +21,6 @@ contract LiquidityPoolPlane {
         return push(rows, (row.pool_type, row.init_args, row.reserves))
     }
     pub fn get(pools: [Address]) -> [(Symbol,[u128],[u128])] {
-        return fold(pools, [] as [(Symbol,[u128],[u128])], collect)
+        return fold(pools, [], collect)
     }
 }

@@ -32,13 +32,13 @@ ops = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem"}
 # u32-sized operands, so even a triple product fits the native Rust oracle.
 conversions = {
     "u32": ("{}", "{}"),
-    "i32": ("as_i32(wide({}))", "as_u32(wide({}))"),
-    "u64": ("as_u64(wide({}))", "as_u32(wide({}))"),
-    "i64": ("as_i64(wide({}))", "as_u32(wide({}))"),
-    "u128": ("as_u128(wide({}))", "as_u32(as_i128({}))"),
-    "i128": ("wide({})", "as_u32({})"),
-    "u256": ("as_u256(as_u128(wide({})))", "as_u32(as_i128(narrow_u128({})))"),
-    "i256": ("as_i256(wide({}))", "as_u32(narrow_i128({}))"),
+    "i32": ("{} as i32", "{} as u32"),
+    "u64": ("{} as u64", "{} as u32"),
+    "i64": ("{} as i64", "{} as u32"),
+    "u128": ("{} as u128", "{} as i128 as u32"),
+    "i128": ("{} as i128", "{} as u32"),
+    "u256": ("{} as u256", "{} as u128 as i128 as u32"),
+    "i256": ("{} as i256", "{} as i128 as u32"),
 }
 
 

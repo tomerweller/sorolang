@@ -38,7 +38,7 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 
 | Case | Lines | Tokens |
 |---|---:|---:|
-| account | 62 / 167 | 603 / 1,016 |
+| account | 62 / 167 | 597 / 1,016 |
 | atomic_multiswap | 39 / 53 | 467 / 255 |
 | atomic_swap | 18 / 51 | 175 / 304 |
 | auth | 9 / 19 | 62 / 141 |

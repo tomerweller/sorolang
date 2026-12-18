@@ -81,7 +81,7 @@ contract LiquidityCalculator {
     view fn depth(c: Curve, i: u32, j: u32, dx: u128) -> u128 {
         let x = get(c.xp,i)+dx
         let y = if len(c.xp) == 2 && c.d <= 40000000000u128 && x <= 60000000000u128 && x*2u128 >= c.d && c.amp <= 10000000000u128 {
-            as_u128(wide(two(as_u64(as_i128(x)),as_u64(as_i128(c.d)),as_u64(as_i128(c.amp)))))
+            two(as_u64(as_i128(x)),as_u64(as_i128(c.d)),as_u64(as_i128(c.amp))) as u128
         } else { if c.d > 0u128 && c.d <= 100000000000u128 && c.amp <= 10000000000u128 {
             many(c,i,j,x)
         } else { solve(vec_set(c.xp,i,x),j,c.amp,c.d) } }
@@ -135,7 +135,7 @@ contract LiquidityCalculator {
         let n = len(v)
         let pairs = n*(n-1)
         return if n >= 2 && fold(v,0u256,sum_coin) == coin_count(v)*as_u256(fold(v,0u128,maximum)) {
-            as_u256(direction(pool,0,1)*as_u128(wide(pairs)))
+            as_u256(direction(pool,0,1)*pairs as u128)
         } else { repeat(n*n,pool,pair).sum }
     }
     view fn calculate(v: [u256], row: (Symbol,[u128],[u128]), i: u32) -> [u256] {
@@ -152,6 +152,6 @@ contract LiquidityCalculator {
     }
     pub fn get_liquidity(pools: [Address]) -> [u256] {
         let rows = call Plane(get_pools_plane()).get(pools)
-        return fold(rows,[] as [u256],calculate)
+        return fold(rows,[],calculate)
     }
 }

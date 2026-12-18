@@ -285,6 +285,73 @@ fn test_literals_and_observations_are_not_helpers() {
 }
 
 #[test]
+fn checked_casts_and_fold_literals_follow_their_source_types() {
+    let source = r#"contract Scale {
+        record Frame { old: [u128], length: i64 }
+        instance calls: u32
+        fn next() -> u32 {
+            let n = (optional(calls) ?? 0) + 1
+            write calls = n
+            return n
+        }
+        pub fn once() -> u128 { return next() as u128 }
+        pub view fn size(v: [u128], n: i64) -> (u128, u128) {
+            let f = Frame(old: v, length: n)
+            return (f.old.length as u128, f.length as u128)
+        }
+        pub view fn big(n: u64) -> u256 { return n as u256 }
+        pub view fn small(n: u64) -> i32 { return n as i32 }
+        pub view fn unsigned(n: i32) -> u32 { return n as u32 }
+        view fn adjust(a: [u128], x: u128, i: u32) -> [u128] {
+            return a.append(x + i as u128)
+        }
+        view fn save(a: [u32: u128], x: u128, i: u32) -> [u32: u128] {
+            return a.with(i, x)
+        }
+        pub view fn values(v: [u128]) -> [u128] { return fold(v, [], adjust) }
+        pub view fn empty() -> [u128] { return fold([], [], adjust) }
+        pub view fn selected() -> u128 { return fold([2, 3], [:], save)[1] ?? 0 }
+    }
+    test "callback context and conversion boundaries" {
+        assert once() == 1u128
+        assert once() == 2u128
+        assert size([1u128], 5i64) == (1u128, 5u128)
+        assert fails(size([], -1i64)) != unit
+        assert big(18446744073709551615u64) == 18446744073709551615u256
+        assert small(2147483647u64) == 2147483647i32
+        assert fails(small(2147483648u64)) != unit
+        assert unsigned(0i32) == 0
+        assert fails(unsigned(-1i32)) != unit
+        assert values([4u128, 5u128]) == [4u128, 6u128]
+        assert values([]) == []
+        assert empty() == []
+        assert selected() == 3u128
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+    for bad in [
+        "fold(v, [], save)",
+        "fold(v, [] as [u32], adjust)",
+        "fold([1u32], [], adjust)",
+        "fold([], [], unknown)",
+        "fold(v, [true], adjust)",
+        "fold(v, [], next)",
+    ] {
+        assert!(
+            compile(&source.replace("fold(v, [], adjust)", bad)).is_err(),
+            "{bad}"
+        );
+    }
+    for bad in ["[]", "[:]", "true as u128", "[] as u128"] {
+        assert!(
+            compile(&format!(
+                "contract Bad {{ pub fn f() {{ let x = {bad} }} }}"
+            ))
+            .is_err()
+        );
+    }
+}
+
+#[test]
 fn native_collections_are_typed_and_fallbacks_are_lazy() {
     let source = r#"contract Inventory {
         record Quote { amount: i128, id: u32 }

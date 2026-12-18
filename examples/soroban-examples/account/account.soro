@@ -30,7 +30,7 @@ contract Account {
         check len(signatures) > 0 else NotEnoughSigners
         let verified = fold(signatures, Verification(payload: signature_payload, signatures: signatures), verify)
         let all = len(verified.signatures) == (require optional(count) else trap)
-        _ = if all { [:] as [Address: i128] } else { fold(auth_context, [:] as [Address: i128], authorize) }
+        _ = if all { [:] as [Address: i128] } else { fold(auth_context, [:], authorize) }
         return unit
     }
     fn verify(v: Verification, sig: AccSignature, i: u32) -> Verification {

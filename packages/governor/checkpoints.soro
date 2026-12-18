@@ -6,11 +6,11 @@ temporary supply_history: [u128] key 'SPLYCHECK'
 temporary unit_history[account: Address]: [u128] key ['VotesCheck', account]
 view fn seq(word: u128) -> u32 { return as_u32(as_i128(word/79228162514264337593543950336u128)) }
 view fn units(word: u128) -> i128 {
-    return as_i128(word-as_u128(wide(seq(word)))*79228162514264337593543950336u128)
+    return as_i128(word-seq(word) as u128*79228162514264337593543950336u128)
 }
 view fn pack(amount: i128) -> u128 {
     check amount >= 0i128 && amount < 79228162514264337593543950336i128 else InvalidCheckpointError
-    return as_u128(wide(ledger_sequence))*79228162514264337593543950336u128+as_u128(amount)
+    return ledger_sequence as u128*79228162514264337593543950336u128+as_u128(amount)
 }
 local struct Schedule { target: u32, added: bool, items: [u32] }
 view fn schedule(s: Schedule, n: u32, i: u32) -> Schedule {
@@ -49,7 +49,7 @@ view fn checkpoint(old: [u128], word: u128) -> [u128] {
     let last = seq(get(old,n-1))
     let replace = last == w.target || (is_some(w.prev) && last > (require w.prev else trap))
     let items = if add { if replace { vec_set(old,n-1,word) } else { push(old,word) } } else { old }
-    let cutoff = as_u128(wide(get(dates,0)))*79228162514264337593543950336u128
+    let cutoff = get(dates,0) as u128*79228162514264337593543950336u128
     return fold(items,History(first: cutoff,items: [] as [u128]),prune).items
 }
 local struct Lookup { at: u32, result: i128 }

@@ -425,7 +425,7 @@ contract PageBook {
         live()
         check len(items) <= 40 else BatchTooLarge
         let m = load_market(market)
-        let seen = fold(items, [] as [u64], unique)
+        let seen = fold(items, [], unique)
         let init_batch = Batch(owner: owner, id: market, m: m, net: empty_net(), results: [] as [(i128, i128)])
         let b = fold(items, init_batch, move_order)
         flush(owner, b.net)

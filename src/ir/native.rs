@@ -172,7 +172,27 @@ impl Checker<'_> {
                 *e = e.args.remove(0);
                 return Ok(Some(ty));
             }
-            let from = self.value(&mut e.args[0])?;
+            let mut from = self.value(&mut e.args[0])?;
+            // Reuse the checked i128 conversions. Widening first is exact
+            // even for u64::MAX, and keeps the operand single-evaluation.
+            if matches!(from.as_str(), "i32" | "u32" | "i64" | "u64")
+                && integer(to)
+                && from.as_str() != to
+                && to != "i128"
+            {
+                let mut wide = Expr::node(at, "@wide", std::mem::take(&mut e.args));
+                mark(&mut wide, Kind::Builtin(Op::Wide), "i128");
+                if to == "u256" {
+                    let mut unsigned = Expr::node(at, "@as_u128", vec![wide]);
+                    mark(&mut unsigned, Kind::Builtin(Op::AsU128), "u128");
+                    self.effects.insert("trap:arithmetic".into());
+                    e.args.push(unsigned);
+                    from = "u128".into();
+                } else {
+                    e.args.push(wide);
+                    from = "i128".into();
+                }
+            }
             let op = match (from.as_str(), to) {
                 ("i32" | "u32" | "i64" | "u64", "i128") => Op::Wide,
                 ("u256", "u128") => Op::NarrowU128,

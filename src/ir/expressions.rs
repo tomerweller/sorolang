@@ -309,6 +309,15 @@ impl Checker<'_> {
             "@fold" | "@repeat" | "@repeat_while" | "@buffered_range"
                 if a.len() == if op == "@repeat_while" { 4 } else { 3 } =>
             {
+                // Give literals their callback context before checking the
+                // arguments. The full callback signature is still checked below.
+                if op == "@fold"
+                    && let Some(step) = self.c.functions.iter().find(|f| f.name == a[2].op)
+                    && let [(.., acc), (.., item), _] = step.params.as_slice()
+                {
+                    context(&mut a[0], &format!("Vec<{item}>"));
+                    context(&mut a[1], acc);
+                }
                 let vec = self.expr(&mut a[0])?;
                 let elem = if op != "@fold" {
                     expect(&vec, "u32", at)?;

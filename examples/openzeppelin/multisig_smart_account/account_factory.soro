@@ -22,7 +22,7 @@ contract AccountFactory {
     }
     fn ordered(signers: [Signer]) -> [Signer] {
         checks.validate_unique(signers)
-        return keys(fold(signers, [:] as [Signer: bool], insert))
+        return keys(fold(signers, [:], insert))
     }
     view fn chain_salt(signers: [Signer], policies: [Address: Any], salt: u32) -> Bytes32 {
         return sha256(interop::to_xdr(interop::values(signers, policies, salt)))

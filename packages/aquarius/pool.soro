@@ -85,13 +85,13 @@ fn setup(admin: Address, privileged: (Address,Address,Address,Address,[Address])
     let id = deploy(code,salt,[] as [Any])
     call Share(id).initialize(self,7,"Pool Share Token","POOL")
     write share = id
-    store_reserves(fold(tokens,[] as [u128],zeros))
+    store_reserves(fold(tokens,[],zeros))
     backfill_plane_data()
 }
 view fn ratio(x: u128, y: u128, z: u128) -> u128 { return narrow_u128(as_u256(x)*as_u256(y)/as_u256(z)) }
-view fn after_fee(amount: u128) -> u128 { return ratio(amount,10000u128-as_u128(wide(get_fee_fraction())),10000u128) }
+view fn after_fee(amount: u128) -> u128 { return ratio(amount,10000u128-get_fee_fraction() as u128,10000u128) }
 view fn gross(amount: u128) -> u128 {
-    let net_rate = 10000u128-as_u128(wide(get_fee_fraction()))
+    let net_rate = 10000u128-get_fee_fraction() as u128
     return (amount*10000u128+net_rate-1u128)/net_rate
 }
 view fn valid(i: u32, j: u32) {
