@@ -153,8 +153,8 @@ fn reads_use_the_state_after_the_index_is_evaluated() {
         persistent y[account: Address]: Address key ['y', account]
         fn seed(a: Address) -> Address { write x[a] = 1; return a }
         fn set(a: Address) -> Address { write y[a] = a; return a }
-        pub fn get(a: Address) -> u32 { return read_or(x[seed(a)], 0) }
-        pub fn lookup(a: Address) -> Address { return require y[set(a)] else trap }
+        pub fn get(a: Address) -> u32 { return optional(x[seed(a)]) ?? 0 }
+        pub fn lookup(a: Address) -> Address { return require optional(y[set(a)]) else trap }
     }
     test "initializing keys" {
         let a = env::address(1)
@@ -207,7 +207,7 @@ fn present_storage_skips_the_overflowing_default() {
     let src = r#"contract Example {
         instance x: u32
         init() { write x = 1 }
-        pub fn value(n: u32) -> u32 { return read_or(x, n + 1) }
+        pub fn value(n: u32) -> u32 { return optional(x) ?? n + 1 }
     }
     test "present" { assert value(4294967295) == 1 }"#;
     soro::run_tests(src).unwrap();
@@ -220,7 +220,7 @@ fn reserved_calls_cannot_redeploy_or_supply_constructor_coverage() {
     let source = r#"contract Example {
         instance x: u32
         init(n: u32) { write x = n }
-        pub fn get() -> u32 { return read_or(x, 0) }
+        pub fn get() -> u32 { return optional(x) ?? 0 }
     }
     test "reserved" {
         assert env::init(7) == unit
@@ -243,7 +243,7 @@ fn exhausted_calls_keep_costs_rollback_and_limits_for_the_next_call() {
             write count = n
             return repeat(n, 0, inc)
         }
-        pub fn get() -> u32 { return read_or(count, 0) }
+        pub fn get() -> u32 { return optional(count) ?? 0 }
     }
     test "budget" {
         let exhausted = env::xdr("000000020000000700000005")
@@ -286,7 +286,7 @@ fn shrink_a_stateful_failure_without_losing_its_setup() {
         spec { status() { ensures !result } }
         pub fn unrelated() -> u32 { return 1 }
         pub fn enable() { write enabled = true }
-        pub fn status() -> bool { return read_or(enabled, false) }
+        pub fn status() -> bool { return optional(enabled) ?? false }
     }";
     let p = Project::new("shrink", source);
     p.check(&[], false);

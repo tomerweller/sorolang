@@ -41,7 +41,7 @@
     /// * `topic` - The claim topic to filter by.
     pub fn get_claim_ids_by_topic(topic: u32) -> [Bytes32] {
         if present(indices[topic]) { extend indices[topic](threshold: 501120, to: 518400) }
-        return read_or(indices[topic], [] as [Bytes32])
+        return optional(indices[topic]) ?? [] as [Bytes32]
     }
     /// Retrieves a claim by its ID.
     ///
@@ -54,12 +54,12 @@
     ///
     /// * [`ClaimsError::ClaimNotFound`] - If the claim ID does not exist.
     pub fn get_claim(claim_id: Bytes32) -> Claim {
-        let claim = require claims[claim_id] else ClaimNotFound
+        let claim = require optional(claims[claim_id]) else ClaimNotFound
         extend claims[claim_id](threshold: 501120, to: 518400)
         return claim
     }
     fn added(claim: Claim, id: Bytes32) {
-        write indices[claim.topic] = push(read_or(indices[claim.topic], [] as [Bytes32]), id)
+        write indices[claim.topic] = push(optional(indices[claim.topic]) ?? [] as [Bytes32], id)
         emit ClaimAdded(claim)
     }
     fn changed(claim: Claim) { emit(topics: ['claim_changed', claim]) }
@@ -82,10 +82,10 @@
     }
     pub fn remove_claim(claim_id: Bytes32) {
         owner_role.only_owner()
-        let claim = require claims[claim_id] else ClaimNotFound
+        let claim = require optional(claims[claim_id]) else ClaimNotFound
         delete claims[claim_id]
-        let ids = read_or(indices[claim.topic], [] as [Bytes32])
+        let ids = optional(indices[claim.topic]) ?? [] as [Bytes32]
         let index = index_of(ids, claim_id)
-        if is_some(index) { unlink(claim.topic, ids, unwrap(index)) }
+        if is_some(index) { unlink(claim.topic, ids, (require index else trap)) }
         emit ClaimRemoved(claim)
     }

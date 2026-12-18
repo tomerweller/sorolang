@@ -15,6 +15,45 @@ fn mem(offset: usize) -> MemArg {
 }
 
 impl Lower<'_> {
+    // Reuse the lookup's scratch slots for eager temporaries. Only local
+    // reads may move before a binding, never calls, projections or traps.
+    fn bound_lookup<'a>(&self, expr: &'a Expr) -> Option<[&'a Expr; 3]> {
+        let name = expr.op.strip_prefix("bind:")?;
+        let next = &expr.args[1];
+        let (table, fallback, body) = if let Some(second) = next.op.strip_prefix("bind:") {
+            fn uses(e: &Expr, name: &str) -> bool {
+                e.op == name || e.args.iter().any(|a| uses(a, name))
+            }
+            if uses(&next.args[0], name) {
+                return None;
+            }
+            (
+                Some((&expr.args[0], name)),
+                (&next.args[0], second),
+                &next.args[1],
+            )
+        } else {
+            (None, (&expr.args[0], name), next)
+        };
+        if body.kind() != Kind::Builtin(B::LookupOr) {
+            return None;
+        }
+        let [map, key, default] = body.args.as_slice() else {
+            return None;
+        };
+        if !body.args.iter().all(|a| a.kind() == Kind::Value)
+            || !self.locals.contains_key(&key.op)
+            || default.op != fallback.1
+        {
+            return None;
+        }
+        let map = match table {
+            Some((value, name)) if map.op == name => value,
+            None if self.locals.contains_key(&map.op) => map,
+            _ => return None,
+        };
+        Some([map, key, fallback.0])
+    }
     fn byte_literal(&mut self, data: impl IntoIterator<Item = u8>) {
         let offset = self.literals.len();
         self.literals.extend(data);
@@ -523,9 +562,40 @@ impl Lower<'_> {
                 self.expr(&a[1])?;
                 self.seq([I::Else, I::LocalGet(v), I::End]);
             }
-            B::Lookup | B::LookupOr => {
+            B::Bind | B::LookupOr => {
+                let bound = self.bound_lookup(e);
+                if op == B::Bind && bound.is_none() {
+                    self.expr(&a[0])?;
+                    let name = &e.op[5..];
+                    let slot = self.slot();
+                    self.push(I::LocalSet(slot));
+                    self.locals.insert(name.into(), slot);
+                    self.expr(&a[1])?;
+                    self.locals.remove(name);
+                    return Ok(());
+                }
+                let a = bound.unwrap_or_else(|| [&a[0], &a[1], &a[2]]);
                 let (m, k, d) = (self.slot(), self.slot(), self.slot());
-                let lazy = op == B::LookupOr;
+                // An immediate constant can occupy the result slot across
+                // map_has. Never hoist a conversion, allocation or host call.
+                let immediate = match a[2].kind() {
+                    crate::ir::Kind::Builtin(B::None | B::Unit | B::VoidVal) => true,
+                    crate::ir::Kind::Value => {
+                        matches!(a[2].op.as_str(), "true" | "false")
+                            || (matches!(
+                                a[2].ty().as_str(),
+                                "u32" | "i32" | "u64" | "i64" | "i128" | "u128"
+                            ) && a[2]
+                                .op
+                                .split(['i', 'u'])
+                                .next()
+                                .unwrap()
+                                .parse::<i32>()
+                                .is_ok())
+                    }
+                    _ => false,
+                };
+                let lazy = bound.is_none() && !immediate;
                 for (arg, slot) in a.iter().take(if lazy { 2 } else { 3 }).zip([m, k, d]) {
                     self.expr(arg)?;
                     self.push(I::LocalSet(slot));
@@ -541,7 +611,7 @@ impl Lower<'_> {
                 self.host("map_get");
                 self.push(I::Else);
                 if lazy {
-                    self.expr(&a[2])?
+                    self.expr(a[2])?
                 } else {
                     self.push(I::LocalGet(d))
                 }

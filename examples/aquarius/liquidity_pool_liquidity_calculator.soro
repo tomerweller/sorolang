@@ -10,7 +10,7 @@ contract LiquidityCalculator {
         if !present(owner) { write owner = account }
     }
     pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write registry = plane }
-    pub view fn get_pools_plane() -> Address { return require registry else trap }
+    pub view fn get_pools_plane() -> Address { return require optional(registry) else trap }
     view fn standard(x: u128, fee: u128) -> u128 {
         // Split before scaling so even u128::MAX fits the intermediate.
         let d = 56u128*(10000u128-fee)

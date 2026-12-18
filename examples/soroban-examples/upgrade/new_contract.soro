@@ -6,12 +6,12 @@ contract New {
     pub view fn version() -> u32 { return 2 }
     pub view fn new_v2_fn() -> u32 { return 1010101 }
     pub fn handle_upgrade() {
-        let admin = require owner else trap
+        let admin = require optional(owner) else trap
         auth admin
-        write next_owner = read_or(next_owner, admin)
+        write next_owner = optional(next_owner) ?? admin
     }
     pub fn upgrade(new_wasm_hash: Bytes32) {
-        let admin = require next_owner else trap
+        let admin = require optional(next_owner) else trap
         auth admin
         upgrade new_wasm_hash
     }

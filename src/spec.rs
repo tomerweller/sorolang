@@ -127,7 +127,7 @@ impl Context<'_> {
         }
         match (op, e.args.as_slice()) {
             ("result", []) => Ok(scope.output.clone()),
-            ("@read_or", [key, _]) => self
+            ("read-default:", [key, _]) => self
                 .contract
                 .storage
                 .get(key.op.trim_start_matches('#'))
@@ -195,7 +195,9 @@ impl Context<'_> {
                 Box::new(self.rule_value(no, ty)?),
             ));
         }
-        if let ("@present", [key]) | ("@read_or", [key, _]) = (e.op.as_str(), e.args.as_slice()) {
+        if let ("@present", [key]) | ("read-default:", [key, _]) =
+            (e.op.as_str(), e.args.as_slice())
+        {
             let name = key.op.trim_start_matches('#');
             let field = self
                 .contract
@@ -326,7 +328,10 @@ impl Context<'_> {
         } else if ty == Sort::Address {
             (Sort::OptionalAddress, None)
         } else {
-            return Err((at, "use read_or for possibly absent storage".into()));
+            return Err((
+                at,
+                "use optional(location) ?? fallback for possibly absent storage".into(),
+            ));
         };
         Ok((
             ty,
@@ -346,7 +351,7 @@ impl Context<'_> {
         let bad = || {
             (
                 e.at,
-                format!("expected a public read_or getter, found {name}"),
+                format!("expected a public getter with a storage fallback, found {name}"),
             )
         };
         let f = self
@@ -358,7 +363,8 @@ impl Context<'_> {
         let Some((ret, prefix)) = f.body.split_last() else {
             return Err(bad());
         };
-        if ret.op != "return" || ret.args[0].op != "@read_or" || f.params.len() != e.args.len() {
+        if ret.op != "return" || ret.args[0].op != "read-default:" || f.params.len() != e.args.len()
+        {
             return Err(bad());
         }
         let target = &ret.args[0].args[0];
@@ -423,7 +429,10 @@ impl Context<'_> {
                 let cond = self.expect(cond, old, Sort::Bool)?;
                 let (ty, yes) = self.expr(yes, old)?;
                 if ty == Sort::OptionalAddress {
-                    return Err((at, "use read_or for optional conditional values".into()));
+                    return Err((
+                        at,
+                        "use optional(location) ?? fallback for optional conditional values".into(),
+                    ));
                 }
                 let no = self.expect(no, old, ty)?;
                 Ok((ty, Term::If(Box::new(cond), Box::new(yes), Box::new(no))))
@@ -475,15 +484,16 @@ impl Context<'_> {
                     },
                 ))
             }
-            ("@read_or", [key, default]) if key.op.starts_with('#') || key.args.is_empty() => self
-                .read(
+            ("read-default:", [key, default]) if key.op.starts_with('#') || key.args.is_empty() => {
+                self.read(
                     at,
                     old,
                     key.op.trim_start_matches('#'),
                     &key.args,
                     Some(default),
-                ),
-            ("@old" | "@authorized" | "@read_or" | "result", _) => Err(invalid()),
+                )
+            }
+            ("@old" | "@authorized" | "read-default:" | "result", _) => Err(invalid()),
             ("!" | "neg:", [x]) => {
                 let ty = if op == "!" { Sort::Bool } else { Sort::Int };
                 Ok((

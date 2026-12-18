@@ -137,11 +137,21 @@ impl Parser<'_> {
                     info: None,
                 }
             } else if self.eat("require") {
-                let target = self.expr(7)?;
+                let mut target = self.expr(7)?;
                 self.need("else")?;
+                let storage = !self.testing && target.op == "@optional" && target.args.len() == 1;
+                let error = self.failure_target()?;
                 Expr {
-                    op: format!("require:{}", self.failure_target()?),
-                    args: vec![target],
+                    op: if storage {
+                        format!("require:{error}")
+                    } else {
+                        format!("demand:{error}")
+                    },
+                    args: if storage {
+                        std::mem::take(&mut target.args)
+                    } else {
+                        vec![target]
+                    },
                     at,
                     info: None,
                 }
@@ -218,8 +228,20 @@ impl Parser<'_> {
             } else if self.eat("[") {
                 self.collection(at)?
             } else if self.eat("(") {
+                let mut bindings = vec![];
+                while !self.testing && self.eat("let") {
+                    if bindings.len() >= MAX_DEPTH {
+                        return Err((at, "too many expression bindings".into()));
+                    }
+                    let pos = self.at();
+                    let name = self.ident()?;
+                    self.need("=")?;
+                    let value = self.expr(0)?;
+                    self.need(";")?;
+                    bindings.push((pos, name, value));
+                }
                 let e = self.expr(0)?;
-                if self.eat(",") {
+                let mut result = if self.eat(",") {
                     let mut items = vec![e];
                     while !self.eat(")") {
                         items.push(self.expr(0)?);
@@ -231,7 +253,11 @@ impl Parser<'_> {
                 } else {
                     self.need(")")?;
                     e
+                };
+                for (pos, name, value) in bindings.into_iter().rev() {
+                    result = Expr::node(pos, format!("bind:{name}"), vec![value, result]);
                 }
+                result
             } else {
                 let token = self.token();
                 let mut args = vec![];
@@ -284,7 +310,9 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat(".") {
-                if lhs.op.starts_with("require:") && self.tokens[self.pos - 2].0 != ")" {
+                if (lhs.op.starts_with("require:") || lhs.op.starts_with("demand:"))
+                    && self.tokens[self.pos - 2].0 != ")"
+                {
                     return Err((at, "parenthesize require before field access".into()));
                 }
                 if chain >= MAX_DEPTH {
@@ -351,6 +379,9 @@ impl Parser<'_> {
                 "in" => Expr::node(at, "@contains", vec![rhs, lhs]),
                 "++" if self.testing => Expr::node(at, "++", vec![lhs, rhs]),
                 "++" => Expr::node(at, "@concat", vec![lhs, rhs]),
+                "??" if !self.testing && lhs.op == "@optional" && lhs.args.len() == 1 => {
+                    Expr::node(at, "read-default:", vec![lhs.args.remove(0), rhs])
+                }
                 "??" => Expr::node(at, "default:", vec![lhs, rhs]),
                 _ => Expr::node(at, op, vec![lhs, rhs]),
             };

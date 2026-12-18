@@ -24,10 +24,10 @@ contract StableSwap {
     instance multipliers: [u128] key ['PrecisionMul']
     fn store_tokens(tokens: [Address]) { write assets = tokens }
     fn store_reserves(r: [u128]) { write pool_balances = r }
-    pub view fn get_tokens() -> [Address] { return require assets else ValueNotInitialized }
-    pub view fn get_reserves() -> [u128] { return require pool_balances else ValueNotInitialized }
+    pub view fn get_tokens() -> [Address] { return require optional(assets) else ValueNotInitialized }
+    pub view fn get_reserves() -> [u128] { return require optional(pool_balances) else ValueNotInitialized }
     pub view fn pool_type() -> Symbol { return 'stable' }
-    pub view fn get_decimals() -> [u32] { return require decimals else ValueNotInitialized }
+    pub view fn get_decimals() -> [u32] { return require optional(decimals) else ValueNotInitialized }
     fn read_precision(v: [u32], token: Address, i: u32) -> [u32] {
         return push(v,call Token(token).decimals())
     }
@@ -35,7 +35,7 @@ contract StableSwap {
     view fn ten(p: u128, i: u32) -> u128 { return p*10u128 }
     view fn precision() -> u128 { return repeat(fold(get_decimals(),0,largest),1u128,ten) }
     view fn scale(i: u32) -> u128 {
-        return if present(multipliers) { get(require multipliers else trap,i) } else {
+        return if present(multipliers) { get(require optional(multipliers) else trap,i) } else {
             precision()/repeat(get(get_decimals(),i),1u128,ten)
         }
     }
@@ -65,7 +65,7 @@ contract StableSwap {
         configure(reward_config)
     }
     view fn parameters() -> [u128] {
-        return [as_u128(wide(get_fee_fraction())),require initial else trap,as_u128(wide(require start_time else trap)),require target_amp else trap,as_u128(wide(require end_time else trap))]
+        return [as_u128(wide(get_fee_fraction())),require optional(initial) else trap,as_u128(wide(require optional(start_time) else trap)),require optional(target_amp) else trap,as_u128(wide(require optional(end_time) else trap))]
     }
     fn publish_pool(r: [u128]) { call Plane(get_pools_plane()).update(self,'stable',parameters(),xp(r)) }
     pub view fn a() -> u128 {
@@ -80,7 +80,7 @@ contract StableSwap {
     }
     pub fn ramp_a(admin: Address, future_a: u128, future_time: u64) {
         operate(admin)
-        check ledger_timestamp >= (require start_time else trap) + 86400u64 else RampTooEarly
+        check ledger_timestamp >= (require optional(start_time) else trap) + 86400u64 else RampTooEarly
         check future_time >= ledger_timestamp + 86400u64 else RampTimeLessThanMinimum
         check future_a > 0u128 && future_a < 1000000u128 else RampOverMax
         let old = a()
@@ -98,7 +98,7 @@ contract StableSwap {
     }
     pub fn commit_new_fee(admin: Address, new_fee: u32) {
         operate(admin)
-        check read_or(fee_end,0u64) == 0u64 else AnotherActionActive
+        check optional(fee_end) ?? 0u64 == 0u64 else AnotherActionActive
         check new_fee < 10000 else FeeOutOfBounds
         write fee_end = ledger_timestamp + 259200u64
         write next_fee = new_fee
@@ -106,10 +106,10 @@ contract StableSwap {
     }
     pub fn apply_new_fee(admin: Address) {
         operate(admin)
-        let end = require fee_end else NoActionActive
+        let end = require optional(fee_end) else NoActionActive
         check end != 0u64 else NoActionActive
         check ledger_timestamp >= end else ActionNotReadyYet
-        write fee_rate = require next_fee else NoActionActive
+        write fee_rate = require optional(next_fee) else NoActionActive
         write fee_end = 0u64
         emit(topics: ['apply_new_fee'],data: [get_fee_fraction()])
         backfill_plane_data()
@@ -117,7 +117,7 @@ contract StableSwap {
     pub fn revert_new_parameters(admin: Address) { operate(admin); write fee_end = 0u64; emit(topics: ['revert_new_parameters'],data: unit) }
     pub fn get_virtual_price() -> u128 {
         if !present(unit_scale) { write unit_scale = precision() }
-        return ratio(invariant(xp(get_reserves()),a()),require unit_scale else trap,get_total_shares())
+        return ratio(invariant(xp(get_reserves()),a()),require optional(unit_scale) else trap,get_total_shares())
     }
     pub fn get_dy(i: u32, j: u32, dx: u128) -> u128 {
         valid(i,j)

@@ -28,9 +28,9 @@ fixture checkpoints {
         return fold(items,Lookup(at: n,result: 0i128),upper).result
     }
     pub fn dates(items: [u32]) { write sequences = items }
-    pub view fn scheduled() -> [u32] { return read_or(sequences,[] as [u32]) }
-    pub view fn history_of(user: Address) -> [u128] { return read_or(unit_history[user],[] as [u128]) }
-    pub view fn totals() -> [u128] { return read_or(supply_history,[] as [u128]) }
+    pub view fn scheduled() -> [u32] { return optional(sequences) ?? [] as [u32] }
+    pub view fn history_of(user: Address) -> [u128] { return optional(unit_history[user]) ?? [] as [u128] }
+    pub view fn totals() -> [u128] { return optional(supply_history) ?? [] as [u128] }
 }
 test "checkpoints::conversion and upper lookup" with checkpoints {
     ledger(123,1000u64)

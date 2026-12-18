@@ -91,6 +91,16 @@ impl Checker<'_> {
 
     pub(super) fn native(&mut self, e: &mut Expr) -> Result<Option<Type>> {
         let at = e.at;
+        if let Some(name) = e.op.strip_prefix("bind:") {
+            let value = self.value(&mut e.args[0])?;
+            if self.binding_conflicts(name) || self.locals.insert(name.into(), value).is_some() {
+                return Err((at, "duplicate binding".into()));
+            }
+            let ty = self.value(&mut e.args[1])?;
+            self.locals.remove(name);
+            mark(e, Kind::Builtin(Op::Bind), ty.clone());
+            return Ok(Some(ty));
+        }
         if e.op == "@deploy"
             && e.args.len() == 3
             && !self
@@ -210,30 +220,54 @@ impl Checker<'_> {
             mark(e, Kind::Builtin(op), t.clone());
             return Ok(Some(t));
         }
-        if e.op == "default:" {
+        if e.op == "default:" || e.op.starts_with("demand:") {
+            let failure = e.op.strip_prefix("demand:").map(str::to_owned);
             let mut source = e.args.remove(0);
-            let (op, t) = if source.op.starts_with('#') || source.op == "@get" {
-                if source.op.starts_with('#') {
-                    source
+            let (op, t) =
+                if source.op.starts_with('#') || matches!(source.op.as_str(), "@get" | "$@get") {
+                    if source.op.starts_with('#') {
+                        source
+                            .args
+                            .insert(0, Expr::node(at, &source.op[1..], vec![]));
+                    }
+                    let [mut map, mut key]: [Expr; 2] = source
                         .args
-                        .insert(0, Expr::node(at, &source.op[1..], vec![]));
-                }
-                let [mut map, mut key]: [Expr; 2] = source
-                    .args
-                    .try_into()
-                    .map_err(|_| (at, "expected one map index".to_owned()))?;
-                let m = self.value(&mut map)?;
-                let (k, v) = m.entries().ok_or((at, "expected map before ??".into()))?;
-                self.typed(&mut key, k)?;
-                e.args.splice(..0, [map, key]);
-                (Op::LookupOr, v.clone())
-            } else {
-                let Shape::Optional(v) = self.value(&mut source)?.shape else {
-                    return Err((at, "expected optional value before ??".into()));
+                        .try_into()
+                        .map_err(|_| (at, "expected one map index".to_owned()))?;
+                    let m = self.value(&mut map)?;
+                    if let Some((k, v)) = m.entries() {
+                        self.typed(&mut key, k)?;
+                        e.args.splice(..0, [map, key]);
+                        (Op::LookupOr, v.clone())
+                    } else {
+                        self.typed(&mut key, "u32")?;
+                        let (projection, item) = self.projection(&m, &key, at)?;
+                        let Shape::Optional(v) = &item.shape else {
+                            return Err((at, "expected an optional element".into()));
+                        };
+                        let mut get = Expr::node(at, "@get", vec![map, key]);
+                        mark(&mut get, Kind::Builtin(projection), item.clone());
+                        e.args.insert(0, get);
+                        (Op::OrElse, (**v).clone())
+                    }
+                } else {
+                    let Shape::Optional(v) = self.value(&mut source)?.shape else {
+                        return Err((
+                            at,
+                            "expected an option, map index or optional(storage)".into(),
+                        ));
+                    };
+                    e.args.insert(0, source);
+                    (Op::OrElse, *v)
                 };
-                e.args.insert(0, source);
-                (Op::OrElse, *v)
-            };
+            if let Some(error) = failure {
+                if op == Op::OrElse && error == "trap" {
+                    self.effects.insert("trap:unwrap".into());
+                    mark(e, Kind::Builtin(Op::Unwrap), t.clone());
+                    return Ok(Some(t));
+                }
+                e.args.push(Expr::node(at, format!("fail:{error}"), vec![]));
+            }
             self.typed(e.args.last_mut().unwrap(), &t)?;
             mark(e, Kind::Builtin(op), t.clone());
             return Ok(Some(t));

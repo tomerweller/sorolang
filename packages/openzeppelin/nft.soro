@@ -30,7 +30,7 @@ contract OzNft {
     /// * `account` - The address for which the balance is being queried.
     pub fn balance(account: Address) -> u32 {
         if present(balances[account]) { extend balances[account](threshold: 501120, to: 518400) }
-        return read_or(balances[account], 0)
+        return optional(balances[account]) ?? 0
     }
     /// Returns the owner of the token with `token_id`.
     ///
@@ -44,7 +44,7 @@ contract OzNft {
     /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
     /// exist.
     pub fn owner_of(token_id: u32) -> Address {
-        let owner = require owners[token_id] else NonExistentToken
+        let owner = require optional(owners[token_id]) else NonExistentToken
         extend owners[token_id](threshold: 501120, to: 518400)
         return owner
     }
@@ -53,13 +53,13 @@ contract OzNft {
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    pub view fn name() -> String { return (require metadata else UnsetMetadata).name }
+    pub view fn name() -> String { return (require optional(metadata) else UnsetMetadata).name }
     /// Returns the token collection symbol.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
-    pub view fn symbol() -> String { return (require metadata else UnsetMetadata).symbol }
+    pub view fn symbol() -> String { return (require optional(metadata) else UnsetMetadata).symbol }
     /// Returns the Uniform Resource Identifier (URI) for the token with
     /// `token_id`.
     ///
@@ -73,7 +73,7 @@ contract OzNft {
     /// If the token does not exist, this function is expected to panic.
     pub fn token_uri(token_id: u32) -> String {
         let owner = owner_of(token_id)
-        let prefix = bytes((require metadata else UnsetMetadata).base_uri)
+        let prefix = bytes((require optional(metadata) else UnsetMetadata).base_uri)
         return if len(prefix) == 0 { "" } else { compose(prefix, token_id) }
     }
     view fn active(entry: ApprovalData) -> Address? {
@@ -92,7 +92,7 @@ contract OzNft {
     /// exist.
     pub fn get_approved(token_id: u32) -> Address? {
         let owner = owner_of(token_id)
-        return if present(approvals[token_id]) { active(require approvals[token_id] else trap) } else { none as Address? }
+        return if present(approvals[token_id]) { active(require optional(approvals[token_id]) else trap) } else { none as Address? }
     }
     /// Returns whether the `operator` is allowed to manage all the assets of
     /// `owner`.
@@ -103,7 +103,7 @@ contract OzNft {
     /// * `owner` - Account of the token's owner.
     /// * `operator` - Account to be checked.
     pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
-        return present(operators[owner, operator]) && (require operators[owner, operator] else trap) >= ledger_sequence
+        return present(operators[owner, operator]) && (require optional(operators[owner, operator]) else trap) >= ledger_sequence
     }
     view fn lifetime(expiry: u32) -> u32 {
         check expiry >= ledger_sequence && expiry <= max_live_until_ledger else InvalidLiveUntilLedger
@@ -186,7 +186,7 @@ contract OzNft {
         auth spender
         let single = get_approved(id)
         let all = is_approved_for_all(owner, spender)
-        check spender == owner || (is_some(single) && unwrap(single) == spender) || all else InsufficientApproval
+        check spender == owner || (is_some(single) && (require single else trap) == spender) || all else InsufficientApproval
     }
     fn debit(from: Address, id: u32) {
         check owner_of(id) == from else IncorrectOwner

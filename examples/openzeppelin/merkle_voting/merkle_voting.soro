@@ -15,7 +15,7 @@ contract MerkleVoting {
     }
     fn read(index: u32) -> bool {
         extend claimed[index](threshold: 501120, to: 518400)
-        return require claimed[index] else trap
+        return require optional(claimed[index]) else trap
     }
     pub fn has_voted(index: u32) -> bool {
         return if present(claimed[index]) { read(index) } else { false }
@@ -24,17 +24,17 @@ contract MerkleVoting {
         return sha256(if hash < sibling { concat(bytes(hash), bytes(sibling)) }
             else { concat(bytes(sibling), bytes(hash)) })
     }
-    fn yes(n: i128) { write pro = (require pro else trap) + n }
-    fn no(n: i128) { write against = (require against else trap) + n }
+    fn yes(n: i128) { write pro = (require optional(pro) else trap) + n }
+    fn no(n: i128) { write against = (require optional(against) else trap) + n }
     // Upstream accepts a proof from any submitter. The leaf binds the account,
     // but neither authenticates the submitter nor commits to a vote direction.
     pub fn vote(vote_data: VoteData, proof: [Bytes32], approve: bool) {
-        let expected = require root else RootNotSet
+        let expected = require optional(root) else RootNotSet
         check !has_voted(vote_data.index) else IndexAlreadyClaimed
         check fold(proof, sha256(interop::to_xdr(vote_data)), branch) == expected else InvalidProof
         write claimed[vote_data.index] = true
         emit SetClaimed(vote_data.index)
         _ = if approve { yes(vote_data.voting_power) } else { no(vote_data.voting_power) }
     }
-    pub view fn get_vote_results() -> (i128,i128) { return (read_or(pro, 0i128), read_or(against, 0i128)) }
+    pub view fn get_vote_results() -> (i128,i128) { return (optional(pro) ?? 0i128, optional(against) ?? 0i128) }
 }

@@ -82,7 +82,7 @@ fn bind_module_errors(c: &mut Contract) {
         }
     }
     fn expression(errors: &Errors, e: &mut Expr) {
-        if let Some((op @ ("fail" | "require"), name)) = e.op.split_once(':') {
+        if let Some((op @ ("fail" | "require" | "demand"), name)) = e.op.split_once(':') {
             let mut name = name.to_owned();
             bind(errors, &mut name);
             e.op = format!("{op}:{name}");

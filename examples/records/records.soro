@@ -13,7 +13,7 @@ contract Records {
     }
 
     pub view fn amount(id: u32) -> u32 {
-        let entry = require entries[id] else Missing
+        let entry = require optional(entries[id]) else Missing
         return match entry.status { Open => entry.amount, Closed => 0 }
     }
 

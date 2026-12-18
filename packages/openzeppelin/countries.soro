@@ -37,7 +37,7 @@ contract OzCountries {
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require controllers[token] else ComplianceNotSet
+        let controller = require optional(controllers[token]) else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
@@ -122,7 +122,7 @@ contract OzCountries {
         return Lookup(token: state.token, restrict: state.restrict, found: found)
     }
     pub fn receive(token: Address, recipient: Address, restrict: bool) {
-        let irs = require registries[token] else IdentityRegistryNotSet
+        let irs = require optional(registries[token]) else IdentityRegistryNotSet
         extend registries[token](threshold: 501120, to: 518400)
         let entries = call CountryRegistry(irs).get_country_data_entries(recipient)
         let result = fold(entries, Lookup(token: token, restrict: restrict, found: false), lookup)

@@ -3,7 +3,7 @@ contract StoredCounter {
     persistent count: u32 key 'Counter'
 
     pub view fn total() -> u32 {
-        return require count else trap
+        return require optional(count) else trap
     }
 
     pub fn increment(user: Address, value: u32) -> u32 {

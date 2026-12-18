@@ -208,10 +208,10 @@ fn term_support_inner(
                 val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
             if let Some(d) = default {
                 let Term::Literal(lit) = d.as_ref() else {
-                    return Err("non-literal read_or default not supported in Certora rule");
+                    return Err("non-literal storage fallback not supported in Certora rule");
                 };
                 RuleBuilder::encode_literal_val(lit, sort)
-                    .ok_or("read_or default must fit the declared immediate storage type and its proof domain")?;
+                    .ok_or("storage fallback must fit the declared immediate storage type and its proof domain")?;
             }
             Ok(())
         }

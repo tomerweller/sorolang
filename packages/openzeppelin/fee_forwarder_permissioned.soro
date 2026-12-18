@@ -35,7 +35,7 @@
     }
     pub fn enable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
-        let index = read_or(count, 0)
+        let index = optional(count) ?? 0
         check !present(indices[token]) else FeeTokenAlreadyAllowed
         write tokens[index] = token
         write indices[token] = index
@@ -44,15 +44,15 @@
         emit FeeTokenAllowlistUpdated(token, true)
     }
     fn move_last(index: u32, last: u32) {
-        let moved = require tokens[last] else trap
+        let moved = require optional(tokens[last]) else trap
         write tokens[index] = moved
         write indices[moved] = index
         renew(moved, index)
     }
     pub fn disable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
-        let index = require indices[token] else FeeTokenNotAllowed
-        let last = (read_or(count, 0)) - 1
+        let index = require optional(indices[token]) else FeeTokenNotAllowed
+        let last = (optional(count) ?? 0) - 1
         if index != last { move_last(index, last) }
         delete tokens[last]
         delete indices[token]
@@ -78,8 +78,8 @@
         target_args: [Any], user: Address, relayer: Address) -> Any {
         authorize(relayer, 'executor')
         auth user for (fee_token, max_fee_amount, expiration_ledger, target_contract, target_fn, target_args)
-        if (read_or(count, 0)) != 0 {
-            renew(fee_token, require indices[fee_token] else FeeTokenNotAllowed)
+        if (optional(count) ?? 0) != 0 {
+            renew(fee_token, require optional(indices[fee_token]) else FeeTokenNotAllowed)
         }
         check user != self else InvalidUser
         check fee_amount > 0i128 && fee_amount <= max_fee_amount else InvalidFeeBounds

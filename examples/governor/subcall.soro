@@ -15,15 +15,15 @@ contract Subcall {
         extend instance(threshold: 518400,to: 535680)
     }
     pub fn no_auth_sc(amount: i128) {
-        call Token(require asset else trap).transfer(require parent else trap,self,amount)
+        call Token(require optional(asset) else trap).transfer(require optional(parent) else trap,self,amount)
     }
     pub fn subcall(amount: i128) {
-        let g = require parent else trap
+        let g = require optional(parent) else trap
         auth g
         no_auth_sc(amount)
     }
     pub fn call_subcall(subcall_address: Address, amount: i128, auth: bool) {
-        let g = require parent else trap
+        let g = require optional(parent) else trap
         auth g
         if auth { call Child(subcall_address).subcall(amount) }
         else { call Child(subcall_address).no_auth_sc(amount) }

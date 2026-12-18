@@ -20,10 +20,10 @@ view fn schedule(s: Schedule, n: u32, i: u32) -> Schedule {
     return Schedule(added: s.added || insert || (keep && n == s.target),items: if keep { push(v,n) } else { v }, ..s)
 }
 pub fn set_vote_sequence(sequence: u32) {
-    let g = require gov else trap
+    let g = require optional(gov) else trap
     auth g
     bump()
-    let old = read_or(sequences,[] as [u32])
+    let old = optional(sequences) ?? [] as [u32]
     let s = fold(old,Schedule(target: sequence,added: false,items: [] as [u32]),schedule)
     write sequences = if s.added { s.items } else { push(s.items,sequence) }
     extend sequences(threshold: 535680,to: 535680)
@@ -39,15 +39,15 @@ view fn prune(h: History, word: u128, i: u32) -> History {
     return History(items: if word <= h.first { [word] } else { push(h.items,word) }, ..h)
 }
 view fn checkpoint(old: [u128], word: u128) -> [u128] {
-    let dates = read_or(sequences,[] as [u32])
+    let dates = optional(sequences) ?? [] as [u32]
     let w = fold(dates,Window(target: seq(word),prev: none as u32?,next: none as u32?),window)
     let n = len(old)
-    let add = (is_some(w.next) && unwrap(w.next) < ledger_sequence) || (!is_some(w.next) && w.target == 0 && ledger_sequence > 0)
+    let add = (is_some(w.next) && (require w.next else trap) < ledger_sequence) || (!is_some(w.next) && w.target == 0 && ledger_sequence > 0)
     // Pruning keeps at least one checkpoint, even before the oldest vote.
     if n == 0 { return if add { [word] } else { old } }
     if !add && n == 1 { return old }
     let last = seq(get(old,n-1))
-    let replace = last == w.target || (is_some(w.prev) && last > unwrap(w.prev))
+    let replace = last == w.target || (is_some(w.prev) && last > (require w.prev else trap))
     let items = if add { if replace { vec_set(old,n-1,word) } else { push(old,word) } } else { old }
     let cutoff = as_u128(wide(get(dates,0)))*79228162514264337593543950336u128
     return fold(items,History(first: cutoff,items: [] as [u128]),prune).items
@@ -62,9 +62,9 @@ view fn past(word: u128, sequence: u32, items: [u128]) -> i128 {
 }
 pub fn get_past_total_supply(sequence: u32) -> i128 {
     bump()
-    return past(supply_word(),sequence,read_or(supply_history,[] as [u128]))
+    return past(supply_word(),sequence,optional(supply_history) ?? [] as [u128])
 }
 pub fn get_past_votes(user: Address, sequence: u32) -> i128 {
     bump()
-    return past(vote_word(user),sequence,read_or(unit_history[user],[] as [u128]))
+    return past(vote_word(user),sequence,optional(unit_history[user]) ?? [] as [u128])
 }

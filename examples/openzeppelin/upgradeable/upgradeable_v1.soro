@@ -34,7 +34,7 @@ contract TokenV1 {
         token.set_metadata(7, "My Token", "MTK")
         issue_legacy(admin, initial_supply)
     }
-    pub view fn total_supply() -> i128 { return read_or(legacy, 0i128) }
+    pub view fn total_supply() -> i128 { return optional(legacy) ?? 0i128 }
     fn issue_legacy(to: Address, amount: i128) {
         check amount >= 0i128 else LessThanZero
         let before = total_supply()

@@ -5,7 +5,7 @@ contract Custom {
 
     /// Return the current state.
     pub view fn get_state() -> State {
-        return read_or(state, State(count: 0, last_incr: 0))
+        return optional(state) ?? State(count: 0, last_incr: 0)
     }
 
     /// Increment increments an internal counter, and returns the value.

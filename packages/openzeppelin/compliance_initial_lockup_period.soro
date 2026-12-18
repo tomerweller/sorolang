@@ -26,7 +26,7 @@
     pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
+        auth (require admin else trap)
         write controllers[token] = compliance
     }
     /// Returns the dispatcher address authorized to drive hooks for `token`.
@@ -45,7 +45,7 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require controllers[token] else ComplianceNotSet
+        let controller = require optional(controllers[token]) else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
@@ -57,7 +57,7 @@
     /// * `token` - The token address.
     pub fn get_lockup_period(token: Address) -> u32 {
         if present(periods[token]) { extend periods[token](threshold: 501120, to: 518400) }
-        return read_or(periods[token], 0)
+        return optional(periods[token]) ?? 0
     }
     view fn empty_details() -> LockedDetails { return LockedDetails(total_locked: 0i128, locks: [] as [LockedTokens]) }
     /// Returns the lock entries and their aggregate tracked for `wallet`
@@ -70,7 +70,7 @@
     /// * `wallet` - The wallet address.
     pub fn get_locked_details(token: Address, wallet: Address) -> LockedDetails {
         if present(schedules[token, wallet]) { extend schedules[token, wallet](threshold: 501120, to: 518400) }
-        return read_or(schedules[token, wallet], empty_details())
+        return optional(schedules[token, wallet]) ?? empty_details()
     }
     /// Returns `true` when the preset phase for `token` has been finalized.
     ///

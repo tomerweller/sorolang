@@ -34,7 +34,7 @@ Indices are zero-based. Invalid positions or slice bounds can trap.
 contract Scores {
     pub view fn score(id: u32) -> i128 {
         let scores = put([:] as [u32: i128], 7, 42i128)
-        return lookup(scores, id, 0i128)
+        return scores[id] ?? 0i128
     }
 }
 test "lookup" {
@@ -45,7 +45,8 @@ test "lookup" {
 
 | Signature | Result |
 | --- | --- |
-| `lookup(M, K, V) → V` | Read the key or use the supplied default; arguments, including the default, are evaluated first |
+| `m[k] ?? fallback → V` | Evaluate the map and key once. Evaluate the fallback only when the key is absent. |
+| `require m[k] else Missing → V` | Return the value or fail if the key is absent |
 | `[:] as [K: V]` | Construct an empty typed map, for example `[:] as [Address: [Bytes]]` |
 | `put(M, K, V) → M` | Insert or replace a key in the same map type |
 | `keys(M) → [K]` | Keys in host map order |
@@ -54,6 +55,8 @@ test "lookup" {
 
 `M` stands for `[K: V]`. Maps can also appear inside other types, such as `[Symbol: String]?` and `[u32: [Address]]`.
 
+For a map of optional values, a present `none` is a hit. To check both kinds of absence, use `(m[k] ?? none) ?? fallback`. To evaluate a default even on a hit, bind it first: `let fallback = compute()` followed by `m[k] ?? fallback`. Inside an expression, `(let fallback = compute(); m[k] ?? fallback)` limits the binding to the parentheses. Bindings run once, from left to right.
+
 ## Options and storage
 
 | Signature | Result |
@@ -61,10 +64,12 @@ test "lookup" {
 | `some(T) → T?` | Present value |
 | `none as T?` | Absent value |
 | `is_some(T?) → bool` | Presence test |
-| `unwrap(T?) → T` | Value, trapping on absence |
+| `require value else trap → T` | Return the value or trap on absence. A declared error can replace `trap`. |
+| `value ?? fallback → T` | Return the value or evaluate the fallback on absence |
 | `present(location) → bool` | Existence of a ledger entry |
 | `optional(location) → T?` | Optional storage read. For `Unit` or option values, use `present` to check membership instead. |
-| `read_or(location, fallback) → T` | Read a stored value, evaluating the fallback only on absence |
+
+For a storage location holding `T`, `optional(location) ?? fallback` returns `T` and evaluates the fallback only if the entry is absent. Use `require optional(location) else Missing` to fail instead.
 
 An option can hold any valid value type `T` except `Unit`, `Any` and another option. Absence uses the host's void value. For example, `none as [Bytes32]?` represents an absent vector, distinct from `some([] as [Bytes32])`.
 

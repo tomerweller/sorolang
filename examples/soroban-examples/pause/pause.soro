@@ -2,6 +2,6 @@
 // An intentionally public switch for the cross-contract pause example.
 contract Pause {
     instance flag: bool key 'PAUSED'
-    pub view fn paused() -> bool { return read_or(flag, false) }
+    pub view fn paused() -> bool { return optional(flag) ?? false }
     pub fn set(paused: bool) { write flag = paused }
 }

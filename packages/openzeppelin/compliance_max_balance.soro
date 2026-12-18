@@ -22,7 +22,7 @@
     pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
+        auth (require admin else trap)
         write controllers[token] = compliance
     }
     /// Returns the dispatcher address authorized to drive hooks for `token`.
@@ -41,7 +41,7 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require controllers[token] else ComplianceNotSet
+        let controller = require optional(controllers[token]) else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
@@ -52,7 +52,7 @@
     fn registry(token: Address, amount: i128) -> Address {
         auth get_compliance_address(token)
         check amount >= 0i128 else InvalidAmount
-        let irs = require registries[token] else IdentityRegistryNotSet
+        let irs = require optional(registries[token]) else IdentityRegistryNotSet
         extend registries[token](threshold: 501120, to: 518400)
         return irs
     }
@@ -64,7 +64,7 @@
     /// * `token` - The token address.
     pub fn get_max_balance(token: Address) -> i128 {
         if present(limits[token]) { extend limits[token](threshold: 501120, to: 518400) }
-        return read_or(limits[token], 0i128)
+        return optional(limits[token]) ?? 0i128
     }
     /// Returns the aggregate balance tracked for `identity` under `token`.
     ///
@@ -75,7 +75,7 @@
     /// * `identity` - The identity address.
     pub fn get_id_balance(token: Address, identity: Address) -> i128 {
         if present(holdings[token, identity]) { extend holdings[token, identity](threshold: 501120, to: 518400) }
-        return read_or(holdings[token, identity], 0i128)
+        return optional(holdings[token, identity]) ?? 0i128
     }
     /// Returns `true` when the preset phase for `token` has been finalized.
     ///
@@ -137,13 +137,13 @@
     }
     fn recovered(irs: Address, account: Address) -> Address {
         let wallet = call Registry(irs).get_recovered_to(account)
-        return call Registry(irs).stored_identity(if is_some(wallet) { unwrap(wallet) } else { account })
+        return call Registry(irs).stored_identity(if is_some(wallet) { (require wallet else trap) } else { account })
     }
     pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         let irs = registry(token, amount)
         let dest = call Registry(irs).stored_identity(to.address)
         let found = try call Registry(irs).stored_identity(from.address)
-        let source = if is_some(found) { unwrap(found) } else { recovered(irs, from.address) }
+        let source = if is_some(found) { (require found else trap) } else { recovered(irs, from.address) }
         // Moving funds between wallets of one investor leaves the aggregate unchanged.
         if source != dest { move_balance(token, source, dest, amount, kind) }
     }

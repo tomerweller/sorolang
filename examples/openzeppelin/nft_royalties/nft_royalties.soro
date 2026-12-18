@@ -22,8 +22,8 @@ contract NftRoyalties {
     pub fn mint(to: Address) -> u32 {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
-        let id = read_or(next, 0)
+        auth (require admin else trap)
+        let id = optional(next) ?? 0
         check id < 4294967295 else TokenIDsAreDepleted
         write next = id + 1
         nft.mint_with_id(to, id)

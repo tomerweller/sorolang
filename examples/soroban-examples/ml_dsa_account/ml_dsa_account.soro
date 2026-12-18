@@ -4,7 +4,7 @@ contract MlDsaAccount {
     instance owner: Bytes1952 key ['Owner']
     init(public_key: Bytes1952) { write owner = public_key }
     authorize(signature_payload: Bytes32, signature: Bytes3309, auth_contexts: [Context]) -> Unit throws HostError {
-        verify_ml_dsa_65(require owner else trap, signature_payload, signature, empty_bytes())
+        verify_ml_dsa_65(require optional(owner) else trap, signature_payload, signature, empty_bytes())
         return unit
     }
 }

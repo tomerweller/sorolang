@@ -2,7 +2,7 @@ use std::path::Path;
 
 const TALLIES: &str = "contract Counts {
     persistent totals[user: Address]: u32 key ['Counter', user]
-    pub view fn total(user: Address) -> u32 { return read_or(totals[user], 0) }
+    pub view fn total(user: Address) -> u32 { return optional(totals[user]) ?? 0 }
     pub fn increment(user: Address, value: u32) -> u32 { return value }
     spec {
         increment(user, value) {
@@ -124,7 +124,7 @@ fn reject_invalid_observations_before_emission() {
         "increment(user, value) == result",
         "total(value) == 1",
         "result + true",
-        "read_or(totals[user], false)",
+        "optional(totals[user]) ?? false",
         "user == 0",
         "result",
         "missing()",

@@ -38,8 +38,8 @@ contract MerkleDistribution {
     pub fn claim(index: u32, receiver: Address, amount: i128, proof: [Bytes32]) -> Unit throws Error {
         check !present(claimed[index]) else AlreadyClaimed
         let leaf = sha256(interop::to_xdr(Receiver(index: index, address: receiver, amount: amount)))
-        check fold(proof, leaf, branch) == (require root else trap) else InvalidProof
-        call Token(require asset else trap).transfer(self, receiver, amount)
+        check fold(proof, leaf, branch) == (require optional(root) else trap) else InvalidProof
+        call Token(require optional(asset) else trap).transfer(self, receiver, amount)
         write claimed[index] = unit
         return unit
     }

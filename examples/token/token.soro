@@ -19,11 +19,11 @@ contract Token {
     pub view fn name() -> String { return "Soro Dollar" }
     pub view fn symbol() -> String { return "SRD" }
     pub view fn decimals() -> u32 { return 7 }
-    pub view fn total_supply() -> i128 { return read_or(supply, 0i128) }
-    pub view fn balance(id: Address) -> i128 { return read_or(balances[id], 0i128) }
+    pub view fn total_supply() -> i128 { return optional(supply) ?? 0i128 }
+    pub view fn balance(id: Address) -> i128 { return optional(balances[id]) ?? 0i128 }
 
     pub view fn allowance(from: Address, spender: Address) -> i128 {
-        let grant = read_or(grants[from, spender], Grant(amount: 0i128, expires: 0))
+        let grant = optional(grants[from, spender]) ?? Grant(amount: 0i128, expires: 0)
         return if ledger_sequence <= grant.expires { grant.amount } else { 0i128 }
     }
 
@@ -38,7 +38,7 @@ contract Token {
     fn spend(spender: Address, from: Address, amount: i128) {
         auth spender
         check amount >= 0i128 else Negative
-        let grant = require grants[from, spender] else Insufficient
+        let grant = require optional(grants[from, spender]) else Insufficient
         check grant.expires >= ledger_sequence else Expired
         check grant.amount >= amount else Insufficient
         write grants[from, spender] = Grant(amount: grant.amount - amount, expires: grant.expires)
@@ -102,7 +102,7 @@ contract Token {
     }
 
     pub fn mint(to: Address, amount: i128) {
-        let admin = require owner else Unauthorized
+        let admin = require optional(owner) else Unauthorized
         auth admin
         issue(to, amount)
     }

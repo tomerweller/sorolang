@@ -64,7 +64,7 @@ Put typed parameters after the title, as in `test "independent" (a: Address, b: 
 contract Counter {
     instance n: u32
     pub fn next() -> u32 {
-        let value = read_or(n, 0) + 1
+        let value = (optional(n) ?? 0) + 1
         write n = value
         return value
     }

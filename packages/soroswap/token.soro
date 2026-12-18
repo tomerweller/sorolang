@@ -8,18 +8,18 @@ instance metadata: TokenMetadata key 'METADATA'
 persistent balances[user: Address]: i128 key ['Balance', user]
 temporary grants[k: AllowanceDataKey]: AllowanceValue key ['Allowance', k]
 
-pub view fn decimals() -> u32 { return (require metadata else trap).decimal }
-pub view fn name() -> String { return (require metadata else trap).name }
-pub view fn symbol() -> String { return (require metadata else trap).symbol }
+pub view fn decimals() -> u32 { return (require optional(metadata) else trap).decimal }
+pub view fn name() -> String { return (require optional(metadata) else trap).name }
+pub view fn symbol() -> String { return (require optional(metadata) else trap).symbol }
 pub fn balance(id: Address) -> i128 {
     bump()
     if present(balances[id]) { keep(id) }
-    return read_or(balances[id], 0i128)
+    return optional(balances[id]) ?? 0i128
 }
 pub fn allowance(from: Address, spender: Address) -> i128 {
     bump()
     let key = AllowanceDataKey(from: from, spender: spender)
-    let grant = read_or(grants[key], AllowanceValue(amount: 0i128, expiration_ledger: 0))
+    let grant = optional(grants[key]) ?? AllowanceValue(amount: 0i128, expiration_ledger: 0)
     return if grant.expiration_ledger < ledger_sequence { 0i128 } else { grant.amount }
 }
 fn save_grant(key: AllowanceDataKey, amount: i128, end: u32) {
@@ -42,7 +42,7 @@ fn spend(spender: Address, from: Address, amount: i128) {
     allowed(available, amount)
     if amount > 0i128 {
         let key = AllowanceDataKey(from: from, spender: spender)
-        let grant = require grants[key] else trap
+        let grant = require optional(grants[key]) else trap
         save_grant(key, available - amount, grant.expiration_ledger)
     }
 }

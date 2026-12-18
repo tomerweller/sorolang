@@ -10,32 +10,29 @@ pub use signatures::Builtin as Op;
 
 /// Source names and fixed type signatures. Generic operations have no single fixed signature.
 pub fn builtin_signatures() -> impl Iterator<Item = String> {
-    Op::ALL
-        .iter()
-        .filter_map(|&(name, op)| {
-            let name = name.strip_prefix('@')?;
-            let name = match op {
-                Op::Decode => "value as T",
-                Op::Fixed => "data as Bytes32",
-                Op::Deploy => "deploy",
-                _ => name,
-            };
-            Some(match signatures::signature(op) {
-                Some((args, result, _)) => {
-                    let args = args
-                        .iter()
-                        .map(|t| types::source_name(t))
-                        .collect::<Vec<_>>();
-                    format!(
-                        "{name}({}) → {}",
-                        args.join(", "),
-                        types::source_name(result)
-                    )
-                }
-                None => name.to_owned(),
-            })
+    Op::ALL.iter().filter_map(|&(name, op)| {
+        let name = name.strip_prefix('@')?;
+        let name = match op {
+            Op::Decode => "value as T",
+            Op::Fixed => "data as Bytes32",
+            Op::Deploy => "deploy",
+            _ => name,
+        };
+        Some(match signatures::signature(op) {
+            Some((args, result, _)) => {
+                let args = args
+                    .iter()
+                    .map(|t| types::source_name(t))
+                    .collect::<Vec<_>>();
+                format!(
+                    "{name}({}) → {}",
+                    args.join(", "),
+                    types::source_name(result)
+                )
+            }
+            None => name.to_owned(),
         })
-        .chain(std::iter::once("read_or".into()))
+    })
 }
 mod local;
 mod types;

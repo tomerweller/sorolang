@@ -107,6 +107,18 @@ impl Review<'_> {
             return "?".into();
         };
         let op = e.op.trim_start_matches('@');
+        if info.kind == Kind::Builtin(Op::Bind) {
+            let value = self.expr(&e.args[0], ctx);
+            let name = &op[5..];
+            let previous = ctx.vars.insert(name.into(), value);
+            let result = self.expr(&e.args[1], ctx);
+            if let Some(old) = previous {
+                ctx.vars.insert(name.into(), old);
+            } else {
+                ctx.vars.remove(name);
+            }
+            return result;
+        }
         if matches!(
             info.kind,
             Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange)
@@ -132,10 +144,16 @@ impl Review<'_> {
         let conditional = matches!(info.kind, Kind::Branch | Kind::Logic | Kind::Match);
         let mut args = vec![];
         for (index, arg) in e.args.iter().enumerate() {
-            // A read_or fallback runs only on a miss. Visit its sites without
+            // A fallback runs only on a miss. Visit its sites without
             // crediting its permissions or checks to the continuation.
             args.push(
-                if conditional || (info.kind == Kind::Default && index == 1) {
+                if conditional
+                    || matches!(
+                        (info.kind, index),
+                        (Kind::Default | Kind::Builtin(Op::OrElse), 1)
+                            | (Kind::Builtin(Op::LookupOr), 2)
+                    )
+                {
                     self.expr(arg, &mut ctx.clone())
                 } else {
                     self.expr(arg, ctx)

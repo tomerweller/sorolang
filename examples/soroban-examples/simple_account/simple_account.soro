@@ -7,6 +7,6 @@ contract SimpleAccount {
         write owner = public_key
     }
     authorize(signature_payload: Bytes32, signature: Bytes64, auth_context: [Context]) {
-        verify_ed25519(require owner else trap, signature_payload, signature)
+        verify_ed25519(require optional(owner) else trap, signature_payload, signature)
     }
 }

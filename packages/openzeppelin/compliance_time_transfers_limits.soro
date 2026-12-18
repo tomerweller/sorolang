@@ -33,7 +33,7 @@
     pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
+        auth (require admin else trap)
         write controllers[token] = compliance
     }
     /// Returns the dispatcher address authorized to drive hooks for `token`.
@@ -52,7 +52,7 @@
     /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
     /// been bound for `token`.
     pub fn get_compliance_address(token: Address) -> Address {
-        let controller = require controllers[token] else ComplianceNotSet
+        let controller = require optional(controllers[token]) else ComplianceNotSet
         extend controllers[token](threshold: 501120, to: 518400)
         return controller
     }
@@ -68,7 +68,7 @@
     /// * `token` - The token whose limits are queried.
     pub fn get_time_transfer_limits(token: Address) -> [TransferLimit] {
         if present(windows[token]) { extend windows[token](threshold: 501120, to: 518400) }
-        return read_or(windows[token], [] as [TransferLimit])
+        return optional(windows[token]) ?? [] as [TransferLimit]
     }
     /// Returns the transfer counter tracked for `identity` within the
     /// `limit_duration` window under `token`.
@@ -82,7 +82,7 @@
     pub fn get_transfer_counter(token: Address, identity: Address, limit_duration: u32) -> TransferCounter {
         let key = TransferCounterKey(token: token, identity: identity, limit_duration: limit_duration)
         if present(counters[key]) { extend counters[key](threshold: 501120, to: 518400) }
-        return read_or(counters[key], TransferCounter(value: 0i128, deadline: 0))
+        return optional(counters[key]) ?? TransferCounter(value: 0i128, deadline: 0)
     }
     view fn find(s: Search, limit: TransferLimit, i: u32) -> Search {
         return if limit.limit_duration == s.duration { Search(duration: s.duration, index: i) } else { s }
@@ -136,7 +136,7 @@
         return s
     }
     fn track(token: Address, sender: Address, amount: i128, limits: [TransferLimit]) {
-        let irs = require registries[token] else IdentityRegistryNotSet
+        let irs = require optional(registries[token]) else IdentityRegistryNotSet
         extend registries[token](threshold: 501120, to: 518400)
         let identity = call Registry(irs).stored_identity(sender)
         _ = fold(limits, Spend(token: token, identity: identity, amount: amount, now: ledger_sequence), charge)

@@ -65,14 +65,14 @@
         authorize()
         set_topics(claim_topics_and_issuers)
     }
-    pub view fn identity_registry_storage() -> Address { return require registry else IdentityRegistryStorageNotSet }
+    pub view fn identity_registry_storage() -> Address { return require optional(registry) else IdentityRegistryStorageNotSet }
     /// Returns the Claim Topics and Issuers contract linked to the token.
     ///
     /// # Errors
     ///
     /// * [`crate::rwa::RWAError::ClaimTopicsAndIssuersNotSet`] - When the claim
     /// topics and issuers contract is not set.
-    pub view fn claim_topics_and_issuers() -> Address { return require topics else ClaimTopicsAndIssuersNotSet }
+    pub view fn claim_topics_and_issuers() -> Address { return require optional(topics) else ClaimTopicsAndIssuersNotSet }
     pub fn recovery_target(old_account: Address) -> Address? {
         return call Registry(identity_registry_storage()).get_recovered_to(old_account)
     }
@@ -92,7 +92,7 @@
         return if s.valid { s } else { candidate(s, issuer) }
     }
     fn check_topic(r: Requirements, topic: u32, i: u32) -> Requirements {
-        let issuers = lookup(r.issuers, topic, [] as [Address])
+        let issuers = (let table = r.issuers; let fallback = [] as [Address]; table[topic] ?? fallback)
         let ids = call Claims(r.identity).get_claim_ids_by_topic(topic)
         // The upstream verifier fails on the last rejected issuer. An empty
         // issuer list has no such rejection, and a later issuer may succeed.

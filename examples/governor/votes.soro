@@ -4,7 +4,7 @@ contract Votes {
     temporary grants[k: AllowanceDataKey]: AllowanceValue key ['Allowance', k]
     pub view fn allowance(from: Address, spender: Address) -> i128 {
         let key = AllowanceDataKey(from: from,spender: spender)
-        let v = read_or(grants[key],AllowanceValue(amount: 0i128,expiration_ledger: 0))
+        let v = optional(grants[key]) ?? AllowanceValue(amount: 0i128,expiration_ledger: 0)
         return if ledger_sequence > v.expiration_ledger { 0i128 } else { v.amount }
     }
     fn grant(key: AllowanceDataKey, amount: i128, end: u32) {
@@ -27,7 +27,7 @@ contract Votes {
         bump()
         check amount >= 0i128 else NegativeAmountError
         let key = AllowanceDataKey(from: from,spender: spender)
-        let v = read_or(grants[key],AllowanceValue(amount: 0i128,expiration_ledger: 0))
+        let v = optional(grants[key]) ?? AllowanceValue(amount: 0i128,expiration_ledger: 0)
         check v.amount >= amount && ledger_sequence <= v.expiration_ledger else AllowanceError
         grant(key,v.amount-amount,v.expiration_ledger)
     }

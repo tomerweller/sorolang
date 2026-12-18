@@ -51,7 +51,7 @@ fn numeric_storage_keys_are_bare_u32s() {
             pub fn save() -> u32 {
                 write number = 7
                 write text = 8
-                return require number else trap
+                return require optional(number) else trap
             }
         }",
     );
@@ -298,7 +298,7 @@ fn nested_map_read_rejects_wrong_leaf_type() {
     let c = Contract::new(
         "contract Nested {
             pub fn read(rows: [[bool: u32]]) -> u32 {
-                return lookup(get(rows, 0), true, 7)
+                return get(rows, 0)[true] ?? 7
             }
         }",
     );
@@ -315,8 +315,8 @@ fn nested_map_read_rejects_wrong_leaf_type() {
 #[test]
 fn map_lookups_validate_host_values_and_static_types() {
     let src = "contract C {
-        pub fn read(m: [bool: u32]) -> u32 { return lookup(m, true, 7) }
-        pub fn deleted(m: [bool: u32]) -> u32 { return lookup(erase(m, true), true, 7) }
+        pub fn read(m: [bool: u32]) -> u32 { return m[true] ?? 7 }
+        pub fn deleted(m: [bool: u32]) -> u32 { return erase(m, true)[true] ?? 7 }
     }";
     let c = Contract::new(src);
     let empty = c.0.map_new().unwrap();
@@ -328,9 +328,9 @@ fn map_lookups_validate_host_values_and_static_types() {
     let malformed = c.0.map_put(empty, true.into(), false.into()).unwrap();
     assert!(c.call("read", &[malformed.into()]).is_err());
     for invalid in [
-        src.replace("true, 7", "1, 7"),
+        src.replace("[true] ?? 7", "[1] ?? 7"),
         src.replace("erase(m, true)", "erase(m, 1)"),
-        src.replace("true, 7", "true, false"),
+        src.replace("[true] ?? 7", "[true] ?? false"),
         src.replace("bool: u32", "Unknown: u32"),
     ] {
         assert!(soro::compile(&invalid).is_err(), "{invalid}");
@@ -364,13 +364,13 @@ fn conditional_statements_scope_bindings_and_check_both_branches() {
         instance x: u32
         pub fn choose(b: bool) -> u32 {
             if b { let n = 7; write x = n } else { let n = 3; if !b { write x = n } }
-            return read_or(x, 0)
+            return optional(x) ?? 0
         }
     }";
     let c = Contract::new(src);
     assert_eq!(c.number("choose", &[true.into()]), 7);
     assert_eq!(c.number("choose", &[false.into()]), 3);
-    assert!(soro::compile(&src.replace("read_or(x, 0)", "n")).is_err());
+    assert!(soro::compile(&src.replace("optional(x) ?? 0", "n")).is_err());
     assert!(soro::compile(&src.replace("pub fn", "pub view fn")).is_err());
     assert!(soro::compile(&src.replace("let n = 3", "let n = false")).is_err());
 }
@@ -408,7 +408,7 @@ fn nested_maps_check_inner_types() {
         pub view fn read() -> u32 {
             let empty: [u32: u32] = [:]
             let nested: [u32: [u32: u32]] = [2: empty.with(1, 42)]
-            return lookup(lookup(nested, 2, empty), 1, 0)
+            return (nested[2] ?? empty)[1] ?? 0
         }
     }";
     assert_eq!(Contract::new(src).number("read", &[]), 42);
@@ -423,7 +423,7 @@ fn typed_maps_preserve_vector_values_and_key_order() {
         pub fn read() -> u32 {
             let m: [u32: [u32]] = [9: [42]]
             let ordered = put(m, 2, [17])
-            return get(lookup(ordered, get(keys(ordered), 0), [0]), 0)
+            return get(ordered[get(keys(ordered), 0)] ?? [0], 0)
         }
     }";
     assert_eq!(Contract::new(src).number("read", &[]), 17);
@@ -627,12 +627,12 @@ fn bounded_iteration_stops_before_the_first_rejected_step() {
     let src = r#"contract Bounded {
         instance calls: u32
         fn keep(n:u32,i:u32) -> bool {
-            write calls = read_or(calls,0)+1
+            write calls = (optional(calls) ?? 0)+1
             return n < 3
         }
         fn step(n:u32,i:u32) -> u32 { return n+1 }
         pub fn run(limit:u32) -> u32 { return repeat_while(limit,0,keep,step) }
-        pub view fn count() -> u32 { return read_or(calls,0) }
+        pub view fn count() -> u32 { return optional(calls) ?? 0 }
     }"#;
     let c = Contract::new(src);
     assert_eq!(c.number("run", &[0u32.into()]), 0);
@@ -997,12 +997,12 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
         persistent rows[id: u32]: u128 key ['TotalSupplyCheckpoint', id]
         instance cursor: u32
         fn next() -> u32 {
-            let n = read_or(cursor, 0) + 1
+            let n = (optional(cursor) ?? 0) + 1
             write cursor = n
             return n
         }
         pub fn required(i: u32) -> u128 {
-            let value = require rows[i] else Missing
+            let value = require optional(rows[i]) else Missing
             extend rows[i](threshold: 500, to: 900)
             return value
         }
@@ -1012,7 +1012,7 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
             return value
         }
         pub fn advance() -> u128 {
-            let value = require rows[next()] else Missing
+            let value = require optional(rows[next()]) else Missing
             extend rows[next()](threshold: 500, to: 800)
             return value
         }
@@ -1067,7 +1067,7 @@ fn adjacent_extension_saves_host_cpu_and_memory() {
         persistent rows[account: u32, index: u32]: u32 key ['DelegateCheckpoint', account, index]
         pub fn seed() { write rows[1,2] = 42 }
         pub fn renew(i: u32, j: u32, k: u32) -> u32 {
-            let value = require rows[i,j] else Missing
+            let value = require optional(rows[i,j]) else Missing
             extend rows[i,j](threshold: 500, to: 900)
             return value
         }

@@ -29,7 +29,7 @@ contract Account {
     authorize(signature_payload: Bytes32, signatures: [AccSignature], auth_context: [Context]) -> Unit throws AccError {
         check len(signatures) > 0 else NotEnoughSigners
         let verified = fold(signatures, Verification(payload: signature_payload, signatures: signatures), verify)
-        let all = len(verified.signatures) == (require count else trap)
+        let all = len(verified.signatures) == (require optional(count) else trap)
         _ = if all { [:] as [Address: i128] } else { fold(auth_context, [:] as [Address: i128], authorize) }
         return unit
     }
@@ -56,7 +56,7 @@ contract Account {
         } else { left }
     }
     fn charge(left: [Address: i128], token: Address, spent: i128) -> [Address: i128] {
-        let available = lookup(left, token, require limits[token] else trap)
+        let available = (let fallback = require optional(limits[token]) else trap; left[token] ?? fallback)
         check spent >= 0i128 else NegativeAmount
         check spent <= available else NotEnoughSigners
         return put(left, token, available - spent)

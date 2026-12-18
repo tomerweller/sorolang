@@ -66,12 +66,12 @@ contract TimelockController {
     /// role after initial configuration to ensure all admin actions go
     /// through the timelock.
     init(min_delay: u32, proposers: [Address], executors: [Address], admin: Address?) {
-        let chief = if is_some(admin) { unwrap(admin) } else { self }
+        let chief = if is_some(admin) { (require admin else trap) } else { self }
         roles.init(chief, proposers, ['proposer', 'canceller'], executors)
         set_delay(min_delay)
     }
     fn set_delay(delay: u32) {
-        let old = read_or(minimum, 0)
+        let old = optional(minimum) ?? 0
         write minimum = delay
         emit MinDelayChanged(old, delay)
     }
@@ -85,11 +85,11 @@ contract TimelockController {
     ///
     /// * [`TimelockError::MinDelayNotSet`] - If the minimum delay has not been
     /// initialized.
-    pub view fn get_min_delay() -> u32 { return require minimum else MinDelayNotSet }
+    pub view fn get_min_delay() -> u32 { return require optional(minimum) else MinDelayNotSet }
     pub fn update_delay(new_delay: u32, operator: Address) {
         let admin = get_admin()
         check is_some(admin) else AdminNotSet
-        auth unwrap(admin)
+        auth (require admin else trap)
         set_delay(new_delay)
     }
     /// Computes the unique identifier for an operation from its parameters.
@@ -114,7 +114,7 @@ contract TimelockController {
     /// * `operation_id` - The unique identifier of the operation.
     pub fn get_operation_ledger(operation_id: Bytes32) -> u32 {
         if present(ready[operation_id]) { extend ready[operation_id](threshold: 501120, to: 518400) }
-        return read_or(ready[operation_id], 0)
+        return optional(ready[operation_id]) ?? 0
     }
     /// Returns the current state of an operation.
     ///
@@ -161,7 +161,7 @@ contract TimelockController {
         auth executor
     }
     pub fn execute(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32, executor: Address?) -> Any {
-        if get_role_member_count('executor') != 0 { authorize(unwrap(executor)) }
+        if get_role_member_count('executor') != 0 { authorize((require executor else trap)) }
         consume(target, function, args, predecessor, salt)
         return interop::invoke(target, function, args)
     }
@@ -174,7 +174,7 @@ contract TimelockController {
     fn self_call(ctx: ContractContext, meta: OperationMeta) {
         check ctx.contract == self else TimelockError.Unauthorized
         if get_role_member_count('executor') != 0 {
-            scoped(unwrap(meta.executor), 'execute_op', ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
+            scoped((require meta.executor else trap), 'execute_op', ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
         }
         consume(ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
     }

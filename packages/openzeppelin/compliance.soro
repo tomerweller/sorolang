@@ -123,7 +123,7 @@
     /// A vector of module addresses registered for the specified hook.
     pub fn get_modules_for_hook(hook: ComplianceHook) -> [Address] {
         if present(hooks[hook]) { extend hooks[hook](threshold: 501120, to: 518400) }
-        return read_or(hooks[hook], [] as [Address])
+        return optional(hooks[hook]) ?? [] as [Address]
     }
     /// Checks if a module is registered for a specific hook type.
     ///
@@ -153,7 +153,7 @@
         let index = index_of(old, module)
         check is_some(index) else ModuleNotRegistered
         // Policy execution order matters, so don't swap in the tail here.
-        write hooks[hook] = remove(old, unwrap(index))
+        write hooks[hook] = remove(old, (require index else trap))
         emit ModuleRemoved(hook, module)
     }
     fn verify(token: Address) {

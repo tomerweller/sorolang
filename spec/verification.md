@@ -92,7 +92,7 @@ the other two:
 - `invariant <expr>` must hold after initialization and every successful public
   entry point.
 - `<method>(params...) { ensures <expr> ... }` checks postconditions using
-  parameters, `result`, `old(...)` pre-state reads, `read_or(...)`, `authorized(...)`,
+  parameters, `result`, `old(...)` pre-state reads, `optional(location) ?? fallback`, `authorized(...)`,
   storage getters, `present(...)`, contract constants, `if` expressions,
   arithmetic (`+`, `-`, `*`) and Boolean logic (`!`, `&&`, `||`).
   Bind parameters by position. A spec may use different names from the
@@ -123,14 +123,14 @@ rule twice(x: u32) {
     assume x > 0
     let first = call add(x)
     call add(x)
-    assert result == first + x && first == old(read_or(total, 0)) + x
+    assert result == first + x && first == old(optional(total) ?? 0) + x
 }
 rule possible(x: u32) {
     call add(x)
     satisfy result == 42
 }
 rule overflow(x: u32) {
-    assume read_or(total, 0) == 4294967295
+    assume optional(total) ?? 0 == 4294967295
     assume x > 0
     call add(x)
     rejects
@@ -173,10 +173,10 @@ that writes one slot, this rule checks even an unrelated symbolic slot:
 rule frame(x: u32, probe: u32) {
     let k: u32 = if x == 0 { 1 } else { x - 1 }
     let existed: bool = present(n[probe])
-    let before: u32 = read_or(n[probe], x)
+    let before: u32 = optional(n[probe]) ?? x
     call put(k, if x == 0 { 7 } else { x - 1 })
     let seen: bool = present(n[probe])
-    let after: u32 = read_or(n[probe], x)
+    let after: u32 = optional(n[probe]) ?? x
     let expected: u32 = if k == probe { result } else { before }
     assert after == expected && seen == (existed || k == probe)
 }
@@ -188,7 +188,7 @@ the destination type of a computed value. `let name = call method(...)`
 binds the declared return type.
 
 Local initializers and call arguments accept `if` values, `present` and
-`read_or` with computed indices and typed fallbacks. Only the selected arm
+`optional(location) ?? fallback` with computed indices and typed fallbacks. Only the selected arm
 or missing-slot fallback runs. Bind these values to names for use in goals.
 `result` tracks the last call; `old` sees only original parameters and
 initial storage. Point observations do not enumerate the ledger or prove a

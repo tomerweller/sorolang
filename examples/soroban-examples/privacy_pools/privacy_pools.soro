@@ -34,25 +34,25 @@ contract PrivacyPools {
     /// # Returns
     ///
     /// * The address of the admin (contract deployer)
-    pub view fn get_admin() -> Address { return require owner else trap }
+    pub view fn get_admin() -> Address { return require optional(owner) else trap }
     /// Gets the current merkle root of the commitment tree
-    pub view fn get_merkle_root() -> Bytes32 { return require root else trap }
+    pub view fn get_merkle_root() -> Bytes32 { return require optional(root) else trap }
     /// Gets the current depth of the merkle tree
-    pub view fn get_merkle_depth() -> u32 { return read_or(depth, 0) }
+    pub view fn get_merkle_depth() -> u32 { return optional(depth) ?? 0 }
     /// Gets all commitments (leaves) in the merkle tree
-    pub view fn get_commitments() -> [Bytes32] { return read_or(leaves, [] as [Bytes32]) }
+    pub view fn get_commitments() -> [Bytes32] { return optional(leaves) ?? [] as [Bytes32] }
     /// Gets the number of commitments (leaves) in the merkle tree
     pub view fn get_commitment_count() -> u32 { return len(get_commitments()) }
-    pub view fn get_nullifiers() -> [Bytes32] { return read_or(spent, [] as [Bytes32]) }
+    pub view fn get_nullifiers() -> [Bytes32] { return optional(spent) ?? [] as [Bytes32] }
     /// Gets the balance of the configured token held by the contract
-    pub fn get_balance() -> i128 { return call Token(require asset else trap).balance(self) }
+    pub fn get_balance() -> i128 { return call Token(require optional(asset) else trap).balance(self) }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
     /// Gets the current association set root
     ///
     /// # Returns
     ///
     /// * The current association set root, or zero bytes if not set
-    pub view fn get_association_root() -> Bytes32 { return read_or(association, zero()) }
+    pub view fn get_association_root() -> Bytes32 { return optional(association) ?? zero() }
     /// Checks if an association set is currently configured
     ///
     /// # Returns
@@ -150,7 +150,7 @@ contract PrivacyPools {
     /// * Transfers the asset from the depositor to the contract
     pub fn deposit(from: Address, commitment: Bytes32) -> u32 throws HostError {
         auth from
-        call Token(require asset else trap).transfer(from, self, 1000000000i128)
+        call Token(require optional(asset) else trap).transfer(from, self, 1000000000i128)
         let index = get_commitment_count()
         check index < 1048576 else TreeAtCapacity
         let next = push(get_commitments(), commitment)
@@ -186,11 +186,11 @@ contract PrivacyPools {
     }
     fn release(to: Address, nullifier: Bytes32) -> [String] {
         write spent = push(get_nullifiers(), nullifier)
-        call Token(require asset else trap).transfer(self, to, 1000000000i128)
+        call Token(require optional(asset) else trap).transfer(self, to, 1000000000i128)
         return [] as [String]
     }
     fn verify(to: Address, data: Bytes, signals: Bytes) -> [String] {
-        let vk = key(require key_bytes else trap)
+        let vk = key(require optional(key_bytes) else trap)
         let pi = proof(data)
         let decoded = repeat(count(signals, 0), Signals(data: signals, inputs: [] as [u256]), signal)
         let inputs = decoded.inputs
@@ -199,7 +199,7 @@ contract PrivacyPools {
         let assoc = to_be(get(inputs, 3)) as Bytes32
         return if assoc != get_association_root() { ["Association set root mismatch"] } else {
             if contains(get_nullifiers(), nullifier) { ["Nullifier already used"] } else {
-                if state == get_merkle_root() && call Verifier(require verifier else trap).verify_proof(vk, pi, inputs) {
+                if state == get_merkle_root() && call Verifier(require optional(verifier) else trap).verify_proof(vk, pi, inputs) {
                     release(to, nullifier)
                 } else { ["Couldn't verify coin ownership proof"] }
             }

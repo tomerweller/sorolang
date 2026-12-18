@@ -1112,8 +1112,14 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
         if let Some(name) = e.op.strip_prefix('@') {
             pending.insert(name.into());
         }
+        // The v2 lock identifies a storage read with a lazy default by this
+        // tag. Keep it independent of source syntax and local function names.
+        let op = match e.info.as_ref().map(|info| info.kind) {
+            Some(Kind::Default) => "@read_or",
+            _ => &e.op,
+        };
         serde_json::json!([
-            e.op,
+            op,
             e.args.iter().map(|a| expr(a, pending)).collect::<Vec<_>>()
         ])
     }
@@ -1142,6 +1148,36 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
         }
     }
     serde_json::to_vec(&(c.errors.get(error), bodies)).expect("serializable policy")
+}
+
+#[test]
+fn policy_binding_preserves_storage_defaults_and_distinguishes_other_reads() {
+    let binding = |body: &str| {
+        let source = format!(
+            "contract Guard {{
+            instance stopped: bool
+            instance other: bool
+            errors {{ Disabled = 1000 }}
+            pub view fn paused() -> bool {{ {body} }}
+        }}"
+        );
+        crate::Source::new(&source, std::path::Path::new("."))
+            .process(|ir| Ok(policy_binding(&ir.contract, "paused", "Disabled")))
+            .unwrap()
+    };
+    let original = binding("return optional(stopped) ?? false");
+    assert_eq!(
+        original,
+        br#"[1000,{"paused":[["return","",[["@read_or",[["stopped",[]],["false",[]]]]]]]}]"#
+    );
+    for other in [
+        "return optional(stopped) ?? true",
+        "return optional(other) ?? false",
+        "let flag = optional(stopped); return flag ?? false",
+        "let flags = [0: true]; return flags[0] ?? false",
+    ] {
+        assert_ne!(original, binding(other), "{other}");
+    }
 }
 
 fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
@@ -1759,7 +1795,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let [ret] = getter.body.as_slice() else {
                 return None;
             };
-            if ret.op != "return" || ret.args[0].op != "@read_or" {
+            if ret.op != "return" || ret.args[0].op != "read-default:" {
                 return None;
             }
             let read = &ret.args[0].args;

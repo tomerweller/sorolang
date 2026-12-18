@@ -44,7 +44,7 @@ contract LiquidityPoolRouter {
     pub fn set_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write standard_code = new_hash }
     pub fn set_stableswap_pool_hash(admin: Address, new_hash: Bytes32) { authorize(admin); write stable_code = new_hash }
     pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
-    pub view fn get_plane() -> Address { return require plane_id else ValueNotInitialized }
+    pub view fn get_plane() -> Address { return require optional(plane_id) else ValueNotInitialized }
     pub fn configure_init_pool_payment(admin: Address, token: Address, standard_pool_amount: u128, stable_pool_amount: u128, to: Address) {
         authorize(admin)
         write payment_token = token
@@ -52,10 +52,10 @@ contract LiquidityPoolRouter {
         write stable_price = stable_pool_amount
         write recipient = to
     }
-    pub view fn get_init_pool_payment_token() -> Address { return require payment_token else ValueNotInitialized }
-    pub view fn get_init_pool_payment_address() -> Address { return require recipient else ValueNotInitialized }
-    pub view fn get_standard_pool_payment_amount() -> u128 { return require standard_price else ValueNotInitialized }
-    pub view fn get_stable_pool_payment_amount() -> u128 { return require stable_price else ValueNotInitialized }
+    pub view fn get_init_pool_payment_token() -> Address { return require optional(payment_token) else ValueNotInitialized }
+    pub view fn get_init_pool_payment_address() -> Address { return require optional(recipient) else ValueNotInitialized }
+    pub view fn get_standard_pool_payment_amount() -> u128 { return require optional(standard_price) else ValueNotInitialized }
+    pub view fn get_stable_pool_payment_amount() -> u128 { return require optional(stable_price) else ValueNotInitialized }
     view fn ordered(prev: Address, token: Address, i: u32) -> Address {
         check i == 0 || prev <= token else TokensNotSorted
         check i == 0 || prev != token else DuplicatesNotAllowed
@@ -68,11 +68,11 @@ contract LiquidityPoolRouter {
     }
     struct Pools { entries: [Bytes32: LiquidityPoolData], addresses: [Bytes32: Address], stable: u32 }
     view fn collect_pool(p: Pools, id: Bytes32, i: u32) -> Pools {
-        let row = lookup(p.entries,id,LiquidityPoolData(address: self,pool_type: LiquidityPoolType.MissingPool))
+        let row = (let table = p.entries; let fallback = LiquidityPoolData(address: self,pool_type: LiquidityPoolType.MissingPool); table[id] ?? fallback)
         return Pools(addresses: put(p.addresses,id,row.address),stable: p.stable+if row.pool_type == LiquidityPoolType.StableSwap { 1 } else { 0 }, ..p)
     }
     view fn registered(key: Bytes32) -> Pools {
-        let entries = read_or(registry[key],[:] as [Bytes32: LiquidityPoolData])
+        let entries = optional(registry[key]) ?? [:] as [Bytes32: LiquidityPoolData]
         return fold(keys(entries),Pools(entries: entries,addresses: [:] as [Bytes32: Address],stable: 0),collect_pool)
     }
     pub view fn get_pools(tokens: [Address]) -> [Bytes32: Address] {
@@ -81,10 +81,10 @@ contract LiquidityPoolRouter {
     pub view fn get_pool(tokens: [Address], pool_index: Bytes32) -> Address {
         let pools = get_pools(tokens)
         check contains(keys(pools),pool_index) else PoolError.PoolNotFound
-        return lookup(pools,pool_index,self)
+        return (let fallback = self; pools[pool_index] ?? fallback)
     }
-    pub view fn get_tokens_sets_count() -> u128 { return read_or(count,0u128) }
-    pub view fn get_tokens(index: u128) -> [Address] { return require sets[index] else ValueNotInitialized }
+    pub view fn get_tokens_sets_count() -> u128 { return optional(count) ?? 0u128 }
+    pub view fn get_tokens(index: u128) -> [Address] { return require optional(sets[index]) else ValueNotInitialized }
     struct Page { start: u128, rows: [([Address],[Bytes32: Address])] }
     view fn page(p: Page, i: u32) -> Page {
         let k = p.start+as_u128(wide(i))
@@ -111,7 +111,7 @@ contract LiquidityPoolRouter {
         return n+1
     }
     fn nonce() -> u128 {
-        let n = read_or(counter,0u128)
+        let n = optional(counter) ?? 0u128
         write counter = n+1u128
         return n
     }
@@ -126,12 +126,12 @@ contract LiquidityPoolRouter {
         if price > 0u128 { call Token(get_init_pool_payment_token()).transfer(user,get_init_pool_payment_address(),as_i128(price)) }
         let id = merge(key,index)
         let salt = if stable { id } else { merge(id,sha256(frame(interop::to_xdr(nonce())))) }
-        let code = if stable { require stable_code else StableswapHashMissing } else { require standard_code else ValueNotInitialized }
+        let code = if stable { require optional(stable_code) else StableswapHashMissing } else { require optional(standard_code) else ValueNotInitialized }
         let pool = deploy(code,salt,[] as [Any])
-        let a = require owner else RoleNotFound
-        let privileged = (read_or(emergency,a),read_or(rewards_admin_id,a),read_or(operations,a),read_or(pause,a),read_or(stoppers,[] as [Address]))
-        let config = (require reward else ValueNotInitialized,require boost else ValueNotInitialized,require feed else ValueNotInitialized)
-        let lp = require lp_code else ValueNotInitialized
+        let a = require optional(owner) else RoleNotFound
+        let privileged = (optional(emergency) ?? a,optional(rewards_admin_id) ?? a,optional(operations) ?? a,optional(pause) ?? a,optional(stoppers) ?? [] as [Address])
+        let config = (require optional(reward) else ValueNotInitialized,require optional(boost) else ValueNotInitialized,require optional(feed) else ValueNotInitialized)
+        let lp = require optional(lp_code) else ValueNotInitialized
         if stable {
             check rows.stable < 3 else StableswapPoolsOverMax
             let n = as_u128(wide(len(tokens)))
@@ -159,7 +159,7 @@ contract LiquidityPoolRouter {
         let pools = get_pools(tokens)
         check fee_fraction == 10 || fee_fraction == 30 || fee_fraction == 100 else BadFee
         let id = sha256(concat(interop::to_xdr('standard'),frame(interop::to_xdr(fee_fraction))))
-        let pool = if contains(keys(pools),id) { lookup(pools,id,self) } else { deploy_pool(user,tokens,fee_fraction,false,id) }
+        let pool = if contains(keys(pools),id) { (let fallback = self; pools[id] ?? fallback) } else { deploy_pool(user,tokens,fee_fraction,false,id) }
         return (id,pool)
     }
     pub fn init_stableswap_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
