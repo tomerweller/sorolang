@@ -7,6 +7,7 @@ pub use errors::Errors;
 mod expressions;
 mod imports;
 mod native;
+pub(crate) mod test_helpers;
 use imports::Imports;
 pub use imports::STANDARD;
 mod lexer;
@@ -340,14 +341,86 @@ pub fn parse(src: &str, dir: &std::path::Path) -> Result<Contract> {
     Parser::new(src, None)?.contract(&mut Imports::new(dir), dir)
 }
 
+/// The protocol belongs to the companion, not the contract language. Keep
+/// the original source boundary for audit locations and translation checks.
+pub(crate) struct SuiteSource {
+    pub text: String,
+    pub contract_len: usize,
+    pub protocol: u32,
+}
+
+impl SuiteSource {
+    pub fn new(mut text: String, companion: Option<&str>) -> std::result::Result<Self, String> {
+        let contract_len = text.len();
+        let mut protocol = 30;
+        if let Some(sidecar) = companion {
+            let tokens = lex(sidecar).map_err(|e| format!("{e:?}"))?;
+            let body = if tokens[0].0 == "protocol" {
+                protocol = match tokens[1].0 {
+                    "28" => 28,
+                    "30" => 30,
+                    _ => return Err("expected protocol 28 or 30".into()),
+                };
+                &sidecar[tokens[2].1..]
+            } else {
+                sidecar
+            };
+            text.push('\n');
+            text.push_str(body);
+        }
+        Ok(Self {
+            text,
+            contract_len,
+            protocol,
+        })
+    }
+
+    pub fn parse(&self, dir: &std::path::Path) -> Result<SuiteAst> {
+        parse_suite_inner(&self.text, dir, self.contract_len, self.protocol)
+    }
+}
+
+pub(crate) struct SuiteAst {
+    pub contract: Contract,
+    pub fixtures: BTreeMap<String, Contract>,
+    pub tests: Vec<TestCase>,
+    pub protocol: u32,
+    // A suite can parse successfully even if its root alone is not buildable.
+    // Verification checks this after acquiring and clearing the report directory.
+    pub standalone: Result<()>,
+}
+
 pub fn parse_suite(
     src: &str,
     dir: &std::path::Path,
 ) -> Result<(Contract, BTreeMap<String, Contract>)> {
+    let mut suite = parse_suite_inner(src, dir, src.len(), 30)?;
+    suite.contract.tests = suite.tests;
+    Ok((suite.contract, suite.fixtures))
+}
+
+fn parse_suite_inner(
+    src: &str,
+    dir: &std::path::Path,
+    end: usize,
+    protocol: u32,
+) -> Result<SuiteAst> {
     let mut parser = Parser::new(src, None)?;
     let mut imports = Imports::new(dir);
-    let mut base = parser.contract_body(&mut imports, dir)?;
-    let mut tests = std::mem::take(&mut base.tests);
+    let base = parser.contract_body(&mut imports, dir)?;
+    // Unified verification also requires a standalone production source.
+    // The companion cannot complete an unfinished declaration or inline test.
+    let mut tests = Vec::new();
+    while parser.at() < end && parser.eat("test") {
+        tests.push(parser.test_case()?);
+    }
+    let standalone = if parser.tokens[parser.pos - 1].1 >= end {
+        Err((end, "incomplete contract before companion".into()))
+    } else if parser.at() < end && !parser.token().is_empty() {
+        Err((parser.at(), "unexpected tokens after contract".into()))
+    } else {
+        Ok(())
+    };
     let mut profiles = BTreeMap::new();
     while !parser.token().is_empty() {
         if parser.eat("test") {
@@ -417,8 +490,13 @@ pub fn parse_suite(
             native::resolve_test(step, schema)
         }
     }
-    base.tests = tests;
-    Ok((base, profiles))
+    Ok(SuiteAst {
+        contract: base,
+        fixtures: profiles,
+        tests,
+        protocol,
+        standalone,
+    })
 }
 
 const MAX_TYPE_DEPTH: u8 = 8;

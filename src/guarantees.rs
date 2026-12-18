@@ -836,10 +836,6 @@ pub(crate) fn requirement(term: &Term, nested: bool) -> String {
     }
 }
 
-pub(crate) fn observations(ir: &Typed) -> BTreeMap<String, Vec<(String, Observation)>> {
-    extract(ir).observations()
-}
-
 pub(crate) fn extract(ir: &Typed) -> Guarantees {
     let c = &ir.contract;
     let policies = extract_policies(c);

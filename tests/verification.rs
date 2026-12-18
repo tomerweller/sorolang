@@ -41,6 +41,35 @@ impl Drop for Project {
 const ID: &str = "contract Example { entry value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn companion_selects_protocol_without_changing_production_inputs() {
+    let source = "contract Example { entry double(n: u32) -> u32 { return n + n } }";
+    let project = Project::new("suite-target", source);
+    let test = r#"test "double" { assert double(2) == 4 }"#;
+    fs::write(
+        project.0.join("main.test.soro"),
+        format!("protocol 28\n{test}"),
+    )
+    .unwrap();
+    for (protocol, args) in [(28, &[][..]), (30, &["--protocol", "30"][..])] {
+        let report = project.check(args, true);
+        let release = soro::compile_for_protocol(source, protocol).unwrap();
+        assert_eq!(report["protocol"], protocol);
+        assert_eq!(
+            report["compiled_sha256"],
+            format!("{:x}", Sha256::digest(release))
+        );
+        assert_eq!(
+            report["suite_sha256"],
+            format!("{:x}", Sha256::digest(format!("{source}\n{test}")))
+        );
+        assert_eq!(
+            report["audit"],
+            soro::Source::new(source, &project.0).audit().unwrap()
+        );
+    }
+}
+
+#[test]
 fn failed_compilation_cannot_leave_a_previous_success_for_the_same_contract() {
     let project = Project::new("report-owner", ID);
     let first = project.check(&[], true);
@@ -70,6 +99,15 @@ fn failed_compilation_cannot_leave_a_previous_success_for_the_same_contract() {
     assert!(String::from_utf8_lossy(&busy.stderr).contains("cannot lock verification output"));
     assert!(dir.join("report.json").exists());
     drop(owner);
+    // This is a valid test suite, but a companion cannot finish a release
+    // contract. The failed production check must invalidate earlier evidence.
+    fs::write(project.0.join("main.soro"), ID.strip_suffix('}').unwrap()).unwrap();
+    fs::write(project.0.join("main.test.soro"), "}").unwrap();
+    assert!(!run().status.success());
+    assert!(!dir.join("report.json").exists());
+    fs::write(project.0.join("main.soro"), ID).unwrap();
+    fs::remove_file(project.0.join("main.test.soro")).unwrap();
+    project.check(&[], true);
     fs::write(dir.join("counterexample.test.soro"), "old replay").unwrap();
     fs::write(
         project.0.join("main.soro"),

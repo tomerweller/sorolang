@@ -140,7 +140,7 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
             e.op = "@env::get".into();
         }
     } else if let Some(name) = e.op.strip_prefix('@')
-        && let Some(helper) = crate::test_runner::test_helper(name)
+        && let Some(helper) = super::test_helpers::test_helper(name)
         && !c.functions.iter().any(|f| f.name == name && f.public)
         && !c.exports.iter().any(|export| export.item == name)
     {
