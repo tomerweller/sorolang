@@ -30,7 +30,7 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 
 | Signature | Behavior |
 | --- | --- |
-| `wide(u32)`, `wide(i32)`, `wide(u64)`, `wide(i64) → i128` | Widen a 32-bit or 64-bit integer |
+| `wide(u32) → i128`, `wide(i32) → i128`, `wide(u64) → i128`, `wide(i64) → i128` | Widen a 32-bit or 64-bit integer |
 | `builtin:as_i32`, `builtin:as_i64` | Trap outside the destination's signed range |
 | `builtin:as_u256`, `builtin:as_i256` | Widen a 128-bit integer without changing signedness |
 | `builtin:narrow_u128`, `builtin:narrow_i128` | Narrow a 256-bit integer, trapping if it does not fit |
@@ -67,7 +67,7 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 | `value as T` | Check the host representation of `T`. Container elements are checked on access. |
 | `value as [Symbol: Any]` | Decode a field map for inspection |
 | `value as [Any]` | Decode a raw vector |
-| `unpack(Record)` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` (protocol 28+) |
+| `unpack(Record) → void` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` (protocol 28+) |
 
 A failed type check during decoding traps. Nested shapes are not exhaustively validated. Check raw values before decoding where a predicate exists.
 
@@ -77,7 +77,7 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | --- | --- |
 | `builtin:empty_bytes` | Empty byte sequence |
 | `hex("00ff") → Bytes2` | Nonempty literal of complete hexadecimal pairs; length inferred |
-| `bytes(String)`, `bytes(BytesN) → Bytes` | Text bytes or remove a fixed-length type |
+| `bytes(String) → Bytes`, `bytes(BytesN) → Bytes` | Text bytes or remove a fixed-length type |
 | `data as Bytes32` | Require exact length; substitute the desired `BytesN` |
 | `builtin:utf8` | Convert bytes to text |
 | `concat(Bytes, Bytes) → Bytes`, `concat([T], [T]) → [T]` | Append the second sequence without changing either input |
@@ -101,7 +101,7 @@ A failed type check during decoding traps. Nested shapes are not exhaustively va
 | `builtin:deployed_address` | Predict the address for this deployer and salt without deploying |
 | `builtin:contract_id` | Predict the address for a specified deployer and salt without deploying |
 | `upgrade hash` | Schedule replacement of this contract's WASM by its `Bytes32` hash |
-| `log("message", T)` | Log a literal message with one diagnostic value |
+| `log("message", T) → void` | Log a literal message with one diagnostic value |
 
 These operations depend on the target host. Protect deployment and upgrade entry points with [authorization](/language/auth/). An upgrade retains existing storage and does not run the new constructor.
 

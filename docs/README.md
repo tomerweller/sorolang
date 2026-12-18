@@ -66,8 +66,10 @@ Use `soro companion=tallies/tallies.soro` on a test fence to run it against
 The CLI table comes from `soro --help`. In Markdown, write inline code
 `builtin:sha256` or `helper:ledger` to insert signatures from `soro --help builtins`
 or `soro --help testing`. Document generic and overloaded compiler operations
-by hand when the CLI lists only a name. Checks require coverage of the
-compiler and test runner inventories. They do not check the meaning of prose.
+by hand when the CLI lists only a name. In library signature tables, include
+the return type on every overload, even when several share a row.
+Checks require coverage of the compiler and test runner inventories.
+They do not check the meaning of prose.
 `src/soro.tmLanguage.json` supplies the TextMate grammar. The site adds
 compiler-derived built-in scopes and Tile Mode token colors for both themes.
 
