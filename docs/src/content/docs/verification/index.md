@@ -5,7 +5,7 @@ sidebar:
 description: Verify compiled Soro WebAssembly contracts with Certora Prover and lock reviewed guarantees.
 ---
 
-When `increment` succeeds, does it record authorization for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) checks both properties under the host model. Two related claims remain unmodeled: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
+When `increment` succeeds, does it require permission for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) records both properties under the host model. Two related claims remain unmodeled: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
 
 Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
@@ -51,7 +51,7 @@ cp examples/tallies/tallies.soro target/proof/main.soro
 soro verify target/proof/main.soro --lock
 ```
 
-Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Certora proves the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: partial` (or `checked` when no claims are unmodeled) and `spec_lock: changed`. A failed proof leaves the lock `not checked`. Review the diff before using `--lock` to accept a change.
+Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Certora proves the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: partial` and `spec_lock: changed`. A failed proof leaves the lock `not checked`. Review the diff before using `--lock` to accept a change.
 
 ## 4. Inspect rules and assumptions
 

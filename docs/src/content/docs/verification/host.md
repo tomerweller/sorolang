@@ -30,7 +30,9 @@ handle exists on a particular host or that a byte string has length 32.
 A witness demonstrates feasibility in the model. To demonstrate that a
 specific invocation succeeds on Soroban, run it in a host test.
 
-Every verification report (`report.json`, `report.html`) and `soro emit-certora` output records both active assumptions and any skipped claims explicitly:
+Inspect `soro emit-certora` output or, after successful bundle generation, `assumptions` and `certora.skipped` in `report.json`. Quick mode generates no bundle.
+
+For explicit invariants over bounded slots, initialization and transitions must keep the values in range. A bounded step without that closure argument cannot establish induction over arbitrary traces. Host specification arithmetic uses unbounded integers; contract arithmetic retains its declared widths. A principal permission check does not establish a negative, nested or multi-call authorization condition. Test the actual authorization tree separately.
 
 | Area | Status in Certora Prover 8.22.0 |
 | --- | --- |

@@ -29,7 +29,7 @@ try {
         if (value.startsWith('builtin:')) missingSignatures.delete(value);
         reference.add(value.split('(')[0]);
       }
-      if (/\/(testing|test-reference)\.md$/.test(path) && value.startsWith('helper:')) missingSignatures.delete(value);
+      if (path === 'src/content/docs/test-reference.md' && value.startsWith('helper:')) missingSignatures.delete(value);
     });
     expandSignatures(tree);
     let previousContract;
