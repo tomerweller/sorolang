@@ -430,6 +430,13 @@ impl Parser<'_> {
                 self.import(c, imports, dir, at, None)?;
                 continue;
             }
+            if matches!(&self.tokens[self.pos..], [("private", _), ("event", _), ..]) {
+                return Err((
+                    at,
+                    "use `event` to publish a schema or `emit(topics: …, data: …)` for a raw event"
+                        .into(),
+                ));
+            }
             if self.eat("event") {
                 self.event(c, at, doc)?;
                 continue;

@@ -872,7 +872,6 @@ fn only_map_events_omit_absent_fields() {
 #[test]
 fn event_declarations_enforce_the_published_shape() {
     for (declaration, call) in [
-        ("private event A('a') single { n: u32 }", "emit A(1)"),
         ("event A('a') single { n: u32 }", "emit A(true)"),
         ("event A('a') vec { topic n: u32 }", "emit A()"),
         ("event A('a', 'b', 'c') {}", "emit A()"),
@@ -884,6 +883,8 @@ fn event_declarations_enforce_the_published_shape() {
         let source = format!("contract C {{ {declaration} entry f() {{ {call} }} }}");
         assert!(soro::compile(&source).is_err(), "{source}");
     }
+    let private = "contract C { private event A('a') single { n: u32 } entry f() { emit A(1) } }";
+    assert!(soro::compile(private).unwrap_err().contains("raw event"));
     let source = format!("contract C {{ /// {}\nentry f() {{}} }}", "é".repeat(513));
     assert!(soro::compile(&source).unwrap_err().contains("1024 bytes"));
 }
