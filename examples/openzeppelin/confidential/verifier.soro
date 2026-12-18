@@ -8,7 +8,7 @@ contract ConfidentialVerifierContract {
     event VerificationKeyRegistered('verification_key_registered') { topic circuit_type: CircuitType, verification_key: Bytes }
     /// Event emitted when a verification key is updated.
     event VerificationKeyUpdated('verification_key_updated') { topic circuit_type: CircuitType, old_verification_key: Bytes, new_verification_key: Bytes }
-    instance entries[CircuitType]: Bytes key 'VerificationKey'
+    instance entries[circuit: CircuitType]: Bytes key ['VerificationKey', circuit]
     init(admin: Address, manager: Address) {
         roles.init(admin, [manager], ['manager'], [] as [Address])
     }

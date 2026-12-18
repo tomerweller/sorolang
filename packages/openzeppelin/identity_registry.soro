@@ -46,10 +46,10 @@
     struct CountryData { country: CountryRelation, metadata: [Symbol: String]? }
     struct IdentityProfile { identity_type: IdentityType, countries: [Any] }
     struct Batch { identities: [Address], profiles: [[Any]] }
-    persistent owners[Address]: Address key 'Identity'
-    persistent records[Address]: IdentityProfile key 'IdentityProfile'
-    persistent targets[Address]: Address key 'RecoveredTo'
-    persistent sources[Address]: Address key 'RecoveredFrom'
+    persistent owners[id: Address]: Address key ['Identity', id]
+    persistent records[account: Address]: IdentityProfile key ['IdentityProfile', account]
+    persistent targets[account: Address]: Address key ['RecoveredTo', account]
+    persistent sources[account: Address]: Address key ['RecoveredFrom', account]
     entry bind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.bind_token(token)

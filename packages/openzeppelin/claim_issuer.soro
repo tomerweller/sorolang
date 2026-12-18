@@ -32,10 +32,10 @@
     struct Registration(u32, Address)
     struct RegistrySearch { registry: Address, found: bool }
     struct TopicSearch { topic: u32, found: bool }
-    persistent topics[u32]: [SigningKey] key 'Topics'
-    persistent pairs[SigningKey]: [Registration] key 'Pairs'
-    persistent nonces[Address, u32]: u32 key 'ClaimNonce'
-    persistent revoked[Bytes32]: bool key 'RevokedClaim'
+    persistent topics[id: u32]: [SigningKey] key ['Topics', id]
+    persistent pairs[k: SigningKey]: [Registration] key ['Pairs', k]
+    persistent nonces[identity: Address, topic: u32]: u32 key ['ClaimNonce', identity, topic]
+    persistent revoked[hash: Bytes32]: bool key ['RevokedClaim', hash]
     fn has_key(key: SigningKey, topic: u32) -> bool {
         if present(topics[topic]) { extend topics[topic](threshold: 501120, to: 518400) }
         return contains(read_or(topics[topic], [] as [SigningKey]), key)

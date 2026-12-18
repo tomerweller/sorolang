@@ -27,8 +27,8 @@
     event FeeTokenAllowlistUpdated('fee_token_allowlist_updated') { topic token: Address, allowed: bool }
     use "stellar/token"
     instance count: u32 key ['Count']
-    persistent tokens[u32]: Address key 'Token'
-    persistent indices[Address]: u32 key 'TokenIndex'
+    persistent tokens[index: u32]: Address key ['Token', index]
+    persistent indices[id: Address]: u32 key ['TokenIndex', id]
     fn renew(token: Address, index: u32) {
         extend indices[token](threshold: 501120, to: 518400)
         extend tokens[index](threshold: 501120, to: 518400)

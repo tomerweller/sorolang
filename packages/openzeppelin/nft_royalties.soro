@@ -8,7 +8,7 @@
     event RemoveTokenRoyalty('remove_token_royalty') { topic token_id: u32 }
     struct RoyaltyInfo { receiver: Address, basis_points: u32 }
     instance standard: RoyaltyInfo key ['DefaultRoyalty']
-    persistent specific[u32]: RoyaltyInfo key 'TokenRoyalty'
+    persistent specific[id: u32]: RoyaltyInfo key ['TokenRoyalty', id]
     fn set_default(receiver: Address, rate: u32) {
         check rate <= 10000 else InvalidRoyaltyAmount
         write standard = RoyaltyInfo(receiver: receiver, basis_points: rate)

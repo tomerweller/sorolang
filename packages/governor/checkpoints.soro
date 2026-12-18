@@ -3,7 +3,7 @@
 // in the lower 96. Historical entries only cover scheduled voting ledgers.
 temporary sequences: [u32] key 'VOTE_SEQ'
 temporary supply_history: [u128] key 'SPLYCHECK'
-temporary unit_history[Address]: [u128] key 'VotesCheck'
+temporary unit_history[account: Address]: [u128] key ['VotesCheck', account]
 view fn seq(word: u128) -> u32 { return as_u32(as_i128(word/79228162514264337593543950336u128)) }
 view fn units(word: u128) -> i128 {
     return as_i128(word-as_u128(wide(seq(word)))*79228162514264337593543950336u128)

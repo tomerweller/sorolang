@@ -34,7 +34,7 @@
     struct Total { weights: [Signer: u32], value: u32 }
     struct Removal { context_rule_id: u32 }
     struct Enforcement { context: Context, context_rule_id: u32, authenticated_signers: [Signer] }
-    persistent params[Address, u32]: WeightedThresholdAccountParams key 'AccountContext'
+    persistent params[account: Address, context: u32]: WeightedThresholdAccountParams key ['AccountContext', account, context]
     fn read(account: Address, id: u32) -> WeightedThresholdAccountParams {
         let p = require params[account, id] else SmartAccountNotInstalled
         extend params[account, id](threshold: 501120, to: 518400)

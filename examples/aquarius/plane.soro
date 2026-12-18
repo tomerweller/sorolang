@@ -2,7 +2,7 @@
 contract LiquidityPoolPlane {
     use "aquarius/upgrade"
     record PoolPlane { pool_type: Symbol, init_args: [u128], reserves: [u128] }
-    persistent data[Address]: PoolPlane key 'PoolData'
+    persistent data[account: Address]: PoolPlane key ['PoolData', account]
 
     entry init_admin(account: Address) {
         bump()

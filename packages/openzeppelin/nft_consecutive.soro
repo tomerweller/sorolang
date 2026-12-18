@@ -11,12 +11,12 @@
     instance issuer: Address key ['Owner']
     instance metadata: Metadata key ['Metadata']
     instance next: u32 key ['TokenIdCounter']
-    persistent owners[u32]: Address key 'Owner'
-    persistent burned[u32]: bool key 'BurnedToken'
-    persistent buckets[u32]: [u32] key 'OwnershipBucket'
-    persistent balances[Address]: u32 key 'Balance'
-    temporary approvals[u32]: ApprovalData key 'Approval'
-    temporary operators[Address, Address]: u32 key 'ApprovalForAll'
+    persistent owners[id: u32]: Address key ['Owner', id]
+    persistent burned[id: u32]: bool key ['BurnedToken', id]
+    persistent buckets[bucket: u32]: [u32] key ['OwnershipBucket', bucket]
+    persistent balances[user: Address]: u32 key ['Balance', user]
+    temporary approvals[id: u32]: ApprovalData key ['Approval', id]
+    temporary operators[owner: Address, operator: Address]: u32 key ['ApprovalForAll', owner, operator]
     entry balance(owner: Address) -> u32 {
         if present(balances[owner]) { extend balances[owner](threshold: 501120, to: 518400) }
         return read_or(balances[owner], 0)

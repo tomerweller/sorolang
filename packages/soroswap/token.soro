@@ -5,8 +5,8 @@ record TokenMetadata { decimal: u32, name: String, symbol: String }
 struct AllowanceDataKey { from: Address, spender: Address }
 record AllowanceValue { amount: i128, expiration_ledger: u32 }
 instance metadata: TokenMetadata key 'METADATA'
-persistent balances[Address]: i128 key 'Balance'
-temporary grants[AllowanceDataKey]: AllowanceValue key 'Allowance'
+persistent balances[user: Address]: i128 key ['Balance', user]
+temporary grants[k: AllowanceDataKey]: AllowanceValue key ['Allowance', k]
 
 view decimals() -> u32 { return (require metadata else trap).decimal }
 view name() -> String { return (require metadata else trap).name }

@@ -7,10 +7,10 @@
     event SupplyLimitSet('supply_limit_set') { topic token: Address, limit: i128 }
     /// Emitted whenever the tracked supply counter for a token changes.
     event SupplyCountUpdated('supply_count_updated') { topic token: Address, supply: i128 }
-    persistent controllers[Address]: Address key 'Compliance'
-    persistent limits[Address]: i128 key 'SupplyLimit'
-    persistent counts[Address]: i128 key 'SupplyCount'
-    persistent finalized[Address]: Unit key 'PresetCompleted'
+    persistent controllers[account: Address]: Address key ['Compliance', account]
+    persistent limits[account: Address]: i128 key ['SupplyLimit', account]
+    persistent counts[account: Address]: i128 key ['SupplyCount', account]
+    persistent finalized[account: Address]: Unit key ['PresetCompleted', account]
     view name() -> String { return "SupplyLimitModule" }
     entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()

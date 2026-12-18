@@ -18,10 +18,10 @@
     /// pruned by subsequent mints, not by the passage of time.
     struct LockedDetails { total_locked: i128, locks: [LockedTokens] }
     struct Debit { needed: i128, forced: bool, kept: [LockedTokens], moved: [LockedTokens] }
-    persistent controllers[Address]: Address key 'Compliance'
-    persistent periods[Address]: u32 key 'LockupPeriod'
-    persistent schedules[Address, Address]: LockedDetails key 'LockedDetails'
-    persistent finalized[Address]: Unit key 'PresetCompleted'
+    persistent controllers[account: Address]: Address key ['Compliance', account]
+    persistent periods[account: Address]: u32 key ['LockupPeriod', account]
+    persistent schedules[token: Address, wallet: Address]: LockedDetails key ['LockedDetails', token, wallet]
+    persistent finalized[account: Address]: Unit key ['PresetCompleted', account]
     view name() -> String { return "InitialLockupPeriodModule" }
     entry set_compliance_address(token: Address, compliance: Address, operator: Address) {
         let admin = get_admin()

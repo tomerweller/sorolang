@@ -79,11 +79,11 @@
     instance count: u32 key ['Count']
     instance next_signer: u32 key ['NextSignerId']
     instance next_policy: u32 key ['NextPolicyId']
-    persistent rules[u32]: ContextRuleEntry key 'ContextRuleData'
-    persistent signer_data[u32]: SignerEntry key 'SignerData'
-    persistent signer_lookup[Bytes32]: u32 key 'SignerLookup'
-    persistent policy_data[u32]: PolicyEntry key 'PolicyData'
-    persistent policy_lookup[Address]: u32 key 'PolicyLookup'
+    persistent rules[id: u32]: ContextRuleEntry key ['ContextRuleData', id]
+    persistent signer_data[id: u32]: SignerEntry key ['SignerData', id]
+    persistent signer_lookup[signer: Bytes32]: u32 key ['SignerLookup', signer]
+    persistent policy_data[id: u32]: PolicyEntry key ['PolicyData', id]
+    persistent policy_lookup[policy: Address]: u32 key ['PolicyLookup', policy]
     /// Retrieves the number of all context rules, including expired rules.
     /// Defaults to 0.
     ///

@@ -55,7 +55,7 @@
     }
     struct Removal { context_rule_id: u32 }
     struct Window { cutoff: u32, first: u32, total: i128 }
-    persistent limits[Address, u32]: SpendingLimitData key 'AccountContext'
+    persistent limits[account: Address, context: u32]: SpendingLimitData key ['AccountContext', account, context]
     /// Get the current spending limit data for a smart account
     entry get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
         let data = require limits[smart_account, context_rule_id] else SmartAccountNotInstalled

@@ -12,8 +12,8 @@ contract SacAdminGeneric {
     struct Limit(i128, i128)
     instance asset: Address key ['Sac']
     instance controller: Bytes32 key ['Chief']
-    instance operators[Bytes32]: bool key 'Operator'
-    instance limits[Bytes32]: Limit key 'MintingLimit'
+    instance operators[hash: Bytes32]: bool key ['Operator', hash]
+    instance limits[hash: Bytes32]: Limit key ['MintingLimit', hash]
     init(sac: Address, chief: Bytes32, operator: Bytes32, max: i128, curr: i128) {
         write asset = sac
         write controller = chief

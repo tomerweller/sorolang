@@ -31,10 +31,10 @@ contract LiquidityPoolRouter {
     instance stable_price: u128 key ['InitStablePoolPaymentAmount']
     instance count: u128 key ['TokensSetCounter']
     instance counter: u128 key ['PoolCounter']
-    persistent sets[u128]: [Address] key 'TokensSet'
+    persistent sets[id: u128]: [Address] key ['TokensSet', id]
     enum LiquidityPoolType: u32 { MissingPool = 0, ConstantProduct = 1, StableSwap = 2, Custom = 3 }
     record LiquidityPoolData { address: Address, pool_type: LiquidityPoolType }
-    persistent registry[Bytes32]: [Bytes32: LiquidityPoolData] key 'TokensSetPools'
+    persistent registry[hash: Bytes32]: [Bytes32: LiquidityPoolData] key ['TokensSetPools', hash]
     entry init_admin(account: Address) {
         bump()
         check !present(owner) else AdminAlreadySet

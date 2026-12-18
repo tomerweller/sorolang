@@ -142,11 +142,11 @@ contract OzGovernor {
     instance token: Address key ['TokenContract']
     instance lock: Address key ['Timelock']
     instance checkpoints: u32 key ['NumQuorumCheckpoints']
-    persistent required[u32]: QuorumCheckpoint key 'QuorumCheckpoint'
-    persistent proposals[Bytes32]: ProposalCore key 'Proposal'
-    persistent votes[Bytes32]: Counts key 'ProposalVote'
-    persistent voted[Bytes32, Address]: bool key 'HasVoted'
-    persistent operations[Bytes32]: Bytes32 key 'OperationID'
+    persistent required[id: u32]: QuorumCheckpoint key ['QuorumCheckpoint', id]
+    persistent proposals[proposal: Bytes32]: ProposalCore key ['Proposal', proposal]
+    persistent votes[proposal: Bytes32]: Counts key ['ProposalVote', proposal]
+    persistent voted[proposal: Bytes32, voter: Address]: bool key ['HasVoted', proposal, voter]
+    persistent operations[hash: Bytes32]: Bytes32 key ['OperationID', hash]
     fn bind(address: Address) { write lock = address }
     init(label: String, voting_token: Address, controller: Address?, wait: u32, duration: u32, minimum: u128, participation: u128) {
         write title = label

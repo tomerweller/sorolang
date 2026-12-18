@@ -15,7 +15,7 @@ contract PoolFactory {
 
     struct PoolInitMeta { pool_hash: Bytes32, backstop: Address, blnd_id: Address }
     instance metadata: PoolInitMeta key 'PoolMeta'
-    persistent deployed[Address]: bool key 'Contracts'
+    persistent deployed[account: Address]: bool key ['Contracts', account]
 
     /// Construct the pool factory contract
     ///

@@ -168,10 +168,10 @@
     instance audit: Address key ['Auditor']
     instance domain: Bytes32 key ['AddressAsField']
     instance settings: ComplianceConfig key ['Config']
-    persistent frozen[Address]: bool key 'Frozen'
-    persistent nonces[Address]: u32 key 'ClawbackNonce'
-    persistent accounts[Address]: ConfidentialAccount key 'Account'
-    persistent allowances[Address, Address]: SpenderDelegation key 'Delegation'
+    persistent frozen[account: Address]: bool key ['Frozen', account]
+    persistent nonces[account: Address]: u32 key ['ClawbackNonce', account]
+    persistent accounts[account: Address]: ConfidentialAccount key ['Account', account]
+    persistent allowances[owner: Address, spender: Address]: SpenderDelegation key ['Delegation', owner, spender]
     fn set_underlying_asset(underlying_asset: Address) {
         check !present(asset) else UnderlyingAssetAlreadySet
         write asset = underlying_asset

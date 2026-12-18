@@ -90,11 +90,11 @@ contract Governor {
     instance rules: GovernorSettings key 'Settings'
     instance guardian: Address key 'Council'
     persistent counter: u32 key 'PropId'
-    temporary configs[u32]: ProposalConfig key 'Config'
-    temporary proposals[u32]: ProposalData key 'Data'
-    temporary supports[VoterStatusKey]: u32 key 'VoterSup'
-    temporary tallies[u32]: VoteCount key 'Votes'
-    temporary open_by[Address]: bool key 'Open'
+    temporary configs[proposal: u32]: ProposalConfig key ['Config', proposal]
+    temporary proposals[proposal: u32]: ProposalData key ['Data', proposal]
+    temporary supports[k: VoterStatusKey]: u32 key ['VoterSup', k]
+    temporary tallies[proposal: u32]: VoteCount key ['Votes', proposal]
+    temporary open_by[account: Address]: bool key ['Open', account]
     /// The error codes for the contract.
     errors GovernorError {
         InternalError = 1, AlreadyInitializedError = 3, UnauthorizedError = 4,

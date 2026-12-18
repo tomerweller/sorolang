@@ -98,7 +98,7 @@
         fn on_created(to: AccountSnapshot, amount: i128, token: Address)
         fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address)
     }
-    persistent hooks[ComplianceHook]: [Address] key 'HookModules'
+    persistent hooks[hook: ComplianceHook]: [Address] key ['HookModules', hook]
     entry bind_token(token: Address, operator: Address) {
         authorize(operator)
         binder.bind_token(token)

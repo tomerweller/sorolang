@@ -20,7 +20,7 @@ contract Registry {
     struct Entry { owner: Address }
     pub union Key { Current, Saved(Entry) }
     pub enum Status: u32 { Pending = 1, Active = 2 }
-    persistent states[Key]: Status
+    persistent states[k: Key]: Status key ['states', k]
     view ready() -> bool { return present(states[Key.Current]) }
 }
 ```

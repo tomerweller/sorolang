@@ -4,7 +4,7 @@ contract MerkleVoting {
     use "openzeppelin/merkle_distribution"
     struct VoteData { index: u32, account: Address, voting_power: i128 }
     instance root: Bytes32 key ['Root']
-    persistent claimed[u32]: bool key 'Claimed'
+    persistent claimed[id: u32]: bool key ['Claimed', id]
     instance pro: i128 key ['TotalVotesPro']
     instance against: i128 key ['TotalVotesAgainst']
     init(root_hash: Bytes32) {

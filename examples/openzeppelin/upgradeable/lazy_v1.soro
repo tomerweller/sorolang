@@ -3,7 +3,7 @@
 contract Leaderboard {
     use "openzeppelin/access_control"
     struct Score { points: u32 }
-    persistent scores[Address]: Score key 'Score'
+    persistent scores[account: Address]: Score key ['Score', account]
     init(admin: Address) {
         roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
     }

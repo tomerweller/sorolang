@@ -66,8 +66,8 @@
     instance verifier: Address key ['IdentityVerifier']
     instance identity: Address key ['OnchainId']
     instance revision: String key ['Version']
-    persistent blocked[Address]: bool key 'AddressFrozen'
-    persistent locked[Address]: i128 key 'FrozenTokens'
+    persistent blocked[account: Address]: bool key ['AddressFrozen', account]
+    persistent locked[account: Address]: i128 key ['FrozenTokens', account]
     /// Returns true if the contract is paused, and false otherwise.
     ///
     /// # Arguments

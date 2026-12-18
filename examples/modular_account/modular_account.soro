@@ -1,7 +1,7 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/modular_account
 contract ModularAccount {
     use "stellar/auth"
-    persistent members[Address]: Unit key 'Signer'
+    persistent members[member: Address]: Unit key ['Signer', member]
     errors { UnknownDelegate = 1, InsufficientDelegates = 2 }
     init(signers: [Address]) {
         _ = fold(signers, unit, register)

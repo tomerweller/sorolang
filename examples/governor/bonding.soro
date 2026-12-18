@@ -9,7 +9,7 @@ contract BondingVotes {
     record UserEmissionData { index: i128, accrued: i128 }
     persistent config: EmissionConfig key 'EMIS_CFG'
     persistent emission: EmissionData key 'EMIS_DATA'
-    persistent users[Address]: UserEmissionData layout singleton
+    persistent users[user: Address]: UserEmissionData key [user]
     entry initialize(token: Address, governor: Address, name: String, symbol: String) {
         check !present(initialized) else AlreadyInitializedError
         setup(governor,call Token(token).decimals(),name,symbol)

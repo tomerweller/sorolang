@@ -26,11 +26,11 @@ instance feeds: [Asset] key "assets"
 instance ends: [u64] key "expiration"
 instance protocol_id: u32 key "protocol"
 instance scheduled: u64 key "protocol_update"
-temporary legacy[u128]: i128 layout raw
+temporary legacy[id: u128]: i128 key id
 instance last: u64 key "last_timestamp"
 instance history: Bytes key "history"
 instance recent: [(u64,PriceUpdate)] key "cache"
-temporary rows[u64]: PriceUpdate layout raw
+temporary rows[timestamp: u64]: PriceUpdate key timestamp
 view version() -> u32 { return 7 }
 view admin() -> Address? { return optional(owner) }
 view base() -> Asset { return require denom else trap }

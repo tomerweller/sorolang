@@ -69,12 +69,12 @@ fn numeric_storage_keys_are_bare_u32s() {
     for fields in [
         "instance a: u32 key 4294967296",
         "instance a: u32 key ':invalid'",
-        "persistent a[u32]: u32 key 1",
+        "persistent a[id: u32]: u32 key 1",
         "instance a: u32 key 1 instance b: u32 key 01",
-        "persistent a[u64]: u32 layout raw persistent b[u64]: u32 layout raw",
-        "persistent a[u32]: u32 layout raw",
-        "persistent a[Address,u64]: u32 layout singleton",
-        "temporary a[u64]: u32 key \"feed\"",
+        "persistent a[timestamp: u64]: u32 key timestamp persistent b[timestamp: u64]: u32 key timestamp",
+        "persistent a[id: u32]: u32 key id",
+        "persistent a[user: Address, time: u64]: u32 key [user]",
+        "temporary a[timestamp: u64]: u32 key \"feed\"",
     ] {
         assert!(soro::compile(&format!("contract Keys {{ {fields} entry run() {{}} }}")).is_err());
     }
@@ -103,20 +103,24 @@ fn sdk_storage_key_shapes() {
         r#"contract Keys {
         persistent text: u32 key "feed"
         persistent symbol: u32 key 'feed'
-        persistent prices[u64]: u32 layout raw
-        persistent by_user[Address]: u32 layout raw
-        persistent wrapped[Address]: u32 layout singleton
+        persistent prices[timestamp: u64]: u32 key timestamp
+        persistent by_user[account: Address]: u32 key account
+        persistent wrapped[account: Address]: u32 key [account]
+        persistent amounts[owner: Address, id: u32]: u32 key ['Grant', owner, id]
+        persistent counter: u32
         entry save() {
             write text = 1
             write symbol = 2
             write prices[123u64] = 3
             write by_user[self] = 4
             write wrapped[self] = 5
+            write amounts[self, 7] = 6
+            write counter = 7
         }
     }"#,
     );
     c.call("save", &[]).unwrap();
-    let mut shapes = [false; 5];
+    let mut shapes = [false; 7];
     for (key, value) in c.0.get_stored_entries().unwrap() {
         if let LedgerKey::ContractData(k) = &*key
             && value.is_some()
@@ -129,11 +133,15 @@ fn sdk_storage_key_shapes() {
                 ScVal::Vec(Some(v)) if matches!(v.as_slice(), [ScVal::Address(_)]) => {
                     shapes[4] = true
                 }
+                ScVal::Vec(Some(v)) if matches!(v.as_slice(), [ScVal::Symbol(tag), ScVal::Address(_), ScVal::U32(7)] if tag.to_string() == "Grant") => {
+                    shapes[5] = true
+                }
+                ScVal::Symbol(s) if s.to_string() == "counter" => shapes[6] = true,
                 _ => {}
             }
         }
     }
-    assert_eq!(shapes, [true; 5]);
+    assert_eq!(shapes, [true; 7]);
 }
 
 #[test]
@@ -984,7 +992,7 @@ fn abi_conflicts_and_reserved_bindings_are_diagnostics() {
 fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
     let src = r#"contract History {
         errors { Missing = 7 }
-        persistent rows[u32]: u128 key 'TotalSupplyCheckpoint'
+        persistent rows[id: u32]: u128 key ['TotalSupplyCheckpoint', id]
         instance cursor: u32
         fn next() -> u32 {
             let n = read_or(cursor, 0) + 1
@@ -1054,7 +1062,7 @@ fn adjacent_extension_preserves_decoding_failure_and_key_identity() {
 fn adjacent_extension_saves_host_cpu_and_memory() {
     let src = "contract History {
         errors { Missing = 7 }
-        persistent rows[u32,u32]: u32 key 'DelegateCheckpoint'
+        persistent rows[account: u32, index: u32]: u32 key ['DelegateCheckpoint', account, index]
         entry seed() { write rows[1,2] = 42 }
         entry renew(i: u32, j: u32, k: u32) -> u32 {
             let value = require rows[i,j] else Missing

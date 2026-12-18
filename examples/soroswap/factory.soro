@@ -16,8 +16,8 @@ contract SoroswapFactory {
     instance enabled: bool key ['FeesEnabled']
     instance count: u32 key ['TotalPairs']
     persistent code: Bytes32 key ['PairWasmHash']
-    persistent pairs[(Address,Address)]: Address key 'PairAddressesByTokens'
-    persistent indices[u32]: Address key 'PairAddressesNIndexed'
+    persistent pairs[pair: (Address,Address)]: Address key ['PairAddressesByTokens', pair]
+    persistent indices[id: u32]: Address key ['PairAddressesNIndexed', id]
     record InitializedEvent { setter: Address }
     record NewPairEvent { token_0: Address, token_1: Address, pair: Address, new_pairs_length: u32 }
     record FeeToSettedEvent { setter: Address, old: Address, new: Address }

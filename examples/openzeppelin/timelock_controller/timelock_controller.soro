@@ -44,7 +44,7 @@ contract TimelockController {
     }
     struct OperationMeta { predecessor: Bytes32, salt: Bytes32, executor: Address? }
     instance minimum: u32 key ['MinDelay']
-    persistent ready[Bytes32]: u32 key 'OperationLedger'
+    persistent ready[hash: Bytes32]: u32 key ['OperationLedger', hash]
     /// Initializes the timelock controller.
     ///
     /// # Arguments

@@ -3,7 +3,7 @@ contract ProviderSwapFeeFactory {
     use "aquarius/upgrade"
     instance router_id: Address key ['Router']
     instance code: Bytes32 key ['FeeContractWASM']
-    persistent nonce[Address]: u32 key 'ContractSequence'
+    persistent nonce[account: Address]: u32 key ['ContractSequence', account]
     init(admin: Address, emergency_admin: Address, router: Address, swap_fee_contract_wasm: Bytes32) {
         write owner = admin
         nominate('EmergencyAdmin', emergency_admin)

@@ -68,4 +68,4 @@ Declare `group Admin { pause, unpause }` inside the module. A parent can then us
 
 A group used in a policy must contain only public non-view methods. For example, `policy roles { always: RoleOperations }` covers the OpenZeppelin role operations, while the `AccessControl` export group also includes the view `get_admin`. Overlapping rules, uncovered mutations, duplicate exports and clashes with parent functions are errors. There is no wildcard rule.
 
-Implicit storage keys are prefixed with the alias. An explicit `key` keeps its wire name for upgrades; key, schema and error collisions are rejected.
+The alias prefixes default scalar storage keys. Explicit keys, including all indexed keys, keep their declared ledger representation. The compiler rejects key, schema and error collisions.

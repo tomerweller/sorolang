@@ -31,8 +31,8 @@
         /// Optional URI for additional information
         uri: String
     }
-    persistent claims[Bytes32]: Claim key 'Claim'
-    persistent indices[u32]: [Bytes32] key 'ClaimsByTopic'
+    persistent claims[id: Bytes32]: Claim key ['Claim', id]
+    persistent indices[id: u32]: [Bytes32] key ['ClaimsByTopic', id]
     /// Retrieves all claim IDs for a specific topic.
     ///
     /// # Arguments

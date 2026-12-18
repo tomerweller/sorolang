@@ -27,7 +27,7 @@ fn unsupported_indices_do_not_discard_independent_postconditions() {
     ] {
         let src = format!(
             r#"contract Key {{
-            persistent n[u32]: u32 key 'N'
+            persistent n[id: u32]: u32 key ['N', id]
             entry id(x: u32) -> u32 {{ return x }}
             spec {{ id(x) {{
                 ensures result == x
@@ -54,7 +54,7 @@ fn unsupported_indices_do_not_discard_independent_postconditions() {
 #[ignore = "requires Certora Prover"]
 fn literal_indices_detect_mutations_at_the_declared_tag() {
     let src = r#"contract Key {
-        persistent n[u32]: u32 key 'N'
+        persistent n[id: u32]: u32 key ['N', id]
         entry put() { write n[0] = 1 }
         spec { put() { ensures read_or(n[0], 0) == old(read_or(n[0], 0)) } }
     }"#;
@@ -84,7 +84,7 @@ fn audit_unsupported_paths_and_storage_identity() {
             .any(|c| c.method == "g" && c.claim == "method coverage")
     );
     let key = r#"contract Key {
-    persistent n[u32]: u32 key 'N'
+    persistent n[id: u32]: u32 key ['N', id]
     entry put(x: i32) {
         if x == 0i32 { write n[0] = 1 }
     }
@@ -331,7 +331,7 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
     let arena_src = r#"
     contract ArenaCheck {
         local struct Pair { a: u32, b: u32 }
-        persistent vals[Address]: u32 key 'V'
+        persistent vals[account: Address]: u32 key ['V', account]
         entry touch(who: Address, n: u32) -> u32 {
             let p = Pair(a: n, b: n)
             write vals[who] = p.a
@@ -1307,7 +1307,7 @@ const SCENARIO: &str = r#"contract Scenario {
 "#;
 
 const POINTS: &str = r#"contract Points {
-    persistent n[u32]: u32 key 'N'
+    persistent n[id: u32]: u32 key ['N', id]
     entry put(k: u32, v: u32) -> u32 {
         write n[k] = v
         return v
@@ -1608,7 +1608,7 @@ fn unused_permission_is_not_an_auth_request() {
 #[test]
 fn constructor_computed_storage_reads_fail_closed() {
     let computed = r#"contract ComputedInit {
-        persistent gates[u32]: u32 key 'G'
+        persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
         init(k: u32) { let v = require gates[k + 1] else trap; write n = v }
         view value() -> u32 { return read_or(n, 0) }
@@ -1620,7 +1620,7 @@ fn constructor_computed_storage_reads_fail_closed() {
     assert!(prove_bundle(&b, &ProveOptions::default()).is_err());
 
     let resolvable = r#"contract ResolvableInit {
-        persistent gates[Address]: u32 key 'G'
+        persistent gates[account: Address]: u32 key ['G', account]
         instance n: u32 key 'N'
         init(a: Address) { check read_or(gates[a], 0) > 0 else trap; write n = 1 }
         view value() -> u32 { return read_or(n, 0) }
@@ -1645,7 +1645,7 @@ fn constructor_computed_storage_reads_fail_closed() {
     );
 
     let via_helper = r#"contract HelperInit {
-        persistent gates[u32]: u32 key 'G'
+        persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
         view fn load(slot: u32) -> u32 { return require gates[slot] else trap }
         init(k: u32) { let alias = k; write n = load(alias) }
@@ -1665,7 +1665,7 @@ fn constructor_computed_storage_reads_fail_closed() {
 #[ignore = "requires Certora Prover"]
 fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     let invariant_only = r#"contract Impossible {
-        persistent gates[u32]: u32 key 'G'
+        persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
         init(k: u32) { let v = require gates[k] else trap; write n = v }
         view value() -> u32 { return read_or(n, 0) }
@@ -1682,7 +1682,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     );
 
     let with_method_claim = r#"contract ImpossibleMethod {
-        persistent gates[Address]: u32 key 'G'
+        persistent gates[account: Address]: u32 key ['G', account]
         instance n: u32 key 'N'
         init(a: Address) { check read_or(gates[a], 0) > 0 else trap; write n = 1 }
         view value() -> u32 { return read_or(n, 0) }
@@ -1701,7 +1701,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     );
 
     let literal_helper = r#"contract ImpossibleLiteral {
-        persistent gates[u32]: u32 key 'G'
+        persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
         view fn load(slot: u32) -> u32 { return require gates[slot] else trap }
         init() { let slot = 0; write n = load(slot) }
@@ -1719,7 +1719,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
     );
 
     let write_then_read = r#"contract FreshWrite {
-        persistent gates[u32]: u32 key 'G'
+        persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
         init(k: u32, v: u32) { write gates[k] = v; write n = require gates[k] else trap }
         view value() -> u32 { return read_or(n, 0) }

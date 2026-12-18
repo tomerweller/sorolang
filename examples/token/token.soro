@@ -8,8 +8,8 @@ contract Token {
 
     instance owner: Address
     instance supply: i128
-    persistent balances[Address]: i128
-    persistent grants[Address, Address]: Grant
+    persistent balances[user: Address]: i128 key ['balances', user]
+    persistent grants[owner: Address, spender: Address]: Grant key ['grants', owner, spender]
 
     init(admin: Address, initial: i128) {
         write owner = admin

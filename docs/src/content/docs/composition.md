@@ -26,7 +26,7 @@ Copy `packages/soro/pause.soro` into the same path in your project. Save this co
 ```soro
 contract Registration {
     errors { Closed = 1 }
-    persistent attendees[Address]: Unit
+    persistent attendees[account: Address]: Unit key ['attendees', account]
     module control = "soro/pause"()
     policy control { always: pause, unpause }
     export pause, unpause from control

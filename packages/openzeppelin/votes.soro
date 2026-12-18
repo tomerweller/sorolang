@@ -42,12 +42,12 @@ contract OzVotes {
         /// A checkpoint that was expected to exist was not found in storage
         CheckpointNotFound = 4104
     }
-    persistent delegates[Address]: Address key 'Delegatee'
-    persistent units[Address]: u128 key 'VotingUnits'
-    persistent counts[Address]: u32 key 'NumCheckpoints'
-    persistent history[Address, u32]: Checkpoint key 'DelegateCheckpoint'
+    persistent delegates[account: Address]: Address key ['Delegatee', account]
+    persistent units[account: Address]: u128 key ['VotingUnits', account]
+    persistent counts[account: Address]: u32 key ['NumCheckpoints', account]
+    persistent history[account: Address, index: u32]: Checkpoint key ['DelegateCheckpoint', account, index]
     instance supply_count: u32 key ['NumTotalSupplyCheckpoints']
-    persistent supply_history[u32]: Checkpoint key 'TotalSupplyCheckpoint'
+    persistent supply_history[id: u32]: Checkpoint key ['TotalSupplyCheckpoint', id]
     entry get_delegate(account: Address) -> Address? {
         let delegatee = optional(delegates[account])
         if is_some(delegatee) { extend delegates[account](threshold: 501120, to: 518400) }

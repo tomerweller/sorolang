@@ -6,8 +6,8 @@ contract Leaderboard {
     export AccessControl from roles
     /// The new score type with an additional `level` field.
     struct Score { points: u32, level: u32 }
-    persistent scores[Address]: Score key 'Score'
-    persistent versions[Address]: u32 key 'ScoreVersion'
+    persistent scores[account: Address]: Score key ['Score', account]
+    persistent versions[account: Address]: u32 key ['ScoreVersion', account]
     entry set_score(user: Address, points: u32, level: u32) {
         write versions[user] = 2
         write scores[user] = Score(points: points, level: level)

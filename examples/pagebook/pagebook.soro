@@ -82,13 +82,13 @@ contract PageBook {
     record FeeAccrual { accrued: i128 }
 
     instance config: Config key ['Config']
-    persistent markets[u32]: Market key 'Market'
-    persistent levels[u32, bool, u32]: Level key 'Level'
-    persistent orders[u32, Address, u64]: Order key 'Order'
-    persistent fees[u32, Address]: FeeAccrual key 'FeeAccrual'
-    persistent tops[u32, bool]: BestTick key 'BestTick'
-    persistent summaries[u32, bool]: Bytes key 'TickSummary'
-    persistent words[u32, bool, u32]: Bytes key 'TickWord'
+    persistent markets[market: u32]: Market key ['Market', market]
+    persistent levels[market: u32, side: bool, tick: u32]: Level key ['Level', market, side, tick]
+    persistent orders[market: u32, owner: Address, nonce: u64]: Order key ['Order', market, owner, nonce]
+    persistent fees[market: u32, token: Address]: FeeAccrual key ['FeeAccrual', market, token]
+    persistent tops[market: u32, side: bool]: BestTick key ['BestTick', market, side]
+    persistent summaries[market: u32, side: bool]: Bytes key ['TickSummary', market, side]
+    persistent words[market: u32, side: bool, word: u32]: Bytes key ['TickWord', market, side, word]
 
     init(admin: Address, fee_recipient: Address) {
         write config = Config(admin: admin, fee_recipient: fee_recipient, paused: false, market_counter: 0)

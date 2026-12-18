@@ -4,7 +4,7 @@
     event UserBlocked('user_blocked') { topic user: Address }
     /// Event emitted when a user is unblocked and allowed to transfer tokens.
     event UserUnblocked('user_unblocked') { topic user: Address }
-    persistent listed[Address]: Unit key 'Blocked'
+    persistent listed[account: Address]: Unit key ['Blocked', account]
     fn add(user: Address) {
         write listed[user] = unit
         emit UserBlocked(user)

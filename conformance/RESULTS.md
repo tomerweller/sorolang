@@ -38,10 +38,10 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 
 | Case | Lines | Tokens |
 |---|---:|---:|
-| account | 62 / 167 | 579 / 1,016 |
+| account | 62 / 167 | 591 / 1,016 |
 | atomic_multiswap | 39 / 53 | 466 / 255 |
 | atomic_swap | 18 / 51 | 174 / 304 |
-| auth | 9 / 19 | 53 / 141 |
+| auth | 9 / 19 | 59 / 141 |
 | contract_b | 9 / 26 | 76 / 155 |
 | custom_types | 12 / 27 | 81 / 189 |
 | deployer | 14 / 42 | 98 / 300 |
@@ -49,10 +49,10 @@ Nonblank, non-comment lines and approximate lexical tokens. Includes contract co
 | events | 10 / 19 | 55 / 149 |
 | hello_world | 5 / 10 | 23 / 75 |
 | increment | 9 / 16 | 48 / 141 |
-| liquidity_pool | 91 / 254 | 932 / 1,989 |
+| liquidity_pool | 91 / 254 | 938 / 1,989 |
 | old_contract | 27 / 60 | 155 / 454 |
 | timelock | 28 / 88 | 225 / 527 |
-| token | 118 / 302 | 1,013 / 2,094 |
+| token | 118 / 302 | 1,025 / 2,094 |
 | ttl | 13 / 29 | 97 / 209 |
 
 Median reduction: **58.2%** lines and **57.2%** tokens.

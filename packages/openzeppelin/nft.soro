@@ -12,10 +12,10 @@ contract OzNft {
     struct TokenData { token_id: u32 }
     use "./nft_uri"
     instance metadata: Metadata key ['Metadata']
-    persistent owners[u32]: Address key 'Owner'
-    persistent balances[Address]: u32 key 'Balance'
-    temporary approvals[u32]: ApprovalData key 'Approval'
-    temporary operators[Address, Address]: u32 key 'ApprovalForAll'
+    persistent owners[id: u32]: Address key ['Owner', id]
+    persistent balances[user: Address]: u32 key ['Balance', user]
+    temporary approvals[id: u32]: ApprovalData key ['Approval', id]
+    temporary operators[owner: Address, operator: Address]: u32 key ['ApprovalForAll', owner, operator]
     init(uri: String, name: String, symbol: String) {
         check len(bytes(uri)) <= 200 else BaseUriMaxLenExceeded
         check len(bytes(name)) <= 40 else NameMaxLenExceeded

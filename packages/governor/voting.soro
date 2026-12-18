@@ -15,9 +15,9 @@ instance initialized: bool key 'IsInit'
 instance gov: Address key 'GOV'
 instance metadata: TokenMetadata key 'METADATA'
 persistent supply: u128 key 'SUPPLY'
-persistent holdings[Address]: i128 key 'Balance'
-persistent power[Address]: u128 key 'Votes'
-persistent delegates[Address]: Address key 'Delegate'
+persistent holdings[account: Address]: i128 key ['Balance', account]
+persistent power[account: Address]: u128 key ['Votes', account]
+persistent delegates[account: Address]: Address key ['Delegate', account]
 fn bump() { extend instance(threshold: 518400,to: 535680) }
 fn setup(governor: Address, decimal: u32, name: String, symbol: String) {
     bump()

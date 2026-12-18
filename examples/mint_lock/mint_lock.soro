@@ -5,8 +5,8 @@ contract MintLock {
     errors { NotAuthorizedMinter = 1, DailyLimitInsufficient = 2, NegativeAmount = 3 }
     interface Token { fn mint(to: Address, amount: i128) }
     instance owner: Address key ['Admin']
-    persistent quotas[Address, Address]: MinterConfig key 'Minter'
-    temporary usage[Address, Address, u32, u32]: MinterStats key 'MinterStats'
+    persistent quotas[contract: Address, minter: Address]: MinterConfig key ['Minter', contract, minter]
+    temporary usage[contract: Address, minter: Address, length: u32, epoch: u32]: MinterStats key ['MinterStats', contract, minter, length, epoch]
     init(admin: Address) { write owner = admin }
     /// Return the admin address.
     view admin() -> Address { return require owner else trap }

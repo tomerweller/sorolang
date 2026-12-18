@@ -22,7 +22,7 @@ contract OzAccess {
     event AdminRenounced('admin_renounced') { topic admin: Address }
     struct PendingTransfer { address: Address, live_until_ledger: u32 }
     temporary pending: PendingTransfer key ['PendingAdmin']
-    persistent managers[Symbol]: Symbol key 'RoleAdmin'
+    persistent managers[role: Symbol]: Symbol key ['RoleAdmin', role]
 
     /// Returns the admin account.
     ///

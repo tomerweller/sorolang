@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 contract Votes {
     use "governor/admin"
-    temporary grants[AllowanceDataKey]: AllowanceValue key 'Allowance'
+    temporary grants[k: AllowanceDataKey]: AllowanceValue key ['Allowance', k]
     view allowance(from: Address, spender: Address) -> i128 {
         let key = AllowanceDataKey(from: from,spender: spender)
         let v = read_or(grants[key],AllowanceValue(amount: 0i128,expiration_ledger: 0))
