@@ -53,6 +53,7 @@ fn audit(case: &str, path: &Path, wasm: &str) -> String {
         }
     }
     let hash = sha256(&sdk);
+    crate::test_runner::meter::children::oz_upgrade::check_pair(case, &hash, &soro.wasm);
     match check(case, &soro, &sdk, &hash, path.parent().unwrap(), protocol) {
         Ok(()) => String::new(),
         Err(diff) => format!(
@@ -65,10 +66,6 @@ fn audit(case: &str, path: &Path, wasm: &str) -> String {
 fn inventory(text: &str) -> BTreeMap<&str, &str> {
     let mut rows = BTreeMap::new();
     for line in text.lines().filter(|l| !l.starts_with(' ')) {
-        if line == "examples/confidential/verifier\tPENDING" {
-            println!("PENDING examples/confidential/verifier: no matched pair");
-            continue;
-        }
         let fields = line.split('\t').collect::<Vec<_>>();
         let [case, file, _] = fields.as_slice() else {
             panic!("invalid inventory row {line}")
@@ -202,7 +199,7 @@ fn matched_metadata() {
     let mut differences = String::new();
     for (text, count) in [
         (STELLAR, 42),
-        (include_str!("../../../../conformance/oz-tests.txt"), 54),
+        (include_str!("../../../../conformance/oz-tests.txt"), 55),
     ] {
         let rows = inventory(text);
         assert_eq!(rows.len(), count);

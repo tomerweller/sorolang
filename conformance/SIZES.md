@@ -1,6 +1,6 @@
 # WASM sizes across Stellar, OpenZeppelin and Blend
 
-Across the same 99 cases, the median reduction relative to Rust is **25.2% deployable** and **40.3% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
+Across the same 100 cases, the median reduction relative to Rust is **25.0% deployable** and **40.2% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
 
 Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original encoded standard sections. It excludes every custom section including framing and is not a deployment artifact. Deployable = core + custom. Spec is the `contractspecv0` subset of custom. Changes are relative to Rust; positive means larger in Soro.
 
@@ -48,14 +48,15 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `upgradeable_contract/old_contract` | 484 / 980 | -50.6% | 286 / 584 | -51.0% | 198 / 396 | 166 / 166 |
 | `workspace/contract_a` | 202 / 477 | -57.7% | 93 / 170 | -45.3% | 109 / 307 | 77 / 77 |
 | `workspace/contract_b` | 273 / 688 | -60.3% | 140 / 357 | -60.8% | 133 / 331 | 101 / 101 |
-| `examples/confidential/allowlist-policy` | 14,853 / 17,057 | -12.9% | 5,099 / 7,068 | -27.9% | 9,754 / 9,989 | 9,722 / 9,722 |
-| `examples/confidential/auditor` | 15,478 / 19,440 | -20.4% | 5,608 / 9,335 | -39.9% | 9,870 / 10,105 | 9,838 / 9,838 |
-| `examples/confidential/compliant-token` | 49,098 / 65,999 | -25.6% | 22,851 / 39,517 | -42.2% | 26,247 / 26,482 | 26,215 / 26,215 |
+| `examples/confidential/allowlist-policy` | 14,839 / 17,057 | -13.0% | 5,085 / 7,068 | -28.1% | 9,754 / 9,989 | 9,722 / 9,722 |
+| `examples/confidential/auditor` | 15,464 / 19,440 | -20.5% | 5,594 / 9,335 | -40.1% | 9,870 / 10,105 | 9,838 / 9,838 |
+| `examples/confidential/compliant-token` | 49,082 / 65,999 | -25.6% | 22,835 / 39,517 | -42.2% | 26,247 / 26,482 | 26,215 / 26,215 |
 | `examples/confidential/factory` | 5,482 / 7,092 | -22.7% | 1,156 / 2,531 | -54.3% | 4,326 / 4,561 | 4,294 / 4,294 |
-| `examples/fee-forwarder-permissioned` | 17,187 / 20,728 | -17.1% | 6,669 / 9,975 | -33.1% | 10,518 / 10,753 | 10,486 / 10,486 |
+| `examples/confidential/verifier` | 32,743 / 39,701 | -17.5% | 21,273 / 27,996 | -24.0% | 11,470 / 11,705 | 11,438 / 11,438 |
+| `examples/fee-forwarder-permissioned` | 17,173 / 20,728 | -17.2% | 6,655 / 9,975 | -33.3% | 10,518 / 10,753 | 10,486 / 10,486 |
 | `examples/fee-forwarder-permissionless` | 2,617 / 4,428 | -40.9% | 1,223 / 2,799 | -56.3% | 1,394 / 1,629 | 1,362 / 1,362 |
-| `examples/fungible-allowlist` | 25,958 / 29,162 | -11.0% | 8,667 / 11,636 | -25.5% | 17,291 / 17,526 | 17,259 / 17,259 |
-| `examples/fungible-blocklist` | 25,410 / 28,508 | -10.9% | 8,255 / 11,118 | -25.8% | 17,155 / 17,390 | 17,123 / 17,123 |
+| `examples/fungible-allowlist` | 25,944 / 29,162 | -11.0% | 8,653 / 11,636 | -25.6% | 17,291 / 17,526 | 17,259 / 17,259 |
+| `examples/fungible-blocklist` | 25,396 / 28,508 | -10.9% | 8,241 / 11,118 | -25.9% | 17,155 / 17,390 | 17,123 / 17,123 |
 | `examples/fungible-capped` | 10,288 / 12,008 | -14.3% | 3,542 / 5,027 | -29.5% | 6,746 / 6,981 | 6,714 / 6,714 |
 | `examples/fungible-governor/governor` | 21,962 / 26,159 | -16.0% | 6,624 / 10,586 | -37.4% | 15,338 / 15,573 | 15,306 / 15,306 |
 | `examples/fungible-governor/token` | 21,982 / 23,623 | -6.9% | 8,640 / 10,046 | -14.0% | 13,342 / 13,577 | 13,310 / 13,310 |
@@ -73,35 +74,35 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `examples/multisig-smart-account/threshold-policy` | 8,662 / 13,613 | -36.4% | 1,356 / 6,072 | -77.7% | 7,306 / 7,541 | 7,274 / 7,274 |
 | `examples/multisig-smart-account/webauthn-verifier` | 10,453 / 12,290 | -14.9% | 8,183 / 9,785 | -16.4% | 2,270 / 2,505 | 2,238 / 2,238 |
 | `examples/multisig-smart-account/weighted-threshold-policy` | 10,336 / 16,289 | -36.5% | 2,718 / 8,436 | -67.8% | 7,618 / 7,853 | 7,586 / 7,586 |
-| `examples/nft-access-control` | 24,894 / 28,773 | -13.5% | 8,179 / 11,823 | -30.8% | 16,715 / 16,950 | 16,683 / 16,683 |
+| `examples/nft-access-control` | 24,880 / 28,773 | -13.5% | 8,165 / 11,823 | -30.9% | 16,715 / 16,950 | 16,683 / 16,683 |
 | `examples/nft-consecutive` | 10,546 / 12,835 | -17.8% | 5,720 / 7,774 | -26.4% | 4,826 / 5,061 | 4,794 / 4,794 |
 | `examples/nft-enumerable` | 15,940 / 18,983 | -16.0% | 4,982 / 7,790 | -36.0% | 10,958 / 11,193 | 10,926 / 10,926 |
-| `examples/nft-royalties` | 26,714 / 31,580 | -15.4% | 9,103 / 13,734 | -33.7% | 17,611 / 17,846 | 17,579 / 17,579 |
+| `examples/nft-royalties` | 26,700 / 31,580 | -15.5% | 9,089 / 13,734 | -33.8% | 17,611 / 17,846 | 17,579 / 17,579 |
 | `examples/nft-sequential-minting` | 13,142 / 15,870 | -17.2% | 3,692 / 6,185 | -40.3% | 9,450 / 9,685 | 9,418 / 9,418 |
 | `examples/ownable` | 4,518 / 5,715 | -20.9% | 1,588 / 2,550 | -37.7% | 2,930 / 3,165 | 2,898 / 2,898 |
 | `examples/pausable` | 1,475 / 2,619 | -43.7% | 721 / 1,630 | -55.8% | 754 / 989 | 722 / 722 |
 | `examples/rwa/claim-issuer` | 9,063 / 13,439 | -32.6% | 4,433 / 8,574 | -48.3% | 4,630 / 4,865 | 4,598 / 4,598 |
-| `examples/rwa/claim-topics-and-issuers` | 20,164 / 24,042 | -16.1% | 7,782 / 11,425 | -31.9% | 12,382 / 12,617 | 12,350 / 12,350 |
-| `examples/rwa/compliance` | 24,575 / 30,223 | -18.7% | 7,644 / 13,057 | -41.5% | 16,931 / 17,166 | 16,899 / 16,899 |
-| `examples/rwa/compliance-country-allow` | 24,134 / 28,228 | -14.5% | 8,880 / 12,739 | -30.3% | 15,254 / 15,489 | 15,222 / 15,222 |
-| `examples/rwa/compliance-country-restrict` | 24,202 / 28,296 | -14.5% | 8,904 / 12,763 | -30.2% | 15,298 / 15,533 | 15,266 / 15,266 |
-| `examples/rwa/compliance-initial-lockup-period` | 26,870 / 30,248 | -11.2% | 10,015 / 13,158 | -23.9% | 16,855 / 17,090 | 16,823 / 16,823 |
-| `examples/rwa/compliance-max-balance` | 24,272 / 27,585 | -12.0% | 8,398 / 11,476 | -26.8% | 15,874 / 16,109 | 15,842 / 15,842 |
-| `examples/rwa/compliance-supply-limit` | 22,413 / 25,561 | -12.3% | 6,927 / 9,840 | -29.6% | 15,486 / 15,721 | 15,454 / 15,454 |
-| `examples/rwa/compliance-time-transfers-limits` | 25,278 / 28,582 | -11.6% | 8,619 / 11,688 | -26.3% | 16,659 / 16,894 | 16,627 / 16,627 |
-| `examples/rwa/compliance-transfer-allow` | 21,647 / 24,575 | -11.9% | 6,565 / 9,258 | -29.1% | 15,082 / 15,317 | 15,050 / 15,050 |
+| `examples/rwa/claim-topics-and-issuers` | 20,150 / 24,042 | -16.2% | 7,768 / 11,425 | -32.0% | 12,382 / 12,617 | 12,350 / 12,350 |
+| `examples/rwa/compliance` | 24,561 / 30,223 | -18.7% | 7,630 / 13,057 | -41.6% | 16,931 / 17,166 | 16,899 / 16,899 |
+| `examples/rwa/compliance-country-allow` | 24,120 / 28,228 | -14.6% | 8,866 / 12,739 | -30.4% | 15,254 / 15,489 | 15,222 / 15,222 |
+| `examples/rwa/compliance-country-restrict` | 24,188 / 28,296 | -14.5% | 8,890 / 12,763 | -30.3% | 15,298 / 15,533 | 15,266 / 15,266 |
+| `examples/rwa/compliance-initial-lockup-period` | 26,856 / 30,248 | -11.2% | 10,001 / 13,158 | -24.0% | 16,855 / 17,090 | 16,823 / 16,823 |
+| `examples/rwa/compliance-max-balance` | 24,258 / 27,585 | -12.1% | 8,384 / 11,476 | -26.9% | 15,874 / 16,109 | 15,842 / 15,842 |
+| `examples/rwa/compliance-supply-limit` | 22,399 / 25,561 | -12.4% | 6,913 / 9,840 | -29.7% | 15,486 / 15,721 | 15,454 / 15,454 |
+| `examples/rwa/compliance-time-transfers-limits` | 25,264 / 28,582 | -11.6% | 8,605 / 11,688 | -26.4% | 16,659 / 16,894 | 16,627 / 16,627 |
+| `examples/rwa/compliance-transfer-allow` | 21,633 / 24,575 | -12.0% | 6,551 / 9,258 | -29.2% | 15,082 / 15,317 | 15,050 / 15,050 |
 | `examples/rwa/identity` | 7,428 / 10,589 | -29.9% | 2,858 / 5,784 | -50.6% | 4,570 / 4,805 | 4,538 / 4,538 |
 | `examples/rwa/identity-registry` | 13,400 / 18,575 | -27.9% | 8,386 / 13,326 | -37.1% | 5,014 / 5,249 | 4,982 / 4,982 |
-| `examples/rwa/identity-verifier` | 17,455 / 19,621 | -11.0% | 6,689 / 8,620 | -22.4% | 10,766 / 11,001 | 10,734 / 10,734 |
-| `examples/rwa/token` | 35,529 / 41,575 | -14.5% | 13,486 / 19,297 | -30.1% | 22,043 / 22,278 | 22,011 / 22,011 |
+| `examples/rwa/identity-verifier` | 17,441 / 19,621 | -11.1% | 6,675 / 8,620 | -22.6% | 10,766 / 11,001 | 10,734 / 10,734 |
+| `examples/rwa/token` | 35,514 / 41,575 | -14.6% | 13,471 / 19,297 | -30.2% | 22,043 / 22,278 | 22,011 / 22,011 |
 | `examples/sac-admin-generic` | 7,487 / 10,155 | -26.3% | 2,929 / 5,362 | -45.4% | 4,558 / 4,793 | 4,526 / 4,526 |
-| `examples/sac-admin-wrapper` | 15,630 / 18,005 | -13.2% | 5,352 / 7,492 | -28.6% | 10,278 / 10,513 | 10,246 / 10,246 |
-| `examples/timelock-controller` | 24,298 / 29,162 | -16.7% | 7,863 / 12,492 | -37.1% | 16,435 / 16,670 | 16,403 / 16,403 |
-| `examples/upgradeable/lazy-v1` | 13,528 / 15,884 | -14.8% | 4,850 / 6,971 | -30.4% | 8,678 / 8,913 | 8,646 / 8,646 |
-| `examples/upgradeable/lazy-v2` | 13,500 / 16,409 | -17.7% | 4,534 / 7,208 | -37.1% | 8,966 / 9,201 | 8,934 / 8,934 |
+| `examples/sac-admin-wrapper` | 15,616 / 18,005 | -13.3% | 5,338 / 7,492 | -28.8% | 10,278 / 10,513 | 10,246 / 10,246 |
+| `examples/timelock-controller` | 24,284 / 29,162 | -16.7% | 7,849 / 12,492 | -37.2% | 16,435 / 16,670 | 16,403 / 16,403 |
+| `examples/upgradeable/lazy-v1` | 13,514 / 15,884 | -14.9% | 4,836 / 6,971 | -30.6% | 8,678 / 8,913 | 8,646 / 8,646 |
+| `examples/upgradeable/lazy-v2` | 13,486 / 16,409 | -17.8% | 4,520 / 7,208 | -37.3% | 8,966 / 9,201 | 8,934 / 8,934 |
 | `examples/upgradeable/upgrader` | 1,079 / 1,819 | -40.7% | 605 / 1,110 | -45.5% | 474 / 709 | 442 / 442 |
-| `examples/upgradeable/v1` | 20,315 / 23,425 | -13.3% | 8,125 / 11,000 | -26.1% | 12,190 / 12,425 | 12,158 / 12,158 |
-| `examples/upgradeable/v2` | 24,918 / 28,429 | -12.4% | 7,823 / 11,099 | -29.5% | 17,095 / 17,330 | 17,063 / 17,063 |
+| `examples/upgradeable/v1` | 20,301 / 23,425 | -13.3% | 8,111 / 11,000 | -26.3% | 12,190 / 12,425 | 12,158 / 12,158 |
+| `examples/upgradeable/v2` | 24,904 / 28,429 | -12.4% | 7,809 / 11,099 | -29.6% | 17,095 / 17,330 | 17,063 / 17,063 |
 | `blend/backstop` | 19,991 / 30,772 | -35.0% | 16,065 / 26,652 | -39.7% | 3,926 / 4,120 | 3,894 / 3,894 |
 | `blend/factory` | 2,092 / 3,230 | -35.2% | 1,130 / 2,074 | -45.5% | 962 / 1,156 | 930 / 930 |
 | `blend/pool` | 51,126 / 57,328 | -10.8% | 43,592 / 49,600 | -12.1% | 7,534 / 7,728 | 7,502 / 7,502 |

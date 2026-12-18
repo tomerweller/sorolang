@@ -77,8 +77,91 @@ must roll back. A raised-limit run is diagnostic only.
   [per-case measurements](../examples/ultrahonk/README.md).
 
 Never count acceptance of an invalid proof as a passing verification.
-The separate OpenZeppelin confidential verifier remains `PENDING` and
-is excluded from matched totals.
+
+## Decision of 17 December 2026: OpenZeppelin registry stock calls
+
+The user approved four `APPROVED_DIFFERENCE` observations for
+`ConfidentialVerifierContract.verify_proof`, circuit **0**. These are
+successful calls returning `false` on Soro: a caller can continue. Both
+OpenZeppelin builds must instead fail with `Error(Budget(ExceededLimit))`,
+`success=false`, exhausting CPU alone. Soro must report `Bool(false)`,
+`success=true`, with no exceeded limit. This is distinct from the
+standalone verifier's rolled-back `Contract(4)`.
+
+Use OZ `ddc327eb92d63709436da3a8455f641c2d5476c5` with the lock-only
+Nethermind 0.1.1 upgrade (`f512c202db5cadf564e79cb07319aea43f3aac8b`),
+protocol 28 modules, host 30.0.1, ledger protocol 30, 100,000,000 CPU
+and 40 MiB memory. Required WASM SHA-256:
+
+- Canonical: `554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726`
+- Historical 0.1.0 control: `0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc`
+- Soro: `a827f79e2545e27fcbd1a2026a7ad033162586a6c6e2b17c4d8630291535dbcc`
+
+| Zero-based root ordinal | (log, public inputs, offset) | SHA-256 of stored key ‖ public inputs ‖ proof |
+| --- | --- | --- |
+| 23 | (27, 0, 1) | `f3b224f8162bf33a142aacd8e49199796fefd2181672dd783f0dfd12d793b223` |
+| 28 | (28, 0, 1) | `a02ff2d8fc80c5fdbc509599ce4af0e35ae5ee9c634608845ee4542a28f32521` |
+| 33 | (28, 0, 268435456) | `99d5842235b947b3728972d29aaa10419448a85e749bb293e10e20e3b81252c3` |
+| 38 | (28, 128, 1) | `bc3d6da9d44b1b7fc88ae4ebd4cebe6cdc5744c58ef78f2febe9b2e088f3774f` |
+
+The [stock checker](oz_stock.py) independently reconstructs the eight
+`simple_circuit` scenarios and delivered XDR arguments. Each requires
+deployment and its constructor child, registration, a getter, verification
+and an unchanged getter. Depths 1 and 24–26 must return `false` successfully
+on all three builds. Require 44 `EXACT` and four `APPROVED_DIFFERENCE`
+observations against the canonical build. Reject missing, reordered or
+changed inputs, different results (including unexpected agreement), changed
+flags, effects, or any cost increase. Verification must leave the physical
+ledger, TTLs and code unchanged, with no authorizations or contract events.
+This decision covers no other circuit, deployment, inherited method,
+nested call or cost increase.
+Stock journal SHA-256:
+`1ccbadd416d1936a684e7a23975045f64e3b1bd956ec3c22cb71aca984fff1c7`.
+
+## Decision of 17 December 2026: one SAC memory measurement
+
+The user approved **one** additional `APPROVED_DIFFERENCE`: counter 1
+(`mem_bytes`) on `oz_token_auditor_integration`, zero-based root 37
+`claw-valid` (`clawback`), child 2, depth 1, `transfer`. Use the exact
+three registry WASMs, dependency pins, host, protocols and stock limits
+above. The transfer is from the fixed token contract to the owner account
+for 200 raw units. The verifier has already returned `true` in child 1;
+it does not run inside the SAC. Host 30.0.1 subtracts invocation-wide
+peak memory at child entry from peak at exit. This does not establish
+equal child-local allocation. Lower root costs cannot offset an increase.
+
+| Required identity | Hex ID or SHA-256 |
+| --- | --- |
+| Compliant-token WASM | `132e11c23c901d54adfe46182fc7567a7e14849e8f0ffb902ab7947a75f724c7` |
+| Auditor WASM | `243c84069b658c006d0500b156e18baa7537fbd95cfbbd51486667dd675aa901` |
+| SAC target | `01796c08d10999ac88796a5c68390d7536ea9e1de94f456681959eb24da983c7` |
+| Root argument XDR | `bafe1d10c95934c2288e514807e14971d0ec4c4322434d52bc93bc49b5fbf143` |
+| Circuit 100 VK | `665eb9cf680c89228084647b0d601183f44678c259ed400bd08226024310560b` |
+| Public inputs | `6a71287a514736d5ae983e9feeb0108b6b130f6e41946cd939247958599c8c05` |
+| Proof | `36831e08bda915dceb1f44dd9d687ba9013c3edc34b51f0e4e339f30a9fca999` |
+| Verifier argument XDR | `d282dc877f8559767d5af3890e080f83bb1b1a03c53318134949539010b1ef1b` |
+| SAC argument XDR | `fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f` |
+| Complete ordered role records (compact sorted JSON) | `5b6b3bc20d6931b1a9b76b7dbfd31abb37cad3c078b065f303d532dfdbbd34e8` |
+| Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
+| Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
+| Reviewed graph journal | `db0338c82a86973961db5c6a25466a022c4afa3f8a0e5f6b52d686ee9e95285c` |
+| Graph journal with the child decision recorded | `96c0693566efebfc54e48c25778518d5596307a367ee6e4d4c4d84bf9f3d646f` |
+
+Require successful `Void` transfer and root, unchanged expected signer
+tree, events, storage, TTLs and subsequent balances, and root peaks of
+5,444,903 / 5,450,373 / 3,607,663 bytes (historical / canonical / Soro).
+Exact transfer vectors in [meter order](../src/test_runner/meter/resources.rs):
+
+```text
+Both OZ builds [141808,     0, 1, 2, 2, 116, 340, 240, 0, 0, 0, 0, 11303, 0, 0, 0]
+Soro           [141808, 29934, 1, 2, 2, 116, 340, 240, 0, 0, 0, 0, 11303, 0, 0, 0]
+```
+
+Require 81 `EXACT` and one `APPROVED_DIFFERENCE` in this 43-root,
+39-child graph. The parent is not a second exception. Negative controls
+must reject changed pins, scenario, arguments, child identity, outcomes,
+effects, peaks or any vector component, including unexpected agreement.
+No other frame, operation or counter inherits this decision.
 
 ## Required evidence
 
@@ -92,7 +175,7 @@ Missing, incomplete, duplicate, unexpected or misordered records fail.
 Report failures even when another scenario has already failed.
 
 No decision waives [published metadata or raw exports](README.md#published-interfaces),
-protocol compatibility, deployment or core size limits, any per-operation
-cost increase, missing observations, unexpected effects or failed rollback.
-Compare every cost dimension independently. A lower total cannot offset
-an increase in one dimension.
+protocol compatibility, deployment or core size limits, missing observations,
+unexpected effects or failed rollback. Compare every cost dimension
+independently. The exact SAC memory measurement above is the only approved
+increase. A lower total cannot offset an increase in one dimension.

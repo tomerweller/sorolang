@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/confidential/src/verifier.
+    /// Identifier of a zero-knowledge circuit whose verification key is stored in
+    /// the registry. The numeric values are part of the on-chain interface and
+    /// MUST NOT change. Core token circuits occupy `0..=4`; circuits shipped by
+    /// optional extensions start at `100`.
+    enum CircuitType: u32 { Register = 0, Withdraw = 1, Transfer = 2, SpenderTransfer = 3, SetSpender = 4, Clawback = 100 }
+    errors VerifierError {
+        /// Indicates `circuit_type` already has a verification key registered.
+        VerificationKeyAlreadyRegistered = 3400,
+        /// Indicates no verification key is registered under `circuit_type`.
+        VerificationKeyNotRegistered = 3401,
+        /// Indicates the proof failed UltraHonk verification.
+        InvalidProof = 3402,
+        /// Indicates the registered verification key could not be parsed as a valid
+        /// UltraHonk verification key.
+        InvalidVerificationKey = 3403
+    }

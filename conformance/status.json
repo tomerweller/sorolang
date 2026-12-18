@@ -169,23 +169,27 @@
       688
     ],
     "examples/confidential/allowlist-policy": [
-      14853,
+      14839,
       17057
     ],
     "examples/confidential/auditor": [
-      15478,
+      15464,
       19440
     ],
     "examples/confidential/compliant-token": [
-      49098,
+      49082,
       65999
     ],
     "examples/confidential/factory": [
       5482,
       7092
     ],
+    "examples/confidential/verifier": [
+      32743,
+      39701
+    ],
     "examples/fee-forwarder-permissioned": [
-      17187,
+      17173,
       20728
     ],
     "examples/fee-forwarder-permissionless": [
@@ -193,11 +197,11 @@
       4428
     ],
     "examples/fungible-allowlist": [
-      25958,
+      25944,
       29162
     ],
     "examples/fungible-blocklist": [
-      25410,
+      25396,
       28508
     ],
     "examples/fungible-capped": [
@@ -269,7 +273,7 @@
       16289
     ],
     "examples/nft-access-control": [
-      24894,
+      24880,
       28773
     ],
     "examples/nft-consecutive": [
@@ -281,7 +285,7 @@
       18983
     ],
     "examples/nft-royalties": [
-      26714,
+      26700,
       31580
     ],
     "examples/nft-sequential-minting": [
@@ -301,39 +305,39 @@
       13439
     ],
     "examples/rwa/claim-topics-and-issuers": [
-      20164,
+      20150,
       24042
     ],
     "examples/rwa/compliance": [
-      24575,
+      24561,
       30223
     ],
     "examples/rwa/compliance-country-allow": [
-      24134,
+      24120,
       28228
     ],
     "examples/rwa/compliance-country-restrict": [
-      24202,
+      24188,
       28296
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      26870,
+      26856,
       30248
     ],
     "examples/rwa/compliance-max-balance": [
-      24272,
+      24258,
       27585
     ],
     "examples/rwa/compliance-supply-limit": [
-      22413,
+      22399,
       25561
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      25278,
+      25264,
       28582
     ],
     "examples/rwa/compliance-transfer-allow": [
-      21647,
+      21633,
       24575
     ],
     "examples/rwa/identity": [
@@ -345,11 +349,11 @@
       18575
     ],
     "examples/rwa/identity-verifier": [
-      17455,
+      17441,
       19621
     ],
     "examples/rwa/token": [
-      35529,
+      35514,
       41575
     ],
     "examples/sac-admin-generic": [
@@ -357,19 +361,19 @@
       10155
     ],
     "examples/sac-admin-wrapper": [
-      15630,
+      15616,
       18005
     ],
     "examples/timelock-controller": [
-      24298,
+      24284,
       29162
     ],
     "examples/upgradeable/lazy-v1": [
-      13528,
+      13514,
       15884
     ],
     "examples/upgradeable/lazy-v2": [
-      13500,
+      13486,
       16409
     ],
     "examples/upgradeable/upgrader": [
@@ -377,11 +381,11 @@
       1819
     ],
     "examples/upgradeable/v1": [
-      20315,
+      20301,
       23425
     ],
     "examples/upgradeable/v2": [
-      24918,
+      24904,
       28429
     ],
     "blend/backstop": [
@@ -567,23 +571,27 @@
       357
     ],
     "examples/confidential/allowlist-policy": [
-      5099,
+      5085,
       7068
     ],
     "examples/confidential/auditor": [
-      5608,
+      5594,
       9335
     ],
     "examples/confidential/compliant-token": [
-      22851,
+      22835,
       39517
     ],
     "examples/confidential/factory": [
       1156,
       2531
     ],
+    "examples/confidential/verifier": [
+      21273,
+      27996
+    ],
     "examples/fee-forwarder-permissioned": [
-      6669,
+      6655,
       9975
     ],
     "examples/fee-forwarder-permissionless": [
@@ -591,11 +599,11 @@
       2799
     ],
     "examples/fungible-allowlist": [
-      8667,
+      8653,
       11636
     ],
     "examples/fungible-blocklist": [
-      8255,
+      8241,
       11118
     ],
     "examples/fungible-capped": [
@@ -667,7 +675,7 @@
       8436
     ],
     "examples/nft-access-control": [
-      8179,
+      8165,
       11823
     ],
     "examples/nft-consecutive": [
@@ -679,7 +687,7 @@
       7790
     ],
     "examples/nft-royalties": [
-      9103,
+      9089,
       13734
     ],
     "examples/nft-sequential-minting": [
@@ -699,39 +707,39 @@
       8574
     ],
     "examples/rwa/claim-topics-and-issuers": [
-      7782,
+      7768,
       11425
     ],
     "examples/rwa/compliance": [
-      7644,
+      7630,
       13057
     ],
     "examples/rwa/compliance-country-allow": [
-      8880,
+      8866,
       12739
     ],
     "examples/rwa/compliance-country-restrict": [
-      8904,
+      8890,
       12763
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      10015,
+      10001,
       13158
     ],
     "examples/rwa/compliance-max-balance": [
-      8398,
+      8384,
       11476
     ],
     "examples/rwa/compliance-supply-limit": [
-      6927,
+      6913,
       9840
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      8619,
+      8605,
       11688
     ],
     "examples/rwa/compliance-transfer-allow": [
-      6565,
+      6551,
       9258
     ],
     "examples/rwa/identity": [
@@ -743,11 +751,11 @@
       13326
     ],
     "examples/rwa/identity-verifier": [
-      6689,
+      6675,
       8620
     ],
     "examples/rwa/token": [
-      13486,
+      13471,
       19297
     ],
     "examples/sac-admin-generic": [
@@ -755,19 +763,19 @@
       5362
     ],
     "examples/sac-admin-wrapper": [
-      5352,
+      5338,
       7492
     ],
     "examples/timelock-controller": [
-      7863,
+      7849,
       12492
     ],
     "examples/upgradeable/lazy-v1": [
-      4850,
+      4836,
       6971
     ],
     "examples/upgradeable/lazy-v2": [
-      4534,
+      4520,
       7208
     ],
     "examples/upgradeable/upgrader": [
@@ -775,11 +783,11 @@
       1110
     ],
     "examples/upgradeable/v1": [
-      8125,
+      8111,
       11000
     ],
     "examples/upgradeable/v2": [
-      7823,
+      7809,
       11099
     ],
     "blend/backstop": [
@@ -1806,11 +1814,11 @@
     },
     "examples/confidential/allowlist-policy": {
       "full": [
-        14853,
+        14839,
         17057
       ],
       "core": [
-        5099,
+        5085,
         7068
       ],
       "custom": [
@@ -1823,18 +1831,18 @@
       ],
       "sha256": [
         [
-          "d48bb4b521304b905f01eed898cb8346d8e8e99dbed9884f58e0a5aeda22e926"
+          "94f4a41628ecd53473e3faab6c236939b22a7008d55a4ec1b960de7c24615013"
         ],
         "9ac60e26cd138ad2ce53adbdc7694ab79a3ecfde499919ace9ac9fc39564cf6c"
       ]
     },
     "examples/confidential/auditor": {
       "full": [
-        15478,
+        15464,
         19440
       ],
       "core": [
-        5608,
+        5594,
         9335
       ],
       "custom": [
@@ -1847,18 +1855,18 @@
       ],
       "sha256": [
         [
-          "1e88f94dd007923a840674aad669dab8ed5971e6d88d4e30368a26e9c3c0d907"
+          "d194c95eebcd73afbab271998e708b354133344e708f5ceec05a561b1619d073"
         ],
         "243c84069b658c006d0500b156e18baa7537fbd95cfbbd51486667dd675aa901"
       ]
     },
     "examples/confidential/compliant-token": {
       "full": [
-        49098,
+        49082,
         65999
       ],
       "core": [
-        22851,
+        22835,
         39517
       ],
       "custom": [
@@ -1871,7 +1879,7 @@
       ],
       "sha256": [
         [
-          "8f66010a66d587f76dde9e5130aa61706e88707179597ea569e59a3cc3476a91"
+          "70869ebc042addf13cc2a2f2d2c61dd24c1f7e32d70344ee403dd9e0417eee2d"
         ],
         "132e11c23c901d54adfe46182fc7567a7e14849e8f0ffb902ab7947a75f724c7"
       ]
@@ -1900,13 +1908,37 @@
         "e9245a87e1072467dc119bc824ec4118d2c4cdc12dd545031031d19a1210c070"
       ]
     },
+    "examples/confidential/verifier": {
+      "full": [
+        32743,
+        39701
+      ],
+      "core": [
+        21273,
+        27996
+      ],
+      "custom": [
+        11470,
+        11705
+      ],
+      "contractspecv0": [
+        11438,
+        11438
+      ],
+      "sha256": [
+        [
+          "a827f79e2545e27fcbd1a2026a7ad033162586a6c6e2b17c4d8630291535dbcc"
+        ],
+        "554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726"
+      ]
+    },
     "examples/fee-forwarder-permissioned": {
       "full": [
-        17187,
+        17173,
         20728
       ],
       "core": [
-        6669,
+        6655,
         9975
       ],
       "custom": [
@@ -1919,7 +1951,7 @@
       ],
       "sha256": [
         [
-          "88ca519d87e955939c9b259bdd8d8db64940083c5062f482076c52b32cd5673b"
+          "c3cc99a420dd4a9281c36d72e3e0bfbae9a8372fcd5cf5be4b9daed358cc0e3a"
         ],
         "21997de86c1f7372c60c36ce53bea78a0943f6f70474a1f3d275f50343a7bd5b"
       ]
@@ -1950,11 +1982,11 @@
     },
     "examples/fungible-allowlist": {
       "full": [
-        25958,
+        25944,
         29162
       ],
       "core": [
-        8667,
+        8653,
         11636
       ],
       "custom": [
@@ -1967,18 +1999,18 @@
       ],
       "sha256": [
         [
-          "b8f76d7ebb428927fc511d0433665f076086a8ec5f60f31288c36b72714bd903"
+          "0bd76bb5e71e031df2b1215864cc0bb94baa1106dba0cd1258cbcbba129df8a7"
         ],
         "480aa4a547703f72f8199e2db901534242c962980a2defc38b14b0921905740f"
       ]
     },
     "examples/fungible-blocklist": {
       "full": [
-        25410,
+        25396,
         28508
       ],
       "core": [
-        8255,
+        8241,
         11118
       ],
       "custom": [
@@ -1991,7 +2023,7 @@
       ],
       "sha256": [
         [
-          "2f32b84b807bc74356970887ea332e4479c4227f020151e7d2fddd89b257e2e3"
+          "37ea242a2743e7e72fa603beeba69b3bc5cca1b1790f1864502acb01a38ca61c"
         ],
         "ce0b9b43dd6eb5757ba6a149d1bc4dec9e3e329aea12521ed74e46edff9d07db"
       ]
@@ -2406,11 +2438,11 @@
     },
     "examples/nft-access-control": {
       "full": [
-        24894,
+        24880,
         28773
       ],
       "core": [
-        8179,
+        8165,
         11823
       ],
       "custom": [
@@ -2423,7 +2455,7 @@
       ],
       "sha256": [
         [
-          "eaee3f05f31e0ae72def8620da7397dff28294effc6d0d2375ed43596f0c8ada"
+          "045aef6c0ff157d363b0ca16145c7444fae2b2723b35a62e1c8d69cfb00492fc"
         ],
         "07159d769eab1bd81482fbf5f0fd8252fd4651cd0238f9b2f8ab3b2cc69184bd"
       ]
@@ -2478,11 +2510,11 @@
     },
     "examples/nft-royalties": {
       "full": [
-        26714,
+        26700,
         31580
       ],
       "core": [
-        9103,
+        9089,
         13734
       ],
       "custom": [
@@ -2495,7 +2527,7 @@
       ],
       "sha256": [
         [
-          "49c7a04558597c58fc00db612402da2e322eee593ffc89bb7faac83bd0e86377"
+          "6b18b0acfa598a067775080fdf59d6df63041699ee109546eacd8c185a420ea1"
         ],
         "20721652775792d45dbcc5b7f571ca2fa386129150b1c1c37f14893b5050fc2b"
       ]
@@ -2598,11 +2630,11 @@
     },
     "examples/rwa/claim-topics-and-issuers": {
       "full": [
-        20164,
+        20150,
         24042
       ],
       "core": [
-        7782,
+        7768,
         11425
       ],
       "custom": [
@@ -2615,18 +2647,18 @@
       ],
       "sha256": [
         [
-          "952f37ef1c03cc92ff4ad852bcdef52788413f90cd1dbf9476249fed5b08cc80"
+          "311b9f372226d48714c4c33f2bd66a086b41cab08a03f11d2bb25f5b40d707f2"
         ],
         "40893bf8f6220f74ffe16844886f5d0ba07e716f94ea11fad75625f3fee7c765"
       ]
     },
     "examples/rwa/compliance": {
       "full": [
-        24575,
+        24561,
         30223
       ],
       "core": [
-        7644,
+        7630,
         13057
       ],
       "custom": [
@@ -2639,18 +2671,18 @@
       ],
       "sha256": [
         [
-          "e8838e4b81914fe678f3e0eba97ff7b6c66da65500a27f80d5747da381447acf"
+          "d85d23846b9e1405fa1cdd61ebd067891d0c94e01622962348e17288e15cde10"
         ],
         "397f727a7618534d45efa78356662d02d2e708e53058b13e42ddae59f0341cbc"
       ]
     },
     "examples/rwa/compliance-country-allow": {
       "full": [
-        24134,
+        24120,
         28228
       ],
       "core": [
-        8880,
+        8866,
         12739
       ],
       "custom": [
@@ -2663,18 +2695,18 @@
       ],
       "sha256": [
         [
-          "c095c7a4eb4434d6b9e5d3d3a4ba53299c19eb7b163f7c3a2b9cd88dd4eb783b"
+          "d4c56f144b5de1b07b8ab5fd4ec0cade0774c9e445294a74faf7d8190480106e"
         ],
         "8cee4cc682531409f18463f12be147a58ea6ec1641619a346f27ae0a01913c35"
       ]
     },
     "examples/rwa/compliance-country-restrict": {
       "full": [
-        24202,
+        24188,
         28296
       ],
       "core": [
-        8904,
+        8890,
         12763
       ],
       "custom": [
@@ -2687,18 +2719,18 @@
       ],
       "sha256": [
         [
-          "d2254f597b0105cc010fc4df04b3549b6d011c4d70646f6b14dc407feb3f5a31"
+          "44384cd8f247cde9d5ac83c230f8836a74824cfeaf823a6f3f339d5683cfe411"
         ],
         "4ccc195a61a75bebd7dbf9a52cb13f0f6226c0c6b27ff9d64011e57125ca2981"
       ]
     },
     "examples/rwa/compliance-initial-lockup-period": {
       "full": [
-        26870,
+        26856,
         30248
       ],
       "core": [
-        10015,
+        10001,
         13158
       ],
       "custom": [
@@ -2711,18 +2743,18 @@
       ],
       "sha256": [
         [
-          "f12e98773586aba1cfee19fc99e66b167f189ed506b380fd5d7ea44c13d6bcf7"
+          "d40617d524f5b87fcd05de4090eab8b421f8d05a0503b86ede4f0bc26c31a4e2"
         ],
         "b585bbeb27b4394f39379e2e2a2618522ee7dc13dd55aab26e346529b2409fb5"
       ]
     },
     "examples/rwa/compliance-max-balance": {
       "full": [
-        24272,
+        24258,
         27585
       ],
       "core": [
-        8398,
+        8384,
         11476
       ],
       "custom": [
@@ -2735,18 +2767,18 @@
       ],
       "sha256": [
         [
-          "c91fb9c3a638a2181d7cf28fd9bad5c55a0f2aea6ffa0fc32fa3604eb6e6ad94"
+          "6748850a8f6bb38febf395d3ab4ab4fd385a98eb640719d9a99f7c1431882fa3"
         ],
         "f69048fde43ea63ba35095d8250a2a2daa390c8a6397d8b0966d78aa3dd8fe9c"
       ]
     },
     "examples/rwa/compliance-supply-limit": {
       "full": [
-        22413,
+        22399,
         25561
       ],
       "core": [
-        6927,
+        6913,
         9840
       ],
       "custom": [
@@ -2759,18 +2791,18 @@
       ],
       "sha256": [
         [
-          "be582ce863b2f7d4fdfb29e83b5af8aa26258c262e5dfd80fce50aa4b02d7717"
+          "cb2dce5b459db6ce1805bb22a5d23bca5ced0d4ac4fa0736b61a07a92e7c98a8"
         ],
         "df4a6d3315e3907e33289f2dc45196179236229287e2e52ed6d9f9840f964a86"
       ]
     },
     "examples/rwa/compliance-time-transfers-limits": {
       "full": [
-        25278,
+        25264,
         28582
       ],
       "core": [
-        8619,
+        8605,
         11688
       ],
       "custom": [
@@ -2783,18 +2815,18 @@
       ],
       "sha256": [
         [
-          "145360d6e48f0618a8289fba8199c956749a1bd8c03b2750d1bc20627ea3844d"
+          "36de67e92861caf5743402295e1cd202f7a93658ebd306c48265a00348d291e2"
         ],
         "94170e02ba20dd31370e9eb3464874e2d08eb5cae9f1df661772c1af520da8bf"
       ]
     },
     "examples/rwa/compliance-transfer-allow": {
       "full": [
-        21647,
+        21633,
         24575
       ],
       "core": [
-        6565,
+        6551,
         9258
       ],
       "custom": [
@@ -2807,7 +2839,7 @@
       ],
       "sha256": [
         [
-          "38f7c635bd0b042e11200c12200a8dd7b6370eccad32d96c6c46b5166bcc8174"
+          "84e899fdf0dd38145d8c5dff4b0790757bbf27127f8bc4987953fff6ceb98d75"
         ],
         "dc442a4cfb10d3194a508c62b8c5d76d140ba837d74417d91cb418ff64948b4d"
       ]
@@ -2862,11 +2894,11 @@
     },
     "examples/rwa/identity-verifier": {
       "full": [
-        17455,
+        17441,
         19621
       ],
       "core": [
-        6689,
+        6675,
         8620
       ],
       "custom": [
@@ -2879,18 +2911,18 @@
       ],
       "sha256": [
         [
-          "e0c3161da4ccf9ee3344965bd850a712467a910c42d79da3900f4ff3a3906925"
+          "d81dbdc0672e0160d9b9b16fb7ccf972bef840e98052e1dd257a9b02652eb260"
         ],
         "fbe9555f047195322277a60da34e2ab0b517f544b56c6df5af7cca5c0a2a9c5f"
       ]
     },
     "examples/rwa/token": {
       "full": [
-        35529,
+        35514,
         41575
       ],
       "core": [
-        13486,
+        13471,
         19297
       ],
       "custom": [
@@ -2903,7 +2935,7 @@
       ],
       "sha256": [
         [
-          "f9acd37774e9dcc008c0f51a94e3f97d82b68cabe6326e1fba45702a0de44c33"
+          "dd258a37eea9b5cdacb78624e92aa7fd0c3f8ef2e28ed2d59793df552a0290a0"
         ],
         "a0750dc60081917ce5bd8fce004a9c11cea109c89ce683ba77be2b9382f4a5de"
       ]
@@ -2934,11 +2966,11 @@
     },
     "examples/sac-admin-wrapper": {
       "full": [
-        15630,
+        15616,
         18005
       ],
       "core": [
-        5352,
+        5338,
         7492
       ],
       "custom": [
@@ -2951,18 +2983,18 @@
       ],
       "sha256": [
         [
-          "f292c31830f38f1355cf70acdf57a4d3ec5dfa702bdd6d9f791f39c22884d31f"
+          "fb4ba3f5fbf930ffc27ac8b35d426666823f3b6b9bf365da7b28f800e77b2ce6"
         ],
         "86687fa584ee50ed4ea5f729651cac729e37bc1e6643ae11eb06c8cea759dedb"
       ]
     },
     "examples/timelock-controller": {
       "full": [
-        24298,
+        24284,
         29162
       ],
       "core": [
-        7863,
+        7849,
         12492
       ],
       "custom": [
@@ -2975,18 +3007,18 @@
       ],
       "sha256": [
         [
-          "f1ed1a932422c6a85ba26f53c86732d03d2938cb13965baabf9f3e7b17aa4b07"
+          "c42b2b5bc72b3418e55cbc27d9f7e03fcb8dbd253d5ec626f54f9380f15b648e"
         ],
         "d9cea47b89be53c311f1a9e941c456a8e0ef910b296fb0d51a56ff5ee8f7e747"
       ]
     },
     "examples/upgradeable/lazy-v1": {
       "full": [
-        13528,
+        13514,
         15884
       ],
       "core": [
-        4850,
+        4836,
         6971
       ],
       "custom": [
@@ -2999,18 +3031,18 @@
       ],
       "sha256": [
         [
-          "5f1a5a2ecd76a2f8bc6433d9453cf721e0fc765f2e2b4a22188bc5ea11c37695"
+          "c44fcb624d6e97850ed91b4c476add3f64fa3dc3747124d27d21e9f18d413d0c"
         ],
         "106ae6755d05e64a230e6fd5ce59d6052ae6f642daa0bed194936c55c759ebab"
       ]
     },
     "examples/upgradeable/lazy-v2": {
       "full": [
-        13500,
+        13486,
         16409
       ],
       "core": [
-        4534,
+        4520,
         7208
       ],
       "custom": [
@@ -3023,7 +3055,7 @@
       ],
       "sha256": [
         [
-          "3e59c6b8e2baec6bd46b89e5afed6218ed1d9bcc02996bafd2f78106f1ea2ba0"
+          "55c1842f684df5e2cf2cdbfce165c252648fd45d8365303645cf9c998cec05eb"
         ],
         "c8b5598b514f5d505cbde298554aa7f81485281e998effe19d3d7faeccb91307"
       ]
@@ -3054,11 +3086,11 @@
     },
     "examples/upgradeable/v1": {
       "full": [
-        20315,
+        20301,
         23425
       ],
       "core": [
-        8125,
+        8111,
         11000
       ],
       "custom": [
@@ -3071,18 +3103,18 @@
       ],
       "sha256": [
         [
-          "8be498049782d268de8734744a8004a27194ef38f96ca0a35b3be2083a071b8f"
+          "d7203782b256af92c2e608a287d56d25c9559bff4292a8544def34ec386d6910"
         ],
         "cf0b200c7e4bdef1e77285799a160cb92c6ddce2adc94f00085821975d7af7fc"
       ]
     },
     "examples/upgradeable/v2": {
       "full": [
-        24918,
+        24904,
         28429
       ],
       "core": [
-        7823,
+        7809,
         11099
       ],
       "custom": [
@@ -3095,7 +3127,7 @@
       ],
       "sha256": [
         [
-          "8a355909ab0be9ba2b48d6684a1c387aa687fe664ac3faad86381f32dbe98693"
+          "3f28242d213c0ebfef44edd2b8775b3577ef8204b303299563d0e8661ee8784b"
         ],
         "c0e63b07ecd0afdbaac5e8e8f8e5b8fb2032a1ed2fdbaf84f81f0a31bf190781"
       ]
@@ -3357,6 +3389,10 @@
     "examples/confidential/factory": [
       36,
       97
+    ],
+    "examples/confidential/verifier": [
+      37,
+      39
     ],
     "examples/fee-forwarder-permissioned": [
       11,
@@ -4945,27 +4981,43 @@
       639829
     ],
     "examples/confidential/factory \u00b7 deploy_token": [
-      2876629,
+      2876773,
       3001137
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist": [
-      958032,
+      957216,
       1080500
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist_and_token": [
-      3658720,
-      3764442
+      3675296,
+      3781546
     ],
     "examples/confidential/factory \u00b7 predict_allowlist_address": [
-      228892,
+      228748,
       350068
     ],
     "examples/confidential/factory \u00b7 predict_token_address": [
-      253388,
+      253244,
       376367
     ],
+    "examples/confidential/verifier \u00b7 register_verification_key": [
+      621444,
+      686633
+    ],
+    "examples/confidential/verifier \u00b7 get_verification_key": [
+      516613,
+      570345
+    ],
+    "examples/confidential/verifier \u00b7 verify_proof": [
+      1008115,
+      1080305
+    ],
+    "examples/confidential/verifier \u00b7 update_verification_key": [
+      575922,
+      638239
+    ],
     "examples/fee-forwarder-permissioned \u00b7 forward": [
-      471256,
+      471112,
       614840
     ],
     "examples/fee-forwarder-permissionless \u00b7 forward": [
@@ -5377,24 +5429,24 @@
       423912
     ],
     "examples/nft-access-control \u00b7 admin_restricted_function": [
-      519699,
+      519747,
       635744
     ],
     "examples/nft-access-control \u00b7 transfer_admin_role": [
-      576022,
+      576070,
       696076
     ],
     "examples/nft-access-control \u00b7 accept_admin_transfer": [
-      585472,
+      585424,
       718177
     ],
     "examples/nft-access-control \u00b7 grant_role": [
-      725382,
+      725430,
       865123
     ],
     "examples/nft-access-control \u00b7 set_role_admin": [
-      359072,
-      473958
+      405181,
+      534852
     ],
     "examples/nft-access-control \u00b7 revoke_role": [
       455251,
@@ -5725,7 +5777,7 @@
       476922
     ],
     "examples/rwa/compliance-country-restrict \u00b7 on_created": [
-      377090,
+      377234,
       588339
     ],
     "examples/rwa/compliance-country-restrict \u00b7 name": [
@@ -5809,7 +5861,7 @@
       579150
     ],
     "examples/rwa/compliance-max-balance \u00b7 on_created": [
-      524975,
+      524831,
       694703
     ],
     "examples/rwa/compliance-max-balance \u00b7 is_preset_completed": [
@@ -6057,7 +6109,7 @@
       545838
     ],
     "examples/timelock-controller \u00b7 schedule": [
-      680658,
+      680610,
       821595
     ],
     "examples/timelock-controller \u00b7 execute": [
@@ -6093,7 +6145,7 @@
       486156
     ],
     "examples/timelock-controller \u00b7 __check_auth": [
-      783052,
+      783004,
       926107
     ],
     "examples/upgradeable/lazy-v1 \u00b7 set_score": [
@@ -6405,11 +6457,11 @@
       272674
     ]
   },
-  "nativeCount": 3605,
+  "nativeCount": 3652,
   "summary": {
-    "modules": "25.2%",
-    "lines": "62.9%",
-    "cpu": "19.8%",
-    "core": "40.3%"
+    "modules": "25.0%",
+    "lines": "62.7%",
+    "cpu": "19.3%",
+    "core": "40.2%"
   }
 }

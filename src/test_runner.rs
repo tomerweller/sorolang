@@ -325,6 +325,8 @@ enum CallMode {
 struct Test<'a> {
     paired_meter: bool,
     #[cfg(test)]
+    raw: Option<meter::RawInvocation>,
+    #[cfg(test)]
     paired_deployment: Option<&'a str>,
     #[cfg(test)]
     paired_upgrade: Option<(&'a str, &'a [u8])>,
@@ -377,6 +379,8 @@ impl<'a> Test<'a> {
         Ok(Self {
             frame_finished,
             paired_meter: false,
+            #[cfg(test)]
+            raw: None,
             #[cfg(test)]
             paired_deployment: None,
             #[cfg(test)]
@@ -562,9 +566,9 @@ impl<'a> Test<'a> {
         result.map_err(err)
     }
     #[cfg(test)]
-    fn check_observation_budget(&self, name: &str, error: Option<&HostError>) -> Result<()> {
+    fn check_observation_budget(&self, name: &str, error: Option<&HostError>) -> Result<[bool; 4]> {
         if !self.paired_meter && self.paired_children.is_none() {
-            return Ok(());
+            return Ok([false; 4]);
         }
         // Recording auth can propagate a shadow error, while debug-only
         // identity, I/O and event snapshots can silently return defaults.
@@ -580,7 +584,7 @@ impl<'a> Test<'a> {
                 "{name}: incomplete host observations: exceeded limits cpu={cpu} memory={memory} shadow_cpu={shadow_cpu} shadow_memory={shadow_memory}; host error={outcome:?}"
             ));
         }
-        Ok(())
+        Ok([cpu, memory, shadow_cpu, shadow_memory])
     }
     fn invoke(
         &mut self,
@@ -618,6 +622,8 @@ impl<'a> Test<'a> {
                 &self.h,
                 &observed,
                 self.root_hash.as_ref(),
+                #[cfg(test)]
+                self.raw.as_mut().map(|r| &mut r.before),
             )?)
         } else {
             None
@@ -646,7 +652,13 @@ impl<'a> Test<'a> {
         // reset() clears both real and shadow counters. Check before
         // interpreting Try/ExpectFail or decoding any nested observations.
         #[cfg(test)]
-        self.check_observation_budget(name, result.as_ref().err())?;
+        {
+            let flags = self.check_observation_budget(name, result.as_ref().err())?;
+            if let Some(raw) = &mut self.raw {
+                raw.exceeded = Some(flags);
+                raw.diagnostics.clear();
+            }
+        }
         self.events.clear();
         // The host has finalized the invocation meter. Charge trace inspection
         // separately so an exhausted call can still be observed and checked
@@ -669,6 +681,10 @@ impl<'a> Test<'a> {
         } else {
             vec![]
         };
+        #[cfg(test)]
+        if let Some(raw) = &mut self.raw {
+            raw.auth.clone_from(&auth);
+        }
         self.auth = match &deployed_code {
             Some(code) => normalize_deploy_auth(auth, code),
             None => auth,
@@ -679,7 +695,13 @@ impl<'a> Test<'a> {
             } else {
                 self.resources.as_ref().ok_or("missing meter")?.instructions
             };
-            let after = meter::snapshot(h, &observed, self.root_hash.as_ref())?;
+            let after = meter::snapshot(
+                h,
+                &observed,
+                self.root_hash.as_ref(),
+                #[cfg(test)]
+                self.raw.as_mut().map(|r| &mut r.after),
+            )?;
             let initial = if deployment {
                 deployed_code.as_ref()
             } else {

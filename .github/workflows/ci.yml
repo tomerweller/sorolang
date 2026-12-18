@@ -519,7 +519,7 @@ jobs:
       - uses: *cache
         with:
           path: target/reference/matched
-          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/replay.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt') }}
+          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/replay.py', 'conformance/oz_upgrade.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt') }}
           restore-keys: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-
       - uses: *cache
         id: replay-cache
@@ -544,6 +544,17 @@ jobs:
       - name: Build the pinned Votes package interface
         if: matrix.suite == 'oz'
         run: python3 conformance/votes.py
+      - name: Check confidential registry provenance, stock outcomes and integration costs
+        if: matrix.suite == 'oz'
+        run: |
+          python3 conformance/oz_selector_checks.py
+          python3 conformance/oz_gate.py
+      - uses: *upload
+        if: matrix.suite == 'oz' && success()
+        with:
+          name: oz-registry-costs
+          path: target/oz-runs/*/costs.jsonl
+          if-no-files-found: error
       - uses: *upload
         with:
           name: replay-${{ matrix.suite }}
@@ -590,6 +601,23 @@ jobs:
       - name: Check Stellar and OpenZeppelin interfaces including dependencies
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py matched
+      - name: Compare all OpenZeppelin operations and constructors
+        if: ${{ !cancelled() }}
+        env:
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: examples/
+          RUST_TEST_THREADS: "1"
+        shell: bash
+        run: |
+          cargo test --locked -j2 --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture --test-threads=1 > target/oz-paired.log
+          test "$(grep -c '^CONSTRUCTOR examples/confidential/verifier ' target/oz-paired.log)" -eq 15
+          test "$(grep -c '^PAIRED examples/confidential/verifier ' target/oz-paired.log)" -eq 47
+          grep -E '^Measured [0-9]+ calls, 0 regressions$' target/oz-paired.log
+      - uses: *upload
+        if: ${{ !cancelled() && hashFiles('target/oz-paired.log') != '' }}
+        with:
+          name: oz-paired-costs
+          path: target/oz-paired.log
       - name: Check benchmark snapshots
         if: ${{ !cancelled() }}
         run: |

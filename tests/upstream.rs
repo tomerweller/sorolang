@@ -25,7 +25,7 @@ fn suites(inventory: &str) -> BTreeMap<&str, Vec<String>> {
             assert_eq!(remaining, 0, "incomplete inventory for {case}");
             let fields: Vec<_> = line.split('\t').collect();
             match fields.as_slice() {
-                [_, "PENDING"] | [_, _, "dependency"] => continue,
+                [_, _, "dependency"] => continue,
                 [name, file, count] => {
                     case = name;
                     source = file;

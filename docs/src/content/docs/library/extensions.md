@@ -173,7 +173,12 @@ The compliance extensions share the following policy errors:
 
 ## Confidential transfers
 
-The token calls an external proof verifier. The test fixtures use mock verifiers.
+The token calls an external proof verifier. The [registry example](https://github.com/tomerweller/sorolang/blob/main/examples/openzeppelin/confidential/verifier.soro) stores a verification key per circuit and runs the UltraHonk verifier. Its manager can replace keys. Register and update require authorization; checking a proof does not. Check the returned Boolean before continuing: a successful call can return `false`.
+
+Use the same circuit identifiers and errors when defining a registry or client.
+
+```soro api=openzeppelin/verifier_types
+```
 
 ```soro api=openzeppelin/compliant_token
 ```

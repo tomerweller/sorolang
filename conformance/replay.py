@@ -17,6 +17,8 @@ from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
+import oz_upgrade
+from oz_replay import replay_registry
 from sizes import protocol_for
 from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
@@ -70,6 +72,7 @@ CASES = {
         ("upgradeable_contract/old_contract", "upgrade/old_contract", "UpgradeableContract"),
     ],
     "oz": [
+        oz_upgrade.REGISTRY[:3],
         ("examples/confidential/compliant-token", "openzeppelin/confidential/compliant_token", "CompliantTokenContract"),
         ("examples/multisig-smart-account/account", "openzeppelin/multisig_smart_account/multisig_account", "MultisigContract"),
         ("examples/multisig-smart-account/webauthn-verifier", "openzeppelin/multisig_smart_account/webauthn_verifier", "WebauthnVerifierContract"),
@@ -281,6 +284,7 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
     manifest = crate / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
     artifact = package + ".wasm"
+    registry = oz_upgrade.select_registry(case, name, symbol, artifact, PINS["oz"][1])
     src = tree / f"soro/examples/{name}.soro"
     protocol = protocol_for(name)
     run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
@@ -299,7 +303,11 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
     reference = tree / "soro/reference" / artifact
     reference.parent.mkdir(exist_ok=True)
     retained = OUT / "matched" / case / "reference.wasm"
-    if cached_reference and retained.exists():
+    if registry is not None:
+        # This example alone uses the pinned lock-only upgrade. Never silently
+        # build it from the historical workspace lock or a generic cache stamp.
+        shutil.copyfile(registry, reference)
+    elif cached_reference and retained.exists():
         shutil.copyfile(retained, reference)
     else:
         run("stellar", "contract", "build", "--locked", "--manifest-path", manifest,
@@ -318,6 +326,10 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
     if a > b:
         raise SystemExit(f"{case}: Soro {a} > Rust {b}")
     digests = [sha256(p.read_bytes()).hexdigest() for p in (binary, reference)]
+    if registry is not None:
+        from oz_stock import SORO
+        oz_upgrade.check(digests == [SORO, oz_upgrade.WASM[oz_upgrade.CANONICAL]],
+                         "registry pair changed; review the pinned parity decisions")
     print(f"SIZE {case} {a} {b}", *digests, flush=True)
     return src, bindings, reference
 
@@ -487,6 +499,16 @@ def replay_suite(tree, key, rebuild_reference=False):
     results = {}
     try:
         for case, name, symbol in CASES[key]:
+            if case == oz_upgrade.CASE:
+                # The token adapter changes the package tests. Use a clean
+                # archive for the registry, with its own Cargo.lock only.
+                with tempfile.TemporaryDirectory(dir=OUT) as tmp:
+                    isolated = Path(tmp)
+                    extract_archive("oz", isolated)
+                    shutil.copytree(tree / "soro", isolated / "soro")
+                    tests = replay_registry(isolated, production_pair, run)
+                results[case] = (name, tests)
+                continue
             package = tomllib.loads((tree / case / "Cargo.toml").read_text())["package"]
             artifact = package["name"].replace("-", "_")
             build_env = None
@@ -506,7 +528,7 @@ def replay_suite(tree, key, rebuild_reference=False):
 
 
 def inventory(tree, key, results):
-    """Include unported cdylib crates even when their tests cannot run yet."""
+    """Require an explicit replay or dependency for every upstream cdylib."""
     base = tree / "examples" if key == "oz" else tree
     lines = []
     for manifest in sorted(base.rglob("Cargo.toml")):
@@ -515,8 +537,7 @@ def inventory(tree, key, results):
             continue
         case = manifest.parent.relative_to(tree).as_posix()
         if case not in results:
-            lines.append(f"{case}\tPENDING")
-            continue
+            raise SystemExit(f"{case}: missing replay case")
         name, tests = results.pop(case)
         lines.append(f"{case}\t{name}.soro\t{len(tests) or 'dependency'}")
         lines.extend(f"  {test}" for test in tests)
@@ -535,6 +556,8 @@ if __name__ == "__main__":
     for key in [arg for arg in sys.argv[1:] if arg not in flags] or REPOS:
         if key not in REPOS:
             raise SystemExit(f"Unknown replay suite: {key}")
+        if key == "oz":
+            oz_upgrade.prepare(rebuild_reference)
         with tempfile.TemporaryDirectory(dir=OUT) as tmp:
             tree = Path(tmp)
             extract_archive(key, tree)

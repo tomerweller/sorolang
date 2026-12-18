@@ -24,6 +24,21 @@ pub(super) use callback::callback_resources;
 pub(super) type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
 pub(super) type Code = BTreeMap<Option<Hash>, Option<u32>>;
 
+// Optional evidence at the same two snapshot boundaries as the paired meter.
+// Keep owned values, not extra references to host objects across a call.
+#[cfg(test)]
+type RawLedger = Vec<(LedgerKey, Option<(LedgerEntry, Option<u32>)>)>;
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct RawInvocation {
+    pub before: RawLedger,
+    pub after: RawLedger,
+    pub auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
+    pub exceeded: Option<[bool; 4]>,
+    pub diagnostics: Vec<(ContractEvent, bool)>,
+}
+
 pub(super) struct Snapshot {
     pub implementation: Option<Hash>,
     pub storage: Storage,
@@ -58,12 +73,30 @@ pub(super) struct Call {
 
 // Inspect the snapshot, not get_ledger_entry: a ledger read could restore
 // expired state. Include child contracts and keep upgraded code hashes intact.
-pub(super) fn snapshot(h: &Host, id: &ContractId, root: Option<&Hash>) -> Result<Snapshot> {
+pub(super) fn snapshot(
+    h: &Host,
+    id: &ContractId,
+    root: Option<&Hash>,
+    #[cfg(test)] raw: Option<&mut RawLedger>,
+) -> Result<Snapshot> {
     let mut data = BTreeMap::new();
     let mut code = Code::new();
     let mut implementation = None;
     let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
-    for (key, entry) in h.get_stored_entries().map_err(err)? {
+    let entries = h.get_stored_entries().map_err(err)?;
+    #[cfg(test)]
+    if let Some(raw) = raw {
+        *raw = entries
+            .iter()
+            .map(|(key, entry)| {
+                (
+                    (**key).clone(),
+                    entry.as_ref().map(|(e, ttl)| ((**e).clone(), *ttl)),
+                )
+            })
+            .collect();
+    }
+    for (key, entry) in entries {
         let Some((entry, ttl)) = entry else { continue };
         if let LedgerEntryData::ContractCode(c) = &entry.data {
             code.insert((Some(&c.hash) != root).then(|| c.hash.clone()), ttl);
@@ -1024,6 +1057,7 @@ fn compare_inventory(
             };
             let case_idx = prepared.len();
             let hash = abi::sha256(&rust);
+            children::oz_upgrade::check_pair(case, &hash, &soro.wasm);
             println!("REFERENCE {case} sha256={hash}");
             // These inventories also target older protocols. Measure the
             // actual invocation bytes, not a rebuild at the CLI default.

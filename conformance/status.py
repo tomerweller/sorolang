@@ -133,7 +133,7 @@ build_tools()
 for key in REPOS:
     repo = ensure_source(key)
     for line in Path(f"conformance/{key}-tests.txt").read_text().splitlines():
-        if line.startswith(" ") or line.endswith("\tPENDING"):
+        if line.startswith(" "):
             continue
         case, source, _ = line.split("\t")
         files = [Path("examples", source)]

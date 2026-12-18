@@ -36,3 +36,32 @@ test "local::registry_admin_transfer" {
     assert renounce_admin() == unit
     assert get_admin() == unit
 }
+
+test "local::renounce_without_nomination" {
+    mock auth
+    let admin = address(1)
+    assert init(admin, address(2)) == unit
+    assert has('Temporary', ['PendingAdmin']) == false
+    assert renounce_admin() == unit
+    assert auths == [admin authorizes self.renounce_admin()]
+    assert events == [[self, ['admin_renounced', admin], [:]]]
+    assert has('Temporary', ['PendingAdmin']) == false
+    assert get_admin() == unit
+}
+
+test "local::renounce_after_nomination_deadline" {
+    mock auth
+    let admin = address(1)
+    assert init(admin, address(2)) == unit
+    assert transfer_admin_role(address(3), 1) == unit
+    ledger(1, 5u64)
+    assert renounce_admin() fails 2009
+    assert get_admin() == admin
+    ledger(2, 10u64)
+    assert has('Temporary', ['PendingAdmin']) == true
+    assert renounce_admin() == unit
+    assert auths == [admin authorizes self.renounce_admin()]
+    assert events == [[self, ['admin_renounced', admin], [:]]]
+    assert has('Temporary', ['PendingAdmin']) == false
+    assert get_admin() == unit
+}
