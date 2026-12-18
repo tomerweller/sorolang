@@ -1,5 +1,6 @@
 //! One host runner and one evidence model for examples and generated calls.
 use super::*;
+use crate::guarantees::ClaimId;
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
@@ -56,20 +57,20 @@ pub(super) struct Evidence {
     feedback_rows: usize,
     adversaries: BTreeMap<String, usize>,
     coverage: BTreeMap<String, Coverage>,
-    hits: BTreeMap<(String, String), usize>,
-    refuted: Option<(String, String)>,
+    hits: BTreeMap<ClaimId, usize>,
+    refuted: Option<ClaimId>,
     expectation_failed: bool,
     unsupported: BTreeMap<String, String>,
     replay: Option<String>,
     witnesses: Vec<(String, Vec<ScVal>)>,
 }
 impl Evidence {
-    fn violation(&mut self, method: &str, claim: &str) -> String {
-        self.refuted = Some((method.into(), claim.into()));
-        format!("{method}: violated {claim}")
+    fn violation(&mut self, id: &ClaimId) -> String {
+        self.refuted = Some(id.clone());
+        format!("{}: violated {}", id.method, id.statement())
     }
-    fn hit(&mut self, method: &str, claim: &str) {
-        *self.hits.entry((method.into(), claim.into())).or_default() += 1;
+    fn hit(&mut self, id: ClaimId) {
+        *self.hits.entry(id).or_default() += 1;
     }
 }
 fn digest(bytes: &[u8]) -> [u8; 32] {
@@ -351,7 +352,7 @@ pub fn infer_lock(path: &Path, protocol: Option<u32>, write_lock: bool) -> Resul
     })?;
     let report = crate::certora::prove_bundle(&bundle, &crate::certora::ProveOptions::default())?;
     let lock_text = guarantees.render_lock_with_coverage(
-        protocol,
+        crate::certora::lock_metadata(protocol),
         &report.checked_claims,
         &report.partial_claims,
     );
@@ -469,8 +470,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
             Some(Program {
                 wasm,
                 schema: p.schema.clone(),
-                spec: Default::default(),
-                observations: Default::default(),
+                checks: Default::default(),
             })
         } else {
             None
@@ -493,7 +493,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     }
     let mut checked_claims = std::collections::BTreeSet::new();
     let mut partial_claims = std::collections::BTreeSet::new();
-    let mut skipped_reasons: BTreeMap<(String, String), String> = BTreeMap::new();
+    let mut skipped_reasons: BTreeMap<ClaimId, String> = BTreeMap::new();
     if !o.quick {
         let bundle = if matches!(protocol, 28 | 30) {
             crate::certora::build_bundle(&p.schema, &guarantees, &p.wasm)
@@ -511,7 +511,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
                 let skipped_json: Vec<Json> = bundle
                     .skipped
                     .iter()
-                    .map(|s| json!({"method": s.method, "claim": s.claim, "reason": s.reason, "required": s.required}))
+                    .map(|s| json!({"method": s.id.method, "claim": s.id.statement(), "reason": s.reason, "required": s.required}))
                     .collect();
                 data["assumptions"] = json!(crate::certora::assumptions(&bundle));
                 data["certora"] = json!({"release_sha256": bundle.release_sha256, "rules": {}, "skipped": skipped_json});
@@ -537,7 +537,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
                 data["certora"]["entries"] = json!(entries);
                 data["certora"]["instrumented_sha256"] = json!(hex_hash(&digest(&bundle.wasm)));
                 for s in &bundle.skipped {
-                    skipped_reasons.insert((s.method.clone(), s.claim.clone()), s.reason.clone());
+                    skipped_reasons.insert(s.id.clone(), s.reason.clone());
                 }
                 match crate::certora::prove_bundle(
                     &bundle,
@@ -549,7 +549,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
                         checked_claims = prove_report.checked_claims;
                         partial_claims = prove_report.partial_claims;
                         let locked_text = guarantees.render_lock_with_coverage(
-                            protocol,
+                            crate::certora::lock_metadata(protocol),
                             &checked_claims,
                             &partial_claims,
                         );
@@ -575,8 +575,8 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         }
     }
     if (data["proof"] == "checked" || data["proof"] == "partial")
-        && let Some((ref method, ref claim)) = e.refuted
-        && checked_claims.contains(&(method.clone(), claim.clone()))
+        && let Some(id) = &e.refuted
+        && checked_claims.contains(id)
     {
         errors.push("Host observation conflicts with a checked Certora claim; compare inputs, assumptions, evaluator and WASM".into());
     }

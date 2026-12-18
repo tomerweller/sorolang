@@ -3,12 +3,43 @@
 use crate::{Result, ir::integer, syntax::*};
 use std::collections::BTreeMap;
 
+/// Provenance of a contract guarantee claim.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ClaimOrigin {
+    /// Authored directly inside a contract `spec { ... }` block.
+    Explicit,
+    /// Inferred automatically from the contract implementation.
+    Inferred,
+    /// Standard SEP-41 / Fungible interface requirement.
+    Fungible,
+    /// OpenZeppelin Ownable profile requirement.
+    Ownable,
+    /// OpenZeppelin Pausable profile requirement.
+    Pausable,
+    /// Upgradeable contract profile requirement.
+    Upgradeable,
+}
+
+impl ClaimOrigin {
+    /// Display label used in `.spec.lock` comments and verification reports.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Explicit => "explicit",
+            Self::Inferred => "inferred",
+            Self::Fungible => "Fungible",
+            Self::Ownable => "Ownable",
+            Self::Pausable => "Pausable",
+            Self::Upgradeable => "Upgradeable",
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Checked {
     pub fungible: bool,
     pub rules: BTreeMap<String, Scenario>,
-    pub invariants: Vec<Term>,
-    pub methods: BTreeMap<String, Vec<Term>>,
+    pub invariants: Vec<(ClaimOrigin, Term)>,
+    pub methods: BTreeMap<String, Vec<(ClaimOrigin, Term)>>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -550,18 +581,23 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         return;
     };
     checked.fungible = true;
-    checked.invariants.push(Term::Binary(
-        ">=".into(),
-        now,
-        Box::new(Term::Literal("0".into())),
+    checked.invariants.push((
+        ClaimOrigin::Fungible,
+        Term::Binary(">=".into(), now, Box::new(Term::Literal("0".into()))),
     ));
     checked
         .methods
         .entry("transfer".into())
         .or_default()
         .extend([
-            Term::Authorized(Box::new(Term::Param(from.clone())), false),
-            Term::Binary("==".into(), after, before),
+            (
+                ClaimOrigin::Fungible,
+                Term::Authorized(Box::new(Term::Param(from.clone())), false),
+            ),
+            (
+                ClaimOrigin::Fungible,
+                Term::Binary("==".into(), after, before),
+            ),
         ]);
 
     // Minting is an optional extension, not part of SEP-41. Select its
@@ -614,7 +650,13 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         Some(Term::Binary("==".into(), Box::new(after), Box::new(sum)))
     };
     if let (Some(balance), Some(supply)) = (credit(&balance), credit(&getter)) {
-        checked.methods.insert("mint".into(), vec![balance, supply]);
+        checked.methods.insert(
+            "mint".into(),
+            vec![
+                (ClaimOrigin::Fungible, balance),
+                (ClaimOrigin::Fungible, supply),
+            ],
+        );
     }
 }
 
@@ -785,9 +827,10 @@ pub fn check(c: &Contract) -> Result<Checked> {
         );
     }
     for clause in &spec.invariants {
-        checked
-            .invariants
-            .push(context.expect(clause, false, Sort::Bool)?);
+        checked.invariants.push((
+            ClaimOrigin::Explicit,
+            context.expect(clause, false, Sort::Bool)?,
+        ));
     }
     for (name, (at, params, clauses)) in &spec.methods {
         let Some(f) = c
@@ -819,7 +862,12 @@ pub fn check(c: &Contract) -> Result<Checked> {
         checked.methods.entry(name.clone()).or_default().extend(
             clauses
                 .iter()
-                .map(|clause| context.expect(clause, false, Sort::Bool))
+                .map(|clause| {
+                    Ok((
+                        ClaimOrigin::Explicit,
+                        context.expect(clause, false, Sort::Bool)?,
+                    ))
+                })
                 .collect::<Result<Vec<_>>>()?,
         );
     }

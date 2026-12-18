@@ -81,7 +81,7 @@ fn audit_unsupported_paths_and_storage_identity() {
         blind
             .skipped()
             .iter()
-            .any(|c| c.method == "g" && c.claim == "method coverage")
+            .any(|c| c.id.method == "g" && c.id.statement() == "method coverage")
     );
     let key = r#"contract Key {
     persistent n[id: u32]: u32 key ['N', id]
@@ -123,14 +123,14 @@ fn audit_unsupported_paths_and_storage_identity() {
         bundle
             .skipped()
             .iter()
-            .any(|c| c.claim.contains("before upgrade"))
+            .any(|c| c.id.statement().contains("before upgrade"))
     );
     assert!(
         bundle
             .rules()
             .iter()
             .flat_map(|r| &r.claims)
-            .any(|c| c == "ensures authorized(old(owner))")
+            .any(|c| c.statement() == "ensures authorized(old(owner))")
     );
     let lock = |text: &str| {
         Source::new(text, Path::new("."))
@@ -299,10 +299,9 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
     }"#;
     let bundle = Source::new(src, Path::new(".")).emit_certora(30).unwrap();
     assert!(
-        bundle
-            .skipped()
-            .iter()
-            .any(|s| s.method == "batch" && s.claim.contains("invariant") && s.required),
+        bundle.skipped().iter().any(|s| s.id.method == "batch"
+            && s.id.statement().contains("invariant")
+            && s.required),
         "expected skipped required entry for batch: {:?}",
         bundle.skipped()
     );
@@ -310,7 +309,7 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
         bundle
             .skipped()
             .iter()
-            .any(|s| s.method == "*" && s.reason.contains("partial invariant") && s.required),
+            .any(|s| s.id.method == "*" && s.reason.contains("partial invariant") && s.required),
         "expected partial invariant summary: {:?}",
         bundle.skipped()
     );
@@ -422,8 +421,8 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
     ] {
         let origins = rows
             .iter()
-            .filter(|(m, text, _)| m == method && text == statement)
-            .map(|(_, _, origin)| origin.as_str())
+            .filter(|row| row.id.method == method && row.id.statement() == statement)
+            .map(|row| row.origin)
             .collect::<Vec<_>>();
         assert_eq!(origins, ["explicit"], "{statement}");
     }
@@ -434,7 +433,11 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
         .find(|r| r.name == "__certora_method_id")
         .unwrap();
     assert_eq!(
-        method.claims,
+        method
+            .claims
+            .iter()
+            .map(|id| id.statement())
+            .collect::<Vec<_>>(),
         ["ensures result == x", "ensures result >= 0"]
     );
 }
@@ -515,7 +518,7 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let skipped: Vec<_> = bundle
         .skipped()
         .iter()
-        .filter(|s| s.claim == NAMED_POLICY)
+        .filter(|s| s.id.statement() == NAMED_POLICY)
         .collect();
     assert_eq!(skipped.len(), 1, "{:?}", bundle.skipped());
     assert!(!skipped[0].required && skipped[0].reason.contains("untyped trap"));
@@ -523,9 +526,14 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
 
     // Credit exactly what a passing policy rule proves.
     let g = source.guarantees().unwrap();
-    let key = |c: &str| ("*".to_owned(), c.to_owned());
-    let checked = [key(NAMED_POLICY_NON_RETURN)].into_iter().collect();
-    let lock = g.render_lock_with_coverage(30, &checked, &Default::default());
+    let non_return = g.policies[0].id().non_return().unwrap();
+    assert_eq!(non_return.statement(), NAMED_POLICY_NON_RETURN);
+    let checked = [non_return].into_iter().collect();
+    let lock = g.render_lock_with_coverage(
+        soro::certora::lock_metadata(30),
+        &checked,
+        &Default::default(),
+    );
     assert!(
         lock.contains(&format!(
             "{NAMED_POLICY} // non-return proven; error identity unmodeled"
@@ -539,7 +547,11 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
 
     assert_ne!(
         lock,
-        g.render_lock_with_coverage(28, &checked, &Default::default())
+        g.render_lock_with_coverage(
+            soro::certora::lock_metadata(28),
+            &checked,
+            &Default::default()
+        )
     );
     for changed in [
         good.replace("Disabled = 2", "Disabled = 7"),
@@ -548,16 +560,20 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
         let changed = Source::new(&changed, &root).guarantees().unwrap();
         assert_ne!(
             lock,
-            changed.render_lock_with_coverage(30, &checked, &Default::default())
+            changed.render_lock_with_coverage(
+                soro::certora::lock_metadata(30),
+                &checked,
+                &Default::default()
+            )
         );
     }
     // The wrong-error mutant has the same prover-visible claim but a different lock.
     let mutant = Source::new(&wrong, &root);
-    let mutant_lock =
-        mutant
-            .guarantees()
-            .unwrap()
-            .render_lock_with_coverage(30, &checked, &Default::default());
+    let mutant_lock = mutant.guarantees().unwrap().render_lock_with_coverage(
+        soro::certora::lock_metadata(30),
+        &checked,
+        &Default::default(),
+    );
     assert!(
         mutant_lock.contains("else Other // non-return proven; error identity unmodeled"),
         "{mutant_lock}"
@@ -571,7 +587,7 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
         !trap_bundle
             .skipped()
             .iter()
-            .any(|s| s.claim.starts_with("policy ")),
+            .any(|s| s.id.statement().starts_with("policy ")),
         "{:?}",
         trap_bundle.skipped()
     );
@@ -585,7 +601,6 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
 fn wrong_policy_error_mutation_is_never_credited_to_certora() {
     let (root, good, wrong) = named_policy_sources("prover");
     let opts = ProveOptions::default();
-    let key = |c: &str| ("*".to_owned(), c.to_owned());
     let mut locks = vec![];
     for (src, label) in [(&good, "Disabled"), (&wrong, "Other")] {
         let source = Source::new(src, &root);
@@ -595,7 +610,8 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
         assert!(
             report
                 .checked_claims
-                .contains(&key(NAMED_POLICY_NON_RETURN)),
+                .iter()
+                .any(|id| id.statement() == NAMED_POLICY_NON_RETURN),
             "{label}: {:?}",
             report.checked_claims
         );
@@ -604,12 +620,12 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
                 .checked_claims
                 .iter()
                 .chain(&report.partial_claims)
-                .any(|(_, c)| c.contains(" else ")),
+                .any(|id| id.statement().contains(" else ")),
             "{label}: error identity credited: {:?}",
             report.checked_claims
         );
         let lock = source.guarantees().unwrap().render_lock_with_coverage(
-            30,
+            soro::certora::lock_metadata(30),
             &report.checked_claims,
             &report.partial_claims,
         );
@@ -1532,7 +1548,7 @@ fn named_rules_check_each_goal_and_its_reachability() {
             report
                 .checked_claims
                 .iter()
-                .any(|(_, s)| s.starts_with(&format!("rule {name}(")))
+                .any(|id| id.statement().starts_with(&format!("rule {name}(")))
         );
     }
     let broken = SCENARIO

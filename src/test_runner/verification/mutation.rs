@@ -111,8 +111,7 @@ fn evaluate(
     let mut p = Program {
         wasm,
         schema: ir.contract,
-        spec: crate::spec::check(&s.program.schema).map_err(err)?,
-        observations: Default::default(),
+        checks: s.program.checks.native_only(),
     };
     let evidence = || Evidence {
         hash,
@@ -130,7 +129,7 @@ fn evaluate(
         }
         return Err(msg);
     }
-    if (!p.spec.methods.is_empty() || !p.spec.invariants.is_empty())
+    if !p.checks.is_empty()
         && let Err(msg) = explore::replay(s, &p, corpus, &mut e)
     {
         return if e.refuted.is_some() {
@@ -139,8 +138,7 @@ fn evaluate(
             Err(msg)
         };
     }
-    p.spec = Default::default();
-    p.observations = s.program.observations.clone();
+    p.checks = s.program.checks.derived_only();
     let mut e = evidence();
     match s
         .examples(&p, &mut e, true)

@@ -3,7 +3,7 @@
 use crate::{
     Result,
     guarantees::{
-        self, Claim, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
+        self, Claim, ClaimId, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
         PolicyGuarantee,
     },
     ir::{Kind, Typed, integer},
@@ -93,6 +93,15 @@ fn ambiguous_verdicts_are_not_proof() {
 /// differences stay within 56-bit `I128Small` (tag 11) and avoid Certora 8.22.0's
 /// unordered `obj_cmp` model for large `I128Object` values.
 const SMALL_I128_BOUND: i64 = 1i64 << 48;
+
+/// Model information for the reviewed guarantee baseline.
+pub fn lock_metadata(protocol: u32) -> guarantees::BackendMeta {
+    guarantees::BackendMeta {
+        protocol,
+        name: "Certora",
+        assumptions: "8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]",
+    }
+}
 /// Rule-only static symbol bytes near the top of linear memory page 0.
 const RULE_DATA_BASE: i32 = 65536 - 1024;
 /// Rule-only scratch region at the top of linear memory page 0 (8-byte aligned).
@@ -120,8 +129,8 @@ pub struct Rule {
     pub kind: RuleKind,
     /// Target contract function name.
     pub method: String,
-    /// Human-readable guarantee claims checked by this rule.
-    pub claims: Vec<String>,
+    /// Source claims checked by this rule, before applying proof facets.
+    pub claims: Vec<ClaimId>,
     /// True for reachability witnesses expected to report a violation (`FAIL`).
     pub expect_violation: bool,
 }
@@ -129,10 +138,8 @@ pub struct Rule {
 /// Guarantee claim not compiled into a Certora rule, with the reason it was skipped.
 #[derive(Clone, Debug)]
 pub struct SkippedClaim {
-    /// Target contract function name (or `"*"` for contract-wide claims).
-    pub method: String,
-    /// Human-readable claim text.
-    pub claim: String,
+    /// Obligation and scope for the missing evidence.
+    pub id: ClaimId,
     /// Explanation of why Certora could not model or check this claim.
     pub reason: String,
     /// True when omitting this claim must fail verification (explicit specs,
@@ -2131,10 +2138,12 @@ pub(crate) fn build_bundle(
     // Report consumers key evidence by method and statement. Identical typed
     // claims have already been merged; do not share credit across other rows.
     let mut identities = BTreeSet::new();
-    for (method, claim, _) in guarantees.report_claims() {
-        if !identities.insert((method.clone(), claim.clone())) {
+    for row in guarantees.report_claims() {
+        if !identities.insert((row.id.method.clone(), row.id.statement())) {
             return Err(format!(
-                "verification incomplete: ambiguous obligation [{method}] {claim}"
+                "verification incomplete: ambiguous obligation [{}] {}",
+                row.id.method,
+                row.id.statement()
             ));
         }
     }
@@ -2287,7 +2296,7 @@ pub(crate) fn build_bundle(
                     RuleKind::Method
                 },
                 method: "*".into(),
-                claims: vec![scenario.statement(name)],
+                claims: vec![ClaimId::scenario(scenario.statement(name))],
                 expect_violation: false,
             });
         }
@@ -2313,8 +2322,7 @@ pub(crate) fn build_bundle(
                 // `fail_with_error` as an untyped trap, so the identity of the
                 // named error is never credited to the prover.
                 skipped.push(SkippedClaim {
-                    method: "*".into(),
-                    claim: policy.claim(),
+                    id: policy.id(),
                     reason: format!(
                         "named error identity ({}) is not modeled: Certora 8.22.0 treats fail_with_error as an untyped trap; non-return on guard failure is proven separately, error identity relies on static policy lowering and host tests",
                         policy.error_label
@@ -2338,8 +2346,7 @@ pub(crate) fn build_bundle(
             }
         } else {
             skipped.push(SkippedClaim {
-                method: "*".into(),
-                claim: policy.claim(),
+                id: policy.id(),
                 reason: "policy parameter types not supported in Certora rule".into(),
                 required: true,
             });
@@ -2350,8 +2357,7 @@ pub(crate) fn build_bundle(
     for (method_name, method) in &guarantees.methods {
         if let Some(who) = &method.denial_auth {
             skipped.push(SkippedClaim {
-                method: method_name.clone(),
-                claim: guarantees::denial_claim(who),
+                id: ClaimId::denial(method_name, who),
                 reason: "host authorization denial is not a Certora non-return proof".into(),
                 required: false,
             });
@@ -2372,8 +2378,7 @@ pub(crate) fn build_bundle(
             match support {
                 Ok(()) => supported.push(claim.clone()),
                 Err(reason) => skipped.push(SkippedClaim {
-                    method: method_name.clone(),
-                    claim: format!("ensures {}", claim.text),
+                    id: ClaimId::ensures(method_name, &claim.text),
                     reason: reason.into(),
                     required: claim.origin == ClaimOrigin::Explicit,
                 }),
@@ -2382,8 +2387,7 @@ pub(crate) fn build_bundle(
         if supported.is_empty() {
             if method.claims.is_empty() {
                 skipped.push(SkippedClaim {
-                    method: method_name.clone(),
-                    claim: "method coverage".into(),
+                    id: ClaimId::uncovered(method_name),
                     reason: "no method postcondition or successful-return witness".into(),
                     required: false,
                 });
@@ -2426,8 +2430,7 @@ pub(crate) fn build_bundle(
         } else {
             for claim in supported {
                 skipped.push(SkippedClaim {
-                    method: method_name.clone(),
-                    claim: format!("ensures {}", claim.text),
+                    id: ClaimId::ensures(method_name, &claim.text),
                     reason: "method parameter or return types not supported in Certora rule".into(),
                     required: claim.origin == ClaimOrigin::Explicit,
                 });
@@ -2439,11 +2442,10 @@ pub(crate) fn build_bundle(
     // and inductive preservation across EVERY public non-constructor entry point.
     for (inv_idx, inv) in guarantees.invariants.iter().enumerate() {
         let required = inv.origin != ClaimOrigin::Inferred;
-        let inv_claim = format!("invariant {}", inv.display);
+        let inv_claim = ClaimId::invariant(&inv.display);
         if let Err(reason) = term_support(c, &inv.term) {
             skipped.push(SkippedClaim {
-                method: "*".into(),
-                claim: inv_claim,
+                id: inv_claim,
                 reason: reason.into(),
                 required,
             });
@@ -2457,8 +2459,7 @@ pub(crate) fn build_bundle(
             && reads.iter().any(|(name, _)| c.storage[name].ty == "i128")
         {
             skipped.push(SkippedClaim {
-                method: "*".into(),
-                claim: inv_claim.clone(),
+                id: inv_claim.clone(),
                 required: false,
                 reason:
                     "bounded i128 step only: closure of the pre-state domain is not established"
@@ -2540,8 +2541,7 @@ pub(crate) fn build_bundle(
             } else {
                 missing_parts.push(method_name.clone());
                 skipped.push(SkippedClaim {
-                    method: method_name.clone(),
-                    claim: inv_claim.clone(),
+                    id: inv_claim.clone().at_method(method_name),
                     reason: "method parameter types not supported in Certora invariant rule".into(),
                     required,
                 });
@@ -2549,8 +2549,7 @@ pub(crate) fn build_bundle(
         }
         if !missing_parts.is_empty() {
             skipped.push(SkippedClaim {
-                method: "*".into(),
-                claim: inv_claim,
+                id: inv_claim,
                 reason: format!(
                     "partial invariant preservation only; uncovered entries: {}",
                     missing_parts.join(", ")
@@ -3501,7 +3500,6 @@ fn build_policy_rule(
 
     let mem = rb.needs_memory;
     let (params, func) = rb.finish();
-    let sign = if policy.negated { "!" } else { "" };
     let rule = Rule {
         name: format!(
             "__certora_policy_{}_{}",
@@ -3510,10 +3508,7 @@ fn build_policy_rule(
         ),
         kind: RuleKind::Policy,
         method: "*".into(),
-        claims: vec![format!(
-            "policy {} when {}{}() else {}",
-            policy.path, sign, policy.display_pred, policy.error_label
-        )],
+        claims: vec![policy.id()],
         expect_violation: false,
     };
     Some((rule, params, func, mem))
@@ -3550,10 +3545,10 @@ fn build_policy_sat_rule(
         ),
         kind: RuleKind::Reachability,
         method: "*".into(),
-        claims: vec![format!(
+        claims: vec![ClaimId::witness(format!(
             "policy precondition satisfiable for {}{}()",
             sign, policy.display_pred
-        )],
+        ))],
         expect_violation: true,
     };
     Some((rule, params, func, mem))
@@ -3820,7 +3815,7 @@ fn build_method_rule(
         method: method_name.into(),
         claims: claims
             .iter()
-            .map(|cl| format!("ensures {}", cl.text))
+            .map(|cl| ClaimId::ensures(method_name, &cl.text))
             .collect(),
         expect_violation: reachability,
     };
@@ -3927,7 +3922,7 @@ fn build_invariant_init_rule(
         } else {
             "*".into()
         },
-        claims: vec![format!("invariant {}", inv.display)],
+        claims: vec![ClaimId::invariant(&inv.display)],
         expect_violation: reachability,
     };
     Some((rule, params, func, mem))
@@ -3972,7 +3967,7 @@ fn build_invariant_sat_rule(
         name: format!("__certora_inv_{inv_idx}_sat"),
         kind: RuleKind::Reachability,
         method: "*".into(),
-        claims: vec![format!("invariant {}", inv.display)],
+        claims: vec![ClaimId::invariant(&inv.display)],
         expect_violation: true,
     };
     Some((rule, params, func, mem))
@@ -4077,7 +4072,7 @@ fn build_invariant_rule(
         name: format!("__certora_inv_{inv_idx}_{}", sanitize_id(method_name)),
         kind: RuleKind::Invariant,
         method: method_name.into(),
-        claims: vec![format!("invariant {}", inv.display)],
+        claims: vec![ClaimId::invariant(&inv.display)],
         expect_violation: false,
     };
     Some((rule, params, func, mem))
@@ -4193,10 +4188,10 @@ pub struct ProveReport {
     /// Per-rule verdict reported by Certora (`"SUCCESS"`, `"FAIL"`, etc.).
     pub results: BTreeMap<String, String>,
     /// `(method, claim)` pairs fully discharged by Certora (`"*"` for policies and invariants).
-    pub checked_claims: BTreeSet<(String, String)>,
+    pub checked_claims: BTreeSet<ClaimId>,
     /// `(method, claim)` pairs with partial Certora coverage (e.g. invariant proven
     /// on some entries while other entries were unsupported).
-    pub partial_claims: BTreeSet<(String, String)>,
+    pub partial_claims: BTreeSet<ClaimId>,
     /// Human-readable summary of verification assumptions and skipped claims.
     pub assumptions: String,
 }
@@ -4392,7 +4387,16 @@ pub fn assumptions(bundle: &Bundle) -> String {
         .iter()
         .filter(|r| r.name.starts_with("__certora_rule_"))
     {
-        writeln!(out, "scenario: {}", rule.claims.join("; ")).unwrap();
+        writeln!(
+            out,
+            "scenario: {}",
+            rule.claims
+                .iter()
+                .map(ClaimId::statement)
+                .collect::<Vec<_>>()
+                .join("; ")
+        )
+        .unwrap();
     }
     writeln!(
         out,
@@ -4419,7 +4423,15 @@ pub fn assumptions(bundle: &Bundle) -> String {
         writeln!(out, "unmodeled_claims:").unwrap();
         for s in &bundle.skipped {
             let tag = if s.required { "required" } else { "optional" };
-            writeln!(out, "  - [{}|{}] {}: {}", s.method, tag, s.claim, s.reason).unwrap();
+            writeln!(
+                out,
+                "  - [{}|{}] {}: {}",
+                s.id.method,
+                tag,
+                s.id.statement(),
+                s.reason
+            )
+            .unwrap();
         }
     }
     out
@@ -4459,7 +4471,7 @@ pub fn prove_bundle(
         .skipped
         .iter()
         .filter(|s| s.required)
-        .map(|s| format!("[{}] {}: {}", s.method, s.claim, s.reason))
+        .map(|s| format!("[{}] {}: {}", s.id.method, s.id.statement(), s.reason))
         .collect();
     if !unmet_required.is_empty() {
         return Err(format!(
@@ -4584,7 +4596,11 @@ fn run_prover(
                     "{} ({}) failed: expected {want}, got {got} [{}]",
                     rule.name,
                     rule.method,
-                    rule.claims.join("; ")
+                    rule.claims
+                        .iter()
+                        .map(ClaimId::statement)
+                        .collect::<Vec<_>>()
+                        .join("; ")
                 )
             };
             failures.push(detail);
@@ -4632,43 +4648,27 @@ fn coverage(
     results: BTreeMap<String, String>,
     assumptions: String,
 ) -> ProveReport {
-    let skipped_pairs: BTreeSet<(String, String)> = bundle
-        .skipped
-        .iter()
-        .map(|s| (s.method.clone(), s.claim.clone()))
-        .collect();
+    let skipped_pairs: BTreeSet<ClaimId> = bundle.skipped.iter().map(|s| s.id.clone()).collect();
     let mut checked_claims = BTreeSet::new();
     let mut partial_claims = BTreeSet::new();
     for rule in &bundle.rules {
         if rule.expect_violation {
             continue;
         }
-        match rule.kind {
-            RuleKind::Policy => {
-                // Credit only non-return. For a named-error policy the full
-                // claim (which includes error identity) stays uncredited.
-                for c in &rule.claims {
-                    let proven =
-                        crate::guarantees::policy_non_return_claim(c).unwrap_or_else(|| c.clone());
-                    checked_claims.insert(("*".into(), proven));
+        for id in &rule.claims {
+            match rule.kind {
+                RuleKind::Reachability => continue,
+                RuleKind::Policy => {
+                    // Traps prove non-return, never the identity of a named error.
+                    checked_claims.insert(id.non_return().unwrap_or_else(|| id.clone()));
+                }
+                RuleKind::Invariant if skipped_pairs.contains(id) => {
+                    partial_claims.insert(id.clone());
+                }
+                RuleKind::Method | RuleKind::Invariant => {
+                    checked_claims.insert(id.clone());
                 }
             }
-            RuleKind::Method => {
-                for c in &rule.claims {
-                    checked_claims.insert((rule.method.clone(), c.clone()));
-                }
-            }
-            RuleKind::Invariant => {
-                for c in &rule.claims {
-                    let key = ("*".into(), c.clone());
-                    if skipped_pairs.contains(&key) {
-                        partial_claims.insert(key);
-                    } else {
-                        checked_claims.insert(key);
-                    }
-                }
-            }
-            RuleKind::Reachability => {}
         }
     }
 
