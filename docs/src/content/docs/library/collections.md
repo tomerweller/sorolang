@@ -14,7 +14,7 @@ Collection updates return a value. Keep the result, or the update is lost. See [
 | `len([T]) → u32` | Number of elements |
 | `get([T], u32) → T` | Element at an index |
 | `get(Bytes, u32) → u32` | Byte at an index, trapping if out of range |
-| `push([T], T)`, `prepend([T], T) → [T]` | Insert at end or beginning |
+| `push([T], T) → [T]`, `prepend([T], T) → [T]` | Insert at end or beginning |
 | `vec_set([T], u32, T) → [T]` | Replace the indexed element |
 | `remove([T], u32) → [T]` | Delete one element, shifting the suffix left |
 | `slice([T], u32, u32) → [T]` | Start inclusive, end exclusive |
@@ -70,7 +70,7 @@ An option can hold any valid value type `T` except `Unit`, `Any` and another opt
 
 ## Tuples
 
-| Signature | Result |
+| Example | Result |
 | --- | --- |
 | `(a, b)` | Positional values; write `(a,)` for a single element |
 | `get(item, 0)` | Field at a literal position in a tuple or tuple struct |

@@ -20,6 +20,7 @@ try {
   symlinkSync(resolve('../packages'), join(dir, 'packages'), 'dir');
   for (const path of ['../README.md', '../conformance/README.md', ...globSync('src/content/docs/**/*.md{,x}')]) {
     const text = readFileSync(path, 'utf8');
+    if (path.includes('/library/')) checkSignatureTables(path, text);
     const tree = parser.parse(text);
     if (path === '../README.md' && !text.includes('```soro\n' + source('src/template.soro').trimEnd() + '\n```')) {
       throw Error('README quickstart must match src/template.soro');
@@ -79,4 +80,21 @@ try {
   console.log(`${checked} compiled, ${tested} tested, ${rejected} expected errors, ${modules.size} module APIs, ${builtins.size} built-ins, ${testHelpers.size} test helpers`);
 } finally {
   rmSync(dir, { recursive: true, force: true });
+}
+
+function checkSignatureTables(path, text) {
+  let inSignatures = false;
+  for (const [index, line] of text.split('\n').entries()) {
+    const cell = line.match(/^\s*\|([^|]*)\|/)?.[1].trim();
+    if (!cell || cell === 'Signature') {
+      inSignatures = cell === 'Signature';
+      continue;
+    }
+    if (!inSignatures) continue;
+    for (const [, value] of cell.matchAll(/`([^`]+)`/g)) {
+      if (/^[\w:]+\(/.test(value) && !/\)\s*→\s*\S/.test(value)) {
+        throw Error(`${path}:${index + 1}: missing return type for ${value}`);
+      }
+    }
+  }
 }

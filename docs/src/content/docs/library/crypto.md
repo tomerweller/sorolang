@@ -18,7 +18,7 @@ contract Digest {
 | --- | --- |
 | `builtin:sha256` | SHA-256 digest |
 | `builtin:keccak256` | Keccak-256 digest |
-| `verify_ed25519(Bytes32, Bytes, Bytes64)` | Public key, message, signature. Also accepts a `Bytes32` message. |
+| `verify_ed25519(Bytes32, Bytes, Bytes64) → void` | Public key, message, signature. Also accepts a `Bytes32` message. |
 | `builtin:verify_secp256r1` | Uncompressed P-256 public key, message digest, signature |
 | `builtin:verify_ml_dsa_65` | Public key, payload, signature, context |
 
