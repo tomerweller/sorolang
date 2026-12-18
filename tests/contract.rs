@@ -927,10 +927,10 @@ fn packing_unsigned_words_preserves_all_bits_and_evaluation_order() {
             return v
         }
         pub fn ordered() -> u128 {
-            return as_u128(wide(next())) * 18446744073709551616u128 + as_u128(wide(next()))
+            return next() as u128 * 18446744073709551616u128 + next() as u128
         }
         pub fn pair(hi: u64, lo: u64) -> u128 {
-            return as_u128(wide(hi)) * 18446744073709551616u128 + as_u128(wide(lo))
+            return hi as u128 * 18446744073709551616u128 + lo as u128
         }
     }
     test "limbs" {

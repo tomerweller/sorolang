@@ -157,8 +157,8 @@
         return data
     }
     fn expand(id: u32, data: ContextRuleEntry) -> ContextRule {
-        let signers = fold(data.signer_ids, [] as [Signer], load_signer)
-        let policies = fold(data.policy_ids, [] as [Address], load_policy)
+        let signers = fold(data.signer_ids, [], load_signer)
+        let policies = fold(data.policy_ids, [], load_policy)
         return ContextRule(id: id, context_type: data.context_type, name: data.name, signers: signers, signer_ids: data.signer_ids, policies: policies, policy_ids: data.policy_ids, valid_until: data.valid_until)
     }
     /// Retrieves a context rule by its unique ID, returning the
@@ -267,12 +267,12 @@
     fn create(kind: ContextRuleType, name: String, expiry: u32?, signers: [Signer], policies: [Address: Any]) -> ContextRule {
         check len(bytes(name)) <= 20 else NameTooLong
         let id = optional(next_rule) ?? 0
-        let checked = fold(signers, [] as [Signer], append_checked)
+        let checked = fold(signers, [], append_checked)
         checks.validate_unique(checked)
         validate_expiry(expiry)
         let addresses = keys(policies)
-        let sids = fold(signers, [] as [u32], collect_signer)
-        let pids = fold(addresses, [] as [u32], collect_policy)
+        let sids = fold(signers, [], collect_signer)
+        let pids = fold(addresses, [], collect_policy)
         validate_ids(sids, pids)
         let data = ContextRuleEntry(name: name, context_type: kind, valid_until: expiry, signer_ids: sids, policy_ids: pids)
         write rules[id] = data
@@ -479,7 +479,7 @@
         auth self
         check_signer(signer)
         let data = entry(context_rule_id)
-        let current = fold(data.signer_ids, [] as [Signer], load_signer)
+        let current = fold(data.signer_ids, [], load_signer)
         checks.validate_unique(push(current, signer))
         let id = register_signer(signer)
         let saved = save(context_rule_id, data, push(data.signer_ids, id), data.policy_ids)
@@ -495,7 +495,7 @@
     pub fn batch_add_signer(context_rule_id: u32, signers: [Signer]) {
         auth self
         let data = entry(context_rule_id)
-        let current = fold(data.signer_ids, [] as [Signer], load_signer)
+        let current = fold(data.signer_ids, [], load_signer)
         checks.validate_unique(fold(signers, current, append_checked))
         let added = fold(signers, Batch(id: context_rule_id, ids: data.signer_ids), add_one)
         let saved = save(context_rule_id, data, added.ids, data.policy_ids)

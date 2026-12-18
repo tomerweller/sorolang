@@ -37,7 +37,7 @@ contract LiquidityPool {
         configure(reward_config)
     }
     fn publish_pool(r: [u128]) {
-        call Plane(get_pools_plane()).update(self,'standard',[as_u128(wide(get_fee_fraction()))],r)
+        call Plane(get_pools_plane()).update(self,'standard',[get_fee_fraction() as u128],r)
     }
     pub view fn get_info() -> [Symbol: Any] {
         let m = put([:] as [Symbol: Any],'pool_type',get(interop::values(pool_type()),0))

@@ -41,10 +41,10 @@ contract StableSwap {
     }
     view fn factor_for(v: [u128], n: u32, i: u32) -> [u128] { return push(v,precision()/repeat(n,1u128,ten)) }
     fn cache_factors() {
-        if !present(multipliers) { write multipliers = fold(get_decimals(),[] as [u128],factor_for) }
+        if !present(multipliers) { write multipliers = fold(get_decimals(),[],factor_for) }
     }
     view fn adjust(v: [u128], amount: u128, i: u32) -> [u128] { return push(v,amount*scale(i)) }
-    view fn xp(v: [u128]) -> [u128] { return fold(v,[] as [u128],adjust) }
+    view fn xp(v: [u128]) -> [u128] { return fold(v,[],adjust) }
     fn plan_amp(x: u128, y: u128, end: u64) {
         write initial = x
         write start_time = ledger_timestamp
@@ -54,7 +54,7 @@ contract StableSwap {
     pub fn initialize(admin: Address, privileged_addrs: (Address,Address,Address,Address,[Address]), router: Address, token_wasm_hash: Bytes32, tokens: [Address], amp: u128, fee: u32) {
         check !present(owner) else AlreadyInitialized
         check fee < 10000 else FeeOutOfBounds
-        write decimals = fold(tokens,[] as [u32],read_precision)
+        write decimals = fold(tokens,[],read_precision)
         write fee_end = 0u64
         plan_amp(amp,amp,ledger_timestamp)
         setup(admin,privileged_addrs,router,token_wasm_hash,tokens,fee)
@@ -65,7 +65,7 @@ contract StableSwap {
         configure(reward_config)
     }
     view fn parameters() -> [u128] {
-        return [as_u128(wide(get_fee_fraction())),require optional(initial) else trap,as_u128(wide(require optional(start_time) else trap)),require optional(target_amp) else trap,as_u128(wide(require optional(end_time) else trap))]
+        return [get_fee_fraction() as u128,require optional(initial) else trap,(require optional(start_time) else trap) as u128,require optional(target_amp) else trap,(require optional(end_time) else trap) as u128]
     }
     fn publish_pool(r: [u128]) { call Plane(get_pools_plane()).update(self,'stable',parameters(),xp(r)) }
     pub view fn a() -> u128 {
@@ -149,9 +149,9 @@ contract StableSwap {
     view fn deduct(f: Fees, n: u128, i: u32) -> Fees {
         let ideal = ratio(f.d1,get(f.old,i),f.d0)
         let diff = if n > ideal { n-ideal } else { ideal-n }
-        let count = as_u128(wide(len(f.old)))
+        let count = f.old.length as u128
         let divisor = 40000u128*(count-1u128)
-        let fee = (diff*as_u128(wide(get_fee_fraction()))*count+divisor-1u128)/divisor
+        let fee = (diff*get_fee_fraction() as u128*count+divisor-1u128)/divisor
         return Fees(next: push(f.next,n-fee), ..f)
     }
     view fn shares_for(amounts: [u128], add: bool, charge: bool) -> u128 {
@@ -203,7 +203,7 @@ contract StableSwap {
         auth user
         let n = calc_withdraw_one_coin(share_amount,i)
         check n >= min_amount else InMinNotSatisfied
-        let amounts = vec_set(fold(get_tokens(),[] as [u128],zeros),i,n)
+        let amounts = vec_set(fold(get_tokens(),[],zeros),i,n)
         settle_requested(user,amounts,share_amount,false,amounts,share_amount)
         return amounts
     }

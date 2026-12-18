@@ -2,12 +2,12 @@
 title: Types and literals
 ---
 
-Parameter, field, return and storage types are explicit. There is no implicit widening. Use `wide(n)` to convert a signed or unsigned 32-bit or 64-bit integer to `i128`.
+Parameter, field, return and storage types are explicit. There is no implicit widening. Use `as` to convert a signed or unsigned 32-bit or 64-bit integer to another integer type. Conversion traps if the destination cannot represent the value, including a negative value converted to an unsigned type.
 
 ```soro
 contract Fees {
     pub view fn fee(n: u32) -> i128 {
-        return wide(n) * 25i128
+        return n as i128 * 25i128
     }
 }
 test "two items" { assert fee(2) == 50i128 }

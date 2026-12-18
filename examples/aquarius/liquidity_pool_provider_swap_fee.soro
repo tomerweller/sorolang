@@ -71,7 +71,7 @@ contract ProviderSwapFee {
         let out = collect(user,swaps_chain,token_in,in_amount,fee_fraction)
         let router = permit(token_in,in_amount)
         let gross = call Router(router).swap_chained(self,swaps_chain,token_in,in_amount,out_min)
-        let fee = gross * as_u128(wide(fee_fraction)) / 10000u128
+        let fee = gross * fee_fraction as u128 / 10000u128
         let net = gross - fee
         check net >= out_min else OutMinNotSatisfied
         call Token(out).transfer(self,user,as_i128(net))
@@ -83,7 +83,7 @@ contract ProviderSwapFee {
         let router = permit(token_in,in_max)
         let cost = call Router(router).swap_chained_strict_receive(self,swaps_chain,token_in,out_amount,in_max)
         call Token(out).transfer(self,user,as_i128(out_amount))
-        let fee = cost * as_u128(wide(fee_fraction)) / 10000u128
+        let fee = cost * fee_fraction as u128 / 10000u128
         let total = cost + fee
         check total <= in_max else InMaxNotSatisfied
         if total < in_max { call Token(token_in).transfer(self,user,as_i128(in_max-total)) }

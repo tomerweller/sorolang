@@ -49,7 +49,7 @@
     /// * `keys_data` - A vector with bytes containing the 65-byte public key
     /// followed by an optional credential ID.
     pub view fn batch_canonicalize_key(keys_data: [Bytes]) -> [Bytes] {
-        return fold(keys_data, [] as [Bytes], append)
+        return fold(keys_data, [], append)
     }
     view fn validate_challenge(challenge: Bytes, payload: Bytes) {
         check len(payload) >= 32 else SignaturePayloadInvalid

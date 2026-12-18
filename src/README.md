@@ -50,7 +50,7 @@ The backend reads [the Poseidon tables](poseidon.rs). The standalone
 [constant emitter](backend/constant.rs) demonstrates the Rust API without the parser.
 
 For unsigned 32- or 64-bit words `hi` and `lo`, the backend packs
-`as_u128(wide(hi)) * 18446744073709551616u128 + as_u128(wide(lo))`
+`hi as u128 * 18446744073709551616u128 + lo as u128`
 directly into a `u128`. Both words are evaluated once, in order. The full
 range fits without importing `u256` arithmetic for this expression.
 

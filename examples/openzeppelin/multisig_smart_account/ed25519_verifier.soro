@@ -32,6 +32,6 @@ contract Ed25519Verifier {
     ///
     /// * `keys_data` - A vector with 32-byte Ed25519 public keys.
     pub view fn batch_canonicalize_key(keys_data: [Bytes32]) -> [Bytes] {
-        return fold(keys_data, [] as [Bytes], append)
+        return fold(keys_data, [], append)
     }
 }

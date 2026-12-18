@@ -4,7 +4,7 @@ use "./relations"
 use "./constants"
 use "./opening"
 
-view fn fr(n: u32) -> u256 { return as_u256(as_u128(wide(n))) }
+view fn fr(n: u32) -> u256 { return n as u256 }
 view fn word(b: Bytes, pos: u32) -> u256 { return from_be(slice(b, pos, pos + 32)) }
 view fn header(b: Bytes, pos: u32) -> u256 {
     return from_be(concat(slice(to_be(0u256), 0, 24), slice(b, pos, pos + 8)))

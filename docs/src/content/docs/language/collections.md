@@ -54,6 +54,23 @@ Use `fold` when the input is a collection, `repeat` for a known count and `repea
 
 `fold(vector, initial, step)` calls `step(accumulator, item, index)` in order. `repeat(count, initial, step)` calls `step(accumulator, index)` with `u32` indices from zero up to but excluding `count`. Pass the function name without parentheses. The result type must match the accumulator. Zero iterations return the initial value.
 
+`fold` uses the step's first parameter to type the initial value and its second parameter to type vector items. That makes `[]` and `[:]` unambiguous even when the input is empty. Without a type from context, write a type annotation or a cast such as `[] as [u128]`.
+
+```soro
+contract Positions {
+    view fn adjust(out: [u128], amount: u128, i: u32) -> [u128] {
+        return out.append(amount + i as u128)
+    }
+    pub view fn adjusted(v: [u128]) -> [u128] {
+        return fold(v, [], adjust)
+    }
+}
+test "adjust by index" {
+    assert adjusted([]) == []
+    assert adjusted([2u128, 5u128]) == [2u128, 6u128]
+}
+```
+
 Use `repeat_while(limit, initial, keep, step)` to stop early. Before each step, `keep(accumulator, index)` returns a `bool`. The first `false` returns the current accumulator. At the limit neither callback runs, even when the limit is zero. Both callbacks contribute to the function's effects.
 
 ```soro

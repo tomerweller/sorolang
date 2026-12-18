@@ -53,7 +53,7 @@ contract OzTokenBinder {
         let old = linked_tokens()
         check len(old) + len(tokens) <= 75 else MaxTokensReached
         write bound = if len(old) == 0 { fold(tokens, old, first_batch) }
-            else { fold(fold(tokens, [] as [Address], unique), old, bind) }
+            else { fold(fold(tokens, [], unique), old, bind) }
     }
     pub fn unbind_token(token: Address) {
         let old = linked_tokens()

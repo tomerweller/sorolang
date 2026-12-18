@@ -91,7 +91,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     pub fn get_claim_topics_and_issuers() -> [u32: [Address]] {
-        return fold(get_claim_topics(), [:] as [u32: [Address]], collect)
+        return fold(get_claim_topics(), [:], collect)
     }
     /// Checks if the claim issuer contract is trusted.
     ///
@@ -154,7 +154,7 @@
     fn validate(selected: [u32]) {
         check len(selected) != 0 else ClaimTopicsSetCannotBeEmpty
         check len(selected) <= 15 else MaxClaimTopicsLimitReached
-        let seen = fold(selected, [] as [u32], unique)
+        let seen = fold(selected, [], unique)
         _ = fold(seen, get_claim_topics(), exists)
     }
     // Update only the set difference so retained issuers keep their order.
