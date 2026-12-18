@@ -7,6 +7,8 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 
 | Target | What it checks |
 | --- | --- |
+| `audit`, `outputs` | Static effects and findings; safe file replacement when output paths alias inputs |
+| `bn254`, `spec` | BN254 G1 host operations against the SDK; specification erasure, validation and runtime observations |
 | `contract`, `--lib translation`, `verification` | Host execution, exported signatures, independent arithmetic translation checks and unified verification |
 | `mutation` | Contract mutation reports: test and native spec detections, inferred-only observations, discarded properties and the shared budget for root code, imports and policy guards |
 | `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
@@ -19,6 +21,9 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 
 The paired invocation tests live in the library. Run them with `--lib` and
 `--ignored` after building the [reference artifacts](../conformance/README.md).
+The separate [PageBook replay](../examples/pagebook/replay.py) runs pinned
+Rust SDK test bodies against both release artifacts. Run it from the repository
+root with `python3 examples/pagebook/replay.py`; it fetches the reference.
 
 ## Choose local checks
 
@@ -28,12 +33,64 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 | --- | --- |
 | Rust | `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` |
 | Rust API documentation | `RUSTDOCFLAGS="-D missing_docs -D rustdoc::broken_intra_doc_links" cargo doc --no-deps --locked` |
-| Unified verification or `.spec.lock` changes | With Java 21, `z3`, `cvc5` and `SORO_CERTORA_JAR` set to Certora Prover 8.22.0, run `cargo build --locked` then `python3 tests/verify_ci.py` |
+| Unified verification or `.spec.lock` changes | After the [prover preflight](#check-the-local-prover-environment), run `cargo build --locked` then `python3 tests/verify_ci.py` |
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
-| Checked IR, guarantees or Certora rule emission | `cargo test --locked --test certora -- --ignored` with `SORO_CERTORA_JAR`, `z3` and `cvc5` configured |
+| Checked IR, guarantees or Certora rule emission | After the [prover preflight](#check-the-local-prover-environment), run `cargo test --locked --test certora -- --ignored` |
 | WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
 | Soroswap, Aquarius, Reflector or Governor contracts and packages | [AMM comparisons](../conformance/README.md#soroswap-and-aquarius) or [protocol comparisons and replay](../conformance/README.md#reflector-and-soroban-governor) |
+
+## Check the local prover environment
+
+Use Java 21, Certora Prover 8.22.0, Z3 4.13.4, cvc5 1.5.0 and rustfilt
+0.2.1. See the [CI workflow](../.github/workflows/ci.yml) for the pinned
+downloads and SHA-256 checks. Put the JAR in `certora-tools/` and the three
+native executables in `certora-tools/bin/` as in CI.
+
+Check the environment **inside Cargo's test process**. A version manager's
+shim can change `PATH` when launching Cargo, or fail to find a project-local
+version after the prover switches to a temporary directory. A successful
+`rustfilt --version` in your interactive shell does not rule this out.
+
+From the repository root on x86-64 Linux, set `RUST_BIN` and `JAVA_HOME` to
+absolute installation directories (`RUST_BIN` contains `cargo` and `rustc`).
+Use a fresh shell for the following commands. The temporary Cargo runner
+checks both working directories and lists the ignored tests without running
+proofs. Use the same shell for the checks in the table above.
+
+```sh
+export PATH="$PWD/certora-tools/bin:${JAVA_HOME:?}/bin:${RUST_BIN:?}:/usr/bin:/bin"
+export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
+mkdir -p target
+export TMPDIR="$(mktemp -d "$PWD/target/prover.XXXXXXXX")"
+cat > "$TMPDIR/preflight" <<'SH'
+#!/bin/sh
+set -eu
+probe() {
+    pwd
+    for tool in cargo rustc java z3 cvc5 rustfilt; do
+        path=$(command -v "$tool")
+        sha256sum "$path"
+        "$path" --version
+    done
+    echo "8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c  $SORO_CERTORA_JAR" | sha256sum -c
+}
+probe
+(cd "$(mktemp -d "$TMPDIR/check.XXXXXXXX")" && probe)
+exec "$@"
+SH
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="sh $TMPDIR/preflight" \
+    cargo test --locked --test certora -- --ignored --list
+```
+
+Confirm both sets of paths, hashes and versions agree with the intended
+installations before running proofs. To investigate a run, set
+`export SORO_KEEP_CERTORA=1` beforehand. Inspect `prover.log` and each
+`Reports/Results.txt` under the retained directories, including passing
+cases. A shim error during WASM name demangling can surface as a closed
+stream or broken pipe. Check the stack trace and tool diagnostics before
+attributing a failure to the solver. A rule marked `TIMEOUT` is not a
+successful negative control.
 
 ## Where to add a regression
 

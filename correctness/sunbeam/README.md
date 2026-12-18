@@ -1,5 +1,9 @@
 # Checking Soro WASM with Certora Sunbeam
 
+This is a local diagnostic probe outside CI. Its handwritten harness is
+separate from the [generated rules](../../spec/verification.md) used by
+`soro verify`. The results below describe only the probe.
+
 Certora's open-source prover 8.22.0 checked three unmodified Soro contracts
 locally without a Rust contract, cloud account or API key: a
 [persistent counter](counter.soro), [Tallies](../../examples/tallies/tallies.soro)

@@ -19,6 +19,8 @@ The [CI workflow](https://github.com/tomerweller/sorolang/blob/main/.github/work
 
 Four jobs run in parallel: PausableToken, its mutation controls, the other locked contracts and the general controls. The required `proofs` check verifies the contract and rule counts and the full mutant verdict map. Only the original contracts contribute to published totals. Download `contract-verification-pausable` and `contract-verification-other` from the workflow run for the individual reports.
 
+Read the verdicts against their expected outcomes. An `assert` safety rule and a native `satisfy` witness must return `SUCCESS`. A deliberate `assert(0)` after a call must return `FAIL`: the prover found a way to return. In the separate protocol 28 mutation run, five balance assertions, the mint postcondition and the payment witness must change from `SUCCESS` to `FAIL`. Every other verdict must stay the same.
+
 The exchange proofs have partial coverage. Swap checks both price bounds and the arithmetic of each refund. A separate rule finds a modeled return with two positive minima and positive differences. SingleOffer checks that withdrawal and price updates require permission for the seller stored before the call. The proofs do not establish scoped authorization, nonnegative withdrawal amounts or actual token settlement.
 
 PausableToken checks balance changes at an arbitrary account on successful mint, burn and transfer, including delegated burns and transfers. Distinct senders lose exactly what recipients gain. Self-transfers and unrelated accounts keep their balances. Separate checks cover the supply increase on mint, decrease on burn and unchanged supply on transfer.

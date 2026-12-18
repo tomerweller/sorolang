@@ -24,9 +24,16 @@ unmodeled claims without invoking Certora Prover.
 
 ## Architecture
 
+The contract defines obligations; the execution backend determines what
+evidence it can provide. Tests and fixtures describe concrete host scenarios.
+Their assertions do not become proof premises. The host also checks native
+predicates on recorded calls, while named `rule` scenarios run only in the
+symbolic model. A successful host call is a witness for that input, not a
+substitute for a prover reachability check.
+
 1. **Guarantee extraction (`src/guarantees.rs`):** extracts a backend-independent
    guarantee set from the type-checked contract IR:
-   - Explicit `spec { ... }` invariants and method `ensures` clauses (`src/spec.rs`).
+   - Explicit `spec { ... }` invariants, method `ensures` clauses and named rules (`src/spec.rs`).
    - Module-boundary `policy` guards (`when pred() else Error`).
    - Standard interface profiles (`Fungible`, `Ownable`, `Pausable`, `Upgradeable`).
    - Bounded straight-line symbolic inference (storage updates, monotonicity,
@@ -78,8 +85,9 @@ reports. Soro prints the directory path on stderr; remove it after review.
 ## Native specifications
 
 `spec { ... }` blocks inside `.soro` contracts are erased from production WASM
-and have two kinds of clauses. The local host runner (`soro test`, `soro verify`)
-and Certora Prover (`soro verify`) both check these ordinary specifications:
+and have three kinds of clauses. Named `rule` scenarios run only in the prover.
+The local host runner and Certora Prover can both check supported forms of
+the other two:
 
 - `invariant <expr>` must hold after initialization and every successful public
   entry point.
@@ -239,54 +247,17 @@ first page. Release loads, stores and host buffers must stay outside this
 range. Unknown offsets, dynamic lengths and indirect buffers such as arrays
 of map key pointers prevent certification of this isolation.
 
-Every verification report (`report.json`, `report.html`) and `soro emit-certora`
-output lists active assumptions and unmodeled claims explicitly:
+See [host assumptions and verification scope](../docs/src/content/docs/verification/host.md)
+for supported calls, arithmetic domains, partial invariants and host-only evidence.
 
-- **Small `i128` domain bound:** rule parameters and pre-state `i128` storage
-  reads are bounded to `[-2^48, 2^48]` (`I128Small`, tag 11) because Certora
-  Prover 8.22.0's `obj_cmp` models equality only, not ordering, on `I128Object`.
-  An explicit invariant over these slots also asserts that initialization and
-  every transition keep the observed slots in range. Standard and inferred
-  invariants without this closure obligation are marked partial: bounded
-  single-step preservation does not establish induction over arbitrary traces.
-- **Integer semantics:** `i64` and `u64` admit immediate and object values.
-  Rules decode both halves of `i128` results and post-state reads. The input
-  bound above still applies. Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`)
-  use mathematical order across signed and unsigned operands. Literal magnitudes
-  and every intermediate of unary `-`, `+`, `-` and `*` must be at most
-  `2^128 - 1`. This includes every product of two 64-bit integers. Rules
-  normally use four 32-bit digits and a sign word, checking carries, borrows
-  and discarded product digits even inside disjunctions and rule premises.
-  Sums and differences of up to 128 known immediate `i128` values use signed
-  `i64` arithmetic before sign extension. Each payload has magnitude at most
-  `2^55`, so every intermediate has magnitude at most `2^62`. A conditional
-  binding qualifies only if both branches are known immediates.
-  A failed check prevents proof even if a later operation would cancel the
-  overflow. Host observations use unbounded integers. Contract arithmetic
-  and inferred `fits` claims retain their declared widths. `u128`, `u256`
-  and `i256` ABI operands are outside this rule model. Key parameters must
-  match the declared storage index type.
-- **Vector search:** verification rejects modules importing `vec_first_index_of`.
-  Sunbeam's default loop bound silently excludes longer vectors, even when a
-  different branch satisfies the reachability witness.
-- **Single-principal authorization:** `require_auth` is verified via
-  `CERTORA_SOROBAN_is_auth`. This is a positive permission implication on
-  successful return. The host instead observes recorded requests. Negative
-  or nested authorization assertions, existential permission witnesses and
-  authorization across multiple calls are unsupported. Ordering, scope and
-  request counts are separate, unmodeled claims.
-- **Events, cross-contract calls and upgrades:** `contract_event`, `call`/`try_call`
-  and `update_current_contract_wasm` are not modeled in Certora 8.22.0; event
-  claims and `upgraded_to(hash)` require independent observations. Inferred
-  `external_calls() == 0`, `auth_count()` and single-topic assertions have
-  no general host observer. Check per-claim observation counts.
-  For upgrades, Certora verifies `authorized(old(owner))` and `soro audit` checks
-  that authorization precedes `upgrade hash`.
-- **Struct-keyed maps:** `map_put` omits object digests in Certora 8.22.0, so
-  struct-keyed allowance storage claims remain host-checked.
-- **Rollback:** traps abort Certora TAC execution; the host runner compares
-  contract data, TTL and target code on observed failed calls. This is not
-  rollback of every possible ledger entry type.
+### Integer lowering
+
+Rules normally use four 32-bit digits and a sign word, checking carries, borrows
+and discarded product digits even inside disjunctions and rule premises.
+Sums and differences of up to 128 known immediate `i128` values use signed
+`i64` arithmetic before sign extension. Each payload has magnitude at most
+`2^55`, so every intermediate has magnitude at most `2^62`. A conditional
+binding qualifies only if both branches are known immediates.
 
 ## Retired handwritten Lean proofs vs. Certora replacements and gaps
 

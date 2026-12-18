@@ -5,14 +5,37 @@ description: Combine examples, generated transactions, security review, Certora 
 
 Run `soro test` beside `main.soro` to execute its tests on the local Soroban host. See the [test reference](/test-reference/) for discovery, assertions, authorization and fixtures. To add generated calls and static review without installing a prover, run `soro verify --quick`.
 
+## Choose the right check
+
+| Question | Run | Evidence |
+| --- | --- | --- |
+| Does this call reject, emit the right event or extend a TTL? | `soro test` | Concrete host observations. Use a mock for an expected call, a deployed dependency for integration, or a fixture to exercise private code. |
+| Does a relation hold across inputs? | `soro test` with a parameterized test | Sampled inputs, including boundaries. A passing sample is not a proof. |
+| Which entries write or require authority? | `soro analyze`, then `soro audit` | Static effects and advisory questions, without invoking the contract. |
+| What happens across transactions? | `soro verify --quick`, then `soro verify` | Start with boundary sequences. The second run adds randomized histories and symbolic proofs. |
+| Would the tests catch a missing check? | `soro verify --deep` | Advisory replay against edited contracts. Inspect surviving edits. |
+| Does a requirement hold for every modeled successful call? | `soro verify` with a `spec` | Proof of supported claims under [model assumptions](/verification/host/). Check reachability separately. |
+| What would the proof baseline contain? | `soro verify --infer` | Prover output without running the host suite or audit. |
+| Does another build agree? | `soro verify` with [comparison options](#compare-implementations-and-deployment) | `--reference` compares traces; `--artifact` compares bytes; `--deployment` checks an instance snapshot. |
+
+### What runs where?
+
+A test defines setup, calls and expected observations. The local Soroban host runs the compiled WASM. A `spec` defines requirements independently of those examples. The host can evaluate a postcondition on recorded calls; Certora can translate the same condition into a symbolic check on instrumented WASM. Neither runs the other's scenarios: named `rule` blocks are symbolic only, and a mock in a test supplies no assumptions to a proof.
+
+The Soroban ABI (`contractspecv0`) describes the public interface. It doesn't contain those requirements. A `.spec.lock` records reviewed guarantees and proof coverage; an `.audit.lock` records static effects and sites. A matching lock detects no drift in that baseline, not the absence of bugs. See [reviewing a change](/testing/review/) for a workflow.
+
+## Verification profiles
+
 | While you're… | Run | What changes |
 | --- | --- | --- |
 | Working on one scenario | `soro test` | Examples and 32 attempts per parameterized test, without automatic sequences |
 | Editing the contract | `soro verify --quick` | Six attempts per property and up to six boundary sequences. Skips Certora and `.spec.lock`. |
 | Reviewing a change | `soro verify` | 24 attempts per property, 24 sequences including randomized calls, and checked proofs and baselines |
 | Looking for missed bugs | `soro verify --deep` | 128 attempts and sequences, longer transaction histories, and up to 24 single-site mutations |
+| Reviewing guarantees only | `soro verify --infer` | Run Certora and print the proposed `.spec.lock`. |
+| Accepting reviewed guarantees | `soro verify --lock` | Run Certora and write or replace `.spec.lock`. |
 
-The last two commands need Java 21, `z3`/`cvc5` and [Certora Prover 8.22.0](/verification/). Missing proof tools fail the run. Pass a contract path after any command to work outside its directory. For unified verification, `--seed N` selects a deterministic input stream (default `0`); `--cases N` sets the attempt and sequence budgets separately to the same number, from 1 to 10,000.
+Every `verify` mode except `--quick` needs the [Certora toolchain](/verification/). Missing proof tools fail the run. `--infer` and `--lock` skip host tests, audit and `.audit.lock`, and write no HTML or JSON report. Pass a contract path after the command to work outside its directory. For unified verification, `--seed N` selects a deterministic input stream (default `0`); `--cases N` sets the attempt and sequence budgets separately to the same number, from 1 to 10,000.
 
 In quick mode, increasing `--cases` can add property attempts, but automatic exploration stops at six boundary sequences. Each can call multiple methods. There are no randomized histories, automatic adversarial deployments, mutations or Certora proof checks. Static review and the `.audit.lock` comparison still run.
 
@@ -104,17 +127,31 @@ Read `host`, `proof` and `spec_lock` separately. Unified verification runs examp
 
 | `proof` | `spec_lock` | What to do |
 | --- | --- | --- |
-| `checked` | `matched` or `absent` | Every claim was proven by Certora with zero omissions. Only `matched` confirms agreement with an existing baseline. |
-| `partial` | `matched` or `absent` | All safety rules, reachability witnesses and required `spec`/`policy` claims passed, while some inferred or host-only claims remain unmodeled in Certora 8.22.0 (annotated in `.spec.lock` and `report.json`). |
+| `checked` | `matched` or `absent` | Proof checks passed with no bundle skips or partially covered claims. This does not prove host-only behavior. Only `matched` confirms agreement with an existing baseline. |
+| `partial` | `matched` or `absent` | Required checks passed, but the bundle has skips or a partially covered claim. Inspect `certora.skipped` and each row's `proof_note`. |
 | `checked` or `partial` | `changed` | Proofs passed but the guarantees or coverage drifted. The command fails and leaves the lock intact. Review the diff before accepting it with `--lock`. |
 | `incomplete` | `not checked` | Resolve the proof, required-claim or tool failure before comparing guarantees. |
 | `not run` | `not checked` | Quick mode skipped both steps. |
 
-- **Claims** show provenance, method, host observations and Certora status separately. `tested` means the evaluator checked this claim on concrete calls. `not observed` also covers claims with no runtime evaluator, such as quantified invariants or rejection policies. `checked` means Certora Prover discharged the compiled WASM rule under its stated assumptions; `partial` indicates an invariant verified on some entries with uncovered entries; `unmodeled` identifies claims outside Certora 8.22.0's Soroban host model (with an explicit note). Proofs and host checks can disagree; inspect the inputs, protocol and assumptions before changing either.
+All seven [locked CI examples](/verification/status/) expect `partial`. For instance, Swap has unmodeled authorization and event counts; PausableToken has an invariant without full domain closure. Rollback alone does not cause a partial run.
+
+| Claim column | Verdict | Meaning |
+| --- | --- | --- |
+| `host` | `tested` | The evaluator checked the claim on concrete calls. |
+| `host` | `refuted` | A concrete observation contradicted the claim. Inspect the failing input. |
+| `host` | `not observed` | No observation, possibly because there is no evaluator for this claim. |
+| `proof` | `checked` | The prover discharged this claim under the model assumptions. |
+| `proof` | `partial` | Only part of the obligation was established. Read the coverage note. |
+| `proof` | `unmodeled` | No proof credit for this claim. Check host evidence separately. |
+| `proof` | `host-checked` | The host observed rollback on a failed call. The lock says `host-only` because it describes capability, not this run's observations. |
+| `proof` | `not run` or `incomplete` | The row repeats the run verdict only when proof was skipped or did not complete. |
+
+After a completed proof, a policy with a named error has separate rows for non-return and error identity. Test the exact error on the host.
+
 - **Observation counts** count each invocation at most once per claim, even when the same condition appears in several clauses or also follows from inference. Every applicable clause is evaluated.
 - **Coverage** records successful calls, errors and peak observed instruction and memory use by entry. A partial summary, unsupported generator or missing success is a gap to review. These are neither branch coverage nor worst-case resource bounds. Fixture tests count as examples but don't supply production witnesses.
 - **Static review** lists possible effects and security questions. Use `soro analyze` for a compact summary or `soro audit` for details. Findings are advisory. `soro audit --lock` optionally saves `NAME.audit.lock`; both audit and unified runs fail if it drifts. Proof-only commands ignore it.
-- **Observation limits:** `authorized(a)` checks a matching principal, contract and method. Even a scoped argument check cannot distinguish a full invocation from an identical custom tuple. Inferred unchanged-key checks skip indexed instance storage, raw keys and untagged tuple keys. They compare values, not TTL. A claim's proof column repeats the run's proof status; the host count is separate.
+- **Observation limits:** `authorized(a)` checks a matching principal, contract and method. Even a scoped argument check cannot distinguish a full invocation from an identical custom tuple. Inferred unchanged-key checks skip indexed instance storage, raw keys and untagged tuple keys. They compare values, not TTL.
 
 ### Interpret contract mutations
 
@@ -137,6 +174,8 @@ Soro replays examples, properties and generated histories against the original r
 These advisory results never update source or locks. [Compiler mutation tests](/verification/status/) instead edit the compiler and require specific regression tests to catch the changes.
 
 ### Keep a failing example
+
+`soro test` shrinks a failing property and prints bindings to standard error. Save the values yourself. Only unified `soro verify` writes replay files.
 
 On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and, for transaction histories, removes steps while retaining the failure. Copy the test into the companion **before rerunning**. Keep the failing expectation independent of the implementation. For a differential mismatch involving only storage or an upgrade, add an explicit state assertion or rerun with the reference. Retain the seed, cases, mode, toolchain, sources and comparison files to reproduce the full run.
 

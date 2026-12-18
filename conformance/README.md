@@ -532,42 +532,11 @@ Run `soro test examples/soroban-examples/ttl/ttl.soro` to execute the tests in
 [`ttl.test.soro`](../examples/soroban-examples/ttl/ttl.test.soro). Each case starts with a fresh
 Soroban host. Tests and fixtures are excluded from production WASM.
 
-For example, save this test beside [Tallies](../examples/tallies/tallies.soro)
-in `tallies.test.soro` and run `soro test examples/tallies/tallies.soro`.
-
-```soro companion=tallies/tallies.soro
-test "increment requires the user's authorization" {
-    mock auth
-    let user = address(2)
-    assert increment(user, 5) == 5
-    assert auths == [user authorizes self.increment(user, 5)]
-    deny auth
-    assert fails(increment(user, 1)) == xdr("000000020000000900000006")
-}
-```
-
-`mock auth` records authorization requests; `deny auth` enforces
-an empty authorization list. `auth_entries(hex(...), ...)` enforces XDR authorization entries, as in
-the [delegation tests](../examples/soroban-examples/modular_account/modular_account.test.soro). Compare
-`events` and `auths` immediately after the invocation they describe.
-`unordered` sorts a vector for comparisons where order doesn't matter.
-
-- `init(args...)` calls the constructor. Without it, the first contract call
-  deploys with no arguments. `target(address(...))` selects a contract ID.
-  `deploy(id, "other.soro", args...)` compiles a sibling dependency;
-  `invoke_at(id, 'method', args...)` calls it. `mock(id, 'method', [args...], result)`
-  queues an expected call. Each mock checks arguments and call order.
-- `vec`, `map` (alternating keys and values), `hex`, `xdr`, `unit`, symbols
-  and integer literals build structural XDR values. `error(n)` accepts a declared
-  error name or code. `read`, `has`, `store` and `erase` take a storage kind (`'Instance'`,
-  `'Persistent'` or `'Temporary'`) and key. `ledger(sequence, timestamp)` sets
-  the sequence and timestamp; `ttl()` reads the instance lifetime.
-- `for i in 100` runs a zero-based loop. `reset()` replaces the host.
-  [`fuzzing.test.soro`](../examples/soroban-examples/fuzzing/fuzzing.test.soro) uses reproducible
-  `sample_i128(seed, index)` inputs and checks invariants after each attempt.
-- A sidecar can begin with `protocol 28` to target older WASM imports.
-  A `fixture` can expose private functions with `expose name`
-  or replace functions for package-level tests. Select it with `test "title" with name { ... }`. See the [weighted policy](../examples/openzeppelin/multisig_smart_account/weighted_threshold_policy.test.soro).
+See the [test reference](../docs/src/content/docs/test-reference.md) for
+companion discovery, authorization, ordered events, dependencies and fixtures.
+Prefix Soro-only regressions in imported suites with `local::`. These run
+alongside imported cases but are excluded from upstream name comparisons
+and paired SDK measurements.
 
 `cargo test --locked --test upstream` compares the names that actually ran
 with the two SDK replay inventories below and the [Stellar library inventory](stellar-library-tests.txt).

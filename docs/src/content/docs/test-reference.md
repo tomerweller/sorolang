@@ -152,6 +152,7 @@ test "rejects a Boolean response" {
 
 - `helper:init_at` selects an address and installs the contract under test there. `helper:target` changes the current target without installing code.
 - `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `helper:invoke_at` calls a deployed contract without switching targets.
+- `helper:adversary` installs a dependency that returns unit without effects (`'noop'`), returns contract error 1 (`'reject'`), traps (`'trap'`) or returns false (`'malformed'`). Choose a response that violates your interface: false is valid for a Boolean result.
 - `helper:wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:asset` to create a Stellar asset contract from an XDR-encoded asset, optionally with issuer flags.
 
 ## Test-only fixtures

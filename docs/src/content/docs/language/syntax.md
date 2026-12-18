@@ -32,7 +32,7 @@ entry point and cannot coexist with this marker.
 
 ## Native specifications
 
-Put one optional `spec` block inside the root contract. It describes successful calls. `check` and `build` validate its syntax and types, then omit it from the WASM. Use executable `check` statements to reject inputs.
+Put one optional `spec` block inside the root contract. It can contain invariants, method postconditions and named symbolic rules. `check` and `build` validate its syntax and types, then omit it from the WASM. Use executable `check` statements to reject inputs.
 
 ```soro
 contract Score {
@@ -45,6 +45,11 @@ contract Score {
     }
     spec {
         invariant read_or(best, 0) <= 100
+        rule reachable(n: u32) {
+            assume n == 100
+            call submit(n)
+            satisfy result == 100
+        }
         submit(n) {
             ensures result >= n
             ensures result >= old(read_or(best, 0))
@@ -66,6 +71,8 @@ test "a lower score cannot replace the best" {
 - Use `read_or` for instance and persistent storage. A public getter that returns `read_or` with its parameters as keys and a literal default can stand for the read. The observer reads snapshots without executing the getter or renewing TTL. A stored address may also appear in `authorized(old(owner))`; absence fails that condition. Temporary storage and expiry are tested on the local host rather than in `spec` blocks.
 
 Use `present(entry)` to distinguish absence from a stored default. `old(present(entry))` inspects the state before the call. For an unindexed record with an address field, `authorized(current.seller)` checks the seller at return; `authorized(old(current.seller))` checks the seller before the call.
+
+`rule name(parameter: Type, ...) { ... }` describes a symbolic scenario. Use `assume` to restrict inputs, `let` to bind values and `call` to invoke a method. End with `assert condition` for successful sequences, `satisfy condition` for an existential witness or `rejects` for non-return of the last call. Only the prover runs [named rules](/verification/); `test` and `verify --quick` do not.
 
 The generated `.spec.lock` is a report. Its `guarantees Name` header, inferred-only clauses and policy annotations are not source syntax. See [runtime checks](/testing/#check-the-same-requirement-on-the-host-and-in-certora) and [formal verification](/verification/).
 

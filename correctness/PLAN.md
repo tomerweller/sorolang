@@ -10,7 +10,7 @@ Freeze feature development while testing the compiler. Compare explicitly paired
 | C4 | Exercise positive and negative authorization, principal and argument binding, scoped and nested authorization, expiry and replay. Include enforced credentials, not just recording mode. |
 | C5 | Generate at least 10,000 paired programs independently of compiler IR; compile both sides and compare executions. Preserve seeds and failing programs. |
 | C6 | Detect 100% of curated critical semantic mutations. Require a passing baseline, a compiling mutant and a failing behavioral assertion; build errors do not count. |
-| C7 | Require differential conformance for every supported protocol in CI. Pin SDK, host, reference sources, toolchain and protocol. |
+| C7 | Target differential conformance for every supported protocol in CI. Pin SDK, host, reference sources, toolchain and protocol. [Current coverage](README.md) is protocol 30; protocol 28 remains a gap. |
 | C8 | Check machine proofs for integer representation and checked arithmetic. Report rule scope, assumptions and unproved primitives. |
 | C9 | Independently validate actual emitted instructions against specified source semantics for a defined subset. Reject unsupported instructions and altered artifacts. |
 | C10 | Independent review of a frozen commit with findings, remediation, retest and no unresolved critical correctness defects. Compiler authors cannot self-approve. |
