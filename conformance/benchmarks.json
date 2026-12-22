@@ -53,7 +53,7 @@
       613
     ],
     "liquidity_pool": [
-      5629,
+      5623,
       8862
     ],
     "new_contract": [
@@ -131,7 +131,7 @@
       266
     ],
     "liquidity_pool": [
-      5047,
+      5041,
       8017
     ],
     "new_contract": [
@@ -470,11 +470,11 @@
     },
     "liquidity_pool": {
       "full": [
-        5629,
+        5623,
         8862
       ],
       "core": [
-        5047,
+        5041,
         8017
       ],
       "custom": [
@@ -487,7 +487,7 @@
       ],
       "sha256": [
         [
-          "69ea78e04da69213ee2ad1ee75fbd7ede7cc348848222df79ff4bc48654328eb"
+          "26fe545009888e8a3e7baeaeeba61e5b61220577f2e63184d71f7bbfc5fa7810"
         ],
         "5ad37a503bf6ca70c6b40883aac999d55ed62b25a243e8db5af3378349e88edf"
       ]
