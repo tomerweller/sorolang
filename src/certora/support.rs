@@ -33,13 +33,13 @@ limits! {
     ROLLBACK: "on_failure rollback" => "host-only; traps abort symbolic execution",
 }
 
-pub(super) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
+pub(crate) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
 
-pub(super) fn unsupported_integer(ty: &str) -> bool {
+pub(crate) fn unsupported_integer(ty: &str) -> bool {
     integer(ty) && val_sort(ty).is_none()
 }
 
-pub(super) fn uses_result(t: &Term) -> bool {
+pub(crate) fn uses_result(t: &Term) -> bool {
     match t {
         Term::Result => true,
         Term::If(c, a, b) => uses_result(c) || uses_result(a) || uses_result(b),
@@ -53,7 +53,18 @@ pub(super) fn uses_result(t: &Term) -> bool {
     }
 }
 
-pub(super) fn claim_support(c: &Contract, claim: &Claim) -> std::result::Result<(), &'static str> {
+pub(crate) fn method_support(
+    c: &Contract,
+    params: &[(String, String)],
+    output: &str,
+    claim: &Claim,
+) -> std::result::Result<(), &'static str> {
+    if params.iter().any(|(_, ty)| unsupported_integer(ty))
+        || (unsupported_integer(output)
+            && matches!(&claim.kind, ClaimKind::Predicate(t) if uses_result(t)))
+    {
+        return Err(WIDE_ABI);
+    }
     match &claim.kind {
         ClaimKind::Predicate(t) => term_support(c, t),
         ClaimKind::Fits { ty, expr } => {
@@ -161,7 +172,7 @@ pub(super) fn contains_auth(t: &Term) -> bool {
     }
 }
 
-pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
+pub(crate) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
     if !matches!(term, Term::Authorized(..)) && contains_auth(term) {
         return Err(
             "authorized must be a standalone positive implication; Sunbeam models permission, not requests",

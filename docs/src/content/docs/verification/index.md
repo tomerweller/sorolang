@@ -5,7 +5,7 @@ sidebar:
 description: Verify compiled Soro WebAssembly contracts with Certora Prover and lock reviewed guarantees.
 ---
 
-When `increment` succeeds, does it require permission for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) records both properties under the host model. Two related claims remain unmodeled: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
+When `increment` succeeds, does it require permission for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) records both properties under the host model. Two related requirements need host tests: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
 
 Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
@@ -33,7 +33,7 @@ soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-The second command prints the generated `guarantees Tallies` block exactly as it appears in `tallies.spec.lock`. Certora checks `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. It leaves `ensures authorized(user) for invocation` unmodeled. The distinction matters: permission for a principal does not establish the arguments of an authorization request. `on_failure rollback` is host-only. The final checksum tracks the obligations behind the Soro notation.
+The second command prints the proof baseline. `guarantees Tallies` contains `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. The separate `requirements` block includes `ensures authorized(user) for invocation` and `on_failure rollback`. Permission for a principal does not establish the arguments of an authorization request. The checksum covers both blocks. Replacing a lock checks no runtime behavior.
 
 `standard Core_v1` records rollback at contract scope (verified by the host runner on every failed call; traps abort Certora TAC execution). The `.spec.lock` records reviewed guarantees and highlights coverage gaps. Static observations live in `soro audit`, and `soro audit FILE --lock` saves a separate `.audit.lock`.
 
@@ -51,7 +51,7 @@ cp examples/tallies/tallies.soro target/proof/main.soro
 soro verify target/proof/main.soro --lock
 ```
 
-Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Certora proves the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: partial` and `spec_lock: changed`. A failed proof leaves the lock `not checked`. Review the diff before using `--lock` to accept a change.
+Change `total(user) + value` to `total(user) + value + 1` in the copy. Run `soro verify target/proof/main.soro`. Certora proves the new sum, but verification fails because it differs from `main.spec.lock`. The [report](/testing/#read-the-report-and-retain-failures) shows `proof: checked` and `spec_lock: changed`. A failed proof leaves the lock `not checked`. Review the diff before using `--lock` to accept a change.
 
 ## 4. Inspect rules and assumptions
 
@@ -105,6 +105,8 @@ Rule bindings infer their type from the expression or called method. Use `let ne
 When the ABI names a parameter `result`, the report prints that input as `args.result` to distinguish it from the return value. Bind it by position in source, for example `identity(x) { ensures result == x }`.
 
 `assert` checks every successful sequence. `satisfy` asks for one example. `assume` applies only within its rule, and contradictory assumptions fail the reachability check. Use `rejects` instead of a final assertion to require that the last call cannot return. These are calls in one symbolic module, with shared storage, under the [host assumptions](/verification/host/).
+
+To choose the next call from an earlier result, end the rule with `if … { … } else { … }`. Each path needs a goal and a separate reachability witness. Introduce a fresh input with `let x = symbolic<u32>()`. A later `assume` can compare `x` with an earlier return. See the [conditional rule example and WASM helpers](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md#conditional-paths-and-fresh-inputs).
 
 ## A larger example: pausable tokens
 

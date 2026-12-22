@@ -202,10 +202,24 @@ impl Frame<'_> {
     fn test(&self, check: &ClaimKind) -> Result<Option<bool>> {
         let call = self.call;
         Ok(Some(match check {
-            ClaimKind::AuthCount(_)
-            | ClaimKind::SingleEventTopics(_)
-            | ClaimKind::ExternalCallsZero
-            | ClaimKind::Monotone { .. } => return Ok(None),
+            ClaimKind::AuthCount(_) | ClaimKind::ExternalCallsZero | ClaimKind::Monotone { .. } => {
+                return Ok(None);
+            }
+            ClaimKind::SingleEventTopics(labels) => {
+                let topics = vector(
+                    labels
+                        .iter()
+                        .map(|label| symbol(label.trim_matches('\'')))
+                        .collect::<Result<Vec<_>>>()?,
+                )?;
+                let mut own = call.events.iter().filter_map(|event| match event {
+                    ScVal::Vec(Some(xs)) if xs.first() == Some(&address(&call.id)) => Some(xs),
+                    _ => None,
+                });
+                own.next()
+                    .is_some_and(|event| event.get(1) == Some(&topics))
+                    && own.next().is_none()
+            }
             ClaimKind::Upgrade { .. } => {
                 let Some(hash) = &call.upgrade else {
                     return Ok(None);

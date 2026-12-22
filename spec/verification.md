@@ -49,7 +49,7 @@ substitute for a prover reachability check.
      For a policy that names an error (`else EnforcedPause`), this proves only
      non-return. The identity of the error is a separate claim that Certora
      never proves, because it models `fail_with_error` as an untyped trap. Locks
-     mark such lines `// non-return proven; error identity unmodeled`, reports
+     record error identities under `requirements`, reports
      list the two claims as separate rows, and only the non-return row counts
      as proven. Error identity rests on static policy lowering and host tests.
    - `__certora_method_<fn>`: constrains input encodings (object tags alone
@@ -106,8 +106,8 @@ the other two:
   Absence makes the predicate false. This checks permission only,
   not the invocation arguments, order or number of requests.
   Storage index literals use the field's declared Soroban tag. Computed
-  indices and literals outside the supported encoding fail required proof
-  checks without suppressing unrelated method postconditions.
+   indices and literals outside the supported encoding produce a compilation
+   diagnostic. Use a named rule with a typed storage observer for computed keys.
 - Temporary storage reads are rejected in `spec` blocks because expiry depends on
   ledger sequence advancement.
 
@@ -201,6 +201,45 @@ Computed integers must fit the destination type and the harness encoding
 Range and evaluation failures are proof failures even for `rejects`, whose
 witness must reach the final call with defined arguments.
 
+### Conditional paths and fresh inputs
+
+After any step, `assume` restricts the remaining execution using the current
+state. `let n = symbolic<u32>()` introduces an independent input at that
+point. It has the same domain as a rule parameter and cannot be referenced
+before the binding or inside `old`. The harness allocates an independent
+WASM parameter and binds its tagged value at the declaration for scalar
+inputs. `symbolic<Bytes32>()` calls Sunbeam's `CVT_nondet_bytes_n_32`
+to construct a byte object. `symbolic<[Any: Any]>()` uses `CVT_nondet_map`
+to allocate a map handle. The map has no typed key or value guarantees.
+These object constructors differ from ordinary tag-constrained parameters.
+
+A terminal `if` must have an `else`. Each path ends with its own goal and
+gets a separate rule and witness, with `__then` or `__else` appended to
+the name. Both paths must be feasible. Branches can nest up to 16 levels.
+Use a conditional value expression instead when one goal covers both cases.
+
+```soro
+rule choose(x: u32) {
+    let first = call echo(x)
+    let amount = symbolic<u32>()
+    assume amount <= first
+    if amount > 0 {
+        let y = call positive(amount)
+        let tag = wasm_low(y)
+        let value = wasm_high(y)
+        assert tag == 4 && value == amount && value <= first
+    } else {
+        call positive(amount)
+        rejects
+    }
+}
+```
+
+Here `echo` returns its input and `positive` rejects zero. `wasm_low` and
+`wasm_high` extract the low and high 32-bit words of a rule binding's tagged
+Soroban value as `u32`. For a u32 the low word is 4. For an object the words
+describe its handle, which cannot establish equality of the underlying data.
+
 ### Low-level Sunbeam access
 
 For WASM-level specifications outside the typed fragment, Rust callers can use
@@ -225,7 +264,9 @@ The digest includes storage names, key encodings, durability, index types and va
 types, so changing a physical key invalidates the lock even if a getter keeps its name.
 The versioned digest also binds the protocol, prover profile, policy predicate
 bodies and numeric error mappings. `--lock` runs the prover, not the host;
-`host-only` describes where evidence must be collected, not a successful test.
+The `guarantees` block records formal claims and coverage gaps. The
+`requirements` block records runtime and static obligations separately. The
+digest binds both blocks. Only a run report records observed host evidence.
 CI checks these locked baselines (`tests/verify_ci.py`):
 
 - `examples/soroban-examples/counter/counter.spec.lock`

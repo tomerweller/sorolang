@@ -154,6 +154,11 @@ pub struct PolicyGuarantee {
 }
 
 impl PolicyGuarantee {
+    /// The symbolic obligation never includes a named error identity.
+    pub(crate) fn formal_id(&self) -> ClaimId {
+        let id = self.id();
+        id.non_return().unwrap_or(id)
+    }
     /// The complete guarded requirement, including the failure outcome.
     pub fn id(&self) -> ClaimId {
         let sign = if self.negated { "!" } else { "" };
@@ -265,6 +270,8 @@ pub struct Claim {
 /// Guarantees extracted for a single public contract method.
 #[derive(Clone, Debug)]
 pub struct MethodGuarantees {
+    /// Generated postconditions whose storage layout or types require host checks.
+    pub runtime_reasons: BTreeMap<String, &'static str>,
     /// Public parameter `(name, type)` list.
     pub params: Vec<(String, String)>,
     /// Public return type name.
@@ -300,6 +307,9 @@ pub struct Guarantees {
 impl RuleValue {
     fn render(&self) -> String {
         match self {
+            Self::Word { binding, high } => {
+                format!("wasm_{}({binding})", if *high { "high" } else { "low" })
+            }
             Self::Expr(t) => requirement(t, false),
             Self::If(c, a, b) => format!(
                 "if {} {{ {} }} else {{ {} }}",
@@ -348,6 +358,15 @@ impl Scenario {
         }
         for step in &self.steps {
             match step {
+                RuleStep::Assume(value) => write!(out, "assume {}; ", value.render()).unwrap(),
+                RuleStep::Symbolic { name, ty } => {
+                    let ty = if ty == "Map<Val,Val>" {
+                        "[Any: Any]"
+                    } else {
+                        ty
+                    };
+                    write!(out, "let {name} = symbolic<{ty}>(); ").unwrap()
+                }
                 RuleStep::Let { name, ty, value } => {
                     write!(out, "let {name}: {ty} = {}; ", value.render()).unwrap()
                 }
@@ -379,38 +398,116 @@ pub(crate) fn denial_claim(who: &str) -> String {
     )
 }
 
-/// A source obligation before proof-specific expansion.
+/// A requirement and the channel responsible for checking it.
+#[derive(Clone, Debug)]
 pub struct ReportClaim {
     /// Identity shared by the host and proof coverage.
     pub id: ClaimId,
     /// Source or standard that introduced the claim.
     pub origin: &'static str,
+    /// Evidence required for this property, independent of the current run.
+    pub channel: Channel,
+    /// Additional model limitation specific to this method or schema.
+    pub reason: Option<&'static str>,
+}
+
+/// Where a requirement can be checked. Formal claims may also have host observations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channel {
+    /// Candidate for a symbolic rule, subject to the backend's type and domain checks.
+    Formal,
+    /// Requires concrete observations or dedicated host tests.
+    Runtime,
+    /// Requires analysis of the program's effects.
+    Audit,
+}
+
+impl Channel {
+    /// Stable report label.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Formal => "formal",
+            Self::Runtime => "runtime",
+            Self::Audit => "audit",
+        }
+    }
+}
+
+impl Claim {
+    pub(crate) fn channel(&self) -> Channel {
+        use ClaimKind::*;
+        match self.kind {
+            Authorized { .. } if self.facet == ClaimFacet::BeforeUpgrade => Channel::Audit,
+            Authorized { .. }
+            | AuthCount(_)
+            | EventCount(_)
+            | SingleEventTopics(_)
+            | TokenEvent { .. }
+            | ExternalCallsZero
+            | Upgrade { .. }
+            | Allowance { .. } => Channel::Runtime,
+            Predicate(_)
+            | Fits { .. }
+            | Store { .. }
+            | Present { .. }
+            | Unchanged { .. }
+            | Monotone { .. } => Channel::Formal,
+        }
+    }
+}
+
+impl MethodGuarantees {
+    pub(crate) fn channel(&self, claim: &Claim) -> Channel {
+        if claim.origin != ClaimOrigin::Explicit && self.runtime_reasons.contains_key(&claim.text) {
+            Channel::Runtime
+        } else {
+            claim.channel()
+        }
+    }
 }
 
 impl Guarantees {
-    /// Source obligations in lock order, before splitting named policies into
-    /// proof facets. Each row holds the method, complete statement and origin.
+    /// Independent inventory of formal, runtime and static requirements.
     pub fn report_claims(&self) -> Vec<ReportClaim> {
-        let row = |id, origin| ReportClaim { id, origin };
-        let mut rows = vec![row(ClaimId::rollback(), "Core_v1")];
+        use Channel::*;
+        let row = |id, origin, channel| ReportClaim {
+            id,
+            origin,
+            channel,
+            reason: None,
+        };
+        let mut rows = vec![row(ClaimId::rollback(), "Core_v1", Runtime)];
         for policy in &self.policies {
-            rows.push(row(policy.id(), "policy"));
+            rows.push(row(policy.formal_id(), "policy", Formal));
+            if policy.names_error() {
+                rows.push(row(policy.id(), "policy", Runtime));
+            }
         }
         for (name, rule) in &self.rules {
-            rows.push(row(ClaimId::scenario(rule.statement(name)), "explicit"));
+            rows.push(row(
+                ClaimId::scenario(rule.statement(name)),
+                "explicit",
+                Formal,
+            ));
         }
         for inv in &self.invariants {
-            rows.push(row(ClaimId::invariant(&inv.display), inv.origin.label()));
+            rows.push(row(
+                ClaimId::invariant(&inv.display),
+                inv.origin.label(),
+                Formal,
+            ));
         }
         for (method, guarantees) in &self.methods {
             if let Some(who) = &guarantees.denial_auth {
-                rows.push(row(ClaimId::denial(method, who), "inferred"));
+                rows.push(row(ClaimId::denial(method, who), "inferred", Runtime));
             }
             for claim in &guarantees.claims {
-                rows.push(row(
-                    ClaimId::ensures(method, &claim.text),
-                    claim.origin.label(),
-                ));
+                rows.push(ReportClaim {
+                    id: ClaimId::ensures(method, &claim.text),
+                    origin: claim.origin.label(),
+                    channel: guarantees.channel(claim),
+                    reason: guarantees.runtime_reasons.get(&claim.text).copied(),
+                });
             }
         }
         rows
@@ -455,36 +552,31 @@ impl Guarantees {
         };
 
         let mut out = String::new();
+        let inventory = self.report_claims();
         let header = if let Some((backend, checked, _)) = coverage {
             let prover = backend.name;
-            // A named-error policy counts as two claims (non-return and error identity).
-            let mut total = self.rules.len()
-                + self.invariants.len()
-                + self
-                    .policies
-                    .iter()
-                    .map(|p| 1 + usize::from(p.names_error()))
-                    .sum::<usize>();
-            for m in self.methods.values() {
-                total += m.claims.len() + usize::from(m.denial_auth.is_some());
-            }
-            let proven = checked.len();
-            if proven == total && self.methods.values().all(|m| !m.claims.is_empty()) {
-                format!(
-                    "// {} guarantees ({prover}: {proven}/{total} claims proven).",
-                    if self.checked { "Checked" } else { "Inferred" }
-                )
-            } else {
-                format!(
-                    "// Partial {prover} verification ({proven}/{total} claims proven; {} unmodeled).",
-                    total.saturating_sub(proven)
-                )
-            }
-        } else {
+            let formal: BTreeSet<_> = inventory
+                .iter()
+                .filter(|r| r.channel == Channel::Formal)
+                .map(|r| r.id.clone())
+                .collect();
+            let proven = formal.intersection(checked).count();
+            let gaps = formal.len() - proven;
+            let uncovered = self
+                .methods
+                .iter()
+                .filter(|(name, m)| {
+                    !m.claims
+                        .iter()
+                        .any(|c| checked.contains(&ClaimId::ensures(name, &c.text)))
+                })
+                .count();
             format!(
-                "// {} guarantees for standalone execution.",
-                if self.checked { "Checked" } else { "Inferred" }
+                "// {prover}: {proven}/{} formal claims proven; {gaps} unresolved; {uncovered} methods without proven postconditions.",
+                formal.len()
             )
+        } else {
+            format!("// {} requirements; proof status unknown.", self.contract)
         };
         writeln!(out, "{header}\nguarantees {} {{", self.contract).unwrap();
         if let Some((backend, _, _)) = coverage {
@@ -494,30 +586,12 @@ impl Guarantees {
                 backend.protocol, backend.name, backend.assumptions
             )
             .unwrap();
-            out.push_str("    standard Core_v1\n    on_failure rollback // host-only\n");
-        } else {
-            out.push_str("    standard Core_v1\n    on_failure rollback\n");
         }
+        out.push_str("    standard Core_v1\n");
         for policy in &self.policies {
-            let id = policy.id();
+            let id = policy.formal_id();
             let text = id.statement();
-            let note = match (coverage, id.non_return()) {
-                // A named-error policy is two claims: non-return on guard failure
-                // and the identity of the returned error. Report each separately.
-                (Some((_, checked, _)), Some(non_return)) => {
-                    let identity = if checked.contains(&id) {
-                        "error identity proven"
-                    } else {
-                        "error identity unmodeled"
-                    };
-                    if checked.contains(&non_return) {
-                        format!(" // non-return proven; {identity}")
-                    } else {
-                        format!(" // non-return unmodeled; {identity}")
-                    }
-                }
-                _ => annotate(&id, None),
-            };
+            let note = annotate(&id, None);
             writeln!(out, "    {text}{note}").unwrap();
         }
         if self.fungible {
@@ -554,16 +628,13 @@ impl Guarantees {
                 name.as_str()
             };
             writeln!(out, "\n    {label}({params}){result} {{").unwrap();
-            if let Some(who) = &method.denial_auth {
-                let id = ClaimId::denial(name, who);
-                let text = id.statement();
-                let note = annotate(&id, None);
-                writeln!(out, "        {text}{note}").unwrap();
-            }
             if method.partial {
                 out.push_str("        partial // Inference did not cover the entire method.\n");
             }
             for claim in &method.claims {
+                if method.channel(claim) != Channel::Formal {
+                    continue;
+                }
                 let id = ClaimId::ensures(name, &claim.text);
                 let text = id.statement();
                 let origin =
@@ -572,6 +643,22 @@ impl Guarantees {
                 writeln!(out, "        {text}{note}").unwrap();
             }
             out.push_str("    }\n");
+        }
+        out.push_str("}\n");
+        out.push_str("requirements { // Evidence collected separately from proofs.\n");
+        for row in inventory
+            .into_iter()
+            .filter(|r| r.channel != Channel::Formal)
+        {
+            writeln!(
+                out,
+                "    {} {}: {} // {}",
+                row.channel.label(),
+                row.id.method,
+                row.id.statement(),
+                row.origin
+            )
+            .unwrap();
         }
         out.push_str("}\n");
         let digest = self.obligations_digest(&out);
@@ -1069,9 +1156,20 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                 unique.push(claim);
             }
         }
+        let mut runtime_reasons = BTreeMap::new();
+        for claim in &unique {
+            if claim.origin != ClaimOrigin::Explicit
+                && claim.channel() == Channel::Formal
+                && let Err(why) =
+                    crate::certora::support::method_support(c, &f.params, &f.output, claim)
+            {
+                runtime_reasons.insert(claim.text.clone(), why);
+            }
+        }
         methods.insert(
             f.name.clone(),
             MethodGuarantees {
+                runtime_reasons,
                 params: f.params.clone(),
                 output: f.output.clone(),
                 claims: unique,

@@ -41,6 +41,58 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn quick_mode_separates_runtime_evidence_from_proof_status() {
+    let project = Project::new("channels", ID);
+    let report = project.check(&[], true);
+    let rows = report["claims"].as_array().unwrap();
+    assert_eq!(report["claim_summary"]["formal"], 1);
+    assert_eq!(report["claim_summary"]["runtime"], 4);
+    assert_eq!(report["claim_summary"]["proven"], 0);
+    for row in rows {
+        match row["channel"].as_str().unwrap() {
+            "formal" => assert_eq!(row["proof"], "not run"),
+            "runtime" => assert_eq!(row["proof"], "not applicable"),
+            other => panic!("unexpected channel {other}"),
+        }
+    }
+    let events = rows
+        .iter()
+        .find(|r| r["claim"] == "ensures event_count() == 0")
+        .unwrap();
+    assert_eq!(events["host"], "tested");
+    let external = rows
+        .iter()
+        .find(|r| r["claim"] == "ensures external_calls() == 0")
+        .unwrap();
+    assert_eq!(external["host"], "not observed");
+}
+
+#[test]
+fn generated_event_topics_are_observed_on_the_host() {
+    let project = Project::new(
+        "event-topic",
+        "contract Example {
+        pub fn publish(n: u32) { emit(topics: ['done'], data: n) }
+    }",
+    );
+    let report = project.check(&[], true);
+    let topic = report["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| {
+            row["claim"]
+                .as_str()
+                .unwrap()
+                .contains("single_event_topics")
+        })
+        .unwrap();
+    assert_eq!(topic["channel"], "runtime");
+    assert_eq!(topic["host"], "tested");
+    assert_eq!(topic["proof"], "not applicable");
+}
+
+#[test]
 fn companion_selects_protocol_without_changing_production_inputs() {
     let source = "contract Example { pub fn double(n: u32) -> u32 { return n + n } }";
     let project = Project::new("suite-target", source);

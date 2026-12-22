@@ -93,7 +93,7 @@ For CLI performance, see the [build-time measurements and reproduction steps](co
 
 ## Formal verification with Certora
 
-Omit `--quick` to add randomized histories, Certora proofs and baseline comparison. The [Tallies baseline](examples/tallies/tallies.spec.lock) checks principal authorization and storage updates on success. It leaves invocation-specific authorization and the denial case unmodeled. The host runner checks rollback.
+Omit `--quick` to add randomized histories, Certora proofs and baseline comparison. The [Tallies baseline](examples/tallies/tallies.spec.lock) checks principal authorization and storage updates on success. It records invocation-specific authorization, denial and rollback separately as runtime requirements. Check observation counts in the report.
 
 [Run your first proof](https://tomerweller.com/sorolang/verification/) · [Verification specification](spec/verification.md)
 

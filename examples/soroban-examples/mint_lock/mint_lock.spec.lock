@@ -1,27 +1,16 @@
-// Partial Certora verification (7/23 claims proven; 16 unmodeled).
+// Certora: 7/7 formal claims proven; 0 unresolved; 3 methods without proven postconditions.
 guarantees MintLock {
     // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
-    on_failure rollback // host-only
 
     init(admin: Address) {
         ensures owner == admin
-        ensures unchanged(quotas) // unmodeled
-        ensures unchanged(usage) // unmodeled
-        ensures auth_count() == 0 // unmodeled
-        ensures event_count() == 0 // unmodeled
-        ensures external_calls() == 0 // unmodeled
     }
 
     admin() -> Address {
         ensures old(present(owner))
         ensures result == old(owner)
         ensures unchanged(owner)
-        ensures unchanged(quotas) // unmodeled
-        ensures unchanged(usage) // unmodeled
-        ensures auth_count() == 0 // unmodeled
-        ensures event_count() == 0 // unmodeled
-        ensures external_calls() == 0 // unmodeled
     }
 
     mint(contract: Address, minter: Address, to: Address, amount: i128) -> Unit {
@@ -33,14 +22,8 @@ guarantees MintLock {
     }
 
     set_admin(new_admin: Address) {
-        ensures authorized(old(owner)) for invocation // Ownable; unmodeled
         ensures owner == new_admin // Ownable
         ensures old(present(owner))
-        ensures unchanged(quotas) // unmodeled
-        ensures unchanged(usage) // unmodeled
-        ensures auth_count() == 1 // unmodeled
-        ensures event_count() == 0 // unmodeled
-        ensures external_calls() == 0 // unmodeled
         ensures authorized(old(owner)) // Ownable
     }
 
@@ -48,4 +31,23 @@ guarantees MintLock {
         partial // Inference did not cover the entire method.
     }
 }
-// obligations: sha256:86861d4f3bf06c0469611218149f3df8006e197581a80ffdd9633094a7c3268e
+requirements { // Evidence collected separately from proofs.
+    runtime *: on_failure rollback // Core_v1
+    runtime __constructor: ensures unchanged(quotas) // inferred
+    runtime __constructor: ensures unchanged(usage) // inferred
+    runtime __constructor: ensures auth_count() == 0 // inferred
+    runtime __constructor: ensures event_count() == 0 // inferred
+    runtime __constructor: ensures external_calls() == 0 // inferred
+    runtime admin: ensures unchanged(quotas) // inferred
+    runtime admin: ensures unchanged(usage) // inferred
+    runtime admin: ensures auth_count() == 0 // inferred
+    runtime admin: ensures event_count() == 0 // inferred
+    runtime admin: ensures external_calls() == 0 // inferred
+    runtime set_admin: ensures authorized(old(owner)) for invocation // Ownable
+    runtime set_admin: ensures unchanged(quotas) // inferred
+    runtime set_admin: ensures unchanged(usage) // inferred
+    runtime set_admin: ensures auth_count() == 1 // inferred
+    runtime set_admin: ensures event_count() == 0 // inferred
+    runtime set_admin: ensures external_calls() == 0 // inferred
+}
+// obligations: sha256:5e4bd69ea4ace91cf2c47ab379874189e5066c866f3fdd532bc6503172098426
