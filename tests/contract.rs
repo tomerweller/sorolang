@@ -1037,6 +1037,70 @@ fn host_executes_tagged_u32_exports() {
 }
 
 #[test]
+fn u32_power_of_two_literals_eliminate_division_and_remainder() {
+    for shift in 0..32 {
+        let n = 1u32 << shift;
+        let mut source = format!(
+            "contract Powers {{
+                pub view fn split(x: u32) -> [u32] {{ return [x / {n}, x % {n}] }}
+            }}"
+        );
+        let wasm = soro::compile(&source).unwrap();
+        for payload in Parser::new(0).parse_all(&wasm) {
+            if let Payload::CodeSectionEntry(body) = payload.unwrap() {
+                for op in body.get_operators_reader().unwrap() {
+                    assert!(!matches!(
+                        op.unwrap(),
+                        Operator::I64DivU | Operator::I64RemU
+                    ));
+                }
+            }
+        }
+        source.push_str("\ntest \"split\" {\n");
+        for x in [0, n - 1, n, n + 1, u32::MAX] {
+            source.push_str(&format!("assert split({x}) == [{}, {}]\n", x / n, x % n));
+        }
+        source.push('}');
+        assert_eq!(soro::run_tests(&source).unwrap(), 1);
+    }
+}
+
+#[test]
+fn u32_divisors_preserve_traps_and_evaluate_dividends_once() {
+    let source = r#"
+    contract Divisors {
+        instance count: u32
+        fn next() -> u32 {
+            let n = (read count ?? 0) + 1
+            write count = n
+            return n
+        }
+        pub fn once() -> [u32] {
+            return [next() / 1, next() % 1, next() / 2, next() % 8, next()]
+        }
+        pub view fn three(x: u32) -> [u32] { return [x / 3, x % 3] }
+        pub view fn div(x: u32, y: u32) -> u32 { return x / y }
+        pub view fn rem(x: u32, y: u32) -> u32 { return x % y }
+        pub view fn div_zero(x: u32) -> u32 { return x / 0 }
+        pub view fn rem_zero(x: u32) -> u32 { return x % 0 }
+    }
+    test "divisors" {
+        assert once() == [1, 0, 1, 4, 5]
+        assert three(4294967294) == [1431655764, 2]
+        assert div(19, 8) == 2
+        assert rem(19, 8) == 3
+        assert div(19, 5) == 3
+        assert rem(19, 5) == 4
+        let arith_domain = env::xdr("000000020000000100000000")
+        assert env::fails(div(19, 0)) == arith_domain
+        assert env::fails(rem(19, 0)) == arith_domain
+        assert env::fails(div_zero(19)) == arith_domain
+        assert env::fails(rem_zero(19)) == arith_domain
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
 fn packing_unsigned_words_preserves_all_bits_and_evaluation_order() {
     let source = r#"
     contract Pack {
