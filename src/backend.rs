@@ -64,10 +64,12 @@ struct Lower<'a> {
     depth: usize,
 }
 
-// These sites need no shared arithmetic helper, even in a mixed contract.
-fn u32_power_divisor(e: &Expr) -> Option<u32> {
+// Keep legacy targets byte-stable: protocol 28 has reviewed cost and
+// behavior decisions tied to exact WASM hashes (conformance/PARITY.md).
+fn u32_power_divisor(e: &Expr, protocol: u32) -> Option<u32> {
     use crate::ir::Kind;
-    if e.kind() == Kind::Checked
+    if protocol >= 30
+        && e.kind() == Kind::Checked
         && e.ty().as_str() == "u32"
         && matches!(e.op.as_str(), "/" | "%")
         && e.args[1].kind() == Kind::Value
@@ -506,7 +508,7 @@ impl Lower<'_> {
             self.push(I::LocalGet(self.locals[op]));
             return Ok(());
         }
-        if let Some(n) = u32_power_divisor(e) {
+        if let Some(n) = u32_power_divisor(e, self.protocol) {
             self.expr(&a[0])?;
             // The payload occupies bits 32..63. Keep the tag for remainder,
             // or discard it with the low payload bits and retag the quotient.
@@ -727,6 +729,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let c = &ir.contract;
     fn count_ops(
         e: &Expr,
+        protocol: u32,
         counts: &mut BTreeMap<String, usize>,
         records: &mut BTreeMap<String, usize>,
     ) {
@@ -736,7 +739,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 Kind::Construct => Some(e.op.clone()),
                 Kind::Builtin(crate::ir::Op::BufferedRange) => Some("range:buffer".into()),
                 Kind::Call | Kind::TryCall if e.args.len() <= 2 => Some("call:short".into()),
-                Kind::Checked if u32_power_divisor(e).is_some() => None,
+                Kind::Checked if u32_power_divisor(e, protocol).is_some() => None,
                 Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
                 Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => {
@@ -762,7 +765,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             }
         }
         for arg in &e.args {
-            count_ops(arg, counts, records);
+            count_ops(arg, protocol, counts, records);
         }
     }
     let mut arithmetic = BTreeMap::new();
@@ -770,7 +773,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     for f in &c.functions {
         for stmt in &f.body {
             for expr in &stmt.args {
-                count_ops(expr, &mut arithmetic, &mut records);
+                count_ops(expr, protocol, &mut arithmetic, &mut records);
             }
         }
     }

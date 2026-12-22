@@ -1038,6 +1038,23 @@ fn host_executes_tagged_u32_exports() {
 
 #[test]
 fn u32_power_of_two_literals_eliminate_division_and_remainder() {
+    fn div_rem_counts(source: &str, protocol: u32) -> (usize, usize) {
+        let wasm = soro::compile_for_protocol(source, protocol).unwrap();
+        let mut counts = (0, 0);
+        for payload in Parser::new(0).parse_all(&wasm) {
+            if let Payload::CodeSectionEntry(body) = payload.unwrap() {
+                for op in body.get_operators_reader().unwrap() {
+                    match op.unwrap() {
+                        Operator::I64DivU => counts.0 += 1,
+                        Operator::I64RemU => counts.1 += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        counts
+    }
+
     for shift in 0..32 {
         let n = 1u32 << shift;
         let mut source = format!(
@@ -1045,17 +1062,8 @@ fn u32_power_of_two_literals_eliminate_division_and_remainder() {
                 pub view fn split(x: u32) -> [u32] {{ return [x / {n}, x % {n}] }}
             }}"
         );
-        let wasm = soro::compile(&source).unwrap();
-        for payload in Parser::new(0).parse_all(&wasm) {
-            if let Payload::CodeSectionEntry(body) = payload.unwrap() {
-                for op in body.get_operators_reader().unwrap() {
-                    assert!(!matches!(
-                        op.unwrap(),
-                        Operator::I64DivU | Operator::I64RemU
-                    ));
-                }
-            }
-        }
+        assert_eq!(div_rem_counts(&source, 30), (0, 0));
+        assert_eq!(div_rem_counts(&source, 28), (1, 1));
         source.push_str("\ntest \"split\" {\n");
         for x in [0, n - 1, n, n + 1, u32::MAX] {
             source.push_str(&format!("assert split({x}) == [{}, {}]\n", x / n, x % n));
