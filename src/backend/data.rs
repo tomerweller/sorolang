@@ -28,7 +28,7 @@ impl Lower<'_> {
             ]);
         }
     }
-    pub(super) fn unpack(&mut self, fields: &[(String, String)]) {
+    pub(super) fn unpack(&mut self, fields: &[(String, String)], entry: bool) {
         let mut sorted = fields.iter().collect::<Vec<_>>();
         sorted.sort();
         let mut keys = Vec::new();
@@ -52,10 +52,25 @@ impl Lower<'_> {
         self.push(I::I64Const(((symbols as i64) << 32) | 4));
         self.ops.push(Op::ScratchVal(0));
         self.push(I::I64Const(((fields.len() as i64) << 32) | 4));
-        self.host("sparse_map_unpack_to_linear_memory");
-        for (i, (_, ty)) in sorted.iter().enumerate() {
-            self.scratch_field(i);
-            self.validate(ty);
+        self.host(if self.protocol >= 28 || !entry {
+            "sparse_map_unpack_to_linear_memory"
+        } else {
+            "map_unpack_to_linear_memory"
+        });
+        if entry {
+            // Nested validators share scratch memory. Read all siblings
+            // onto the WASM stack before calling any of them.
+            for i in (0..sorted.len()).rev() {
+                self.scratch_field(i);
+            }
+            for (_, ty) in sorted {
+                self.validate_argument(ty);
+            }
+        } else {
+            for (i, (_, ty)) in sorted.iter().enumerate() {
+                self.scratch_field(i);
+                self.validate(ty);
+            }
         }
     }
     pub(super) fn scratch_field(&mut self, i: usize) {

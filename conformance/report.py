@@ -38,7 +38,7 @@ if passed != scenarios:
     raise SystemExit(f"Unexpected or missing Stellar scenarios: {sorted(passed ^ scenarios)}")
 metrics = stellar_measurements(test.stdout)
 operations = {
-    "atomic_swap": ["swap"], "atomic_multiswap": ["multi_swap"], "timelock": ["claim"],
+    "atomic_swap": ["swap"], "atomic_multiswap": ["multi_swap"], "timelock": ["deposit", "claim"],
     "liquidity_pool": ["deposit", "swap", "withdraw"], "ttl": ["extend_temporary"],
     "token": ["mint", "transfer", "approve", "burn", "balance"],
 }

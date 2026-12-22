@@ -172,6 +172,108 @@ fn checked_projections_across_returns_and_effects() {
 }
 
 #[test]
+fn public_arguments_follow_sdk_conversion_before_storage() {
+    use soroban_sdk::{
+        Env, Error, IntoVal, Symbol, TryFromVal, Val, contracttype, testutils::storage::Persistent,
+    };
+    #[contracttype]
+    #[derive(Clone)]
+    struct Item {
+        count: u32,
+    }
+    #[contracttype]
+    #[derive(Clone)]
+    enum Choice {
+        Empty,
+        Selected(Item, bool),
+    }
+    #[contracttype]
+    #[derive(Clone)]
+    struct Request {
+        choice: Choice,
+        stamp: u32,
+    }
+
+    let wasm = soro::compile(
+        r#"contract Registry {
+        struct Item { count: u32 }
+        union Choice { Empty, Selected(Item, bool) }
+        struct Request { choice: Choice, stamp: u32 }
+        persistent saved: Request key 'saved'
+        pub fn save(value: Request) { write saved = value }
+        pub view fn load() -> Request { return read saved else trap }
+    }"#,
+    )
+    .unwrap();
+    let e = Env::default();
+    let id = e.register(wasm.as_slice(), ());
+    let symbol = |name| Symbol::new(&e, name);
+    let snapshot = || e.as_contract(&id, || e.storage().persistent().all());
+    let mut accepted = 0;
+    let choices: [Val; 7] = [
+        Choice::Selected(Item { count: 3 }, true).into_val(&e),
+        (symbol("Selected"), Item { count: 3 }, 1u32).into_val(&e),
+        (symbol("Selected"), Item { count: 3 }).into_val(&e),
+        (
+            symbol("Selected"),
+            soroban_sdk::map![&e, (symbol("count"), false)],
+            true,
+        )
+            .into_val(&e),
+        (symbol("Empty"), 4u32).into_val(&e),
+        Choice::Empty.into_val(&e),
+        ().into_val(&e),
+    ];
+    for choice in choices {
+        let input: Val = soroban_sdk::map![
+            &e,
+            (symbol("choice"), choice),
+            (symbol("stamp"), 4u32.into_val(&e))
+        ]
+        .into_val(&e);
+        let expected = Request::try_from_val(&e, &input).is_ok();
+        let before = snapshot();
+        let result =
+            e.try_invoke_contract::<(), Error>(&id, &symbol("save"), (input,).into_val(&e));
+        if expected {
+            accepted += 1;
+            result.unwrap().unwrap();
+            let stored = e.invoke_contract::<Val>(&id, &symbol("load"), soroban_sdk::vec![&e]);
+            use soroban_sdk::xdr::ToXdr;
+            assert_eq!(stored.to_xdr(&e), input.to_xdr(&e));
+        } else {
+            assert!(result.is_err());
+            assert_eq!(snapshot(), before);
+        }
+    }
+    assert_eq!(accepted, 2);
+}
+
+#[test]
+fn entry_checks_unused_shapes_and_stops_at_collections() {
+    let source = r#"contract Shapes {
+        enum Mode { Open, Closed }
+        enum Code: u32 { Ready = 3 }
+        struct Pair(Mode, Code)
+        pub fn accept(value: Pair?) -> bool { return true }
+        pub fn tuple(value: (u32, bool)) -> bool { return true }
+        pub fn lazy(values: [Pair]) -> bool { return true }
+    }
+    test "entry checks" {
+        let invalid = env::xdr("000000020000000100000006")
+        assert accept([['Open'], 3]) == true
+        assert accept(unit) == true
+        assert env::fails(accept([['Other'], 3])) == invalid
+        assert env::fails(accept([['Open'], 4])) == invalid
+        assert env::fails(accept([['Open']])) == invalid
+        assert tuple([2, true]) == true
+        assert env::fails(tuple([2, 1])) == invalid
+        assert lazy([1]) == true
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
 fn unpack_validates_records_and_preserves_cached_fields() {
     let source = r#"
     contract Records {
@@ -204,7 +306,8 @@ fn unpack_validates_records_and_preserves_cached_fields() {
         let bad_note = ['amount': 12i128, 'note': true, 'owner': a]
         let bad_key = [1: 2, 'amount': 12i128, 'owner': a]
 
-        assert inspect(full, bad_note, false) == 45i128
+        assert inspect(full, full, false) == 45i128
+        assert env::fails(inspect(full, bad_note, false)) == invalid
         assert inspect(sparse, full, false) == 12i128
         assert inspect(full, sparse, true) == 52i128
         assert env::fails(inspect(missing_owner, full, false)) == invalid

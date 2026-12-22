@@ -7,6 +7,7 @@ mod builtins;
 mod calls;
 mod constant;
 mod data;
+mod entry;
 mod fixed;
 mod integers;
 mod native;
@@ -48,6 +49,7 @@ enum Conversion {
 struct Lower<'a> {
     protocol: u32,
     contract: &'a Contract,
+    validators: &'a mut Vec<String>,
     func: &'a Func,
     locals: BTreeMap<String, u32>,
     slots: u32,
@@ -538,7 +540,7 @@ impl Lower<'_> {
             self.locals.insert(n.clone(), i);
             if f.public {
                 self.push(I::LocalGet(i));
-                self.validate(t);
+                self.validate_argument(t);
             }
         }
         let mut scopes = Vec::new();
@@ -788,7 +790,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             index
         })
     };
-    let mut helpers = BTreeMap::new();
+    let mut validators = Vec::new();
     for f in &c.functions {
         if f.public {
             specs.extend(spec::function(c, f)?);
@@ -800,6 +802,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             depth: 0,
             arithmetic: &arithmetic,
             contract: c,
+            validators: &mut validators,
             func: f,
             locals: BTreeMap::new(),
             slots: 0,
@@ -808,19 +811,43 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             scratch: &mut scratch,
         }
         .lower()?;
-        for op in &ops {
+        bodies.push((f.params.len(), slots, ops));
+    }
+    // Each validator may enqueue further types. Emit each shape once, even
+    // when several entry points share a deeply nested record.
+    while let Some(ty) = validators.get(bodies.len() - c.functions.len()).cloned() {
+        let mut lower = Lower {
+            protocol,
+            records: &records,
+            fields: BTreeMap::new(),
+            depth: 0,
+            arithmetic: &arithmetic,
+            contract: c,
+            validators: &mut validators,
+            func: &c.functions[0],
+            locals: BTreeMap::new(),
+            slots: 1,
+            ops: vec![],
+            literals: &mut literals,
+            scratch: &mut scratch,
+        };
+        lower.argument_body(&ty);
+        bodies.push((1, lower.slots - 1, lower.ops));
+    }
+    let mut helpers = BTreeMap::new();
+    for (_, _, ops) in &bodies {
+        for op in ops {
             if let Op::Convert(kind) = op {
                 if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
                     for conversion in [Conversion::Widen, Conversion::Narrow] {
-                        let idx = (c.functions.len() + helpers.len()) as u32;
+                        let idx = (bodies.len() + helpers.len()) as u32;
                         helpers.entry(conversion).or_insert(idx);
                     }
                 }
-                let index = c.functions.len() + helpers.len();
+                let index = bodies.len() + helpers.len();
                 helpers.entry(*kind).or_insert(index as u32);
             }
         }
-        bodies.push((f.params.len(), slots, ops));
     }
     let mut ordered = helpers.iter().collect::<Vec<_>>();
     ordered.sort_by_key(|(_, index)| **index);
@@ -843,6 +870,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             depth: 0,
             arithmetic: &arithmetic,
             contract: c,
+            validators: &mut validators,
             func: &c.functions[0],
             locals: BTreeMap::new(),
             slots: arity,
@@ -874,7 +902,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.host("vec_new_from_linear_memory");
         } else if let Conversion::Unpack(index) = kind {
             let fields = c.records.values().nth(index).unwrap();
-            lower.unpack(fields);
+            lower.unpack(fields, false);
         } else if let Conversion::Record(index) = kind {
             let (name, fields) = c.records.iter().nth(index).unwrap();
             lower.record(name, fields);

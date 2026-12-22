@@ -1,7 +1,7 @@
 use super::*;
 use crate::ir::{Kind, Op as B};
 
-fn val(x: usize) -> I<'static> {
+pub(super) fn val(x: usize) -> I<'static> {
     I::I64Const(((x as i64) << 32) | 4)
 }
 
