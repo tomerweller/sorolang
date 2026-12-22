@@ -72,6 +72,18 @@ test "stable pool with balanced reserves" {
     mock(plane,'get',[pools],[row])
     assert get_liquidity(pools) == [xdr("0000000b00000000000000000000000000000000000000000000000000000000a70734e4")]
 }
+test "unequal reserves cross the immediate integer boundary" {
+    mock auth
+    let admin = address(1)
+    let plane = address(2)
+    let pools = [address(3)]
+    assert init_admin(admin) == unit
+    assert set_pools_plane(admin,plane) == unit
+    // As the input shrinks, c crosses 2^55 in the 8:12 direction.
+    let row = ['stable',[30u128,2000u128,0u128,2000u128,0u128],[8000000000u128,12000000000u128]]
+    mock(plane,'get',[pools],[row])
+    assert get_liquidity(pools) == [xdr("0000000b00000000000000000000000000000000000000000000000000000000cba23053")]
+}
 test "three balanced coins include all six directions" {
     mock auth
     let admin = address(1)
