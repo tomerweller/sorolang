@@ -39,23 +39,6 @@ impl Lower<'_> {
         ]);
     }
 
-    fn double(&mut self, p: Pair) {
-        self.seq([
-            I::LocalGet(p.hi),
-            I::I64Const(1),
-            I::I64Shl,
-            I::LocalGet(p.lo),
-            I::I64Const(63),
-            I::I64ShrU,
-            I::I64Or,
-            I::LocalSet(p.hi),
-            I::LocalGet(p.lo),
-            I::I64Const(1),
-            I::I64Shl,
-            I::LocalSet(p.lo),
-        ]);
-    }
-
     fn combine(&mut self, a: Pair, b: Pair, r: Pair, add: bool) {
         let op = if add { I::I64Add } else { I::I64Sub };
         self.seq([I::LocalGet(a.hi), I::LocalGet(b.hi), op.clone()]);
@@ -181,9 +164,8 @@ impl Lower<'_> {
 
     pub(super) fn native_signed(&mut self) {
         let (a, b, r) = (self.pair(), self.pair(), self.pair());
-        for (arg, p) in [(0, a), (1, b)] {
-            self.unpack_signed(arg, p);
-        }
+        self.unpack_signed(0, a);
+        self.unpack_signed(1, b);
         self.push(I::Block(BlockType::Empty));
         for (op, key) in [(b'+', "i128+"), (b'-', "i128-")] {
             if !self.arithmetic.contains_key(key) {
@@ -206,14 +188,15 @@ impl Lower<'_> {
             self.trap_if();
             self.seq([I::Br(1), I::End]);
         }
-        if self.arithmetic.contains_key("i128*") {
-            self.signed_product_or_quotient(a, b, r);
+        let [mul, div, rem] = ["i128*", "i128/", "i128%"].map(|k| self.arithmetic.contains_key(k));
+        if mul || div || rem {
+            self.signed_product_or_quotient(a, b, r, mul, div || rem);
         }
         self.push(I::End);
         self.pack_signed(r);
     }
 
-    fn signed_product_or_quotient(&mut self, a: Pair, b: Pair, r: Pair) {
+    fn signed_product_or_quotient(&mut self, a: Pair, b: Pair, r: Pair, mul: bool, divide: bool) {
         let sign = self.slot();
         self.seq([
             I::LocalGet(a.hi),
@@ -221,23 +204,39 @@ impl Lower<'_> {
             I::I64Xor,
             I::LocalSet(sign),
         ]);
-        self.opcode(b'%');
-        self.seq([
-            I::If(BlockType::Empty),
-            I::LocalGet(a.hi),
-            I::LocalSet(sign),
-            I::End,
-        ]);
+        if self.arithmetic.contains_key("i128%") {
+            self.opcode(b'%');
+            self.seq([
+                I::If(BlockType::Empty),
+                I::LocalGet(a.hi),
+                I::LocalSet(sign),
+                I::End,
+            ]);
+        }
         for p in [a, b] {
             self.seq([I::LocalGet(p.hi), I::I64Const(0), I::I64LtS]);
             self.negate_if(p);
         }
-        self.opcode(b'*');
-        self.push(I::If(BlockType::Empty));
-        self.multiply_magnitudes(a, b, r);
-        self.push(I::Else);
-        self.divide_magnitudes(a, b, r);
-        self.push(I::End);
+        if mul && divide {
+            self.opcode(b'*');
+            self.push(I::If(BlockType::Empty));
+        }
+        if mul {
+            self.multiply_magnitudes(a, b, r);
+        }
+        if mul && divide {
+            self.push(I::Else);
+        }
+        if divide {
+            self.divide_magnitudes(a, b, r);
+        }
+        if mul && divide {
+            self.push(I::End);
+        }
+        self.apply_sign(r, sign);
+    }
+
+    fn apply_sign(&mut self, r: Pair, sign: u32) {
         // Magnitudes above MAX are invalid except exactly 2^127 when negative.
         self.seq([
             I::LocalGet(r.hi),
@@ -245,8 +244,9 @@ impl Lower<'_> {
             I::I64LtS,
             I::If(BlockType::Empty),
             I::LocalGet(r.hi),
-            I::I64Const(i64::MIN),
-            I::I64Xor,
+            // The sign bit is set. Check all remaining bits.
+            I::I64Const(1),
+            I::I64Shl,
             I::LocalGet(r.lo),
             I::I64Or,
             I::I64Const(0),
@@ -290,8 +290,48 @@ impl Lower<'_> {
         self.host("obj_from_i128_pieces");
     }
 
+    fn digit(&mut self, word: u32, upper: bool) {
+        self.push(I::LocalGet(word));
+        if upper {
+            self.seq([I::I64Const(32), I::I64ShrU]);
+        } else {
+            self.seq([I::I32WrapI64, I::I64ExtendI32U]);
+        }
+    }
+
+    // Compute a * digit + acc. Each partial sum is at most
+    // (2^32-1)^2 + 2*(2^32-1) = 2^64-1, including the incoming carry.
+    fn multiply_digit(&mut self, a: Pair, digit: u32, acc: Pair, add: bool) -> u32 {
+        let carry = self.slot();
+        for (src, dst) in [(a.lo, acc.lo), (a.hi, acc.hi)] {
+            for upper in [false, true] {
+                self.digit(src, upper);
+                self.seq([I::LocalGet(digit), I::I64Mul]);
+                if add {
+                    self.digit(dst, upper);
+                    self.push(I::I64Add);
+                }
+                if upper || src == a.hi {
+                    self.seq([I::LocalGet(carry), I::I64Const(32), I::I64ShrU, I::I64Add]);
+                }
+                self.push(I::LocalTee(carry));
+                if upper {
+                    self.seq([I::I64Const(32), I::I64Shl, I::I64Or, I::LocalSet(dst)]);
+                } else {
+                    self.seq([I::I32WrapI64, I::I64ExtendI32U]);
+                }
+            }
+        }
+        self.seq([
+            I::LocalGet(carry),
+            I::I64Const(32),
+            I::I64ShrU,
+            I::LocalSet(carry),
+        ]);
+        carry
+    }
+
     fn multiply_magnitudes(&mut self, a: Pair, b: Pair, r: Pair) {
-        // A product fitting one word needs no carry propagation.
         self.seq([
             I::LocalGet(a.hi),
             I::LocalGet(b.hi),
@@ -311,133 +351,330 @@ impl Lower<'_> {
             I::I64Mul,
             I::LocalSet(r.lo),
             I::Else,
-            I::Loop(BlockType::Empty),
-            I::LocalGet(b.lo),
-            I::I64Const(1),
-            I::I64And,
-            I::I32WrapI64,
-            I::If(BlockType::Empty),
-            I::LocalGet(a.hi),
-            I::I64Const(0),
-            I::I64LtS,
-            I::LocalGet(r.hi),
-            I::LocalGet(r.lo),
-            I::I64Or,
-            I::I64Const(0),
-            I::I64Ne,
-            I::I32And,
         ]);
-        self.trap_if();
-        self.combine(r, a, r, true);
+        let hi = self.pair();
+        self.full_product(b, a, hi);
         self.seq([
-            I::End,
-            I::LocalGet(b.lo),
-            I::I64Const(1),
-            I::I64ShrU,
-            I::LocalGet(b.hi),
-            I::I64Const(63),
-            I::I64Shl,
-            I::I64Or,
-            I::LocalTee(b.lo),
-            I::LocalGet(b.hi),
-            I::I64Const(1),
-            I::I64ShrU,
-            I::LocalTee(b.hi),
+            I::LocalGet(hi.lo),
+            I::LocalGet(hi.hi),
             I::I64Or,
             I::I64Eqz,
-            I::BrIf(1),
-            I::LocalGet(a.hi),
-            I::I64Const(0),
-            I::I64LtS,
+            I::I32Eqz,
         ]);
         self.trap_if();
-        self.double(a);
-        self.seq([I::Br(0), I::End, I::End]);
+        self.seq([
+            I::LocalGet(b.hi),
+            I::LocalSet(r.hi),
+            I::LocalGet(b.lo),
+            I::LocalSet(r.lo),
+            I::End,
+        ]);
+    }
+
+    fn full_product(&mut self, lo: Pair, a: Pair, hi: Pair) {
+        // Consume one digit of lo per iteration, replacing it with one
+        // product digit. After four iterations hi:lo is the full product.
+        let digit = self.slot();
+        let count = self.start_loop(4);
+        self.digit(lo.lo, false);
+        self.push(I::LocalSet(digit));
+        let carry = self.multiply_digit(a, digit, hi, true);
+        for (dst, src) in [
+            (lo.lo, lo.hi),
+            (lo.hi, hi.lo),
+            (hi.lo, hi.hi),
+            (hi.hi, carry),
+        ] {
+            self.seq([
+                I::LocalGet(dst),
+                I::I64Const(32),
+                I::I64ShrU,
+                I::LocalGet(src),
+                I::I64Const(32),
+                I::I64Shl,
+                I::I64Or,
+                I::LocalSet(dst),
+            ]);
+        }
+        self.end_loop(count);
     }
 
     fn divide_magnitudes(&mut self, a: Pair, b: Pair, r: Pair) {
-        // Keep the host failure type for division by zero. A WASM divide
-        // would report WasmVm/ArithDomain rather than Object/ArithDomain.
-        self.seq([I::LocalGet(b.hi), I::LocalGet(b.lo), I::I64Or, I::I64Eqz]);
-        if self.arithmetic.get("i128/").is_some_and(|&n| n >= 8) {
-            // The existing fixed-point fast path divides two immediates
-            // directly. Preserve its WASM trap for that case only.
+        self.check_divisor(b, false);
+        let div = self.arithmetic.contains_key("i128/");
+        let rem = self.arithmetic.contains_key("i128%");
+        self.seq([
+            I::LocalGet(a.hi),
+            I::LocalGet(b.hi),
+            I::I64Or,
+            I::I64Eqz,
+            I::If(BlockType::Empty),
+        ]);
+        if div && rem {
+            self.opcode(b'%');
+            self.push(I::If(BlockType::Result(I64)));
+        }
+        if rem {
+            self.seq([I::LocalGet(a.lo), I::LocalGet(b.lo), I::I64RemU]);
+        }
+        if div && rem {
+            self.push(I::Else);
+        }
+        if div {
+            self.seq([I::LocalGet(a.lo), I::LocalGet(b.lo), I::I64DivU]);
+        }
+        if div && rem {
+            self.push(I::End);
+        }
+        self.seq([I::LocalSet(r.lo), I::Else]);
+        self.divide_digits(None, a, b, r);
+        if div && rem {
+            self.opcode(b'/');
+            self.push(I::If(BlockType::Empty));
+        }
+        if div {
+            self.seq([
+                I::LocalGet(a.lo),
+                I::LocalSet(r.lo),
+                I::LocalGet(a.hi),
+                I::LocalSet(r.hi),
+            ]);
+        }
+        if div && rem {
+            self.push(I::End);
+        }
+        self.push(I::End);
+    }
+
+    // Return x >> shift when the result fits one word and 1 <= shift <= 96.
+    // WASM masks shift counts to six bits, including on the high-only path.
+    fn prefix(&mut self, x: Pair, shift: u32) {
+        self.seq([
+            I::LocalGet(shift),
+            I::I64Const(64),
+            I::I64GeU,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(x.hi),
+            I::LocalGet(shift),
+            I::I64ShrU,
+            I::Else,
+            I::LocalGet(x.hi),
+            I::I64Const(64),
+            I::LocalGet(shift),
+            I::I64Sub,
+            I::I64Shl,
+            I::LocalGet(x.lo),
+            I::LocalGet(shift),
+            I::I64ShrU,
+            I::I64Or,
+            I::End,
+        ]);
+    }
+
+    // Shift one base-2^32 digit into the low end of a two-word register.
+    fn append_digit(&mut self, x: Pair, digit: u32) {
+        self.seq([I::LocalGet(x.hi), I::I64Const(32), I::I64Shl]);
+        self.digit(x.lo, true);
+        self.seq([
+            I::I64Or,
+            I::LocalSet(x.hi),
+            I::LocalGet(x.lo),
+            I::I64Const(32),
+            I::I64Shl,
+            I::LocalGet(digit),
+            I::I64Or,
+            I::LocalSet(x.lo),
+        ]);
+    }
+
+    // Long division in base B=2^32. Shift the dividend out of high:low,
+    // replacing the consumed digits with quotient digits. r starts at zero.
+    fn divide_digits(&mut self, high: Option<Pair>, low: Pair, d: Pair, r: Pair) {
+        let shift = self.slot();
+        let divisor = self.slot();
+        let digit = self.slot();
+        let q = self.slot();
+        // For a multi-digit divisor, keep its leading 32 bits and round up.
+        self.seq([
+            I::LocalGet(d.hi),
+            I::I64Eqz,
+            I::If(BlockType::Result(I64)),
+            I::I64Const(32),
+            I::LocalGet(d.lo),
+            I::I64Clz,
+            I::I64Sub,
+            I::Else,
+            I::I64Const(96),
+            I::LocalGet(d.hi),
+            I::I64Clz,
+            I::I64Sub,
+            I::End,
+            I::LocalTee(shift),
+            I::I64Const(0),
+            I::I64GtS,
+            I::If(BlockType::Empty),
+        ]);
+        self.prefix(d, shift);
+        self.seq([I::I64Const(1), I::I64Add, I::LocalSet(divisor), I::End]);
+        let Some(h) = high else {
+            let count = self.start_loop(4);
+            self.digit(low.hi, true);
+            self.push(I::LocalSet(digit));
+            self.divide_digit(d, r, digit, q, shift, divisor);
+            self.append_digit(low, q);
+            self.end_loop(count);
+            return;
+        };
+        // A nonzero high quotient cannot narrow. Skip the upper four
+        // digits entirely if they are already a valid remainder.
+        self.less_unsigned(h, d);
+        self.seq([
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(h.lo),
+            I::LocalSet(r.lo),
+            I::LocalGet(h.hi),
+            I::LocalSet(r.hi),
+            I::I64Const(4),
+            I::Else,
+            I::LocalGet(3),
+            I::I64Eqz,
+        ]);
+        self.trap_if();
+        self.seq([I::I64Const(8), I::End]);
+        let count = self.slot();
+        self.seq([I::LocalSet(count), I::Loop(BlockType::Empty)]);
+        self.seq([
+            I::LocalGet(count),
+            I::I64Const(4),
+            I::I64GtU,
+            I::If(BlockType::Result(I64)),
+        ]);
+        self.digit(h.hi, true);
+        self.seq([I::I64Const(0), I::LocalSet(q)]);
+        self.append_digit(h, q);
+        self.push(I::Else);
+        self.digit(low.hi, true);
+        self.push(I::End);
+        self.push(I::LocalSet(digit));
+        self.divide_digit(d, r, digit, q, shift, divisor);
+        self.seq([
+            I::LocalGet(count),
+            I::I64Const(4),
+            I::I64LeU,
+            I::If(BlockType::Empty),
+        ]);
+        self.append_digit(low, q);
+        self.push(I::End);
+        self.end_loop(count);
+    }
+
+    // Set q and r to the quotient and remainder of (r*B + digit) / d.
+    // A zero prefix marks a single-digit divisor, where u64 suffices.
+    fn divide_digit(&mut self, d: Pair, r: Pair, digit: u32, q: u32, shift: u32, divisor: u32) {
+        let top = self.slot();
+        let product = self.pair();
+        self.seq([
+            I::LocalGet(divisor),
+            I::I64Eqz,
+            I::If(BlockType::Empty),
+            I::LocalGet(r.lo),
+            I::I64Const(32),
+            I::I64Shl,
+            I::LocalGet(digit),
+            I::I64Or,
+            I::LocalTee(top),
+            I::LocalGet(d.lo),
+            I::I64DivU,
+            I::LocalSet(q),
+            I::LocalGet(top),
+            I::LocalGet(d.lo),
+            I::I64RemU,
+            I::LocalSet(r.lo),
+            I::Else,
+        ]);
+        // At scale 2^shift, floor(r / 2^shift) underestimates the exact
+        // numerator (r + digit/B) by less than one unit, and divisor
+        // overestimates d by at most one. Since d / 2^shift >= B/2 and
+        // r < d, the quotient estimate is low by at most four.
+        self.prefix(r, shift);
+        self.seq([
+            I::I64Const(32),
+            I::I64Shl,
+            I::LocalGet(divisor),
+            I::I64DivU,
+            I::LocalSet(q),
+        ]);
+        self.digit(r.hi, true);
+        self.push(I::LocalSet(top));
+        self.append_digit(r, digit);
+        let carry = self.multiply_digit(d, q, product, false);
+        self.seq([I::LocalGet(top), I::LocalGet(carry), I::I64Sub]);
+        self.less_unsigned(r, product);
+        self.seq([I::I64ExtendI32U, I::I64Sub, I::LocalSet(top)]);
+        self.combine(r, product, r, false);
+        // Retain the extra digit above bit 127 until r < d again.
+        self.seq([
+            I::Block(BlockType::Empty),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(top),
+            I::I64Eqz,
+        ]);
+        self.less_unsigned(r, d);
+        self.seq([I::I32And, I::BrIf(1), I::LocalGet(top)]);
+        self.less_unsigned(r, d);
+        self.seq([I::I64ExtendI32U, I::I64Sub, I::LocalSet(top)]);
+        self.combine(r, d, r, false);
+        self.seq([
+            I::LocalGet(q),
+            I::I64Const(1),
+            I::I64Add,
+            I::LocalSet(q),
+            I::Br(0),
+            I::End,
+            I::End,
+            I::End,
+        ]);
+    }
+
+    fn check_divisor(&mut self, d: Pair, product: bool) {
+        // Preserve the host error identity without sending operands to the
+        // host. Only the exceptional path calls the host, with two zeroes.
+        self.seq([
+            I::LocalGet(d.hi),
+            I::LocalGet(d.lo),
+            I::I64Or,
+            I::I64Eqz,
+            I::If(BlockType::Empty),
+        ]);
+        if !product && self.arithmetic.get("i128/").is_some_and(|&n| n >= 8) {
+            // The former shared immediate division trapped in WASM.
             self.opcode(b'/');
             self.seq([
                 I::LocalGet(0),
-                I::LocalGet(1),
-                I::I64Or,
                 I::I64Const(64),
                 I::I64And,
                 I::I64Eqz,
                 I::I32And,
-                I::I32Eqz,
-                I::I32And,
             ]);
+            self.push(I::BrIf(0));
         }
-        self.seq([I::If(BlockType::Empty), I::I64Const(13), I::I64Const(13)]);
+        self.seq([I::I64Const(13), I::I64Const(13)]);
         self.host("i256_div");
         self.seq([I::Unreachable, I::End]);
-        self.seq([
-            I::LocalGet(a.hi),
-            I::LocalGet(b.hi),
-            I::I64Or,
-            I::I64Eqz,
-            I::If(BlockType::Empty),
-        ]);
-        self.opcode(b'%');
-        self.seq([
-            I::If(BlockType::Result(I64)),
-            I::LocalGet(a.lo),
-            I::LocalGet(b.lo),
-            I::I64RemU,
-            I::Else,
-            I::LocalGet(a.lo),
-            I::LocalGet(b.lo),
-            I::I64DivU,
-            I::End,
-            I::LocalSet(r.lo),
-            I::Else,
-        ]);
-        // Shift dividend bits out of a, replacing them with quotient bits.
-        // r < b <= 2^127 before each step, so doubling cannot wrap.
+    }
+
+    fn start_loop(&mut self, count: i64) -> u32 {
         let bits = self.slot();
         self.seq([
-            I::I64Const(128),
+            I::I64Const(count),
             I::LocalSet(bits),
             I::Loop(BlockType::Empty),
         ]);
-        self.double(r);
+        bits
+    }
+
+    fn end_loop(&mut self, bits: u32) {
         self.seq([
-            I::LocalGet(r.lo),
-            I::LocalGet(a.hi),
-            I::I64Const(63),
-            I::I64ShrU,
-            I::I64Or,
-            I::LocalSet(r.lo),
-        ]);
-        self.double(a);
-        self.seq([
-            I::LocalGet(r.hi),
-            I::LocalGet(b.hi),
-            I::I64GtU,
-            I::LocalGet(r.hi),
-            I::LocalGet(b.hi),
-            I::I64Eq,
-            I::LocalGet(r.lo),
-            I::LocalGet(b.lo),
-            I::I64GeU,
-            I::I32And,
-            I::I32Or,
-            I::If(BlockType::Empty),
-        ]);
-        self.combine(r, b, r, false);
-        self.seq([
-            I::LocalGet(a.lo),
-            I::I64Const(1),
-            I::I64Or,
-            I::LocalSet(a.lo),
-            I::End,
             I::LocalGet(bits),
             I::I64Const(1),
             I::I64Sub,
@@ -446,16 +683,64 @@ impl Lower<'_> {
             I::BrIf(0),
             I::End,
         ]);
-        self.opcode(b'/');
+    }
+
+    pub(super) fn native_product(&mut self) {
+        let (lo, y, d, hi, r) = (
+            self.pair(),
+            self.pair(),
+            self.pair(),
+            self.pair(),
+            self.pair(),
+        );
+        let sign = self.slot();
+        for (arg, p) in [(0, lo), (1, y), (2, d)] {
+            self.unpack_signed(arg, p);
+        }
+        let divisor_sign = self.slot();
+        self.check_divisor(d, true);
         self.seq([
-            I::If(BlockType::Empty),
-            I::LocalGet(a.lo),
-            I::LocalSet(r.lo),
-            I::LocalGet(a.hi),
-            I::LocalSet(r.hi),
-            I::End,
-            I::End,
+            I::LocalGet(lo.hi),
+            I::LocalGet(y.hi),
+            I::I64Xor,
+            I::LocalSet(sign),
+            I::LocalGet(d.hi),
+            I::LocalSet(divisor_sign),
         ]);
+        for p in [lo, y, d] {
+            self.seq([I::LocalGet(p.hi), I::I64Const(0), I::I64LtS]);
+            self.negate_if(p);
+        }
+        self.full_product(lo, y, hi);
+        self.divide_digits(Some(hi), lo, d, r);
+        self.seq([
+            I::LocalGet(3),
+            I::I64Eqz,
+            I::If(BlockType::Empty),
+            I::LocalGet(sign),
+            I::LocalGet(divisor_sign),
+            I::I64Xor,
+            I::LocalSet(sign),
+        ]);
+        self.apply_sign(lo, sign);
+        self.pack_signed(lo);
+        self.seq([I::Return, I::End]);
+        // Euclidean remainder uses |d| - r for a negative, nonexact product.
+        self.seq([
+            I::LocalGet(sign),
+            I::I64Const(0),
+            I::I64LtS,
+            I::LocalGet(r.hi),
+            I::LocalGet(r.lo),
+            I::I64Or,
+            I::I64Eqz,
+            I::I32Eqz,
+            I::I32And,
+            I::If(BlockType::Empty),
+        ]);
+        self.combine(d, r, r, false);
+        self.push(I::End);
+        self.pack_signed(r);
     }
 
     pub(super) fn native_sqrt(&mut self) {

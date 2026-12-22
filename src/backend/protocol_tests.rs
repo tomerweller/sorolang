@@ -141,6 +141,59 @@ fn soroswap_replay_uses_the_pinned_host_interface() {
 }
 
 #[test]
+fn signed_arithmetic_uses_i256_only_to_raise_a_zero_divisor_error() {
+    use wasmparser::Operator::{Call, I64Const, Unreachable};
+    for expr in [
+        "x*y",
+        "x/y",
+        "x%y",
+        "sqrt(x)",
+        "mul_div(x,y,d)",
+        "mul_rem(x,y,d)",
+        "(x+y)*(x-y)/d + sqrt(x) + mul_rem(x,y,d)",
+    ] {
+        let src =
+            format!("contract C {{ pub fn f(x:i128,y:i128,d:i128)->i128 {{ return {expr} }} }}");
+        for protocol in [20, 28, 30] {
+            let wasm = compile(&src, protocol).unwrap();
+            let names = imports(&wasm, protocol);
+            for payload in Parser::new(0).parse_all(&wasm) {
+                if let Payload::CodeSectionEntry(body) = payload.unwrap() {
+                    let ops = body
+                        .get_operators_reader()
+                        .unwrap()
+                        .into_iter()
+                        .collect::<Result<Vec<_>, _>>()
+                        .unwrap();
+                    for (i, op) in ops.iter().enumerate() {
+                        let Call { function_index } = op else {
+                            continue;
+                        };
+                        if let Some(name) = names.get(*function_index as usize)
+                            && name.contains("i256")
+                        {
+                            assert_eq!(*name, "i256_div");
+                            assert!(
+                                matches!(
+                                    &ops[i - 2..=i + 1],
+                                    [
+                                        I64Const { value: 13 },
+                                        I64Const { value: 13 },
+                                        Call { .. },
+                                        Unreachable
+                                    ]
+                                ),
+                                "{expr}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn additive_i128_preserves_checked_results_without_wide_imports() {
     let values = [
         i128::MIN,

@@ -105,53 +105,6 @@ impl Lower<'_> {
         Ok(())
     }
 
-    // Sign-extend each i128 to i256. Even the largest product fits, and
-    // checking both discarded limbs against the sign catches MIN / -1.
-    pub(super) fn wide(&mut self, e: &Expr) -> Result<()> {
-        if e.op != "%"
-            && self
-                .arithmetic
-                .get(&format!("i128{}", e.op))
-                .is_some_and(|&n| n >= 8)
-        {
-            for arg in &e.args {
-                self.expr(arg)?;
-            }
-            self.ops.push(Op::Convert(Conversion::Signed(
-                e.op.chars().next().unwrap(),
-            )));
-            return Ok(());
-        }
-        for arg in &e.args {
-            self.expr(arg)?;
-            self.ops.push(Op::Convert(Conversion::Widen));
-        }
-        if e.op == "%" {
-            // Signed remainder follows truncating division. Stay wide for MIN % -1.
-            let (x, y) = (self.slot(), self.slot());
-            self.seq([
-                I::LocalSet(y),
-                I::LocalTee(x),
-                I::LocalGet(x),
-                I::LocalGet(y),
-            ]);
-            self.host("i256_div");
-            self.push(I::LocalGet(y));
-            self.host("i256_mul");
-            self.host("i256_sub");
-        } else {
-            self.host(match e.op.as_str() {
-                "+" => "i256_add",
-                "-" => "i256_sub",
-                "*" => "i256_mul",
-                "/" => "i256_div",
-                _ => unreachable!(),
-            });
-        }
-        self.ops.push(Op::Convert(Conversion::Narrow));
-        Ok(())
-    }
-
     pub(super) fn convert(&mut self, kind: Conversion) {
         let (value, high) = (self.slot(), self.slot());
         // The small unsigned forms carry the same 56-bit body. Objects need

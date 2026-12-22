@@ -12,6 +12,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `contract`, `--lib translation`, `verification` | Host execution, exported signatures, independent arithmetic translation checks and unified verification |
 | `mutation` | Contract mutation reports: test and native spec detections, inferred-only observations, discarded properties and the shared budget for root code, imports and policy guards |
 | `syntax`, `language`, `calls`, `modules` | Types, arithmetic, recoverable calls, module expansion and policy checks |
+| `i128_costs` | Per-invocation CPU and memory limits for signed arithmetic, including full-width operands, wide products and traps. Run with `-- --nocapture` for the individual measurements. |
 | `tools`, `examples` | Formatter and runner behavior; deterministic compilation, WASM validation and rejection of inline tests in example contracts |
 | `token`, `nft`, `identity`, `compliance` | Contract behavior and interactions on the host |
 | `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for the [Stellar and OpenZeppelin inventories](../conformance/README.md#native-soro-tests) |
