@@ -9,11 +9,18 @@ work = root / "target/mutations/work"
 sign = """I::LocalTee(high),
                 I::I64Const(63),
                 I::I64ShrS,"""
+limb_sign = """I::LocalTee(p.lo),
+            I::I64Const(63),
+            I::I64ShrS,"""
+sqrt_bit = """I::LocalGet(root),
+            I::I64Add,
+            I::I64GeU,"""
 
 mutants = [
     ("backend.rs", "I::I64Const(u32::MAX as i64)", "I::I64Const(-1)", "critical", "critical overflow"),
     ("backend/calls.rs", sign, sign.replace("ShrS", "ShrU"), "critical", "critical sign"),
-    ("backend/native.rs", sign.replace("high", "p.lo"), sign.replace("high", "p.lo").replace("ShrS", "ShrU"), "critical", "critical limb sign"),
+    ("backend/native.rs", limb_sign, limb_sign.replace("ShrS", "ShrU"), "critical", "critical limb sign"),
+    ("backend/native.rs", sqrt_bit, sqrt_bit.replace("GeU", "GtU"), "square_root_covers_small_and_object_boundaries", "sqrt("),
     ("backend/data.rs", '">=" => I::I64GeU', '">=" => I::I64GtU', "critical", "critical branch"),
     ("backend.rs", 'self.host("require_auth")', '', "authorization_is_scoped_and_state_is_per_address", 'call("increment"'),
     ("backend.rs", "self.call_args(&s.args[1..])?", "self.call_args(&s.args[1..].iter().rev().cloned().collect::<Vec<_>>())?", "signed_swaps", "left == right"),
@@ -26,6 +33,7 @@ mutants = [
 
 def suite_for(test):
     return {"authorization_is_scoped_and_state_is_per_address": "language",
+            "square_root_covers_small_and_object_boundaries": "calls",
             "recoverable_call_outcomes": "calls"}.get(test, "correctness")
 
 
