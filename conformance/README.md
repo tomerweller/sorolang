@@ -92,8 +92,8 @@ The [raw vectors](benchmarks.json) are in `resources`, Soro first, in
 `resourceFields` order. The summary combines memory and disk reads only
 after checking each separately. Blend tests gate the same 16
 [resource fields](../src/test_runner/meter/resources.rs) per invocation,
-including rejected calls and four deployments. `status.py` checks the
-ordered records against the CPU and memory traces for the 158 calls
+including rejected calls and five deployments. `status.py` checks the
+ordered records against the CPU and memory traces for the 203 calls
 after deployment. Run `python3 -m unittest discover -s conformance`
 for negative controls.
 
