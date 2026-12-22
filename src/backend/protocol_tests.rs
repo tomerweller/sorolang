@@ -347,6 +347,22 @@ fn legacy_deploy_requires_provably_empty_arguments() {
 }
 
 #[test]
+fn record_arguments_use_the_target_protocols_map_encoding() {
+    let src = "contract C {
+        struct Order { amount: i128, owner: Address }
+        pub fn accept(order: Order) -> bool { return true }
+    }";
+    for (protocol, unpack) in [
+        (27, "map_unpack_to_linear_memory"),
+        (28, "sparse_map_unpack_to_linear_memory"),
+        (30, "sparse_map_unpack_to_linear_memory"),
+    ] {
+        let wasm = compile(src, protocol).unwrap();
+        assert!(imports(&wasm, protocol).contains(&unpack));
+    }
+}
+
+#[test]
 fn unpack_requires_protocol_28() {
     let src = "contract C {
         struct Order { amount: i128, owner: Address }

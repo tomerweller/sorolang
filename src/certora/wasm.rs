@@ -651,44 +651,92 @@ pub(super) fn assemble(
 
 // Soroban linear-memory offsets and counts are tagged U32 values, not raw
 // WASM addresses. Only direct, statically bounded buffers can be certified.
-fn check_host_buffers(name: &str, args: &[Option<i64>]) -> std::result::Result<(), String> {
-    let unknown = || format!("cannot isolate Certora rule memory from {name} buffers");
-    let u32_val = |index: usize| {
-        args.get(index)
-            .copied()
-            .flatten()
-            .filter(|word| *word as u32 == 4)
-            .map(|word| (word as u64) >> 32)
-            .ok_or_else(unknown)
-    };
-    let buffer = |start, width| {
-        if u32_val(start)? + u32_val(start + 1)? * width > RULE_DATA_BASE as u64 {
-            return Err(format!("{name} buffer overlaps Certora rule memory"));
+#[derive(Default)]
+struct MapBuffers<'a> {
+    data: &'a [u8],
+    descriptor_end: u64,
+    first_write: Option<u64>,
+}
+
+impl MapBuffers<'_> {
+    fn write(&mut self, address: u64) {
+        self.first_write = Some(self.first_write.map_or(address, |old| old.min(address)));
+    }
+
+    fn check(&mut self, name: &str, args: &[Option<i64>]) -> std::result::Result<(), String> {
+        let unknown = || format!("cannot isolate Certora rule memory from {name} buffers");
+        let u32_val = |index: usize| {
+            args.get(index)
+                .copied()
+                .flatten()
+                .filter(|word| *word as u32 == 4)
+                .map(|word| (word as u64) >> 32)
+                .ok_or_else(unknown)
+        };
+        let buffer = |start, width| {
+            if u32_val(start)? + u32_val(start + 1)? * width > RULE_DATA_BASE as u64 {
+                return Err(format!("{name} buffer overlaps Certora rule memory"));
+            }
+            Ok(())
+        };
+        match name {
+            "bytes_new_from_linear_memory"
+            | "symbol_new_from_linear_memory"
+            | "string_new_from_linear_memory" => buffer(0, 1),
+            "bytes_copy_from_linear_memory" => buffer(2, 1),
+            "bytes_copy_to_linear_memory"
+            | "string_copy_to_linear_memory"
+            | "symbol_copy_to_linear_memory" => {
+                self.write(u32_val(2)?);
+                buffer(2, 1)
+            }
+            "vec_new_from_linear_memory" => buffer(0, 8),
+            "vec_unpack_to_linear_memory" => {
+                self.write(u32_val(1)?);
+                buffer(1, 8)
+            }
+            "sparse_map_unpack_to_linear_memory" | "map_unpack_to_linear_memory" => {
+                buffer(2, 8)?;
+                self.write(u32_val(2)?);
+                let start = u32_val(1)?;
+                let end = start + u32_val(3)? * 8;
+                let descriptors = self
+                    .data
+                    .get(start as usize..end as usize)
+                    .ok_or_else(unknown)?;
+                for descriptor in descriptors.chunks_exact(8) {
+                    let offset = u32::from_le_bytes(descriptor[..4].try_into().unwrap());
+                    let len = u32::from_le_bytes(descriptor[4..].try_into().unwrap());
+                    if u64::from(offset) + u64::from(len) > RULE_DATA_BASE as u64 {
+                        return Err(format!("{name} key overlaps Certora rule memory"));
+                    }
+                }
+                self.descriptor_end = self.descriptor_end.max(end);
+                Ok(())
+            }
+            "log_from_linear_memory" => {
+                buffer(0, 1)?;
+                buffer(2, 8)
+            }
+            _ => Err(unknown()),
+        }
+    }
+
+    fn finish(self) -> Result<(), String> {
+        if self
+            .first_write
+            .is_some_and(|addr| addr < self.descriptor_end)
+        {
+            return Err("cannot isolate Certora rule memory from mutable map descriptors".into());
         }
         Ok(())
-    };
-    match name {
-        "bytes_new_from_linear_memory"
-        | "symbol_new_from_linear_memory"
-        | "string_new_from_linear_memory" => buffer(0, 1),
-        "bytes_copy_to_linear_memory"
-        | "bytes_copy_from_linear_memory"
-        | "string_copy_to_linear_memory"
-        | "symbol_copy_to_linear_memory" => buffer(2, 1),
-        "vec_new_from_linear_memory" => buffer(0, 8),
-        "vec_unpack_to_linear_memory" => buffer(1, 8),
-        "log_from_linear_memory" => {
-            buffer(0, 1)?;
-            buffer(2, 8)
-        }
-        // Map keys include nested pointers; bounding the descriptor array
-        // alone would not bound the referenced bytes.
-        _ => Err(unknown()),
     }
 }
 
 #[test]
 fn host_buffers_must_end_before_rule_memory() {
+    let check_host_buffers =
+        |name: &str, args: &[Option<i64>]| MapBuffers::default().check(name, args);
     let val = |n: i32| Some((i64::from(n) << 32) | 4);
     let copy = |n| {
         check_host_buffers(
@@ -715,6 +763,22 @@ fn host_buffers_must_end_before_rule_memory() {
         .is_err()
     );
     assert!(check_host_buffers("map_new_from_linear_memory", &[val(0), val(8), val(1)]).is_err());
+    let unpack = |start: i32, dest| {
+        let data = [start.to_le_bytes(), 4i32.to_le_bytes()].concat();
+        let mut buffers = MapBuffers {
+            data: &data,
+            ..Default::default()
+        };
+        buffers.check(
+            "sparse_map_unpack_to_linear_memory",
+            &[None, val(0), val(dest), val(1)],
+        )?;
+        buffers.finish()
+    };
+    assert!(unpack(0, 8).is_ok());
+    assert!(unpack(0, 0).is_err());
+    assert!(unpack(RULE_DATA_BASE - 3, 8).is_err());
+    assert!(unpack(0, RULE_DATA_BASE - 7).is_err());
 }
 
 /// Prove that no data segment or instruction in the release module can overlap
@@ -740,6 +804,15 @@ pub(super) fn verify_rule_memory_isolation(
                 .into(),
         );
     }
+    // Rely on initial key pointers only when the module has a single
+    // static segment and no instruction or host call can overwrite them.
+    let mut buffers = MapBuffers {
+        data: match parsed.data.as_slice() {
+            [(0, 0, bytes)] => bytes,
+            _ => &[],
+        },
+        ..Default::default()
+    };
     for (body_idx, (_, ops)) in parsed.bodies.iter().enumerate() {
         let mut stack: Vec<Option<i64>> = vec![];
         for op in ops {
@@ -842,7 +915,7 @@ pub(super) fn verify_rule_memory_isolation(
                             let first = stack.len().checked_sub(params.len()).ok_or_else(|| {
                                 format!("cannot isolate Certora rule memory from dynamic {host} arguments")
                             })?;
-                            check_host_buffers(host, &stack[first..])?;
+                            buffers.check(host, &stack[first..])?;
                         }
                     }
                     for _ in 0..params.len() {
@@ -918,6 +991,7 @@ pub(super) fn verify_rule_memory_isolation(
                             addr + (memarg.offset as i64)
                         ));
                     }
+                    buffers.write(addr as u64 + memarg.offset);
                 }
                 Operator::Nop => {}
                 _ => {
@@ -927,7 +1001,7 @@ pub(super) fn verify_rule_memory_isolation(
             }
         }
     }
-    Ok(())
+    buffers.finish()
 }
 
 fn verify_unmodified_preservation(
