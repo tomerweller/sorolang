@@ -223,6 +223,19 @@ fn fixed_point_products_use_both_halves_before_narrowing() {
     }";
     let (min, max) = (i128::MIN, i128::MAX);
     for (x, y, d, quotient, remainder) in [
+        // The leading-digit estimate is 2^32 - 6, requiring all four
+        // corrections. The large operand forces the full product path.
+        ((1 << 64) - 1, 1, (1 << 32) + 2, Some((1 << 32) - 2), 3),
+        // Immediate operands with a quotient just outside 55 bits, and
+        // one whose unsigned 64-bit product has its sign bit set.
+        (1 << 30, 1 << 25, 1, Some(1 << 55), 0),
+        (
+            (1 << 32) - 1,
+            (1 << 32) - 1,
+            1,
+            Some((1 << 64) - (1 << 33) + 1),
+            0,
+        ),
         (min, min, min, Some(min), 0),
         (min, min, max, None, 1),
         (max, max, min, Some(1 - max), 1),

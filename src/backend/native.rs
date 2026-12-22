@@ -612,28 +612,26 @@ impl Lower<'_> {
         self.less_unsigned(r, product);
         self.seq([I::I64ExtendI32U, I::I64Sub, I::LocalSet(top)]);
         self.combine(r, product, r, false);
-        // Retain the extra digit above bit 127 until r < d again.
+        // Retain the extra digit above bit 127 until r < d again. Make
+        // the four-correction bound explicit in the emitted loop too.
+        self.push(I::Block(BlockType::Empty));
+        let corrections = self.start_loop(4);
+        // Subtract the borrow first. A negative high digit means the
+        // remainder is already less than d; leave the low words intact.
+        self.push(I::LocalGet(top));
+        self.less_unsigned(r, d);
         self.seq([
-            I::Block(BlockType::Empty),
-            I::Loop(BlockType::Empty),
-            I::LocalGet(top),
-            I::I64Eqz,
+            I::I64ExtendI32U,
+            I::I64Sub,
+            I::LocalTee(top),
+            I::I64Const(0),
+            I::I64LtS,
+            I::BrIf(1),
         ]);
-        self.less_unsigned(r, d);
-        self.seq([I::I32And, I::BrIf(1), I::LocalGet(top)]);
-        self.less_unsigned(r, d);
-        self.seq([I::I64ExtendI32U, I::I64Sub, I::LocalSet(top)]);
         self.combine(r, d, r, false);
-        self.seq([
-            I::LocalGet(q),
-            I::I64Const(1),
-            I::I64Add,
-            I::LocalSet(q),
-            I::Br(0),
-            I::End,
-            I::End,
-            I::End,
-        ]);
+        self.seq([I::LocalGet(q), I::I64Const(1), I::I64Add, I::LocalSet(q)]);
+        self.end_loop(corrections);
+        self.seq([I::End, I::End]);
     }
 
     fn check_divisor(&mut self, d: Pair, product: bool) {

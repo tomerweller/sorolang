@@ -457,6 +457,10 @@ fn run_prover(
                 wasm_path.to_str().ok_or("non-UTF-8 temp WASM path")?,
                 "-smt_useBV",
                 "-multiAssertCheck",
+                // Checked i128 multiplication and division process four
+                // radix-2^32 digits. Keep unwinding assertions enabled.
+                "-loopIter",
+                "4",
                 "-t",
                 &timeout,
                 "-rule",
