@@ -155,30 +155,34 @@ impl Lower<'_> {
         self.host("obj_from_u128_pieces");
     }
 
+    fn unpack_signed(&mut self, arg: u32, p: Pair) {
+        self.seq([
+            I::LocalGet(arg),
+            I::I64Const(255),
+            I::I64And,
+            I::I64Const(11),
+            I::I64Eq,
+            I::If(BlockType::Empty),
+            I::LocalGet(arg),
+            I::I64Const(8),
+            I::I64ShrS,
+            I::LocalTee(p.lo),
+            I::I64Const(63),
+            I::I64ShrS,
+            I::LocalSet(p.hi),
+            I::Else,
+            I::LocalGet(arg),
+        ]);
+        self.host("obj_to_i128_hi64");
+        self.seq([I::LocalSet(p.hi), I::LocalGet(arg)]);
+        self.host("obj_to_i128_lo64");
+        self.seq([I::LocalSet(p.lo), I::End]);
+    }
+
     pub(super) fn native_signed(&mut self) {
         let (a, b, r) = (self.pair(), self.pair(), self.pair());
         for (arg, p) in [(0, a), (1, b)] {
-            self.seq([
-                I::LocalGet(arg),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(11),
-                I::I64Eq,
-                I::If(BlockType::Empty),
-                I::LocalGet(arg),
-                I::I64Const(8),
-                I::I64ShrS,
-                I::LocalTee(p.lo),
-                I::I64Const(63),
-                I::I64ShrS,
-                I::LocalSet(p.hi),
-                I::Else,
-                I::LocalGet(arg),
-            ]);
-            self.host("obj_to_i128_hi64");
-            self.seq([I::LocalSet(p.hi), I::LocalGet(arg)]);
-            self.host("obj_to_i128_lo64");
-            self.seq([I::LocalSet(p.lo), I::End]);
+            self.unpack_signed(arg, p);
         }
         self.push(I::Block(BlockType::Empty));
         for (op, key) in [(b'+', "i128+"), (b'-', "i128-")] {
@@ -452,5 +456,118 @@ impl Lower<'_> {
             I::End,
             I::End,
         ]);
+    }
+
+    pub(super) fn native_sqrt(&mut self) {
+        let n = self.pair();
+        let (prefix, root, next, bits) = (self.slot(), self.slot(), self.slot(), self.slot());
+        self.push(I::LocalSet(prefix));
+        self.unpack_signed(prefix, n);
+        self.seq([I::LocalGet(n.hi), I::I64Const(0), I::I64LtS]);
+        self.trap_if();
+        // For a single word, Newton gives the final answer. For two words,
+        // first find the root of the high word. Handle zero before dividing.
+        self.seq([
+            I::LocalGet(n.lo),
+            I::LocalGet(n.hi),
+            I::LocalGet(n.hi),
+            I::I64Eqz,
+            I::Select,
+            I::LocalTee(prefix),
+            I::I64Eqz,
+            I::If(BlockType::Result(I64)),
+            I::I64Const(11),
+            I::Else,
+            // Start at 2^ceil(bit_length/2), an upper bound. Stop when
+            // floor((root + prefix / root) / 2) no longer decreases.
+            I::I64Const(1),
+            I::I64Const(65),
+            I::LocalGet(prefix),
+            I::I64Clz,
+            I::I64Sub,
+            I::I64Const(1),
+            I::I64ShrU,
+            I::I64Shl,
+            I::LocalSet(next),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(prefix),
+            I::LocalGet(next),
+            I::LocalTee(root),
+            I::I64DivU,
+            I::LocalGet(root),
+            I::I64Add,
+            I::I64Const(1),
+            I::I64ShrU,
+            I::LocalTee(next),
+            I::LocalGet(root),
+            I::I64LtU,
+            I::BrIf(0),
+            I::End,
+            I::LocalGet(n.hi),
+            I::I64Const(0),
+            I::I64Ne,
+            I::If(BlockType::Empty),
+            I::I64Const(64),
+            I::LocalSet(bits),
+            I::Loop(BlockType::Empty),
+        ]);
+        // Append each pair of low-word bits d to prefix p. The next root
+        // is 2r + 1 iff 4(p - r²) + d >= 4r + 1, or equivalently
+        // p - r² >= r + (d == 0). Before each step p < 2^125, so
+        // p - r² <= 2r fits in u64 even though p and r² may wrap.
+        self.seq([
+            I::LocalGet(root),
+            I::LocalGet(root),
+            I::I64Add,
+            I::LocalGet(prefix),
+            I::LocalGet(root),
+            I::LocalGet(root),
+            I::I64Mul,
+            I::I64Sub,
+            I::LocalGet(prefix),
+            I::I64Const(2),
+            I::I64Shl,
+            I::LocalGet(n.lo),
+            I::LocalGet(bits),
+            I::I64Const(2),
+            I::I64Sub,
+            I::LocalTee(bits),
+            I::I64ShrU,
+            // Bits above d already match the shifted prefix.
+            I::I64Or,
+            I::LocalTee(prefix),
+            I::I64Const(3),
+            I::I64And,
+            I::I64Eqz,
+            I::I64ExtendI32U,
+            I::LocalGet(root),
+            I::I64Add,
+            I::I64GeU,
+            I::I64ExtendI32U,
+            I::I64Add,
+            I::LocalSet(root),
+            I::LocalGet(bits),
+            I::I32WrapI64,
+            I::BrIf(0),
+            I::End,
+            I::End,
+            // The nonnegative result fits in one word. Use a small i128
+            // Val exactly when the top nine bits are clear.
+            I::LocalGet(root),
+            I::I64Const(55),
+            I::I64ShrU,
+            I::I64Eqz,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(root),
+            I::I64Const(8),
+            I::I64Shl,
+            I::I64Const(11),
+            I::I64Or,
+            I::Else,
+            I::I64Const(0),
+            I::LocalGet(root),
+        ]);
+        self.host("obj_from_i128_pieces");
+        self.seq([I::End, I::End]);
     }
 }

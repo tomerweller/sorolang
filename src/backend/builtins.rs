@@ -738,7 +738,10 @@ impl Lower<'_> {
                 self.push(I::I64Const(self.contract.storage[name].class));
                 self.host("has_contract_data");
             }
-            B::Sqrt => self.wide(e)?,
+            B::Sqrt => {
+                self.expr(&a[0])?;
+                self.native_sqrt();
+            }
             B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange => {
                 let (items, acc, index) = (self.slot(), self.slot(), self.slot());
                 self.expr(&a[0])?;
@@ -1382,93 +1385,5 @@ impl Lower<'_> {
         self.host("bytes_new_from_linear_memory");
         self.push(I::End);
         Ok(())
-    }
-    // floor(sqrt(n)): greedily set each of the 64 possible result bits once.
-    pub(super) fn sqrt_wide(&mut self) {
-        let (n, root, bit, trial) = (self.slot(), self.slot(), self.slot(), self.slot());
-        self.seq([I::LocalTee(n), I::I64Const(13)]);
-        self.compare("i256", "<");
-        self.trap_if();
-        // A small positive Val is at most 55 bits. Test 28 candidate bits
-        // inline: their squares fit in u64 and need no host objects.
-        self.seq([
-            I::LocalGet(n),
-            I::I64Const(255),
-            I::I64And,
-            I::I64Const(13),
-            I::I64Eq,
-            I::If(BlockType::Result(I64)),
-            I::LocalGet(n),
-            I::I64Const(8),
-            I::I64ShrU,
-            I::LocalSet(n),
-            I::I64Const(1 << 27),
-            I::LocalSet(bit),
-            I::Loop(BlockType::Empty),
-            I::LocalGet(root),
-            I::LocalGet(bit),
-            I::I64Or,
-            I::LocalTee(trial),
-            I::LocalGet(trial),
-            I::I64Mul,
-            I::LocalGet(n),
-            I::I64LeU,
-            I::If(BlockType::Empty),
-            I::LocalGet(trial),
-            I::LocalSet(root),
-            I::End,
-            I::LocalGet(bit),
-            I::I64Const(1),
-            I::I64ShrU,
-            I::LocalTee(bit),
-            I::I64Const(0),
-            I::I64Ne,
-            I::BrIf(0),
-            I::End,
-            I::LocalGet(root),
-            I::I64Const(8),
-            I::I64Shl,
-            I::I64Const(13),
-            I::I64Or,
-            I::Else,
-        ]);
-        self.seq([
-            I::I64Const(i64::MIN),
-            I::LocalSet(bit),
-            I::Loop(BlockType::Empty),
-            I::I64Const(0),
-            I::I64Const(0),
-            I::I64Const(0),
-            I::LocalGet(root),
-            I::LocalGet(bit),
-            I::I64Or,
-        ]);
-        self.host("obj_from_i256_pieces");
-        self.seq([I::LocalTee(trial), I::LocalGet(trial)]);
-        self.host("i256_mul");
-        self.push(I::LocalGet(n));
-        self.compare("i256", "<=");
-        self.seq([
-            I::If(BlockType::Empty),
-            I::LocalGet(root),
-            I::LocalGet(bit),
-            I::I64Or,
-            I::LocalSet(root),
-            I::End,
-            I::LocalGet(bit),
-            I::I64Const(1),
-            I::I64ShrU,
-            I::LocalTee(bit),
-            I::I64Const(0),
-            I::I64Ne,
-            I::BrIf(0),
-            I::End,
-            I::I64Const(0),
-            I::I64Const(0),
-            I::I64Const(0),
-            I::LocalGet(root),
-        ]);
-        self.host("obj_from_i256_pieces");
-        self.push(I::End);
     }
 }

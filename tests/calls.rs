@@ -2,22 +2,87 @@ use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val};
 
 #[test]
 fn square_root_covers_small_and_object_boundaries() {
+    use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
     use soroban_sdk::{Env as Sdk, IntoVal, Symbol as Sym};
     let wasm = soro::compile("contract Roots { pub fn root(n: i128) -> i128 { return sqrt(n) } }")
         .unwrap();
     let e = Sdk::default();
     let id = e.register(wasm.as_slice(), ());
     let name = Sym::new(&e, "root");
-    for n in [0i128, 1, 2, 4, 123456789, (1 << 55) - 1, 1 << 55, i128::MAX] {
+    let mut inputs = vec![0i128, 1, 2, 4, 123456789, i128::MAX];
+    for i in 0..127 {
+        let n = 1i128 << i;
+        inputs.extend([n - 1, n, n + 1]);
+        let square = n.isqrt().pow(2);
+        inputs.extend([square - 1, square, square + 1]);
+    }
+    // Include both sides of the result's small-Val boundary and roots
+    // with the high bit set in their unsigned 64-bit representation.
+    for r in [(1i128 << 55) - 1, 1 << 55, 1 << 63, i128::MAX.isqrt()] {
+        inputs.extend([r * r - 1, r * r, r * r + 1]);
+    }
+    let mut x = 0x31543aaabffd6219_u128;
+    for _ in 0..512 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1);
+        inputs.push((x >> 1) as i128);
+    }
+    inputs.sort_unstable();
+    inputs.dedup();
+    for n in inputs {
         assert_eq!(
             e.invoke_contract::<i128>(&id, &name, (n,).into_val(&e)),
-            n.isqrt()
+            n.isqrt(),
+            "sqrt({n})"
         );
     }
-    assert!(
-        e.try_invoke_contract::<i128, soroban_sdk::Error>(&id, &name, (-1i128,).into_val(&e))
-            .is_err()
-    );
+    let h = Host::test_host_with_recording_footprint();
+    let contract = h.register_test_contract_wasm(&wasm);
+    for n in [i128::MIN, -(1 << 55) - 1, -(1 << 55), -1] {
+        let args = h
+            .vec_new_from_slice(&[Val::try_from_val(&h, &n).unwrap()])
+            .unwrap();
+        let err = h
+            .call(contract, Symbol::try_from_val(&h, &"root").unwrap(), args)
+            .unwrap_err()
+            .error;
+        assert!(err.is_type(ScErrorType::WasmVm) && err.is_code(ScErrorCode::InvalidAction));
+        let err = e
+            .try_invoke_contract::<i128, soroban_sdk::Error>(&id, &name, (n,).into_val(&e))
+            .unwrap_err()
+            .unwrap();
+        assert!(err.is_type(ScErrorType::Context) && err.is_code(ScErrorCode::InvalidAction));
+    }
+}
+
+#[test]
+fn repeated_square_root_costs() {
+    use soroban_sdk::{Env as Sdk, IntoVal, Symbol as Sym};
+    // Keep x constant so every iteration exercises the same operand width.
+    let wasm = soro::compile(
+        "contract Run {
+        view fn step(x:i128,i:u32)->i128 {
+            return if sqrt(x) > 0i128 { x } else { 0i128 }
+        }
+        pub view fn calc(x:i128,n:u32)->i128 { return repeat(n,x,step) }
+    }",
+    )
+    .unwrap();
+    let e = Sdk::default();
+    let id = e.register(wasm.as_slice(), ());
+    // Per-call ceilings measured on 7d7dab8f with one instantiation and 32 roots.
+    for (x, cpu, memory) in [
+        (10000i128, 224074, 82969),
+        (1 << 55, 22330365, 675121),
+        (i128::MAX, 22842941, 721713),
+    ] {
+        let value = e.invoke_contract::<i128>(&id, &Sym::new(&e, "calc"), (x, 32u32).into_val(&e));
+        assert_eq!(value, x);
+        let cost = e.cost_estimate().resources();
+        assert!(
+            cost.instructions <= cpu && cost.mem_bytes <= memory,
+            "sqrt({x}): {cost:?}"
+        );
+    }
 }
 
 #[test]
