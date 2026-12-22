@@ -178,18 +178,18 @@ fn public_arguments_follow_sdk_conversion_before_storage() {
     };
     #[contracttype]
     #[derive(Clone)]
-    struct Item {
+    pub struct Item {
         count: u32,
     }
     #[contracttype]
     #[derive(Clone)]
-    enum Choice {
+    pub enum Choice {
         Empty,
         Selected(Item, bool),
     }
     #[contracttype]
     #[derive(Clone)]
-    struct Request {
+    pub struct Request {
         choice: Choice,
         stamp: u32,
     }
@@ -205,6 +205,23 @@ fn public_arguments_follow_sdk_conversion_before_storage() {
     }"#,
     )
     .unwrap();
+    // SDK macro output uses Rust paths. Run the SDK's name reduction
+    // before comparing the published definitions and nested references.
+    let sdk = [
+        Item::spec_xdr().to_vec(),
+        Choice::spec_xdr().to_vec(),
+        Request::spec_xdr().to_vec(),
+    ]
+    .map(|xdr| ScSpecEntry::from_xdr(xdr, Limits::none()).unwrap());
+    let mut expected_types = soroban_spec::reduce::reduce(&sdk)
+        .unwrap()
+        .into_entries()
+        .collect::<Vec<_>>();
+    let mut actual_types = soroban_spec::read::from_wasm(&wasm).unwrap();
+    actual_types.retain(|entry| !matches!(entry, ScSpecEntry::FunctionV0(_)));
+    expected_types.sort();
+    actual_types.sort();
+    assert_eq!(actual_types, expected_types);
     let e = Env::default();
     let id = e.register(wasm.as_slice(), ());
     let symbol = |name| Symbol::new(&e, name);
