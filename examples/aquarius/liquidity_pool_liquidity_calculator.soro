@@ -28,45 +28,71 @@ contract LiquidityCalculator {
     // beyond that bound, stop folding and restart in the wide solver.
     const MAX_SMALL = 36028797018963967i128
     local struct Terms { i: u32, x: i128, j: u32, n: i128, d: i128, sum: i128, p: i128 }
+    // floor((p*d+c)/den) for nonnegative inputs. Split p at 2^18
+    // and carry the remainder so typical products stay immediate.
+    // Even a Newton estimate of D+MAX_SMALL squares within i128.
+    view fn product(p: i128, d: i128, c: i128, den: i128) -> i128 {
+        let hi = p/262144i128*d
+        return hi/den*262144i128+(hi%den*262144i128+p%262144i128*d+c)/den
+    }
     view fn term(t: Terms, v: u128, k: u32) -> Terms {
         let value = if k == t.i { t.x } else { as_i128(v) }
         return if k == t.j || t.p > MAX_SMALL { t } else {
-            Terms(sum: t.sum+value,p: mul_div(t.p,t.d,value*t.n), ..t)
+            Terms(sum: t.sum+value,p: product(t.p,t.d,0i128,value*t.n), ..t)
         }
+    }
+    view fn root_y(d: i128, b: i128, c: i128) -> i128 {
+        // Avoid repeatedly unboxing a large c in the Newton loop.
+        return if c <= MAX_SMALL { iterate(d,b,c) } else { quadratic(d,b,c) }
+    }
+    view fn quadratic(d: i128, b: i128, c: i128) -> i128 {
+        // Let k be the floor of the positive root of y²+b*y=c,
+        // L=2*k+b and m=c-k*(k+b). Then 0 <= m <= L.
+        // From k+t the SDK steps to k+floor((t²+m)/(L+2*t)).
+        // For m<L this lands at or above k and drops by at least
+        // two for t>=2, so the SDK stops at k. For m=L it can
+        // stop at k+1. Exactly then b²+4*(c+1) is a square.
+        let disc = b*b+4i128*(c+1i128)
+        let r = sqrt(disc)
+        return if r*r == disc { iterate(d,b,c) } else { (r-b)/2i128 }
     }
     local struct Y { b: i128, c: i128, y: i128, done: bool }
     view fn more(s: Y, i: u32) -> bool { return !s.done }
     view fn next_y(s: Y, i: u32) -> Y {
         let den = 2i128*s.y+s.b
-        // Carry the remainder into the second division so rounding is
-        // identical to (y*y+c)/den without boxing the square each step.
-        let y = mul_div(s.y,s.y,den)+(mul_rem(s.y,s.y,den)+s.c)/den
+        let y = product(s.y,s.y,s.c,den)
         return Y(y: y,done: y <= s.y+1i128 && s.y <= y+1i128, ..s)
     }
-    view fn root_y(d: i128, b: i128, c: i128) -> u128 {
-        // The first denominator is D+b >= D, so y1 <= D+MAX_SMALL.
-        // Further Newton steps descend until rounding brings them within one.
-        let end = repeat_while(255,Y(b: b-d,c: c,y: d,done: false),more,next_y)
+    view fn iterate(d: i128, b: i128, c: i128) -> i128 {
+        // The first denominator is at least D, so y1 <= D+MAX_SMALL.
+        let end = repeat_while(255,Y(b: b,c: c,y: d,done: false),more,next_y)
         check end.done else MaxIterationsReached
-        return as_u128(end.y)
+        return end.y
     }
-    view fn missing_reserve(curve: Curve, i: u32, j: u32, x: u128) -> u128 {
+    // With only the input reserve left, compute the two rounded
+    // products directly. A negative result requests the wide solver.
+    view fn two(d: i128, x: i128, a: i128) -> i128 {
+        let p = d*d/(2i128*x)
+        return if p <= MAX_SMALL { quadratic(d,x+d/(2i128*a)-d,p*d/(4i128*a)) } else { -1i128 }
+    }
+    view fn missing_reserve(curve: Curve, i: u32, j: u32, x: u128) -> i128 {
         let d = as_i128(curve.d)
         let n = wide(len(curve.xp))
         let start = Terms(i: i,x: as_i128(x),j: j,n: n,d: d,sum: 0i128,p: d)
-        // The only term other than the missing reserve is the input.
-        let t = if n == 2i128 { term(start,x,i) } else { fold(curve.xp,start,term) }
+        let t = fold(curve.xp,start,term)
         let ann = as_i128(curve.amp)*n
-        return if t.p <= MAX_SMALL {
-            root_y(d,t.sum+d/ann,mul_div(t.p,d,ann*n))
-        } else { solve(vec_set(curve.xp,i,x),j,curve.amp,curve.d) }
+        return if t.p <= MAX_SMALL && t.sum <= MAX_SMALL {
+            root_y(d,t.sum+d/ann-d,product(t.p,d,0i128,ann*n))
+        } else { -1i128 }
     }
     view fn depth(c: Curve, i: u32, j: u32, dx: u128) -> u128 {
         let x = get(c.xp,i)+dx
-        let y = if c.d > 0u128 && c.d <= 100000000000u128 && c.amp <= 10000000000u128 {
-            missing_reserve(c,i,j,x)
-        } else { solve(vec_set(c.xp,i,x),j,c.amp,c.d) }
-        return if y == 0u128 { 0u128 } else { (get(c.xp,j)-y-1u128)*(10000u128-c.fee)/10000u128 }
+        let root = if c.d > 0u128 && c.d <= 100000000000u128 && c.amp <= 10000000000u128 {
+            if len(c.xp) == 2 { two(as_i128(c.d),as_i128(x),as_i128(c.amp)) } else { missing_reserve(c,i,j,x) }
+        } else { -1i128 }
+        let y = if root < 0i128 { solve(vec_set(c.xp,i,x),j,c.amp,c.d) } else { as_u128(root) }
+        // Even the adjusted reserves are at most 2e16 before fees.
+        return if y == 0u128 { 0u128 } else { as_u128(as_i128(get(c.xp,j)-y-1u128)*as_i128(10000u128-c.fee)/10000i128) }
     }
     // Round after each factor, as in the SDK. Keep the hot loop in scalar
     // locals rather than allocating a host map for every multiplication.
@@ -74,16 +100,21 @@ contract LiquidityCalculator {
         return w*m/p*m/p*m/p*m/p
     }
     local struct Integral { curve: Curve, i: u32, j: u32, min: i128, dx: i128, price: i128, weight: i128, prev: i128, sum: u128 }
+    view fn area(v: i128, w: i128, p: i128) -> u128 {
+        // Normalized depth <= 2e10 and price <= 4e16 (dx <= 4e10).
+        // At this weight limit v*w*p <= 8e37, within signed i128.
+        return if w <= 100000000000i128 { as_u128(v*w*p/1000000i128) } else { as_u128(v)*as_u128(w)*as_u128(p)/1000000u128 }
+    }
     view fn integrate(s: Integral, n: u32) -> Integral {
         let dy = as_i128(depth(s.curve,s.i,s.j,as_u128(s.dx)))
-        let p = if dy == 0i128 { 0i128 } else { mul_div(s.dx,1000000i128,dy) }
+        let p = if dy == 0i128 { 0i128 } else { s.dx*1000000i128/dy }
         let first = s.price == 0i128
         let last = !first && p > s.price
         let price = if last { s.min } else { p }
         let weight = if last || price == 0i128 { 1i128 } else { fourth(fourth(1000000i128,s.min,price),s.min,price) }
         let value = if last { 0i128 } else { dy }
         let stop = dy == 0i128 || (last && s.price < s.min)
-        let area = if first || stop { 0u128 } else { as_u128((value+s.prev)/2i128)*as_u128((weight+s.weight)/2i128)*as_u128(s.price-price)/1000000u128 }
+        let area = if first || stop { 0u128 } else { area((value+s.prev)/2i128,(weight+s.weight)/2i128,s.price-price) }
         let next = if stop || last { 0i128 } else { s.dx*100i128/125i128 }
         return Integral(dx: next,price: price,weight: weight,prev: value,sum: s.sum+area, ..s)
     }
