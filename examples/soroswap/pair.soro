@@ -113,6 +113,7 @@ contract SoroswapPair {
         credit(to, amount)
         emit(topics: ['mint', self, to], data: amount)
     }
+    view fn integer_root(value: i128) -> i128 { return sqrt(value) }
     fn fees(a: i128, b: i128) -> bool {
         let f = factory()
         let on = call Factory(f).fees_enabled()
@@ -120,8 +121,8 @@ contract SoroswapPair {
         if on {
             let to = call Factory(f).fee_to()
             if k != 0i128 {
-                let root = sqrt(a * b)
-                let old = sqrt(k)
+                let root = integer_root(a * b)
+                let old = integer_root(k)
                 if root > old {
                     let amount = total_supply() * (root - old) / (root * 5i128 + old)
                     if amount > 0i128 { issue(to, amount) }
@@ -163,7 +164,7 @@ contract SoroswapPair {
         emit(topics: ["SoroswapPair", 'skim'], data: SkimEvent(skimmed_0: x, skimmed_1: y))
     }
     fn initial(x: i128, y: i128) -> i128 {
-        let n = sqrt(x * y)
+        let n = integer_root(x * y)
         check n > 1000i128 else SoroswapPairError.DepositInsufficientFirstLiquidity
         issue(self, 1000i128)
         return n - 1000i128
