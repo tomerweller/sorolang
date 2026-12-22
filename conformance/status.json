@@ -193,7 +193,7 @@
       20728
     ],
     "examples/fee-forwarder-permissionless": [
-      2617,
+      2593,
       4428
     ],
     "examples/fungible-allowlist": [
@@ -213,7 +213,7 @@
       26159
     ],
     "examples/fungible-governor/token": [
-      21982,
+      21934,
       23623
     ],
     "examples/fungible-governor-timelock/governor": [
@@ -221,11 +221,11 @@
       27003
     ],
     "examples/fungible-governor-timelock/token": [
-      21982,
+      21934,
       23623
     ],
     "examples/fungible-merkle-airdrop": [
-      2299,
+      2283,
       4185
     ],
     "examples/fungible-pausable": [
@@ -237,11 +237,11 @@
       34372
     ],
     "examples/fungible-votes": [
-      23908,
+      23852,
       25796
     ],
     "examples/merkle-voting": [
-      2942,
+      2922,
       4577
     ],
     "examples/multisig-smart-account/account": [
@@ -281,7 +281,7 @@
       12835
     ],
     "examples/nft-enumerable": [
-      15940,
+      15904,
       18983
     ],
     "examples/nft-royalties": [
@@ -289,15 +289,15 @@
       31580
     ],
     "examples/nft-sequential-minting": [
-      13142,
+      13106,
       15870
     ],
     "examples/ownable": [
-      4518,
+      4500,
       5715
     ],
     "examples/pausable": [
-      1475,
+      1459,
       2619
     ],
     "examples/rwa/claim-issuer": [
@@ -357,7 +357,7 @@
       41575
     ],
     "examples/sac-admin-generic": [
-      7602,
+      7574,
       10155
     ],
     "examples/sac-admin-wrapper": [
@@ -595,7 +595,7 @@
       9975
     ],
     "examples/fee-forwarder-permissionless": [
-      1223,
+      1199,
       2799
     ],
     "examples/fungible-allowlist": [
@@ -615,7 +615,7 @@
       10586
     ],
     "examples/fungible-governor/token": [
-      8640,
+      8592,
       10046
     ],
     "examples/fungible-governor-timelock/governor": [
@@ -623,11 +623,11 @@
       11642
     ],
     "examples/fungible-governor-timelock/token": [
-      8640,
+      8592,
       10046
     ],
     "examples/fungible-merkle-airdrop": [
-      1141,
+      1125,
       2792
     ],
     "examples/fungible-pausable": [
@@ -639,11 +639,11 @@
       15126
     ],
     "examples/fungible-votes": [
-      8886,
+      8830,
       10539
     ],
     "examples/merkle-voting": [
-      1724,
+      1704,
       3124
     ],
     "examples/multisig-smart-account/account": [
@@ -683,7 +683,7 @@
       7774
     ],
     "examples/nft-enumerable": [
-      4982,
+      4946,
       7790
     ],
     "examples/nft-royalties": [
@@ -691,15 +691,15 @@
       13734
     ],
     "examples/nft-sequential-minting": [
-      3692,
+      3656,
       6185
     ],
     "examples/ownable": [
-      1588,
+      1570,
       2550
     ],
     "examples/pausable": [
-      721,
+      705,
       1630
     ],
     "examples/rwa/claim-issuer": [
@@ -759,7 +759,7 @@
       19297
     ],
     "examples/sac-admin-generic": [
-      3044,
+      3016,
       5362
     ],
     "examples/sac-admin-wrapper": [
@@ -1958,11 +1958,11 @@
     },
     "examples/fee-forwarder-permissionless": {
       "full": [
-        2617,
+        2593,
         4428
       ],
       "core": [
-        1223,
+        1199,
         2799
       ],
       "custom": [
@@ -1975,7 +1975,7 @@
       ],
       "sha256": [
         [
-          "c0b1b080161357114fe62a5a89acc1e8c8cad56cc87cfb8c7d646a1c3c3f7f9c"
+          "d830effda591f25a2e71a5a3f9afd2c39d457dfeb7f6f12ed8d13180ebc4e3d8"
         ],
         "2b98a4980a716aea113170157b8ff9406704e29cf809ece0fbe28ab69cdf4bbb"
       ]
@@ -2078,11 +2078,11 @@
     },
     "examples/fungible-governor/token": {
       "full": [
-        21982,
+        21934,
         23623
       ],
       "core": [
-        8640,
+        8592,
         10046
       ],
       "custom": [
@@ -2095,7 +2095,7 @@
       ],
       "sha256": [
         [
-          "56b7077eee2afd6ffc926e8146fdf9fdfb9288d99acea39300d361515fb29504"
+          "8ccda2bfb16d2b8c9eab6ef9dd1a53543f3d57b56b8f34bd55f6057576d9b180"
         ],
         "31797e2a21f3513971872fc2c7135c7d478eca511b4a5757560463b34f371797"
       ]
@@ -2126,11 +2126,11 @@
     },
     "examples/fungible-governor-timelock/token": {
       "full": [
-        21982,
+        21934,
         23623
       ],
       "core": [
-        8640,
+        8592,
         10046
       ],
       "custom": [
@@ -2143,18 +2143,18 @@
       ],
       "sha256": [
         [
-          "56b7077eee2afd6ffc926e8146fdf9fdfb9288d99acea39300d361515fb29504"
+          "8ccda2bfb16d2b8c9eab6ef9dd1a53543f3d57b56b8f34bd55f6057576d9b180"
         ],
         "31797e2a21f3513971872fc2c7135c7d478eca511b4a5757560463b34f371797"
       ]
     },
     "examples/fungible-merkle-airdrop": {
       "full": [
-        2299,
+        2283,
         4185
       ],
       "core": [
-        1141,
+        1125,
         2792
       ],
       "custom": [
@@ -2167,7 +2167,7 @@
       ],
       "sha256": [
         [
-          "9dd157a59d52ae433313c8bf42474da07b75621f631b43060faa5da846888f6d"
+          "ece86401c1e9800c1dc01faafb11a35f864aa7d9e6c4bd018a3968276b3c6c81"
         ],
         "b0fea059056cb73163e7492a36997d3bc042541541da81dc7ed66845bdc8ee55"
       ]
@@ -2222,11 +2222,11 @@
     },
     "examples/fungible-votes": {
       "full": [
-        23908,
+        23852,
         25796
       ],
       "core": [
-        8886,
+        8830,
         10539
       ],
       "custom": [
@@ -2239,18 +2239,18 @@
       ],
       "sha256": [
         [
-          "c85ea6b16f99de937e415e5c797726464a0370f015001e327dab5f446699a79c"
+          "413772f6fbefd4f136dc43ddb97c0fe6b606aeeebc8d69e622dc1d5eb9b49c8e"
         ],
         "f3bcba5811775ba49ab665b1354152d58bd7265e99c39cfebcdf2490f08a6737"
       ]
     },
     "examples/merkle-voting": {
       "full": [
-        2942,
+        2922,
         4577
       ],
       "core": [
-        1724,
+        1704,
         3124
       ],
       "custom": [
@@ -2263,7 +2263,7 @@
       ],
       "sha256": [
         [
-          "623367e60e484ceeab57268d9259a8087b8565d01ec3cf6024a92509a26581ef"
+          "149b2e4b41688246a4f51cb0bc4e9847cc104343e6ad9c2d6a9f40d3af7bd974"
         ],
         "16e505fb2dd762e22bddf8dd38fa3c20ebbe5d73ead970b00c1fedc89ab6235d"
       ]
@@ -2486,11 +2486,11 @@
     },
     "examples/nft-enumerable": {
       "full": [
-        15940,
+        15904,
         18983
       ],
       "core": [
-        4982,
+        4946,
         7790
       ],
       "custom": [
@@ -2503,7 +2503,7 @@
       ],
       "sha256": [
         [
-          "c790d7dce2dbaea7ebb8b2ee2311e79ed894e8a8fbb7cac37d13fdb841127854"
+          "6ceefddebc2e53bd58c2143cc29ade40aa0b70bd27ad1b499d58d50a641d8210"
         ],
         "f4447920dc98c7506892bbf3dbd8fd6a9bdc62ccaae7729e91e652ed6eeef909"
       ]
@@ -2534,11 +2534,11 @@
     },
     "examples/nft-sequential-minting": {
       "full": [
-        13142,
+        13106,
         15870
       ],
       "core": [
-        3692,
+        3656,
         6185
       ],
       "custom": [
@@ -2551,18 +2551,18 @@
       ],
       "sha256": [
         [
-          "42933dec7b38f1ab3916b47214370f266423f5535ea541b77b05704b116bdffd"
+          "109450eb06a6fb8180e2ac55e08a193c48d3690ed89a5bbb915ed83eda1f85f2"
         ],
         "c84c772ea9f7b69a5083082a02882930993f4300e90d783f041db8cd7dd7ebfb"
       ]
     },
     "examples/ownable": {
       "full": [
-        4518,
+        4500,
         5715
       ],
       "core": [
-        1588,
+        1570,
         2550
       ],
       "custom": [
@@ -2575,18 +2575,18 @@
       ],
       "sha256": [
         [
-          "d4ec1fd1bd8eb32dba86c5ce0273784c32eb44951b824061161a1f755327f45c"
+          "4244314b23dfc8282c90a3bff69fc116a34984b408d49143ee60ce9f76aaec51"
         ],
         "13ccfbd2ceb61954683252fe6d4596ee82106bfec8aeb2e297865f3ec14f9002"
       ]
     },
     "examples/pausable": {
       "full": [
-        1475,
+        1459,
         2619
       ],
       "core": [
-        721,
+        705,
         1630
       ],
       "custom": [
@@ -2599,7 +2599,7 @@
       ],
       "sha256": [
         [
-          "5c1ca10a57d123ad48d1c2c10b5e58e4da49d0958d201effd4ac37d0bb25d4b0"
+          "ba05961d0beda406c89d731385690aa31783d92cb2e02c18f5b6a387f4f62c9f"
         ],
         "586df2fd12933216af21aef287d859227f668c686c1bcf82a8c36a31cc542529"
       ]
@@ -2942,11 +2942,11 @@
     },
     "examples/sac-admin-generic": {
       "full": [
-        7602,
+        7574,
         10155
       ],
       "core": [
-        3044,
+        3016,
         5362
       ],
       "custom": [
@@ -2959,7 +2959,7 @@
       ],
       "sha256": [
         [
-          "5383cb2db6eec7dba858c63b328055841d6b9132a539cf75a44bbd9553ddeef9"
+          "e7b240c4aeed00844818a0c6eb6bc3fbffeda7df41e01c750b31b3cb7d4b90d7"
         ],
         "9b0bb5db46eec12d8a36d30f498418bfd4b370ac41cc853469bc7d02fccc42eb"
       ]
@@ -5021,7 +5021,7 @@
       614840
     ],
     "examples/fee-forwarder-permissionless \u00b7 forward": [
-      316853,
+      292891,
       457255
     ],
     "examples/fungible-allowlist \u00b7 allowed": [
@@ -5121,31 +5121,31 @@
       384888
     ],
     "examples/fungible-governor/token \u00b7 mint": [
-      763079,
+      743376,
       991198
     ],
     "examples/fungible-governor/token \u00b7 delegate": [
-      526547,
+      506844,
       681495
     ],
     "examples/fungible-governor/token \u00b7 get_votes": [
-      337716,
+      324743,
       464307
     ],
     "examples/fungible-governor/token \u00b7 balance": [
-      341773,
+      328800,
       475097
     ],
     "examples/fungible-governor-timelock/token \u00b7 mint": [
-      521664,
+      505326,
       681362
     ],
     "examples/fungible-governor-timelock/token \u00b7 delegate": [
-      546796,
+      527093,
       701744
     ],
     "examples/fungible-merkle-airdrop \u00b7 claim": [
-      353211,
+      339001,
       520397
     ],
     "examples/fungible-pausable \u00b7 pause": [
@@ -5273,47 +5273,47 @@
       625572
     ],
     "examples/fungible-votes \u00b7 mint": [
-      489147,
+      472809,
       649909
     ],
     "examples/fungible-votes \u00b7 delegate": [
-      509890,
+      490187,
       664839
     ],
     "examples/fungible-votes \u00b7 get_votes": [
-      378598,
+      365625,
       532314
     ],
     "examples/fungible-votes \u00b7 burn": [
-      657292,
+      637589,
       872607
     ],
     "examples/fungible-votes \u00b7 balance": [
-      345716,
+      332743,
       479191
     ],
     "examples/fungible-votes \u00b7 approve": [
-      404034,
+      385566,
       534365
     ],
     "examples/fungible-votes \u00b7 burn_from": [
-      751315,
+      731612,
       983527
     ],
     "examples/fungible-votes \u00b7 transfer": [
-      896612,
+      871414,
       1154939
     ],
     "examples/merkle-voting \u00b7 vote": [
-      357379,
+      343169,
       500763
     ],
     "examples/merkle-voting \u00b7 has_voted": [
-      263679,
+      250706,
       385939
     ],
     "examples/merkle-voting \u00b7 get_vote_results": [
-      265191,
+      248853,
       389934
     ],
     "examples/multisig-smart-account/account \u00b7 batch_add_signer": [
@@ -5505,35 +5505,35 @@
       923698
     ],
     "examples/nft-enumerable \u00b7 mint": [
-      575283,
+      558946,
       737519
     ],
     "examples/nft-enumerable \u00b7 approve": [
-      374608,
+      356141,
       501886
     ],
     "examples/nft-enumerable \u00b7 burn_from": [
-      730773,
+      714436,
       977149
     ],
     "examples/nft-enumerable \u00b7 balance": [
-      312902,
+      299930,
       421094
     ],
     "examples/nft-enumerable \u00b7 get_owner_token_id": [
-      324881,
+      311909,
       442010
     ],
     "examples/nft-enumerable \u00b7 burn": [
-      662281,
+      645944,
       889233
     ],
     "examples/nft-enumerable \u00b7 transfer_from": [
-      693902,
+      675435,
       903175
     ],
     "examples/nft-enumerable \u00b7 transfer": [
-      630788,
+      612321,
       819037
     ],
     "examples/nft-royalties \u00b7 mint": [
@@ -5549,51 +5549,51 @@
       707410
     ],
     "examples/nft-sequential-minting \u00b7 mint": [
-      380458,
+      364121,
       501727
     ],
     "examples/nft-sequential-minting \u00b7 approve": [
-      358326,
+      339859,
       485242
     ],
     "examples/nft-sequential-minting \u00b7 burn_from": [
-      448764,
+      432427,
       611113
     ],
     "examples/nft-sequential-minting \u00b7 balance": [
-      304744,
+      291772,
       412904
     ],
     "examples/nft-sequential-minting \u00b7 burn": [
-      377775,
+      361438,
       521041
     ],
     "examples/nft-sequential-minting \u00b7 transfer": [
-      423582,
+      405115,
       571784
     ],
     "examples/ownable \u00b7 increment": [
-      389526,
+      376601,
       528984
     ],
     "examples/pausable \u00b7 emergency_reset": [
-      162177,
+      149205,
       302000
     ],
     "examples/pausable \u00b7 pause": [
-      201942,
+      187733,
       355615
     ],
     "examples/pausable \u00b7 increment": [
-      166561,
+      153589,
       306344
     ],
     "examples/pausable \u00b7 unpause": [
-      207720,
+      193511,
       361093
     ],
     "examples/pausable \u00b7 paused": [
-      164672,
+      151700,
       304471
     ],
     "examples/rwa/claim-issuer \u00b7 allow_key": [
@@ -6093,7 +6093,7 @@
       550559
     ],
     "examples/sac-admin-generic \u00b7 __check_auth": [
-      1081900,
+      1065562,
       1242187
     ],
     "examples/sac-admin-wrapper \u00b7 mint": [
@@ -6462,6 +6462,6 @@
     "modules": "23.3%",
     "lines": "62.7%",
     "cpu": "18.2%",
-    "core": "37.7%"
+    "core": "37.8%"
   }
 }
