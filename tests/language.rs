@@ -180,6 +180,83 @@ fn byte_folds_preserve_outer_buffers_and_affine_negation_checks_y() {
 }
 
 #[test]
+fn full_width_products_match_an_independent_i256_oracle() {
+    use soroban_env_common::I256;
+    let src = "contract Products {
+        pub fn div(x:i128,y:i128,d:i128)->i128 { return mul_div(x,y,d) }
+        pub fn rem(x:i128,y:i128,d:i128)->i128 { return mul_rem(x,y,d) }
+    }";
+    let mut seed = 17u128;
+    let mut sample = || {
+        seed = seed
+            .wrapping_mul(0x2360ed051fc65da44385df649fccf645)
+            .wrapping_add(1);
+        seed as i128
+    };
+    for shift in [0, 32, 64, 96, 126] {
+        for _ in 0..8 {
+            let c = Contract::new(src);
+            for _ in 0..8 {
+                let (x, y, d) = (sample(), sample(), (sample() >> shift) | 1);
+                let product = I256::new(x) * I256::new(y);
+                let args = [x, y, d].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+                for (name, value) in [
+                    ("div", product / I256::new(d)),
+                    ("rem", product.rem_euclid(I256::new(d))),
+                ] {
+                    let result = c
+                        .call(name, &args)
+                        .ok()
+                        .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+                    assert_eq!(result, i128::try_from(value).ok(), "{name}({x},{y},{d})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn fixed_point_products_use_both_halves_before_narrowing() {
+    let src = "contract C {
+        pub fn div(x:i128,y:i128,d:i128)->i128 { return mul_div(x,y,d) }
+        pub fn rem(x:i128,y:i128,d:i128)->i128 { return mul_rem(x,y,d) }
+    }";
+    let (min, max) = (i128::MIN, i128::MAX);
+    for (x, y, d, quotient, remainder) in [
+        // The leading-digit estimate is 2^32 - 6, requiring all four
+        // corrections. The large operand forces the full product path.
+        ((1 << 64) - 1, 1, (1 << 32) + 2, Some((1 << 32) - 2), 3),
+        // Immediate operands with a quotient just outside 55 bits, and
+        // one whose unsigned 64-bit product has its sign bit set.
+        (1 << 30, 1 << 25, 1, Some(1 << 55), 0),
+        (
+            (1 << 32) - 1,
+            (1 << 32) - 1,
+            1,
+            Some((1 << 64) - (1 << 33) + 1),
+            0,
+        ),
+        (min, min, min, Some(min), 0),
+        (min, min, max, None, 1),
+        (max, max, min, Some(1 - max), 1),
+        (min, max, -max, None, 0),
+        (min, max, max, Some(min), 0),
+        (-max, max, min, Some(max - 1), max),
+        (max, max, 2, None, 1),
+    ] {
+        let c = Contract::new(src);
+        let args = [x, y, d].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+        for (name, expected) in [("div", quotient), ("rem", Some(remainder))] {
+            let result = c
+                .call(name, &args)
+                .ok()
+                .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+            assert_eq!(result, expected, "{name}({x},{y},{d})");
+        }
+    }
+}
+
+#[test]
 fn shared_fixed_point_helpers_preserve_wide_products_and_signs() {
     // Exercise the same shared helpers as arithmetic-heavy contracts.
     let mut src = String::from("contract Math {");
@@ -646,14 +723,83 @@ fn bounded_iteration_stops_before_the_first_rejected_step() {
 }
 
 #[test]
-fn native_signed_zero_divisors_preserve_host_errors() {
+fn signed_arithmetic_with_widened_prices() {
+    let c = Contract::new(
+        "contract Prices {
+        pub fn mul(x:i128,y:u32)->i128 { return x*wide(y) }
+        pub fn div(x:i128,y:u32)->i128 { return x/wide(y) }
+        pub fn rem(x:i128,y:u32)->i128 { return x%wide(y) }
+    }",
+    );
+    for x in [
+        i128::MIN,
+        -(1 << 96),
+        -9,
+        0,
+        1,
+        (1 << 95) - 1,
+        1 << 96,
+        i128::MAX,
+    ] {
+        for y in [0u32, 1, 3, 1 << 31, u32::MAX] {
+            let args = [Val::try_from_val(&c.0, &x).unwrap(), y.into()];
+            let y = i128::from(y);
+            for (name, expected) in [
+                ("mul", x.checked_mul(y)),
+                ("div", x.checked_div(y)),
+                ("rem", x.checked_rem(y)),
+            ] {
+                let result = c
+                    .call(name, &args)
+                    .ok()
+                    .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+                assert_eq!(result, expected, "{name}({x},{y})");
+            }
+        }
+    }
+}
+
+#[test]
+fn fixed_point_zero_divisors_preserve_error_identity() {
+    use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
+    for count in [1, 6] {
+        let mut src = String::from("contract Prices {");
+        for i in 0..count {
+            for name in ["mul_div", "mul_rem"] {
+                src.push_str(&format!(
+                    "pub fn {name}{i}(x:i128,y:i128,d:i128)->i128 {{ return {name}(x,y,d) }}"
+                ));
+            }
+        }
+        src.push('}');
+        let c = Contract::new(&src);
+        for x in [-1, 1, i128::MAX] {
+            let args = [x, 1, 0].map(|v| Val::try_from_val(&c.0, &v).unwrap());
+            for name in ["mul_div0", "mul_rem0"] {
+                let err = c.call(name, &args).unwrap_err().error;
+                let ty = if count == 6 && x == 1 {
+                    ScErrorType::WasmVm
+                } else {
+                    ScErrorType::Object
+                };
+                assert!(
+                    err.is_type(ty) && err.is_code(ScErrorCode::ArithDomain),
+                    "{name}({x},1,0): {err:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn signed_zero_divisors_preserve_error_identity() {
+    use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
     let source = "contract Numbers {
         pub fn div(x:i128,y:i128)->i128 { return x/y }
         pub fn rem(x:i128,y:i128)->i128 { return x%y }
         OTHER
     }";
-    // Compare with the existing inline and shared division paths. The
-    // shared path uses a WASM divide for two immediates.
+    // Check both immediate and object dividends, with and without multiplication.
     for extra in ["", "pub fn more(x:i128)->i128 { return x/x/x/x/x/x/x/x }"] {
         let reference = Contract::new(&source.replace("OTHER", extra));
         let native = Contract::new(&source.replace(
@@ -666,7 +812,17 @@ fn native_signed_zero_divisors_preserve_host_errors() {
                     let args = [n, 0].map(|v| Val::try_from_val(&c.0, &v).unwrap());
                     c.call(name, &args).unwrap_err().error
                 };
-                assert_eq!(error(&native), error(&reference));
+                let trap = error(&native);
+                let expected = if !extra.is_empty() && name == "div" && n == 1 {
+                    ScErrorType::WasmVm
+                } else {
+                    ScErrorType::Object
+                };
+                assert!(
+                    trap.is_type(expected) && trap.is_code(ScErrorCode::ArithDomain),
+                    "{trap:?}"
+                );
+                assert_eq!(trap, error(&reference));
             }
         }
     }

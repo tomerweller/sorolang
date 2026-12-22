@@ -32,13 +32,14 @@ two modules. The report shows the effects of the functions after expansion.
    [data lowering](backend/data.rs) handles ledger operations and values;
    [calls](backend/calls.rs) handle cross-contract results and wide arithmetic;
    [integers](backend/integers.rs) and [fixed-point operations](backend/fixed.rs)
-   implement specialized arithmetic paths. Additive `u128` and `i128` contracts
-   use checked [two-limb helpers](backend/native.rs). The signed helper also
-   handles contracts using all five `i128` operators when no other signed wide
-   operations are needed. Integer `sqrt` uses Newton iteration on the leading
-   64-bit word and, for larger inputs, extends the root two input bits at a
-   time in WASM. Unsigned underflow and signed division by zero
-   preserve their original host errors;
+   implement specialized arithmetic paths. Additive `u128` and all `i128`
+   arithmetic use checked [WASM limb helpers](backend/native.rs). Integer
+   `sqrt` uses Newton iteration on the leading 64-bit word and, for larger
+   inputs, extends the root two input bits at a time in WASM. `mul_div` and
+   `mul_rem` retain the full 256-bit product. The host packs and unpacks large
+   values. A zero divisor preserves the previous error: immediate fast paths
+   trap in WASM, and other cases request `Object/ArithDomain` from the host
+   using two constant zeroes;
    [built-ins](backend/builtins.rs) lower operations and host calls.
 5. [guarantees.rs](guarantees.rs) extracts backend-independent guarantees from
    the checked IR: explicit [specifications](spec.rs), module policy guards,

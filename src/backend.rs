@@ -34,7 +34,6 @@ enum Conversion {
     ToUnsigned,
     Arithmetic(char),
     Word64(char, bool),
-    Signed(char),
     NativeSigned,
     NativeUnsigned,
     StringToBytes,
@@ -372,15 +371,11 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Checked if info.ty == "i128" => {
-                if self.arithmetic.contains_key("i128:native") {
-                    for arg in &e.args {
-                        self.expr(arg)?;
-                    }
-                    self.push(I::I64Const(e.op.as_bytes()[0] as i64));
-                    self.ops.push(Op::Convert(Conversion::NativeSigned));
-                    return Ok(());
+                for arg in &e.args {
+                    self.expr(arg)?;
                 }
-                self.wide(e)?;
+                self.push(I::I64Const(e.op.as_bytes()[0] as i64));
+                self.ops.push(Op::Convert(Conversion::NativeSigned));
                 return Ok(());
             }
             Kind::Checked if info.ty == "i32" => {
@@ -711,15 +706,10 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 Kind::Call | Kind::TryCall if e.args.len() <= 2 => Some("call:short".into()),
                 Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
-                Kind::Checked if info.ty == "u128" => Some(format!("u128{}", e.op)),
-                Kind::Checked if info.ty == "i256" => Some("i128:wide".into()),
-                // Preserve arithmetic selection for the other operators in sqrt users.
-                Kind::Builtin(
-                    crate::ir::Op::Sqrt | crate::ir::Op::AsI256 | crate::ir::Op::NarrowI128,
-                ) => Some("i128:wide".into()),
                 Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => {
                     Some("product".into())
                 }
+                Kind::Checked if info.ty == "u128" => Some(format!("u128{}", e.op)),
                 Kind::Builtin(crate::ir::Op::Fold) if e.args[0].ty().as_str() == "Bytes" => {
                     records.insert(info.ty.to_string(), 0);
                     None
@@ -750,16 +740,6 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 count_ops(expr, &mut arithmetic, &mut records);
             }
         }
-    }
-    // Add/sub alone need only carry, borrow and overflow checks. Only pay
-    // for the full multiply/divide helper when all five operators use it.
-    let [add, sub, mul, div, rem] =
-        ["i128+", "i128-", "i128*", "i128/", "i128%"].map(|op| arithmetic.contains_key(op));
-    if !arithmetic.contains_key("i128:wide")
-        && !arithmetic.contains_key("product")
-        && (((add || sub) && !(mul || div || rem)) || (add && sub && mul && div && rem))
-    {
-        arithmetic.insert("i128:native".into(), 1);
     }
     if !["u128*", "u128/", "u128%"]
         .iter()
@@ -859,12 +839,6 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     for (_, _, ops) in &bodies {
         for op in ops {
             if let Op::Convert(kind) = op {
-                if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
-                    for conversion in [Conversion::Widen, Conversion::Narrow] {
-                        let idx = (bodies.len() + helpers.len()) as u32;
-                        helpers.entry(conversion).or_insert(idx);
-                    }
-                }
                 let index = bodies.len() + helpers.len();
                 helpers.entry(*kind).or_insert(index as u32);
             }
@@ -874,10 +848,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     ordered.sort_by_key(|(_, index)| **index);
     for (&kind, _) in ordered {
         let arity = match kind {
-            Conversion::Arithmetic(_)
-            | Conversion::Signed(_)
-            | Conversion::Word64(..)
-            | Conversion::SymbolCmp => 2,
+            Conversion::Arithmetic(_) | Conversion::Word64(..) | Conversion::SymbolCmp => 2,
             Conversion::Product => 4,
             Conversion::NativeSigned | Conversion::NativeUnsigned => 3,
             Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
@@ -915,8 +886,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.word64(op, signed);
         } else if kind == Conversion::SymbolCmp {
             lower.symbol_cmp();
-        } else if matches!(kind, Conversion::Signed(_) | Conversion::Product) {
-            lower.fixed(kind);
+        } else if kind == Conversion::Product {
+            lower.fixed();
         } else if let Conversion::Key(n) = kind {
             lower.store_args(None, 0..n as usize);
             lower.ops.push(Op::ScratchVal(0));

@@ -23,28 +23,6 @@ contract LiquidityCalculator {
         return Scale(values: push(s.values,x*s.num/s.den), ..s)
     }
     local struct Curve { xp: [u128], d: u128, fee: u128, amp: u128 }
-    // Two-coin normalized reserves have D <= 4e10. Split products at
-    // 2^18 so neither half nor the carried remainder needs a host integer.
-    local struct Estimate { y: u64, b: u64, hi: u64, lo: u64, d: u64, done: bool }
-    view fn unfinished(s: Estimate, i: u32) -> bool { return !s.done }
-    view fn improve(s: Estimate, i: u32) -> Estimate {
-        let den = 2u64*s.y+s.b-s.d
-        let hi = s.y/262144u64*s.y+s.hi
-        let lo = s.y%262144u64*s.y+s.lo
-        let y = hi/den*262144u64+(hi%den*262144u64+lo)/den
-        return Estimate(y: y,done: y <= s.y+1u64 && s.y <= y+1u64, ..s)
-    }
-    view fn two(x: u64, d: u64, a: u64) -> u64 {
-        let h = d/262144u64*d
-        let p = h/(2u64*x)*262144u64+(h%(2u64*x)*262144u64+d%262144u64*d)/(2u64*x)
-        let k = p/262144u64*d
-        let hi = k/(4u64*a)
-        let lo = (k%(4u64*a)*262144u64+p%262144u64*d)/(4u64*a)
-        let start = Estimate(y: d,b: x+d/(2u64*a),hi: hi,lo: lo,d: d,done: false)
-        let end = repeat_while(255,start,unfinished,improve)
-        check end.done else MaxIterationsReached
-        return end.y
-    }
     // Carry the missing-reserve product in immediate signed values. With
     // D <= 10^11, multiplying a 55-bit p by D fits i128. Once p grows
     // beyond that bound, stop folding and restart in the wide solver.
@@ -53,13 +31,16 @@ contract LiquidityCalculator {
     view fn term(t: Terms, v: u128, k: u32) -> Terms {
         let value = if k == t.i { t.x } else { as_i128(v) }
         return if k == t.j || t.p > MAX_SMALL { t } else {
-            Terms(sum: t.sum+value,p: t.p*t.d/(value*t.n), ..t)
+            Terms(sum: t.sum+value,p: mul_div(t.p,t.d,value*t.n), ..t)
         }
     }
     local struct Y { b: i128, c: i128, y: i128, done: bool }
     view fn more(s: Y, i: u32) -> bool { return !s.done }
     view fn next_y(s: Y, i: u32) -> Y {
-        let y = (s.y*s.y+s.c)/(2i128*s.y+s.b)
+        let den = 2i128*s.y+s.b
+        // Carry the remainder into the second division so rounding is
+        // identical to (y*y+c)/den without boxing the square each step.
+        let y = mul_div(s.y,s.y,den)+(mul_rem(s.y,s.y,den)+s.c)/den
         return Y(y: y,done: y <= s.y+1i128 && s.y <= y+1i128, ..s)
     }
     view fn root_y(d: i128, b: i128, c: i128) -> u128 {
@@ -69,22 +50,22 @@ contract LiquidityCalculator {
         check end.done else MaxIterationsReached
         return as_u128(end.y)
     }
-    view fn many(curve: Curve, i: u32, j: u32, x: u128) -> u128 {
+    view fn missing_reserve(curve: Curve, i: u32, j: u32, x: u128) -> u128 {
         let d = as_i128(curve.d)
         let n = wide(len(curve.xp))
-        let t = fold(curve.xp,Terms(i: i,x: as_i128(x),j: j,n: n,d: d,sum: 0i128,p: d),term)
+        let start = Terms(i: i,x: as_i128(x),j: j,n: n,d: d,sum: 0i128,p: d)
+        // The only term other than the missing reserve is the input.
+        let t = if n == 2i128 { term(start,x,i) } else { fold(curve.xp,start,term) }
         let ann = as_i128(curve.amp)*n
         return if t.p <= MAX_SMALL {
-            root_y(d,t.sum+d/ann,t.p*d/(ann*n))
+            root_y(d,t.sum+d/ann,mul_div(t.p,d,ann*n))
         } else { solve(vec_set(curve.xp,i,x),j,curve.amp,curve.d) }
     }
     view fn depth(c: Curve, i: u32, j: u32, dx: u128) -> u128 {
         let x = get(c.xp,i)+dx
-        let y = if len(c.xp) == 2 && c.d <= 40000000000u128 && x <= 60000000000u128 && x*2u128 >= c.d && c.amp <= 10000000000u128 {
-            two(as_u64(as_i128(x)),as_u64(as_i128(c.d)),as_u64(as_i128(c.amp))) as u128
-        } else { if c.d > 0u128 && c.d <= 100000000000u128 && c.amp <= 10000000000u128 {
-            many(c,i,j,x)
-        } else { solve(vec_set(c.xp,i,x),j,c.amp,c.d) } }
+        let y = if c.d > 0u128 && c.d <= 100000000000u128 && c.amp <= 10000000000u128 {
+            missing_reserve(c,i,j,x)
+        } else { solve(vec_set(c.xp,i,x),j,c.amp,c.d) }
         return if y == 0u128 { 0u128 } else { (get(c.xp,j)-y-1u128)*(10000u128-c.fee)/10000u128 }
     }
     // Round after each factor, as in the SDK. Keep the hot loop in scalar
@@ -95,7 +76,7 @@ contract LiquidityCalculator {
     local struct Integral { curve: Curve, i: u32, j: u32, min: i128, dx: i128, price: i128, weight: i128, prev: i128, sum: u128 }
     view fn integrate(s: Integral, n: u32) -> Integral {
         let dy = as_i128(depth(s.curve,s.i,s.j,as_u128(s.dx)))
-        let p = if dy == 0i128 { 0i128 } else { s.dx*1000000i128/dy }
+        let p = if dy == 0i128 { 0i128 } else { mul_div(s.dx,1000000i128,dy) }
         let first = s.price == 0i128
         let last = !first && p > s.price
         let price = if last { s.min } else { p }
@@ -119,7 +100,7 @@ contract LiquidityCalculator {
     view fn pair(p: Pool, index: u32) -> Pool {
         let n = len(p.norm.xp)
         let i = index/n
-        let j = as_u32(wide(index)%wide(n))
+        let j = index-i*n
         return if i == j { p } else { Pool(sum: p.sum + as_u256(direction(p,i,j)), ..p) }
     }
     view fn stable(args: [u128], r: [u128], m: u128, fee: u128) -> u256 {

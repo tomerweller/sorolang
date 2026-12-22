@@ -239,6 +239,7 @@ fn critical() {
         "contract Probe {
         pub fn plus(a: u32, b: u32) -> u32 { return a + b }
         pub fn wide(a: i128, b: i128) -> i128 { return a + b }
+        pub fn widen(a: i128, b: i128) -> i128 { return narrow_i128(as_i256(a) + as_i256(b)) }
         pub fn product(a: i128, b: i128) -> i128 { return a * b }
         pub fn branch(a: u32, b: u32) -> u32 { return if a >= b { 1 } else { 1 / 0 } }
     }",
@@ -252,6 +253,11 @@ fn critical() {
     );
     assert_eq!(
         invoke(&e, &id, "wide", i128::MIN, 1),
+        Ok(i128::MIN + 1),
+        "critical guest addition"
+    );
+    assert_eq!(
+        invoke(&e, &id, "widen", i128::MIN, 1),
         Ok(i128::MIN + 1),
         "critical sign"
     );

@@ -289,27 +289,11 @@ impl Lower<'_> {
                 }
             }
             B::MulDiv | B::MulRem => {
-                if self.arithmetic.get("product").is_some_and(|&n| n >= 12) {
-                    for arg in a {
-                        self.expr(arg)?;
-                    }
-                    self.push(I::I64Const((op == B::MulRem) as i64));
-                    self.ops.push(Op::Convert(Conversion::Product));
-                    return Ok(());
-                }
-                for (i, arg) in a.iter().enumerate() {
+                for arg in a {
                     self.expr(arg)?;
-                    self.ops.push(Op::Convert(Conversion::Widen));
-                    if i == 1 {
-                        self.host("i256_mul");
-                    }
                 }
-                self.host(if op == B::MulDiv {
-                    "i256_div"
-                } else {
-                    "i256_rem_euclid"
-                });
-                self.ops.push(Op::Convert(Conversion::Narrow));
+                self.push(I::I64Const((op == B::MulRem) as i64));
+                self.ops.push(Op::Convert(Conversion::Product));
             }
             B::AsI128 => {
                 let value = self.slot();

@@ -229,7 +229,7 @@ jobs:
             java -version
             z3 -version
             cvc5 --version
-            echo "Certora 8.22.0 P28: -smt_useBV -multiAssertCheck -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
+            echo "Certora 8.22.0 P28: -smt_useBV -multiAssertCheck -loopIter 4 -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
             sha256sum target/debug/soro tests/verify_ci.py
           fi
           if [[ '${{ matrix.suite }}' == controls ]]; then
