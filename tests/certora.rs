@@ -20,7 +20,7 @@ fn bundle_for(path: &str, protocol: u32) -> Bundle {
 }
 
 #[test]
-fn unsupported_indices_do_not_discard_independent_postconditions() {
+fn unsupported_indices_fail_at_the_source_clause() {
     for (index, reason) in [
         ("x + 1", "computed storage index"),
         ("4294967296", "storage index literal"),
@@ -35,18 +35,11 @@ fn unsupported_indices_do_not_discard_independent_postconditions() {
             }} }}
         }}"#
         );
-        let b = soro::emit_certora(&src).unwrap();
-        assert!(
-            b.skipped()
-                .iter()
-                .any(|s| s.required && s.reason.contains(reason))
-        );
+        assert!(soro::compile(&src).unwrap_err().contains(reason));
+        assert!(soro::emit_certora(&src).unwrap_err().contains(reason));
+        let valid = src.replace(&format!("n[{index}]"), "n[x]");
+        let b = soro::emit_certora(&valid).unwrap();
         assert!(b.rules().iter().any(|r| r.name == "__certora_method_id"));
-        assert!(
-            prove_bundle(&b, &ProveOptions::default())
-                .unwrap_err()
-                .contains(reason)
-        );
     }
 }
 
@@ -121,7 +114,7 @@ fn audit_unsupported_paths_and_storage_identity() {
     let bundle = soro::emit_certora(late).unwrap();
     assert!(
         bundle
-            .skipped()
+            .requirements()
             .iter()
             .any(|c| c.id.statement().contains("before upgrade"))
     );
@@ -230,6 +223,11 @@ fn emits_validated_certora_bundles_for_locked_contracts() {
     ];
     for (path, proto, min_policies, min_methods, min_invs) in cases {
         let b = bundle_for(path, proto);
+        for requirement in b.requirements() {
+            assert_ne!(requirement.channel.label(), "formal");
+            assert!(!b.rules().iter().any(|r| r.claims.contains(&requirement.id)));
+            assert!(!b.skipped().iter().any(|s| s.id == requirement.id));
+        }
         let policies = b
             .rules()
             .iter()
@@ -509,25 +507,37 @@ const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
 /// Named-error identity is a separate, never-proven claim: the bundle lists it
-/// as unmodeled and the lock cannot present the policy as fully proven.
+/// as a runtime requirement and the lock preserves both facets.
 #[test]
 fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let (root, good, wrong) = named_policy_sources("fast");
     let source = Source::new(&good, &root);
     let bundle = source.emit_certora(30).unwrap();
-    let skipped: Vec<_> = bundle
-        .skipped()
+    let runtime: Vec<_> = bundle
+        .requirements()
         .iter()
         .filter(|s| s.id.statement() == NAMED_POLICY)
         .collect();
-    assert_eq!(skipped.len(), 1, "{:?}", bundle.skipped());
-    assert!(!skipped[0].required && skipped[0].reason.contains("untyped trap"));
+    assert_eq!(runtime.len(), 1);
+    assert_eq!(runtime[0].channel.label(), "runtime");
+    assert!(
+        !bundle
+            .skipped()
+            .iter()
+            .any(|s| s.id.statement() == NAMED_POLICY)
+    );
     assert!(soro::certora::assumptions(&bundle).contains(NAMED_POLICY));
 
     // Credit exactly what a passing policy rule proves.
     let g = source.guarantees().unwrap();
     let non_return = g.policies[0].id().non_return().unwrap();
     assert_eq!(non_return.statement(), NAMED_POLICY_NON_RETURN);
+    let policy = bundle
+        .rules()
+        .iter()
+        .find(|r| r.kind == RuleKind::Policy)
+        .unwrap();
+    assert_eq!(policy.claims.as_slice(), std::slice::from_ref(&non_return));
     let checked = [non_return].into_iter().collect();
     let lock = g.render_lock_with_coverage(
         soro::certora::lock_metadata(30),
@@ -535,15 +545,10 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
         &Default::default(),
     );
     assert!(
-        lock.contains(&format!(
-            "{NAMED_POLICY} // non-return proven; error identity unmodeled"
-        )),
+        lock.contains(&format!("runtime *: {NAMED_POLICY} // policy")),
         "{lock}"
     );
-    assert!(
-        lock.starts_with("// Partial Certora verification"),
-        "{lock}"
-    );
+    assert!(lock.contains(NAMED_POLICY_NON_RETURN), "{lock}");
 
     assert_ne!(
         lock,
@@ -575,7 +580,7 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
         &Default::default(),
     );
     assert!(
-        mutant_lock.contains("else Other // non-return proven; error identity unmodeled"),
+        mutant_lock.contains("else Other // policy"),
         "{mutant_lock}"
     );
     assert_ne!(lock, mutant_lock);
@@ -606,7 +611,7 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
         let source = Source::new(src, &root);
         let bundle = source.emit_certora(30).unwrap();
         let report = prove_bundle(&bundle, &opts).unwrap_or_else(|e| panic!("{label}: {e}"));
-        assert_eq!(report.status, ProofStatus::Partial, "{label}");
+        assert_eq!(report.status, ProofStatus::Checked, "{label}");
         assert!(
             report
                 .checked_claims
@@ -629,12 +634,7 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
             &report.checked_claims,
             &report.partial_claims,
         );
-        assert!(
-            lock.contains(&format!(
-                "else {label} // non-return proven; error identity unmodeled"
-            )),
-            "{lock}"
-        );
+        assert!(lock.contains(&format!("else {label} // policy")), "{lock}");
         locks.push(lock);
     }
     // The mutation is caught by the lock (and host tests), not by the prover.
@@ -1506,6 +1506,139 @@ fn named_boolean_binding_is_not_a_literal() {
     );
 }
 
+const BRANCHES: &str = r#"contract Branches {
+    pub fn echo(x: u32) -> u32 { return x }
+    pub fn positive(x: u32) -> u32 {
+        check x > 0 else trap
+        return x
+    }
+    spec {
+        rule choose(x: u32) {
+            let first = call echo(x)
+            let amount = symbolic<u32>()
+            assume amount <= first
+            if amount > 0 {
+                let y = call positive(amount)
+                let tag = wasm_low(y)
+                let value = wasm_high(y)
+                assert tag == 4 && value == amount && value <= first
+            } else {
+                call positive(amount)
+                rejects
+            }
+        }
+    }
+}"#;
+
+const OBJECTS: &str = r#"contract Objects {
+    pub fn size(b: Bytes32, m: [Any: Any]) -> u32 {
+        return len(m)
+    }
+    spec {
+        rule fresh_objects() {
+            let b = symbolic<Bytes32>()
+            let m = symbolic<[Any: Any]>()
+            call size(b, m)
+            satisfy result == 0
+        }
+    }
+}"#;
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn symbolic_objects_use_sunbeam_allocations() {
+    let b = soro::emit_certora(OBJECTS).unwrap();
+    let report = prove_bundle(&b, &ProveOptions::default()).unwrap();
+    assert_eq!(report.results["__certora_witness_fresh_objects"], "SUCCESS");
+}
+
+#[test]
+fn rule_paths_have_independent_witnesses_and_lexical_bindings() {
+    for source in [BRANCHES, OBJECTS] {
+        let formatted = soro::format_source(source).unwrap();
+        let lock = |text: &str| {
+            Source::new(text, Path::new("."))
+                .guarantees()
+                .unwrap()
+                .render_lock()
+        };
+        assert_eq!(lock(source), lock(&formatted));
+        let baseline = lock(source);
+        let (formal, runtime) = baseline.split_once("\nrequirements {").unwrap();
+        assert!(!formal.contains("on_failure rollback"));
+        assert!(runtime.contains("runtime *: on_failure rollback"));
+    }
+    let plain = format!("{} }}", BRANCHES.split_once("spec {").unwrap().0);
+    assert_eq!(
+        soro::compile(BRANCHES).unwrap(),
+        soro::compile(&plain).unwrap()
+    );
+    let b = soro::emit_certora(BRANCHES).unwrap();
+    for path in ["then", "else"] {
+        for kind in ["rule", "witness"] {
+            assert!(
+                b.rules()
+                    .iter()
+                    .any(|r| r.name == format!("__certora_{kind}_choose__{path}"))
+            );
+        }
+    }
+    for bad in [
+        BRANCHES.replace("amount <= first", "old(amount) <= first"),
+        BRANCHES.replace("symbolic<u32>", "symbolic<u256>"),
+        BRANCHES.replace(
+            "rule choose",
+            "rule choose__then() { call echo(0); assert true }\nrule choose",
+        ),
+        BRANCHES.replace("let amount", "let first"),
+        BRANCHES.replace(
+            "positive(amount)\n                rejects",
+            "positive(y)\n                rejects",
+        ),
+        BRANCHES.replace("wasm_low(y)", "wasm_low(missing)"),
+        BRANCHES.replace("amount <= first", "amount <= true"),
+        BRANCHES.replace("symbolic<u32>", "symbolic<bool>"),
+        BRANCHES.replace("let tag =", "let tag: bool ="),
+    ] {
+        assert!(soro::compile(&bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn prove_rule_paths_and_reject_unreachable_or_incorrect_branches() {
+    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
+    let results = prove(BRANCHES).unwrap().results;
+    for path in ["then", "else"] {
+        for kind in ["rule", "witness"] {
+            assert_eq!(
+                results[&format!("__certora_{kind}_choose__{path}")],
+                "SUCCESS"
+            );
+        }
+    }
+    for (change, expected) in [
+        (
+            BRANCHES.replace("tag == 4", "tag == 5"),
+            "rule_choose__then",
+        ),
+        (
+            BRANCHES.replace("amount <= first", "amount > 0"),
+            "witness_choose__else",
+        ),
+        (
+            BRANCHES.replace(
+                "call positive(amount)\n                rejects",
+                "call echo(amount)\n                rejects",
+            ),
+            "rule_choose__else",
+        ),
+    ] {
+        let error = prove(&change).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
 #[test]
 fn named_rules_are_typed_erased_and_locked() {
     let plain = format!("{} }}", SCENARIO.split_once("spec {").unwrap().0);
@@ -1631,13 +1764,8 @@ fn deployment_rules_and_raw_sunbeam_harnesses() {
 
 #[test]
 fn unused_permission_is_not_an_auth_request() {
-    let bundle = soro::emit_certora("contract NoAuth { pub fn f(a: Address) -> bool { return true } spec { f(a) { ensures !authorized(a) } } }").unwrap();
-    assert!(
-        bundle
-            .skipped()
-            .iter()
-            .any(|s| s.required && s.reason.contains("permission"))
-    );
+    let error = soro::compile("contract NoAuth { pub fn f(a: Address) -> bool { return true } spec { f(a) { ensures !authorized(a) } } }").unwrap_err();
+    assert!(error.contains("permission"), "{error}");
 }
 
 #[test]
@@ -1786,7 +1914,7 @@ fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("(1 proven,"), "{stdout}");
+    assert!(stdout.contains("1/1 formal claims proven"), "{stdout}");
     let report: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(root.join("target/verification/Example/report.json")).unwrap(),
     )
@@ -1811,7 +1939,8 @@ fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
         .unwrap();
     assert_eq!(rollback["observations"].as_u64().unwrap(), 0, "{rollback}");
     assert_eq!(rollback["host"], "not observed", "{rollback}");
-    assert_eq!(rollback["proof"], "unmodeled", "{rollback}");
+    assert_eq!(rollback["proof"], "not applicable", "{rollback}");
+    assert_eq!(rollback["channel"], "runtime");
 
     let guarded = r#"contract Guarded {
         errors { Zero = 1 }
@@ -1840,7 +1969,8 @@ fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
         .unwrap();
     assert!(rollback["observations"].as_u64().unwrap() > 0, "{rollback}");
     assert_eq!(rollback["host"], "tested", "{rollback}");
-    assert_eq!(rollback["proof"], "host-checked", "{rollback}");
+    assert_eq!(rollback["proof"], "not applicable", "{rollback}");
+    assert_eq!(rollback["channel"], "runtime");
 
     let _ = std::fs::remove_dir_all(&root);
 }

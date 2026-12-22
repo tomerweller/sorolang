@@ -3,13 +3,17 @@
 use crate::guarantees::{self, ClaimId};
 mod compile;
 mod runner;
-mod support;
+pub(crate) mod support;
 mod wasm;
 pub use support::MODEL_LIMITS;
 
 pub(crate) use compile::{build_bundle, emit_bundle};
 pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness};
 pub use wasm::{HarnessImport, HarnessRule, instrument_sunbeam};
+
+pub(crate) fn supports_input(ty: &str) -> bool {
+    compile::param_wasm_type(ty).is_some()
+}
 
 /// Bound small `i128` rule inputs/reads to `[-2^48, 2^48]` so linear sums and
 /// differences stay within 56-bit `I128Small` (tag 11) and avoid Certora 8.22.0's
@@ -103,6 +107,7 @@ pub struct Bundle {
     pub(crate) release_sha256: String,
     pub(crate) rules: Vec<Rule>,
     pub(crate) skipped: Vec<SkippedClaim>,
+    pub(crate) requirements: Vec<crate::guarantees::ReportClaim>,
 }
 
 impl Bundle {
@@ -124,5 +129,10 @@ impl Bundle {
     /// Claims omitted from `wasm` with concrete reasons.
     pub fn skipped(&self) -> &[SkippedClaim] {
         &self.skipped
+    }
+
+    /// Runtime and static requirements outside the symbolic proof domain.
+    pub fn requirements(&self) -> &[crate::guarantees::ReportClaim] {
+        &self.requirements
     }
 }

@@ -49,7 +49,7 @@ Proof verdicts: {CHECKED}, {PARTIAL}, {}, {}, {NOT_RUN}, {INCOMPLETE}",
         report::REFUTED,
         report::NOT_OBSERVED,
         report::UNMODELED,
-        report::HOST_CHECKED,
+        report::OUTSIDE_PROOF,
     )
 }
 

@@ -101,6 +101,11 @@ pub fn valid_storage_key(key: &str) -> bool {
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum RuleStep<V> {
+    Assume(V),
+    Symbolic {
+        name: String,
+        ty: String,
+    },
     Let {
         name: String,
         ty: String,

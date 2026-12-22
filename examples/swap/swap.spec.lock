@@ -1,8 +1,7 @@
-// Partial Certora verification (7/11 claims proven; 4 unmodeled).
+// Certora: 7/7 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Swap {
     // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
-    on_failure rollback // host-only
     rule positive_refunds(a: Address, b: Address, x: Address, y: Address, offer_a: i128, min_b: i128, offer_b: i128, min_a: i128) { call swap(a, b, x, y, offer_a, min_b, offer_b, min_a); satisfy (((min_a > 0) && (min_b > 0)) && (offer_a > min_a)) && (offer_b > min_b) } // explicit
 
     swap(a: Address, b: Address, token_a: Address, token_b: Address, amount_a: i128, min_b_for_a: i128, amount_b: i128, min_a_for_b: i128) {
@@ -12,10 +11,13 @@ guarantees Swap {
         ensures (min_b_for_a + (amount_b - min_b_for_a)) == amount_b // explicit
         ensures (amount_b >= min_b_for_a)
         ensures (amount_a >= min_a_for_b)
-        ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a) // unmodeled
-        ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b) // unmodeled
-        ensures auth_count() == 2 // unmodeled
-        ensures event_count() == 0 // unmodeled
     }
 }
-// obligations: sha256:821a78fbc5483dd09a24a2b78c8c69977383c0e2087fb31f30ac5e562034c137
+requirements { // Evidence collected separately from proofs.
+    runtime *: on_failure rollback // Core_v1
+    runtime swap: ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a) // inferred
+    runtime swap: ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b) // inferred
+    runtime swap: ensures auth_count() == 2 // inferred
+    runtime swap: ensures event_count() == 0 // inferred
+}
+// obligations: sha256:95a8a3a0461f955c2318503eefc58d45454a8b4c162844ffb1ace95c029573df

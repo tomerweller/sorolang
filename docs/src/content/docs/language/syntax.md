@@ -74,6 +74,8 @@ Use `exists entry` to distinguish absence from a stored default. `old(exists ent
 
 `rule name(parameter: Type, ...) { ... }` describes a symbolic scenario. Use `assume` to restrict inputs, `let` to bind values and `call` to invoke a method. End with `assert condition` for successful sequences, `satisfy condition` for an existential witness or `rejects` for non-return of the last call. Only the prover runs [named rules](/verification/); `test` and `verify --quick` do not.
 
+Within a rule, `let amount = symbolic<u32>()` binds a fresh independent input. Later `assume` statements can refer to it and earlier returns. A terminal `if condition { ... } else { ... }` gives each path its own calls, goal and reachability witness. Both arms must be feasible. Use `let word = wasm_high(binding)` or `wasm_low(binding)` to inspect the 32-bit words of a tagged value. See the [branch example](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md#conditional-paths-and-fresh-inputs).
+
 The generated `.spec.lock` is a report. Its `guarantees Name` header, inferred-only clauses and policy annotations are not source syntax. See [runtime checks](/testing/#check-the-same-requirement-on-the-host-and-in-certora) and [formal verification](/verification/).
 
 For example, the method can extract an address from a muxed destination, but the specification cannot compare the destination directly:

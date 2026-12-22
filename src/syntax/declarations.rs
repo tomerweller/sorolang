@@ -179,7 +179,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn proof_rule(&mut self, at: usize) -> Result<ProofRule<Expr>> {
+    fn proof_rule(&mut self, at: usize, id: String, spec: &mut Spec) -> Result<()> {
         let params = self.params(&mut Contract::default(), "rule")?;
         self.need("{")?;
         let mut assumptions = vec![];
@@ -187,12 +187,56 @@ impl Parser<'_> {
             assumptions.push(self.expr(0)?);
             self.terminate()?;
         }
-        let mut steps = vec![];
-        while matches!(self.token(), "let" | "call") {
+        self.proof_path(
+            id,
+            ProofRule {
+                at,
+                params,
+                assumptions,
+                steps: vec![],
+                goal: RuleGoal::Reject,
+            },
+            spec,
+            0,
+        )
+    }
+
+    // Each terminal path is a separate safety rule and witness. Only the
+    // common prefix is cloned; branch-local bindings cannot escape.
+    fn proof_path(
+        &mut self,
+        id: String,
+        mut rule: ProofRule<Expr>,
+        spec: &mut Spec,
+        depth: usize,
+    ) -> Result<()> {
+        let at = rule.at;
+        let steps = &mut rule.steps;
+        while matches!(self.token(), "let" | "call" | "assume") {
+            if self.eat("assume") {
+                steps.push(RuleStep::Assume(self.expr(0)?));
+                self.terminate()?;
+                continue;
+            }
             let (binding, annotation) = if self.eat("let") {
                 let name = self.ident()?;
                 let ty = self.binding_type()?;
                 self.need("=")?;
+                if self.token() == "symbolic"
+                    && self.tokens.get(self.pos + 1).is_some_and(|t| t.0 == "<")
+                {
+                    self.pos += 2;
+                    let actual = self.type_name()?;
+                    self.need(">")?;
+                    self.need("(")?;
+                    self.need(")")?;
+                    if ty.is_some_and(|t| t != actual) {
+                        return Err((at, "symbolic binding type mismatch".into()));
+                    }
+                    steps.push(RuleStep::Symbolic { name, ty: actual });
+                    self.terminate()?;
+                    continue;
+                }
                 if self.token() != "call" {
                     steps.push(RuleStep::Let {
                         name,
@@ -217,6 +261,26 @@ impl Parser<'_> {
             });
             self.terminate()?;
         }
+        if self.eat("if") {
+            if depth >= 16 {
+                return Err((at, "rule branches nested too deeply".into()));
+            }
+            let cond = self.expr(0)?;
+            let mut yes = rule.clone();
+            yes.steps.push(RuleStep::Assume(cond.clone()));
+            rule.steps.push(RuleStep::Assume(Expr {
+                at: cond.at,
+                op: "!".into(),
+                args: vec![cond],
+                info: None,
+            }));
+            self.need("{")?;
+            self.proof_path(format!("{id}__then"), yes, spec, depth + 1)?;
+            self.need("else")?;
+            self.need("{")?;
+            self.proof_path(format!("{id}__else"), rule, spec, depth + 1)?;
+            return self.need("}");
+        }
         if !steps.iter().any(|s| matches!(s, RuleStep::Call { .. })) {
             return Err((at, "rule requires a public call".into()));
         }
@@ -233,18 +297,17 @@ impl Parser<'_> {
         };
         self.terminate()?;
         self.need("}")?;
-        Ok(ProofRule {
-            at,
-            params,
-            assumptions,
-            steps,
-            goal,
-        })
+        rule.goal = goal;
+        if spec.rules.insert(id, rule).is_some() {
+            return Err((at, "duplicate proof rule or branch name".into()));
+        }
+        Ok(())
     }
 
     fn specification(&mut self) -> Result<Spec> {
         self.need("{")?;
         let mut spec = Spec::default();
+        let mut names = std::collections::BTreeSet::new();
         while !self.eat("}") {
             // An invariant expression can itself start with parentheses.
             let method = self.token() == "invariant"
@@ -268,9 +331,10 @@ impl Parser<'_> {
             let name = self.ident()?;
             if name == "rule" && self.token() != "(" {
                 let id = self.ident()?;
-                if spec.rules.insert(id, self.proof_rule(at)?).is_some() {
+                if !names.insert(id.clone()) {
                     return Err((at, "duplicate proof rule".into()));
                 }
+                self.proof_rule(at, id, &mut spec)?;
                 continue;
             }
             self.need("(")?;

@@ -64,6 +64,11 @@ pub type Scenario = ProofRule<Term, RuleValue>;
 /// Values evaluated at a particular point in a rule, never in host specs.
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum RuleValue {
+    /// Inspect a tagged Soroban value without interpreting its object handle.
+    Word {
+        binding: String,
+        high: bool,
+    },
     Expr(Term),
     If(Term, Box<RuleValue>, Box<RuleValue>),
     Storage {
@@ -126,6 +131,7 @@ impl Context<'_> {
             return Ok(t.clone());
         }
         match (op, e.args.as_slice()) {
+            ("@wasm_low" | "@wasm_high", [_]) => Ok("u32".into()),
             ("result", []) => Ok(scope.output.clone()),
             ("read-default:", [key, _]) => self
                 .contract
@@ -188,6 +194,21 @@ impl Context<'_> {
     fn rule_value(&self, e: &Expr, ty: &str) -> Result<RuleValue> {
         let mismatch = || (e.at, format!("rule value must have type {ty}"));
         let scope = self.method.unwrap();
+        if let ("@wasm_low" | "@wasm_high", [arg]) = (e.op.as_str(), e.args.as_slice()) {
+            if ty != "u32"
+                || !arg.args.is_empty()
+                || !scope.params.iter().any(|(name, _)| *name == arg.op)
+            {
+                return Err((
+                    e.at,
+                    "WASM word helpers expect a rule binding and return u32".into(),
+                ));
+            }
+            return Ok(RuleValue::Word {
+                binding: arg.op.clone(),
+                high: e.op == "@wasm_high",
+            });
+        }
         if let ("if:", [cond, yes, no]) = (e.op.as_str(), e.args.as_slice()) {
             return Ok(RuleValue::If(
                 self.expect(cond, false, Sort::Bool)?,
@@ -670,6 +691,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
 }
 
 pub fn check(c: &Contract) -> Result<Checked> {
+    use crate::certora::support::{WIDE_ABI, term_support, unsupported_integer, uses_result};
     let mut checked = Checked::default();
     fungible(c, &mut checked);
     let Some(spec) = &c.spec else {
@@ -694,6 +716,9 @@ pub fn check(c: &Contract) -> Result<Checked> {
             ));
         }
         for (_, ty) in &rule.params {
+            if unsupported_integer(ty) {
+                return Err((at, format!("rule {id}: {WIDE_ABI}")));
+            }
             if !matches!(
                 ty.as_str(),
                 "Bytes" | "Bytes32" | "String" | "Symbol" | "MuxedAddress"
@@ -719,7 +744,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             method: Some(&before),
             pre_state: None,
         };
-        let assumptions = rule
+        let assumptions: Vec<Term> = rule
             .assumptions
             .iter()
             .map(|e| ctx.expect(e, true, Sort::Bool))
@@ -735,6 +760,8 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 pre_state: Some(&before),
             };
             let variable = match step {
+                RuleStep::Assume(_) => None,
+                RuleStep::Symbolic { name, .. } => Some(name),
                 RuleStep::Let { name, .. } => Some(name),
                 RuleStep::Call { binding, .. } => binding.as_ref(),
             };
@@ -744,6 +771,26 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 return Err((at, format!("duplicate or reserved rule binding {variable}")));
             }
             let (name, args, binding, annotation) = match step {
+                RuleStep::Assume(e) => {
+                    let term = ctx.expect(e, false, Sort::Bool)?;
+                    term_support(c, &term).map_err(|why| (e.at, format!("rule {id}: {why}")))?;
+                    steps.push(RuleStep::Assume(RuleValue::Expr(term)));
+                    continue;
+                }
+                RuleStep::Symbolic { name, ty } => {
+                    if ty != "Map<Val,Val>" && !crate::certora::supports_input(ty) {
+                        return Err((
+                            at,
+                            format!("unsupported symbolic input type {ty}; use a host test"),
+                        ));
+                    }
+                    scope.params.push((name.clone(), ty.clone()));
+                    steps.push(RuleStep::Symbolic {
+                        name: name.clone(),
+                        ty: ty.clone(),
+                    });
+                    continue;
+                }
                 RuleStep::Let { name, ty, value } => {
                     let inferred;
                     let ty = if ty.is_empty() {
@@ -824,6 +871,13 @@ pub fn check(c: &Contract) -> Result<Checked> {
             RuleGoal::Satisfy(e) => RuleGoal::Satisfy(ctx.expect(e, false, Sort::Bool)?),
             RuleGoal::Reject => RuleGoal::Reject,
         };
+        let goal_term = match &goal {
+            RuleGoal::Assert(t) | RuleGoal::Satisfy(t) => Some(t),
+            RuleGoal::Reject => None,
+        };
+        for term in assumptions.iter().chain(goal_term) {
+            term_support(c, term).map_err(|why| (at, format!("rule {id}: {why}")))?;
+        }
         checked.rules.insert(
             id.clone(),
             ProofRule {
@@ -836,10 +890,9 @@ pub fn check(c: &Contract) -> Result<Checked> {
         );
     }
     for clause in &spec.invariants {
-        checked.invariants.push((
-            ClaimOrigin::Explicit,
-            context.expect(clause, false, Sort::Bool)?,
-        ));
+        let term = context.expect(clause, false, Sort::Bool)?;
+        term_support(c, &term).map_err(|why| (clause.at, format!("invariant: {why}")))?;
+        checked.invariants.push((ClaimOrigin::Explicit, term));
     }
     for (name, (at, params, clauses)) in &spec.methods {
         let Some(f) = c
@@ -872,10 +925,15 @@ pub fn check(c: &Contract) -> Result<Checked> {
             clauses
                 .iter()
                 .map(|clause| {
-                    Ok((
-                        ClaimOrigin::Explicit,
-                        context.expect(clause, false, Sort::Bool)?,
-                    ))
+                    let term = context.expect(clause, false, Sort::Bool)?;
+                    if f.params.iter().any(|(_, ty)| unsupported_integer(ty))
+                        || (unsupported_integer(&f.output) && uses_result(&term))
+                    {
+                        return Err((clause.at, format!("spec {name}: {WIDE_ABI}")));
+                    }
+                    term_support(c, &term)
+                        .map_err(|why| (clause.at, format!("spec {name}: {why}")))?;
+                    Ok((ClaimOrigin::Explicit, term))
                 })
                 .collect::<Result<Vec<_>>>()?,
         );

@@ -12,13 +12,25 @@ import unittest
 
 
 EXPECTED_COVERAGE = {
-    "examples/soroban-examples/counter/counter.soro": ("Counter", "partial", 5, 6),
+    "examples/soroban-examples/counter/counter.soro": ("Counter", "checked", 5, 6),
     "examples/soroban-examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
     "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 72, 80),
     "examples/soroban-examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
-    "examples/swap/swap.soro": ("Swap", "partial", 4, 7),
-    "examples/tallies/tallies.soro": ("Tallies", "partial", 8, 11),
-    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "partial", 6, 4),
+    "examples/swap/swap.soro": ("Swap", "checked", 4, 7),
+    "examples/tallies/tallies.soro": ("Tallies", "checked", 8, 11),
+    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "checked", 6, 4),
+}
+# Pin the inventory separately from the proof counts. Every contract has
+# rollback, including contracts without any other runtime requirement.
+EXPECTED_CHANNELS = {
+    # formal, runtime, audit
+    "Counter": (6, 4, 0),
+    "MintLock": (7, 17, 0),
+    "PausableToken": (81, 42, 0),
+    "SingleOffer": (6, 1, 0),
+    "Swap": (7, 5, 0),
+    "Tallies": (11, 9, 0),
+    "Old": (4, 8, 1),
 }
 # Contract: (SUCCESS including native satisfy, FAIL for deliberate reachability violations).
 EXPECTED_OUTCOMES = {
@@ -147,13 +159,18 @@ class LockedContracts(unittest.TestCase):
                     EXPECTED_OUTCOMES[contract],
                 )
                 skipped = [s["claim"] for s in report["certora"]["skipped"]]
-                self.assertTrue(skipped)
+                self.assertEqual(bool(skipped), want_proof == "partial")
+                self.assertEqual(report["claim_summary"]["proven"], want_proven)
+                for channel, count in zip(("formal", "runtime", "audit"), EXPECTED_CHANNELS[contract]):
+                    self.assertEqual(report["claim_summary"][channel], count)
+                    self.assertEqual(sum(r["channel"] == channel for r in report["claims"]), count)
                 for row in report["claims"]:
+                    self.assertEqual(row["channel"] != "formal", row["proof"] == "not applicable")
                     # Named policy error identity is never credited to Certora.
                     if row["scope"] == "policy" and " else " in row["claim"]:
                         self.assertEqual(
                             row["proof"],
-                            "checked" if row["claim"].endswith(" else trap") else "unmodeled",
+                            "checked" if row["claim"].endswith(" else trap") else "not applicable",
                             row,
                         )
                 if contract == "SingleOffer":
@@ -174,10 +191,10 @@ class LockedContracts(unittest.TestCase):
                         "ensures auth_count() == 2",
                         "ensures event_count() == 0",
                     ]
-                    self.assertCountEqual(skipped, unmodeled)
+                    self.assertEqual(skipped, [])
                     self.assertCountEqual(
                         [row["claim"] for row in report["claims"]
-                         if row["method"] == "swap" and row["proof"] == "unmodeled"],
+                         if row["method"] == "swap" and row["channel"] == "runtime"],
                         unmodeled,
                     )
                 if contract == "PausableToken":
@@ -191,7 +208,7 @@ class LockedContracts(unittest.TestCase):
                     policies = [r for r in report["claims"] if r["scope"] == "policy"]
                     self.assertEqual(
                         sorted(r["proof"] for r in policies),
-                        ["checked"] * 9 + ["unmodeled"] * 9,
+                        ["checked"] * 9 + ["not applicable"] * 9,
                     )
 
 
@@ -259,7 +276,7 @@ class VerificationFailures(unittest.TestCase):
         lock = self.root / "tallies.spec.lock"
         lock.write_text("stale\n")
         data, error = self.failure(TMPDIR=".")
-        self.assertEqual(data["proof"], "partial")
+        self.assertEqual(data["proof"], "checked")
         self.assertEqual(data["spec_lock"], "changed")
         self.assertIn("-stale", error)
         self.assertEqual(lock.read_text(), "stale\n")

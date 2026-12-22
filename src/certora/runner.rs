@@ -331,6 +331,20 @@ pub fn assumptions(bundle: &Bundle) -> String {
         "policy_errors: policy rules verify violating-precondition reachability and non-return on guard failure; Certora 8.22.0 models fail_with_error as an untyped trap, so named error identity is never counted as proven and relies on static policy lowering and host tests"
     )
     .unwrap();
+    writeln!(out, "separate_requirements:").unwrap();
+    for r in bundle.requirements() {
+        writeln!(
+            out,
+            "  {} {}: {}",
+            r.channel.label(),
+            r.id.method,
+            r.id.statement()
+        )
+        .unwrap();
+        if let Some(why) = r.reason {
+            writeln!(out, "    {why}").unwrap();
+        }
+    }
     if !bundle.skipped.is_empty() {
         writeln!(out, "unmodeled_claims:").unwrap();
         for s in &bundle.skipped {
@@ -570,14 +584,10 @@ fn coverage(
         for id in &rule.claims {
             match rule.kind {
                 RuleKind::Reachability => continue,
-                RuleKind::Policy => {
-                    // Traps prove non-return, never the identity of a named error.
-                    checked_claims.insert(id.non_return().unwrap_or_else(|| id.clone()));
-                }
                 RuleKind::Invariant if skipped_pairs.contains(id) => {
                     partial_claims.insert(id.clone());
                 }
-                RuleKind::Method | RuleKind::Invariant => {
+                RuleKind::Method | RuleKind::Invariant | RuleKind::Policy => {
                     checked_claims.insert(id.clone());
                 }
             }

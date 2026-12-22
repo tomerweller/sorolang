@@ -149,11 +149,10 @@ fn outside_integer_domain() {
         let src = format!(
             "contract Wide {{ pub fn id(x: {ty}) -> {ty} {{ return x }} spec {{ id(x) {{ ensures result == x }} }} }}"
         );
-        let b = soro::emit_certora(&src).unwrap();
+        let error = soro::compile(&src).unwrap_err();
         assert!(
-            b.skipped()
-                .iter()
-                .any(|s| s.required && s.reason.contains(ty) && s.reason.contains("host tests"))
+            error.contains(ty) && error.contains("host tests"),
+            "{error}"
         );
     }
     // The BigInt host observer accepts the mathematically true postcondition.
@@ -164,17 +163,7 @@ fn outside_integer_domain() {
     // The unsuffixed parser itself stops at u128::MAX.
     let too_big = "340282366920938463463374607431768211456u256";
     let src = EXACT.replace("result + 1 > x", &format!("result + {too_big} > x"));
-    let b = soro::emit_certora(&src).unwrap();
-    assert!(
-        b.skipped()
-            .iter()
-            .any(|s| s.required && s.reason.contains("2^128 - 1"))
-    );
-    assert!(
-        b.rules()
-            .iter()
-            .any(|r| r.name == "__certora_method_unsigned")
-    );
+    assert!(soro::compile(&src).unwrap_err().contains("2^128 - 1"));
     let bad = OVERFLOW.replace(
         "assume x + 340282366920938463463374607431768211455",
         &format!("assume x + {too_big}"),

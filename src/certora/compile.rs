@@ -2,9 +2,7 @@
 use super::{
     Bundle, HarnessImport, HarnessRule, RULE_DATA_BASE, RULE_SCRATCH, Rule, RuleKind,
     SMALL_I128_BOUND, SkippedClaim,
-    support::{
-        WIDE_ABI, claim_support, contains_auth, term_support, unsupported_integer, uses_result,
-    },
+    support::{WIDE_ABI, contains_auth, method_support, term_support},
     wasm::{assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
@@ -29,6 +27,7 @@ pub(super) use arithmetic::literal;
 type OldReadKey = (String, Vec<String>, Option<String>);
 type OldReadSlot = (u32, Option<u32>, ValSort);
 struct Imports {
+    symbolic_objects: BTreeMap<&'static str, u32>,
     satisfy_fn: Option<u32>,
     assert_fn: u32,
     assume_fn: u32,
@@ -69,7 +68,7 @@ pub(super) fn val_sort(ty: &str) -> Option<ValSort> {
     }
 }
 
-fn param_wasm_type(ty: &str) -> Option<ValType> {
+pub(super) fn param_wasm_type(ty: &str) -> Option<ValType> {
     match ty {
         "u32" | "i32" | "bool" => Some(ValType::I32),
         "u64" | "i64" | "i128" | "Address" | "MuxedAddress" | "Bytes" | "Bytes32" | "String"
@@ -1378,7 +1377,22 @@ pub(crate) fn build_bundle(
     let (u64_m, u64_n, _) = crate::abi::import("obj_to_u64");
     let (i64_m, i64_n, _) = crate::abi::import("obj_to_i64");
     let (map_m, map_n, _) = crate::abi::import("map_get");
+    let mut symbolic_objects = BTreeMap::new();
+    for (ty, import) in [
+        ("Bytes32", "CVT_nondet_bytes_n_32"),
+        ("Map<Val,Val>", "CVT_nondet_map"),
+    ] {
+        if guarantees
+            .rules
+            .values()
+            .flat_map(|r| &r.steps)
+            .any(|s| matches!(s, RuleStep::Symbolic {ty: t, ..} if t == ty))
+        {
+            symbolic_objects.insert(ty, ensure_import("env", import, vec![], vec![ValType::I64]));
+        }
+    }
     let imp = Imports {
+        symbolic_objects,
         map_get_fn: (!c.records.is_empty())
             .then(|| ensure_import(map_m, map_n, vec![ValType::I64; 2], vec![ValType::I64])),
         satisfy_fn: (!guarantees.rules.is_empty())
@@ -1508,19 +1522,6 @@ pub(crate) fn build_bundle(
             needs_memory |= mem;
             rule_bodies.push((rule.name.clone(), params, func));
             rules.push(rule);
-            if policy.names_error() {
-                // The rule only proves non-return: Certora models
-                // `fail_with_error` as an untyped trap, so the identity of the
-                // named error is never credited to the prover.
-                skipped.push(SkippedClaim {
-                    id: policy.id(),
-                    reason: format!(
-                        "named error identity ({}) is not modeled: Certora 8.22.0 treats fail_with_error as an untyped trap; non-return on guard failure is proven separately, error identity relies on static policy lowering and host tests",
-                        policy.error_label
-                    ),
-                    required: false,
-                });
-            }
             if policy_sat_seen.insert((policy.predicate.clone(), policy.negated))
                 && let Some((sat, s_params, s_func, s_mem)) = build_policy_sat_rule(
                     c,
@@ -1537,7 +1538,7 @@ pub(crate) fn build_bundle(
             }
         } else {
             skipped.push(SkippedClaim {
-                id: policy.id(),
+                id: policy.formal_id(),
                 reason: "policy parameter types not supported in Certora rule".into(),
                 required: true,
             });
@@ -1546,26 +1547,12 @@ pub(crate) fn build_bundle(
 
     // 2. Method postcondition rules + reachability witnesses.
     for (method_name, method) in &guarantees.methods {
-        if let Some(who) = &method.denial_auth {
-            skipped.push(SkippedClaim {
-                id: ClaimId::denial(method_name, who),
-                reason: "host authorization denial is not a Certora non-return proof".into(),
-                required: false,
-            });
-        }
         let mut supported = vec![];
-        let wide_params = method.params.iter().any(|(_, ty)| unsupported_integer(ty));
         for claim in &method.claims {
-            let support = claim_support(c, claim).and_then(|()| {
-                if wide_params
-                    || (unsupported_integer(&method.output)
-                        && matches!(&claim.kind, ClaimKind::Predicate(t) if uses_result(t)))
-                {
-                    Err(WIDE_ABI)
-                } else {
-                    Ok(())
-                }
-            });
+            if method.channel(claim) != crate::guarantees::Channel::Formal {
+                continue;
+            }
+            let support = method_support(c, &method.params, &method.output, claim);
             match support {
                 Ok(()) => supported.push(claim.clone()),
                 Err(reason) => skipped.push(SkippedClaim {
@@ -1576,7 +1563,11 @@ pub(crate) fn build_bundle(
             }
         }
         if supported.is_empty() {
-            if method.claims.is_empty() {
+            if !method
+                .claims
+                .iter()
+                .any(|c| method.channel(c) == crate::guarantees::Channel::Formal)
+            {
                 skipped.push(SkippedClaim {
                     id: ClaimId::uncovered(method_name),
                     reason: "no method postcondition or successful-return witness".into(),
@@ -1770,6 +1761,11 @@ pub(crate) fn build_bundle(
         .collect();
 
     Ok(Bundle {
+        requirements: guarantees
+            .report_claims()
+            .into_iter()
+            .filter(|r| r.channel != crate::guarantees::Channel::Formal)
+            .collect(),
         wasm,
         release_sha256,
         rules,
@@ -1802,6 +1798,7 @@ impl RuleBuilder<'_> {
 
     fn prepare_value(&mut self, value: &RuleValue) -> Option<()> {
         let t = match value {
+            RuleValue::Word { .. } => return Some(()),
             RuleValue::Expr(t) => t,
             RuleValue::If(t, a, b) => {
                 self.prepare_value(a)?;
@@ -1827,6 +1824,19 @@ impl RuleBuilder<'_> {
     fn scenario_value(&mut self, value: &RuleValue, ty: &str) -> Option<u32> {
         let out = self.local(ValType::I64);
         match value {
+            RuleValue::Word { binding, high } => {
+                self.emit(I::LocalGet(self.param_vals.get(binding)?.0));
+                if *high {
+                    self.seq(&[I::I64Const(32), I::I64ShrU]);
+                }
+                self.seq(&[
+                    I::I64Const(32),
+                    I::I64Shl,
+                    I::I64Const(4),
+                    I::I64Or,
+                    I::LocalSet(out),
+                ]);
+            }
             RuleValue::If(cond, a, b) => {
                 self.eval_term(cond)?;
                 self.emit(I::If(BlockType::Empty));
@@ -1941,6 +1951,20 @@ fn build_scenario(
         .iter()
         .map(|(_, ty)| Some(rb.add_param(param_wasm_type(ty)?)))
         .collect::<Option<Vec<_>>>()?;
+    // Independent WASM inputs are symbolic. Allocate all parameters before
+    // locals, but expose each fresh binding only at its declaration.
+    let objects = &rb.imp.symbolic_objects;
+    let fresh = rule
+        .steps
+        .iter()
+        .filter_map(|step| match step {
+            RuleStep::Symbolic { name, ty } if !objects.contains_key(ty.as_str()) => {
+                Some((name, ty))
+            }
+            _ => None,
+        })
+        .map(|(name, ty)| Some((name, rb.add_param(param_wasm_type(ty)?))))
+        .collect::<Option<BTreeMap<_, _>>>()?;
     for ((name, ty), arg) in rule.params.iter().zip(raw) {
         rb.bind_param(name, ty, arg)?;
     }
@@ -1977,6 +2001,8 @@ fn build_scenario(
     }
     for step in &rule.steps {
         match step {
+            RuleStep::Symbolic { .. } => (),
+            RuleStep::Assume(value) => rb.prepare_value(value)?,
             RuleStep::Let { value, .. } => rb.prepare_value(value)?,
             RuleStep::Call { args, .. } => {
                 for v in args {
@@ -1994,6 +2020,29 @@ fn build_scenario(
     }
     for (idx, step) in rule.steps.iter().enumerate() {
         let (method, args, binding) = match step {
+            RuleStep::Symbolic { name, ty } => {
+                if let Some(&import) = rb.imp.symbolic_objects.get(ty.as_str()) {
+                    let local = rb.local(ValType::I64);
+                    rb.seq(&[I::Call(import), I::LocalSet(local)]);
+                    rb.param_vals.insert(name.clone(), (local, ty.clone()));
+                } else {
+                    rb.bind_param(name, ty, fresh[name])?;
+                }
+                continue;
+            }
+            RuleStep::Assume(value) => {
+                let RuleValue::Expr(term) = value else {
+                    return None;
+                };
+                rb.begin_checks();
+                rb.eval_term(term)?;
+                if !witness && rb.checks_dirty {
+                    rb.emit(I::LocalGet(rb.checks_ok?));
+                    rb.assert_i32();
+                }
+                rb.assume_with_checks_i32();
+                continue;
+            }
             RuleStep::Let { name, ty, value } => {
                 let local = rb.checked_value(value, ty, witness)?;
                 if ty != "i128" || !rb.immediate_i128(value) {
@@ -2112,7 +2161,7 @@ fn build_policy_rule(
         ),
         kind: RuleKind::Policy,
         method: "*".into(),
-        claims: vec![policy.id()],
+        claims: vec![policy.formal_id()],
         expect_violation: false,
     };
     Some((rule, params, func, mem))

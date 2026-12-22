@@ -127,6 +127,15 @@ def build(repo, version, output):
     check(digest(root / "wasm/confidential_verifier_example.wasm") == WASM[version], "WASM mismatch")
 
 
+def verify_registry(entries):
+    # The upstream lock still needs the yanked historical control. Keep
+    # checking its archive and require the canonical release to be available.
+    releases = sorted((e["vers"], e["cksum"], e["yanked"])
+                      for e in entries if "-" not in e["vers"])
+    check(releases == [(HISTORICAL, OLD, True), (CANONICAL, NEW, False)],
+          "review registry versions, checksums and yank status")
+
+
 def verify_inputs():
     if not Path("target/nethermind").exists():
         run("git", "clone", "--depth=1", "--branch", ultrahonk.TAG,
@@ -138,8 +147,7 @@ def verify_inputs():
         with urlopen(f"https://index.crates.io/ul/tr/{CRATE}", timeout=60) as response:
             index.write_bytes(response.read())
     entries = [json.loads(line) for line in index.read_text().splitlines()]
-    stable = {e["vers"]: e["cksum"] for e in entries if not e["yanked"] and "-" not in e["vers"]}
-    check(stable == {"0.1.0": OLD, "0.1.1": NEW}, "review registry versions")
+    verify_registry(entries)
 
 
 def provenance():

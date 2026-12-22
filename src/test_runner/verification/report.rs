@@ -8,7 +8,7 @@ pub(super) const INCOMPLETE: &str = "incomplete";
 pub(super) const TESTED: &str = "tested";
 pub(super) const REFUTED: &str = "refuted";
 pub(super) const NOT_OBSERVED: &str = "not observed";
-pub(super) const HOST_CHECKED: &str = "host-checked";
+pub(super) const OUTSIDE_PROOF: &str = "not applicable";
 pub(super) const UNMODELED: &str = "unmodeled";
 
 fn escape(text: &str) -> String {
@@ -51,27 +51,20 @@ pub(super) fn save(
         };
         let scope = key.scope();
         let proof_ran = data["proof"] == CHECKED || data["proof"] == PARTIAL;
-        // A named-error policy is reported as two claims so the prover is
-        // credited for non-return only, never for the identity of the error.
-        if proof_ran && let Some(facet) = key.non_return() {
-            let proven = checked_claims.contains(&facet);
-            let non_return = facet.statement();
-            rows.push(json!({"method":method,"claim":non_return,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":if proven { CHECKED } else { UNMODELED }}));
-        }
-        let (proof_status, proof_note) = if proof_ran {
+        let (proof_status, proof_note) = if row.channel != crate::guarantees::Channel::Formal {
+            (OUTSIDE_PROOF, row.reason.map(str::to_owned))
+        } else if proof_ran {
             if checked_claims.contains(&key) {
                 (CHECKED, None)
             } else if partial_claims.contains(&key) {
                 (PARTIAL, skipped_reasons.get(&key).cloned())
-            } else if key == ClaimId::rollback() && hits > 0 {
-                (HOST_CHECKED, None)
             } else {
                 (UNMODELED, skipped_reasons.get(&key).cloned())
             }
         } else {
             (data["proof"].as_str().unwrap_or(NOT_RUN), None)
         };
-        let mut row = json!({"method":method,"claim":claim,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":proof_status});
+        let mut row = json!({"channel":row.channel.label(),"method":method,"claim":claim,"source":origin,"scope":scope,"host":status,"observations":hits,"proof":proof_status});
         if let Some(note) = proof_note {
             row["proof_note"] = json!(note);
         }
@@ -87,6 +80,16 @@ pub(super) fn save(
         }
         coverage.insert(&f.name,json!({"success":c.success,"rejections":c.failures,"max_cpu":c.cpu,"max_memory":c.memory,"max_ledger":c.ledger}));
     }
+    let proven = rows.iter().filter(|r| r["proof"] == CHECKED).count();
+    let formal = rows.iter().filter(|r| r["channel"] == "formal").count();
+    let runtime = rows.iter().filter(|r| r["channel"] == "runtime").count();
+    let tested = rows
+        .iter()
+        .filter(|r| r["channel"] == "runtime" && r["host"] == TESTED)
+        .count();
+    let audit = rows.len() - formal - runtime;
+    data["claim_summary"] =
+        json!({"formal":formal,"proven":proven,"runtime":runtime,"tested":tested,"audit":audit});
     data["claims"] = json!(rows);
     if data["mutation_status"] == "completed" {
         let mut run = data["mutations"].take();
@@ -127,7 +130,7 @@ pub(super) fn save(
     )
     .map_err(err)?;
     let mut html = format!(
-        "<!doctype html><meta charset=utf-8><title>Soro verification</title><style>body{{max-width:78rem;margin:3rem auto;font:16px system-ui;padding:1rem}}td,th{{text-align:left;padding:.6rem;border-bottom:1px solid #bbb}}pre,code{{overflow-wrap:anywhere;white-space:pre-wrap}}</style><h1>{} · {}</h1><p>Protocol {} · Seed {} · {} examples · {} property cases · {} generated calls</p><p>Successful executions are witnesses, not a guarantee of reachability in production. Certora rules verify the unmodified compiled Soroban WASM directly.</p><h2>Claims</h2><table><tr><th>Entry<th>Requirement<th>Source<th>Host<th>Certora",
+        "<!doctype html><meta charset=utf-8><title>Soro verification</title><style>body{{max-width:78rem;margin:3rem auto;font:16px system-ui;padding:1rem}}td,th{{text-align:left;padding:.6rem;border-bottom:1px solid #bbb}}pre,code{{overflow-wrap:anywhere;white-space:pre-wrap}}</style><h1>{} · {}</h1><p>Protocol {} · Seed {} · {} examples · {} property cases · {} generated calls</p><p>{proven}/{formal} formal claims proven · {tested}/{runtime} runtime requirements tested · {audit} static requirements</p><p>Proofs use a symbolic Soroban host. Check the assumptions and uncovered methods below. Static requirements need separate review.</p>",
         escape(&s.program.schema.name),
         if errors.is_empty() {
             "Completed"
@@ -140,13 +143,27 @@ pub(super) fn save(
         e.properties,
         e.generated
     );
-    for row in &rows {
-        html += "<tr>";
-        for k in ["method", "claim", "source", "host", "proof"] {
-            html += &format!("<td><code>{}</code>", escape(row[k].as_str().unwrap()));
+    for (channel, heading) in [
+        ("formal", "Formal claims"),
+        ("runtime", "Runtime requirements"),
+        ("audit", "Static review requirements"),
+    ] {
+        html += &format!(
+            "<h2>{heading}</h2><table><tr><th>Entry<th>Requirement<th>Source<th>Host<th>Certora<th>Observations<th>Scope notes"
+        );
+        for row in rows.iter().filter(|r| r["channel"] == channel) {
+            html += "<tr>";
+            for k in ["method", "claim", "source", "host", "proof"] {
+                html += &format!("<td><code>{}</code>", escape(row[k].as_str().unwrap()));
+            }
+            html += &format!(
+                "<td>{}<td>{}",
+                row["observations"],
+                escape(row["proof_note"].as_str().unwrap_or_default())
+            );
         }
+        html += "</table>";
     }
-    html += "</table>";
     for key in [
         "errors",
         "no_success_observed",
@@ -178,13 +195,8 @@ pub(super) fn save(
         );
     }
     fs::write(out.join("report.html"), html).map_err(err)?;
-    let proven = rows.iter().filter(|r| r["proof"] == CHECKED).count();
-    let unmodeled = rows
-        .iter()
-        .filter(|r| r["proof"] == UNMODELED || r["proof"] == PARTIAL)
-        .count();
     println!(
-        "{} · protocol {} · seed {}\n{} examples, {} property cases ({} discarded), {} sequences, {} generated calls\nCertora: {} · {} claims ({} proven, {} unmodeled) · {} partial methods · {} without observed success",
+        "{} · protocol {} · seed {}\n{} examples, {} property cases ({} discarded), {} sequences, {} generated calls\nCertora: {} · {proven}/{formal} formal claims proven · {tested}/{runtime} runtime requirements tested · {audit} static requirements · {} partial methods · {} without observed success",
         s.program.schema.name,
         s.protocol,
         e.seed,
@@ -194,9 +206,6 @@ pub(super) fn save(
         e.sequences,
         e.generated,
         data["proof"].as_str().unwrap(),
-        rows.len(),
-        proven,
-        unmodeled,
         partial.len(),
         missing.len()
     );

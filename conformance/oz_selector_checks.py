@@ -10,6 +10,18 @@ import oz_upgrade as oz
 from replay import CASES, PINS
 
 
+class Registry(unittest.TestCase):
+    def test_exact_release_inventory(self):
+        old = dict(vers=oz.HISTORICAL, cksum=oz.OLD, yanked=True)
+        new = dict(vers=oz.CANONICAL, cksum=oz.NEW, yanked=False)
+        oz.verify_registry([new, old])
+        for entries in ([new], [old], [old, new, old], [old, new, dict(new, vers="0.1.2")],
+                        [dict(old, yanked=False), new], [old, dict(new, yanked=True)],
+                        [dict(old, cksum=oz.NEW), new], [old, dict(new, cksum=oz.OLD)]):
+            with self.subTest(entries=entries), self.assertRaisesRegex(SystemExit, "review registry"):
+                oz.verify_registry(entries)
+
+
 class Selector(unittest.TestCase):
     def setUp(self):
         temp = TemporaryDirectory(dir="target", prefix="oz-selector-")

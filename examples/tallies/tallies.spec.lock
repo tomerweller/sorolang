@@ -1,13 +1,10 @@
-// Partial Certora verification (11/19 claims proven; 8 unmodeled).
+// Certora: 11/11 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Tallies {
     // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
-    on_failure rollback // host-only
     invariant forall account: Address => read_or(totals[account], 0) >= 0
 
     increment(user: Address, value: u32) -> u32 {
-        rejects Unauthorized when valid_args() && root_allowlist_denies(user) && no_credentials() // unmodeled
-        ensures authorized(user) for invocation // unmodeled
         ensures fits(u32, (old(read_or(totals[user], 0)) + value))
         ensures totals[user] == result
         ensures unchanged_except(totals, user)
@@ -15,18 +12,23 @@ guarantees Tallies {
         ensures totals[user] > old(read_or(totals[user], 0)) when value > 0
         ensures totals[user] == old(read_or(totals[user], 0)) when value == 0
         ensures result == (old(read_or(totals[user], 0)) + value)
-        ensures auth_count() == 1 // unmodeled
-        ensures event_count() == 0 // unmodeled
-        ensures external_calls() == 0 // unmodeled
         ensures authorized(user)
     }
 
     total(user: Address) -> u32 {
         ensures result == old(read_or(totals[user], 0))
         ensures unchanged(totals)
-        ensures auth_count() == 0 // unmodeled
-        ensures event_count() == 0 // unmodeled
-        ensures external_calls() == 0 // unmodeled
     }
 }
-// obligations: sha256:9fc1053e7c3541d50ec0d9e940cb6895df26904c930019f0960cac3801076a98
+requirements { // Evidence collected separately from proofs.
+    runtime *: on_failure rollback // Core_v1
+    runtime increment: rejects Unauthorized when valid_args() && root_allowlist_denies(user) && no_credentials() // inferred
+    runtime increment: ensures authorized(user) for invocation // inferred
+    runtime increment: ensures auth_count() == 1 // inferred
+    runtime increment: ensures event_count() == 0 // inferred
+    runtime increment: ensures external_calls() == 0 // inferred
+    runtime total: ensures auth_count() == 0 // inferred
+    runtime total: ensures event_count() == 0 // inferred
+    runtime total: ensures external_calls() == 0 // inferred
+}
+// obligations: sha256:5f75d03c3583d7311604ba7b4cc8feeb0d404db3a603b68b8c9ce70a453e8f71

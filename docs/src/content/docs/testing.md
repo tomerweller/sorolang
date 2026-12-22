@@ -135,7 +135,13 @@ Read `host`, `proof` and `spec_lock` separately. Unified verification runs examp
 | `incomplete` | `not checked` | Resolve the proof, required-claim or tool failure before comparing guarantees. |
 | `not run` | `not checked` | Quick mode skipped both steps. |
 
-All seven [locked CI examples](/verification/status/) expect `partial`. For instance, Swap has unmodeled authorization and event counts; PausableToken has an invariant without full domain closure. Rollback alone does not cause a partial run.
+Read `claim_summary` alongside the proof verdict. Each row in `claims` has a `channel`:
+
+- `formal`: the symbolic proof target. Successful host calls can also provide examples. Missing method coverage and incomplete induction still cause a partial run.
+- `runtime`: a requirement for concrete execution. Check `host` and `observations`. A zero count can mean you need a dedicated test.
+- `audit`: a question about static effects, such as whether authorization precedes an upgrade. Inspect the audit separately.
+
+For example, Tallies has 11 proven formal claims and nine runtime requirements including rollback. Swap's exact authorization arguments and event counts need host tests. PausableToken still has a partial invariant because the proof lacks domain closure.
 
 | Claim column | Verdict | Meaning |
 | --- | --- | --- |
@@ -145,10 +151,10 @@ All seven [locked CI examples](/verification/status/) expect `partial`. For inst
 | `proof` | `checked` | The prover discharged this claim under the model assumptions. |
 | `proof` | `partial` | Only part of the obligation was established. Read the coverage note. |
 | `proof` | `unmodeled` | No proof credit for this claim. Check host evidence separately. |
-| `proof` | `host-checked` | The host observed rollback on a failed call. The lock says `host-only` because it describes capability, not this run's observations. |
+| `proof` | `not applicable` | Runtime or audit requirement. For rollback, look for `host: tested` after a failed call. |
 | `proof` | `not run` or `incomplete` | The row repeats the run verdict only when proof was skipped or did not complete. |
 
-After a completed proof, a policy with a named error has separate rows for non-return and error identity. Test the exact error on the host.
+A policy with a named error has separate rows for non-return and error identity. Test the exact error on the host.
 
 - **Observation counts** count each invocation at most once per claim, even when the same condition appears in several clauses or also follows from inference. Every applicable clause is evaluated.
 - **Coverage** records successful calls, errors and peak observed instruction and memory use by entry. A partial summary, unsupported generator or missing success is a gap to review. These are neither branch coverage nor worst-case resource bounds. Fixture tests count as examples but don't supply production witnesses.
