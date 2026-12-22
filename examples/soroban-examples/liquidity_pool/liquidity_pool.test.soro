@@ -94,3 +94,43 @@ test "liquidity_pool::test::test" {
     assert invoke_at(token_1, 'balance', self) == 0i128
     assert invoke_at(token_2, 'balance', self) == 0i128
 }
+
+// The product needs an object, but fits in one unsigned word.
+test "local::balanced_1000000000" {
+    mock auth
+    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    let a = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert invoke_at(a, 'set_admin', address(1)) == unit
+    let b = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    assert invoke_at(b, 'set_admin', address(2)) == unit
+    assert init(a, b) == unit
+    let user = address(5)
+    let n = 1000000000i128
+    assert invoke_at(a, 'mint', user, 10000000000i128) == unit
+    assert invoke_at(b, 'mint', user, 10000000000i128) == unit
+    assert deposit(user, n, n, n, n) == unit
+    assert auths == [[user, [self, 'deposit', [user, n, n, n, n], [[a, 'transfer', [user, self, n], []], [b, 'transfer', [user, self, n], []]]]]]
+    assert balance_shares(user) == n
+    assert invoke_at(a, 'balance', self) == n
+    assert invoke_at(b, 'balance', self) == n
+}
+
+// Largest equal reserves whose product fits in i128.
+test "local::balanced_13043817825332782212" {
+    mock auth
+    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    let a = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    assert invoke_at(a, 'set_admin', address(1)) == unit
+    let b = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    assert invoke_at(b, 'set_admin', address(2)) == unit
+    assert init(a, b) == unit
+    let user = address(5)
+    let n = 13043817825332782212i128
+    assert invoke_at(a, 'mint', user, 130438178253327822120i128) == unit
+    assert invoke_at(b, 'mint', user, 130438178253327822120i128) == unit
+    assert deposit(user, n, n, n, n) == unit
+    assert auths == [[user, [self, 'deposit', [user, n, n, n, n], [[a, 'transfer', [user, self, n], []], [b, 'transfer', [user, self, n], []]]]]]
+    assert balance_shares(user) == n
+    assert invoke_at(a, 'balance', self) == n
+    assert invoke_at(b, 'balance', self) == n
+}

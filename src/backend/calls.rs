@@ -139,8 +139,6 @@ impl Lower<'_> {
             self.push(I::LocalGet(y));
             self.host("i256_mul");
             self.host("i256_sub");
-        } else if e.op == "@sqrt" {
-            self.sqrt_wide();
         } else {
             self.host(match e.op.as_str() {
                 "+" => "i256_add",

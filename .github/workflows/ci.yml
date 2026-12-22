@@ -748,6 +748,14 @@ jobs:
         run: |
           SORO_METER_LOCAL=local::allocation_boundaries cargo test --locked --lib paired_invocations -- --ignored --nocapture
           SORO_METER_LOCAL=local::capacity_growth cargo test --locked --lib paired_invocations -- --ignored --nocapture
+      - name: Compare large first deposits against the Stellar liquidity pool
+        if: ${{ !cancelled() }}
+        env:
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: liquidity_pool
+        run: |
+          SORO_METER_LOCAL=local::balanced_1000000000 cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_LOCAL=local::balanced_13043817825332782212 cargo test --locked --lib paired_invocations -- --ignored --nocapture
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |

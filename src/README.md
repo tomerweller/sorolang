@@ -35,7 +35,9 @@ two modules. The report shows the effects of the functions after expansion.
    implement specialized arithmetic paths. Additive `u128` and `i128` contracts
    use checked [two-limb helpers](backend/native.rs). The signed helper also
    handles contracts using all five `i128` operators when no other signed wide
-   operations are needed. Unsigned underflow and signed division by zero
+   operations are needed. Integer `sqrt` uses Newton iteration on the leading
+   64-bit word and, for larger inputs, extends the root two input bits at a
+   time in WASM. Unsigned underflow and signed division by zero
    preserve their original host errors;
    [built-ins](backend/builtins.rs) lower operations and host calls.
 5. [guarantees.rs](guarantees.rs) extracts backend-independent guarantees from

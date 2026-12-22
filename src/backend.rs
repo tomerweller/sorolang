@@ -702,6 +702,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
                 Kind::Checked if info.ty == "u128" => Some(format!("u128{}", e.op)),
                 Kind::Checked if info.ty == "i256" => Some("i128:wide".into()),
+                // Preserve arithmetic selection for the other operators in sqrt users.
                 Kind::Builtin(
                     crate::ir::Op::Sqrt | crate::ir::Op::AsI256 | crate::ir::Op::NarrowI128,
                 ) => Some("i128:wide".into()),

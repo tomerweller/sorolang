@@ -34,6 +34,16 @@ fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
 }
 
 #[test]
+fn square_root_needs_no_wide_host_arithmetic() {
+    let src = "contract C { pub fn root(x:i128)->i128 { return sqrt(x) } }";
+    for protocol in [20, 28, 30] {
+        let wasm = compile(src, protocol).unwrap();
+        let names = imports(&wasm, protocol);
+        assert!(!names.iter().any(|name| name.contains("256")), "{names:?}");
+    }
+}
+
+#[test]
 fn adjacent_extension_reuses_only_the_same_local_key() {
     for (read, extend, expected) in [
         ("read rows[i,j] else Missing", "extend rows[i,j]", 1),
