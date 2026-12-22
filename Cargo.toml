@@ -20,4 +20,5 @@ soroban-env-host = { version = "=30.0.1", features = ["testutils"] }
 
 [dev-dependencies]
 ed25519-dalek = "2.2"
+soroban-spec = { version = "=30.0.0", features = ["std"] }
 soroban-sdk = {version = "=30.0.0", features = ["testutils"]}

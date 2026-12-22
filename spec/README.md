@@ -6,6 +6,7 @@ guarantees and verifies compiled Soroban WebAssembly directly with Certora Prove
 
 | Question | Start here |
 | --- | --- |
+| Which public arguments can enter a contract? | [Public argument validation](arguments.md) |
 | Which requirements run on WASM and in Certora? | [Guarantees and Certora verification](verification.md) · [Tests and generated transactions](https://tomerweller.com/sorolang/testing/) |
 | What does Certora 8.22.0 model vs. leave host-checked? | [Host assumptions](https://tomerweller.com/sorolang/verification/host/) |
 | How do I run the verification suite? | [Test suites](../tests/README.md#choose-local-checks) · [Correctness checks](../correctness/README.md) |

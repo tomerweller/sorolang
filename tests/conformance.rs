@@ -325,6 +325,7 @@ fn trading(case: &str, rust: bool) -> String {
                     timestamp: 100
                 }
             );
+            meter(&e, case, "deposit", rust, bytes.len());
             let early = e.try_invoke_contract::<(), Error>(
                 &id,
                 &Symbol::new(&e, "claim"),

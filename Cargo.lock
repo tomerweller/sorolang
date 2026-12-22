@@ -1675,6 +1675,7 @@ dependencies = [
  "soroban-env-common",
  "soroban-env-host",
  "soroban-sdk",
+ "soroban-spec",
  "wasm-encoder",
  "wasmparser 0.264.0",
 ]
