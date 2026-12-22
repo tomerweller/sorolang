@@ -15,7 +15,7 @@ export default defineConfig({
   base: '/sorolang',
   markdown: { processor: unified({ remarkPlugins: [includeSoro] }) },
   integrations: [starlight({
-    title: 'soro',
+    title: 'Soro',
     logo: { src: './src/soro.svg' },
     favicon: '/soro.svg',
     social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/tomerweller/sorolang' }],

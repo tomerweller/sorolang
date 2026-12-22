@@ -1,6 +1,6 @@
 # Soro · Tile Mode
 
-Write **Soro** in prose and **soro** in the header and CLI. Use the
+Write **Soro** in prose and the header. Use `soro` for the CLI. Use the
 three-rail abacus in `public/soro.svg` for the favicon and header.
 The overview wordmark uses five-by-five letters with one empty column
 between each pair. Keep the pixels square when resizing it.

@@ -14,7 +14,7 @@ const letters: Record<string, string[]> = {
         ))
       )}
     </svg>
-    <p>A small, statically typed language for Stellar smart contracts. Compiles directly to Soroban WebAssembly.</p>
+    <p>{Astro.locals.starlightRoute.entry.data.description}</p>
     <div class="commands">
       <div>soro new demo</div>
       <div>soro test demo/main.soro</div>
