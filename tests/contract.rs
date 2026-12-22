@@ -1290,3 +1290,38 @@ fn emits_local_if_joins_and_bulk_vector_keys() {
         }
     }
 }
+
+#[test]
+fn nested_record_validation_is_recursive_for_storage_and_casts() {
+    let source = r#"
+    contract Nested {
+        struct Inner { n: u32 }
+        struct Outer { inner: Inner }
+        persistent saved: Outer
+        init() { write saved = Outer(inner: Inner(n: 7)) }
+        pub fn read_saved() -> u32 { return (read saved else trap).inner.n }
+        pub fn decode_any(raw: Any) -> u32 { let outer = raw as Outer; return outer.inner.n }
+        pub fn unpack_first(items: [Outer]) -> u32 {
+            let outer = get(items, 0u32)
+            unpack(outer)
+            return outer.inner.n
+        }
+        pub fn project_first(items: [Outer]) -> u32 {
+            return get(items, 0u32).inner.n
+        }
+    }
+    test "recursive boundary validation" {
+        assert init() == unit
+        assert read_saved() == 7
+        let bad = ['inner': ['bad': 1u32]]
+        store('Persistent', 'saved', bad)
+        assert env::fails(read_saved()) != unit
+        assert decode_any(['inner': ['n': 9u32]]) == 9
+        assert env::fails(decode_any(bad)) != unit
+        assert unpack_first([['inner': ['n': 4u32]]]) == 4
+        assert env::fails(unpack_first([bad])) != unit
+        assert project_first([['inner': ['n': 6u32]]]) == 6
+        assert env::fails(project_first([bad])) != unit
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}

@@ -123,7 +123,7 @@ class LockedContracts(unittest.TestCase):
             if (contract == "PausableToken") != pausable:
                 continue
             with self.subTest(source=source):
-                args = ["--deep", "--cases", "12"] if source == tallies else []
+                args = ["--deep", "--cases", "12", "--bounded-i128"] if source == tallies else ["--bounded-i128"]
                 print(f"Verifying {source}", flush=True)
                 start = time.monotonic()
                 try:

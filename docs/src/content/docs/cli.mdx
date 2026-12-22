@@ -39,7 +39,7 @@ Use `soro --help verify` for profile budgets and verdicts. `soro --help model` l
 
 `soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0 proofs](/verification/). Set `SORO_CERTORA_JAR` to the pinned JAR or place it at `target/certora-prover-8.22.0.jar`. `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots.
 
-`--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
+`--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. Claims that depend on `i128` values are bounded to `[-2^48, 2^48]` and reported as partial unless you pass `--bounded-i128`. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
 
 Pass each option once. Proof-only modes accept `--protocol` but reject host
 options such as `--cases`, `--reference` and `--seed` (including `--seed 0`).

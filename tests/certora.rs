@@ -318,6 +318,7 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
         &ProveOptions {
             jar: Some(Path::new("Cargo.toml").to_path_buf()),
             timeout_secs: 5,
+            ..Default::default()
         },
     )
     .unwrap_err();
@@ -336,6 +337,7 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
         &ProveOptions {
             jar: Some(Path::new("Cargo.toml").to_path_buf()),
             timeout_secs: 5,
+            ..Default::default()
         },
     )
     .unwrap_err();
@@ -1973,4 +1975,19 @@ fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
     assert_eq!(rollback["channel"], "runtime");
 
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn certora_tracks_whether_i128_is_bounded() {
+    let i128 = soro::emit_certora(
+        r#"contract Bounded {
+            pub fn f(x: i128) -> i128 { return x }
+            spec { f(x) { ensures result == x } }
+        }"#,
+    )
+    .unwrap();
+    assert!(i128.bounded_i128());
+    let u32 = soro::emit_certora("contract Wide { pub fn f(x: u32) -> u32 { return x } }").unwrap();
+    assert!(!u32.bounded_i128());
+    assert!(soro::verification::help().contains("--bounded-i128"));
 }

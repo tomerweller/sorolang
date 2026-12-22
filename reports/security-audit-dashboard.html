@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soro Security Audit — Findings Dashboard</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --bg-2: #11182c;
+    --panel: #151d35;
+    --panel-2: #1a2440;
+    --border: #263355;
+    --text: #e6ecff;
+    --muted: #93a1c4;
+    --faint: #66779e;
+    --accent: #7aa2ff;
+    --accent-2: #7ee0c3;
+    --critical: #ff4d6d;
+    --high: #ff9f43;
+    --medium: #f6d365;
+    --low: #5fb3ff;
+    --clean: #69d894;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --radius: 14px;
+    --shadow: 0 12px 30px rgba(0, 0, 0, .28);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--sans); }
+  body {
+    background:
+      radial-gradient(1100px 520px at 8% -8%, rgba(122,162,255,.16), transparent 60%),
+      radial-gradient(900px 480px at 100% 0%, rgba(126,224,195,.10), transparent 55%),
+      var(--bg);
+    min-height: 100vh;
+    line-height: 1.5;
+  }
+  a { color: var(--accent); }
+  button, input, select { font: inherit; color: inherit; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 34px 22px 90px; }
+
+  header.top { display: flex; gap: 20px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; margin-bottom: 24px; }
+  .brandline { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+    background: linear-gradient(145deg, rgba(122,162,255,.28), rgba(126,224,195,.16));
+    border: 1px solid rgba(122,162,255,.45); color: #cfe0ff; font-weight: 800; letter-spacing: -.5px;
+  }
+  h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); letter-spacing: -0.03em; }
+  .subtitle { color: var(--muted); margin: 6px 0 0; max-width: 760px; font-size: 14.5px; }
+  .meta-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+    background: rgba(255,255,255,.04); border: 1px solid var(--border); color: var(--muted); font-size: 12px;
+  }
+  .pill strong { color: var(--text); font-weight: 600; }
+  .top-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  .btn {
+    border: 1px solid var(--border); background: rgba(255,255,255,.035); color: var(--text);
+    border-radius: 9px; padding: 8px 12px; cursor: pointer; font-size: 13px; transition: .15s ease;
+  }
+  .btn:hover { background: rgba(122,162,255,.12); border-color: rgba(122,162,255,.55); }
+  .btn:focus-visible, .chip:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+  }
+  .btn.subtle { color: var(--muted); }
+
+  .kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 20px 0 16px; }
+  .kpi {
+    border: 1px solid var(--border); background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.015));
+    border-radius: var(--radius); padding: 14px 15px; cursor: pointer; text-align: left; position: relative; overflow: hidden;
+    transition: transform .15s ease, border-color .15s ease, background .15s ease;
+  }
+  .kpi:hover { transform: translateY(-1px); border-color: rgba(122,162,255,.55); background: rgba(122,162,255,.07); }
+  .kpi.active { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(122,162,255,.35) inset; }
+  .kpi::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--bar, var(--accent)); opacity: .9; }
+  .kpi .num { font-size: 28px; font-weight: 750; letter-spacing: -0.03em; line-height: 1.1; }
+  .kpi .lab { color: var(--muted); font-size: 12px; margin-top: 4px; text-transform: uppercase; letter-spacing: .06em; }
+  .kpi[data-sev="critical"] { --bar: var(--critical); }
+  .kpi[data-sev="high"] { --bar: var(--high); }
+  .kpi[data-sev="medium"] { --bar: var(--medium); }
+  .kpi[data-sev="low"] { --bar: var(--low); }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .panel {
+    background: rgba(21,29,53,.86); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow);
+  }
+  .toolbar { padding: 14px; display: grid; gap: 12px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .search-wrap { position: relative; flex: 1 1 260px; min-width: 220px; }
+  .search-wrap svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); opacity: .55; pointer-events: none; }
+  input[type="search"] {
+    width: 100%; background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px 10px 34px; color: var(--text); font-size: 14px;
+  }
+  input[type="search"]::placeholder { color: var(--faint); }
+  select {
+    background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; color: var(--text); font-size: 13px;
+  }
+  .chips { display: flex; gap: 7px; flex-wrap: wrap; }
+  .chip {
+    border: 1px solid var(--border); background: rgba(255,255,255,.03); color: var(--muted); border-radius: 999px;
+    padding: 6px 11px; cursor: pointer; font-size: 12.5px; transition: .15s ease;
+  }
+  .chip:hover { color: var(--text); border-color: rgba(122,162,255,.5); }
+  .chip.active { color: #0a1020; background: var(--accent); border-color: var(--accent); font-weight: 650; }
+  .chip .count { opacity: .7; margin-left: 4px; font-weight: 500; }
+
+  .results-head { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; padding: 0 2px 10px; color: var(--muted); font-size: 13px; }
+  .results-head strong { color: var(--text); }
+
+  .dist { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--bg-2); border: 1px solid rgba(255,255,255,.06); margin-top: 4px; }
+  .dist > span { display: block; height: 100%; }
+
+  .findings { display: grid; gap: 11px; }
+  .finding {
+    border: 1px solid var(--border); background: linear-gradient(180deg, rgba(255,255,255,.032), rgba(255,255,255,.012));
+    border-radius: var(--radius); overflow: hidden; transition: border-color .15s ease, box-shadow .15s ease;
+  }
+  .finding:hover { border-color: rgba(122,162,255,.38); }
+  .finding[open] { border-color: rgba(122,162,255,.55); box-shadow: 0 0 0 1px rgba(122,162,255,.14) inset; }
+  .finding summary {
+    list-style: none; cursor: pointer; padding: 14px 15px; display: grid; gap: 8px; user-select: none;
+  }
+  .finding summary::-webkit-details-marker { display: none; }
+  .f-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .badge {
+    display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 750;
+    letter-spacing: .07em; text-transform: uppercase; white-space: nowrap; border: 1px solid transparent;
+  }
+  .badge.critical { color: #ffd7de; background: rgba(255,77,109,.16); border-color: rgba(255,77,109,.45); }
+  .badge.high { color: #ffe2c4; background: rgba(255,159,67,.14); border-color: rgba(255,159,67,.42); }
+  .badge.medium { color: #fff0bf; background: rgba(246,211,101,.13); border-color: rgba(246,211,101,.38); }
+  .badge.low { color: #d7edff; background: rgba(95,179,255,.13); border-color: rgba(95,179,255,.38); }
+  .fid { font-family: var(--mono); color: var(--muted); font-size: 12px; padding-top: 3px; }
+  .ftitle { font-weight: 650; font-size: 15.5px; letter-spacing: -0.01em; flex: 1 1 260px; }
+  .farea { color: var(--muted); font-size: 12px; padding-top: 3px; }
+  .chev { color: var(--faint); transition: transform .18s ease; margin-left: auto; padding-top: 2px; }
+  .finding[open] .chev { transform: rotate(90deg); }
+  .floc { font-family: var(--mono); font-size: 11.5px; color: var(--accent-2); margin-left: 2px; word-break: break-word; }
+  .fsummary { color: var(--muted); font-size: 13.5px; margin: 0 2px; }
+  .fbody { padding: 2px 15px 16px 15px; display: grid; gap: 12px; border-top: 1px solid rgba(255,255,255,.055); margin-top: 2px; padding-top: 14px; }
+  .section-label { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .09em; margin-bottom: 4px; }
+  .fbody p { margin: 0; color: #d6dffa; font-size: 13.5px; }
+  .fbody ul { margin: 0; padding-left: 18px; color: #d6dffa; font-size: 13.5px; }
+  .fbody li { margin: 3px 0; }
+  .loc-list { display: grid; gap: 5px; }
+  .loc-list code { background: rgba(0,0,0,.22); border: 1px solid rgba(255,255,255,.07); padding: 4px 7px; border-radius: 6px; font-size: 12px; color: var(--accent-2); word-break: break-word; }
+  .note-box { background: rgba(122,162,255,.08); border: 1px solid rgba(122,162,255,.22); border-radius: 10px; padding: 10px 12px; font-size: 13px; color: #cbd9ff; }
+  .empty { padding: 42px 20px; text-align: center; color: var(--muted); }
+  .empty strong { color: var(--text); display: block; margin-bottom: 4px; }
+
+  .tabs { display: flex; gap: 6px; margin: 28px 0 12px; flex-wrap: wrap; }
+  .tab {
+    border: 1px solid var(--border); background: rgba(255,255,255,.025); color: var(--muted); border-radius: 10px;
+    padding: 9px 14px; cursor: pointer; font-size: 13px;
+  }
+  .tab.active { background: rgba(122,162,255,.14); color: var(--text); border-color: rgba(122,162,255,.6); }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+  .cards2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .info-card { padding: 16px; }
+  .info-card h3 { margin: 0 0 8px; font-size: 14.5px; }
+  .info-card p, .info-card li { color: var(--muted); font-size: 13.5px; }
+  .info-card ul { margin: 0; padding-left: 18px; }
+  .clean-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .clean-item { display: flex; gap: 9px; align-items: flex-start; padding: 12px 13px; border: 1px solid var(--border); border-radius: 10px; background: rgba(105,216,148,.035); }
+  .check { color: var(--clean); font-weight: 800; line-height: 1.35; }
+  .clean-item strong { display: block; font-size: 13.5px; }
+  .clean-item span { color: var(--muted); font-size: 12.5px; }
+  .foot { margin-top: 26px; color: var(--faint); font-size: 12px; text-align: center; }
+
+  @media (max-width: 900px) {
+    .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cards2, .clean-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 520px) {
+    .wrap { padding: 22px 14px 70px; }
+    .kpis { grid-template-columns: 1fr 1fr; }
+    .farea { display: none; }
+  }
+  @media print {
+    body { background: #fff; color: #111; }
+    .wrap { max-width: none; padding: 0; }
+    .toolbar, .top-actions, .kpis, .tabs, .results-head, .foot { display: none !important; }
+    .panel { box-shadow: none; border-color: #bbb; background: #fff; }
+    .finding summary { color: #111; }
+    .tab-panel { display: block !important; }
+    .fbody { color: #111; }
+    .fbody p, .fbody li, .fsummary { color: #222; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <div class="brandline">
+        <div class="logo" aria-hidden="true">S</div>
+        <h1>Soro Security Audit</h1>
+      </div>
+      <p class="subtitle">Interactive explorer for the findings from the full security audit of the Soro compiler, tooling, contract packages, examples, and verification stack.</p>
+      <div class="meta-pills">
+        <span class="pill"><strong id="metaTotal">0</strong>&nbsp;findings</span>
+        <span class="pill">Audit date <strong>2026-12-22</strong></span>
+        <span class="pill">Scope <strong>Compiler + Contracts + Tooling</strong></span>
+        <span class="pill">Status <strong>Open</strong></span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn subtle" id="expandAll" type="button">Expand all</button>
+      <button class="btn subtle" id="collapseAll" type="button">Collapse all</button>
+      <button class="btn subtle" id="reset" type="button">Reset filters</button>
+      <button class="btn" id="exportBtn" type="button">Export filtered JSON</button>
+    </div>
+  </header>
+
+  <section class="kpis" id="kpis" aria-label="Summary counts"></section>
+
+  <div class="layout">
+    <section class="panel toolbar" aria-label="Filters">
+      <div class="row">
+        <div class="search-wrap">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="search" type="search" placeholder="Search title, ID, file, module, description, remediation…" autocomplete="off" aria-label="Search findings">
+        </div>
+        <select id="sort" aria-label="Sort findings">
+          <option value="severity">Sort: severity</option>
+          <option value="id">Sort: ID</option>
+          <option value="area">Sort: area</option>
+          <option value="title">Sort: title</option>
+          <option value="location">Sort: location</option>
+        </select>
+      </div>
+      <div>
+        <div class="section-label">Severity</div>
+        <div class="chips" id="severityChips"></div>
+      </div>
+      <div>
+        <div class="section-label">Area</div>
+        <div class="chips" id="areaChips"></div>
+      </div>
+    </section>
+
+    <div>
+      <div class="results-head">
+        <div>Showing <strong id="shownCount">0</strong> of <strong id="totalCount">0</strong> findings</div>
+        <div style="min-width:190px; flex:0 1 260px;">
+          <div style="display:flex; justify-content:space-between;"><span>Severity mix</span><span id="distLabel"></span></div>
+          <div class="dist" id="dist" aria-hidden="true"></div>
+        </div>
+      </div>
+      <div class="findings" id="findings"></div>
+    </div>
+  </div>
+
+  <nav class="tabs" aria-label="Additional audit information">
+    <button class="tab active" data-tab="scope" type="button">Scope &amp; method</button>
+    <button class="tab" data-tab="clean" type="button">Verified clean / checked</button>
+    <button class="tab" data-tab="limits" type="button">Limitations &amp; conventions</button>
+  </nav>
+
+  <section class="tab-panel active" id="tab-scope">
+    <div class="cards2">
+      <div class="panel info-card">
+        <h3>What was audited</h3>
+        <ul>
+          <li>Compiler frontend, imports/modules, IR checking, and WASM backend/ABI lowering (~33k lines of Rust).</li>
+          <li>Test runner, host auth setup, verification reports, mutation/exploration tooling, and Certora runner/instrumentation.</li>
+          <li>Standard library, OpenZeppelin/Aquarius/Soroswap/Reflector/Blend packages, and deployable examples.</li>
+          <li>Conformance and correctness Python helpers, adapters, and CI workflow configuration.</li>
+        </ul>
+      </div>
+      <div class="panel info-card">
+        <h3>Method</h3>
+        <ul>
+          <li>Manual source review focused on authorization, initialization, arithmetic, storage, ABI validation, and verification soundness.</li>
+          <li>Differential fuzzing of compiled WASM checked integer operations: add/sub/mul/div/rem/sqrt, u128/i128, 64/32-bit words, mul_div/mul_rem, plus fixed-point fast-path simulation.</li>
+          <li>Verification of public-entry validation and path/output handling against specification and tests.</li>
+          <li>Cross-check of findings against cited source lines; temporary test harnesses and build artifacts were removed.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab-panel" id="tab-clean">
+    <div class="clean-grid" id="cleanGrid"></div>
+  </section>
+
+  <section class="tab-panel" id="tab-limits">
+    <div class="cards2">
+      <div class="panel info-card">
+        <h3>Known validation boundaries</h3>
+        <p>Public fixed-shape arguments, <code>unpack</code>, stored values, <code>as</code> casts and cross-contract results are recursively validated for nested records, tuples and unions. Validation stops at vector/map boundaries; element checks happen on access. See finding M-08 and the repository’s correctness notes.</p>
+      </div>
+      <div class="panel info-card">
+        <h3>Verification scope</h3>
+        <p>Certora rules are model-checked under explicit bounded domain assumptions (including small immediate i128 in [-2^48, 2^48]). Claims whose symbolic inputs or stored state include i128 are reported as partial unless <code>--bounded-i128</code> is passed. Host observations with recording auth prove authorization requests, not rejection of invalid credentials. See findings L-02 and L-03.</p>
+      </div>
+      <div class="panel info-card">
+        <h3>Upstream parity note</h3>
+        <p>All findings were compared with the pinned upstream revisions. Most contract and library findings exist unchanged upstream (including documented intentional behavior and demo examples) and are documented here at upstream parity; the Soro-specific tooling, compiler-validation, and verification-reporting findings were fixed with regression tests. No finding was already fixed in the pinned upstream versions. Each finding shows its disposition and upstream/SDK check below.</p>
+      </div>
+      <div class="panel info-card">
+        <h3>Deployment assumption</h3>
+        <p>Unauthenticated initializer findings are highest risk when deployment and initialization occur in separate transactions. Atomic factory deployment/initialization reduces the window; direct deployment or delayed setup exposes it.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">Generated from the Soro security audit findings · self-contained dashboard, no network requests</div>
+</div>
+
+<script>
+const findings = [
+  {
+    id: "C-01", severity: "critical", area: "Contracts & Libraries", category: "Authorization",
+    title: "Unauthenticated mint in capped token example",
+    locations: ["examples/openzeppelin/fungible_capped/fungible_capped.soro:27-32"],
+    summary: "The example Capped contract's mint function has no auth or role check, and the underlying OzFungible issue method intentionally performs no authorization. Any address can mint to the cap.",
+    impact: "Any caller can call mint(attacker, cap) and inflate supply to the configured cap, stealing value from holders or breaking token economics.",
+    attack: "Call Capped.mint(attacker_address, cap().remaining). The wrapper checks only cap arithmetic, then calls token.issue(to, amount), which performs no authorization.",
+    remediation: "Require an authenticated minter role / owner, as examples/composition/capped.soro does, or remove the example from deployable recommendations and mark it non-production.",
+    notes: "The repository already contains a safe recommended composition example at examples/composition/capped.soro:27-32; this upstream-parity example does not."
+  },
+  {
+    id: "H-01", severity: "high", area: "Contracts & Libraries", category: "Authorization / Governance",
+    title: "Merkle voting accepts proof from anyone and does not commit vote direction",
+    locations: ["examples/openzeppelin/merkle_voting/merkle_voting.soro:29-39"],
+    summary: "VoteData commits only (index, account, voting_power). vote() neither authenticates vote_data.account nor includes approve in the Merkle leaf, so any holder of a valid proof can submit either direction and permanently claim the index.",
+    impact: "An attacker can front-run or steal a voter's allocation, flip their vote, or consume their vote with the opposite choice.",
+    attack: "Take a published/obtained leaf proof for a high-power account, call vote(vote_data, proof, false) (or true) before the legitimate voter, and set claimed[index].",
+    remediation: "Require authorization from vote_data.account, or commit the vote direction in the leaf and verify it against approve. Avoid using this example for production governance.",
+    notes: "The source comment explicitly notes this mirrors upstream behavior."
+  },
+  {
+    id: "H-02", severity: "high", area: "Contracts & Libraries", category: "Governance / DoS",
+    title: "Permissionless governor queue accepts unbounded caller-supplied eta",
+    locations: ["packages/openzeppelin/governor.soro:495-516"],
+    summary: "queue() is permissionless but takes caller-controlled eta and passes wait = eta - ledger_sequence to TimelockController.schedule. A huge eta saturates the timelock ready ledger at u32::MAX while moving the proposal to Queued.",
+    impact: "A single transaction can permanently block a succeeded proposal. Honest queue calls then fail because the state is no longer Succeeded; cancellation loses the proposal and its ID cannot be recreated.",
+    attack: "Front-run the honest queue transaction with eta = u32::MAX. The timelock stores ready[id] = u32::MAX; proposal state becomes Queued and execute is effectively impossible.",
+    remediation: "Remove caller-controlled eta from queue, derive it from governor configuration, or bound and validate the delay before scheduling.",
+    notes: "The same attacker can also influence the effective execution schedule whenever queue is open."
+  },
+  {
+    id: "H-03", severity: "high", area: "Contracts & Libraries", category: "Access Control / Policy",
+    title: "Fee-token allowlist becomes allow-all when empty",
+    locations: ["packages/openzeppelin/fee_forwarder_permissioned.soro:81-83"],
+    summary: "forward() only checks the fee-token allowlist when count != 0. Initially, or after the manager disables the last allowed token, any fee_token is accepted.",
+    impact: "Disabling the final token opens the allowlist instead of closing it; relayers can use arbitrary, unapproved token contracts.",
+    attack: "Ensure the allowlist count is zero (initial state or disable the last token), then call forward with any fee_token; the FeeTokenNotAllowed path is skipped.",
+    remediation: "If the forwarder is intended to be default-deny, check the allowlist unconditionally (or reject when count == 0) and update tests accordingly.",
+    notes: "Existing fixture tests call forward while count == 0 and expect success, so confirm whether empty-means-unrestricted is intentional upstream behavior."
+  },
+  {
+    id: "M-01", severity: "medium", area: "Contracts & Libraries", category: "Initialization",
+    title: "Unauthenticated one-time initializers and configuration front-running",
+    locations: [
+      "examples/aquarius/liquidity_pool_router.soro:38",
+      "examples/aquarius/plane.soro:7",
+      "examples/aquarius/liquidity_pool_liquidity_calculator.soro:8",
+      "examples/aquarius/fees_collector.soro:4",
+      "examples/aquarius/token.soro:19",
+      "examples/aquarius/liquidity_pool.soro:29",
+      "examples/aquarius/liquidity_pool_stableswap.soro:54",
+      "examples/soroswap/factory.soro:42",
+      "examples/soroswap/router.soro:211",
+      "examples/soroswap/token.soro:9",
+      "examples/soroswap/pair.soro:71",
+      "examples/governor/governor.soro:117",
+      "examples/governor/subcall.soro:10",
+      "packages/reflector/oracle.soro:70-83"
+    ],
+    summary: "Several deployed examples set admin/owner/factory/registry state through public one-shot initializers rather than constructors. In reflector/oracle config, the auth principal is config.admin taken from the caller-supplied struct, so an attacker can authorize themselves as admin.",
+    impact: "If deployment and initialization are separate or delayed, the first caller can become owner/admin, choose pair/router/oracle dependencies, or control token issuance.",
+    attack: "Call init_admin(attacker), initialize(attacker, ...), or Reflector config({admin: attacker, ...}) before the intended deployment transaction initializes the contract.",
+    remediation: "Use Soro init constructors or a factory-only atomic deploy+initialize path; bind the initializer to the deployer or an expected admin address.",
+    notes: "Atomic factory deployment can mitigate the window for pair/router/token/pool paths, but direct deployment remains exposed."
+  },
+  {
+    id: "M-02", severity: "medium", area: "Contracts & Libraries", category: "Initialization / Rewards",
+    title: "Public unauthenticated Aquarius reward/boost configuration",
+    locations: ["packages/aquarius/rewards.soro:19-27"],
+    summary: "initialize_rewards_config and initialize_boost_config are public and have no authorization. They become public entry points of LiquidityPool/StableSwap through use \"aquarius/pool\". initialize_all configures them atomically, but the separate initialize path does not call configure.",
+    impact: "A caller can set the pool's reward token, boost token, and boost feed. A malicious reward token can break claims/transfers; a malicious boost token/feed can manipulate working-balance reward weighting.",
+    attack: "Call initialize_rewards_config(malicious_token) or initialize_boost_config(malicious_token, malicious_feed) before the administrator does on a pool initialized through the non-initialize_all path.",
+    remediation: "Restrict these initializers to the constructor/factory flow or require admin auth; make initialize() configure defaults atomically.",
+    notes: "Tests exercise initialize_rewards_config directly after initialize."
+  },
+  {
+    id: "M-03", severity: "medium", area: "Contracts & Libraries", category: "KYC / Compliance",
+    title: "Identity verifier accepts accounts when a required topic has no trusted issuers",
+    locations: ["packages/openzeppelin/identity_verifier.soro:94-106"],
+    summary: "check_topic uses `check len(issuers) == 0 || result.valid`. A configured required topic with an empty issuer list passes without verifying any claim; an empty topics map also passes everyone.",
+    impact: "An admin misconfiguration or timing window (topic added before issuers, or last issuer removed) causes all accounts to pass KYC for that topic.",
+    attack: "Trigger verification while a required topic has an empty issuer list; no claim/issuer validation is performed and verify_identity succeeds.",
+    remediation: "Reject required topics with zero trusted issuers, or require a non-empty topics/issuers configuration before accepting verification.",
+    notes: "The source comment notes this replicates the upstream verifier's rejection behavior."
+  },
+  {
+    id: "M-04", severity: "medium", area: "Contracts & Libraries", category: "Pause / Access Control",
+    title: "RWA token pause checks are inconsistent across burn and privileged paths",
+    locations: ["packages/openzeppelin/rwa_token.soro:186-214", "packages/openzeppelin/rwa_token.soro:288-317", "packages/openzeppelin/rwa_token.soro:365", "packages/openzeppelin/rwa_token.soro:395"],
+    summary: "create and standard transfers check !paused(), but destroy/burn/batch_burn and privileged/force/recover paths do not. burn also does not apply the frozen-account checks used by standard transfers.",
+    impact: "A manager can continue burning or force/recover-moving tokens while the contract is paused, contradicting a global pause expectation.",
+    attack: "Call burn/batch_burn/forced_transfer/recover_balance while paused; the operations proceed despite the pause flag.",
+    remediation: "Apply paused() consistently to all token movement/burn paths, or explicitly document and test which privileged seizure/recovery operations are pause-exempt.",
+    notes: "Confirm intended semantics against the upstream RWA pausable design."
+  },
+  {
+    id: "M-05", severity: "medium", area: "Contracts & Libraries", category: "Token Accounting",
+    title: "Aquarius LP token direct burn bypasses pool supply and reward accounting",
+    locations: ["examples/aquarius/token.soro:1-18", "packages/soroswap/token.soro:79-94", "packages/aquarius/pool.soro:147-174"],
+    summary: "The LP token imports soroswap/token, exposing public burn/burn_from. Aquarius token makes reduce(amount) a no-op and destroy does not call before_move/after_move, so direct burns do not update the pool's stored supply or reward checkpoints.",
+    impact: "Holders or approved spenders can burn LP balances directly, desynchronizing total supply from balances and corrupting reward/working checkpoints; reserves can be stranded or accounting invalidated.",
+    attack: "Call the LP token's burn(from, amount) directly (or burn_from with allowance) instead of withdrawing through the pool.",
+    remediation: "Remove or restrict direct burn entry points on the LP token, wire burns through pool accounting/reward hooks, or make the pool trust the token's total supply instead of a duplicated supply counter.",
+    notes: "Pool supply is updated manually inside settle_requested; direct token burns bypass that path."
+  },
+  {
+    id: "M-06", severity: "medium", area: "Tooling", category: "Path Handling / DoS",
+    title: "Test dependency path traversal and arbitrary file read",
+    locations: ["src/test_runner.rs:500-518", "src/test_runner/eval.rs:764-766", "src/test_runner/eval.rs:834-865"],
+    summary: "dependency() joins a test-provided path onto self.root without validation. Absolute paths, .. segments, and symlinks escape the project. env::wasm_hash and env::deploy feed test string literals into this helper.",
+    impact: "Untrusted .soro tests can read arbitrary local files, probe file existence/parse errors, or hang/OOM with special files such as /dev/zero via read_to_string.",
+    attack: "A malicious test calls env::wasm_hash(\"/dev/zero\") or env::deploy(..., \"../../secret.soro\", ...) while running soro test or soro verify.",
+    remediation: "Reject absolute paths and traversal segments, canonicalize and require containment under the project root, and cap file size/read duration.",
+    notes: "Module import resolution already enforces segment validation; the test dependency loader should use the same discipline."
+  },
+  {
+    id: "M-07", severity: "medium", area: "Tooling", category: "Unsafe Deserialization / DoS",
+    title: "Unbounded recursive XDR decoding in test helpers",
+    locations: ["src/test_runner/eval.rs:585-587", "src/test_runner/eval.rs:690-701", "src/test_runner/eval.rs:789-795"],
+    summary: "env::xdr, env::auth_entries, and env::asset deserialize attacker-controlled hex/bytes with Limits::none(), which sets depth to u32::MAX and disables length bounds.",
+    impact: "Deeply nested SCVal, authorization trees, or asset encodings can trigger recursive decoding and abort the process via stack overflow.",
+    attack: "Provide a test fixture with a deeply nested hex-encoded ScVal to env::xdr (or nested auth entry bytes to env::auth_entries), causing process abort during soro test/verify.",
+    remediation: "Use finite depth and length limits aligned with Soroban host limits instead of Limits::none().",
+    notes: "Contract-side host deserialization already applies host limits; these are Rust test-helper calls."
+  },
+  {
+    id: "M-08", severity: "medium", area: "Compiler", category: "Boundary Validation",
+    title: "Incomplete recursive validation for unpack, storage, and cross-contract results",
+    locations: ["src/backend.rs:149-215", "src/backend/data.rs:89-93", "src/backend/calls.rs:32-37", "src/backend.rs:244-277"],
+    summary: "New public-argument validation recursively validates fixed-shape values before body execution. However validate() checks only outer tags for records/enums/unions; unpack(record) validates fields with shallow validate(), and storage reads/cross-contract results validate only the outer shape.",
+    impact: "A contract that relies on unpack or external-result validation to validate an entire nested record before storing, emitting, or forwarding it may accept a malformed nested structure until a field is later dereferenced.",
+    attack: "Supply a record map whose nested record field has a valid outer map tag but malformed/missing inner fields; unpack or a cross-contract call result can pass shallow validation while deeper shape invariants are not checked.",
+    remediation: "Use the recursive argument validator for unpack, stored values, and external call results, or document lazy nested validation prominently on the affected APIs.",
+    notes: "Fixed: the recursive argument validator now covers explicit unpack, storage reads, casts, projections and cross-contract results; vector/map element validation remains lazy on access."
+  },
+  {
+    id: "L-01", severity: "low", area: "Tooling", category: "File Safety",
+    title: "Verification reports follow pre-existing symlinks and write non-atomically",
+    locations: ["src/test_runner/verification.rs:425-441", "src/test_runner/verification/report.rs:121-131", "src/test_runner/verification/report.rs:197"],
+    summary: "target/verification/<contract-name> is created/used directly, and report files are removed/written with plain fs calls rather than src/output.rs::publish. Existing symlinks or races can redirect writes.",
+    impact: "A malicious local workspace or race can overwrite files named report.json/report.html/counterexample.test.soro, or write .writer, in a symlinked directory.",
+    attack: "Ship a repo with target/verification/<name> symlinked to a sensitive directory and run soro verify on the matching contract.",
+    remediation: "Use output::publish-style atomic publication and reject symlinked report directories/files.",
+    notes: "Contract names are identifier-restricted, so this is local filesystem risk rather than path traversal."
+  },
+  {
+    id: "L-02", severity: "low", area: "Verification", category: "Proof Scope",
+    title: "Certora i128 proofs are bounded-domain but per-claim status can read as fully checked",
+    locations: ["src/certora/mod.rs:21-29", "src/certora/compile.rs:311-366"],
+    summary: "Rule inputs and snapshots for i128 are assumed to be small immediates in [-2^48, 2^48]. The assumption is listed in assumptions metadata, but a claim with no skipped markers can still be reported as Checked and verification can exit success.",
+    impact: "Consumers may over-read a 'checked' i128 claim as universal over the full i128 domain, including I128Object values outside the assumed range.",
+    attack: "A contract with an i128 postcondition can be 'proved' only for amounts in [-2^48, 2^48]; an attacker can call with a large I128Object amount outside the proof domain.",
+    remediation: "Mark bounded i128 claims as partial/bounded in per-claim status and exit criteria, unless the caller explicitly opts into bounded-domain proofs.",
+    notes: "The README and verification docs disclose the bounded domain; this is a reporting/scope issue."
+  },
+  {
+    id: "L-03", severity: "low", area: "Verification", category: "Evidence Scope",
+    title: "Generated host observations use recording auth, not credential validation",
+    locations: ["src/test_runner/verification/explore.rs:73-99", "src/test_runner/eval.rs:678-681", "src/test_runner/verification/observe.rs:342-358"],
+    summary: "Generated verification sequences switch the host to recording auth; require_auth is recorded and assumed successful. Observations prove which principals/argument shapes a contract requests, not that invalid signatures/credentials are rejected.",
+    impact: "A broken custom account __check_auth or malformed authorization data can still appear covered by a runtime authorization observation.",
+    attack: "Rely on an 'authorized' host observation as evidence of end-to-end credential enforcement even though recording auth bypasses signature/nonce validation.",
+    remediation: "Keep recording-auth observations clearly labeled as authorization-request evidence, and require signed/negative host scenarios for credential rejection claims.",
+    notes: "Partly by design for generated mock-auth sequences; report wording matters."
+  },
+  {
+    id: "L-04", severity: "low", area: "Contracts & Libraries", category: "Replay / Revocation",
+    title: "Claim issuer nonce and revocation storage is never updated",
+    locations: ["packages/openzeppelin/claim_issuer.soro:37-38", "packages/openzeppelin/claim_issuer.soro:109-114"],
+    summary: "is_claim_valid reads nonces and revoked entries, but no function writes nonces or revoked. All signatures use nonce 0 and there is no claim-revocation API.",
+    impact: "Valid claim signatures are replayable until their timestamp expiration; revocation is only possible by removing the signing key.",
+    attack: "Re-submit a still-valid claim signature wherever that identity/topic claim is accepted.",
+    remediation: "Add nonce advancement and revocation APIs supporting the documented replay/revocation protection, or document that only key removal and expiration exist.",
+    notes: "No direct attacker write path; this is an incomplete security control."
+  },
+  {
+    id: "L-05", severity: "low", area: "Contracts & Libraries", category: "Compliance / Hooks",
+    title: "Missing compliance-hook authorization and unauthenticated countries module mutators",
+    locations: [
+      "packages/openzeppelin/compliance_transfer_allow.soro:89-92",
+      "examples/openzeppelin/rwa/compliance_country_allow.soro:51-56",
+      "examples/openzeppelin/rwa/compliance_country_restrict.soro:51-56",
+      "packages/openzeppelin/countries.soro:23,44,101-104"
+    ],
+    summary: "compliance_transfer_allow.on_transfer and the country allow/restrict wrapper hooks lack auth get_compliance_address(token). countries.soro's set_controller/set_registry/allow/disallow/restrict/unrestrict are public and unauthenticated in the package (wrappers do authenticate and do not export them).",
+    impact: "Direct hook calls can renew TTLs or trigger external registry reads; if countries mutators are exported directly or used as an extension, allowlists/registries can be changed without authorization.",
+    attack: "Call an exported hook with forged snapshots/token to refresh TTLs, or export/use countries mutators directly and change country lists/controllers/registries.",
+    remediation: "Add auth get_compliance_address(token) to hooks like other compliance modules; keep countries mutators private behind authenticated wrappers or add internal auth.",
+    notes: "Provided country-allow/restrict wrappers authenticate manager mutators and only export getter/compliance hooks."
+  },
+  {
+    id: "L-06", severity: "low", area: "Contracts & Libraries", category: "Token Accounting",
+    title: "Blocklist token supply counter remains zero",
+    locations: ["examples/openzeppelin/fungible_blocklist/fungible_blocklist.soro:13-19", "packages/openzeppelin/fungible_blocklist.soro:140-171"],
+    summary: "Initialization uses issue_untracked and burn/burn_from use burn_untracked. OzFungible's internal supply counter is never updated and total_supply is not exported.",
+    impact: "Any extension expecting total_supply accounting sees zero supply forever and burns do not decrease supply.",
+    attack: "Integrate supply-dependent extensions/logic (e.g. cap checks) with this token and observe inconsistent accounting.",
+    remediation: "Use tracked issue/burn or explicitly update supply on untracked paths; export total_supply consistently with allowlist example.",
+    notes: "Upstream-parity example; verify intended accounting model."
+  },
+  {
+    id: "L-07", severity: "low", area: "Contracts & Libraries", category: "Design / Optimistic Calls",
+    title: "Soroswap pair optimistic deposit/withdraw/skim have no caller binding",
+    locations: ["examples/soroswap/pair.soro:157-164", "examples/soroswap/pair.soro:188-203", "examples/soroswap/pair.soro:254-274"],
+    summary: "The pair uses the transfer-tokens-first then call pair pattern without authenticating the caller. skim(to), deposit(to), and withdraw(to) act on excess balances or LP tokens held by the pair and send results to caller-chosen to.",
+    impact: "Anyone can claim tokens or LP tokens sent to the pair in a separate transaction; an attacker can call withdraw(attacker) if LP sits at the pair.",
+    attack: "Front-run or race a user's separate transfer-to-pair + withdraw/deposit transaction with a direct call choosing attacker as recipient.",
+    remediation: "Keep router operations atomic (transfer+call in one invocation); avoid sending tokens/LP to the pair independently; consider permitting only designated router or adding explicit recipient-binding auth if direct use is supported.",
+    notes: "Standard optimistic pattern used by the factory/router; exposure is direct calls and stuck/excess balances."
+  },
+  {
+    id: "L-08", severity: "low", area: "Contracts & Libraries", category: "Input Validation",
+    title: "Soroswap router optimal() skips minimum checks on the limiting side",
+    locations: ["examples/soroswap/router.soro:317-325"],
+    summary: "In the q <= b branch it returns (a, q) but checks q > b || q >= min_b and q <= b || p >= min_a; the short-circuits skip p >= min_a. In the q > b branch it skips q >= min_b for the returned limiting b.",
+    impact: "A caller supplying min > desired on the limiting side is not rejected even though the returned amount violates the supplied minimum.",
+    attack: "Call add_liquidity with amount_a_min > amount_a_desired (or min_b > desired when b is limiting) and observe success with returned amount below min.",
+    remediation: "Check the actual returned p and q against min_a and min_b in both branches (and initial-pool path).",
+    notes: "Normal callers use min <= desired, which masks the issue."
+  },
+  {
+    id: "L-09", severity: "low", area: "Contracts & Libraries", category: "Compliance Configuration",
+    title: "Compliance time-transfer limit allows zero duration",
+    locations: ["packages/openzeppelin/compliance_time_transfers_limits.soro:90-97"],
+    summary: "configure validates limit_value >= 0 but not limit_duration > 0. With duration 0, deadline becomes now and restart is always true, so the counter resets on every transfer.",
+    impact: "A configured cumulative per-window limit silently becomes a per-transaction limit.",
+    attack: "Configure a limit with duration 0 and make multiple transfers up to limit_value each; no cumulative restriction applies.",
+    remediation: "Require limit_duration > 0 in configure/batch configure.",
+    notes: "Admin misconfiguration issue."
+  },
+  {
+    id: "L-10", severity: "low", area: "Contracts & Libraries", category: "Authorization",
+    title: "Leaderboard upgrade examples allow anyone to set any user's score",
+    locations: ["examples/openzeppelin/upgradeable/lazy_v1.soro:10", "examples/openzeppelin/upgradeable/lazy_v2.soro:11"],
+    summary: "set_score has no auth/role check and writes scores[user] for caller-supplied user.",
+    impact: "Any caller can overwrite any account's score or level.",
+    attack: "Call set_score(victim, ...) directly.",
+    remediation: "Add authentication/authorization if scores are meant to be trusted, or clearly document the open leaderboard behavior.",
+    notes: "Possibly intentional demo behavior; v2 get_score calls migrate->set_score internally, so adding auth requires preserving internal migration."
+  },
+  {
+    id: "L-11", severity: "low", area: "Contracts & Libraries", category: "Authorization",
+    title: "Pausable example emergency_reset has no authorization",
+    locations: ["examples/openzeppelin/pausable/pausable.soro:48-51"],
+    summary: "emergency_reset only checks paused(), not admin/owner auth; any address can reset the counter to zero while paused.",
+    impact: "Anyone can reset state during a pause if that is not intended.",
+    attack: "While paused, call emergency_reset() as any address.",
+    remediation: "Require admin authorization if this is an administrative emergency action; otherwise document intentional open behavior.",
+    notes: "Possibly intentional upstream example behavior."
+  },
+  {
+    id: "L-12", severity: "low", area: "Contracts & Libraries", category: "Arithmetic",
+    title: "Blend backstop timestamp subtraction can underflow",
+    locations: ["examples/blend/backstop.soro:161-164"],
+    summary: "recent() computes ledger_timestamp - 3600u64; checked subtraction traps if the ledger timestamp is below 3600.",
+    impact: "Calls reaching recent() fail on very small/early ledger timestamps (not normal mainnet values).",
+    attack: "Invoke backstop paths when ledger timestamp < 3600 (test/early environments).",
+    remediation: "Use saturating or conditional subtraction (if ledger_timestamp > 3600 { ... } else { ... }).",
+    notes: "Informational on real Stellar ledgers."
+  },
+  {
+    id: "L-13", severity: "low", area: "Contracts & Libraries", category: "Proof Inputs",
+    title: "Confidential token register computes auditor_key without binding it",
+    locations: ["packages/openzeppelin/compliant_token.soro:422-430"],
+    summary: "register() computes auditor_key = key(auditor_id) but does not include it in the register proof inputs (other circuits bind auditor keys).",
+    impact: "Pending confirmation of the register circuit definition: if the circuit must bind auditor key / auditor_id, an account could register with an unproven auditor selection.",
+    attack: "Register an account with an arbitrary auditor_id if the register circuit does not commit to it and the proof backend accepts it.",
+    remediation: "Confirm register circuit public inputs against the upstream specification; either include auditor_key in the proof or remove dead code and document unbound selection.",
+    notes: "Low/info pending circuit spec verification."
+  }
+];
+
+const upstreamChecks = {
+  "C-01": {
+    label: "Exists upstream — intentional demo",
+    note: "Pinned oz-stellar examples/fungible-capped/src/contract.rs has the same unauthenticated mint and explicitly warns that authorization is not considered. The Soro port copied the demo. Fixing this in Soro intentionally diverges from upstream parity."
+  },
+  "H-01": {
+    label: "Exists upstream — same behavior",
+    note: "Pinned oz-stellar examples/merkle-voting/src/contract.rs uses the same VoteData(index, account, voting_power) leaf and unauthenticated vote that does not commit the direction. The same front-running/direction issue exists upstream."
+  },
+  "H-02": {
+    label: "Exists upstream — same bug",
+    note: "Pinned oz-stellar examples/fungible-governor-timelock/governor/src/governor.rs passes caller eta-derived delay into timelock schedule, and packages/governance/src/timelock/storage.rs stores ready ledger with saturating_add(delay), saturating at u32::MAX. The queue DoS exists upstream."
+  },
+  "H-03": {
+    label: "Exists upstream — documented intentional",
+    note: "Pinned oz-stellar packages/fee-abstraction/src/storage.rs documents that a disabled allowlist (no fee tokens added) allows all tokens; tests allowlist_disabled_allows_all_tokens and allowlist_disabled_by_default enforce it. This is upstream design, not a port regression."
+  },
+  "M-01": {
+    label: "Exists upstream — same one-shot init pattern",
+    note: "The cited Aquarius, Soroswap, Reflector, and Script3 Governor upstreams expose public one-shot init_admin/initialize/config functions without caller authentication. Reflector price_oracle.rs::config also authorizes caller-supplied config.admin before setting it, allowing self-selection if uninitialized. subcall.soro is a Soro example using the same pattern. Upstream OZ already uses __constructor; hardening Soro with init constructors or atomic factory setup is a deliberate divergence."
+  },
+  "M-02": {
+    label: "Exists upstream — same public initializers",
+    note: "Pin Aquarius liquidity_pool and liquidity_pool_stableswap expose the same unauthenticated initialize_rewards_config and initialize_boost_config trait methods. initialize_all calls them; the separate initialize path does not configure rewards. Same risk upstream."
+  },
+  "M-03": {
+    label: "Exists upstream — documented by design",
+    note: "Pinned oz-stellar packages/tokens/src/rwa/identity_verification/storage.rs explicitly documents that empty topics require nothing and a topic with no trusted issuers is skipped by design (intentionally different from T-REX). Soro matches upstream. Fail-closed validation would be a Soro policy choice."
+  },
+  "M-04": {
+    label: "Exists upstream — same checks; exemptions documented",
+    note: "Pinned oz-stellar packages/tokens/src/rwa/storage.rs checks pause only on mint and standard transfers. Forced_transfer and recover_balance explicitly document bypassing paused/frozen checks; burn and batch_burn also omit pause checks and intentionally bypass/unfreeze frozen tokens upstream. Soro matches upstream; the burn pause inconsistency exists upstream."
+  },
+  "M-05": {
+    label: "Exists upstream — same direct-burn gap",
+    note: "Pinned Aquarius token/src/contract.rs exposes public burn and burn_from that spend balances without pool reward checkpoints; token_share/src/lib.rs keeps a separate TotalShares counter updated only by the pool. Direct LP burns desynchronize supply/accounting upstream too. Soro mirrors this."
+  },
+  "M-06": {
+    label: "Soro-specific tooling",
+    note: "Soro test dependency loading joined untrusted test-supplied paths onto self.root without containment. No equivalent untrusted path-loading API was found in the pinned Soroban SDK/toolchain. Fixed in Soro."
+  },
+  "M-07": {
+    label: "Soro-specific test helper",
+    note: "Soro test helpers decoded fixture bytes with Limits::none() in eval.rs. Pinned soroban-env-host production decoding uses DEFAULT_XDR_RW_LIMITS (depth 500 and length cap); SDK uses Limits::none() only for trusted serialization/test code (for example testutils/sign.rs), not this fixture API. Fixed with finite limits in Soro."
+  },
+  "M-08": {
+    label: "Soro-specific compiler gap (vs SDK)",
+    note: "Pinned soroban-sdk-macros 30.0.0 generates TryFromVal for contracttype structs that unpacks and recursively calls try_into_val for every field. Soro previously used shallow outer-tag validation for records/enums in unpack, storage reads, and cross-contract results. Fixed to use recursive fixed-shape validation; Vec/map elements remain lazy on access, matching the SDK."
+  },
+  "L-01": {
+    label: "Soro-specific tooling",
+    note: "Verification report directory creation and plain fs writes are Soro code. No upstream Soroban SDK analog; Soro now reuses output::publish with atomic publication and symlink rejection."
+  },
+  "L-02": {
+    label: "Soro-specific verification scope",
+    note: "The Certora bounded i128 model and per-claim status reporting are Soro-specific. No upstream Soroban SDK equivalent. Fixed: bounded claims are reported partial unless --bounded-i128 opts in."
+  },
+  "L-03": {
+    label: "Soro-specific reporting; SDK recording auth intended",
+    note: "Recording auth is standard Soroban SDK testutils behavior (Env::mock_all_auths / switch_to_recording_auth) documented for inspecting requested authorizations, not for validating credentials. Soro-generated host observations use it; the report now labels observations as authorization-request evidence, not credential rejection."
+  },
+  "L-04": {
+    label: "Upstream example parity; Soro omitted helpers",
+    note: "Pinned oz-stellar examples/rwa/claim-issuer/src/contract.rs also exposes only allow_key, remove_key, and is_claim_valid with no public revocation/nonce mutators. The upstream claim_issuer storage library does provide set_claim_revoked and invalidate_claim_signatures helpers. Soro copied the example surface but omitted those helper setters while retaining reads."
+  },
+  "L-05": {
+    label: "Mostly upstream design; countries exposure is Soro-specific",
+    note: "Pinned oz-stellar transfer_allow and country_allow hooks intentionally perform no caller auth (policy checks only, with read-time TTL extension). Upstream mutation helpers are also unauthenticated and rely on wrappers; Soro country wrappers authenticate mutators and do not export module mutators. Soro-specific risk is only deploying/exporting countries.soro directly, where its public mutators lack auth."
+  },
+  "L-06": {
+    label: "Upstream example parity; package composability nuance",
+    note: "Pinned oz-stellar examples/fungible-blocklist selects Compose<(BlockList,)>, does not implement or export FungibleTotalSupply, and mints/burns through untracked Base behavior; no total_supply is exposed. Soro example matches. Soro's generic fungible_blocklist package hardcodes untracked burns, which is a Soro-specific limitation if composed with supply-tracking expectations; document untracked or wire tracked burns."
+  },
+  "L-07": {
+    label: "Exists upstream — same optimistic pattern",
+    note: "Pinned Soroswap contracts/pair/src/lib.rs deposit, withdraw, and skim have no caller binding and act on pair-held excess balances or LP tokens. The upstream router performs transfer+call atomically. Soro matches; requiring router-only calls or caller binding would be a hardening divergence."
+  },
+  "L-08": {
+    label: "Exists upstream — same minimum-check behavior",
+    note: "Pinned Soroswap contracts/router/src/lib.rs add_liquidity_amounts checks amount_b_optimal >= min_b only in the amount_b_optimal <= desired_b branch and amount_a_optimal >= min_a only in the alternate branch; the initial-pool path also skips min checks. Soro optimal() has the same behavior, so this is upstream parity."
+  },
+  "L-09": {
+    label: "Exists upstream — same zero-duration behavior",
+    note: "Pinned oz-stellar time_transfers_limits/storage.rs set_time_transfer_limit validates only limit_value >= 0, not limit_duration > 0. With duration 0, deadline becomes now and deadline <= now restarts every transfer. Soro matches; requiring duration > 0 is a hardening divergence."
+  },
+  "L-10": {
+    label: "Exists upstream — same unauthenticated example",
+    note: "Pinned oz-stellar examples/upgradeable/lazy-v1 and lazy-v2 expose the same public set_score without auth/role checks. Likely demonstration behavior; harden or document."
+  },
+  "L-11": {
+    label: "Exists upstream — same unauthenticated example",
+    note: "Pinned oz-stellar examples/pausable/src/contract.rs has the same unauthenticated emergency_reset guarded only by when_paused. Likely demonstration behavior; harden or document."
+  },
+  "L-12": {
+    label: "Exists upstream — same subtraction",
+    note: "Pinned Blend backstop/src/emissions/manager.rs require_distribute_run_recently computes ledger timestamp - 60 * 60, and the pinned release profile enables overflow-checks = true, so timestamp < 3600 traps upstream too. Soro checked subtraction matches."
+  },
+  "L-13": {
+    label: "Exists upstream — documented intentional protocol",
+    note: "Pinned oz-stellar packages/confidential/src/storage.rs register prefetches _k_aud = auditor.get_key(auditor_id) only to validate existence, and Register public inputs are Y, PVK, addr_f, acct_f without the auditor key. docs/protocol/operations/register.md states the owner chooses auditor_id freely, the proof does not constrain it, and deployments must restrict it in Hooks::on_register if required. Soro matches the protocol."
+  }
+};
+const fixedFindings = new Set(["M-06", "M-07", "M-08", "L-01", "L-02", "L-03"]);
+for (const f of findings) {
+  Object.assign(f, upstreamChecks[f.id]);
+  f.disposition = fixedFindings.has(f.id)
+    ? "Fixed in Soro (regression tested)"
+    : "Documented — upstream parity";
+}
+
+const scopeClean = [
+  ["Compiler arithmetic lowering", "Checked i128/u128/64/32-bit add, subtract, multiply, divide, remainder, sqrt, mul_div, mul_rem, fixed-point fast path and comparisons across boundary values and random inputs; no mismatches found."],
+  ["Public fixed-shape entry validation", "Recursive option/record/tuple/union validation in src/backend/entry.rs reviewed; no bypass found for covered shapes."],
+  ["Imports and output publication", "Import path validation rejects absolute/.. traversal; output::publish uses atomic temp+rename and rejects symlinks/read-only targets."],
+  ["Certora runner and WASM instrumentation", "Fixed argument vectors, pinned JAR digest, process-group timeout, duplicate-report rejection and module preservation checks reviewed; no command injection or clear preservation bypass found."],
+  ["Core contract packages", "stdlib/stellar/*, OpenZeppelin access/ownable/roles, fungible/voting/multisig core, NFT core, UltraHonk, Aquarius pool/stable math/routes, Soroswap quotes/token reviewed beyond the findings above."],
+  ["Conformance and correctness scripts", "No eval/exec/shell=True/command injection found; subprocess arguments are list-based; mutation checks enforce single site; tar extraction uses data filter; pinned revisions/hashes checked."],
+  ["CI / workflow configuration", "Action pins use commit SHAs; untrusted fork PRs routed to hosted runners; local runner admission checks repository/actor/PR context; container hardened; no untrusted interpolation found."],
+  ["Test harness cleanup", "Temporary fuzzing tests and build artifacts created during the audit were removed; repository working tree remains clean."]
+];
+
+const state = { severity: "all", area: "all", query: "", sort: "severity" };
+const severityOrder = { critical: 0, high: 1, medium: 2, low: 3 };
+const severityLabel = { critical: "Critical", high: "High", medium: "Medium", low: "Low / Info" };
+const sevColor = { critical: "var(--critical)", high: "var(--high)", medium: "var(--medium)", low: "var(--low)" };
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function filtered() {
+  const q = state.query.trim().toLowerCase();
+  const list = findings.filter(f => {
+    if (state.severity !== "all" && f.severity !== state.severity) return false;
+    if (state.area !== "all" && f.area !== state.area) return false;
+    if (!q) return true;
+    const hay = [f.id, f.title, f.area, f.category, f.summary, f.impact, f.attack || "", f.remediation, f.notes || "", f.disposition || "", f.upstreamLabel || "", f.upstreamNote || "", ...(f.locations || [])].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+  list.sort((a, b) => {
+    if (state.sort === "severity") return severityOrder[a.severity] - severityOrder[b.severity] || a.id.localeCompare(b.id);
+    if (state.sort === "id") return a.id.localeCompare(b.id);
+    if (state.sort === "area") return a.area.localeCompare(b.area) || severityOrder[a.severity] - severityOrder[b.severity] || a.id.localeCompare(b.id);
+    if (state.sort === "title") return a.title.localeCompare(b.title);
+    if (state.sort === "location") return (a.locations[0] || "").localeCompare(b.locations[0] || "");
+    return 0;
+  });
+  return list;
+}
+
+function counts() {
+  const c = { all: findings.length, critical: 0, high: 0, medium: 0, low: 0 };
+  for (const f of findings) c[f.severity]++;
+  return c;
+}
+
+function renderKpis() {
+  const c = counts();
+  $("#metaTotal").textContent = findings.length;
+  const defs = [
+    ["all", "Total findings", c.all, "var(--accent)"],
+    ["critical", "Critical", c.critical, "var(--critical)"],
+    ["high", "High", c.high, "var(--high)"],
+    ["medium", "Medium", c.medium, "var(--medium)"],
+    ["low", "Low / Info", c.low, "var(--low)"]
+  ];
+  $("#kpis").innerHTML = defs.map(([key, label, n, color]) => `
+    <button class="kpi ${state.severity === key ? "active" : ""}" data-sev="${key}" type="button" style="--bar:${color}">
+      <div class="num">${n}</div>
+      <div class="lab">${label}</div>
+    </button>`).join("");
+  document.querySelectorAll(".kpi").forEach(el => {
+    el.addEventListener("click", () => {
+      state.severity = state.severity === el.dataset.sev ? "all" : el.dataset.sev;
+      if (state.severity === "all") state.area = state.area; // keep area
+      renderAll();
+    });
+  });
+}
+
+function renderChips() {
+  const c = counts();
+  const areas = ["all", ...Array.from(new Set(findings.map(f => f.area)))];
+  const areaCount = (a) => a === "all" ? findings.length : findings.filter(f => f.area === a).length;
+  $("#severityChips").innerHTML = ["all", "critical", "high", "medium", "low"].map(s => `
+    <button class="chip ${state.severity === s ? "active" : ""}" data-sev-chip="${s}" type="button">
+      ${s === "all" ? "All" : severityLabel[s]}<span class="count">${c[s]}</span>
+    </button>`).join("");
+  $("#areaChips").innerHTML = areas.map(a => `
+    <button class="chip ${state.area === a ? "active" : ""}" data-area-chip="${esc(a)}" type="button">
+      ${a === "all" ? "All areas" : esc(a)}<span class="count">${areaCount(a)}</span>
+    </button>`).join("");
+  $("#severityChips").querySelectorAll("[data-sev-chip]").forEach(el => el.addEventListener("click", () => { state.severity = el.dataset.sevChip; renderAll(); }));
+  $("#areaChips").querySelectorAll("[data-area-chip]").forEach(el => el.addEventListener("click", () => { state.area = el.dataset.areaChip; renderAll(); }));
+}
+
+function renderDist() {
+  const c = counts();
+  const total = c.all || 1;
+  const parts = ["critical", "high", "medium", "low"].map(s => `<span style="width:${(c[s] / total * 100).toFixed(2)}%; background:${sevColor[s]}" title="${severityLabel[s]}: ${c[s]}"></span>`).join("");
+  $("#dist").innerHTML = parts;
+  $("#distLabel").textContent = `${c.critical} / ${c.high} / ${c.medium} / ${c.low}`;
+}
+
+function renderFindings() {
+  const list = filtered();
+  $("#shownCount").textContent = list.length;
+  $("#totalCount").textContent = findings.length;
+  const host = $("#findings");
+  if (!list.length) {
+    host.innerHTML = `<div class="panel empty"><strong>No findings match these filters.</strong>Try clearing the search or selecting a different severity/area.</div>`;
+    return;
+  }
+  host.innerHTML = list.map(f => `
+    <details class="finding" id="${esc(f.id)}" data-id="${esc(f.id)}">
+      <summary>
+        <div class="f-head">
+          <span class="badge ${f.severity}">${severityLabel[f.severity]}</span>
+          <span class="fid">${esc(f.id)}</span>
+          <span class="ftitle">${esc(f.title)}</span>
+          <span class="farea">${esc(f.area)}</span>
+          <span class="chev" aria-hidden="true">▶</span>
+        </div>
+        <div class="floc">${esc((f.locations || []).join("  ·  "))}</div>
+        <p class="fsummary">${esc(f.summary)}</p>
+      </summary>
+      <div class="fbody">
+        <div>
+          <div class="section-label">Locations</div>
+          <div class="loc-list">${(f.locations || []).map(l => `<code>${esc(l)}</code>`).join("")}</div>
+        </div>
+        <div>
+          <div class="section-label">Impact</div>
+          <p>${esc(f.impact)}</p>
+        </div>
+        ${f.attack ? `<div><div class="section-label">Attack scenario</div><p>${esc(f.attack)}</p></div>` : ""}
+        <div>
+          <div class="section-label">Remediation</div>
+          <p>${esc(f.remediation)}</p>
+        </div>
+        ${f.disposition ? `<div><div class="section-label">Disposition</div><p><strong>${esc(f.disposition)}</strong></p></div>` : ""}
+        ${f.upstreamLabel ? `<div><div class="section-label">Upstream / SDK check</div><p><strong>${esc(f.upstreamLabel)}</strong> — ${esc(f.upstreamNote)}</p></div>` : ""}
+        ${f.notes ? `<div class="note-box"><strong>Note:</strong> ${esc(f.notes)}</div>` : ""}
+        <div style="color:var(--faint); font-size:12px;">Category: ${esc(f.category)} · Severity: ${esc(severityLabel[f.severity])}</div>
+      </div>
+    </details>`).join("");
+}
+
+function renderClean() {
+  $("#cleanGrid").innerHTML = scopeClean.map(([title, text]) => `
+    <div class="clean-item">
+      <span class="check" aria-hidden="true">✓</span>
+      <div><strong>${esc(title)}</strong><span>${esc(text)}</span></div>
+    </div>`).join("");
+}
+
+function renderAll() {
+  renderKpis();
+  renderChips();
+  renderDist();
+  renderFindings();
+}
+
+$("#search").addEventListener("input", e => { state.query = e.target.value; renderAll(); });
+$("#sort").addEventListener("change", e => { state.sort = e.target.value; renderAll(); });
+$("#reset").addEventListener("click", () => {
+  state.severity = "all"; state.area = "all"; state.query = ""; state.sort = "severity";
+  $("#search").value = "";
+  $("#sort").value = "severity";
+  renderAll();
+});
+$("#expandAll").addEventListener("click", () => document.querySelectorAll("#findings details").forEach(d => d.open = true));
+$("#collapseAll").addEventListener("click", () => document.querySelectorAll("#findings details").forEach(d => d.open = false));
+$("#exportBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(filtered(), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `soro-security-findings-${state.severity}-${state.area.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 500);
+});
+
+document.querySelectorAll(".tab").forEach(tab => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t === tab));
+    document.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + tab.dataset.tab));
+  });
+});
+
+// Deep-link support: #C-01 opens/filters the finding if present.
+function applyHash() {
+  const id = location.hash.replace(/^#/, "");
+  if (!id) return;
+  const f = findings.find(x => x.id.toLowerCase() === id.toLowerCase());
+  if (f) {
+    state.severity = "all"; state.area = "all"; state.query = ""; $("#search").value = "";
+    renderAll();
+    const el = document.querySelector(`#findings details[data-id="${CSS.escape(f.id)}"]`);
+    if (el) { el.open = true; el.scrollIntoView({ behavior: "smooth", block: "center" }); }
+  }
+}
+window.addEventListener("hashchange", applyHash);
+
+renderClean();
+renderAll();
+applyHash();
+</script>
+</body>
+</html>

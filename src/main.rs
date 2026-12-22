@@ -9,7 +9,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
-        "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30]",
+        "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30] [--bounded-i128]",
         "Host tests and audit with proofs unless --quick. --infer and --lock run proofs only. See soro --help verify.",
     ),
     (
@@ -121,6 +121,9 @@ fn run() -> Result<(), String> {
             "--contract-id" if cmd == "verify" && verify.contract_id.is_none() => {
                 verify.contract_id = Some(args.next().ok_or(usage)?)
             }
+            "--bounded-i128" if cmd == "verify" && !verify.accept_bounded_i128 => {
+                verify.accept_bounded_i128 = true;
+            }
             "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
             "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
             "--protocol"
@@ -169,7 +172,12 @@ fn run() -> Result<(), String> {
             return Err(usage.into());
         }
         if let Some(flag) = mode.as_deref() {
-            let lock = soro::verification::infer_lock(&path, protocol, flag == "--lock")?;
+            let lock = soro::verification::infer_lock(
+                &path,
+                protocol,
+                flag == "--lock",
+                verify.accept_bounded_i128,
+            )?;
             print!("{lock}");
             return Ok(());
         }

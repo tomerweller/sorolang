@@ -57,7 +57,12 @@ pub(super) fn save(
             if checked_claims.contains(&key) {
                 (CHECKED, None)
             } else if partial_claims.contains(&key) {
-                (PARTIAL, skipped_reasons.get(&key).cloned())
+                (
+                    PARTIAL,
+                    skipped_reasons.get(&key).cloned().or_else(|| {
+                        Some("bounded i128 domain [-2^48, 2^48]; rerun with --bounded-i128 to accept this assumption".into())
+                    }),
+                )
             } else {
                 (UNMODELED, skipped_reasons.get(&key).cloned())
             }
@@ -120,17 +125,16 @@ pub(super) fn save(
     data["runs"] = json!({"examples":e.examples,"property_cases":e.properties,"discarded":e.discarded,"sequences":e.sequences,"generated_calls":e.generated,"foreign_calls_skipped":e.foreign,"differential_calls":e.comparisons});
     let path = out.join("counterexample.test.soro");
     if let Some(replay) = &e.replay {
-        fs::write(&path, replay).map_err(err)?;
+        crate::output::publish(&path, replay.as_bytes())?;
         data["counterexample"] = json!(path);
         eprintln!("Counterexample: {}", path.display());
     }
-    fs::write(
-        out.join("report.json"),
-        serde_json::to_vec_pretty(&data).map_err(err)?,
-    )
-    .map_err(err)?;
+    crate::output::publish(
+        &out.join("report.json"),
+        &serde_json::to_vec_pretty(&data).map_err(err)?,
+    )?;
     let mut html = format!(
-        "<!doctype html><meta charset=utf-8><title>Soro verification</title><style>body{{max-width:78rem;margin:3rem auto;font:16px system-ui;padding:1rem}}td,th{{text-align:left;padding:.6rem;border-bottom:1px solid #bbb}}pre,code{{overflow-wrap:anywhere;white-space:pre-wrap}}</style><h1>{} · {}</h1><p>Protocol {} · Seed {} · {} examples · {} property cases · {} generated calls</p><p>{proven}/{formal} formal claims proven · {tested}/{runtime} runtime requirements tested · {audit} static requirements</p><p>Proofs use a symbolic Soroban host. Check the assumptions and uncovered methods below. Static requirements need separate review.</p>",
+        "<!doctype html><meta charset=utf-8><title>Soro verification</title><style>body{{max-width:78rem;margin:3rem auto;font:16px system-ui;padding:1rem}}td,th{{text-align:left;padding:.6rem;border-bottom:1px solid #bbb}}pre,code{{overflow-wrap:anywhere;white-space:pre-wrap}}</style><h1>{} · {}</h1><p>Protocol {} · Seed {} · {} examples · {} property cases · {} generated calls</p><p>{proven}/{formal} formal claims proven · {tested}/{runtime} runtime requirements tested · {audit} static requirements</p><p>Proofs use a symbolic Soroban host. Host observations use recording authorization to record requested principals and argument shapes; they do not prove signature, nonce, or credential rejection. Check the assumptions and uncovered methods below. Static requirements need separate review.</p>",
         escape(&s.program.schema.name),
         if errors.is_empty() {
             "Completed"
@@ -194,7 +198,7 @@ pub(super) fn save(
             escape(data[key].as_str().unwrap_or(&text))
         );
     }
-    fs::write(out.join("report.html"), html).map_err(err)?;
+    crate::output::publish(&out.join("report.html"), html.as_bytes())?;
     println!(
         "{} · protocol {} · seed {}\n{} examples, {} property cases ({} discarded), {} sequences, {} generated calls\nCertora: {} · {proven}/{formal} formal claims proven · {tested}/{runtime} runtime requirements tested · {audit} static requirements · {} partial methods · {} without observed success",
         s.program.schema.name,

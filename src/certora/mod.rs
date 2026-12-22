@@ -108,6 +108,7 @@ pub struct Bundle {
     pub(crate) rules: Vec<Rule>,
     pub(crate) skipped: Vec<SkippedClaim>,
     pub(crate) requirements: Vec<crate::guarantees::ReportClaim>,
+    pub(crate) bounded_i128: bool,
 }
 
 impl Bundle {
@@ -134,5 +135,11 @@ impl Bundle {
     /// Runtime and static requirements outside the symbolic proof domain.
     pub fn requirements(&self) -> &[crate::guarantees::ReportClaim] {
         &self.requirements
+    }
+
+    /// Whether symbolic inputs or stored state include `i128` values covered by
+    /// the bounded `[-2^48, 2^48]` Certora domain.
+    pub fn bounded_i128(&self) -> bool {
+        self.bounded_i128
     }
 }

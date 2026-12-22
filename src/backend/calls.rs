@@ -10,7 +10,7 @@ impl Lower<'_> {
         if e.kind() == crate::ir::Kind::Call {
             self.host("call");
             self.push(I::LocalTee(result));
-            self.validate(&f.output);
+            self.validate_argument(&f.output);
             self.push(I::LocalGet(result));
             return Ok(());
         }
@@ -31,7 +31,7 @@ impl Lower<'_> {
                 I::Else,
                 I::LocalGet(result),
             ]);
-            self.validate(&f.output);
+            self.validate_argument(&f.output);
             self.seq([I::LocalGet(result), I::End]);
             return Ok(());
         }

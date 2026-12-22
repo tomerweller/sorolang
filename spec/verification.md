@@ -64,6 +64,7 @@ substitute for a prover reachability check.
    - `__certora_inv_<idx>_<fn>`: preservation step for a supported entry point.
      Missing entries or an unproved domain-closure condition limit coverage.
 3. **Prover execution and lock comparison (`src/certora/runner.rs`, `src/test_runner/verification.rs`):**
+   marks claims whose symbolic inputs or stored state include `i128` as partial under the bounded `[-2^48, 2^48]` domain unless `--bounded-i128` explicitly accepts that assumption. It
    runs `java -jar certora-prover-8.22.0.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
    in an isolated temporary directory, rejects duplicate `rules` fields and
    repeated rule names in `Reports/output.json`, and checks

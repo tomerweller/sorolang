@@ -46,7 +46,7 @@ soro verify
 ```
 
 1. For a changed storage key, inspect the encoded key, storage class and index types. Test a read from existing storage before accepting the change. `soro audit --lock` replaces the static baseline.
-2. For a changed postcondition, inspect `soro verify --infer` alongside the old `.spec.lock`. Add an independent assertion if the new guarantee merely describes the implementation. Review skips and reachability before `soro verify --lock`. Both commands require the prover and skip host and audit checks.
+2. For a changed postcondition, inspect `soro verify --infer` alongside the old `.spec.lock`. Add an independent assertion if the new guarantee merely describes the implementation. Review skips and reachability before `soro verify --lock`. Both commands require the prover and skip host and audit checks. If the contract uses `i128` symbolic inputs or stored state, pass `--bounded-i128` to accept the bounded-domain assumption consistently across proof runs and locks.
 3. Rerun `soro verify` and review both lock diffs. Archive [reports and failing inputs](/testing/#read-the-report-and-retain-failures) before another run overwrites them. A missing baseline cannot detect drift.
 
 ## What the repository checks

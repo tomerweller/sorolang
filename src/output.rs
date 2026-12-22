@@ -1,9 +1,67 @@
 use std::{
     fs,
     io::Write,
-    path::Path,
+    path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
+
+/// Create a directory path only through real directory components.
+#[allow(dead_code)]
+pub(crate) fn ensure_dir(path: &Path) -> Result<(), String> {
+    let mut current = PathBuf::new();
+    for component in path.components() {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err(format!(
+                    "{}: directory path must not contain a symlink",
+                    current.display()
+                ));
+            }
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(format!("{}: expected a directory", current.display()));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&current).map_err(|e| format!("{}: {e}", current.display()))?;
+            }
+            Err(e) => return Err(format!("{}: {e}", current.display())),
+        }
+    }
+    Ok(())
+}
+
+/// Remove a regular output file without following a symlink.
+#[allow(dead_code)]
+pub(crate) fn remove_regular(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() => {
+            fs::remove_file(path).map_err(|e| format!("{}: {e}", path.display()))
+        }
+        Ok(_) => Err(format!("{}: expected a regular file", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
+/// Open the writer lock without following an existing symlink.
+#[allow(dead_code)]
+pub(crate) fn open_lock(path: &Path) -> Result<fs::File, String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => {
+            return Err(format!("{}: expected a regular lock file", path.display()));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    }
+    fs::File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
 
 /// Publish a generated file without truncating any other name for its inode.
 pub(crate) fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
