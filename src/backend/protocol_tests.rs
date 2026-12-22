@@ -413,3 +413,47 @@ fn unpack_requires_protocol_28() {
         assert!(imports(&wasm, protocol).contains(&"sparse_map_unpack_to_linear_memory"));
     }
 }
+
+#[test]
+fn fixed_vectors_reuse_key_helpers_only_when_both_imports_disappear() {
+    let contract = r#"contract Pairs {
+        instance values[k: u32]: u32 key ['Value', k]
+        errors { First = 17, Second = 18 }
+        fn first(a: u32) -> u32 { check a > 0 else First; return a }
+        fn second(b: u32) -> u32 { check b > 0 else Second; return b }
+        pub fn lookup(k: u32) -> u32 { return read values[k] ?? 0 }
+        pub fn nested(a: u32, b: u32) -> [(u32,u32)] {
+            write values[a] = 42
+            return [(first(a),second(b)),(b,a)]
+        }
+        EXTRA
+    }"#;
+    for (extra, reuse) in [
+        ("", true),
+        ("pub fn empty() -> [u32] { return [] }", false),
+        ("pub fn one() -> [u32] { return [1] }", false),
+        (
+            "pub fn more(xs: [u32]) -> [u32] { return push(xs, 1) }",
+            false,
+        ),
+    ] {
+        let src = contract.replace("EXTRA", extra);
+        for protocol in [22, 28, 30] {
+            let names = imports(&compile(&src, protocol).unwrap(), protocol);
+            assert!(names.contains(&"vec_new_from_linear_memory"));
+            for name in ["vec_new", "vec_push_back"] {
+                assert_eq!(names.contains(&name), !reuse, "{extra} {protocol} {name}");
+            }
+        }
+        let test = r#"
+        test "order and rollback" {
+            assert nested(0,0) fails 17
+            assert lookup(0) == 0
+            assert nested(1,0) fails 18
+            assert lookup(1) == 0
+            assert nested(1,2) == [(1,2),(2,1)]
+            assert lookup(1) == 42
+        }"#;
+        assert_eq!(crate::run_tests(&format!("{src}{test}")).unwrap(), 1);
+    }
+}

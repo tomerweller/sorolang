@@ -720,13 +720,7 @@ impl Lower<'_> {
             B::Timestamp => self.host("get_ledger_timestamp"),
             B::Network => self.host("get_ledger_network_id"),
             B::Unit | B::VoidVal => self.push(I::I64Const(2)),
-            B::Vec | B::Values => {
-                self.host("vec_new");
-                for arg in a {
-                    self.expr(arg)?;
-                    self.host("vec_push_back")
-                }
-            }
+            B::Vec | B::Values => self.fixed_vector(a)?,
             B::Optional => {
                 self.read_data(e, false)?;
             }

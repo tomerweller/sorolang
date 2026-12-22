@@ -20,6 +20,9 @@ enum Op {
     Wasm(I<'static>),
     LocalCall(u32),
     Host(&'static str),
+    VecStart,
+    VecPush,
+    VecEnd(usize),
     Convert(Conversion),
     Scratch(usize),
     ScratchVal(usize),
@@ -66,6 +69,16 @@ struct Lower<'a> {
 }
 
 impl Lower<'_> {
+    fn fixed_vector(&mut self, args: &[Expr]) -> Result<()> {
+        self.ops.push(Op::VecStart);
+        for arg in args {
+            self.expr(arg)?;
+            self.ops.push(Op::VecPush);
+        }
+        self.ops.push(Op::VecEnd(args.len()));
+        Ok(())
+    }
+
     fn host(&mut self, n: &'static str) {
         self.ops.push(Op::Host(n))
     }
@@ -451,11 +464,7 @@ impl Lower<'_> {
                     Some(Schema::Tuple(_))
                 ))
         {
-            self.host("vec_new");
-            for arg in &e.args {
-                self.expr(arg)?;
-                self.host("vec_push_back")
-            }
+            self.fixed_vector(&e.args)?;
             return Ok(());
         }
         let op = e.op.as_str();
@@ -854,6 +863,34 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         lower.argument_body(&ty);
         bodies.push((1, lower.slots - 1, lower.ops));
     }
+    // Only switch when every vector can reuse an existing key helper and
+    // neither incremental import is needed. Nested arguments finish before
+    // the helper writes scratch memory.
+    let ops = || bodies.iter().flat_map(|b| &b.2);
+    let keys: std::collections::BTreeSet<_> = ops()
+        .filter_map(|op| match op {
+            Op::Convert(Conversion::Key(n)) => Some(*n as usize),
+            _ => None,
+        })
+        .collect();
+    let reuse = ops().all(|op| match op {
+        Op::VecEnd(n) => keys.contains(n),
+        Op::Host("vec_new" | "vec_push_back") => false,
+        _ => true,
+    });
+    for (_, _, ops) in &mut bodies {
+        ops.retain_mut(|op| {
+            *op = match *op {
+                Op::VecStart | Op::VecPush if reuse => return false,
+                Op::VecStart => Op::Host("vec_new"),
+                Op::VecPush => Op::Host("vec_push_back"),
+                Op::VecEnd(n) if reuse => Op::Convert(Conversion::Key(n as u32)),
+                Op::VecEnd(_) => return false,
+                _ => return true,
+            };
+            true
+        });
+    }
     let mut helpers = BTreeMap::new();
     for (_, _, ops) in &bodies {
         for op in ops {
@@ -982,6 +1019,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             .map(|op| match op {
                 Op::Wasm(i) => i,
                 Op::LocalCall(i) => I::Call(base + i),
+                Op::VecStart | Op::VecPush | Op::VecEnd(_) => unreachable!(),
                 Op::Host(n) => I::Call(ids[n]),
                 Op::Convert(kind) => I::Call(base + helpers[&kind]),
                 Op::Scratch(off) => I::I32Const((scratch_base + off) as i32),

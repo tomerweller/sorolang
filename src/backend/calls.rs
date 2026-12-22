@@ -14,11 +14,7 @@ impl Lower<'_> {
             self.ops
                 .push(Op::Convert(Conversion::Key(args.len() as u32)));
         } else {
-            self.host("vec_new");
-            for arg in args {
-                self.expr(arg)?;
-                self.host("vec_push_back");
-            }
+            self.fixed_vector(args)?;
         }
         Ok(())
     }

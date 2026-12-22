@@ -457,11 +457,7 @@ impl Lower<'_> {
         match s.op.as_str() {
             "emit" => {
                 let (payload, topics) = a.split_last().unwrap();
-                self.host("vec_new");
-                for topic in topics {
-                    self.expr(topic)?;
-                    self.host("vec_push_back");
-                }
+                self.fixed_vector(topics)?;
                 self.expr(payload)?;
                 self.host("contract_event");
             }
