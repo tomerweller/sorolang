@@ -93,7 +93,7 @@
       921
     ],
     "liquidity_pool": [
-      4954,
+      4927,
       8862
     ],
     "logging": [
@@ -495,7 +495,7 @@
       449
     ],
     "liquidity_pool": [
-      4372,
+      4345,
       8017
     ],
     "logging": [
@@ -1358,11 +1358,11 @@
     },
     "liquidity_pool": {
       "full": [
-        4954,
+        4927,
         8862
       ],
       "core": [
-        4372,
+        4345,
         8017
       ],
       "custom": [
@@ -1375,7 +1375,7 @@
       ],
       "sha256": [
         [
-          "ae1a12d42da9ab4ff42c679785acf6f7d9d575ce0ce2689932ca0075491c4f00"
+          "074b1357d7211493df4a149280405e953b987e30b9a4516295c332b35bb57785"
         ],
         "5ad37a503bf6ca70c6b40883aac999d55ed62b25a243e8db5af3378349e88edf"
       ]
@@ -6265,7 +6265,7 @@
       347222
     ],
     "liquidity_pool \u00b7 deposit": [
-      806169,
+      803805,
       964136
     ],
     "liquidity_pool \u00b7 swap": [
