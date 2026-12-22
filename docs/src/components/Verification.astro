@@ -19,7 +19,9 @@ const pending = ['stellar', 'oz'].flatMap(suite =>
 {evidence && models ? (
   <>
     <p>Results for <a href={`${repo}/commit/${GITHUB_SHA}`}><code>{GITHUB_SHA.slice(0, 10)}</code></a>
-      {' · '}<a href={`${repo}/actions/runs/${GITHUB_RUN_ID}`}>CI run and logs</a></p>
+      {' · '}<a href={`${repo}/actions/runs/${GITHUB_RUN_ID}`}>CI run and logs</a>
+      {models.run && String(models.run) !== GITHUB_RUN_ID &&
+        <a href={`${repo}/actions/runs/${models.run}`}> · Certora reports</a>}</p>
     <ul>
       <li>{models.count} locked example contracts verified directly as compiled Soroban WASM with Certora Prover ({models.rules ?? 0} checked rules and reachability witnesses).</li>
       <li>{models.specs.length} specification baselines matched against regenerated guarantees.</li>
