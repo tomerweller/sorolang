@@ -282,16 +282,16 @@ controls never replace the full comparison for the inventory path.
 ## Contract build times
 
 <!-- build-times -->
-Median Rust/Soro rebuild time: **196×** across 5 Stellar examples.
-Measured [Soro `ef830e3`](https://github.com/tomerweller/sorolang/tree/ef830e3f98f3e4b9dc22bd417917650acab4ede3) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
+Median Rust/Soro rebuild time: **206×** across 5 Stellar examples.
+Measured [Soro `0986ce7`](https://github.com/tomerweller/sorolang/tree/0986ce7cbfccba6fc668d9012305c4e944be4305) on Linux (AMD Ryzen 9 9950X 16-Core Processor), Rust 1.95.0, Stellar CLI 30.0.1 and Soroban SDK 30.0.0.
 
 | Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |
 | --- | --- | ---: | ---: | ---: |
-| increment | `increment` | 0.851 | 160.963 | 189× |
-| atomic_swap | `swap` | 0.955 | 176.542 | 185× |
-| token | `mint` | 1.331 | 287.148 | 216× |
-| liquidity_pool | `deposit` | 1.351 | 264.241 | 196× |
-| timelock | `claim` | 0.954 | 235.941 | 247× |
+| increment | `increment` | 0.934 | 173.456 | 186× |
+| atomic_swap | `swap` | 1.061 | 197.165 | 186× |
+| token | `mint` | 1.707 | 351.314 | 206× |
+| liquidity_pool | `deposit` | 1.436 | 301.854 | 210× |
+| timelock | `claim` | 1.103 | 271.575 | 246× |
 <!-- /build-times -->
 
 Each row compares the median wall time of **12 identical export renames per
