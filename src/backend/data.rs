@@ -1,5 +1,11 @@
 use super::*;
 
+pub(super) enum Unpack {
+    Explicit,
+    Validator,
+    Parameter(u32),
+}
+
 impl Lower<'_> {
     // Leaf helpers receive fully evaluated arguments, so nested constructors
     // cannot overwrite pending values. Records need sorted keys; storage
@@ -28,7 +34,7 @@ impl Lower<'_> {
             ]);
         }
     }
-    pub(super) fn unpack(&mut self, fields: &[(String, String)]) {
+    pub(super) fn unpack(&mut self, fields: &[(String, String)], mode: Unpack) {
         let mut sorted = fields.iter().collect::<Vec<_>>();
         sorted.sort();
         let mut keys = Vec::new();
@@ -48,14 +54,43 @@ impl Lower<'_> {
         let symbols = self.literals.len();
         self.literals.extend(keys);
         *self.scratch = (*self.scratch).max(fields.len() * 8);
-        self.push(I::LocalGet(0));
+        self.push(I::LocalGet(match mode {
+            Unpack::Parameter(i) => i,
+            _ => 0,
+        }));
         self.push(I::I64Const(((symbols as i64) << 32) | 4));
         self.ops.push(Op::ScratchVal(0));
         self.push(I::I64Const(((fields.len() as i64) << 32) | 4));
-        self.host("sparse_map_unpack_to_linear_memory");
-        for (i, (_, ty)) in sorted.iter().enumerate() {
-            self.scratch_field(i);
-            self.validate(ty);
+        self.host(if self.protocol >= 28 || matches!(mode, Unpack::Explicit) {
+            "sparse_map_unpack_to_linear_memory"
+        } else {
+            "map_unpack_to_linear_memory"
+        });
+        if !matches!(mode, Unpack::Explicit) {
+            // Nested validators share scratch memory. Read all siblings
+            // onto the WASM stack before calling any of them.
+            for i in (0..sorted.len()).rev() {
+                self.scratch_field(i);
+            }
+            for (field, ty) in sorted {
+                // A sparse missing key is void. A direct projection must
+                // still perform map_get when void is a valid field value.
+                if let Unpack::Parameter(source) = mode
+                    && !matches!(ty.as_str(), "Unit" | "Val")
+                    && crate::ir::option_inner(ty).is_none()
+                {
+                    let saved = self.slot();
+                    self.push(I::LocalTee(saved));
+                    self.fields
+                        .insert((source, field.clone()), (saved, self.depth));
+                }
+                self.validate_argument(ty);
+            }
+        } else {
+            for (i, (_, ty)) in sorted.iter().enumerate() {
+                self.scratch_field(i);
+                self.validate(ty);
+            }
         }
     }
     pub(super) fn scratch_field(&mut self, i: usize) {
@@ -702,11 +737,12 @@ impl Lower<'_> {
             }
             _ if op.starts_with('@') && self.contract.records.contains_key(&op[1..]) => {
                 let fields = &self.contract.records[&op[1..]];
+                let frequent =
+                    fields.len() >= 4 && self.arithmetic.get(op).is_some_and(|&n| n >= 3);
                 if self.contract.local_records.contains(&op[1..])
-                    || fields.len() >= 4
-                        && fields.len() <= 32
+                    || (1..=32).contains(&fields.len())
                         && !op.starts_with("@$event_")
-                        && self.arithmetic.get(op).is_some_and(|&n| n >= 3)
+                        && (frequent || self.bulk_records)
                 {
                     for arg in a {
                         self.expr(arg)?;

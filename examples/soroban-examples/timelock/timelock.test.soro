@@ -94,3 +94,22 @@ test "timelock::test::test_unauthorized_claim_not_possible" {
     assert deposit(address(1), token_1, 800i128, [address(2), address(3)], ['kind': ['Before'], 'timestamp': 12346u64]) == unit
     assert fails(claim(address(4))) == xdr("000000020000000100000006")
 }
+
+test "local::malformed_time_bound_kind_cannot_escrow_funds" {
+    mock auth
+    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    ledger(0, 100u64)
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
+    assert invoke_at(token_1, 'set_admin', address(5)) == unit
+    assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
+    assert init() == unit
+
+    let malformed = ['kind': true, 'timestamp': 100u64]
+    assert fails(deposit(address(1), token_1, 100i128, [address(2)], malformed))
+        == xdr("000000020000000100000006")
+
+    assert invoke_at(token_1, 'balance', address(1)) == 1000i128
+    assert invoke_at(token_1, 'balance', self) == 0i128
+    assert !has('Instance', ['Balance'])
+    assert !has('Instance', ['Init'])
+}

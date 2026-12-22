@@ -357,6 +357,54 @@ fn legacy_deploy_requires_provably_empty_arguments() {
 }
 
 #[test]
+fn bulk_record_arguments_survive_nested_unpack_and_scratch_reuse() {
+    let contract = r#"contract Orders {
+        local struct Cursor { total: u32 }
+        struct Detail { count: u32 }
+        struct Order { requested_count: u32, detail: Detail }
+        struct ResultRow { requested_count: u32, actual: u32 }
+        pub view fn combine(n: u32, a: Order, b: Order) -> ResultRow {
+            let cursor = Cursor(total: n + a.requested_count)
+            let row = ResultRow(requested_count: cursor.total, actual: b.requested_count)
+            return ResultRow(requested_count: a.requested_count, actual: row.actual + cursor.total)
+        }
+    }"#;
+    let wasm = compile(contract, 30).unwrap();
+    let names = imports(&wasm, 30);
+    assert!(names.contains(&"sparse_map_unpack_to_linear_memory"));
+    assert!(names.contains(&"map_new_from_linear_memory"));
+    for redundant in ["map_new", "map_put", "symbol_new_from_linear_memory"] {
+        assert!(!names.contains(&redundant), "{redundant}");
+    }
+    let test = r#"
+    test "independent arguments" {
+        let a = ['requested_count': 7, 'detail': ['count': 2]]
+        let b = ['requested_count': 4, 'detail': ['count': 3]]
+        assert combine(1, a, b) == ['actual': 12, 'requested_count': 7]
+        let invalid = env::xdr("000000020000000100000006")
+        let bad = ['requested_count': 4, 'detail': ['count': false]]
+        assert env::fails(combine(1, a, bad)) == invalid
+    }"#;
+    assert_eq!(crate::run_tests(&format!("{contract}{test}")).unwrap(), 1);
+}
+
+#[test]
+fn record_arguments_use_the_target_protocols_map_encoding() {
+    let src = "contract C {
+        struct Order { amount: i128, owner: Address }
+        pub fn accept(order: Order) -> bool { return true }
+    }";
+    for (protocol, unpack) in [
+        (27, "map_unpack_to_linear_memory"),
+        (28, "sparse_map_unpack_to_linear_memory"),
+        (30, "sparse_map_unpack_to_linear_memory"),
+    ] {
+        let wasm = compile(src, protocol).unwrap();
+        assert!(imports(&wasm, protocol).contains(&unpack));
+    }
+}
+
+#[test]
 fn unpack_requires_protocol_28() {
     let src = "contract C {
         struct Order { amount: i128, owner: Address }
