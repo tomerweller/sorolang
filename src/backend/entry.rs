@@ -58,7 +58,7 @@ impl Lower<'_> {
         self.push(I::LocalGet(0));
         self.validate(ty);
         if let Some(fields) = self.contract.records.get(ty) {
-            self.unpack(fields, true);
+            self.unpack(fields, data::Unpack::Validator);
             self.push(I::Drop);
         } else if let Some(Schema::Tuple(fields)) = self.contract.schemas.get(ty) {
             self.check_fields(0, fields);

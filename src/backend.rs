@@ -50,6 +50,7 @@ struct Lower<'a> {
     protocol: u32,
     contract: &'a Contract,
     validators: &'a mut Vec<String>,
+    bulk_records: bool,
     func: &'a Func,
     locals: BTreeMap<String, u32>,
     slots: u32,
@@ -540,7 +541,15 @@ impl Lower<'_> {
             self.locals.insert(n.clone(), i);
             if f.public {
                 self.push(I::LocalGet(i));
-                self.validate_argument(t);
+                if self.bulk_records
+                    && let Some(fields) = self.contract.records.get(t)
+                {
+                    self.validate(t);
+                    self.unpack(fields, data::Unpack::Parameter(i));
+                    self.push(I::Drop);
+                } else {
+                    self.validate_argument(t);
+                }
             }
         }
         let mut scopes = Vec::new();
@@ -757,6 +766,15 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     {
         arithmetic.insert("u128:native".into(), 1);
     }
+    // Contracts with a local record arena already use linear memory. When
+    // they also unpack public records, use the same scratch area for record
+    // construction and retain validated fields for direct projections.
+    // This can eliminate map_new, map_put and long-symbol imports, whose
+    // instantiation costs apply even to calls that never touch a record.
+    let bulk_records = !c.local_records.is_empty()
+        && c.functions
+            .iter()
+            .any(|f| f.public && f.params.iter().any(|(_, t)| c.records.contains_key(t)));
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut functions = FunctionSection::new();
@@ -803,6 +821,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             arithmetic: &arithmetic,
             contract: c,
             validators: &mut validators,
+            bulk_records,
             func: f,
             locals: BTreeMap::new(),
             slots: 0,
@@ -824,6 +843,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             arithmetic: &arithmetic,
             contract: c,
             validators: &mut validators,
+            bulk_records,
             func: &c.functions[0],
             locals: BTreeMap::new(),
             slots: 1,
@@ -871,6 +891,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             arithmetic: &arithmetic,
             contract: c,
             validators: &mut validators,
+            bulk_records,
             func: &c.functions[0],
             locals: BTreeMap::new(),
             slots: arity,
@@ -902,7 +923,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             lower.host("vec_new_from_linear_memory");
         } else if let Conversion::Unpack(index) = kind {
             let fields = c.records.values().nth(index).unwrap();
-            lower.unpack(fields, false);
+            lower.unpack(fields, data::Unpack::Explicit);
         } else if let Conversion::Record(index) = kind {
             let (name, fields) = c.records.iter().nth(index).unwrap();
             lower.record(name, fields);
