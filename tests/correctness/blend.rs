@@ -487,7 +487,7 @@ impl Market {
         })
     }
 }
-fn pool(wasm: &[u8]) -> Vec<Step> {
+fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
     let e = env();
     e.mock_all_auths_allowing_non_root_auth();
     e.host().enable_debug().unwrap();
@@ -590,6 +590,22 @@ fn pool(wasm: &[u8]) -> Vec<Step> {
     call("submit", requests(&[(4, 250_000_000)]), Some(1205));
     call("submit", requests(&[(4, 100_000_000)]), None);
     call("get_positions", (&admin,).into_val(&e), None);
+    if test_caps {
+        // Both rates are still 1:1. A second burn against the emptied position
+        // must roll back the first. Then burn just below, exactly and just above.
+        for (burn, mint, balance, error) in [(1, 0, 500_000_000, 1217), (5, 4, 100_000_000, 1219)] {
+            call(
+                "submit",
+                requests(&[(burn, balance + 1), (burn, 1)]),
+                Some(error),
+            );
+            call("submit", requests(&[(burn, balance - 1)]), None);
+            call("submit", requests(&[(burn, 1)]), None);
+            call("submit", requests(&[(mint, balance)]), None);
+            call("submit", requests(&[(burn, balance + 1)]), None);
+        }
+        return log;
+    }
     call("submit", requests(&[(3, 300_000_000)]), Some(1205));
     e.ledger().set_timestamp(86400);
     call("get_reserve", (&asset,).into_val(&e), None);
@@ -979,7 +995,8 @@ fn pool_setup() {
     let rust = std::fs::read("target/reference/blend_pool.wasm").unwrap();
     let soro = compile_blend("pool");
     check_pair(&rust, &soro);
-    compare("pool", 107, pool(&rust), pool(&soro));
+    compare("pool", 107, pool(&rust, false), pool(&soro, false));
+    compare("pool_caps", 46, pool(&rust, true), pool(&soro, true));
 }
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]

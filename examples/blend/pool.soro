@@ -623,8 +623,9 @@ contract Pool {
         let m = if collateral { pos.collateral } else { pos.supply }
         let old = m[i] ?? 0i128
         let requested = up(n, 1000000000000i128, r.data.b_rate)
-        let burn = if requested > old { old } else { requested }
-        let out = if requested > old { mul_div(old, r.data.b_rate, 1000000000000i128) } else { n }
+        let capped = requested > old
+        let burn = if capped { old } else { requested }
+        let out = if capped { mul_div(old, r.data.b_rate, 1000000000000i128) } else { n }
         check burn > 0i128 else InvalidBTokenBurnAmount
         _ = reward(a.user, pos, r, i * 2 + 1, false)
         let value = updated(m, i, old - burn)
@@ -662,12 +663,13 @@ contract Pool {
         let i = r.config.index
         let old = pos.liabilities[i] ?? 0i128
         let requested = mul_div(n, 1000000000000i128, r.data.d_rate)
-        let burn = if requested > old { old } else { requested }
-        let used = if requested > old { up(old, r.data.d_rate, 1000000000000i128) } else { n }
+        let capped = requested > old
+        let burn = if capped { old } else { requested }
+        let used = if capped { up(old, r.data.d_rate, 1000000000000i128) } else { n }
         check burn > 0i128 else InvalidDTokenBurnAmount
         _ = reward(a.user, pos, r, i * 2, false)
         let debt = updated(pos.liabilities, i, old - burn)
-        let out = if requested > old { add(a.outgoing, r.asset, n - used) } else { a.outgoing }
+        let out = if capped { add(a.outgoing, r.asset, n - used) } else { a.outgoing }
         let d = with_supply(r.data, r.data.b_supply, r.data.d_supply - burn)
         emit(topics: ['repay', r.asset, a.user], data: (used, burn))
         return Actions(pos: Positions(liabilities: debt, ..pos), incoming: add(a.incoming, r.asset, n), outgoing: out, pending: stage(a, r, d), ..a)
