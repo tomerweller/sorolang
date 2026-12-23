@@ -4,10 +4,10 @@ from struct import pack
 
 from stock import DEPLOYER, INSTANCE, expected, run
 
-PINS = ("a63a1a9f540a39a9cd671ef051e049d22a84228faae8ac4dd2d5d5ca5ed105b4",
+PINS = ("3d3bd4fd94500ff93614252f3f4f4189967c829e5329b3521ef18dac337a0696",
         "cb3d5d3b00812a8712465baf756b3ffc476cb57e6d36a7c8f02a3052be5e54bf")
 MAX = 2**32 - 1
-SORO_CLIFF, SDK_CLIFF = 533036, 489023
+SORO_CLIFF, SDK_CLIFF = 533037, 489023
 STATE = [[INSTANCE, "e8b7c91434c815ef2401aeae18d05afbdb5da0954f69d5926b98cbc822dfe254", 4095]]
 CREATE = [[DEPLOYER, "57b7c75776bd1264c51a4869c82721cf1338c9fb7f324e449007ad9fe2425b4f"]]
 OVERFLOW = "Error(WasmVm(InvalidAction))"
@@ -19,7 +19,7 @@ def required_counts():
     for power in (2, 13, 15, 16, 17, 18):
         n = 2**power
         counts.update((n - 1, n, n + 1))
-    counts.update((524288, 524289, 524290))
+    counts.update((524288, 524289, 524290, 533035))
     # Reconstruct the required search paths from the reviewed cutoffs, never
     # from a run's reported budget errors or lists of observed inputs.
     for first in (SDK_CLIFF, SORO_CLIFF):

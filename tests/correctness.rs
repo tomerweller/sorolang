@@ -238,6 +238,7 @@ fn critical() {
     let bytes = soro::compile(
         "contract Probe {
         pub fn plus(a: u32, b: u32) -> u32 { return a + b }
+        pub fn times(a: u32, b: u32) -> u32 { return a * b }
         pub fn wide(a: i128, b: i128) -> i128 { return a + b }
         pub fn widen(a: i128, b: i128) -> i128 { return narrow_i128(as_i256(a) + as_i256(b)) }
         pub fn product(a: i128, b: i128) -> i128 { return a * b }
@@ -250,6 +251,10 @@ fn critical() {
     assert!(
         invoke(&e, &id, "plus", u32::MAX, 1).is_err(),
         "critical overflow"
+    );
+    assert!(
+        invoke(&e, &id, "times", 1u32 << 16, 1u32 << 16).is_err(),
+        "critical product overflow"
     );
     assert_eq!(
         invoke(&e, &id, "wide", i128::MIN, 1),

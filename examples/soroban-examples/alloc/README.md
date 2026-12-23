@@ -11,8 +11,8 @@ double capacity when full. Both need linear space and a checked sum.
 the SDK first exhausts its 100,000,000-instruction CPU budget at 489,023
 elements (`99,999,951` CPU at 489,022, `+112` CPU per push). Soro uses less
 CPU and memory at the measured boundaries. At 489,023 it still reaches
-checked arithmetic overflow. It first exhausts its CPU budget at 533,036.
-The measured failures in `[489023, 533035]` have different host error
+checked arithmetic overflow. It first exhausts its CPU budget at 533,037.
+The measured failures in `[489023, 533036]` have different host error
 codes. Both implementations roll back.
 
 Only the fixed probes and independently checked binary-search steps in
@@ -32,17 +32,17 @@ The table shows metered CPU instructions and memory bytes. `O` means
 
 | Count | Soro error | CPU | Memory | SDK error | CPU | Memory |
 | ---: | :---: | ---: | ---: | :---: | ---: | ---: |
-| 131073 | O | 30415950 | 2171998 | O | 41686329 | 3288944 |
-| 262145 | O | 53354328 | 4269166 | O | 74589727 | 5386112 |
-| 489022 | O | 73319504 | 4269166 | O | 99999951 | 5386112 |
-| 489023 | O | 73319592 | 4269166 | B | 100000063 | 5386112 |
-| 489024 | O | 73319680 | 4269166 | B | 100000175 | 5386112 |
-| 500000 | O | 74285568 | 4269166 | B | 100527251 | 5386112 |
-| 524288 | O | 76422912 | 4269166 | B | 100527251 | 5386112 |
-| 524289 | O | 99230306 | 8463486 | B | 101052025 | 9580432 |
-| 533035 | O | 99999954 | 8463486 | B | 101052025 | 9580432 |
-| 533036 | B | 100000042 | 8463486 | B | 101052025 | 9580432 |
-| 1000000 | B | 101043338 | 8463486 | B | 101052025 | 9580432 |
+| 131073 | O | 30415879 | 2171884 | O | 41686329 | 3288944 |
+| 262145 | O | 53354257 | 4269052 | O | 74589727 | 5386112 |
+| 489022 | O | 73319433 | 4269052 | O | 99999951 | 5386112 |
+| 489023 | O | 73319521 | 4269052 | B | 100000063 | 5386112 |
+| 489024 | O | 73319609 | 4269052 | B | 100000175 | 5386112 |
+| 500000 | O | 74285497 | 4269052 | B | 100527251 | 5386112 |
+| 524288 | O | 76422841 | 4269052 | B | 100527251 | 5386112 |
+| 524289 | O | 99230235 | 8463372 | B | 101052025 | 9580432 |
+| 533036 | O | 99999971 | 8463372 | B | 101052025 | 9580432 |
+| 533037 | B | 100000059 | 8463372 | B | 101052025 | 9580432 |
+| 1000000 | B | 101043363 | 8463372 | B | 101052025 | 9580432 |
 
 [Triangular](triangular.soro) computes the same arithmetic result without a
 buffer. It is a separate constant-space example, not the allocation benchmark.

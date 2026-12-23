@@ -1,33 +1,11 @@
 use super::*;
 
 impl Lower<'_> {
-    // Evaluate left to right on the operand stack before touching scratch.
-    // Nested calls may reuse the same buffer. A single host vector avoids
-    // allocating and copying every intermediate prefix of the arguments.
-    pub(super) fn call_args(&mut self, args: &[Expr]) -> Result<()> {
-        // Short calls still need the incremental vector imports. Keep sharing
-        // them rather than adding a memory helper and its instantiation cost.
-        if (3..=32).contains(&args.len()) && !self.arithmetic.contains_key("call:short") {
-            for arg in args {
-                self.expr(arg)?;
-            }
-            self.ops
-                .push(Op::Convert(Conversion::Key(args.len() as u32)));
-        } else {
-            self.host("vec_new");
-            for arg in args {
-                self.expr(arg)?;
-                self.host("vec_push_back");
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<()> {
         let f = &self.contract.interfaces[&e.op];
         self.expr(&e.args[0])?;
         self.symbol(&f.name);
-        self.call_args(&e.args[1..])?;
+        self.vector_of(&e.args[1..])?;
         let result = self.slot();
         if e.kind() == crate::ir::Kind::Call {
             self.host("call");
@@ -58,7 +36,11 @@ impl Lower<'_> {
             return Ok(());
         }
         if !immediate_match {
-            self.host("vec_new");
+            if self.bulk {
+                self.ops.push(Op::Place(Conversion::Key(1), 0));
+            } else {
+                self.host("vec_new");
+            }
         }
         self.seq([
             I::LocalGet(result),
@@ -100,13 +82,48 @@ impl Lower<'_> {
         variant(self, "DecodeError");
         self.seq([I::End, I::End]);
         if !immediate_match {
-            self.host("vec_push_back");
+            if self.bulk {
+                self.ops.push(Op::Convert(Conversion::Key(1)));
+            } else {
+                self.host("vec_push_back");
+            }
         }
         Ok(())
     }
 
     pub(super) fn convert(&mut self, kind: Conversion) {
         let (value, high) = (self.slot(), self.slot());
+        if kind == Conversion::ToSigned {
+            // The caller handles values that fit an immediate. Allocating an
+            // object for one would make every later operation unbox it.
+            self.seq([
+                I::LocalTee(value),
+                I::I64Const(255),
+                I::I64And,
+                I::I64Const(10),
+                I::I64Eq,
+                I::If(BlockType::Empty),
+                I::LocalGet(value),
+                I::I64Const(8),
+                I::I64ShrU,
+                I::LocalSet(value),
+                I::Else,
+                I::LocalGet(value),
+            ]);
+            self.host("obj_to_u128_hi64");
+            self.seq([I::LocalTee(high), I::I64Const(0), I::I64LtS]);
+            self.trap_if();
+            self.push(I::LocalGet(value));
+            self.host("obj_to_u128_lo64");
+            self.seq([
+                I::LocalSet(value),
+                I::End,
+                I::LocalGet(high),
+                I::LocalGet(value),
+            ]);
+            self.host("obj_from_i128_pieces");
+            return;
+        }
         // The small unsigned forms carry the same 56-bit body. Objects need
         // limb conversion, including a check of both discarded high limbs.
         if matches!(
@@ -143,6 +160,43 @@ impl Lower<'_> {
                     self.push(I::LocalGet(value));
                     self.host("obj_to_u128_lo64");
                     self.host("obj_from_u256_pieces");
+                }
+                Conversion::NarrowUnsigned if self.bulk && self.choices.narrow => {
+                    // Compare with 2^128, built once per invocation.
+                    let limit = self.buffer(8);
+                    let at = |offset: usize| MemArg {
+                        offset: offset as u64,
+                        align: 3,
+                        target: MemArgTarget::Memory(0),
+                        ordering: None,
+                    };
+                    self.seq([
+                        I::I32Const(0),
+                        I::I64Load(at(limit)),
+                        I::I64Eqz,
+                        I::If(BlockType::Empty),
+                        I::I32Const(0),
+                        I::I64Const(0),
+                        I::I64Const(1),
+                        I::I64Const(0),
+                        I::I64Const(0),
+                    ]);
+                    self.host("obj_from_u256_pieces");
+                    self.seq([
+                        I::I64Store(at(limit)),
+                        I::End,
+                        I::LocalGet(value),
+                        I::I32Const(0),
+                        I::I64Load(at(limit)),
+                    ]);
+                    self.host("obj_cmp");
+                    self.seq([I::I64Const(0), I::I64GeS]);
+                    self.trap_if();
+                    self.push(I::LocalGet(value));
+                    self.host("obj_to_u256_lo_hi");
+                    self.push(I::LocalGet(value));
+                    self.host("obj_to_u256_lo_lo");
+                    self.host("obj_from_u128_pieces");
                 }
                 Conversion::NarrowUnsigned => {
                     for limb in ["obj_to_u256_hi_hi", "obj_to_u256_hi_lo"] {

@@ -44,29 +44,35 @@ fn square_root_needs_no_wide_host_arithmetic() {
 }
 
 #[test]
-fn adjacent_extension_reuses_only_the_same_local_key() {
-    for (read, extend, expected) in [
-        ("read rows[i,j] else Missing", "extend rows[i,j]", 1),
-        ("read rows[i,j]", "extend rows[i,j]", 1),
-        ("read rows[i,j]", "extend rows[j,i]", 2),
-        ("read rows[i,j]", "extend other[i,j]", 2),
-        ("read rows[i,j]", "let k = i; extend rows[i,j]", 2),
+fn keys_are_rebuilt_only_when_they_can_differ() {
+    // Counts of key names and of whole keys built.
+    for (read, extend, names, keys) in [
+        ("read rows[i,j] else Missing", "extend rows[i,j]", 1, 1),
+        ("read rows[i,j]", "extend rows[i,j]", 1, 1),
+        ("read rows[i,j]", "extend rows[j,i]", 1, 2),
+        ("read rows[i,j]", "extend other[i,j]", 2, 2),
+        ("read rows[i,j]", "let k = i; extend rows[i,j]", 1, 1),
         (
             "read rows[i,j]",
             "if i == j { extend rows[i,j] to 900 threshold 500 }; extend rows[i,j]",
-            3,
+            1,
+            1,
         ),
+        // Neither arm runs on every path to the extension.
         (
             "if i == j { read rows[i,j] } else { read rows[j,i] }",
             "extend rows[i,j]",
             3,
+            3,
         ),
+        // The ledger sequence is fixed within an invocation.
         (
             "read rows[i,ledger_sequence]",
             "extend rows[i,ledger_sequence]",
-            2,
+            1,
+            1,
         ),
-        ("read rows[i,j] ?? 0", "extend rows[i,j]", 2),
+        ("read rows[i,j] ?? 0", "extend rows[i,j]", 1, 1),
     ] {
         let src = format!(
             "contract C {{
@@ -80,22 +86,24 @@ fn adjacent_extension_reuses_only_the_same_local_key() {
         }}"
         );
         let wasm = compile(&src, 30).unwrap();
-        let names = imports(&wasm, 30);
+        let hosts = imports(&wasm, 30);
         let mut calls = vec![];
         for payload in Parser::new(0).parse_all(&wasm) {
             if let Payload::CodeSectionEntry(body) = payload.unwrap() {
                 for op in body.get_operators_reader().unwrap() {
                     if let wasmparser::Operator::Call { function_index } = op.unwrap() {
                         // The only internal call in this fixture builds a vector key.
-                        calls.push(names.get(function_index as usize).copied().unwrap_or("key"));
+                        calls.push(hosts.get(function_index as usize).copied().unwrap_or("key"));
                     }
                 }
                 break;
             }
         }
         let count = |name| calls.iter().filter(|&&n| n == name).count();
-        assert_eq!(count("symbol_new_from_linear_memory"), expected, "{src}");
-        assert_eq!(count("key"), expected, "{src}");
+        assert_eq!(count("symbol_new_from_linear_memory"), names, "{src}");
+        // A key built once is not worth a function of its own.
+        let built = count("key") + count("vec_new_from_linear_memory");
+        assert_eq!(built, keys, "{src}");
         assert_eq!(
             count("has_contract_data"),
             1 + usize::from(read.starts_with("if"))
@@ -242,11 +250,20 @@ fn additive_i128_preserves_checked_results_without_wide_imports() {
 
 #[test]
 fn unsigned_limbs_match_widening_including_host_errors() {
-    let src = "contract C {
-        pub fn add(a:u128,b:u128)->u128 { return a+b }
-        pub fn sub(a:u128,b:u128)->u128 { return a-b }
-        EXTRA
-    }";
+    // Widen explicitly for the reference: every operation then runs in the host.
+    let operators = [
+        ("add", "+"),
+        ("sub", "-"),
+        ("mul", "*"),
+        ("div", "/"),
+        ("rem", "%"),
+    ];
+    let contract = |a: &str, b: &str, wrap: &str| {
+        let methods = operators.map(|(name, op)| {
+            format!("pub fn {name}(a:u128,b:u128)->u128 {{ return {wrap}({a} {op} {b}) }}")
+        });
+        format!("contract C {{ {} }}", methods.join("\n"))
+    };
     let values = [
         0,
         1,
@@ -258,17 +275,18 @@ fn unsigned_limbs_match_widening_including_host_errors() {
         u128::MAX,
     ];
     for protocol in [20, 28, 30] {
-        let native = compile(&src.replace("EXTRA", ""), protocol).unwrap();
+        let native = compile(&contract("a", "b", ""), protocol).unwrap();
         let wide = compile(
-            &src.replace("EXTRA", "pub fn mul(a:u128,b:u128)->u128 { return a*b }"),
+            &contract("as_u256(a)", "as_u256(b)", "narrow_u128"),
             protocol,
         )
         .unwrap();
         assert!(!imports(&native, protocol).contains(&"obj_from_u256_pieces"));
-        assert!(imports(&wide, protocol).contains(&"obj_from_u256_pieces"));
+        assert!(imports(&wide, protocol).contains(&"u256_mul"));
         let h = Host::test_host_with_recording_footprint();
+        h.with_budget(|b| b.reset_unlimited()).unwrap();
         let ids = [&native, &wide].map(|w| h.register_test_contract_wasm(w));
-        for name in ["add", "sub"] {
+        for (name, _) in operators {
             let method = Symbol::try_from_val(&h, &name).unwrap();
             for x in values {
                 for y in values {
@@ -282,10 +300,12 @@ fn unsigned_limbs_match_widening_including_host_errors() {
                     assert_eq!(actual, reference, "{protocol} {name}({x},{y})");
                     assert_eq!(
                         actual.ok(),
-                        if name == "add" {
-                            x.checked_add(y)
-                        } else {
-                            x.checked_sub(y)
+                        match name {
+                            "add" => x.checked_add(y),
+                            "sub" => x.checked_sub(y),
+                            "mul" => x.checked_mul(y),
+                            "div" => x.checked_div(y),
+                            _ => x.checked_rem(y),
                         }
                     );
                 }

@@ -96,3 +96,25 @@ pub(super) fn check(c: &Contract) -> Result<()> {
     }
     Ok(())
 }
+
+/// Records that never cross a host boundary, declared or not. They follow
+/// exactly the rules for `local struct`, so an ordinary struct used only as
+/// an intermediate value needs no annotation. Adding a container can admit
+/// the records inside it, so repeat until nothing changes.
+pub(crate) fn infer(c: &Contract) -> Set<String> {
+    let mut trial = c.clone();
+    loop {
+        let before = trial.local_records.len();
+        for name in c.records.keys() {
+            if !name.starts_with('$')
+                && trial.local_records.insert(name.clone())
+                && check(&trial).is_err()
+            {
+                trial.local_records.remove(name);
+            }
+        }
+        if trial.local_records.len() == before {
+            return trial.local_records;
+        }
+    }
+}

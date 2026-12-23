@@ -17,14 +17,15 @@ sqrt_bit = """I::LocalGet(root),
             I::I64GeU,"""
 
 mutants = [
-    ("backend.rs", "I::I64Const(u32::MAX as i64)", "I::I64Const(-1)", "critical", "critical overflow"),
+    ("backend.rs", "(I::I64Add, I::I64LtU)", "(I::I64Add, I::I64GtU)", "critical", "critical overflow"),
+    ("backend.rs", "I::I64Const(u32::MAX as i64)", "I::I64Const(-1)", "critical", "critical product overflow"),
     ("backend/calls.rs", sign, sign.replace("ShrS", "ShrU"), "critical", "critical sign"),
     ("backend/native.rs", limb_sign, limb_sign.replace("ShrS", "ShrU"), "critical", "critical limb sign"),
     ("backend/native.rs", sqrt_bit, sqrt_bit.replace("GeU", "GtU"), "square_root_covers_small_and_object_boundaries", "sqrt("),
     ("backend/data.rs", '">=" => I::I64GeU', '">=" => I::I64GtU', "critical", "critical branch"),
     ("backend.rs", 'self.host("require_auth")', '', "authorization_is_scoped_and_state_is_per_address", 'call("increment"'),
-    ("backend.rs", "self.call_args(&s.args[1..])?", "self.call_args(&s.args[1..].iter().rev().cloned().collect::<Vec<_>>())?", "signed_swaps", "left == right"),
-    ("backend/data.rs", "for topic in topics", "for topic in topics.iter().rev()", "trace_examples", "events events"),
+    ("backend.rs", "self.vector_of(&s.args[1..])?", "self.vector_of(&s.args[1..].iter().rev().cloned().collect::<Vec<_>>())?", "signed_swaps", "left == right"),
+    ("backend/data.rs", "self.vector_of(topics)?", "self.vector_of(&topics.iter().rev().cloned().collect::<Vec<_>>())?", "trace_examples", "events events"),
     ("backend/data.rs", 'self.host(host);', 'self.push(I::Drop); self.push(I::I64Const((4000i64<<32)|4)); self.host(host);', "trace_examples", "ttl ledger"),
     ("backend.rs", "self.push(I::I64Const(st.class));", "self.push(I::I64Const(if st.class==1 {0} else {st.class}));", "trace_examples", "ttl ledger"),
     ("backend/calls.rs", '"DecodeError"', '"Ok"', "recoverable_call_outcomes", "left == right"),

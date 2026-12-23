@@ -103,39 +103,333 @@ impl Lower<'_> {
             self.host("obj_to_u128_lo64");
             self.seq([I::LocalSet(p.lo), I::End]);
         }
-        self.opcode(b'+');
-        self.push(I::If(BlockType::Empty));
-        self.combine(a, b, r, true);
-        self.less_unsigned(r, a);
-        self.trap_if();
-        self.push(I::Else);
-        self.less_unsigned(a, b);
-        // Subtract tagged u256 immediates 0 - 1 on underflow to preserve the
-        // Object/ArithDomain error of widened subtraction (not a WASM trap).
-        self.seq([I::If(BlockType::Empty), I::I64Const(12), I::I64Const(268)]);
-        self.host("u256_sub");
-        self.seq([I::Drop, I::End]);
-        self.combine(a, b, r, false);
+        // Exactly one operation; see `native_op`.
+        let has = |k: &str| self.arithmetic.contains_key(k);
+        let (add, sub, mul) = (has("i128+"), has("i128-"), has("i128*"));
+        if add {
+            self.combine(a, b, r, true);
+            self.less_unsigned(r, a);
+            self.trap_if();
+        } else if sub {
+            self.less_unsigned(a, b);
+            // Subtract tagged u256 immediates 0 - 1 on underflow, for the
+            // host's Object/ArithDomain error rather than a WASM trap.
+            self.seq([I::If(BlockType::Empty), I::I64Const(12), I::I64Const(268)]);
+            self.host("u256_sub");
+            self.seq([I::Drop, I::End]);
+            self.combine(a, b, r, false);
+        } else if mul {
+            self.multiply_magnitudes(a, b, r);
+        } else {
+            self.divide_magnitudes(a, b, r);
+        }
         self.seq([
-            I::End,
             I::LocalGet(r.hi),
             I::LocalGet(r.lo),
             I::I64Const(56),
             I::I64ShrU,
             I::I64Or,
             I::I64Eqz,
-            I::If(BlockType::Empty),
+        ]);
+        self.box_pair(r, 10, "obj_from_u128_pieces");
+    }
+
+    /// Consume the test for an immediate. A scope is charged in full when it
+    /// starts, so the host call needs its own: most results never reach it.
+    fn box_pair(&mut self, r: Pair, tag: i64, host: &'static str) {
+        self.seq([
+            I::If(BlockType::Result(I64)),
             I::LocalGet(r.lo),
             I::I64Const(8),
             I::I64Shl,
-            I::I64Const(10),
+            I::I64Const(tag),
             I::I64Or,
-            I::Return,
-            I::End,
+            I::Else,
             I::LocalGet(r.hi),
             I::LocalGet(r.lo),
         ]);
-        self.host("obj_from_u128_pieces");
+        self.host(host);
+        self.push(I::End);
+    }
+
+    /// Whether two immediates have an immediate result, computed directly on
+    /// the tagged words `x` and `y`. Leaves the test on the stack; `fast_result`
+    /// then produces the result. The low byte of each word is its tag, with
+    /// bit 6 set for objects, and the value sits above it.
+    pub(super) fn fast_test(&mut self, op: u8, signed: bool, x: u32, y: u32, r: u32) {
+        let tag = if signed { 11 } else { 10 };
+        match (op, signed) {
+            (b'+', _) => {
+                // The tags cancel to `tag` only when both are immediate.
+                self.seq([
+                    I::LocalGet(x),
+                    I::LocalGet(y),
+                    I::I64Add,
+                    I::I64Const(tag),
+                    I::I64Sub,
+                    I::LocalTee(r),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(tag),
+                    I::I64Eq,
+                ]);
+                if signed {
+                    self.seq([
+                        I::LocalGet(x),
+                        I::LocalGet(r),
+                        I::I64Xor,
+                        I::LocalGet(y),
+                        I::LocalGet(r),
+                        I::I64Xor,
+                        I::I64And,
+                        I::I64Const(0),
+                        I::I64GeS,
+                    ]);
+                } else {
+                    self.seq([I::LocalGet(r), I::LocalGet(x), I::I64GeU]);
+                }
+                self.push(I::I32And);
+                return;
+            }
+            (b'-', true) => {
+                self.seq([
+                    I::LocalGet(x),
+                    I::LocalGet(x),
+                    I::LocalGet(y),
+                    I::I64Sub,
+                    I::LocalTee(r),
+                    I::I64Xor,
+                    I::LocalGet(x),
+                    I::LocalGet(y),
+                    I::I64Xor,
+                    I::I64And,
+                    I::I64Const(0),
+                    I::I64GeS,
+                ]);
+            }
+            (b'-', false) => self.seq([I::LocalGet(x), I::LocalGet(y), I::I64GeU]),
+            (b'*', _) => self.seq([
+                I::LocalGet(x),
+                I::I64Clz,
+                I::LocalGet(y),
+                I::I64Clz,
+                I::I64Add,
+                I::I64Const(if signed { 57 } else { 56 }),
+                I::I64GeU,
+            ]),
+            // A positive divisor cannot trap or overflow.
+            (_, true) => self.seq([I::LocalGet(y), I::I64Const(tag), I::I64GtS]),
+            (_, false) => self.seq([I::LocalGet(y), I::I64Const(255), I::I64GtU]),
+        }
+        self.seq([
+            I::LocalGet(x),
+            I::LocalGet(y),
+            I::I64Or,
+            I::I64Const(64),
+            I::I64And,
+            I::I64Eqz,
+            I::I32And,
+        ]);
+    }
+
+    /// The same test when the right operand is a small nonnegative constant.
+    pub(super) fn fast_constant(&mut self, op: u8, signed: bool, x: u32, n: i64, r: u32) {
+        let tag = if signed { 11 } else { 10 };
+        let shr = if signed { I::I64ShrS } else { I::I64ShrU };
+        self.seq([I::LocalGet(x), I::I64Const(64), I::I64And, I::I64Eqz]);
+        let within = |signed, less| match (signed, less) {
+            (true, true) => I::I64LeS,
+            (true, false) => I::I64GeS,
+            (false, true) => I::I64LeU,
+            (false, false) => I::I64GeU,
+        };
+        match op {
+            b'+' | b'-' => self.seq([
+                I::LocalGet(x),
+                I::I64Const(n << 8),
+                if op == b'+' { I::I64Add } else { I::I64Sub },
+                I::LocalTee(r),
+                I::LocalGet(x),
+                within(signed, op == b'-'),
+                I::I32And,
+            ]),
+            // x < 2^k with a k that leaves room for the constant's bits.
+            b'*' => {
+                let bits = 64 - n.leading_zeros() as i64;
+                self.seq([
+                    I::LocalGet(x),
+                    I::I64Clz,
+                    I::I64Const(if signed { 1 + bits } else { bits }),
+                    I::I64GeU,
+                    I::I32And,
+                ]);
+            }
+            _ => {}
+        }
+        self.push(I::If(BlockType::Result(I64)));
+        match op {
+            b'+' | b'-' => self.push(I::LocalGet(r)),
+            b'*' => self.seq([
+                I::LocalGet(x),
+                I::I64Const(tag),
+                I::I64Xor,
+                I::I64Const(n),
+                I::I64Mul,
+                I::I64Const(tag),
+                I::I64Or,
+            ]),
+            _ => self.seq([
+                I::LocalGet(x),
+                I::I64Const(8),
+                shr,
+                I::I64Const(n),
+                match (op, signed) {
+                    (b'/', true) => I::I64DivS,
+                    (b'/', false) => I::I64DivU,
+                    (_, true) => I::I64RemS,
+                    (_, false) => I::I64RemU,
+                },
+                I::I64Const(8),
+                I::I64Shl,
+                I::I64Const(tag),
+                I::I64Or,
+            ]),
+        }
+    }
+
+    pub(super) fn fast_result(&mut self, op: u8, signed: bool, x: u32, y: u32, r: u32) {
+        let tag = if signed { 11 } else { 10 };
+        let shr = if signed { I::I64ShrS } else { I::I64ShrU };
+        match op {
+            b'+' => {
+                self.push(I::LocalGet(r));
+                return;
+            }
+            b'-' if signed => self.push(I::LocalGet(r)),
+            b'-' => self.seq([I::LocalGet(x), I::LocalGet(y), I::I64Sub]),
+            b'*' => self.seq([
+                I::LocalGet(x),
+                I::I64Const(8),
+                shr,
+                I::LocalGet(y),
+                I::I64Const(tag),
+                I::I64Xor,
+                I::I64Mul,
+            ]),
+            _ => self.seq([
+                I::LocalGet(x),
+                I::I64Const(8),
+                shr.clone(),
+                I::LocalGet(y),
+                I::I64Const(8),
+                shr,
+                match (op, signed) {
+                    (b'/', true) => I::I64DivS,
+                    (b'/', false) => I::I64DivU,
+                    (_, true) => I::I64RemS,
+                    (_, false) => I::I64RemU,
+                },
+                I::I64Const(8),
+                I::I64Shl,
+            ]),
+        }
+        self.seq([I::I64Const(tag), I::I64Or]);
+    }
+
+    /// One operation on two values, with no dispatch.
+    pub(super) fn native_op(&mut self, op: u8, signed: bool) {
+        let r = self.slot();
+        self.fast_test(op, signed, 0, 1, r);
+        self.push(I::If(BlockType::Empty));
+        self.fast_result(op, signed, 0, 1, r);
+        self.seq([I::Return, I::End]);
+        if signed {
+            self.native_signed();
+        } else {
+            self.native_unsigned();
+        }
+    }
+
+    /// Division or remainder, by the opcode in the third parameter.
+    pub(super) fn native_divide(&mut self, signed: bool) {
+        self.fast_test(b'/', signed, 0, 1, 0);
+        self.push(I::If(BlockType::Empty));
+        self.opcode(b'%');
+        self.push(I::If(BlockType::Result(I64)));
+        self.fast_result(b'%', signed, 0, 1, 0);
+        self.push(I::Else);
+        self.fast_result(b'/', signed, 0, 1, 0);
+        self.seq([I::End, I::Return, I::End]);
+        if signed {
+            self.native_signed();
+        } else {
+            self.native_unsigned();
+        }
+    }
+
+    /// Multiply magnitudes that do not both exceed 64 bits: one full product
+    /// of the low words and one cross term, each checked for overflow.
+    fn multiply_words(&mut self, a: Pair, b: Pair, r: Pair) {
+        let (m, t, p, q) = (self.slot(), self.slot(), self.slot(), self.slot());
+        self.seq([I::LocalGet(a.hi), I::I64Const(0), I::I64Ne]);
+        self.seq([I::LocalGet(b.hi), I::I64Const(0), I::I64Ne, I::I32And]);
+        self.trap_if();
+        // Low words: (a1*B + a0) * (b1*B + b0), with B = 2^32.
+        self.digit(a.lo, false);
+        self.digit(b.lo, false);
+        self.seq([I::I64Mul, I::LocalSet(p)]);
+        self.digit(a.lo, false);
+        self.digit(b.lo, true);
+        self.push(I::I64Mul);
+        self.digit(p, true);
+        self.seq([I::I64Add, I::LocalSet(q)]);
+        self.digit(a.lo, true);
+        self.digit(b.lo, false);
+        self.push(I::I64Mul);
+        self.digit(q, false);
+        self.seq([I::I64Add, I::LocalSet(t)]);
+        self.digit(a.lo, true);
+        self.digit(b.lo, true);
+        self.push(I::I64Mul);
+        self.digit(q, true);
+        self.push(I::I64Add);
+        self.digit(t, true);
+        self.seq([I::I64Add, I::LocalSet(r.hi)]);
+        self.seq([I::LocalGet(t), I::I64Const(32), I::I64Shl]);
+        self.digit(p, false);
+        self.seq([I::I64Or, I::LocalSet(r.lo)]);
+        // At most one high word is nonzero; pair it with the other low word.
+        self.seq([
+            I::LocalGet(a.hi),
+            I::LocalGet(b.hi),
+            I::I64Or,
+            I::LocalTee(m),
+            I::I64Const(0),
+            I::I64Ne,
+            I::If(BlockType::Empty),
+            I::LocalGet(a.lo),
+            I::LocalGet(b.lo),
+            I::LocalGet(a.hi),
+            I::I64Eqz,
+            I::Select,
+            I::LocalTee(t),
+            I::LocalGet(m),
+            I::I64Mul,
+            I::LocalTee(p),
+            I::LocalGet(m),
+            I::I64DivU,
+            I::LocalGet(t),
+            I::I64Ne,
+            I::LocalGet(r.hi),
+            I::LocalGet(p),
+            I::I64Add,
+            I::LocalTee(r.hi),
+            I::LocalGet(p),
+            I::I64LtU,
+            I::I32Or,
+        ]);
+        self.trap_if();
+        self.push(I::End);
     }
 
     fn unpack_signed(&mut self, arg: u32, p: Pair) {
@@ -171,8 +465,11 @@ impl Lower<'_> {
             if !self.arithmetic.contains_key(key) {
                 continue;
             }
-            self.opcode(op);
-            self.push(I::If(BlockType::Empty));
+            let only = self.arithmetic.contains_key("single");
+            if !only {
+                self.opcode(op);
+                self.push(I::If(BlockType::Empty));
+            }
             self.combine(a, b, r, op == b'+');
             self.seq([
                 I::LocalGet(a.hi),
@@ -186,7 +483,9 @@ impl Lower<'_> {
                 I::I64LtS,
             ]);
             self.trap_if();
-            self.seq([I::Br(1), I::End]);
+            if !only {
+                self.seq([I::Br(1), I::End]);
+            }
         }
         let [mul, div, rem] = ["i128*", "i128/", "i128%"].map(|k| self.arithmetic.contains_key(k));
         if mul || div || rem {
@@ -205,13 +504,17 @@ impl Lower<'_> {
             I::LocalSet(sign),
         ]);
         if self.arithmetic.contains_key("i128%") {
-            self.opcode(b'%');
-            self.seq([
-                I::If(BlockType::Empty),
-                I::LocalGet(a.hi),
-                I::LocalSet(sign),
-                I::End,
-            ]);
+            if !self.arithmetic.contains_key("i128/") {
+                self.seq([I::LocalGet(a.hi), I::LocalSet(sign)]);
+            } else {
+                self.opcode(b'%');
+                self.seq([
+                    I::If(BlockType::Empty),
+                    I::LocalGet(a.hi),
+                    I::LocalSet(sign),
+                    I::End,
+                ]);
+            }
         }
         for p in [a, b] {
             self.seq([I::LocalGet(p.hi), I::I64Const(0), I::I64LtS]);
@@ -276,18 +579,8 @@ impl Lower<'_> {
             I::LocalGet(r.hi),
             I::I64Eq,
             I::I32And,
-            I::If(BlockType::Empty),
-            I::LocalGet(r.lo),
-            I::I64Const(8),
-            I::I64Shl,
-            I::I64Const(11),
-            I::I64Or,
-            I::Return,
-            I::End,
-            I::LocalGet(r.hi),
-            I::LocalGet(r.lo),
         ]);
-        self.host("obj_from_i128_pieces");
+        self.box_pair(r, 11, "obj_from_i128_pieces");
     }
 
     fn digit(&mut self, word: u32, upper: bool) {
@@ -352,23 +645,8 @@ impl Lower<'_> {
             I::LocalSet(r.lo),
             I::Else,
         ]);
-        let hi = self.pair();
-        self.full_product(b, a, hi);
-        self.seq([
-            I::LocalGet(hi.lo),
-            I::LocalGet(hi.hi),
-            I::I64Or,
-            I::I64Eqz,
-            I::I32Eqz,
-        ]);
-        self.trap_if();
-        self.seq([
-            I::LocalGet(b.hi),
-            I::LocalSet(r.hi),
-            I::LocalGet(b.lo),
-            I::LocalSet(r.lo),
-            I::End,
-        ]);
+        self.multiply_words(a, b, r);
+        self.push(I::End);
     }
 
     fn full_product(&mut self, lo: Pair, a: Pair, hi: Pair) {
@@ -646,18 +924,27 @@ impl Lower<'_> {
         ]);
         if !product && self.arithmetic.get("i128/").is_some_and(|&n| n >= 8) {
             // The former shared immediate division trapped in WASM.
-            self.opcode(b'/');
-            self.seq([
-                I::LocalGet(0),
-                I::I64Const(64),
-                I::I64And,
-                I::I64Eqz,
-                I::I32And,
-            ]);
+            if self.arithmetic.contains_key("single") && !self.arithmetic.contains_key("i128%") {
+                self.seq([I::LocalGet(0), I::I64Const(64), I::I64And, I::I64Eqz]);
+            } else {
+                self.opcode(b'/');
+                self.seq([
+                    I::LocalGet(0),
+                    I::I64Const(64),
+                    I::I64And,
+                    I::I64Eqz,
+                    I::I32And,
+                ]);
+            }
             self.push(I::BrIf(0));
         }
-        self.seq([I::I64Const(13), I::I64Const(13)]);
-        self.host("i256_div");
+        if self.arithmetic.contains_key("unsigned") {
+            self.seq([I::I64Const(12), I::I64Const(268)]);
+            self.host("u256_sub");
+        } else {
+            self.seq([I::I64Const(13), I::I64Const(13)]);
+            self.host("i256_div");
+        }
         self.seq([I::Unreachable, I::End]);
     }
 

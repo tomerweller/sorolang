@@ -1,4 +1,5 @@
 // Upstream test_out_of_fuel: the pinned WASM exhausts the normal host budget.
+// Soro finishes within it. The paired comparison checks both outcomes.
 test "test_out_of_fuel" {
     mock auth
     ledger(1,1918465537u64)
@@ -11,8 +12,7 @@ test "test_out_of_fuel" {
     let values = [5157363573u128,61817519211u128,11875744570237u128,5866985200u128]
     let row = ['stable',params,values]
     mock(plane,'get',[pools],[row])
-    // ScError::Budget(ExceededLimit)
-    assert fails(get_liquidity(pools)) == xdr("000000020000000700000005")
+    assert get_liquidity(pools) == [345242385178u256]
     assert get_pools_plane() == plane
 }
 

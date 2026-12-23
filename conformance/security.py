@@ -1,7 +1,7 @@
 """Check each Stellar account safeguard independently of ordinary parity."""
 from stock import DEPLOYER, INSTANCE, expected, run
 
-PINS = ("5635f6003e0f9460a88498e79da081487f9613875c940ef797557f818d5a6c4a",
+PINS = ("d2b09efefee051adb7957f66595cb732d7264722b11273220fc227887543b975",
         "c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f")
 
 # SHA-256 of the XDR argument vector in account.test.soro, not of a label.
