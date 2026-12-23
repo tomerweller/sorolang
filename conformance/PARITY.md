@@ -57,7 +57,7 @@ must roll back. A raised-limit run is diagnostic only.
 - **Stellar `alloc`** (SDK SHA-256
   `cb3d5d3b00812a8712465baf756b3ffc476cb57e6d36a7c8f02a3052be5e54bf`):
   `sum(count)` reaches checked overflow (`WasmVm/InvalidAction`) in Soro.
-  The SDK first exhausts its budget at 489,023 and Soro at 533,036.
+  The SDK first exhausts its budget at 489,023 and Soro at 533,037.
   Only 21 specific probes between those boundaries qualify. Run
   `python3 conformance/allocation.py`: `required_counts()` reconstructs
   81 distinct counts independently of the observed results. For each count,
@@ -95,7 +95,7 @@ and 40 MiB memory. Required WASM SHA-256:
 
 - Canonical: `554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726`
 - Historical 0.1.0 control: `0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc`
-- Soro: `a827f79e2545e27fcbd1a2026a7ad033162586a6c6e2b17c4d8630291535dbcc`
+- Soro: `9a36598470c45fb03a8a2c8be2ca53a7ba4c8aa6af32b6cb43afd7784202f040`
 
 | Zero-based root ordinal | (log, public inputs, offset) | SHA-256 of stored key ‖ public inputs ‖ proof |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ ledger, TTLs and code unchanged, with no authorizations or contract events.
 This decision covers no other circuit, deployment, inherited method,
 nested call or cost increase.
 Stock journal SHA-256:
-`1ccbadd416d1936a684e7a23975045f64e3b1bd956ec3c22cb71aca984fff1c7`.
+`5537934123d499dbaba443eefa2ae21f5e7e21b8fbf0612a1ca2b3956c477f2c`.
 
 ## Decision of 17 December 2026: one SAC memory measurement
 
@@ -141,15 +141,15 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 | Proof | `36831e08bda915dceb1f44dd9d687ba9013c3edc34b51f0e4e339f30a9fca999` |
 | Verifier argument XDR | `d282dc877f8559767d5af3890e080f83bb1b1a03c53318134949539010b1ef1b` |
 | SAC argument XDR | `fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f` |
-| Complete ordered role records (compact sorted JSON) | `5b6b3bc20d6931b1a9b76b7dbfd31abb37cad3c078b065f303d532dfdbbd34e8` |
+| Complete ordered role records (compact sorted JSON) | `9b3da9abdfdd3eaa95ec380a7def1bb358900057223e8b609237dd7a29b85b7b` |
 | Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
 | Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
 | Reviewed graph journal | `db0338c82a86973961db5c6a25466a022c4afa3f8a0e5f6b52d686ee9e95285c` |
-| Graph journal with the child decision recorded | `96c0693566efebfc54e48c25778518d5596307a367ee6e4d4c4d84bf9f3d646f` |
+| Graph journal with the child decision recorded | `12fb384b1252c84a972ff1ff84e429bfb4180f55a84e43480ea0dfa5876414c7` |
 
 Require successful `Void` transfer and root, unchanged expected signer
 tree, events, storage, TTLs and subsequent balances, and root peaks of
-5,444,903 / 5,450,373 / 3,607,663 bytes (historical / canonical / Soro).
+5,444,903 / 5,450,373 / 3,597,562 bytes (historical / canonical / Soro).
 Exact transfer vectors in [meter order](../src/test_runner/meter/resources.rs):
 
 ```text
@@ -162,6 +162,45 @@ Require 81 `EXACT` and one `APPROVED_DIFFERENCE` in this 43-root,
 must reject changed pins, scenario, arguments, child identity, outcomes,
 effects, peaks or any vector component, including unexpected agreement.
 No other frame, operation or counter inherits this decision.
+
+## Decisions of 22 December 2026: compiler cost improvements
+
+### 1. The liquidity calculator finishes within its budget
+
+The user approved one `APPROVED_DIFFERENCE` for Aquarius
+`liquidity_pool_liquidity_calculator`, test `test_out_of_fuel`, zero-based
+call 3, `get_liquidity`. On the same input and stock limits the pinned Rust
+contract must fail with `Error(Budget(ExceededLimit))` and change nothing.
+Soro must succeed with `[345242385178]`, within the CPU limit and at or
+below Rust in all 16 cost fields.
+
+The Rust contract itself supplies the expected answer: given 400,000,000
+CPU it must return the same value. The other four calls, including the read
+after the failure, compare exactly. The strict Aquarius comparison runs
+[this check](../src/test_runner/meter/liquidity.rs) in place of the usual one
+for that test alone. It requires the reference module by SHA-256.
+
+### 2. New Soro modules under the earlier decisions
+
+A change in generated code gives every Soro module a new hash. The user
+approved replacing the pinned Soro hashes provided the checks bound to them
+pass. No reference module, input, scenario, limit or expected result changed.
+This covers the protocol 28 modules too, which are no longer byte-identical
+to earlier releases. The replaced pins are:
+
+- The UltraHonk registry module, and the journals and role records whose
+  digests include its hash. The decision of 17 December gives the new values,
+  except for its two digests of the evidence reviewed that day.
+- The standalone UltraHonk module: 97 `EXACT` and four `APPROVED_DIFFERENCE`.
+- The `account` module: 11 `EXACT` and 14 `APPROVED_DIFFERENCE`.
+- The `alloc` module: 222 `EXACT` and 21 `APPROVED_DIFFERENCE`. The user
+  separately approved moving the first count to exhaust Soro's budget from
+  533,036 to 533,037. Count 533,035 remains a required probe.
+
+These totals match the earlier decisions, as do the registry's 1,123 `EXACT`
+and five `APPROVED_DIFFERENCE`. In the approved SAC memory case the measured
+excess is still 29,934 bytes; Soro's root peak, recorded in the same evidence,
+fell from 3,607,663 to 3,597,562 bytes.
 
 ## Required evidence
 

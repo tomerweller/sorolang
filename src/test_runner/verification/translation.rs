@@ -15,9 +15,11 @@ pub(super) fn validate(source: &str, wasm: &[u8]) -> Option<bool> {
 }
 
 fn accepts(source: &str, wasm: &[u8]) -> bool {
-    let op = match source {
-        ADD => 0x7c,
-        SUB => 0x7d,
+    // Addition wrapped if the result is below the left operand, subtraction
+    // if it is above: i64.lt_u or i64.gt_u.
+    let (op, wrapped) = match source {
+        ADD => (0x7c, 0x54),
+        SUB => (0x7d, 0x56),
         _ => return false,
     };
     if Validator::new().validate_all(wasm).is_err() {
@@ -25,20 +27,16 @@ fn accepts(source: &str, wasm: &[u8]) -> bool {
     }
     // Exactly two i64 parameters and one result, no capabilities, one export.
     let mut prefix = b"\0asm\x01\0\0\0\x01\x07\x01\x60\x02\x7e\x7e\x01\x7e\x02\x01\x00\x03\x02\x01\x00\x07\x08\x01\x04calc\x00\x00".to_vec();
-    let mut body = vec![1, 1, 0x7e]; // one i64 temporary, local 2
+    let mut body = vec![0, 0x02, 0x40]; // no locals; every trap leaves this block
     for arg in [0, 1] {
-        // local.get; i32.wrap_i64; i32.const 4; i32.ne; if; unreachable; end
-        body.extend([0x20, arg, 0xa7, 0x41, 4, 0x47, 0x04, 0x40, 0, 0x0b]);
+        // local.get; i32.wrap_i64; i32.const 4; i32.ne; br_if 0
+        body.extend([0x20, arg, 0xa7, 0x41, 4, 0x47, 0x0d, 0]);
     }
-    for arg in [0, 1] {
-        body.extend([0x20, arg, 0x42, 32, 0x88]); // logical right shift by 32
-    }
-    // add/sub; local.tee 2; i64.const 4294967295; gt_u; trap on overflow
-    body.extend([
-        op, 0x22, 2, 0x42, 0xff, 0xff, 0xff, 0xff, 0x0f, 0x56, 4, 0x40, 0, 0x0b,
-    ]);
-    // local.get 2; shift left; bitwise OR with type tag; end
-    body.extend([0x20, 2, 0x42, 32, 0x86, 0x42, 4, 0x84, 0x0b]);
+    // A u32 Val is n * 2^32 + 4. Clear the right tag, so the left one survives:
+    // local.get 0; local.get 1; i64.const 4; i64.xor; add/sub; local.tee 1
+    body.extend([0x20, 0, 0x20, 1, 0x42, 4, 0x85, op, 0x22, 1]);
+    // local.get 0; lt_u/gt_u; br_if 0; local.get 1; return; end; unreachable; end
+    body.extend([0x20, 0, wrapped, 0x0d, 0, 0x20, 1, 0x0f, 0x0b, 0, 0x0b]);
     prefix.extend([10, body.len() as u8 + 2, 1, body.len() as u8]);
     prefix.extend(body);
     if !wasm.starts_with(&prefix) {

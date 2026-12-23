@@ -24,13 +24,13 @@ class Evidence(unittest.TestCase):
         self.assertEqual(sum(s[4] != s[5] for s in specs.values()), 21)
         self.assertNotIn(("sum(500001)", 1), specs)
         pins = allocation.PINS
-        for n in (489023, 500000, 533035):
+        for n in (489023, 500000, 533036):
             spec = specs[f"sum({n})", 1]
             row = sample(spec, pins)
             self.assertEqual(stock.validate("alloc", pins, spec, row), "MISMATCH")
             row["sdk"]["costs"][0] = stock.CPU + 1
             self.assertEqual(stock.validate("alloc", pins, spec, row), "APPROVED_DIFFERENCE")
-            for other in (("sum(489022)", 1), ("sum(533036)", 1), (f"sum({n})", 2)):
+            for other in (("sum(489022)", 1), ("sum(533037)", 1), (f"sum({n})", 2)):
                 wrong = deepcopy(row)
                 wrong.update(case=other[0], ordinal=other[1], input=specs[other][3])
                 self.assertEqual(stock.validate("alloc", pins, specs[other], wrong), "MISMATCH")

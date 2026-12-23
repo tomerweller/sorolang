@@ -424,8 +424,10 @@ The strict run checks all ten pinned binaries, compares raw function
 signatures and complete specs, and meters each deployment and method
 against its own reference. It probes `_` on isolated deployments, requiring
 the same `WasmVm/UnexpectedSize` failure without effects. The calculator's
-`test_out_of_fuel` exercises the compiled SDK's budget rejection at normal
-limits and reads the pool registry again after rollback.
+`test_out_of_fuel` checks that the compiled SDK exhausts its budget at normal
+limits while Soro returns the SDK's own answer, under a
+[specific decision](PARITY.md#1-the-liquidity-calculator-finishes-within-its-budget).
+Both sides then read the pool registry again.
 
 These are selected ports of upstream scenarios. Every paired call must match
 the Rust contract-data snapshot, including expiry. The integration trades

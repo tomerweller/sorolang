@@ -3,7 +3,7 @@
 use super::*;
 
 const CPU: i64 = 100_000_000;
-const CLIFFS: [u32; 2] = [533_036, 489_023];
+const CLIFFS: [u32; 2] = [533_037, 489_023];
 const BUDGET: ScVal = ScVal::Error(ScError::Budget(ScErrorCode::ExceededLimit));
 const OVERFLOW: ScVal = ScVal::Error(ScError::WasmVm(ScErrorCode::InvalidAction));
 

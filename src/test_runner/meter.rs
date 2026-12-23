@@ -8,6 +8,8 @@ mod callback;
 #[cfg(test)]
 pub(super) mod children;
 #[cfg(test)]
+mod liquidity;
+#[cfg(test)]
 mod roles;
 #[cfg(test)]
 mod stock;
@@ -1179,6 +1181,11 @@ fn compare_inventory(
                         Some(p) => (roles::VOTES, &p.soro, &p.sdk),
                         None => (case.as_str(), soro, rust),
                     };
+                    if liquidity::applies(case, name) {
+                        results.lock().unwrap()[idx] =
+                            Some(liquidity::compare(soro, rust, root, checks, strict));
+                        continue;
+                    }
                     let run = |wasm: &[u8]| {
                         if strict && case == "modular_account" {
                             callback::measure_account(wasm, root, *protocol, &soro.schema, checks)
