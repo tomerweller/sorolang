@@ -84,7 +84,7 @@
     pub fn owner_of(token_id: u32) -> Address {
         let n = read next ?? 0
         check n > 0 else NonExistentToken
-        exists(token_id)
+        check !is_burned(token_id) && token_id < n else NonExistentToken
         let count = (n - 1) / 3200 - token_id / 3200 + 1
         let result = repeat_while(count, Search(first: token_id, end: 4294967295), searching, scan_bucket)
         check result.end != 4294967295 else NonExistentToken
@@ -141,8 +141,9 @@
         mark(id)
     }
     fn preserve(owner: Address, id: u32) {
-        _ = if exists owners[id] { read_owner(id) } else { owner }
-        if !exists owners[id] && !is_burned(id) { endpoint(owner, id) }
+        if exists owners[id] { extend owners[id] to 518400 threshold 501120 } else {
+            if !is_burned(id) { endpoint(owner, id) }
+        }
     }
     fn debit(from: Address, id: u32) {
         check owner_of(id) == from else IncorrectOwner
