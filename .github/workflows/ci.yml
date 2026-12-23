@@ -839,7 +839,11 @@ jobs:
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   docs:
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Reusing proofs skips `certora`. By default a skipped ancestor skips this
+    # job too, so require only that nothing failed.
+    if: >-
+      !cancelled() && !failure() &&
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [test, proofs, differential, benchmarks, protocol-replay]
     permissions:
       contents: read
