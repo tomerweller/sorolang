@@ -80,7 +80,7 @@ Browse [all examples](examples/) and [source packages](packages/). Use `use "ste
 <!-- benchmarks -->
 | Faster rebuilds | Smaller deployable WASM | Smaller core WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: | ---: | ---: |
-| **116×** | **26.8%** | **46.2%** | **24.0%** | **62.7%** |
+| **110×** | **26.9%** | **46.2%** | **25.3%** | **62.7%** |
 
 Medians vs. the Soroban Rust SDK: [warm CLI rebuilds after an export rename](conformance/README.md#contract-build-times) on 5 Stellar examples, WASM and source sizes for 100 cases with matching export names, and modeled CPU for 3,875 paired calls.
 Core counts the header and all standard sections, excluding custom sections. Only the complete WASM is for deployment. Soro has a larger core in [0 of 100 cases](conformance/SIZES.md).
