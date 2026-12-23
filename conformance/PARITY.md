@@ -95,7 +95,7 @@ and 40 MiB memory. Required WASM SHA-256:
 
 - Canonical: `554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726`
 - Historical 0.1.0 control: `0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc`
-- Soro: `c3798c575ac76757acea0ae69808b694396f0713ba5baf7975156bb071b9b908`
+- Soro: `f5575b7ea9cdf9933d30c6d9353ffd5e210baddaec24a7430813e06bdcff2117`
 
 | Zero-based root ordinal | (log, public inputs, offset) | SHA-256 of stored key ‖ public inputs ‖ proof |
 | --- | --- | --- |
@@ -141,15 +141,15 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 | Proof | `36831e08bda915dceb1f44dd9d687ba9013c3edc34b51f0e4e339f30a9fca999` |
 | Verifier argument XDR | `d282dc877f8559767d5af3890e080f83bb1b1a03c53318134949539010b1ef1b` |
 | SAC argument XDR | `fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f` |
-| Complete ordered role records (compact sorted JSON) | `b0820209e26db3fc17e8ea7fb8fd52f238525a2d992ba54dc2a4869fd9ff1382` |
+| Complete ordered role records (compact sorted JSON) | `2b9aa78ebd29fb8807dea09a657bd19293192a194565f4a32f693712fb7aa4c3` |
 | Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
 | Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
-| Reviewed graph journal | `faa067d488c73ab637c522dc9a851c3863d00aacfb612172d1c3a0046e687b50` |
-| Graph journal with the child decision recorded | `72ce95434676c83fe9df5af5b30e24ba6387ee9ad9fd4bb0fc0a5f75a6eed8c8` |
+| Reviewed graph journal | `19600457b927f7f3b7b529cdaecab703dae1ab5f7af7c6a1f03d218d0f05d80e` |
+| Graph journal with the child decision recorded | `7fcf7029dbbd11e7a02b6782ebf1e1dfb779a9a1e4e130525fb8b05862ea8551` |
 
 Require successful `Void` transfer and root, unchanged expected signer
 tree, events, storage, TTLs and subsequent balances, and root peaks of
-5,444,903 / 5,450,373 / 3,597,562 bytes (historical / canonical / Soro).
+5,444,903 / 5,450,373 / 3,596,759 bytes (historical / canonical / Soro).
 Exact transfer vectors in [meter order](../src/test_runner/meter/resources.rs):
 
 ```text
@@ -193,7 +193,8 @@ to earlier releases. The replaced pins are:
   except for its two digests of the evidence reviewed that day. The
   fixed-shape validation compiler change of 23 December refreshed these pins
   and journals again, as did the single storage reads added to the shared
-  modules that day; all bound checks still pass.
+  modules that day and the change that returns contract errors through
+  internal calls. All bound checks still pass.
 - The standalone UltraHonk module: 97 `EXACT` and four `APPROVED_DIFFERENCE`.
 - The `account` module: 11 `EXACT` and 14 `APPROVED_DIFFERENCE`.
 - The `alloc` module: 222 `EXACT` and 21 `APPROVED_DIFFERENCE`. The user
@@ -203,7 +204,8 @@ to earlier releases. The replaced pins are:
 These totals match the earlier decisions, as do the registry's 1,123 `EXACT`
 and five `APPROVED_DIFFERENCE`. In the approved SAC memory case the measured
 excess is still 29,934 bytes; Soro's root peak, recorded in the same evidence,
-fell from 3,607,663 to 3,597,562 bytes.
+fell from 3,607,663 to 3,597,562 bytes, and
+returning errors through internal calls lowers it to 3,596,759.
 
 ## Decision of 23 December 2026: later Privacy Pools deposits
 

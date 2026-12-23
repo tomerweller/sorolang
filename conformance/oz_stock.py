@@ -9,7 +9,7 @@ import sys
 
 import oz_upgrade as oz
 
-SORO = "c3798c575ac76757acea0ae69808b694396f0713ba5baf7975156bb071b9b908"
+SORO = "f5575b7ea9cdf9933d30c6d9353ffd5e210baddaec24a7430813e06bdcff2117"
 PINS = {**oz.WASM, "soro": SORO}
 DEPTHS = [(1, 0, 2), (24, 0, 1), (25, 0, 1), (26, 0, 1),
           (27, 0, 1), (28, 0, 1), (28, 0, 1 << 28), (28, 128, 1)]

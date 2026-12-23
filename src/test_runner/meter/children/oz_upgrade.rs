@@ -9,7 +9,7 @@ const CANONICAL: usize = 1;
 const PINS: [&str; 3] = [
     "0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc",
     "554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726",
-    "c3798c575ac76757acea0ae69808b694396f0713ba5baf7975156bb071b9b908",
+    "f5575b7ea9cdf9933d30c6d9353ffd5e210baddaec24a7430813e06bdcff2117",
 ];
 const REGISTER: &str = "register_verification_key";
 const UPDATE: &str = "update_verification_key";

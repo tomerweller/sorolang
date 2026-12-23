@@ -164,6 +164,22 @@ impl<'a> RuleBuilder<'a> {
         self.emit(I::Call(self.imp.assume_fn));
     }
 
+    /// Whether a contract call failed by returning an error. The host treats
+    /// that exactly like an error raised inside the call. A contract error is
+    /// the only value whose low word is 3.
+    fn returned_error(&mut self, result: u32) {
+        self.seq(&[I::LocalGet(result), I::I32WrapI64, I::I32Const(3), I::I32Eq]);
+    }
+    /// Call a contract function. As with a trap, only a call that succeeds
+    /// continues.
+    fn call_contract(&mut self, function: u32) -> u32 {
+        let result = self.local(ValType::I64);
+        self.seq(&[I::Call(function), I::LocalSet(result)]);
+        self.returned_error(result);
+        self.emit(I::I32Eqz);
+        self.assume_i32();
+        result
+    }
     fn assert_i32(&mut self) {
         self.emit(I::Call(self.imp.assert_fn));
     }
@@ -2099,8 +2115,15 @@ fn build_scenario(
             rb.emit(I::LocalGet(arg));
         }
         let output = f.output.clone();
-        let result = rb.local(ValType::I64);
-        rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
+        let index = *indices.get(method)?;
+        // The call that must be rejected may return its error.
+        let result = if matches!(rule.goal, RuleGoal::Reject) && idx + 1 == rule.steps.len() {
+            let result = rb.local(ValType::I64);
+            rb.seq(&[I::Call(index), I::LocalSet(result)]);
+            result
+        } else {
+            rb.call_contract(index)
+        };
         if let Some(name) = binding {
             rb.call_results.insert(result);
             rb.param_vals.insert(name.clone(), (result, output.clone()));
@@ -2128,7 +2151,10 @@ fn build_scenario(
         }
         (_, true) => rb.seq(&[I::I32Const(1), I::Call(rb.imp.satisfy_fn?)]),
         (RuleGoal::Reject, false) => {
-            rb.emit(I::I32Const(0));
+            match (rule.steps.last(), &rb.result_local) {
+                (Some(RuleStep::Call { .. }), &Some((result, _))) => rb.returned_error(result),
+                _ => rb.emit(I::I32Const(0)),
+            }
             rb.assert_i32();
         }
     }
@@ -2165,12 +2191,14 @@ fn build_policy_rule(
     rb.seq(&[I::LocalGet(pred_res), I::I64Const(violating), I::I64Eq]);
     rb.assume_i32();
 
-    // Call the guarded function; if the policy holds, execution must trap/fail
-    // and never reach `assert(0)`.
+    // Call the guarded function. If the policy holds, it must trap or return
+    // an error.
     for arg in call_args {
         rb.emit(I::LocalGet(arg));
     }
-    rb.seq(&[I::Call(target_idx), I::Drop, I::I32Const(0)]);
+    let result = rb.local(ValType::I64);
+    rb.seq(&[I::Call(target_idx), I::LocalSet(result)]);
+    rb.returned_error(result);
     rb.assert_i32();
 
     let mem = rb.needs_memory;
@@ -2351,8 +2379,7 @@ fn build_method_rule(
     for arg in call_args {
         rb.emit(I::LocalGet(arg));
     }
-    let res = rb.local(ValType::I64);
-    rb.seq(&[I::Call(target_idx), I::LocalSet(res)]);
+    let res = rb.call_contract(target_idx);
     if method.output != "void" {
         rb.result_local = Some((res, method.output.clone()));
     }
@@ -2562,7 +2589,7 @@ fn build_invariant_init_rule(
         for arg in call_args {
             rb.emit(I::LocalGet(arg));
         }
-        rb.seq(&[I::Call(target_idx), I::Drop]);
+        rb.call_contract(target_idx);
     }
 
     if reachability {
@@ -2731,7 +2758,7 @@ fn build_invariant_rule(
     for arg in call_args {
         rb.emit(I::LocalGet(arg));
     }
-    rb.seq(&[I::Call(target_idx), I::Drop]);
+    rb.call_contract(target_idx);
 
     rb.begin_checks();
     rb.require_i128_closure = inv.origin == ClaimOrigin::Explicit;

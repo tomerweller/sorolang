@@ -12,6 +12,8 @@ pub(super) struct Body {
     pub ops: Vec<Op>,
     /// No loop can reach it, so size matters more than speed.
     pub cold: bool,
+    /// The result can be any Val, so an error among them proves nothing.
+    pub any: bool,
 }
 
 pub(super) struct Program {
@@ -54,14 +56,18 @@ fn key(ops: &[Op]) -> Vec<u8> {
 
 impl Program {
     /// Everything but the passes that only make code more compact.
-    pub(super) fn simplify(&mut self) {
+    pub(super) fn simplify(&mut self, plain: bool) {
         self.select_imports();
+        if plain {
+            return self.discard_unreachable();
+        }
         self.dedupe();
         self.inline_single_use();
         // The host rejects re-entry, except to authorize an account
         // contract's own calls through its `__check_auth`.
         let reentrant = self.exports.iter().any(|(n, _)| n == "__check_auth");
         facts::reuse(&mut self.bodies, self.literals, reentrant);
+        self.return_errors();
         for body in &mut self.bodies {
             body.tidy();
         }
@@ -83,7 +89,7 @@ impl Program {
     }
 
     /// Move pinned functions to the front, where proof rules expect them.
-    fn pin(&mut self) {
+    pub(super) fn pin(&mut self) {
         let mut order = self.pinned.clone();
         order.extend((0..self.bodies.len()).filter(|i| !self.pinned.contains(i)));
         let mut place = vec![0; order.len()];
@@ -122,7 +128,7 @@ impl Program {
                 .iter()
                 .enumerate()
                 .map(|(i, b)| {
-                    let own = self.pinned.contains(&i).then_some(i);
+                    let own = (self.pinned.contains(&i).then_some(i), b.any);
                     *seen
                         .entry((own, b.arity, b.slots, key(&b.ops)))
                         .or_insert(i)
@@ -167,6 +173,67 @@ impl Program {
         self.calls(|i| *i = renumber[*i as usize] as u32);
         for (_, i) in &mut self.exports {
             *i = renumber[*i];
+        }
+    }
+
+    /// Fail by returning the error. The host treats a contract error that an
+    /// export returns exactly like one it raised, so this needs no import, at
+    /// the price of a test after each internal call that can fail.
+    fn return_errors(&mut self) {
+        let fails = |op: &Op| matches!(op, Op::Host("fail_with_error"));
+        let fallible = self.bodies.iter().map(|b| b.ops.iter().any(fails));
+        let mut fallible = fallible.collect::<Vec<_>>();
+        loop {
+            let calls = |b: &Body, f: &[bool]| {
+                let mut ops = b.ops.iter();
+                ops.any(|op| matches!(op, Op::LocalCall(t) if f[*t as usize]))
+            };
+            let bodies = self.bodies.iter().enumerate();
+            let next = bodies.map(|(i, b)| fallible[i] || calls(b, &fallible));
+            let next = next.collect::<Vec<_>>();
+            if next == fallible {
+                break;
+            }
+            fallible = next;
+        }
+        let mut ops = self.bodies.iter().flat_map(|b| &b.ops);
+        let ambiguous = ops.any(|op| {
+            matches!(op, Op::LocalCall(t)
+                if fallible[*t as usize] && self.bodies[*t as usize].any)
+        });
+        if ambiguous || !fallible.contains(&true) {
+            return;
+        }
+        for body in &mut self.bodies {
+            let results = results(&body.ops);
+            let slot = body.slots;
+            let ops = std::mem::take(&mut body.ops);
+            for (op, result) in ops.into_iter().zip(results) {
+                if matches!(op, Op::Wasm(I::Unreachable)) && body.ops.last().is_some_and(fails) {
+                    body.ops.pop();
+                    body.ops.push(Op::Wasm(I::Return));
+                    continue;
+                }
+                let check = matches!(op, Op::LocalCall(t) if fallible[t as usize]) && !result;
+                body.ops.push(op);
+                if check {
+                    body.slots = slot + 1;
+                    // The low word of a contract error is 3, and of no other
+                    // value that a function here can return.
+                    let test = [
+                        I::LocalTee(slot),
+                        I::I32WrapI64,
+                        I::I32Const(3),
+                        I::I32Eq,
+                        I::If(BlockType::Empty),
+                        I::LocalGet(slot),
+                        I::Return,
+                        I::End,
+                        I::LocalGet(slot),
+                    ];
+                    body.ops.extend(test.map(Op::Wasm));
+                }
+            }
         }
     }
 
@@ -397,6 +464,14 @@ impl Program {
             self.bodies.push(compare_limbs());
         }
     }
+}
+
+/// Whether the value each instruction leaves is the function's result.
+fn results(ops: &[Op]) -> Vec<bool> {
+    let end = ops.len() - 1;
+    (0..ops.len())
+        .map(|i| i + 1 == end || matches!(ops.get(i + 1), Some(Op::Wasm(I::Return))))
+        .collect()
 }
 
 /// Fuel for a call, before anything the callee does.
@@ -792,6 +867,7 @@ fn compare_limbs() -> Body {
         slots: 4,
         ops,
         cold: false,
+        any: false,
     }
 }
 

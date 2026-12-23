@@ -126,6 +126,7 @@ jobs:
                           "tests/verification.rs",
                           "tests/language.rs",
                           "tests/calls.rs",
+                          "tests/storage_fuzz.rs",
                       }
                       or path.startswith(("tests/correctness/", "tests/fixtures/"))
                   )
@@ -394,6 +395,8 @@ jobs:
             target/reference/matched/governor_*
           key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/protocols.py', 'conformance/protocol-tests.txt') }}
       - run: python3 conformance/protocols.py
+      - name: Compare random storage programs with unoptimized builds
+        run: SORO_FUZZ=5000 cargo test --locked --release --test storage_fuzz -- --ignored --nocapture
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
         id: correctness

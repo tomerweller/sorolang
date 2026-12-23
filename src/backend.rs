@@ -876,8 +876,19 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
 /// Which is cheaper depends on the rest of the module, so compile both and
 /// keep the one the host charges less to instantiate.
 pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
+    select(ir, protocol, false)
+}
+
+/// Compile without the passes that rewrite whole functions. Tests compare
+/// its behavior with `emit`. Never deploy it: it costs more to run.
+pub fn emit_plain(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
+    select(ir, protocol, true)
+}
+
+fn select(ir: &crate::ir::Typed, protocol: u32, plain: bool) -> Result<Vec<u8>> {
     let declared = &ir.contract;
     let mut choices = Choices {
+        plain,
         narrow: false,
         bulk_records: !declared.local_records.is_empty(),
     };
@@ -905,6 +916,8 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
 
 #[derive(Clone, Copy)]
 struct Choices {
+    /// Skip whole-function optimization, as a reference for tests.
+    plain: bool,
     /// Check that a u256 fits u128 with a comparison instead of its limbs.
     narrow: bool,
     /// Unpack record parameters at entry and reuse their fields.
@@ -1257,6 +1270,10 @@ fn emit_module(
                         Some(f) => !hot.contains(f.name.as_str()),
                         None => false,
                     },
+                    any: c
+                        .functions
+                        .get(i)
+                        .is_some_and(|f| matches!(f.output.as_str(), "Val" | "Option<Val>")),
                 };
                 for op in ops {
                     match op {
@@ -1275,7 +1292,7 @@ fn emit_module(
             })
             .collect(),
     };
-    program.simplify();
+    program.simplify(choices.plain);
     let hosts = program.hosts();
     let has_data = !data.is_empty();
     let arena = !c.local_records.is_empty() || arithmetic.contains_key("range:buffer");
@@ -1297,7 +1314,11 @@ fn emit_module(
     if cost(program.fewest_calls(), program.bodies.len()) > limit {
         return Ok(Emitted::TooCostly);
     }
-    program.compact();
+    if choices.plain {
+        program.pin();
+    } else {
+        program.compact();
+    }
     let cost = cost(program.typical_calls(), program.bodies.len());
     if cost > limit {
         return Ok(Emitted::TooCostly);
