@@ -163,9 +163,20 @@ test "privacy-pools/contract::test::test_withdraw_without_association_set" {
     assert invoke_at(token, 'balance', self) == 1000000000i128
 }
 
+// The expected roots come from the upstream lean-imt library.
+test "local::later deposits fit the stock budget" {
+    mock auth
+    let token = address(3)
+    assert init(hex("00"), token, address(4), address(5)) == unit
+    mock(token, 'transfer', [address(6), self, 1000000000i128], unit)
+    assert deposit(address(6), hex("0100000000000000000000000000000000000000000000000000000000000007")) == 0
+    mock(token, 'transfer', [address(6), self, 1000000000i128], unit)
+    assert deposit(address(6), hex("0100000000000000000000000000000000000000000000000000000000000007")) == 1
+    assert get_merkle_root() == hex("3beb522bc2510019f1f1663565bd6f646254d1dacd916cceed7da310c8d4ee34")
+}
+
 test "local::deposits fill left and right subtrees" {
     mock auth
-    unlimited()
     let token = address(3)
     assert init(hex("00"), token, address(4), address(5)) == unit
     let word = hex("0100000000000000000000000000000000000000000000000000000000000007")
@@ -175,10 +186,32 @@ test "local::deposits fill left and right subtrees" {
     }
     assert get_commitment_count() == 5
     assert get_merkle_root() == hex("13fbc5ac1287f304e67bc7fba8d09e276121497af8657c01dd657c8f4a9cdd5c")
-    // The field modulus is not a valid leaf.
+    // The field order counts as zero, like a leaf that is still missing.
+    let order = hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")
     mock(token, 'transfer', [address(6), self, 1000000000i128], unit)
-    assert fails(deposit(address(6), hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001"))) == xdr("000000020000000100000006")
-    assert get_commitment_count() == 5
+    assert deposit(address(6), order) == 5
+    assert get(get_commitments(), 5) == order
+    assert get_merkle_root() == hex("13fbc5ac1287f304e67bc7fba8d09e276121497af8657c01dd657c8f4a9cdd5c")
+}
+
+test "local::a commitment equal to the field order" {
+    mock auth
+    let token = address(3)
+    assert init(hex("00"), token, address(4), address(5)) == unit
+    mock(token, 'transfer', [address(6), self, 1000000000i128], unit)
+    assert deposit(address(6), hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")) == 0
+    assert get_commitments() == [hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")]
+    assert get_merkle_root() == hex("276b3bddf0aaccd173fcb1b7d167d34d10680f45f6ed6363ab7ce2096874e0b3")
+}
+
+test "local::the largest commitment" {
+    mock auth
+    let token = address(3)
+    assert init(hex("00"), token, address(4), address(5)) == unit
+    mock(token, 'transfer', [address(6), self, 1000000000i128], unit)
+    assert deposit(address(6), hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")) == 0
+    assert get_commitments() == [hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff")]
+    assert get_merkle_root() == hex("00ea231c2294e2c81bb14ed7eb9384b0d4483c0f70e4d8da5e2f75b48bf5c2a3")
 }
 
 // LeanIMT library tests exercise the same Poseidon level reduction as deposits.

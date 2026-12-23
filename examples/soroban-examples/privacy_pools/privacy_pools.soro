@@ -100,8 +100,7 @@ contract PrivacyPools {
     struct Level { nodes: [Bytes32], pad: Bytes32, params: Params }
     struct Parents { level: Level, nodes: [Bytes32] }
     view fn hash(p: Params, left: Bytes32, right: Bytes32) -> Bytes32 {
-        let modulus = hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")
-        check left < modulus && right < modulus else "input exceeds field modulus"
+        // The host reduces commitments modulo the field order, as the SDK does.
         let state = [0u256, from_be(bytes(left)), from_be(bytes(right))]
         let result = poseidon(state, 'BLS12_381', 3, 5, 8, 56, p.mds, p.rounds)
         return to_be(get(result, 0)) as Bytes32

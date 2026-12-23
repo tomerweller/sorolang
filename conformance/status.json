@@ -129,7 +129,7 @@
       593
     ],
     "privacy-pools/contract": [
-      17204,
+      17070,
       30217
     ],
     "simple_account": [
@@ -531,7 +531,7 @@
       270
     ],
     "privacy-pools/contract": [
-      12726,
+      12592,
       25504
     ],
     "simple_account": [
@@ -1574,11 +1574,11 @@
     },
     "privacy-pools/contract": {
       "full": [
-        17204,
+        17070,
         30217
       ],
       "core": [
-        12726,
+        12592,
         25504
       ],
       "custom": [
@@ -1591,7 +1591,7 @@
       ],
       "sha256": [
         [
-          "614550cbbdc50be96ac7e3a1ec2931e96fba3e5763b1cb475cb27b849c1c07de"
+          "e071b665d095889a45afd5a080d7f75edeccf68b354f1e7fae30b872e48ea24e"
         ],
         "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3"
       ]
@@ -3335,7 +3335,7 @@
       14
     ],
     "privacy-pools/contract": [
-      137,
+      135,
       233
     ],
     "simple_account": [
@@ -6681,47 +6681,47 @@
       227319
     ],
     "privacy-pools/contract \u00b7 get_merkle_root": [
-      275210,
+      275204,
       465776
     ],
     "privacy-pools/contract \u00b7 get_merkle_depth": [
-      274038,
+      274032,
       461068
     ],
     "privacy-pools/contract \u00b7 get_commitment_count": [
-      275772,
+      275766,
       463990
     ],
     "privacy-pools/contract \u00b7 get_commitments": [
-      276920,
+      276770,
       465562
     ],
     "privacy-pools/contract \u00b7 get_nullifiers": [
-      280074,
+      280212,
       466319
     ],
     "privacy-pools/contract \u00b7 get_balance": [
-      527030,
+      526688,
       715352
     ],
     "privacy-pools/contract \u00b7 deposit": [
-      21631570,
+      21556276,
       45063543
     ],
     "privacy-pools/contract \u00b7 set_association_root": [
-      319134,
+      318984,
       507028
     ],
     "privacy-pools/contract \u00b7 withdraw": [
-      55043418,
+      55042548,
       55489081
     ],
     "privacy-pools/contract \u00b7 get_association_root": [
-      275465,
+      275459,
       462795
     ],
     "privacy-pools/contract \u00b7 has_association_set": [
-      281091,
+      280941,
       468889
     ],
     "simple_account \u00b7 __check_auth": [
