@@ -25,6 +25,9 @@ pub(crate) fn without_renewal(body: &[Stmt]) -> Cow<'_, [Stmt]> {
             let mut ret = ret.clone();
             ret.args[0].op = "read-default:".into();
             ret.args[0].args[0] = bind.args[0].args[0].clone();
+            if let Some(info) = &mut ret.args[0].info {
+                info.kind = crate::ir::Kind::Default;
+            }
             vec![ret].into()
         }
         _ => body.into(),

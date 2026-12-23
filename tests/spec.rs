@@ -172,12 +172,20 @@ fn a_getter_may_renew_the_entry_it_returns() {
         .replace("; ", "\n")
     };
     let renew = "extend b[a] to 200 threshold 100 }";
+    let claims = |source: &str| {
+        let source = soro::Source::new(source, Path::new("."));
+        let get = source.guarantees().unwrap().methods.remove("get").unwrap();
+        get.claims.into_iter().map(|c| c.text).collect::<Vec<_>>()
+    };
+    let mut expected = None;
     for body in [
         "return read b[a] ?? 0i128".to_string(),
         format!("if exists b[a] {{ {renew}; return read b[a] ?? 0i128"),
         format!("let v = read b[a]; if is_some(v) {{ {renew}; return v ?? 0i128"),
     ] {
-        soro::compile(&source(&body)).unwrap_or_else(|e| panic!("{body}: {e}"));
+        let claims = claims(&source(&body));
+        assert!(claims.iter().any(|c| c.starts_with("result == old(")));
+        assert_eq!(*expected.get_or_insert(claims.clone()), claims, "{body}");
     }
     // Anything else could return a different value than the entry.
     for body in [
