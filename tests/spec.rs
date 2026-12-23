@@ -156,3 +156,44 @@ fn invariant_covers_unspecified_entries() {
         assert!(names.contains(&name), "missing {name} in {names:?}");
     }
 }
+
+#[test]
+fn a_getter_may_renew_the_entry_it_returns() {
+    let source = |body: &str| {
+        format!(
+            "contract Example {{
+                persistent b[a: Address]: i128 key ['B', a]
+                persistent c[a: Address]: i128 key ['C', a]
+                spec {{ set(a, n) {{ ensures get(a) == n }} }}
+                pub fn get(a: Address) -> i128 {{ {body} }}
+                pub fn set(a: Address, n: i128) {{ write b[a] = n }}
+            }}"
+        )
+        .replace("; ", "\n")
+    };
+    let renew = "extend b[a] to 200 threshold 100 }";
+    for body in [
+        "return read b[a] ?? 0i128".to_string(),
+        format!("if exists b[a] {{ {renew}; return read b[a] ?? 0i128"),
+        format!("let v = read b[a]; if is_some(v) {{ {renew}; return v ?? 0i128"),
+    ] {
+        soro::compile(&source(&body)).unwrap_or_else(|e| panic!("{body}: {e}"));
+    }
+    // Anything else could return a different value than the entry.
+    for body in [
+        format!("let v = read b[a]; if is_some(v) {{ {renew}; return (v ?? 0i128) + 1i128"),
+        format!(
+            "let v = read b[a]; if is_some(v) {{ {renew}; write b[a] = 1i128; return v ?? 0i128"
+        ),
+        format!(
+            "let w = read c[a]; let v = read b[a]; if is_some(v) {{ {renew}; return w ?? 0i128"
+        ),
+        "let v = read b[a]; if is_some(v) { write b[a] = 1i128 }; return v ?? 0i128".to_string(),
+    ] {
+        let error = soro::compile(&source(&body)).unwrap_err();
+        assert!(
+            error.contains("expected a public getter"),
+            "{body}: {error}"
+        );
+    }
+}

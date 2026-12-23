@@ -1558,18 +1558,16 @@ impl Summary {
     }
 
     fn body(&mut self, c: &Contract, f: &Func, mut env: Env) -> Option<Value> {
-        let mut body = f.body.as_slice();
-        if let [guard, renew, end, rest @ ..] = body
-            && guard.op == "$if"
-            && guard.args[0].op == "exists:"
-            && guard.args[0].args.iter().all(skippable)
-            && renew.op == "extend"
-            && renew.args.iter().all(skippable)
-            && end.op == "$end"
-        {
-            body = rest;
+        let mut body = crate::spec::without_renewal(&f.body);
+        // Only drop a renewal whose key and lifetime have no effects.
+        let dropped = &f.body[..f.body.len() - body.len()];
+        if !dropped.iter().all(|s| match s.op.as_str() {
+            "extend" => s.args.iter().all(skippable),
+            _ => s.args.iter().flat_map(|e| &e.args).all(skippable),
+        }) {
+            body = f.body.as_slice().into();
         }
-        for stmt in body {
+        for stmt in body.iter() {
             self.budget = self.budget.checked_sub(1)?;
             let a = &stmt.args;
             let n = &stmt.name;

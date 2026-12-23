@@ -1,7 +1,35 @@
 //! Pure specification expressions. No executable Expr, implicit narrowing,
 //! host calls or effects survive this boundary.
 use crate::{Result, ir::integer, syntax::*};
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
+
+/// A getter may renew the entry it returns, which never changes the value:
+/// `if exists k { extend k ... }` before reading it, or
+/// `let v = read k; if is_some(v) { extend k ... }; return v ?? default`.
+/// Show either body as if it only read the entry.
+pub(crate) fn without_renewal(body: &[Stmt]) -> Cow<'_, [Stmt]> {
+    let renews = |guard: &Stmt, test: &str, renew: &Stmt, end: &Stmt| {
+        guard.op == "$if" && guard.args[0].op == test && renew.op == "extend" && end.op == "$end"
+    };
+    match body {
+        [guard, renew, end, rest @ ..] if renews(guard, "exists:", renew, end) => rest.into(),
+        [bind, guard, renew, end, ret]
+            if bind.op == "let"
+                && bind.args[0].op == "read:"
+                && renews(guard, "@is_some", renew, end)
+                && guard.args[0].args[0].op == bind.name
+                && ret.op == "return"
+                && ret.args[0].op == "default:"
+                && ret.args[0].args[0].op == bind.name =>
+        {
+            let mut ret = ret.clone();
+            ret.args[0].op = "read-default:".into();
+            ret.args[0].args[0] = bind.args[0].args[0].clone();
+            vec![ret].into()
+        }
+        _ => body.into(),
+    }
+}
 
 /// Provenance of a contract guarantee claim.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -365,8 +393,8 @@ impl Context<'_> {
         ))
     }
 
-    // Recognize a getter structurally, not by its name. A guarded TTL renewal
-    // does not affect the returned balance; never run it during observation.
+    // Recognize a getter structurally, not by its name, and never run its TTL
+    // renewal during observation.
     fn getter(&self, e: &Expr, old: bool, name: &str) -> Result<(Sort, Term)> {
         let bad = || {
             (
@@ -380,7 +408,8 @@ impl Context<'_> {
             .iter()
             .find(|f| f.public && f.name == name)
             .ok_or_else(bad)?;
-        let Some((ret, prefix)) = f.body.split_last() else {
+        let body = without_renewal(&f.body);
+        let [ret] = &*body else {
             return Err(bad());
         };
         if ret.op != "return" || ret.args[0].op != "read-default:" || f.params.len() != e.args.len()
@@ -389,13 +418,6 @@ impl Context<'_> {
         }
         let target = &ret.args[0].args[0];
         let fallback = &ret.args[0].args[1];
-        if !prefix.is_empty()
-            && !matches!(prefix, [guard, renew, end]
-            if guard.op == "$if" && guard.args[0].op == "exists:"
-                && renew.op == "extend" && end.op == "$end")
-        {
-            return Err(bad());
-        }
         if target.args.len() != f.params.len()
             || !target
                 .args
