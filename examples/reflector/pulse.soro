@@ -20,7 +20,7 @@ contract Pulse {
         let old = wide(get(v,i))
         let end = as_u64((if old < now() { now() } else { old })+bump)
         write ends = vec_set(v,i,end)
-        return seconds(end)
+        return end/1000u64
     }
     pub fn price(asset: Asset, timestamp: u64) -> PriceData? { return at(asset,timestamp) }
     pub fn lastprice(asset: Asset) -> PriceData? { return latest_price(asset) }

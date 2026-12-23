@@ -6,28 +6,36 @@ contract Beam {
     view fn initial_expiration() -> u64 { return 0u64 }
     pub fn set_fee_config(config: FeeConfig) { set_fees(config) }
     view fn subscriptions(user: Address) -> [u32: u64] { return read access[user] ?? [:] as [u32: u64] }
-    local struct Query { entries: [u32: u64], result: [u64], feeds: [Asset], denom: Asset, chunk: [u64] }
+    // Requests often follow the listing order. Try the feed after the last
+    // match before scanning, unless the scan is short anyway. A missing feed
+    // has position 256.
+    view fn position(all: [Asset], asset: Asset, next: u32) -> u32 {
+        return if next > 3 && next < len(all) && get(all,next) == asset { next } else { index_of(all,asset) ?? 256 }
+    }
+    local struct Query { entries: [u32: u64], result: [u64], feeds: [Asset], denom: Asset, chunk: [u64], next: u32 }
     view fn until(q: Query, asset: Asset, i: u32) -> Query {
-        let pos = index_of(q.feeds,asset)
-        let t = if is_some(pos) { seconds(q.entries[(require pos else trap)] ?? 0u64) } else { 0u64 }
-        let value = if asset == q.denom { 32503680000u64 } else { t }
+        let base = asset == q.denom
+        let id = if base { 256 } else { if q.next == 1 { index_of(q.feeds,asset) ?? 256 } else { position(q.feeds,asset,q.next) } }
+        // Once a guess fails, stay at 1 and only scan.
+        let next = if q.next == 1 { 1 } else { if id == 256 { q.next } else { if q.next > 3 && id != q.next { 1 } else { if id < 3 { 0 } else { id+1 } } } }
+        let value = if id < 256 { (q.entries[id] ?? 0u64)/1000u64 } else { if base { 32503680000u64 } else { 0u64 } }
         // Batch appends so long queries don't copy the whole result per feed.
         let chunk = push(q.chunk,value)
-        return if i%32 == 31 {
-            Query(result: concat(q.result,chunk),chunk: [] as [u64], ..q)
-        } else { Query(chunk: chunk, ..q) }
+        return if i%24 == 23 {
+            Query(result: concat(q.result,chunk),chunk: [] as [u64],next: next, ..q)
+        } else { Query(chunk: chunk,next: next, ..q) }
     }
     pub view fn tracked_until(consumer: Address, assets: [Asset]) -> [u64] {
         let empty: [u64] = []
-        let q = fold(assets,Query(entries: subscriptions(consumer),result: empty,feeds: assets(),denom: base(),chunk: empty),until)
-        return if len(assets) < 32 { q.chunk } else { if len(q.chunk) == 0 { q.result } else { concat(q.result,q.chunk) } }
+        let q = fold(assets,Query(entries: subscriptions(consumer),result: empty,feeds: assets(),denom: base(),chunk: empty,next: 0),until)
+        return if len(assets) < 24 { q.chunk } else { if len(q.chunk) == 0 { q.result } else { concat(q.result,q.chunk) } }
     }
-    local struct Request { feeds: [Asset], denom: Asset, seen: [u32: bool], ids: [u32] }
+    local struct Request { feeds: [Asset], denom: Asset, ids: [u32], next: u32 }
     view fn validate(r: Request, asset: Asset, i: u32) -> Request {
-        let pos = index_of(r.feeds,asset)
-        let id = if asset == r.denom { 256 } else { if is_some(pos) { (require pos else trap) } else { fail InvalidRequest } }
-        check !(r.seen[id] ?? false) else InvalidRequest
-        return Request(seen: put(r.seen,id,true),ids: push(r.ids,id), ..r)
+        let id = if asset == r.denom { 256 } else { position(r.feeds,asset,r.next) }
+        // Every earlier id is below next, or is the base asset's 256.
+        check (id != 256 || asset == r.denom) && (id >= r.next && id != 256 || !contains(r.ids,id)) else InvalidRequest
+        return Request(ids: push(r.ids,id),next: if id >= r.next && id != 256 { id+1 } else { r.next }, ..r)
     }
     local struct Access { entries: [u32: u64], horizon: u64, original: [u32: u64], time: i128 }
     view fn prune(a: Access, id: u32, i: u32) -> Access {
@@ -44,7 +52,7 @@ contract Beam {
         let state = p.state
         let a = Access(entries: put(state.entries,id,end),horizon: horizon, ..state)
         let expiry = if get(p.expiry,id) < end { vec_set(p.expiry,id,end) } else { p.expiry }
-        let until = seconds(end)
+        let until = end/1000u64
         return Purchase(state: a,expiry: expiry,tracked: put(p.tracked,asset,until),result: push(p.result,until), ..p)
     }
     view fn extend_one(p: Purchase, asset: Asset, i: u32) -> Purchase {
@@ -59,7 +67,7 @@ contract Beam {
         let f = cost()
         let duration = amount/wide(len(assets))*86400000i128/get(f,1)/1000i128*1000i128
         check duration > 0i128 && duration <= 18446744073709551615i128 else InvalidAmount
-        let request = fold(assets,Request(feeds: assets(),denom: base(),seen: [:] as [u32: bool],ids: [] as [u32]),validate)
+        let request = fold(assets,Request(feeds: assets(),denom: base(),ids: [] as [u32],next: 0),validate)
         call Token(get(f,0)).burn(sponsor,amount)
         let entries = subscriptions(consumer)
         let state = fold(keys(entries),Access(entries: [:] as [u32: u64],horizon: 0u64,original: entries,time: now()),prune)
