@@ -177,7 +177,7 @@
       19440
     ],
     "examples/confidential/compliant-token": [
-      46684,
+      46739,
       65999
     ],
     "examples/confidential/factory": [
@@ -277,7 +277,7 @@
       28773
     ],
     "examples/nft-consecutive": [
-      10014,
+      9999,
       12835
     ],
     "examples/nft-enumerable": [
@@ -579,7 +579,7 @@
       9335
     ],
     "examples/confidential/compliant-token": [
-      20437,
+      20492,
       39517
     ],
     "examples/confidential/factory": [
@@ -679,7 +679,7 @@
       11823
     ],
     "examples/nft-consecutive": [
-      5188,
+      5173,
       7774
     ],
     "examples/nft-enumerable": [
@@ -1862,11 +1862,11 @@
     },
     "examples/confidential/compliant-token": {
       "full": [
-        46684,
+        46739,
         65999
       ],
       "core": [
-        20437,
+        20492,
         39517
       ],
       "custom": [
@@ -1879,7 +1879,7 @@
       ],
       "sha256": [
         [
-          "05bbe6952ed784c59e34bfbf5ef6f3683dccc9fd1845dd63f861dba9551516d7"
+          "fa57e8e8cf77c1626cf64e8d9ffb5e1d08c0ae451ffd90fbc0ebf9ea17bd3f39"
         ],
         "132e11c23c901d54adfe46182fc7567a7e14849e8f0ffb902ab7947a75f724c7"
       ]
@@ -2462,11 +2462,11 @@
     },
     "examples/nft-consecutive": {
       "full": [
-        10014,
+        9999,
         12835
       ],
       "core": [
-        5188,
+        5173,
         7774
       ],
       "custom": [
@@ -2479,7 +2479,7 @@
       ],
       "sha256": [
         [
-          "86d94c6f653dac7a75fe552ffbcf93366c17690a8dd25ded464d811edcd9e02e"
+          "e48e8bcb6d6d1113c687230d1755f5db72cd78ac3f09b410ed008e2042f5abe0"
         ],
         "16d79ad2ecb4f62b99f00ace033934bcf084d934757d1819b4c6602666efafa8"
       ]
@@ -5265,100 +5265,100 @@
       509717
     ],
     "examples/confidential/compliant-token \u00b7 grant_role": [
-      688308,
+      688315,
       887778
     ],
     "examples/confidential/compliant-token \u00b7 freeze": [
-      583237,
+      583244,
       751503
     ],
     "examples/confidential/compliant-token \u00b7 unfreeze": [
-      479709,
+      479716,
       621593
     ],
     "examples/confidential/compliant-token \u00b7 set_compliance_config": [
-      593369,
+      593376,
       752276
     ],
     "examples/confidential/compliant-token \u00b7 clawback": [
-      495002,
+      495009,
       640629
     ],
     "examples/confidential/compliant-token \u00b7 force_revoke_spender": [
-      478821,
+      478828,
       621085
     ],
     "examples/confidential/compliant-token \u00b7 register": [
-      574225,
-      714567
+      574232,
+      714711
     ],
     "examples/confidential/compliant-token \u00b7 deposit": [
-      543167,
+      543174,
       701989
     ],
     "examples/confidential/compliant-token \u00b7 merge": [
-      823767,
+      801710,
       992068
     ],
     "examples/confidential/compliant-token \u00b7 clawback_nonce": [
-      501005,
+      501012,
       639289
     ],
     "examples/confidential/compliant-token \u00b7 confidential_balance": [
-      526697,
+      526992,
       673256
     ],
     "examples/confidential/compliant-token \u00b7 confidential_transfer": [
-      1344144,
+      1327603,
       1521914
     ],
     "examples/confidential/compliant-token \u00b7 set_spender": [
-      697909,
+      697772,
       811673
     ],
     "examples/confidential/compliant-token \u00b7 get_spender_delegation": [
-      474896,
+      474903,
       616854
     ],
     "examples/confidential/compliant-token \u00b7 withdraw": [
-      1147193,
+      1147200,
       1304187
     ],
     "examples/confidential/compliant-token \u00b7 revoke_spender": [
-      1058469,
+      1036268,
       1410277
     ],
     "examples/confidential/compliant-token \u00b7 is_spender": [
-      473915,
+      473778,
       614917
     ],
     "examples/confidential/compliant-token \u00b7 compliance_config": [
-      484647,
+      484654,
       631714
     ],
     "examples/confidential/compliant-token \u00b7 is_frozen": [
-      504679,
+      504686,
       661411
     ],
     "examples/confidential/factory \u00b7 deploy_token": [
-      2751189,
-      2899943
+      2751587,
+      2900341
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist": [
-      883282,
-      1026153
+      882562,
+      1025433
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist_and_token": [
-      3476556,
-      3620759
+      3476810,
+      3621013
     ],
     "examples/confidential/factory \u00b7 predict_allowlist_address": [
-      209313,
-      350212
+      209025,
+      349924
     ],
     "examples/confidential/factory \u00b7 predict_token_address": [
-      229529,
-      376511
+      229241,
+      376223
     ],
     "examples/confidential/verifier \u00b7 register_verification_key": [
       579171,
@@ -5837,31 +5837,31 @@
       572363
     ],
     "examples/nft-consecutive \u00b7 mint_range": [
-      662245,
+      662186,
       822500
     ],
     "examples/nft-consecutive \u00b7 approve": [
-      468716,
+      459661,
       601084
     ],
     "examples/nft-consecutive \u00b7 burn_from": [
-      710984,
+      697382,
       884205
     ],
     "examples/nft-consecutive \u00b7 balance": [
-      318975,
+      318916,
       444106
     ],
     "examples/nft-consecutive \u00b7 owner_of": [
-      410401,
+      401346,
       520765
     ],
     "examples/nft-consecutive \u00b7 burn": [
-      628624,
+      614410,
       799546
     ],
     "examples/nft-consecutive \u00b7 transfer": [
-      728117,
+      713903,
       923698
     ],
     "examples/nft-enumerable \u00b7 mint": [
@@ -6821,7 +6821,7 @@
   "summary": {
     "modules": "26.8%",
     "lines": "62.7%",
-    "cpu": "23.9%",
+    "cpu": "24.0%",
     "core": "46.2%"
   }
 }
