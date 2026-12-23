@@ -204,7 +204,7 @@
         return to_be(get(output, 0)) as Bytes32
     }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
-    view fn identity() -> Bytes64 { return concat(bytes(zero()), bytes(zero())) as Bytes64 }
+    view fn identity() -> Bytes64 { return hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000") }
     view fn modulus() -> u256 { return 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001u256 }
     struct Point { x: u256, y: u256 }
     view fn coordinates(p: Bytes64) -> Point {

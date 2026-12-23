@@ -34,17 +34,23 @@ contract StableSwap {
     view fn largest(n: u32, x: u32, i: u32) -> u32 { return if n > x { n } else { x } }
     view fn ten(p: u128, i: u32) -> u128 { return p*10u128 }
     view fn precision() -> u128 { return repeat(fold(get_decimals(),0,largest),1u128,ten) }
-    view fn scale(i: u32) -> u128 {
-        return if exists multipliers { get(read multipliers else trap,i) } else {
-            precision()/repeat(get(get_decimals(),i),1u128,ten)
+    struct Factors { precision: u128, values: [u128] }
+    view fn factor_for(f: Factors, n: u32, i: u32) -> Factors {
+        return Factors(values: push(f.values,f.precision/repeat(n,1u128,ten)), ..f)
+    }
+    // One multiplier per coin, scaling its amounts to the largest precision.
+    view fn factors() -> [u128] {
+        return if exists multipliers { read multipliers else trap } else {
+            fold(get_decimals(),Factors(precision: precision(),values: [] as [u128]),factor_for).values
         }
     }
-    view fn factor_for(v: [u128], n: u32, i: u32) -> [u128] { return push(v,precision()/repeat(n,1u128,ten)) }
-    fn cache_factors() {
-        if !exists multipliers { write multipliers = fold(get_decimals(),[],factor_for) }
+    fn cache_factors() -> [u128] {
+        let m = factors()
+        if !exists multipliers { write multipliers = m }
+        return m
     }
-    view fn adjust(v: [u128], amount: u128, i: u32) -> [u128] { return push(v,amount*scale(i)) }
-    view fn xp(v: [u128]) -> [u128] { return fold(v,[],adjust) }
+    view fn adjust(v: [u128], amount: u128, i: u32) -> [u128] { return vec_set(v,i,get(v,i)*amount) }
+    view fn xp(reserves: [u128]) -> [u128] { return fold(reserves,factors(),adjust) }
     fn plan_amp(x: u128, y: u128, end: u64) {
         write initial = x
         write start_time = ledger_timestamp
@@ -69,8 +75,9 @@ contract StableSwap {
     }
     fn publish_pool(r: [u128]) { call Plane(get_pools_plane()).update(self,'stable',parameters(),xp(r)) }
     pub view fn a() -> u128 {
-        let p = parameters()
-        return ramp(get(p,1),get(p,2),get(p,3),get(p,4))
+        let t1 = (read end_time else trap) as u128
+        let a1 = read target_amp else trap
+        return if ledger_timestamp as u128 >= t1 { a1 } else { ramp(read initial else trap,(read start_time else trap) as u128,a1,t1) }
     }
     pub view fn get_info() -> [Symbol: Any] {
         let m = put([:] as [Symbol: Any],'pool_type',get(interop::values(pool_type()),0))
@@ -121,21 +128,21 @@ contract StableSwap {
     }
     pub fn get_dy(i: u32, j: u32, dx: u128) -> u128 {
         valid(i,j)
-        cache_factors()
+        let m = cache_factors()
         let v = xp(get_reserves())
         let amp = a()
-        let y = solve(vec_set(v,i,get(v,i)+dx*scale(i)),j,amp,invariant(v,amp))
-        return if y == 0u128 { 0u128 } else { after_fee((get(v,j)-y-1u128)/scale(j)) }
+        let y = solve(vec_set(v,i,get(v,i)+dx*get(m,i)),j,amp,invariant(v,amp))
+        return if y == 0u128 { 0u128 } else { after_fee((get(v,j)-y-1u128)/get(m,j)) }
     }
     pub fn get_dx(i: u32, j: u32, dy: u128) -> u128 {
         valid(i,j)
-        cache_factors()
+        let m = cache_factors()
         let v = xp(get_reserves())
         let amp = a()
-        let amount = gross(dy)*scale(j)
+        let amount = gross(dy)*get(m,j)
         check amount < get(v,j) else InsufficientBalance
         let x = solve(vec_set(v,j,get(v,j)-amount),i,amp,invariant(v,amp))
-        return (x-get(v,i)+1u128)/scale(i)
+        return (x-get(v,i)+1u128)/get(m,i)
     }
     pub fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 { return get_dy(in_idx,out_idx,in_amount) }
     pub fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 { return get_dx(in_idx,out_idx,out_amount) }
@@ -188,7 +195,7 @@ contract StableSwap {
         return n+1u128
     }
     pub fn calc_withdraw_one_coin(share_amount: u128, i: u32) -> u128 {
-        cache_factors()
+        let m = cache_factors()
         let v = xp(get_reserves())
         let amp = a()
         let d0 = invariant(v,amp)
@@ -197,7 +204,7 @@ contract StableSwap {
         let next = vec_set(v,i,y)
         let reduced = fold(next,Fees(old: v,next: [] as [u128],d0: d0,d1: d1),deduct).next
         let x = vec_set(reduced,i,get(v,i)-(y-get(reduced,i)))
-        return (get(x,i)-solve(x,i,amp,d1)-1u128)/scale(i)
+        return (get(x,i)-solve(x,i,amp,d1)-1u128)/get(m,i)
     }
     pub fn withdraw_one_coin(user: Address, share_amount: u128, i: u32, min_amount: u128) -> [u128] {
         auth user

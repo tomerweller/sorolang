@@ -160,13 +160,14 @@ fn settle_requested(user: Address, amounts: [u128], n: u128, incoming: bool, req
     } else {
         if !incoming && standard { call Token(id).burn(user,as_i128(n)) }
     }
-    let result = fold(get_tokens(),f,pay)
+    let t = get_tokens()
+    let result = fold(t,f,pay)
     if !incoming && !standard && burn_limit == 0u128 { call Token(id).burn(user,as_i128(n)) }
     if incoming && standard {
         let x = get(requested,0)-get(amounts,0)
         let y = get(requested,1)-get(amounts,1)
-        if x > 0u128 { call Token(get(get_tokens(),0)).transfer(self,user,as_i128(x)) }
-        if y > 0u128 { call Token(get(get_tokens(),1)).transfer(self,user,as_i128(y)) }
+        if x > 0u128 { call Token(get(t,0)).transfer(self,user,as_i128(x)) }
+        if y > 0u128 { call Token(get(t,1)).transfer(self,user,as_i128(y)) }
         store_reserves([get(result.next,0)-x,get(result.next,1)-y])
     } else { store_reserves(result.next) }
     write supply = if incoming { s+n } else { s-n }
@@ -174,7 +175,6 @@ fn settle_requested(user: Address, amounts: [u128], n: u128, incoming: bool, req
     working(user,if incoming { balance+n } else { balance-n })
     backfill_plane_data()
     let tag = if incoming { 'deposit_liquidity' } else { 'withdraw_liquidity' }
-    let t = get_tokens()
     let data = fold(amounts,[as_i128(n)],signed_amount)
     if len(t) == 2 { emit(topics: [tag,get(t,0),get(t,1)],data: data) }
     if len(t) == 3 { emit(topics: [tag,get(t,0),get(t,1),get(t,2)],data: data) }

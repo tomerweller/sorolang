@@ -64,8 +64,9 @@ contract LiquidityPool {
         let y = get(desired_amounts,1)
         let s = get_total_shares()
         check s > 0u128 || (x > 0u128 && y > 0u128) else AllCoinsRequired
-        let a = get(get_reserves(),0)
-        let b = get(get_reserves(),1)
+        let r = get_reserves()
+        let a = get(r,0)
+        let b = get(r,1)
         let q = if s == 0u128 { y } else { ratio(x,b,a) }
         let dx = if q <= y { x } else { ratio(y,a,b) }
         let dy = if q <= y { q } else { y }

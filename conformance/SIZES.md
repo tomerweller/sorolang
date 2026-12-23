@@ -50,7 +50,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `workspace/contract_b` | 268 / 688 | -61.0% | 135 / 357 | -62.2% | 133 / 331 | 101 / 101 |
 | `examples/confidential/allowlist-policy` | 13,849 / 17,057 | -18.8% | 4,095 / 7,068 | -42.1% | 9,754 / 9,989 | 9,722 / 9,722 |
 | `examples/confidential/auditor` | 14,419 / 19,440 | -25.8% | 4,549 / 9,335 | -51.3% | 9,870 / 10,105 | 9,838 / 9,838 |
-| `examples/confidential/compliant-token` | 46,684 / 65,999 | -29.3% | 20,437 / 39,517 | -48.3% | 26,247 / 26,482 | 26,215 / 26,215 |
+| `examples/confidential/compliant-token` | 46,739 / 65,999 | -29.2% | 20,492 / 39,517 | -48.1% | 26,247 / 26,482 | 26,215 / 26,215 |
 | `examples/confidential/factory` | 5,613 / 7,092 | -20.9% | 1,287 / 2,531 | -49.2% | 4,326 / 4,561 | 4,294 / 4,294 |
 | `examples/confidential/verifier` | 29,890 / 39,701 | -24.7% | 18,420 / 27,996 | -34.2% | 11,470 / 11,705 | 11,438 / 11,438 |
 | `examples/fee-forwarder-permissioned` | 15,982 / 20,728 | -22.9% | 5,464 / 9,975 | -45.2% | 10,518 / 10,753 | 10,486 / 10,486 |
@@ -75,7 +75,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `examples/multisig-smart-account/webauthn-verifier` | 6,856 / 12,290 | -44.2% | 4,586 / 9,785 | -53.1% | 2,270 / 2,505 | 2,238 / 2,238 |
 | `examples/multisig-smart-account/weighted-threshold-policy` | 12,028 / 16,289 | -26.2% | 4,410 / 8,436 | -47.7% | 7,618 / 7,853 | 7,586 / 7,586 |
 | `examples/nft-access-control` | 23,464 / 28,773 | -18.5% | 6,749 / 11,823 | -42.9% | 16,715 / 16,950 | 16,683 / 16,683 |
-| `examples/nft-consecutive` | 10,014 / 12,835 | -22.0% | 5,188 / 7,774 | -33.3% | 4,826 / 5,061 | 4,794 / 4,794 |
+| `examples/nft-consecutive` | 9,999 / 12,835 | -22.1% | 5,173 / 7,774 | -33.5% | 4,826 / 5,061 | 4,794 / 4,794 |
 | `examples/nft-enumerable` | 15,187 / 18,983 | -20.0% | 4,229 / 7,790 | -45.7% | 10,958 / 11,193 | 10,926 / 10,926 |
 | `examples/nft-royalties` | 25,850 / 31,580 | -18.1% | 8,239 / 13,734 | -40.0% | 17,611 / 17,846 | 17,579 / 17,579 |
 | `examples/nft-sequential-minting` | 12,622 / 15,870 | -20.5% | 3,172 / 6,185 | -48.7% | 9,450 / 9,685 | 9,418 / 9,418 |
