@@ -263,7 +263,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     pub view fn compliance_config() -> ComplianceConfig? {
-        return if exists settings { some(read settings else NotConfigured) } else { none as ComplianceConfig? }
+        return read settings
     }
     pub fn set_compliance_config(config: ComplianceConfig, operator: Address) {
         authorize(operator, 'config_manager')

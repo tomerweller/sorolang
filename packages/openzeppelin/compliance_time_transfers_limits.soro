@@ -67,8 +67,9 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token whose limits are queried.
     pub fn get_time_transfer_limits(token: Address) -> [TransferLimit] {
-        if exists windows[token] { extend windows[token] to 518400 threshold 501120 }
-        return read windows[token] ?? [] as [TransferLimit]
+        let stored = read windows[token]
+        if is_some(stored) { extend windows[token] to 518400 threshold 501120 }
+        return stored ?? [] as [TransferLimit]
     }
     /// Returns the transfer counter tracked for `identity` within the
     /// `limit_duration` window under `token`.
@@ -81,8 +82,9 @@
     /// * `limit_duration` - The window duration in ledgers.
     pub fn get_transfer_counter(token: Address, identity: Address, limit_duration: u32) -> TransferCounter {
         let key = TransferCounterKey(token: token, identity: identity, limit_duration: limit_duration)
-        if exists counters[key] { extend counters[key] to 518400 threshold 501120 }
-        return read counters[key] ?? TransferCounter(value: 0i128, deadline: 0)
+        let stored = read counters[key]
+        if is_some(stored) { extend counters[key] to 518400 threshold 501120 }
+        return stored ?? TransferCounter(value: 0i128, deadline: 0)
     }
     view fn find(s: Search, limit: TransferLimit, i: u32) -> Search {
         return if limit.limit_duration == s.duration { Search(duration: s.duration, index: i) } else { s }

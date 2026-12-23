@@ -113,8 +113,9 @@ contract TimelockController {
     /// * `e` - Access to the Soroban environment.
     /// * `operation_id` - The unique identifier of the operation.
     pub fn get_operation_ledger(operation_id: Bytes32) -> u32 {
-        if exists ready[operation_id] { extend ready[operation_id] to 518400 threshold 501120 }
-        return read ready[operation_id] ?? 0
+        let stored = read ready[operation_id]
+        if is_some(stored) { extend ready[operation_id] to 518400 threshold 501120 }
+        return stored ?? 0
     }
     /// Returns the current state of an operation.
     ///

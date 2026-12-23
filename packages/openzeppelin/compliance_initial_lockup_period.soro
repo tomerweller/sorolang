@@ -56,8 +56,9 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn get_lockup_period(token: Address) -> u32 {
-        if exists periods[token] { extend periods[token] to 518400 threshold 501120 }
-        return read periods[token] ?? 0
+        let stored = read periods[token]
+        if is_some(stored) { extend periods[token] to 518400 threshold 501120 }
+        return stored ?? 0
     }
     view fn empty_details() -> LockedDetails { return LockedDetails(total_locked: 0i128, locks: [] as [LockedTokens]) }
     /// Returns the lock entries and their aggregate tracked for `wallet`
@@ -69,8 +70,9 @@
     /// * `token` - The token address.
     /// * `wallet` - The wallet address.
     pub fn get_locked_details(token: Address, wallet: Address) -> LockedDetails {
-        if exists schedules[token, wallet] { extend schedules[token, wallet] to 518400 threshold 501120 }
-        return read schedules[token, wallet] ?? empty_details()
+        let stored = read schedules[token, wallet]
+        if is_some(stored) { extend schedules[token, wallet] to 518400 threshold 501120 }
+        return stored ?? empty_details()
     }
     /// Returns `true` when the preset phase for `token` has been finalized.
     ///

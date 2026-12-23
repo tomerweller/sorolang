@@ -62,8 +62,9 @@ contract OzFungible {
     ///
     /// * `e` - Access to the Soroban environment.
     pub fn total_supply() -> i128 {
-        if exists supply { extend supply to 518400 threshold 501120 }
-        return read supply ?? 0i128
+        let stored = read supply
+        if is_some(stored) { extend supply to 518400 threshold 501120 }
+        return stored ?? 0i128
     }
     /// Returns the amount of tokens held by `account`.
     ///
@@ -72,8 +73,9 @@ contract OzFungible {
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address for which the balance is being queried.
     pub fn balance(account: Address) -> i128 {
-        if exists balances[account] { extend balances[account] to 518400 threshold 501120 }
-        return read balances[account] ?? 0i128
+        let stored = read balances[account]
+        if is_some(stored) { extend balances[account] to 518400 threshold 501120 }
+        return stored ?? 0i128
     }
     view fn add(before: i128, amount: i128) -> i128 {
         // Nonnegative balances and amounts below 2^54 fit even after addition.

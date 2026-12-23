@@ -40,8 +40,9 @@
     /// * `e` - The Soroban environment.
     /// * `topic` - The claim topic to filter by.
     pub fn get_claim_ids_by_topic(topic: u32) -> [Bytes32] {
-        if exists indices[topic] { extend indices[topic] to 518400 threshold 501120 }
-        return read indices[topic] ?? [] as [Bytes32]
+        let stored = read indices[topic]
+        if is_some(stored) { extend indices[topic] to 518400 threshold 501120 }
+        return stored ?? [] as [Bytes32]
     }
     /// Retrieves a claim by its ID.
     ///

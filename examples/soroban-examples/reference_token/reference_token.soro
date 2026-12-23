@@ -29,8 +29,9 @@ contract ReferenceToken {
     fn renew() { extend instance to 120960 threshold 103680 }
     fn renew_balance(id: Address) { extend balances[id] to 518400 threshold 501120 }
     fn read(id: Address) -> i128 {
-        if exists balances[id] { renew_balance(id) }
-        return read balances[id] ?? 0i128
+        let stored = read balances[id]
+        if is_some(stored) { renew_balance(id) }
+        return stored ?? 0i128
     }
     fn credit(to: Address, amount: i128) {
         write balances[to] = read(to) + amount

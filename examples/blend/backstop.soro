@@ -215,7 +215,7 @@ contract Backstop {
         return amount
     }
     fn pending(pool: Address) -> RzEmissions {
-        return if exists accrued[pool] { read accrued[pool] else trap } else { RzEmissions(accrued: 0i128, last_time: 0u64) }
+        return read accrued[pool] ?? RzEmissions(accrued: 0i128, last_time: 0u64)
     }
     fn set_pending(pool: Address, data: RzEmissions) {
         write accrued[pool] = data
@@ -314,7 +314,7 @@ contract Backstop {
         return if exists stream[pool] { account(PoolUserKey(pool: pool, user: user), advance(pool, p).index, u.shares, claiming) } else { 0i128 }
     }
     fn account(key: PoolUserKey, index: i128, shares: i128, claiming: bool) -> i128 {
-        let old = if exists earned[key] { read earned[key] else trap } else { UserEmissionData(index: 0i128, accrued: 0i128) }
+        let old = read earned[key] ?? UserEmissionData(index: 0i128, accrued: 0i128)
         check shares == 0i128 || index >= old.index else NegativeAmountError
         let amount = old.accrued + shares * (index - old.index) / 100000000000000i128
         write earned[key] = UserEmissionData(index: index, accrued: if claiming { 0i128 } else { amount })

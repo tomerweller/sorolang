@@ -328,8 +328,9 @@ contract OzGovernor {
         return found
     }
     fn counts(id: Bytes32) -> Counts {
-        if exists votes[id] { extend votes[id] to 518400 threshold 501120 }
-        return read votes[id] ?? Counts(against_votes: 0u128, for_votes: 0u128, abstain_votes: 0u128)
+        let stored = read votes[id]
+        if is_some(stored) { extend votes[id] to 518400 threshold 501120 }
+        return stored ?? Counts(against_votes: 0u128, for_votes: 0u128, abstain_votes: 0u128)
     }
     view fn add(a: u128, b: u128) -> u128 {
         check a <= 340282366920938463463374607431768211455u128 - b else MathOverflow

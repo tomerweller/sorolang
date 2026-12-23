@@ -18,8 +18,9 @@
     temporary approvals[id: u32]: ApprovalData key ['Approval', id]
     temporary operators[owner: Address, operator: Address]: u32 key ['ApprovalForAll', owner, operator]
     pub fn balance(owner: Address) -> u32 {
-        if exists balances[owner] { extend balances[owner] to 518400 threshold 501120 }
-        return read balances[owner] ?? 0
+        let stored = read balances[owner]
+        if is_some(stored) { extend balances[owner] to 518400 threshold 501120 }
+        return stored ?? 0
     }
     fn credit(to: Address, amount: u32) {
         let n = balance(to)
@@ -27,8 +28,9 @@
         write balances[to] = n + amount
     }
     fn is_burned(id: u32) -> bool {
-        if exists burned[id] { extend burned[id] to 518400 threshold 501120 }
-        return read burned[id] ?? false
+        let stored = read burned[id]
+        if is_some(stored) { extend burned[id] to 518400 threshold 501120 }
+        return stored ?? false
     }
     fn exists(id: u32) { check !is_burned(id) && id < (read next ?? 0) else NonExistentToken }
     // Each bit marks the inclusive end of an ownership range, most

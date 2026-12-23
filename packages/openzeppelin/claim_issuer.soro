@@ -37,8 +37,9 @@
     persistent nonces[identity: Address, topic: u32]: u32 key ['ClaimNonce', identity, topic]
     persistent revoked[hash: Bytes32]: bool key ['RevokedClaim', hash]
     fn has_key(key: SigningKey, topic: u32) -> bool {
-        if exists topics[topic] { extend topics[topic] to 518400 threshold 501120 }
-        return contains(read topics[topic] ?? [] as [SigningKey], key)
+        let stored = read topics[topic]
+        if is_some(stored) { extend topics[topic] to 518400 threshold 501120 }
+        return contains(stored ?? [] as [SigningKey], key)
     }
     view fn by_registry(s: RegistrySearch, pair: Registration, i: u32) -> RegistrySearch {
         return RegistrySearch(registry: s.registry, found: s.found || get(pair, 1) == s.registry)
@@ -47,8 +48,9 @@
         return TopicSearch(topic: s.topic, found: s.found || get(pair, 0) == s.topic)
     }
     fn has_registry(key: SigningKey, registry: Address) -> bool {
-        if exists pairs[key] { extend pairs[key] to 518400 threshold 501120 }
-        let entries = read pairs[key] ?? [] as [Registration]
+        let stored = read pairs[key]
+        if is_some(stored) { extend pairs[key] to 518400 threshold 501120 }
+        let entries = stored ?? [] as [Registration]
         return fold(entries, RegistrySearch(registry: registry, found: false), by_registry).found
     }
     pub fn is_key_allowed(public_key: Bytes, registry: Address, claim_topic: u32) -> bool {
@@ -106,10 +108,12 @@
         // separate domain and bind the nonce, network and issuer address.
         let prefix = concat(concat(bytes(network_id), interop::to_xdr(self)), concat(interop::to_xdr(identity), word(claim_topic)))
         let id = keccak256(concat(bytes(hex("02")), concat(prefix, claim_data)))
-        if exists revoked[id] { extend revoked[id] to 518400 threshold 501120 }
-        check !(read revoked[id] ?? false) else NotAllowed
-        if exists nonces[identity, claim_topic] { extend nonces[identity, claim_topic] to 518400 threshold 501120 }
-        let nonce = read nonces[identity, claim_topic] ?? 0
+        let flag = read revoked[id]
+        if is_some(flag) { extend revoked[id] to 518400 threshold 501120 }
+        check !(flag ?? false) else NotAllowed
+        let count = read nonces[identity, claim_topic]
+        if is_some(count) { extend nonces[identity, claim_topic] to 518400 threshold 501120 }
+        let nonce = count ?? 0
         let message = concat(concat(bytes(hex("01")), prefix), concat(word(nonce), claim_data))
         verify_ed25519(key as Bytes32, message, slice(sig_data, 32, 96) as Bytes64)
     }

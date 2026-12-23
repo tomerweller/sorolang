@@ -95,7 +95,7 @@ and 40 MiB memory. Required WASM SHA-256:
 
 - Canonical: `554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726`
 - Historical 0.1.0 control: `0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc`
-- Soro: `bea0dd4907403303c31ae1430990b8104c61e226403fb3c7d7f67cbc0cf7df43`
+- Soro: `c3798c575ac76757acea0ae69808b694396f0713ba5baf7975156bb071b9b908`
 
 | Zero-based root ordinal | (log, public inputs, offset) | SHA-256 of stored key ‖ public inputs ‖ proof |
 | --- | --- | --- |
@@ -141,11 +141,11 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 | Proof | `36831e08bda915dceb1f44dd9d687ba9013c3edc34b51f0e4e339f30a9fca999` |
 | Verifier argument XDR | `d282dc877f8559767d5af3890e080f83bb1b1a03c53318134949539010b1ef1b` |
 | SAC argument XDR | `fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f` |
-| Complete ordered role records (compact sorted JSON) | `587b3ecd284be59e1fd5f5760d365a09fe7241512698f16afeafa2a1f12298cc` |
+| Complete ordered role records (compact sorted JSON) | `b0820209e26db3fc17e8ea7fb8fd52f238525a2d992ba54dc2a4869fd9ff1382` |
 | Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
 | Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
-| Reviewed graph journal | `3dac7a14f1b8c2bb98a57b10bc9a95eb2060f914529b41061e40765fb967c4d6` |
-| Graph journal with the child decision recorded | `f265e6a1c3cf40ade0656f2abe8f5879d8724ba195260e81e3f12450e8409c80` |
+| Reviewed graph journal | `faa067d488c73ab637c522dc9a851c3863d00aacfb612172d1c3a0046e687b50` |
+| Graph journal with the child decision recorded | `72ce95434676c83fe9df5af5b30e24ba6387ee9ad9fd4bb0fc0a5f75a6eed8c8` |
 
 Require successful `Void` transfer and root, unchanged expected signer
 tree, events, storage, TTLs and subsequent balances, and root peaks of
@@ -192,7 +192,8 @@ to earlier releases. The replaced pins are:
   digests include its hash. The decision of 17 December gives the new values,
   except for its two digests of the evidence reviewed that day. The
   fixed-shape validation compiler change of 23 December refreshed these pins
-  and journals again; all bound checks still pass.
+  and journals again, as did the single storage reads added to the shared
+  modules that day; all bound checks still pass.
 - The standalone UltraHonk module: 97 `EXACT` and four `APPROVED_DIFFERENCE`.
 - The `account` module: 11 `EXACT` and 14 `APPROVED_DIFFERENCE`.
 - The `alloc` module: 222 `EXACT` and 21 `APPROVED_DIFFERENCE`. The user

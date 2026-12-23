@@ -12,8 +12,9 @@ pub view fn decimals() -> u32 { return (read metadata else trap).decimal }
 pub view fn name() -> String { return (read metadata else trap).name }
 pub view fn symbol() -> String { return (read metadata else trap).symbol }
 fn read_balance(id: Address) -> i128 {
-    if exists balances[id] { keep(id) }
-    return read balances[id] ?? 0i128
+    let stored = read balances[id]
+    if is_some(stored) { keep(id) }
+    return stored ?? 0i128
 }
 pub fn balance(id: Address) -> i128 {
     bump()
