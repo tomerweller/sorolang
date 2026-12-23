@@ -110,3 +110,45 @@ test "test_remove_liquidity_imbalance" {
     assert get_total_shares() == 97635378u128
     assert get_reserves() == [95000000u128,10000000u128]
 }
+
+test "coins with different decimals share the largest precision" {
+    mock auth
+    let coins = [address(1),address(2),address(5)]
+    let p = address(3)
+    let u = address(4)
+    deploy(p,"plane.soro")
+    assert init_pools_plane(p) == unit
+    mock(get(coins,0),'decimals',[],6)
+    mock(get(coins,1),'decimals',[],18)
+    mock(get(coins,2),'decimals',[],7)
+    assert initialize(u,[u,u,u,u,[]],u,wasm_hash("token.soro"),coins,100u128,30) == unit
+    let amounts = [2000000u128,3000000000000000000u128,25000000u128]
+    mock(get(coins,0),'transfer',[u,self,2000000i128],unit)
+    mock(get(coins,1),'transfer',[u,self,3000000000000000000i128],unit)
+    mock(get(coins,2),'transfer',[u,self,25000000i128],unit)
+    assert deposit(u,amounts,0u128) == [amounts,7498969210933400911u128]
+    // Quotes agree before and after the multipliers are cached.
+    let value = get_virtual_price()
+    let quote = calc_token_amount(amounts,true)
+    assert get_dy(0,1,1000000u128) == 996999999999999999u128
+    assert get_dx(1,2,10000000u128) == 1009504061701603785u128
+    assert get_virtual_price() == value
+    assert calc_token_amount(amounts,true) == quote
+    assert calc_withdraw_one_coin(1000000000000000000u128,2) == 9967582u128
+}
+
+test "the largest precision fits 38 powers of ten" {
+    mock auth
+    let coins = [address(1),address(2)]
+    let p = address(3)
+    let u = address(4)
+    deploy(p,"plane.soro")
+    assert init_pools_plane(p) == unit
+    mock(address(1),'decimals',[],39)
+    mock(address(2),'decimals',[],39)
+    assert fails(initialize(u,[u,u,u,u,[]],u,wasm_hash("token.soro"),coins,100u128,30)) == xdr("000000020000000100000006")
+    mock(address(1),'decimals',[],38)
+    mock(address(2),'decimals',[],37)
+    assert initialize(u,[u,u,u,u,[]],u,wasm_hash("token.soro"),coins,100u128,30) == unit
+    assert get_decimals() == [38,37]
+}
