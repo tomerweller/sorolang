@@ -69,32 +69,33 @@ impl Lower<'_> {
         let ScVal::Vec(Some(rows)) = ScVal::from_xdr(data, Limits::none()).unwrap() else {
             unreachable!()
         };
-        // The four-argument vector helper uses the first four scratch words.
+        // Building a row uses the first four scratch words.
         // Park each completed row above them until we build the outer vector.
         const WIDTH: usize = 4;
-        *self.scratch = (*self.scratch).max((WIDTH + rows.len()) * 8);
+        self.scratch(WIDTH + rows.len());
         for (i, row) in rows.iter().enumerate() {
             let ScVal::Vec(Some(cols)) = row else {
                 unreachable!()
             };
             assert_eq!(cols.len(), WIDTH);
-            self.ops.push(Op::Scratch((WIDTH + i) * 8));
-            for col in cols.iter() {
+            self.push(I::I32Const(((WIDTH + i) * 8) as i32));
+            self.aggregate(Conversion::Key(WIDTH as u32), |lower, j| {
+                let col = &cols[j];
                 let ScVal::U256(p) = col else { unreachable!() };
                 if *p == Default::default() {
-                    self.push(I::I64Const(12));
+                    lower.push(I::I64Const(12));
                 } else {
                     for limb in [p.hi_hi, p.hi_lo, p.lo_hi, p.lo_lo] {
-                        self.push(I::I64Const(limb as i64));
+                        lower.push(I::I64Const(limb as i64));
                     }
-                    self.host("obj_from_u256_pieces");
+                    lower.host("obj_from_u256_pieces");
                 }
-            }
-            self.ops.push(Op::Convert(Conversion::Key(WIDTH as u32)));
+                Ok(())
+            })
+            .unwrap();
             self.push(I::I64Store(mem(0)));
         }
-        self.ops.push(Op::ScratchVal(WIDTH * 8));
-        self.push(val(rows.len()));
+        self.seq([val(WIDTH * 8), val(rows.len())]);
         self.host("vec_new_from_linear_memory");
     }
 
@@ -264,8 +265,8 @@ impl Lower<'_> {
                     let v = self.slot();
                     self.push(I::LocalSet(v));
                     self.unbox_word(v, true);
-                    self.seq([I::LocalTee(v), I::I64Const(63), I::I64ShrS, I::LocalGet(v)]);
-                    self.host("obj_from_i128_pieces");
+                    self.push(I::LocalSet(v));
+                    self.box_signed(v);
                 } else {
                     let v = self.slot();
                     self.push(I::LocalSet(v));
@@ -296,31 +297,24 @@ impl Lower<'_> {
                 self.ops.push(Op::Convert(Conversion::Product));
             }
             B::AsI128 => {
-                let value = self.slot();
-                let high = self.slot();
                 self.expr(&a[0])?;
-                // Small unsigned values have one more payload bit than small
-                // signed values. Let the host choose the result representation.
+                // One mask tests the tag and that the value is below 2^55,
+                // where a small u128 becomes a small i128 by its tag alone.
+                let v = self.slot();
                 self.seq([
-                    I::LocalTee(value),
-                    I::I64Const(255),
+                    I::LocalTee(v),
+                    I::I64Const(i64::MIN | 255),
                     I::I64And,
                     I::I64Const(10),
                     I::I64Eq,
                     I::If(BlockType::Result(I64)),
-                    I::I64Const(0),
-                    I::LocalGet(value),
-                    I::I64Const(8),
-                    I::I64ShrU,
+                    I::LocalGet(v),
+                    I::I64Const(1),
+                    I::I64Add,
+                    I::Else,
+                    I::LocalGet(v),
                 ]);
-                self.host("obj_from_i128_pieces");
-                self.seq([I::Else, I::LocalGet(value)]);
-                self.host("obj_to_u128_hi64");
-                self.seq([I::LocalTee(high), I::I64Const(0), I::I64LtS]);
-                self.trap_if();
-                self.seq([I::LocalGet(high), I::LocalGet(value)]);
-                self.host("obj_to_u128_lo64");
-                self.host("obj_from_i128_pieces");
+                self.ops.push(Op::Convert(Conversion::ToSigned));
                 self.push(I::End);
             }
             B::AsU256 | B::AsI256 | B::NarrowU128 | B::NarrowI128 => {
@@ -447,7 +441,11 @@ impl Lower<'_> {
                 self.box_u64(v);
                 self.push(I::End);
             }
-            B::EmptyVec => self.host("vec_new"),
+            B::EmptyVec => self.vector_of(&[])?,
+            B::EmptyMap if self.bulk => {
+                self.seq([val(0), val(0), val(0)]);
+                self.host("map_new_from_linear_memory");
+            }
             B::EmptyMap => self.host("map_new"),
             B::Project(index) => {
                 // A host tuple is a vector. Check its arity and all fields,
@@ -704,13 +702,7 @@ impl Lower<'_> {
             B::Timestamp => self.host("get_ledger_timestamp"),
             B::Network => self.host("get_ledger_network_id"),
             B::Unit | B::VoidVal => self.push(I::I64Const(2)),
-            B::Vec | B::Values => {
-                self.host("vec_new");
-                for arg in a {
-                    self.expr(arg)?;
-                    self.host("vec_push_back")
-                }
-            }
+            B::Vec | B::Values => self.vector_of(a)?,
             B::Optional => {
                 self.read_data(e, false)?;
             }
@@ -767,15 +759,17 @@ impl Lower<'_> {
                         return Ok(());
                     }
                 }
+                // A loop's body is paid for on every arrival, even the one that
+                // only leaves. Keep it in an arm of its own.
                 self.seq([
                     I::I64Const(4),
                     I::LocalSet(index),
-                    I::Block(BlockType::Empty),
                     I::Loop(BlockType::Empty),
                     I::LocalGet(index),
                     I::LocalGet(limit),
+                    I::I64LtU,
+                    I::If(BlockType::Empty),
                 ]);
-                self.seq([I::I64GeU, I::BrIf(1)]);
                 let callback = |name: &str| {
                     self.contract
                         .functions
@@ -788,7 +782,7 @@ impl Lower<'_> {
                     let predicate = callback(&a[2].op);
                     self.seq([I::LocalGet(acc), I::LocalGet(index)]);
                     self.ops.push(Op::LocalCall(predicate));
-                    self.seq([I::I64Eqz, I::BrIf(1)]);
+                    self.seq([I::I64Eqz, I::BrIf(0)]);
                 }
                 self.push(I::LocalGet(acc));
                 if bytes {
@@ -820,7 +814,7 @@ impl Lower<'_> {
                     I::I64Const(1 << 32),
                     I::I64Add,
                     I::LocalSet(index),
-                    I::Br(0),
+                    I::Br(1),
                     I::End,
                     I::End,
                     I::LocalGet(acc),
@@ -1123,8 +1117,8 @@ impl Lower<'_> {
         // The argument has already been evaluated. No other guest code runs
         // before the host copies the result, so the buffer can be reused.
         if self.contract.local_records.is_empty() && !self.arithmetic.contains_key("range:buffer") {
-            *self.scratch = (*self.scratch).max(1);
-            self.ops.push(Op::Scratch(0));
+            // Any length may follow, so start past all static memory.
+            self.ops.push(Op::End);
         } else {
             self.push(I::GlobalGet(0));
         }
@@ -1177,10 +1171,8 @@ impl Lower<'_> {
         let alphabet = self.literals.len();
         self.literals
             .extend(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
-        let input = self.literals.len();
-        let output = input + 33;
-        self.literals.resize(output + 43, 0xff);
-        self.literals[input + 32] = 0;
+        let input = self.buffer(33);
+        let output = self.buffer(43);
         let (i, bit, j) = (self.slot(), self.slot(), self.slot());
         self.seq([val(0), val(input), val(32)]);
         self.host("bytes_copy_to_linear_memory");
@@ -1234,8 +1226,7 @@ impl Lower<'_> {
     // Copy immutable input in chunks instead of crossing the host boundary
     // for every byte. Each fold site owns a buffer, including nested folds.
     fn fold_byte(&mut self, items: u32, index: u32, limit: u32) {
-        let pos = self.literals.len();
-        self.literals.resize(pos + 128, 0xff);
+        let pos = self.buffer(128);
         let offset = self.slot();
         let left = self.slot();
         let chunk = (128i64 << 32) | 4;
@@ -1291,8 +1282,7 @@ impl Lower<'_> {
         let p = self.literals.len();
         self.literals
             .extend((0..n).map(|i| u8::from_str_radix(&modulus[2 * i..2 * i + 2], 16).unwrap()));
-        let buf = p + n;
-        self.literals.resize(buf + 2 * n, 0xff);
+        let buf = self.buffer(2 * n);
         let (original, i, diff, any, nonzero) = (
             self.slot(),
             self.slot(),

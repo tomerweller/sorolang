@@ -35,6 +35,7 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
     })
 }
 mod local;
+pub(crate) use local::infer as infer_local;
 mod types;
 use types::valid_type;
 pub use types::{Shape, Type};

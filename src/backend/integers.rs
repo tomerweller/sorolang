@@ -139,6 +139,32 @@ impl Lower<'_> {
         self.push(I::End);
     }
 
+    /// Box a raw i64 as i128, as an immediate whenever it fits.
+    pub(super) fn box_signed(&mut self, slot: u32) {
+        self.seq([
+            I::LocalGet(slot),
+            I::I64Const(8),
+            I::I64Shl,
+            I::I64Const(8),
+            I::I64ShrS,
+            I::LocalGet(slot),
+            I::I64Eq,
+            I::If(BlockType::Result(I64)),
+            I::LocalGet(slot),
+            I::I64Const(8),
+            I::I64Shl,
+            I::I64Const(11),
+            I::I64Or,
+            I::Else,
+            I::LocalGet(slot),
+            I::I64Const(63),
+            I::I64ShrS,
+            I::LocalGet(slot),
+        ]);
+        self.host("obj_from_i128_pieces");
+        self.push(I::End);
+    }
+
     // A shared helper per operation. Unbox both operands before using native
     // WASM instructions; the two parameters now hold raw words, not Vals.
     pub(super) fn word64(&mut self, op: char, signed: bool) {
@@ -203,15 +229,11 @@ impl Lower<'_> {
             }
             _ => {}
         }
-        if !signed && self.arithmetic.contains_key("u64:chain") {
+        if !signed {
             self.box_u64(r);
         } else {
             self.push(I::LocalGet(r));
-            self.host(if signed {
-                "obj_from_i64"
-            } else {
-                "obj_from_u64"
-            });
+            self.host("obj_from_i64");
         }
     }
 }

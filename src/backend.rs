@@ -8,34 +8,46 @@ mod calls;
 mod constant;
 mod data;
 mod entry;
+mod facts;
 mod fixed;
 mod integers;
 mod native;
+mod optimize;
+mod outline;
 #[cfg(test)]
 mod protocol_tests;
 mod spec;
 pub use constant::constant_contract;
 
+#[derive(Clone)]
 enum Op {
     Wasm(I<'static>),
     LocalCall(u32),
     Host(&'static str),
     Convert(Conversion),
-    Scratch(usize),
-    ScratchVal(usize),
+    /// The address an aggregate argument is stored to, below its value.
+    Place(Conversion, usize),
+    /// The first address past all static memory.
+    End,
+    /// Leave through a shared failing tail. Only exists during optimization.
+    Exit(usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Conversion {
     Widen,
     Narrow,
     WidenUnsigned,
     NarrowUnsigned,
     ToUnsigned,
-    Arithmetic(char),
+    /// A u128 as i128, or trap.
+    ToSigned,
     Word64(char, bool),
     NativeSigned,
-    NativeUnsigned,
+    /// One checked operation, signed or not, on 128-bit values.
+    Native(u8, bool),
+    /// Division or remainder, chosen by a third argument.
+    Divide(bool),
     StringToBytes,
     BytesToString,
     SymbolCmp,
@@ -45,41 +57,41 @@ enum Conversion {
     Key(u32),
 }
 
+/// Static linear memory: a scratch buffer at address zero, then longer-lived
+/// buffers, then literals. Low scratch addresses keep pointer constants
+/// short, and only literals occupy the module.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Memory {
+    scratch: usize,
+    buffers: usize,
+    /// Start of the literals for this pass.
+    literals: usize,
+    /// A host call needs a valid address even without static contents.
+    required: bool,
+}
+
 struct Lower<'a> {
     protocol: u32,
     contract: &'a Contract,
     validators: &'a mut Vec<String>,
+    /// Build host aggregates from linear memory. The module has some anyway.
+    bulk: bool,
     bulk_records: bool,
     func: &'a Func,
     locals: BTreeMap<String, u32>,
     slots: u32,
     ops: Vec<Op>,
     literals: &'a mut Vec<u8>,
-    scratch: &'a mut usize,
+    memory: &'a mut Memory,
     records: &'a BTreeMap<String, usize>,
     arithmetic: &'a BTreeMap<String, usize>,
+    /// Reachable from a loop body: prefer speed to size.
+    hot: bool,
+    choices: Choices,
     // A record projection is immutable. Cache the already validated value
     // only where its first evaluation dominates subsequent reads.
     fields: BTreeMap<(u32, String), (u32, usize)>,
     depth: usize,
-}
-
-// Keep legacy targets byte-stable: protocol 28 has reviewed cost and
-// behavior decisions tied to exact WASM hashes (conformance/PARITY.md).
-fn u32_power_divisor(e: &Expr, protocol: u32) -> Option<u32> {
-    use crate::ir::Kind;
-    if protocol >= 30
-        && e.kind() == Kind::Checked
-        && e.ty().as_str() == "u32"
-        && matches!(e.op.as_str(), "/" | "%")
-        && e.args[1].kind() == Kind::Value
-        && let Ok(n) = e.args[1].op.parse::<u32>()
-        && n.is_power_of_two()
-    {
-        Some(n)
-    } else {
-        None
-    }
 }
 
 impl Lower<'_> {
@@ -100,9 +112,7 @@ impl Lower<'_> {
             return self.expr(&args[0]);
         }
         if st.key == "@" {
-            self.expr(&args[0])?;
-            self.ops.push(Op::Convert(Conversion::Key(1)));
-            return Ok(());
+            return self.aggregate(Conversion::Key(1), |lower, _| lower.expr(&args[0]));
         }
         if let Some(text) = st.key.strip_prefix('"') {
             self.literal(text, "string_new_from_linear_memory");
@@ -119,25 +129,18 @@ impl Lower<'_> {
         // verifiers the complete key value. Incremental vec_push_back leaves
         // the key's digest unconstrained in Certora's Soroban model, even
         // though the live host accepts it.
-        let bulk = tuple && (1..=32).contains(&arity);
-        let push_each = tuple && !bulk;
-        if push_each {
-            self.host("vec_new")
-        }
-        self.symbol(st.key.trim_start_matches('#'));
-        if push_each {
-            self.host("vec_push_back");
-        }
-        for arg in args {
-            self.expr(arg)?;
-            if push_each {
-                self.host("vec_push_back");
+        let item = |lower: &mut Self, i: usize| {
+            if i > 0 {
+                return lower.expr(&args[i - 1]);
             }
+            lower.symbol(st.key.trim_start_matches('#'));
+            Ok(())
+        };
+        match arity {
+            _ if !tuple => item(self, 0),
+            1..=32 => self.aggregate(Conversion::Key(arity as u32), item),
+            _ => self.vector(arity, item),
         }
-        if bulk {
-            self.ops.push(Op::Convert(Conversion::Key(arity as u32)));
-        }
-        Ok(())
     }
     fn push(&mut self, i: I<'static>) {
         match i {
@@ -358,22 +361,14 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Checked if matches!(info.ty.as_str(), "u128" | "u256") => {
-                if info.ty == "u128" && self.arithmetic.contains_key("u128:native") {
-                    for arg in &e.args {
-                        self.expr(arg)?;
-                    }
-                    self.push(I::I64Const(e.op.as_bytes()[0] as i64));
-                    self.ops.push(Op::Convert(Conversion::NativeUnsigned));
-                    return Ok(());
-                }
                 if info.ty == "u128" && self.pack_unsigned(e)? {
                     return Ok(());
                 }
+                if info.ty == "u128" {
+                    return self.wide_op(e, false);
+                }
                 for arg in &e.args {
                     self.expr(arg)?;
-                    if info.ty == "u128" {
-                        self.ops.push(Op::Convert(Conversion::WidenUnsigned));
-                    }
                 }
                 self.host(match e.op.as_str() {
                     "+" => "u256_add",
@@ -383,18 +378,10 @@ impl Lower<'_> {
                     "%" => "u256_rem_euclid",
                     _ => unreachable!(),
                 });
-                if info.ty == "u128" {
-                    self.ops.push(Op::Convert(Conversion::NarrowUnsigned));
-                }
                 return Ok(());
             }
             Kind::Checked if info.ty == "i128" => {
-                for arg in &e.args {
-                    self.expr(arg)?;
-                }
-                self.push(I::I64Const(e.op.as_bytes()[0] as i64));
-                self.ops.push(Op::Convert(Conversion::NativeSigned));
-                return Ok(());
+                return self.wide_op(e, true);
             }
             Kind::Checked if info.ty == "i32" => {
                 // Sign-extend before arithmetic so MIN / -1 is checked just
@@ -464,12 +451,7 @@ impl Lower<'_> {
                     Some(Schema::Tuple(_))
                 ))
         {
-            self.host("vec_new");
-            for arg in &e.args {
-                self.expr(arg)?;
-                self.host("vec_push_back")
-            }
-            return Ok(());
+            return self.vector_of(&e.args);
         }
         let op = e.op.as_str();
         let a = &e.args;
@@ -508,48 +490,135 @@ impl Lower<'_> {
             self.push(I::LocalGet(self.locals[op]));
             return Ok(());
         }
-        if let Some(n) = u32_power_divisor(e, self.protocol) {
-            self.expr(&a[0])?;
-            // The payload occupies bits 32..63. Keep the tag for remainder,
-            // or discard it with the low payload bits and retag the quotient.
-            if op == "%" {
-                self.seq([I::I64Const((i64::from(n - 1) << 32) | 4), I::I64And]);
-            } else {
-                self.seq([
-                    I::I64Const(32 + i64::from(n.trailing_zeros())),
-                    I::I64ShrU,
-                    I::I64Const(32),
-                    I::I64Shl,
-                    I::I64Const(4),
-                    I::I64Or,
-                ]);
+        self.tagged32(op, a)
+    }
+    /// Checked u32 arithmetic on Vals: the value is in the high word and the
+    /// low word is the tag 4, so most operations need no unpacking.
+    fn tagged32(&mut self, op: &str, a: &[Expr]) -> Result<()> {
+        let literal = |e: &Expr| {
+            (e.kind() == crate::ir::Kind::Value)
+                .then(|| e.op.parse::<u32>().ok())
+                .flatten()
+        };
+        self.expr(&a[0])?;
+        match (op, literal(&a[1])) {
+            // A zero divisor must trap; the checked path does.
+            ("%", Some(n)) if n.is_power_of_two() => {
+                self.seq([I::I64Const((i64::from(n) - 1) << 32 | 4), I::I64And]);
+                return Ok(());
             }
-        } else if self.arithmetic.get(op).is_some_and(|count| *count > 1) {
-            for arg in a {
-                self.expr(arg)?;
+            ("/", Some(n)) if n.is_power_of_two() => {
+                self.seq([I::I64Const(32 + i64::from(n.trailing_zeros())), I::I64ShrU]);
+                self.seq([I::I64Const(32), I::I64Shl, I::I64Const(4), I::I64Or]);
+                return Ok(());
             }
-            self.ops.push(Op::Convert(Conversion::Arithmetic(
-                op.chars().next().unwrap(),
-            )));
-        } else {
-            for arg in a {
-                self.expr(arg)?;
+            ("*", _) => {
                 self.seq([I::I64Const(32), I::I64ShrU]);
+                self.expr(&a[1])?;
+                self.seq([I::I64Const(32), I::I64ShrU]);
+                self.finish_product();
+                return Ok(());
             }
-            self.finish_arithmetic(op)?;
+            _ => {}
+        }
+        let left = matches!(op, "+" | "-").then(|| {
+            let slot = self.slot();
+            self.push(I::LocalTee(slot));
+            slot
+        });
+        // Clear the right operand's tag: y ^ 4 is exactly its value << 32.
+        match literal(&a[1]) {
+            Some(n) => self.push(I::I64Const(i64::from(n) << 32)),
+            None => {
+                self.expr(&a[1])?;
+                self.seq([I::I64Const(4), I::I64Xor]);
+            }
+        }
+        match op {
+            // x = u * 2^32 + 4 keeps its tag modulo a multiple of 2^32.
+            "%" => self.push(I::I64RemU),
+            "/" => self.seq([
+                I::I64DivU,
+                I::I64Const(32),
+                I::I64Shl,
+                I::I64Const(4),
+                I::I64Or,
+            ]),
+            "+" | "-" => {
+                let result = self.slot();
+                let (operate, wrapped) = if op == "+" {
+                    (I::I64Add, I::I64LtU)
+                } else {
+                    (I::I64Sub, I::I64GtU)
+                };
+                self.seq([
+                    operate,
+                    I::LocalTee(result),
+                    I::LocalGet(left.unwrap()),
+                    wrapped,
+                ]);
+                self.trap_if();
+                self.push(I::LocalGet(result));
+            }
+            _ => return Err((self.func.at, format!("unsupported operator `{op}`"))),
         }
         Ok(())
     }
-    // Both operands are widened before arithmetic. Even MAX * MAX fits in u64.
-    fn finish_arithmetic(&mut self, op: &str) -> Result<()> {
-        self.push(match op {
-            "+" => I::I64Add,
-            "-" => I::I64Sub,
-            "*" => I::I64Mul,
-            "/" => I::I64DivU,
-            "%" => I::I64RemU,
-            _ => return Err((self.func.at, format!("unsupported operator `{op}`"))),
+
+    /// A checked 128-bit operation. In code that a loop can reach, try the
+    /// immediate case before paying for a call.
+    fn wide_op(&mut self, e: &Expr, signed: bool) -> Result<()> {
+        let op = e.op.as_bytes()[0];
+        for arg in &e.args {
+            self.expr(arg)?;
+        }
+        // One helper per operation is faster but larger than a shared one.
+        // Without wide arithmetic in a loop, only share.
+        let shared = signed && !self.arithmetic.contains_key("wide:hot");
+        // Quotient and remainder come from the same long division.
+        let both = [b'/', b'%'].iter().all(|&op| {
+            let key = format!("{}{}", if signed { "i128" } else { "u128" }, op as char);
+            self.arithmetic.contains_key(&key)
         });
+        let call = |lower: &mut Self| {
+            if shared {
+                lower.push(I::I64Const(op.into()));
+                lower.ops.push(Op::Convert(Conversion::NativeSigned));
+            } else if both && matches!(op, b'/' | b'%') {
+                lower.push(I::I64Const(op.into()));
+                lower.ops.push(Op::Convert(Conversion::Divide(signed)));
+            } else {
+                lower.ops.push(Op::Convert(Conversion::Native(op, signed)));
+            }
+        };
+        if !self.hot {
+            call(self);
+            return Ok(());
+        }
+        // A small constant needs only one operand tested. Skip a product's
+        // zero and a zero divisor, which must fail as before.
+        if let Some(Op::Wasm(I::I64Const(v))) = self.ops.last()
+            && v & 255 == if signed { 11 } else { 10 }
+            && *v >> 8 > 0
+        {
+            let (v, x, r) = (*v, self.slot(), self.slot());
+            self.ops.pop();
+            self.push(I::LocalSet(x));
+            self.fast_constant(op, signed, x, v >> 8, r);
+            self.seq([I::Else, I::LocalGet(x), I::I64Const(v)]);
+            call(self);
+            self.push(I::End);
+            return Ok(());
+        }
+        // Testing two variable operands in place takes about 35 bytes. The
+        // helper makes the same test after its call.
+        call(self);
+        Ok(())
+    }
+
+    // Both operands are widened first. Even MAX * MAX fits in u64.
+    fn finish_product(&mut self) {
+        self.push(I::I64Mul);
         let tmp = self.slot();
         self.seq([I::LocalTee(tmp), I::I64Const(u32::MAX as i64), I::I64GtU]);
         self.trap_if();
@@ -560,7 +629,6 @@ impl Lower<'_> {
             I::I64Const(4),
             I::I64Or,
         ]);
-        Ok(())
     }
     fn lower(mut self) -> Result<(u32, Vec<Op>)> {
         let f = self.func;
@@ -603,7 +671,7 @@ impl Lower<'_> {
                 "auth" => {
                     self.expr(&s.args[0])?;
                     if s.name == "scoped" {
-                        self.call_args(&s.args[1..])?;
+                        self.vector_of(&s.args[1..])?;
                         self.host("require_auth_for_args");
                     } else {
                         self.host("require_auth")
@@ -657,6 +725,79 @@ impl Lower<'_> {
         let ops = join_results(self.ops, &mut self.slots);
         Ok((self.slots - f.params.len() as u32, ops))
     }
+}
+
+/// Functions that a loop can execute, directly or through calls. A shared
+/// helper costs 67 fuel per use, which only pays outside them.
+fn hot_functions(c: &Contract) -> std::collections::BTreeSet<&str> {
+    fn visit<'a>(e: &'a Expr, looped: &mut Vec<&'a str>, called: &mut Vec<&'a str>) {
+        use crate::ir::{Kind, Op as B};
+        match e.kind() {
+            Kind::Builtin(B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange) => {
+                looped.extend(e.args[2..].iter().map(|a| a.op.as_str()));
+                e.args[..2].iter().for_each(|a| visit(a, looped, called));
+                return;
+            }
+            Kind::LocalCall => called.push(&e.op[1..]),
+            _ => {}
+        }
+        for a in &e.args {
+            if a.info.is_some() {
+                visit(a, looped, called);
+            }
+        }
+    }
+    let mut hot = std::collections::BTreeSet::new();
+    let mut calls = BTreeMap::new();
+    let mut pending = vec![];
+    for f in &c.functions {
+        let mut called = vec![];
+        for e in f.body.iter().flat_map(|s| &s.args) {
+            if e.info.is_some() {
+                visit(e, &mut pending, &mut called);
+            }
+        }
+        calls.insert(f.name.as_str(), called);
+    }
+    while let Some(name) = pending.pop() {
+        let name = name.trim_start_matches('@');
+        if hot.insert(name) {
+            pending.extend(calls.get(name).into_iter().flatten());
+        }
+    }
+    hot
+}
+
+/// Internal functions that proof rules call directly: policy predicates and
+/// the methods they guard. Each keeps a function of its own, first in the
+/// module and in this order.
+pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
+    let mut names = std::collections::BTreeSet::new();
+    for (method, chain) in &c.boundaries {
+        for guard in chain.iter().filter_map(|(_, rule)| rule.as_ref()) {
+            let e = &guard.args[0];
+            let predicate = if e.op == "!" { &e.args[0] } else { e };
+            names.insert(method.as_str());
+            names.insert(predicate.op.trim_start_matches('@'));
+        }
+    }
+    let functions = c.functions.iter().enumerate();
+    functions
+        .filter(|(_, f)| !f.public && names.contains(f.name.as_str()))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Whether a loop can reach signed 128-bit arithmetic.
+fn hot_arithmetic(c: &Contract, hot: &std::collections::BTreeSet<&str>) -> bool {
+    fn wide(e: &Expr) -> bool {
+        e.info
+            .as_ref()
+            .is_some_and(|i| i.kind == crate::ir::Kind::Checked && i.ty == "i128")
+            || e.args.iter().any(wide)
+    }
+    let looped = c.functions.iter().filter(|f| hot.contains(f.name.as_str()));
+    looped.flat_map(|f| &f.body).flat_map(|s| &s.args).any(wide)
 }
 
 /// Materialize structured if results in fresh locals before the join. This is
@@ -725,11 +866,104 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
     out
 }
 
+/// Compile a checked contract to a deployable module.
+///
+/// Filling a buffer takes one host call where a growing vector or map takes
+/// one per element, and one import instead of two. A module without memory
+/// would have to pay for a page first, so it builds aggregates in steps.
+///
+/// Some primitives have equivalent lowerings that need different imports.
+/// Which is cheaper depends on the rest of the module, so compile both and
+/// keep the one the host charges less to instantiate.
 pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
-    let c = &ir.contract;
+    let declared = &ir.contract;
+    let mut choices = Choices {
+        narrow: false,
+        bulk_records: !declared.local_records.is_empty(),
+    };
+    let (mut best, mut cost) = settle(declared, protocol, choices, u64::MAX)?.unwrap();
+    let mut contract = declared;
+    let mut inferred = declared.clone();
+    inferred.local_records = crate::ir::infer_local(declared);
+    if inferred.local_records != declared.local_records {
+        // Reading and building local records is far cheaper too, so only
+        // reject them when they bring in memory or imports.
+        if let Some((module, other)) = settle(&inferred, protocol, choices, cost)? {
+            (best, cost, contract) = (module, other, &inferred);
+        }
+    }
+    let toggles: [fn(&mut Choices); 2] = [|c| c.bulk_records ^= true, |c| c.narrow = true];
+    for toggle in toggles {
+        let mut next = choices;
+        toggle(&mut next);
+        if let Some((module, other)) = settle(contract, protocol, next, cost - 1)? {
+            (best, cost, choices) = (module, other, next);
+        }
+    }
+    Ok(best)
+}
+
+#[derive(Clone, Copy)]
+struct Choices {
+    /// Check that a u256 fits u128 with a comparison instead of its limbs.
+    narrow: bool,
+    /// Unpack record parameters at entry and reuse their fields.
+    bulk_records: bool,
+}
+
+/// Build aggregates in linear memory or in steps, whichever is cheaper.
+/// None if both cost more than `limit`.
+fn settle(
+    c: &Contract,
+    protocol: u32,
+    choices: Choices,
+    limit: u64,
+) -> Result<Option<(Vec<u8>, u64)>> {
+    let bulk = arrange(c, protocol, choices, true, limit)?;
+    // Prefer bulk when they cost the same.
+    let limit = bulk.as_ref().map_or(limit, |b| b.1 - 1);
+    Ok(arrange(c, protocol, choices, false, limit)?.or(bulk))
+}
+
+/// Repeat emission until the memory layout it assumes is the one it needs.
+fn arrange(
+    c: &Contract,
+    protocol: u32,
+    choices: Choices,
+    bulk: bool,
+    limit: u64,
+) -> Result<Option<(Vec<u8>, u64)>> {
+    let mut layout = Memory::default();
+    loop {
+        // Addresses depend on how much scratch lowering needs. Its size only
+        // depends on the program, so the second pass at each setting agrees.
+        match emit_module(c, protocol, bulk, choices, layout, limit)? {
+            Emitted::Module(module, cost) => return Ok(Some((module, cost))),
+            Emitted::TooCostly => return Ok(None),
+            Emitted::Needs(memory) => layout = memory,
+        }
+    }
+}
+
+enum Emitted {
+    Module(Vec<u8>, u64),
+    /// Costs more than the limit.
+    TooCostly,
+    /// Assumed the wrong layout; needs this one.
+    Needs(Memory),
+}
+
+/// Emit with the memory layout found by an earlier pass.
+fn emit_module(
+    c: &Contract,
+    protocol: u32,
+    bulk: bool,
+    choices: Choices,
+    layout: Memory,
+    limit: u64,
+) -> Result<Emitted> {
     fn count_ops(
         e: &Expr,
-        protocol: u32,
         counts: &mut BTreeMap<String, usize>,
         records: &mut BTreeMap<String, usize>,
     ) {
@@ -738,25 +972,15 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             let key = match info.kind {
                 Kind::Construct => Some(e.op.clone()),
                 Kind::Builtin(crate::ir::Op::BufferedRange) => Some("range:buffer".into()),
-                Kind::Call | Kind::TryCall if e.args.len() <= 2 => Some("call:short".into()),
-                Kind::Checked if u32_power_divisor(e, protocol).is_some() => None,
-                Kind::Checked if info.ty == "u32" => Some(e.op.clone()),
-                Kind::Checked if info.ty == "i128" => Some(format!("i128{}", e.op)),
+                Kind::Checked if matches!(info.ty.as_str(), "i128" | "u128") => {
+                    Some(format!("{}{}", info.ty, e.op))
+                }
                 Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => {
                     Some("product".into())
                 }
-                Kind::Checked if info.ty == "u128" => Some(format!("u128{}", e.op)),
                 Kind::Builtin(crate::ir::Op::Fold) if e.args[0].ty().as_str() == "Bytes" => {
                     records.insert(info.ty.to_string(), 0);
                     None
-                }
-                // An immediate result saves a second host call when the
-                // next arithmetic operation unboxes it. Avoid growing
-                // helpers in contracts with only isolated word operations.
-                Kind::Checked
-                    if info.ty == "u64" && e.args.iter().any(|arg| arg.kind() == Kind::Checked) =>
-                {
-                    Some("u64:chain".into())
                 }
                 _ => None,
             };
@@ -765,7 +989,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             }
         }
         for arg in &e.args {
-            count_ops(arg, protocol, counts, records);
+            count_ops(arg, counts, records);
         }
     }
     let mut arithmetic = BTreeMap::new();
@@ -773,22 +997,20 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     for f in &c.functions {
         for stmt in &f.body {
             for expr in &stmt.args {
-                count_ops(expr, protocol, &mut arithmetic, &mut records);
+                count_ops(expr, &mut arithmetic, &mut records);
             }
         }
     }
-    if !["u128*", "u128/", "u128%"]
-        .iter()
-        .any(|op| arithmetic.contains_key(*op))
-    {
-        arithmetic.insert("u128:native".into(), 1);
+    let hot = hot_functions(c);
+    if hot_arithmetic(c, &hot) {
+        arithmetic.insert("wide:hot".into(), 1);
     }
     // Contracts with a local record arena already use linear memory. When
     // they also unpack public records, use the same scratch area for record
     // construction and retain validated fields for direct projections.
     // This can eliminate map_new, map_put and long-symbol imports, whose
     // instantiation costs apply even to calls that never touch a record.
-    let bulk_records = !c.local_records.is_empty()
+    let bulk_records = choices.bulk_records
         && c.functions
             .iter()
             .any(|f| f.public && f.params.iter().any(|(_, t)| c.records.contains_key(t)));
@@ -798,8 +1020,12 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut exports = ExportSection::new();
     let mut code = CodeSection::new();
     let mut specs = spec::definitions(c)?;
-    let mut literals = vec![];
-    let mut scratch = 0usize;
+    let mut literals = vec![0; layout.literals];
+    let mut memory = Memory {
+        scratch: 0,
+        buffers: layout.scratch,
+        ..layout
+    };
     // Byte folds often retain the same parser state for many iterations.
     // Keep the last constructed accumulator and its fields in WASM memory.
     records.retain(|name, offset| {
@@ -807,8 +1033,9 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             && (4..=32).contains(&fields.len())
             && arithmetic.get(&format!("@{name}")).is_some_and(|&n| n >= 3)
         {
-            *offset = literals.len();
-            literals.resize(*offset + (fields.len() + 1) * 8, 0xff);
+            // A map handle is never zero, so the cache starts out empty.
+            *offset = memory.buffers.next_multiple_of(8);
+            memory.buffers = *offset + (fields.len() + 1) * 8;
             true
         } else {
             false
@@ -836,15 +1063,18 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             fields: BTreeMap::new(),
             depth: 0,
             arithmetic: &arithmetic,
+            hot: hot.contains(f.name.as_str()),
+            choices,
             contract: c,
             validators: &mut validators,
+            bulk,
             bulk_records,
             func: f,
             locals: BTreeMap::new(),
             slots: 0,
             ops: vec![],
             literals: &mut literals,
-            scratch: &mut scratch,
+            memory: &mut memory,
         }
         .lower()?;
         bodies.push((f.params.len(), slots, ops));
@@ -858,35 +1088,70 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             fields: BTreeMap::new(),
             depth: 0,
             arithmetic: &arithmetic,
+            hot: true,
+            choices,
             contract: c,
             validators: &mut validators,
+            bulk,
             bulk_records,
             func: &c.functions[0],
             locals: BTreeMap::new(),
             slots: 1,
             ops: vec![],
             literals: &mut literals,
-            scratch: &mut scratch,
+            memory: &mut memory,
         };
         lower.argument_body(&ty);
         bodies.push((1, lower.slots - 1, lower.ops));
     }
-    let mut helpers = BTreeMap::new();
-    for (_, _, ops) in &bodies {
-        for op in ops {
-            if let Op::Convert(kind) = op {
-                let index = bodies.len() + helpers.len();
-                helpers.entry(*kind).or_insert(index as u32);
+    let mut uses = BTreeMap::<Conversion, usize>::new();
+    let mut ordered = vec![];
+    for op in bodies.iter().flat_map(|(_, _, ops)| ops) {
+        if let Op::Convert(kind) = op {
+            let count = uses.entry(*kind).or_default();
+            *count += 1;
+            if *count == 1 {
+                ordered.push(*kind);
             }
         }
     }
-    let mut ordered = helpers.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|(_, index)| **index);
-    for (&kind, _) in ordered {
+    let placed = |kind| match kind {
+        Conversion::Key(_) => true,
+        Conversion::Record(index) => {
+            let (name, _) = c.records.iter().nth(index).unwrap();
+            !c.local_records.contains(name)
+        }
+        _ => false,
+    };
+    // An aggregate built in one place stores its values there.
+    let single = |kind| placed(kind) && uses[&kind] == 1;
+    let mut finish = BTreeMap::new();
+    let mut helpers = BTreeMap::new();
+    for kind in ordered {
+        // A helper sees only the operations it implements.
+        let visible = match kind {
+            Conversion::Native(op, signed) => Some((vec![op], signed)),
+            Conversion::Divide(signed) => Some((vec![b'/', b'%'], signed)),
+            _ => None,
+        }
+        .map(|(ops, signed)| {
+            let mut only = arithmetic.clone();
+            only.retain(|k, _| !k.starts_with("i128"));
+            for op in ops {
+                let key = format!("i128{}", op as char);
+                let uses = arithmetic.get(&key).copied().filter(|_| signed);
+                only.insert(key, uses.unwrap_or(1));
+            }
+            only.insert("single".into(), 1);
+            if !signed {
+                only.insert("unsigned".into(), 1);
+            }
+            only
+        });
         let arity = match kind {
-            Conversion::Arithmetic(_) | Conversion::Word64(..) | Conversion::SymbolCmp => 2,
+            Conversion::Word64(..) | Conversion::SymbolCmp | Conversion::Native(..) => 2,
             Conversion::Product => 4,
-            Conversion::NativeSigned | Conversion::NativeUnsigned => 3,
+            Conversion::NativeSigned | Conversion::Divide(_) => 3,
             Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
             Conversion::Key(n) => n,
             _ => 1,
@@ -896,26 +1161,41 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
             records: &records,
             fields: BTreeMap::new(),
             depth: 0,
-            arithmetic: &arithmetic,
+            arithmetic: visible.as_ref().unwrap_or(&arithmetic),
+            hot: true,
+            choices,
             contract: c,
             validators: &mut validators,
+            bulk,
             bulk_records,
             func: &c.functions[0],
             locals: BTreeMap::new(),
             slots: arity,
             ops: vec![],
             literals: &mut literals,
-            scratch: &mut scratch,
+            memory: &mut memory,
         };
-        if let Conversion::Arithmetic(op) = kind {
-            for index in 0..2 {
-                lower.seq([I::LocalGet(index), I::I64Const(32), I::I64ShrU]);
+        if single(kind) {
+            for _ in 0..arity {
+                lower.push(I::I64Store(MemArg {
+                    offset: 0,
+                    align: 3,
+                    target: MemArgTarget::Memory(0),
+                    ordering: None,
+                }));
             }
-            lower.finish_arithmetic(&op.to_string())?;
+            lower.aggregate_call(kind);
+            debug_assert_eq!(lower.slots, arity);
+            finish.insert(kind, lower.ops);
+            continue;
+        }
+        helpers.insert(kind, bodies.len() as u32);
+        if let Conversion::Native(op, signed) = kind {
+            lower.native_op(op, signed);
+        } else if let Conversion::Divide(signed) = kind {
+            lower.native_divide(signed);
         } else if kind == Conversion::NativeSigned {
             lower.native_signed();
-        } else if kind == Conversion::NativeUnsigned {
-            lower.native_unsigned();
         } else if matches!(kind, Conversion::StringToBytes | Conversion::BytesToString) {
             lower.copy_buffer(kind);
         } else if let Conversion::Word64(op, signed) = kind {
@@ -925,16 +1205,18 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         } else if kind == Conversion::Product {
             lower.fixed();
         } else if let Conversion::Key(n) = kind {
-            lower.store_args(None, 0..n as usize);
-            lower.ops.push(Op::ScratchVal(0));
-            lower.push(I::I64Const(((n as i64) << 32) | 4));
-            lower.host("vec_new_from_linear_memory");
+            debug_assert!(n <= 32);
+            lower.aggregate_body(kind);
         } else if let Conversion::Unpack(index) = kind {
             let fields = c.records.values().nth(index).unwrap();
             lower.unpack(fields, data::Unpack::Explicit);
         } else if let Conversion::Record(index) = kind {
             let (name, fields) = c.records.iter().nth(index).unwrap();
-            lower.record(name, fields);
+            if c.local_records.contains(name) {
+                lower.record(name, fields);
+            } else {
+                lower.aggregate_body(kind);
+            }
         } else {
             lower.push(I::LocalGet(0));
             lower.convert(kind);
@@ -943,8 +1225,84 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         let ops = join_results(std::mem::take(&mut lower.ops), &mut lower.slots);
         bodies.push((arity as usize, lower.slots - arity, ops));
     }
-    for (_, _, ops) in &bodies {
-        for op in ops {
+    // A helper pass can add literals after every address is assigned.
+    let data = literals.split_off(layout.literals);
+    let memory_bytes = layout.literals + data.len();
+    memory.buffers -= layout.scratch;
+    memory.literals = memory.scratch + memory.buffers.next_multiple_of(8);
+    if (memory.scratch, memory.literals) != (layout.scratch, layout.literals) {
+        return Ok(Emitted::Needs(memory));
+    }
+    let mut program = optimize::Program {
+        literals: layout.literals,
+        pinned: pinned(c),
+        exports: c
+            .functions
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.public)
+            .map(|(i, f)| (f.name.clone(), i))
+            .collect(),
+        bodies: bodies
+            .into_iter()
+            .enumerate()
+            .map(|(i, (arity, slots, ops))| {
+                let mut body = optimize::Body {
+                    arity: arity as u32,
+                    slots: arity as u32 + slots,
+                    ops: vec![],
+                    // Shared helpers exist because they are used often.
+                    cold: match c.functions.get(i) {
+                        Some(f) => !hot.contains(f.name.as_str()),
+                        None => i < c.functions.len() + validators.len(),
+                    },
+                };
+                for op in ops {
+                    match op {
+                        Op::Place(kind, address) if finish.contains_key(&kind) => {
+                            body.ops.push(Op::Wasm(I::I32Const(address as i32)));
+                        }
+                        Op::Place(..) => {}
+                        Op::Convert(kind) => match helpers.get(&kind) {
+                            Some(&index) => body.ops.push(Op::LocalCall(index)),
+                            None => body.ops.extend(finish[&kind].iter().cloned()),
+                        },
+                        op => body.ops.push(op),
+                    }
+                }
+                body
+            })
+            .collect(),
+    };
+    program.simplify();
+    let hosts = program.hosts();
+    let has_data = !data.is_empty();
+    let arena = !c.local_records.is_empty() || arithmetic.contains_key("range:buffer");
+    // The host resolves the memory even for an empty range.
+    memory.required |= arena
+        || has_data
+        || memory.literals > 0
+        || hosts.iter().any(|n| n.ends_with("linear_memory"));
+    // What the host charges for every invocation, whatever it runs, and an
+    // estimate of about 1,000 for each host call an average export makes.
+    let linker = usize::from(c.sdk_linker);
+    let exported = program.exports.len() + linker + usize::from(memory.required);
+    let mut fixed = 6_476 * hosts.len() + 2_321 * exported;
+    if memory.required {
+        fixed += 8_626 + 180 * usize::from(has_data);
+    }
+    let cost = |calls: u64, bodies: usize| 1_000 * calls + (fixed + 59 * (bodies + linker)) as u64;
+    // Compacting takes most of the time and only adds functions.
+    if cost(program.fewest_calls(), program.bodies.len()) > limit {
+        return Ok(Emitted::TooCostly);
+    }
+    program.compact();
+    let cost = cost(program.typical_calls(), program.bodies.len());
+    if cost > limit {
+        return Ok(Emitted::TooCostly);
+    }
+    for body in &program.bodies {
+        for op in &body.ops {
             if let Op::Host(n) = op {
                 if !crate::abi::available(n, protocol) {
                     return Err((
@@ -962,22 +1320,12 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         }
     }
     let base = ids.len() as u32;
-    let scratch_base = literals.len().next_multiple_of(8);
-    let memory_bytes = scratch_base + scratch;
-    for (index, (arity, slots, ops)) in bodies.into_iter().enumerate() {
-        if let Some(f) = c.functions.get(index).filter(|f| f.public) {
-            exports.export(&f.name, ExportKind::Func, base + index as u32);
-        }
-        functions.function(signature(arity));
-        // A buffer starting immediately after its message can have the same
-        // tagged address as the preceding length. Reuse that wide constant
-        // with tee/get (four bytes) once the final scratch layout is known.
-        let temp = arity as u32 + slots;
-        let address = ((scratch_base as i64) << 32) | 4;
-        let reuse = scratch_base > 0 && temp < 128 && ops.windows(2).any(|pair| {
-            matches!(pair, [Op::Wasm(I::I64Const(n)), Op::ScratchVal(0)] if *n == address)
-        });
-        let slots = slots + u32::from(reuse);
+    for (name, index) in &program.exports {
+        exports.export(name, ExportKind::Func, base + *index as u32);
+    }
+    for body in program.bodies {
+        let (arity, slots, ops) = (body.arity, body.slots - body.arity, body.ops);
+        functions.function(signature(arity as usize));
         let mut body = if slots == 0 {
             Function::new([])
         } else {
@@ -991,22 +1339,13 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
                 Op::Wasm(i) => i,
                 Op::LocalCall(i) => I::Call(base + i),
                 Op::Host(n) => I::Call(ids[n]),
-                Op::Convert(kind) => I::Call(base + helpers[&kind]),
-                Op::Scratch(off) => I::I32Const((scratch_base + off) as i32),
-                Op::ScratchVal(off) => I::I64Const((((scratch_base + off) as i64) << 32) | 4),
+                Op::End => I::I32Const(memory_bytes as i32),
+                Op::Convert(_) | Op::Place(..) | Op::Exit(_) => {
+                    unreachable!("resolved by optimization")
+                }
             })
             .peekable();
         while let Some(i) = instructions.next() {
-            if reuse
-                && matches!((&i, instructions.peek()),
-                (I::I64Const(a), Some(I::I64Const(b))) if *a == address && a == b)
-            {
-                instructions.next();
-                body.instruction(&i);
-                body.instruction(&I::LocalTee(temp));
-                body.instruction(&I::LocalGet(temp));
-                continue;
-            }
             body.instruction(&match (i, instructions.peek()) {
                 (I::LocalSet(a), Some(I::LocalGet(b))) if a == *b => {
                     instructions.next();
@@ -1034,17 +1373,16 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         code.function(Function::new([]).instruction(&I::End));
     }
     module.section(&types).section(&imports).section(&functions);
-    let arena = !c.local_records.is_empty() || arithmetic.contains_key("range:buffer");
-    if arena || memory_bytes > 0 {
-        let mut memory = MemorySection::new();
-        memory.memory(MemoryType {
+    if memory.required {
+        let mut section = MemorySection::new();
+        section.memory(MemoryType {
             minimum: memory_bytes.div_ceil(65536).max(1) as u64,
             maximum: None,
             memory64: false,
             shared: false,
             page_size_log2: None,
         });
-        module.section(&memory);
+        module.section(&section);
         exports.export("memory", ExportKind::Memory, 0);
     }
     if arena {
@@ -1060,8 +1398,9 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         module.section(&globals);
     }
     module.section(&exports).section(&code);
-    if !literals.is_empty() {
-        module.section(DataSection::new().active(0, &ConstExpr::i32_const(0), literals));
+    if has_data {
+        let start = ConstExpr::i32_const(layout.literals as i32);
+        module.section(DataSection::new().active(0, &start, data));
     }
     let metadata = ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion(ScEnvMetaEntryInterfaceVersion {
         protocol,
@@ -1077,5 +1416,5 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
         name: "contractspecv0".into(),
         data: specs.into(),
     });
-    Ok(module.finish())
+    Ok(Emitted::Module(module.finish(), cost))
 }

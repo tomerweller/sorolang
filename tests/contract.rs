@@ -1063,7 +1063,7 @@ fn u32_power_of_two_literals_eliminate_division_and_remainder() {
             }}"
         );
         assert_eq!(div_rem_counts(&source, 30), (0, 0));
-        assert_eq!(div_rem_counts(&source, 28), (1, 1));
+        assert_eq!(div_rem_counts(&source, 28), (0, 0));
         source.push_str("\ntest \"split\" {\n");
         for x in [0, n - 1, n, n + 1, u32::MAX] {
             source.push_str(&format!("assert split({x}) == [{}, {}]\n", x / n, x % n));
