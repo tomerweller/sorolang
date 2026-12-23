@@ -163,6 +163,24 @@ test "privacy-pools/contract::test::test_withdraw_without_association_set" {
     assert invoke_at(token, 'balance', self) == 1000000000i128
 }
 
+test "local::deposits fill left and right subtrees" {
+    mock auth
+    unlimited()
+    let token = address(3)
+    assert init(hex("00"), token, address(4), address(5)) == unit
+    let word = hex("0100000000000000000000000000000000000000000000000000000000000007")
+    for i in 5 {
+        mock(token, 'transfer', [address(6), self, 1000000000i128], unit)
+        assert deposit(address(6), word) == i
+    }
+    assert get_commitment_count() == 5
+    assert get_merkle_root() == hex("13fbc5ac1287f304e67bc7fba8d09e276121497af8657c01dd657c8f4a9cdd5c")
+    // The field modulus is not a valid leaf.
+    mock(token, 'transfer', [address(6), self, 1000000000i128], unit)
+    assert fails(deposit(address(6), hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001"))) == xdr("000000020000000100000006")
+    assert get_commitment_count() == 5
+}
+
 // LeanIMT library tests exercise the same Poseidon level reduction as deposits.
 test "privacy-pools/libs/lean-imt::tests::test_new_tree" with imt {
     unlimited()
