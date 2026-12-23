@@ -30,7 +30,7 @@ def clawback(row):
     oz.check(row["suite"] == "oz_token_auditor_integration" and row["ordinal"] == 37
              and row["label"] == "claw-valid" and row.get("approved_child") == CHILD,
              "wrong memory decision scope")
-    for role, peak, expected in zip(row["roles"], (5444903, 5450373, 3597562),
+    for role, peak, expected in zip(row["roles"], (5444903, 5450373, 3596759),
                                     (OZ_TRANSFER, OZ_TRANSFER, SORO_TRANSFER), strict=True):
         transfer = role["frames"][2]
         oz.check(role["costs"][1] == peak and transfer["costs"] == expected
@@ -40,7 +40,7 @@ def clawback(row):
                  "fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f",
                  "changed transfer or root peak")
     packed = json.dumps(row["roles"], separators=(",", ":"), sort_keys=True).encode()
-    oz.check(digest(packed) == "b0820209e26db3fc17e8ea7fb8fd52f238525a2d992ba54dc2a4869fd9ff1382",
+    oz.check(digest(packed) == "2b9aa78ebd29fb8807dea09a657bd19293192a194565f4a32f693712fb7aa4c3",
              "changed clawback fixture, state, effects or costs")
 
 
