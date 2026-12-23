@@ -409,6 +409,7 @@ pub(super) fn outline(bodies: &mut Vec<Body>) {
                 slots,
                 ops,
                 cold: false,
+                any: false,
             });
             for u in uses {
                 let mut new = u

@@ -331,7 +331,7 @@ pub fn assumptions(bundle: &Bundle) -> String {
     .unwrap();
     writeln!(
         out,
-        "policy_errors: policy rules verify violating-precondition reachability and non-return on guard failure; Certora 8.22.0 models fail_with_error as an untyped trap, so named error identity is never counted as proven and relies on static policy lowering and host tests"
+        "policy_errors: policy rules verify violating-precondition reachability and that a guard failure traps or returns a contract error; Certora 8.22.0 models fail_with_error as an untyped trap, so named error identity is never counted as proven and relies on static policy lowering and host tests"
     )
     .unwrap();
     writeln!(out, "separate_requirements:").unwrap();

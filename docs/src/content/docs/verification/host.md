@@ -17,8 +17,8 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 
 ## What Certora 8.22.0 proves
 
-- **Module `policy` guards:** assumes the guard predicate fails, invokes the guarded function and asserts `0` (proving the call traps or returns an error). When the policy names an error, such as `else EnforcedPause`, Certora proves only that the call does not return. It models `fail_with_error` as an untyped trap. The lock records the named error under runtime requirements. Check the error identity on the host.
-- **Method postconditions:** explicit `spec` clauses, standard profile postconditions and inferred storage/arithmetic/authorization guarantees.
+- **Module `policy` guards:** assumes the guard predicate fails, invokes the guarded function and asserts that any result is a contract error (proving the call traps or returns an error). The host rolls back a call that returns a contract error, exactly as if it had trapped. When the policy names an error, such as `else EnforcedPause`, Certora proves only that the call fails, not with which error. The lock records the named error under runtime requirements. Check the error identity on the host.
+- **Method postconditions:** checked for calls that succeed, not those that trap or return a contract error. They cover explicit `spec` clauses, standard profile postconditions and inferred storage/arithmetic/authorization guarantees.
 - **Invariants:** checks initialization and preservation. Bounded steps without a proof that the next state stays inside the assumed domain count only as partial evidence.
 - **Non-vacuity:** every generated method postcondition is paired with a reachability witness (`assert(0)` after the call returns) that must report `FAIL`, ensuring the method can succeed under the rule assumptions. Named rules use native `satisfy` witnesses, which must succeed.
 
