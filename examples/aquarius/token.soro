@@ -27,18 +27,19 @@ contract Token {
         nonnegative(amount)
         let admin = read owner else RoleNotFound
         auth admin
+        bump()
         credit(to, amount)
         emit(topics: ['mint', admin, to], data: amount)
     }
     fn before_move(from: Address, to: Address) {
         let pool = read owner else RoleNotFound
-        if from != pool { call Pool(pool).checkpoint_reward(self, from, as_u128(balance(from))) }
-        if to != pool { call Pool(pool).checkpoint_reward(self, to, as_u128(balance(to))) }
+        if from != pool { call Pool(pool).checkpoint_reward(self, from, as_u128(read_balance(from))) }
+        if to != pool { call Pool(pool).checkpoint_reward(self, to, as_u128(read_balance(to))) }
     }
     fn after_move(from: Address, to: Address) {
         let pool = read owner else RoleNotFound
-        if from != pool { call Pool(pool).checkpoint_working_balance(self, from, as_u128(balance(from))) }
-        if to != pool { call Pool(pool).checkpoint_working_balance(self, to, as_u128(balance(to))) }
+        if from != pool { call Pool(pool).checkpoint_working_balance(self, from, as_u128(read_balance(from))) }
+        if to != pool { call Pool(pool).checkpoint_working_balance(self, to, as_u128(read_balance(to))) }
     }
     pub fn upgrade(admin: Address, new_wasm_hash: Bytes32) {
         authorize(admin)

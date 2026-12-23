@@ -11,16 +11,23 @@ temporary grants[k: AllowanceDataKey]: AllowanceValue key ['Allowance', k]
 pub view fn decimals() -> u32 { return (read metadata else trap).decimal }
 pub view fn name() -> String { return (read metadata else trap).name }
 pub view fn symbol() -> String { return (read metadata else trap).symbol }
-pub fn balance(id: Address) -> i128 {
-    bump()
+fn read_balance(id: Address) -> i128 {
     if exists balances[id] { keep(id) }
     return read balances[id] ?? 0i128
 }
+pub fn balance(id: Address) -> i128 {
+    bump()
+    return read_balance(id)
+}
+view fn read_allowance(key: AllowanceDataKey) -> AllowanceValue {
+    return read grants[key] ?? AllowanceValue(amount: 0i128, expiration_ledger: 0)
+}
+view fn available(grant: AllowanceValue) -> i128 {
+    return if grant.expiration_ledger < ledger_sequence { 0i128 } else { grant.amount }
+}
 pub fn allowance(from: Address, spender: Address) -> i128 {
     bump()
-    let key = AllowanceDataKey(from: from, spender: spender)
-    let grant = read grants[key] ?? AllowanceValue(amount: 0i128, expiration_ledger: 0)
-    return if grant.expiration_ledger < ledger_sequence { 0i128 } else { grant.amount }
+    return available(read_allowance(AllowanceDataKey(from: from, spender: spender)))
 }
 fn save_grant(key: AllowanceDataKey, amount: i128, end: u32) {
     write grants[key] = AllowanceValue(amount: amount, expiration_ledger: end)
@@ -38,21 +45,19 @@ pub fn approve(from: Address, spender: Address, amount: i128, expiration_ledger:
     emit(topics: ['approve', from, spender], data: (amount, expiration_ledger))
 }
 fn spend(spender: Address, from: Address, amount: i128) {
-    let available = allowance(from, spender)
-    allowed(available, amount)
-    if amount > 0i128 {
-        let key = AllowanceDataKey(from: from, spender: spender)
-        let grant = read grants[key] else trap
-        save_grant(key, available - amount, grant.expiration_ledger)
-    }
+    let key = AllowanceDataKey(from: from, spender: spender)
+    let grant = read_allowance(key)
+    let old = available(grant)
+    allowed(old, amount)
+    if amount > 0i128 { save_grant(key, old - amount, grant.expiration_ledger) }
 }
 fn credit(to: Address, amount: i128) {
-    let old = balance(to)
+    let old = read_balance(to)
     write balances[to] = old + amount
     keep(to)
 }
 fn debit(from: Address, amount: i128) {
-    let old = balance(from)
+    let old = read_balance(from)
     funded(old, amount)
     write balances[from] = old - amount
     keep(from)
@@ -66,12 +71,14 @@ fn move(from: Address, to: Address, amount: i128) {
 pub fn transfer(from: Address, to: Address, amount: i128) {
     auth from
     nonnegative(amount)
+    bump()
     before_move(from, to)
     move(from, to, amount)
 }
 pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
     auth spender
     nonnegative(amount)
+    bump()
     before_move(from, to)
     spend(spender, from, amount)
     move(from, to, amount)
@@ -84,11 +91,13 @@ fn destroy(from: Address, amount: i128) {
 pub fn burn(from: Address, amount: i128) {
     auth from
     nonnegative(amount)
+    bump()
     destroy(from, amount)
 }
 pub fn burn_from(spender: Address, from: Address, amount: i128) {
     auth spender
     nonnegative(amount)
+    bump()
     spend(spender, from, amount)
     destroy(from, amount)
 }
