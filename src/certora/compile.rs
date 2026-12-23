@@ -1446,23 +1446,21 @@ pub(crate) fn build_bundle(
     let shift = extra_imports.len() as u32;
 
     // Map every Soro function name to its shifted WASM function index.
+    // Exports come from the module itself. Internal functions may have been
+    // merged or inlined, except those that policies name.
     let mut fn_index = BTreeMap::new();
-    for (i, f) in c.functions.iter().enumerate() {
-        let shifted = orig_import_count + shift + i as u32;
-        if f.public {
-            // Sanity-check against the release module's export table.
-            let expected_orig = orig_import_count + i as u32;
-            let found = parsed.exports.iter().any(|(name, kind, idx)| {
-                name == &f.name && *kind == ExternalKind::Func && *idx == expected_orig
-            });
-            if !found {
-                return Err(format!(
-                    "export mismatch for `{}` at index {expected_orig}",
-                    f.name
-                ));
-            }
-        }
-        fn_index.insert(f.name.clone(), shifted);
+    for (i, f) in crate::backend::pinned(c).into_iter().enumerate() {
+        let index = orig_import_count + shift + i as u32;
+        fn_index.insert(c.functions[f].name.clone(), index);
+    }
+    for f in c.functions.iter().filter(|f| f.public) {
+        let index = parsed
+            .exports
+            .iter()
+            .find(|(name, kind, _)| name == &f.name && *kind == ExternalKind::Func)
+            .map(|(_, _, index)| index)
+            .ok_or_else(|| format!("missing export `{}`", f.name))?;
+        fn_index.insert(f.name.clone(), index + shift);
     }
 
     let mut rules = vec![];

@@ -653,14 +653,37 @@ pub(super) fn assemble(
 // WASM addresses. Only direct, statically bounded buffers can be certified.
 #[derive(Default)]
 struct MapBuffers<'a> {
-    data: &'a [u8],
-    descriptor_end: u64,
-    first_write: Option<u64>,
+    /// Address and contents of the module's only data segment.
+    data: (u64, &'a [u8]),
+    descriptors: Vec<std::ops::Range<u64>>,
+    writes: Vec<std::ops::Range<u64>>,
 }
 
 impl MapBuffers<'_> {
-    fn write(&mut self, address: u64) {
-        self.first_write = Some(self.first_write.map_or(address, |old| old.min(address)));
+    fn write(&mut self, address: u64, width: u64) {
+        self.writes.push(address..address + width);
+    }
+
+    /// Key names are read through static (address, length) pairs.
+    fn keys(&mut self, name: &str, start: u64, len: u64) -> std::result::Result<(), String> {
+        let unknown = || format!("cannot isolate Certora rule memory from {name} buffers");
+        if len == 0 {
+            return Ok(());
+        }
+        let (base, data) = self.data;
+        let first = start.checked_sub(base).ok_or_else(unknown)? as usize;
+        let descriptors = data
+            .get(first..first + len as usize * 8)
+            .ok_or_else(unknown)?;
+        for descriptor in descriptors.chunks_exact(8) {
+            let offset = u32::from_le_bytes(descriptor[..4].try_into().unwrap());
+            let len = u32::from_le_bytes(descriptor[4..].try_into().unwrap());
+            if u64::from(offset) + u64::from(len) > RULE_DATA_BASE as u64 {
+                return Err(format!("{name} key overlaps Certora rule memory"));
+            }
+        }
+        self.descriptors.push(start..start + len * 8);
+        Ok(())
     }
 
     fn check(&mut self, name: &str, args: &[Option<i64>]) -> std::result::Result<(), String> {
@@ -687,32 +710,24 @@ impl MapBuffers<'_> {
             "bytes_copy_to_linear_memory"
             | "string_copy_to_linear_memory"
             | "symbol_copy_to_linear_memory" => {
-                self.write(u32_val(2)?);
-                buffer(2, 1)
+                buffer(2, 1)?;
+                self.write(u32_val(2)?, u32_val(3)?);
+                Ok(())
             }
             "vec_new_from_linear_memory" => buffer(0, 8),
             "vec_unpack_to_linear_memory" => {
-                self.write(u32_val(1)?);
-                buffer(1, 8)
+                buffer(1, 8)?;
+                self.write(u32_val(1)?, u32_val(2)? * 8);
+                Ok(())
             }
             "sparse_map_unpack_to_linear_memory" | "map_unpack_to_linear_memory" => {
                 buffer(2, 8)?;
-                self.write(u32_val(2)?);
-                let start = u32_val(1)?;
-                let end = start + u32_val(3)? * 8;
-                let descriptors = self
-                    .data
-                    .get(start as usize..end as usize)
-                    .ok_or_else(unknown)?;
-                for descriptor in descriptors.chunks_exact(8) {
-                    let offset = u32::from_le_bytes(descriptor[..4].try_into().unwrap());
-                    let len = u32::from_le_bytes(descriptor[4..].try_into().unwrap());
-                    if u64::from(offset) + u64::from(len) > RULE_DATA_BASE as u64 {
-                        return Err(format!("{name} key overlaps Certora rule memory"));
-                    }
-                }
-                self.descriptor_end = self.descriptor_end.max(end);
-                Ok(())
+                self.write(u32_val(2)?, u32_val(3)? * 8);
+                self.keys(name, u32_val(1)?, u32_val(3)?)
+            }
+            "map_new_from_linear_memory" | "sparse_map_new_from_linear_memory" => {
+                buffer(1, 8)?;
+                self.keys(name, u32_val(0)?, u32_val(2)?)
             }
             "log_from_linear_memory" => {
                 buffer(0, 1)?;
@@ -723,10 +738,10 @@ impl MapBuffers<'_> {
     }
 
     fn finish(self) -> Result<(), String> {
-        if self
-            .first_write
-            .is_some_and(|addr| addr < self.descriptor_end)
-        {
+        let overlap =
+            |a: &std::ops::Range<u64>, b: &std::ops::Range<u64>| a.start < b.end && b.start < a.end;
+        let mutable = |d| self.writes.iter().any(|w| overlap(w, d));
+        if self.descriptors.iter().any(mutable) {
             return Err("cannot isolate Certora rule memory from mutable map descriptors".into());
         }
         Ok(())
@@ -762,11 +777,32 @@ fn host_buffers_must_end_before_rule_memory() {
         )
         .is_err()
     );
+    // Without static key descriptors a new map cannot be certified either.
     assert!(check_host_buffers("map_new_from_linear_memory", &[val(0), val(8), val(1)]).is_err());
+    let build = |base: i32, keys: i32, vals: i32, written: u64| {
+        let data = [base.to_le_bytes(), 4i32.to_le_bytes()].concat();
+        let mut buffers = MapBuffers {
+            data: (base as u64, &data),
+            ..Default::default()
+        };
+        buffers.write(written, 8);
+        buffers.check(
+            "map_new_from_linear_memory",
+            &[val(keys), val(vals), val(1)],
+        )?;
+        buffers.finish()
+    };
+    assert!(build(16, 16, 0, 0).is_ok());
+    assert!(
+        build(16, 16, 0, 9).is_err(),
+        "a store reaches the key table"
+    );
+    assert!(build(16, 0, 0, 0).is_err(), "keys outside static data");
+    assert!(build(16, 16, RULE_DATA_BASE - 7, 0).is_err());
     let unpack = |start: i32, dest| {
         let data = [start.to_le_bytes(), 4i32.to_le_bytes()].concat();
         let mut buffers = MapBuffers {
-            data: &data,
+            data: (0, &data),
             ..Default::default()
         };
         buffers.check(
@@ -808,15 +844,47 @@ pub(super) fn verify_rule_memory_isolation(
     // static segment and no instruction or host call can overwrite them.
     let mut buffers = MapBuffers {
         data: match parsed.data.as_slice() {
-            [(0, 0, bytes)] => bytes,
-            _ => &[],
+            [(0, offset, bytes)] => (*offset as u64, bytes),
+            _ => (0, &[]),
         },
         ..Default::default()
     };
     for (body_idx, (_, ops)) in parsed.bodies.iter().enumerate() {
         let mut stack: Vec<Option<i64>> = vec![];
+        // Operands below a construct are out of its reach. Restore them when
+        // it ends, whatever unreachable code inside appeared to consume.
+        let mut open: Vec<(Vec<Option<i64>>, bool)> = vec![];
         for op in ops {
             match op {
+                Operator::If { blockty }
+                | Operator::Block { blockty }
+                | Operator::Loop { blockty } => {
+                    if matches!(op, Operator::If { .. }) {
+                        stack.pop();
+                    }
+                    open.push((
+                        stack.clone(),
+                        !matches!(blockty, wasmparser::BlockType::Empty),
+                    ));
+                }
+                Operator::Else => {
+                    if let Some((below, _)) = open.last() {
+                        stack.clone_from(below);
+                    }
+                }
+                Operator::End => {
+                    if let Some((below, result)) = open.pop() {
+                        stack = below;
+                        if result {
+                            stack.push(None);
+                        }
+                    }
+                }
+                Operator::BrIf { .. } => {
+                    stack.pop();
+                }
+                // Nothing after these runs before the construct ends.
+                Operator::Br { .. } | Operator::Return | Operator::Unreachable => {}
                 Operator::I32Const { value } => stack.push(Some(i64::from(*value))),
                 Operator::I64Const { value } => stack.push(Some(*value)),
                 Operator::LocalGet { .. }
@@ -991,7 +1059,7 @@ pub(super) fn verify_rule_memory_isolation(
                             addr + (memarg.offset as i64)
                         ));
                     }
-                    buffers.write(addr as u64 + memarg.offset);
+                    buffers.write(addr as u64 + memarg.offset, width);
                 }
                 Operator::Nop => {}
                 _ => {

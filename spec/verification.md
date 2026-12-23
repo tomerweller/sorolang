@@ -287,8 +287,16 @@ while preserving completed host test and exploration results in
 
 When rules need linear memory, Soro reserves bytes `[64512, 65536)` of the
 first page. Release loads, stores and host buffers must stay outside this
-range. Unknown offsets, dynamic lengths and indirect buffers such as arrays
-of map key pointers prevent certification of this isolation.
+range. Host calls that build or unpack maps qualify when their key table is
+static data that nothing overwrites. Unknown offsets and dynamic lengths
+prevent certification, as does the growing memory that local records use. The
+compiler also keeps [ordinary structs](../docs/src/content/docs/language/data.md)
+there when they never leave the contract, so a rule that needs memory can
+report this for a contract without a `local struct`.
+
+The compiler can merge or inline internal functions. Rules find exported
+methods by name. Functions that a policy guards or calls as its condition
+always keep their own body, so policy rules can call them.
 
 See [host assumptions and verification scope](../docs/src/content/docs/verification/host.md)
 for supported calls, arithmetic domains, partial invariants and host-only evidence.
