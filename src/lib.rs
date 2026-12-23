@@ -122,6 +122,12 @@ impl<'a> Source<'a> {
             .map_err(|(at, msg)| format_error(source, at, msg))
     }
 }
+/// Compile without whole-function optimization, as a reference for tests that
+/// compare its behavior with [`compile`]. Costs more to run; do not deploy it.
+#[doc(hidden)]
+pub fn compile_plain(source: &str) -> std::result::Result<Vec<u8>, String> {
+    Source::new(source, Path::new(".")).process(|ir| backend::emit_plain(ir, 30))
+}
 /// Report the static effects of each function, including calls through helpers.
 /// This runs module expansion and type checking without executing the contract.
 pub fn analyze(source: &str) -> std::result::Result<String, String> {

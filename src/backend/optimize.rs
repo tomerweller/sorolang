@@ -54,8 +54,11 @@ fn key(ops: &[Op]) -> Vec<u8> {
 
 impl Program {
     /// Everything but the passes that only make code more compact.
-    pub(super) fn simplify(&mut self) {
+    pub(super) fn simplify(&mut self, plain: bool) {
         self.select_imports();
+        if plain {
+            return self.discard_unreachable();
+        }
         self.dedupe();
         self.inline_single_use();
         // The host rejects re-entry, except to authorize an account
@@ -83,7 +86,7 @@ impl Program {
     }
 
     /// Move pinned functions to the front, where proof rules expect them.
-    fn pin(&mut self) {
+    pub(super) fn pin(&mut self) {
         let mut order = self.pinned.clone();
         order.extend((0..self.bodies.len()).filter(|i| !self.pinned.contains(i)));
         let mut place = vec![0; order.len()];

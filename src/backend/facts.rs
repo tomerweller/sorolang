@@ -21,12 +21,27 @@ enum Term {
     Vector(Vec<Rc<Term>>),
 }
 
-/// An operand and the first instruction that computes it. Known terms are
-/// contiguous: every instruction since `start` contributes to them.
+/// An operand and the instructions that compute it, first to last. The last
+/// one leaves it on the stack.
 #[derive(Clone)]
 struct Operand {
     start: usize,
+    end: usize,
     term: Option<Rc<Term>>,
+    /// Those instructions do more than compute it: they bind a local, or an
+    /// inlined function did something else in between. They must stay.
+    fixed: bool,
+}
+
+/// Whether anything happens between or after operands that instruction `i`
+/// takes, or while computing them.
+fn fixed(taken: &[Operand], i: usize) -> bool {
+    let next = taken.iter().skip(1).map(|o| o.start);
+    taken.iter().any(|o| o.fixed)
+        || taken
+            .iter()
+            .zip(next.chain([i]))
+            .any(|(o, next)| o.end + 1 != next)
 }
 
 /// What a call may do to storage, transitively.
@@ -61,7 +76,7 @@ enum Edit {
     Keep(u32),
 }
 
-pub(super) fn effects(bodies: &[Body], reentrant: bool) -> Vec<Effects> {
+fn effects(bodies: &[Body], reentrant: bool) -> Vec<Effects> {
     let direct = |b: &Body| {
         let mut e = Effects::default();
         for op in &b.ops {
@@ -188,13 +203,49 @@ fn arity(op: &I<'static>) -> Option<(usize, usize)> {
     })
 }
 
+/// A key, its storage class, the threshold and the target. The instance has
+/// no key.
+type Extension = (Option<Rc<Term>>, i64, i64, i64);
+
 #[derive(Clone, Default)]
 struct Facts {
+    /// What a local was assigned, by version.
+    names: BTreeMap<(u32, u32), Rc<Term>>,
     /// The instruction that first computed each term.
     known: BTreeMap<Rc<Term>, usize>,
     present: BTreeSet<(Rc<Term>, i64)>,
+    /// The instruction that left the result of a presence test. It holds
+    /// until a write or deletion, whichever way it came out.
+    tested: BTreeMap<(Rc<Term>, i64), usize>,
+    /// Entries whose lifetime was extended, with the arguments. Lifetimes
+    /// never shrink, so doing the same again has no effect.
+    extended: BTreeSet<Extension>,
+    /// Extensions that ran if the entry existed at the time.
+    extended_if_present: BTreeSet<Extension>,
     /// The instruction that left each entry's value, on the stack.
     values: BTreeMap<(Rc<Term>, i64), usize>,
+}
+
+impl Facts {
+    /// Forget what a write may change. Two keys can name the same entry.
+    fn write(&mut self) {
+        self.values.clear();
+        self.tested.clear();
+        // This may have created an entry with the shortest lifetime.
+        self.extended_if_present.clear();
+    }
+    fn delete(&mut self) {
+        self.write();
+        self.present.clear();
+        self.extended.clear();
+    }
+    fn touch(&mut self, e: Effects) {
+        if e.deletes {
+            self.delete();
+        } else if e.writes {
+            self.write();
+        }
+    }
 }
 
 struct Scope {
@@ -202,6 +253,8 @@ struct Scope {
     height: usize,
     /// Produces a value at its end.
     result: bool,
+    /// The entry whose presence decides an `if`.
+    guard: Option<(Rc<Term>, i64)>,
     end: usize,
     /// Facts at the end of the first arm, unless it never gets there.
     first: Option<Option<Facts>>,
@@ -256,7 +309,23 @@ fn rewrite(
     let mut next = body.slots;
     let mut dead = false;
     let mut guard: Option<(Rc<Term>, i64)> = None;
-    let opaque = |start| Operand { start, term: None };
+    let opaque = |start, end| Operand {
+        start,
+        end,
+        term: None,
+        fixed: false,
+    };
+    // Use `slot` instead of the result of instruction `i`, whose operands
+    // begin at `start`.
+    let reuse = |start: usize, i: usize, taken: usize, fixed: bool, value: I<'static>| {
+        if fixed {
+            let mut new = vec![Op::Wasm(I::Drop); taken];
+            new.push(Op::Wasm(value));
+            (i, Edit::Replace(i, new))
+        } else {
+            (start, Edit::Replace(i, vec![Op::Wasm(value)]))
+        }
+    };
     for (i, op) in ops.iter().enumerate() {
         if dead
             && !matches!(
@@ -269,7 +338,7 @@ fn rewrite(
         let condition = guard.take();
         match op {
             Op::Exit(_) | Op::Convert(_) | Op::Place(..) => return None,
-            Op::End => stack.push(opaque(i)),
+            Op::End => stack.push(opaque(i, i)),
             Op::Wasm(I::If(ty)) => {
                 if !dead {
                     stack.pop()?;
@@ -278,6 +347,7 @@ fn rewrite(
                     facts: facts.clone(),
                     height: stack.len(),
                     result: !matches!(ty, BlockType::Empty),
+                    guard: condition.clone(),
                     end: ends[i],
                     first: None,
                 });
@@ -304,17 +374,13 @@ fn rewrite(
                             _ => {}
                         }
                     }
-                    if touched.writes || touched.deletes {
-                        facts.values.clear();
-                    }
-                    if touched.deletes {
-                        facts.present.clear();
-                    }
+                    facts.touch(touched);
                 }
                 scopes.push(Scope {
                     facts: facts.clone(),
                     height: stack.len(),
                     result: !matches!(ty, BlockType::Empty),
+                    guard: None,
                     end: ends[i],
                     first: None,
                 });
@@ -331,7 +397,7 @@ fn rewrite(
                 let start = (0..i).rev().find(|&s| ends[s] == i)?;
                 stack.truncate(scope.height);
                 if scope.result {
-                    stack.push(opaque(start));
+                    stack.push(opaque(start, i));
                 }
                 debug_assert_eq!(scope.end, i);
                 let conditional = matches!(ops[start], Op::Wasm(I::If(_)));
@@ -340,10 +406,10 @@ fn rewrite(
                     .any(|op| matches!(op, Op::Wasm(I::Br(_) | I::BrIf(_))));
                 // A failure that leaves the function cannot reach this point,
                 // so the other path's facts still hold.
-                let certain = match (conditional, scope.first, dead) {
+                let certain = match (conditional, &scope.first, dead) {
                     _ if branches => None,
                     (true, None, true) => Some(scope.facts.clone()),
-                    (true, Some(Some(first)), true) => Some(first),
+                    (true, Some(Some(first)), true) => Some(first.clone()),
                     (true, Some(None), false) | (false, _, false) => Some(facts.clone()),
                     _ => None,
                 };
@@ -352,7 +418,7 @@ fn rewrite(
                     dead = false;
                     continue;
                 }
-                facts = scope.facts;
+                let inner = std::mem::replace(&mut facts, scope.facts);
                 // Anything the construct did may have happened.
                 let mut touched = Effects::default();
                 for op in &ops[start..i] {
@@ -367,11 +433,17 @@ fn rewrite(
                         _ => {}
                     }
                 }
-                if touched.writes || touched.deletes {
-                    facts.values.clear();
-                }
-                if touched.deletes {
-                    facts.present.clear();
+                facts.touch(touched);
+                if let Some((key, class)) = scope.guard
+                    && matches!(ops[start], Op::Wasm(I::If(_)))
+                    && !branches
+                    && !(touched.writes || touched.deletes)
+                {
+                    // The first arm ran exactly if the entry exists.
+                    let first = scope.first.unwrap_or(Some(inner)).unwrap_or_default();
+                    let own = first.extended.into_iter();
+                    let own = own.filter(|e| e.0.as_ref() == Some(&key) && e.1 == class);
+                    facts.extended_if_present.extend(own);
                 }
                 dead = false;
             }
@@ -382,22 +454,36 @@ fn rewrite(
                 let taken = stack.split_off(at);
                 match w {
                     I::I64Const(n) => stack.push(Operand {
-                        start: i,
                         term: Some(Term::Const(*n).into()),
+                        ..opaque(i, i)
                     }),
                     I::I32Const(n) => stack.push(Operand {
-                        start: i,
                         term: Some(Term::Address(*n).into()),
+                        ..opaque(i, i)
                     }),
-                    I::LocalGet(l) => stack.push(Operand {
-                        start: i,
-                        term: Some(Term::Local(*l, version[*l as usize]).into()),
-                    }),
-                    I::LocalSet(l) => version[*l as usize] += 1,
-                    I::LocalTee(l) => {
+                    I::LocalGet(l) => {
+                        let local = (*l, version[*l as usize]);
+                        let term = facts.names.get(&local).cloned();
+                        stack.push(Operand {
+                            term: Some(
+                                term.unwrap_or_else(|| Term::Local(local.0, local.1).into()),
+                            ),
+                            ..opaque(i, i)
+                        });
+                    }
+                    I::LocalSet(l) | I::LocalTee(l) => {
                         version[*l as usize] += 1;
-                        // Removing the instructions would lose the binding.
-                        stack.push(opaque(taken[0].start));
+                        if let Some(t) = &taken[0].term {
+                            let local = (*l, version[*l as usize]);
+                            facts.names.insert(local, t.clone());
+                        }
+                        if matches!(w, I::LocalTee(_)) {
+                            stack.push(Operand {
+                                fixed: true,
+                                end: i,
+                                ..taken[0].clone()
+                            });
+                        }
                     }
                     I::I32WrapI64 => {
                         if let Some(Term::Host("has_contract_data", args)) =
@@ -406,7 +492,7 @@ fn rewrite(
                         {
                             guard = Some((args[0].clone(), *class));
                         }
-                        stack.push(opaque(taken[0].start));
+                        stack.push(opaque(taken[0].start, i));
                     }
                     I::I64Store(m) if m.offset == 0 => {
                         let mut taken = taken.into_iter();
@@ -417,6 +503,11 @@ fn rewrite(
                                     *a,
                                     Operand {
                                         start: address.start,
+                                        end: value.end,
+                                        fixed: fixed(
+                                            &[address.clone(), value.clone()],
+                                            value.end + 1,
+                                        ),
                                         term: value.term,
                                     },
                                 ));
@@ -428,7 +519,7 @@ fn rewrite(
                     _ => {
                         let start = taken.first().map_or(i, |o| o.start);
                         if pushes == 1 {
-                            stack.push(opaque(start));
+                            stack.push(opaque(start, i));
                         }
                     }
                 }
@@ -440,20 +531,21 @@ fn rewrite(
                 let at = stack.len().checked_sub(arities[*t as usize])?;
                 let taken = stack.split_off(at);
                 let start = taken.first().map_or(i, |o| o.start);
+                let fixed = fixed(&taken, i);
                 let e = effects[*t as usize];
-                if e.writes || e.deletes {
-                    facts.values.clear();
-                }
-                if e.deletes {
-                    facts.present.clear();
-                }
+                facts.touch(e);
                 let term = (e.pure && taken.iter().all(|o| o.term.is_some())).then(|| {
                     Rc::new(Term::Call(
                         *t,
                         taken.into_iter().map(|o| o.term.unwrap()).collect(),
                     ))
                 });
-                stack.push(Operand { start, term });
+                stack.push(Operand {
+                    start,
+                    end: i,
+                    term,
+                    fixed,
+                });
                 stores.clear();
             }
             Op::Host(n) => {
@@ -461,6 +553,7 @@ fn rewrite(
                 let at = stack.len().checked_sub(crate::abi::import(n).2)?;
                 let taken = stack.split_off(at);
                 let mut start = taken.first().map_or(i, |o| o.start);
+                let mut fixed = fixed(&taken, i);
                 let terms = taken
                     .iter()
                     .map(|o| o.term.clone())
@@ -474,10 +567,16 @@ fn rewrite(
                             let k = (key.clone(), *c);
                             if n == "has_contract_data" {
                                 if facts.present.contains(&k) {
-                                    edits.insert(
-                                        start,
-                                        Edit::Replace(i, vec![Op::Wasm(I::I64Const(1))]),
-                                    );
+                                    edits.extend([reuse(start, i, 2, fixed, I::I64Const(1))]);
+                                } else if let Some(&first) = facts.tested.get(&k) {
+                                    let slot = *slots.entry(first).or_insert_with(|| {
+                                        next += 1;
+                                        next - 1
+                                    });
+                                    edits.insert(first, Edit::Keep(slot));
+                                    edits.extend([reuse(start, i, 2, fixed, I::LocalGet(slot))]);
+                                } else {
+                                    facts.tested.insert(k, i);
                                 }
                                 term =
                                     Some(Rc::new(Term::Host(n, vec![key.clone(), class.clone()])));
@@ -487,10 +586,7 @@ fn rewrite(
                                     next - 1
                                 });
                                 edits.insert(first, Edit::Keep(slot));
-                                edits.insert(
-                                    start,
-                                    Edit::Replace(i, vec![Op::Wasm(I::LocalGet(slot))]),
-                                );
+                                edits.extend([reuse(start, i, 2, fixed, I::LocalGet(slot))]);
                             } else {
                                 facts.values.insert(k.clone(), i);
                                 facts.present.insert(k);
@@ -498,16 +594,48 @@ fn rewrite(
                         }
                     }
                     "put_contract_data" => {
-                        facts.values.clear();
+                        facts.write();
                         if let (Some(key), Some(Term::Const(c))) =
                             (&taken[0].term, taken[2].term.as_deref())
                         {
-                            facts.present.insert((key.clone(), *c));
+                            let k = (key.clone(), *c);
+                            facts.present.insert(k.clone());
+                            facts.values.insert(k, taken[1].end);
                         }
                     }
+                    "extend_contract_data_ttl"
+                    | "extend_current_contract_instance_and_code_ttl" => {
+                        let entry = match terms.as_deref() {
+                            Some([key, class, t, e]) => Some((Some(key), Some(class), t, e)),
+                            Some([t, e]) => Some((None, None, t, e)),
+                            _ => None,
+                        };
+                        if let Some((key, class, t, e)) = entry
+                            && let (Term::Const(t), Term::Const(e)) = (&**t, &**e)
+                            && let Some(class) = class.map_or(Some(2), |c| match **c {
+                                Term::Const(c) => Some(c),
+                                _ => None,
+                            })
+                        {
+                            let entry = (key.cloned(), class, *t, *e);
+                            let present =
+                                key.is_none_or(|k| facts.present.contains(&(k.clone(), class)));
+                            if facts.extended.contains(&entry)
+                                || present && facts.extended_if_present.contains(&entry)
+                            {
+                                let count = taken.len();
+                                edits.extend([reuse(start, i, count, fixed, I::I64Const(2))]);
+                            } else {
+                                facts.extended.insert(entry);
+                                // It fails on an entry that does not exist.
+                                facts.present.extend(key.map(|k| (k.clone(), class)));
+                            }
+                        }
+                    }
+                    // The code entry changes, and with it the lifetime.
+                    "update_current_contract_wasm" => facts.delete(),
                     "del_contract_data" => {
-                        facts.values.clear();
-                        facts.present.clear();
+                        facts.delete();
                     }
                     "vec_new_from_linear_memory" => {
                         let n = stores.len();
@@ -521,8 +649,12 @@ fn rewrite(
                             .all(|(j, (a, o))| *a == 8 * j as i32 && o.term.is_some());
                         if whole && n > 0 && exact {
                             start = parts[0].1.start;
+                            // The stores follow the last value.
+                            let parts = parts.iter().map(|(_, o)| o.clone());
+                            let parts = parts.collect::<Vec<_>>();
+                            fixed |= self::fixed(&parts, taken[0].start - n);
                             term = Some(Rc::new(Term::Vector(
-                                parts.into_iter().map(|(_, o)| o.term.unwrap()).collect(),
+                                parts.into_iter().map(|o| o.term.unwrap()).collect(),
                             )));
                         }
                     }
@@ -537,12 +669,16 @@ fn rewrite(
                     }
                     _ => {
                         if reentrant && calls_out(n) {
-                            facts.values.clear();
-                            facts.present.clear();
+                            facts.delete();
                         }
                     }
                 }
-                stack.push(Operand { start, term });
+                stack.push(Operand {
+                    start,
+                    end: i,
+                    term,
+                    fixed,
+                });
                 stores.clear();
             }
         }
@@ -560,10 +696,13 @@ fn rewrite(
                         next - 1
                     });
                     edits.insert(first, Edit::Keep(slot));
-                    edits.insert(
-                        top.start,
-                        Edit::Replace(i, vec![Op::Wasm(I::LocalGet(slot))]),
-                    );
+                    let count = match op {
+                        Op::Host(n) => crate::abi::import(n).2,
+                        Op::LocalCall(t) => arities[*t as usize],
+                        _ => unreachable!(),
+                    };
+                    let slot = I::LocalGet(slot);
+                    edits.extend([reuse(top.start, i, count, top.fixed, slot)]);
                 }
                 None => {
                     facts.known.insert(t, i);
