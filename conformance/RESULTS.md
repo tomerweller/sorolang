@@ -15,7 +15,7 @@ Each cell is **Soro / optimized Rust**. Bytes count the entry module, CPU is mod
 | auth | last | 419 / 932 | 229 / 544 | 137,445 / 289,813 | 149,796 / 1,202,973 | 5 / 5 | 2 / 2 |
 | contract_b | last | 268 / 688 | 135 / 357 | 141,045 / 414,368 | 152,668 / 2,254,194 | 4 / 4 | 0 / 0 |
 | custom_types | last | 625 / 1,164 | 311 / 652 | 105,645 / 253,512 | 80,622 / 1,198,194 | 2 / 2 | 0 / 0 |
-| errors | last | 465 / 748 | 183 / 268 | 86,526 / 220,935 | 78,187 / 1,128,638 | 2 / 2 | 0 / 0 |
+| errors | last | 452 / 748 | 170 / 268 | 79,477 / 220,935 | 77,384 / 1,128,638 | 2 / 2 | 0 / 0 |
 | events | last | 443 / 916 | 197 / 472 | 115,132 / 255,420 | 81,671 / 1,198,522 | 2 / 2 | 1 / 1 |
 | hello_world | last | 238 / 626 | 137 / 327 | 85,521 / 224,763 | 143,076 / 1,194,294 | 2 / 2 | 0 / 0 |
 | increment | last | 322 / 613 | 173 / 266 | 100,022 / 241,472 | 79,977 / 1,131,231 | 2 / 2 | 1 / 1 |
@@ -67,7 +67,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 
 | Artifact | Deployable | Change | Core | Change | Custom | Spec |
 |---|---:|---:|---:|---:|---:|---:|
-| `account` | 5,962 / 6,957 | -14.3% | 3,128 / 3,925 | -20.3% | 2,834 / 3,032 | 2,802 / 2,802 |
+| `account` | 5,942 / 6,957 | -14.6% | 3,108 / 3,925 | -20.8% | 2,834 / 3,032 | 2,802 / 2,802 |
 | `atomic_multiswap` | 1,521 / 1,801 | -15.5% | 1,211 / 1,293 | -6.3% | 310 / 508 | 278 / 278 |
 | `atomic_swap` | 1,082 / 1,634 | -33.8% | 848 / 1,202 | -29.5% | 234 / 432 | 202 / 202 |
 | `auth` | 419 / 932 | -55.0% | 229 / 544 | -57.9% | 190 / 388 | 158 / 158 |
@@ -76,7 +76,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `contract_b` | 268 / 688 | -61.0% | 135 / 357 | -62.2% | 133 / 331 | 101 / 101 |
 | `custom_types` | 625 / 1,164 | -46.3% | 311 / 652 | -52.3% | 314 / 512 | 282 / 282 |
 | `deployer` | 652 / 1,043 | -37.5% | 258 / 451 | -42.8% | 394 / 592 | 362 / 362 |
-| `errors` | 465 / 748 | -37.8% | 183 / 268 | -31.7% | 282 / 480 | 250 / 250 |
+| `errors` | 452 / 748 | -39.6% | 170 / 268 | -36.6% | 282 / 480 | 250 / 250 |
 | `events` | 443 / 916 | -51.6% | 197 / 472 | -58.3% | 246 / 444 | 214 / 214 |
 | `hello_world` | 238 / 626 | -62.0% | 137 / 327 | -58.1% | 101 / 299 | 69 / 69 |
 | `increment` | 322 / 613 | -47.5% | 173 / 266 | -35.0% | 149 / 347 | 117 / 117 |
@@ -87,6 +87,6 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `token` | 4,487 / 6,788 | -33.9% | 2,957 / 5,060 | -41.6% | 1,530 / 1,728 | 1,498 / 1,498 |
 | `ttl` | 877 / 1,355 | -35.3% | 327 / 607 | -46.1% | 550 / 748 | 518 / 518 |
 
-Deployable: Soro is smaller in **19 of 19** pairs. Median reduction **47.5%**. Summing files: **24,958 vs 40,628 bytes** (38.6% smaller).
+Deployable: Soro is smaller in **19 of 19** pairs. Median reduction **47.5%**. Summing files: **24,925 vs 40,628 bytes** (38.7% smaller).
 
-Core: Soro is smaller in **19 of 19** pairs. Median reduction **46.1%**. Totals: **15,977 vs 27,820 bytes**.
+Core: Soro is smaller in **19 of 19** pairs. Median reduction **46.1%**. Totals: **15,944 vs 27,820 bytes**.
