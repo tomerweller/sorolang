@@ -202,6 +202,26 @@ and five `APPROVED_DIFFERENCE`. In the approved SAC memory case the measured
 excess is still 29,934 bytes; Soro's root peak, recorded in the same evidence,
 fell from 3,607,663 to 3,597,562 bytes.
 
+## Decision of 23 December 2026: later Privacy Pools deposits
+
+The user approved one `APPROVED_DIFFERENCE` for Stellar
+`privacy-pools/contract`: `deposit` once the pool already holds a commitment.
+The pinned Rust contract (`895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3`)
+must fail with `Error(Budget(ExceededLimit))` and leave the contract
+unchanged. It reloads its tree with empty caches, then computes an empty
+subtree of up to 2^19 leaves one node at a time. Soro must succeed within
+the stock limits.
+
+[The gate](../src/test_runner/meter/deposits.rs) makes two deposits. It
+compares the constructor and the first deposit exactly, and requires less CPU
+and no more memory than Rust for the second. Soro then writes ledger entries
+that the failed Rust call does not, so their I/O and rent are not compared.
+The new root must equal the one that the upstream `lean-imt` library computes
+for the same commitments without reloading the tree.
+
+This does not extend to other inputs. A commitment at or above the field
+order must match Rust exactly: store it unchanged and reduce it when hashing.
+
 ## Required evidence
 
 For each invocation retain a record with suite, scenario, operation and

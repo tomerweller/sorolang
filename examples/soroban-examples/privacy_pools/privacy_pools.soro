@@ -27,7 +27,8 @@ contract PrivacyPools {
         write verifier = groth16_verifier
         write leaves = [] as [Bytes32]
         write depth = 20
-        write root = tree(get_commitments())
+        // Digest 20, the root of a tree without leaves.
+        write root = hex("276b3bddf0aaccd173fcb1b7d167d34d10680f45f6ed6363ab7ce2096874e0b3")
     }
     /// Gets the admin address (the contract deployer)
     ///
@@ -91,13 +92,15 @@ contract PrivacyPools {
     }
 
     /* Reduce one level at a time. Every missing subtree of the same height
-       has the same digest, so only the occupied prefix needs materializing. */
+       has the same digest, so only the occupied prefix needs materializing.
+       Digest 0 is the zero leaf and digest n+1 is hash(digest n, digest n).
+       They never change, so a table saves half of the hashes in a deposit.
+       The table starts at digest 1. */
     struct Params { mds: [Any], rounds: [Any] }
     struct Level { nodes: [Bytes32], pad: Bytes32, params: Params }
     struct Parents { level: Level, nodes: [Bytes32] }
     view fn hash(p: Params, left: Bytes32, right: Bytes32) -> Bytes32 {
-        let modulus = hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")
-        check left < modulus && right < modulus else "input exceeds field modulus"
+        // The host reduces commitments modulo the field order, as the SDK does.
         let state = [0u256, from_be(bytes(left)), from_be(bytes(right))]
         let result = poseidon(state, 'BLS12_381', 3, 5, 8, 56, p.mds, p.rounds)
         return to_be(get(result, 0)) as Bytes32
@@ -112,12 +115,13 @@ contract PrivacyPools {
     view fn reduce(level: Level, i: u32) -> Level {
         let start = Parents(level: level, nodes: [] as [Bytes32])
         let next = repeat((len(level.nodes) + 1) / 2, start, parent)
-        return Level(nodes: next.nodes, pad: hash(level.params, level.pad, level.pad), params: level.params)
+        let table = bytes(hex("720772992425c4618eaf8a7ff4b6ad5333a76fe17dd3624e2329a57dfaaa505e4a631147afb4978b80f7d8c40526ca2815e3587a088011ed24d11215d549fe883d80cb9c131f7c003cfb82ad7580b88420c216204962cf952256dc785ff68839571de3db51ffb4a0181a0b56a613726377dbd093265c4c3800f6c4595079c5c83710eeae180bad05ae19ce0bcc836ad2dee7fb9835a00f2ac4675466a0eef34730de0f3432e12933f0fe438a960eeb42855c7d666a378b2ebc43aff37c52d0533f6004a2a18568e13c38e4cafe62cb89f10142516f1c217617885d33a54e4dff0f014e0c4bc64f4b27d439c1d94837f99e4d9df3a4c9a062c5294c1a0842eea170bf7834ccd244e48fa857920f61b6202cd1dcf49e3017164c82c30ff56cec991ec4b50cea868b8ae6ac178b403ed3bcc9a2340e99e4ac0cff7ae09c51d4ca0b2950a7758b1c3583fa951dd305922403108abe2c0c41bb3f667fae3c53f8ac740ce3a78a0131c84050bbe2205642f9e176ffe98488dbddb19336b987420f3bde7035643ab6675732ddfe5eb93315c64468e118c7f3b6e0b31a0f9f9d9fc09582027aff7829dcd05a1c4881c4e2808cd6bfe601716d4c27b3b835c5210abdadca50442ae1bcc1b63aad3834fbdc9318b2c19ab8b1f1bcc393d2099c9fa75b2cf84e6ae32bdee5ff180cb38df7efa2db2cfa6675a3d850c1fdd1d4fd2f52cd4a783746e46d4a05178d2372587ff8efda086097080bdd6e164abd03acfacca2d3fe18114db248d9db24edfc1cc535ca953a253c7337a3efb73fb6b0b4751bce8fb55edfe2b717576a55ff8296f83ab58229e0a8349617f2207e64e78daa56d09442276b3bddf0aaccd173fcb1b7d167d34d10680f45f6ed6363ab7ce2096874e0b3"))
+        return Level(nodes: next.nodes, pad: slice(table, i * 32, i * 32 + 32) as Bytes32, params: level.params)
     }
     view fn tree(nodes: [Bytes32]) -> Bytes32 {
         let params = Params(mds: bls_mds3(), rounds: bls_rounds3())
         let last = repeat(20, Level(nodes: nodes, pad: zero(), params: params), reduce)
-        return if len(nodes) == 0 { last.pad } else { get(last.nodes, 0) }
+        return get(last.nodes, 0)
     }
     // SDK interface text below is verbatim. Both implementations transfer
     // 1,000,000,000 base units, not the "1 XLM" stated in the SDK docs.

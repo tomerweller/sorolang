@@ -8,6 +8,8 @@ mod callback;
 #[cfg(test)]
 pub(super) mod children;
 #[cfg(test)]
+mod deposits;
+#[cfg(test)]
 mod liquidity;
 #[cfg(test)]
 mod roles;
@@ -1184,6 +1186,12 @@ fn compare_inventory(
                     if liquidity::applies(case, name) {
                         results.lock().unwrap()[idx] =
                             Some(liquidity::compare(soro, rust, root, checks, strict));
+                        continue;
+                    }
+                    if deposits::applies(case, name) {
+                        results.lock().unwrap()[idx] = Some(deposits::compare(
+                            soro, rust, root, *protocol, checks, strict,
+                        ));
                         continue;
                     }
                     let run = |wasm: &[u8]| {

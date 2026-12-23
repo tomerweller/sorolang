@@ -768,6 +768,17 @@ jobs:
         run: |
           SORO_METER_LOCAL=local::balanced_1000000000 cargo test --locked --lib paired_invocations -- --ignored --nocapture
           SORO_METER_LOCAL=local::balanced_13043817825332782212 cargo test --locked --lib paired_invocations -- --ignored --nocapture
+      - name: Compare later and out-of-range deposits against the Stellar privacy pool
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: privacy-pools/contract
+        run: |
+          SORO_METER_LOCAL='local::a commitment equal to the field order' cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_LOCAL='local::the largest commitment' cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_LOCAL='local::later deposits fit the stock budget' cargo test --locked --lib paired_invocations -- --ignored --nocapture | tee target/deposits.log
+          grep -q '^APPROVED_DIFFERENCE privacy-pools/contract "local::later deposits fit the stock budget" #2 deposit ' target/deposits.log
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
