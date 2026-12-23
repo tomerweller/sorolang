@@ -37,8 +37,9 @@
     ///
     /// * `e` - Access to the Soroban environment.
     pub fn get_claim_topics() -> [u32] {
-        if exists topics { extend topics to 518400 threshold 501120 }
-        return read topics ?? [] as [u32]
+        let stored = read topics
+        if is_some(stored) { extend topics to 518400 threshold 501120 }
+        return stored ?? [] as [u32]
     }
     /// Returns all the trusted claim issuers stored.
     ///
@@ -46,8 +47,9 @@
     ///
     /// * `e` - Access to the Soroban environment.
     pub fn get_trusted_issuers() -> [Address] {
-        if exists trusted { extend trusted to 518400 threshold 501120 }
-        return read trusted ?? [] as [Address]
+        let stored = read trusted
+        if is_some(stored) { extend trusted to 518400 threshold 501120 }
+        return stored ?? [] as [Address]
     }
     /// Returns all the trusted issuers allowed for a given claim topic.
     ///

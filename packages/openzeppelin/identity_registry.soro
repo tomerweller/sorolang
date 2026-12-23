@@ -73,8 +73,9 @@
         return record
     }
     pub fn get_recovered_to(old: Address) -> Address? {
-        if exists targets[old] { extend targets[old] to 518400 threshold 501120 }
-        return read targets[old]
+        let stored = read targets[old]
+        if is_some(stored) { extend targets[old] to 518400 threshold 501120 }
+        return stored
     }
     /// Retrieves all country data entries for a given account.
     ///

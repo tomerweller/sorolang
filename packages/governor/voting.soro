@@ -29,27 +29,31 @@ pub view fn decimals() -> u32 { return (read metadata else trap).decimal }
 pub view fn name() -> String { return (read metadata else trap).name }
 pub view fn symbol() -> String { return (read metadata else trap).symbol }
 fn supply_word() -> u128 {
-    if exists supply { extend supply to 2073600 threshold 1900800 }
-    return read supply ?? 0u128
+    let stored = read supply
+    if is_some(stored) { extend supply to 2073600 threshold 1900800 }
+    return stored ?? 0u128
 }
 fn vote_word(account: Address) -> u128 {
-    if exists power[account] { extend power[account] to 2073600 threshold 1900800 }
-    return read power[account] ?? 0u128
+    let stored = read power[account]
+    if is_some(stored) { extend power[account] to 2073600 threshold 1900800 }
+    return stored ?? 0u128
 }
 pub fn balance(id: Address) -> i128 {
     bump()
     return read_balance(id)
 }
 fn read_balance(id: Address) -> i128 {
-    if exists holdings[id] { extend holdings[id] to 2073600 threshold 1900800 }
-    return read holdings[id] ?? 0i128
+    let stored = read holdings[id]
+    if is_some(stored) { extend holdings[id] to 2073600 threshold 1900800 }
+    return stored ?? 0i128
 }
 pub fn get_votes(account: Address) -> i128 { bump(); return units(vote_word(account)) }
 pub fn total_supply() -> i128 { bump(); return units(supply_word()) }
 pub fn get_delegate(account: Address) -> Address {
     bump()
-    if exists delegates[account] { extend delegates[account] to 2073600 threshold 1900800 }
-    return read delegates[account] ?? account
+    let stored = read delegates[account]
+    if is_some(stored) { extend delegates[account] to 2073600 threshold 1900800 }
+    return stored ?? account
 }
 fn adjust(account: Address, delta: i128) {
     let old = vote_word(account)

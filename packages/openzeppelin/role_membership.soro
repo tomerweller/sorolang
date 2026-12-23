@@ -50,8 +50,9 @@
     /// * `account` - The account to check.
     /// * `role` - The role to check for.
     pub fn has_role(account: Address, role: Symbol) -> u32? {
-        if exists ranks[account, role] { extend ranks[account, role] to 1555200 threshold 1537920 }
-        return read ranks[account, role]
+        let stored = read ranks[account, role]
+        if is_some(stored) { extend ranks[account, role] to 1555200 threshold 1537920 }
+        return stored
     }
     /// Returns a vector containing all existing roles.
     /// Defaults to empty vector if no roles exist.
@@ -65,8 +66,9 @@
     /// This function returns all roles that currently have at least one member.
     /// The maximum number of roles is limited by [`MAX_ROLES`].
     pub fn get_existing_roles() -> [Symbol] {
-        if exists groups { extend groups to 1555200 threshold 1537920 }
-        return read groups ?? [] as [Symbol]
+        let stored = read groups
+        if is_some(stored) { extend groups to 1555200 threshold 1537920 }
+        return stored ?? [] as [Symbol]
     }
     fn new_group(role: Symbol) {
         let roles = get_existing_roles()

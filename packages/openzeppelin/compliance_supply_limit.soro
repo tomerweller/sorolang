@@ -45,8 +45,9 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn get_supply_limit(token: Address) -> i128 {
-        if exists limits[token] { extend limits[token] to 518400 threshold 501120 }
-        return read limits[token] ?? 0i128
+        let stored = read limits[token]
+        if is_some(stored) { extend limits[token] to 518400 threshold 501120 }
+        return stored ?? 0i128
     }
     /// Returns the running supply counter tracked by this module for `token`.
     ///
@@ -55,8 +56,9 @@
     /// * `e` - Access to the Soroban environment.
     /// * `token` - The token address.
     pub fn get_supply_count(token: Address) -> i128 {
-        if exists counts[token] { extend counts[token] to 518400 threshold 501120 }
-        return read counts[token] ?? 0i128
+        let stored = read counts[token]
+        if is_some(stored) { extend counts[token] to 518400 threshold 501120 }
+        return stored ?? 0i128
     }
     /// Returns `true` when the preset phase for `token` has been finalized.
     ///

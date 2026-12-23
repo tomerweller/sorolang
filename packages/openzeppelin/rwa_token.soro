@@ -135,8 +135,9 @@
     /// * `e` - Access to the Soroban environment.
     /// * `user_address` - The address of the wallet to check.
     pub fn is_frozen(user_address: Address) -> bool {
-        if exists blocked[user_address] { extend blocked[user_address] to 518400 threshold 501120 }
-        return read blocked[user_address] ?? false
+        let stored = read blocked[user_address]
+        if is_some(stored) { extend blocked[user_address] to 518400 threshold 501120 }
+        return stored ?? false
     }
     /// Returns the amount of tokens that are partially frozen on a wallet.
     ///
@@ -145,8 +146,9 @@
     /// * `e` - Access to the Soroban environment.
     /// * `user_address` - The address of the wallet to check.
     pub fn get_frozen_tokens(user_address: Address) -> i128 {
-        if exists locked[user_address] { extend locked[user_address] to 518400 threshold 501120 }
-        return read locked[user_address] ?? 0i128
+        let stored = read locked[user_address]
+        if is_some(stored) { extend locked[user_address] to 518400 threshold 501120 }
+        return stored ?? 0i128
     }
     fn snapshot(a: Address) -> AccountSnapshot { return AccountSnapshot(address: a, balance: balance(a), frozen: get_frozen_tokens(a)) }
     fn block_account(a: Address, freeze: bool) {

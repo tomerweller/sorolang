@@ -29,8 +29,9 @@ contract OzNft {
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address for which the balance is being queried.
     pub fn balance(account: Address) -> u32 {
-        if exists balances[account] { extend balances[account] to 518400 threshold 501120 }
-        return read balances[account] ?? 0
+        let stored = read balances[account]
+        if is_some(stored) { extend balances[account] to 518400 threshold 501120 }
+        return stored ?? 0
     }
     /// Returns the owner of the token with `token_id`.
     ///

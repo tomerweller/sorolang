@@ -165,11 +165,10 @@ contract Governor {
         } else { none as Proposal? }
     }
     pub view fn get_vote(voter: Address, proposal_id: u32) -> u32? {
-        let key = VoterStatusKey(proposal_id: proposal_id,voter: voter)
-        return if exists supports[key] { some(read supports[key] else trap) } else { none as u32? }
+        return read supports[VoterStatusKey(proposal_id: proposal_id,voter: voter)]
     }
     pub view fn get_proposal_votes(proposal_id: u32) -> VoteCount? {
-        return if exists tallies[proposal_id] { some(read tallies[proposal_id] else trap) } else { none as VoteCount? }
+        return read tallies[proposal_id]
     }
     pub fn vote(voter: Address, proposal_id: u32, support: u32) {
         auth voter

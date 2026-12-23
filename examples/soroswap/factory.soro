@@ -189,8 +189,9 @@ contract SoroswapFactory {
     /// Returns an error if the Factory is not yet initialized.
     pub fn pair_exists(token_a: Address, token_b: Address) -> bool throws FactoryError {
         let key = sorted(token_a, token_b)
-        if exists pairs[key] { extend pairs[key] to 1036800 threshold 1019520 }
-        return exists pairs[key]
+        let found = exists pairs[key]
+        if found { extend pairs[key] to 1036800 threshold 1019520 }
+        return found
     }
     /// Creates a pair for `token_a` and `token_b` if one doesn't exist already.
     ///

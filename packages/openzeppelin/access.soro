@@ -38,8 +38,9 @@ contract OzAccess {
     /// * `e` - Access to Soroban environment.
     /// * `role` - The role to get the count for.
     pub fn get_role_member_count(role: Symbol) -> u32 {
-        if exists sizes[role] { extend sizes[role] to 1555200 threshold 1537920 }
-        return read sizes[role] ?? 0
+        let stored = read sizes[role]
+        if is_some(stored) { extend sizes[role] to 1555200 threshold 1537920 }
+        return stored ?? 0
     }
     /// Returns the account at the specified index for a given role.
     ///
@@ -73,8 +74,9 @@ contract OzAccess {
     /// * `e` - Access to Soroban environment.
     /// * `role` - The role to query the admin role for.
     pub fn get_role_admin(role: Symbol) -> Symbol? {
-        if exists managers[role] { extend managers[role] to 1555200 threshold 1537920 }
-        return read managers[role]
+        let stored = read managers[role]
+        if is_some(stored) { extend managers[role] to 1555200 threshold 1537920 }
+        return stored
     }
     fn authorize(caller: Address, role: Symbol) {
         auth caller
