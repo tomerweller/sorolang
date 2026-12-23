@@ -513,7 +513,7 @@ impl Test<'_> {
                     .get_ledger_entry(&Rc::new(key))
                     .map_err(err)?
                     .ok_or("missing persistent entry")?;
-                Ok(U32(entry.to_xdr(Limits::none()).map_err(err)?.len() as u32))
+                Ok(U32(entry.to_xdr(XDR_LIMITS).map_err(err)?.len() as u32))
             }
             (helper::try_call, [Symbol(method), rest @ ..]) => {
                 let id = self.current.clone();
@@ -583,13 +583,10 @@ impl Test<'_> {
                 hex(&s.to_utf8_string_lossy())?.try_into().map_err(err)?,
             )),
             (helper::xdr, [String(s)]) => {
-                ScVal::from_xdr(hex(&s.to_utf8_string_lossy())?, Limits::none()).map_err(err)
+                ScVal::from_xdr(hex(&s.to_utf8_string_lossy())?, XDR_LIMITS).map_err(err)
             }
             (helper::to_xdr, [v]) => Ok(Bytes(
-                v.to_xdr(Limits::none())
-                    .map_err(err)?
-                    .try_into()
-                    .map_err(err)?,
+                v.to_xdr(XDR_LIMITS).map_err(err)?.try_into().map_err(err)?,
             )),
             (helper::error, [U32(n)]) => Ok(Error(ScError::Contract(*n))),
             ("events", []) => vector(self.events.clone()),
@@ -691,10 +688,8 @@ impl Test<'_> {
                 let entries = args
                     .iter()
                     .map(|v| match v {
-                        Bytes(b) => {
-                            SorobanAuthorizationEntry::from_xdr(b.as_slice(), Limits::none())
-                                .map_err(err)
-                        }
+                        Bytes(b) => SorobanAuthorizationEntry::from_xdr(b.as_slice(), XDR_LIMITS)
+                            .map_err(err),
                         _ => Err("expected encoded authorization entry".into()),
                     })
                     .collect::<Result<_>>()?;
@@ -792,7 +787,7 @@ impl Test<'_> {
                     [U32(f)] => Some(*f),
                     _ => return Err("expected issuer flags".into()),
                 };
-                let issuer = match Asset::from_xdr(b.as_slice(), Limits::none()).map_err(err)? {
+                let issuer = match Asset::from_xdr(b.as_slice(), XDR_LIMITS).map_err(err)? {
                     Asset::CreditAlphanum4(asset) => Some(asset.issuer),
                     Asset::CreditAlphanum12(asset) => Some(asset.issuer),
                     Asset::Native => {

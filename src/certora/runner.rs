@@ -78,6 +78,8 @@ pub struct ProveOptions {
     pub jar: Option<PathBuf>,
     /// Per-problem SMT solver timeout in seconds (passed as `-t`).
     pub timeout_secs: u64,
+    /// Explicitly accept proofs whose symbolic i128 inputs/storage are bounded to [-2^48, 2^48].
+    pub accept_bounded_i128: bool,
 }
 
 impl Default for ProveOptions {
@@ -85,6 +87,7 @@ impl Default for ProveOptions {
         Self {
             jar: None,
             timeout_secs: 45,
+            accept_bounded_i128: false,
         }
     }
 }
@@ -407,7 +410,12 @@ pub fn prove_bundle(
     }
 
     let results = run_prover(&bundle.wasm, &bundle.rules, opts)?;
-    Ok(coverage(bundle, results, assumptions))
+    Ok(coverage(
+        bundle,
+        results,
+        assumptions,
+        opts.accept_bounded_i128,
+    ))
 }
 
 fn run_prover(
@@ -577,8 +585,10 @@ fn coverage(
     bundle: &Bundle,
     results: BTreeMap<String, String>,
     assumptions: String,
+    accept_bounded_i128: bool,
 ) -> ProveReport {
     let skipped_pairs: BTreeSet<ClaimId> = bundle.skipped.iter().map(|s| s.id.clone()).collect();
+    let bounded = bundle.bounded_i128 && !accept_bounded_i128;
     let mut checked_claims = BTreeSet::new();
     let mut partial_claims = BTreeSet::new();
     for rule in &bundle.rules {
@@ -589,6 +599,9 @@ fn coverage(
             match rule.kind {
                 RuleKind::Reachability => continue,
                 RuleKind::Invariant if skipped_pairs.contains(id) => {
+                    partial_claims.insert(id.clone());
+                }
+                RuleKind::Method | RuleKind::Invariant | RuleKind::Policy if bounded => {
                     partial_claims.insert(id.clone());
                 }
                 RuleKind::Method | RuleKind::Invariant | RuleKind::Policy => {
@@ -611,5 +624,54 @@ fn coverage(
         checked_claims,
         partial_claims,
         assumptions,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn one_rule_bundle(bounded_i128: bool) -> Bundle {
+        Bundle {
+            wasm: vec![],
+            release_sha256: String::new(),
+            rules: vec![Rule {
+                name: "__certora_method_f".into(),
+                kind: RuleKind::Method,
+                method: "f".into(),
+                claims: vec![ClaimId::ensures("f", "ensures result == x")],
+                expect_violation: false,
+            }],
+            skipped: vec![],
+            requirements: vec![],
+            bounded_i128,
+        }
+    }
+
+    #[test]
+    fn bounded_i128_claims_are_partial_without_explicit_opt_in() {
+        let id = ClaimId::ensures("f", "ensures result == x");
+        let default = coverage(
+            &one_rule_bundle(true),
+            BTreeMap::new(),
+            String::new(),
+            false,
+        );
+        assert_eq!(default.status, ProofStatus::Partial);
+        assert!(default.partial_claims.contains(&id));
+        assert!(!default.checked_claims.contains(&id));
+
+        let accepted = coverage(&one_rule_bundle(true), BTreeMap::new(), String::new(), true);
+        assert_eq!(accepted.status, ProofStatus::Checked);
+        assert!(accepted.checked_claims.contains(&id));
+        assert!(!accepted.partial_claims.contains(&id));
+
+        let plain = coverage(
+            &one_rule_bundle(false),
+            BTreeMap::new(),
+            String::new(),
+            false,
+        );
+        assert_eq!(plain.status, ProofStatus::Checked);
     }
 }

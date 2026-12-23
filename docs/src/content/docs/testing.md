@@ -109,6 +109,8 @@ After a test completes without being discarded, `soro test` checks recorded call
 
 `soro verify` adds generated transactions and, outside quick mode, Certora Prover proofs directly on the compiled WASM. A successful-call condition says nothing about whether a call can succeed. Keep a successful example, check `no_success_observed` in the report and rely on the paired Certora reachability witnesses. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
 
+`soro verify` reports Certora proofs whose symbolic `i128` inputs or stored state use the `[-2^48, 2^48]` domain as `partial` unless you explicitly pass `--bounded-i128`. Host observations use recording authorization and prove requested principals and argument shapes, not signature or credential rejection.
+
 Try `soro verify examples/tallies/tallies.soro --infer` from the repository root. Soro derives straight-line results, writes, authorization and other facts even without a `spec` block. Independent standards add requirements such as token accounting. Inference can faithfully describe a bug: compare it with examples and intended behavior. `--infer` and `--lock` run just the proof workflow. After review, `--lock` writes `NAME.spec.lock`; commit it to detect drift. See [formal verification](/verification/) for assumptions, unmodeled host calls and partial coverage.
 
 ## Explore sequences and adversarial calls

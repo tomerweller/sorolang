@@ -44,6 +44,16 @@ const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }"
 fn quick_mode_separates_runtime_evidence_from_proof_status() {
     let project = Project::new("channels", ID);
     let report = project.check(&[], true);
+    assert_eq!(report["host_auth"], "recording");
+    assert!(
+        report["host_observation_scope"]
+            .as_str()
+            .unwrap()
+            .contains("recording authorization")
+    );
+    let html =
+        fs::read_to_string(project.0.join("target/verification/Example/report.html")).unwrap();
+    assert!(html.contains("do not prove signature"), "{html}");
     let rows = report["claims"].as_array().unwrap();
     assert_eq!(report["claim_summary"]["formal"], 1);
     assert_eq!(report["claim_summary"]["runtime"], 4);
@@ -172,6 +182,43 @@ fn failed_compilation_cannot_leave_a_previous_success_for_the_same_contract() {
     for name in ["report.json", "report.html", "counterexample.test.soro"] {
         assert!(!dir.join(name).exists());
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn verification_report_paths_reject_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let project = Project::new("report-symlinks", ID);
+    let target = project.0.join("target");
+    let outside = project.0.join("outside");
+    fs::create_dir_all(&target).unwrap();
+    fs::create_dir_all(&outside).unwrap();
+    symlink(&outside, target.join("verification")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&project.0)
+        .args(["verify", "--quick"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("symlink"),
+        "{out:?}"
+    );
+    assert!(!outside.join("Example").exists());
+    fs::remove_file(target.join("verification")).unwrap();
+
+    fs::create_dir_all(target.join("verification/Example")).unwrap();
+    let protected = outside.join("protected.txt");
+    fs::write(&protected, "unchanged").unwrap();
+    symlink(&protected, target.join("verification/Example/report.json")).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&project.0)
+        .args(["verify", "--quick"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(fs::read_to_string(&protected).unwrap(), "unchanged");
 }
 
 #[test]

@@ -471,10 +471,10 @@ impl Lower<'_> {
                     if i == index {
                         let field = self.slot();
                         self.push(I::LocalTee(field));
-                        self.validate(ty);
+                        self.validate_argument(ty);
                         self.push(I::LocalGet(field));
                     } else {
-                        self.validate(ty);
+                        self.validate_argument(ty);
                     }
                 }
             }
@@ -599,7 +599,7 @@ impl Lower<'_> {
                 }
                 self.push(I::End);
                 self.push(I::LocalTee(d));
-                self.validate(e.ty());
+                self.validate_argument(e.ty());
                 self.push(I::LocalGet(d));
             }
             B::Reverse => {
@@ -635,12 +635,18 @@ impl Lower<'_> {
                 ]);
             }
             B::Unpack => {
-                let name = a[0].ty().as_str();
+                // Explicit unpack always uses the sparse map ABI and therefore
+                // requires protocol 28+, even when record arguments use the
+                // legacy map unpack encoding on older targets.
+                if self.protocol < 28 {
+                    self.host("sparse_map_unpack_to_linear_memory");
+                }
+                let name = a[0].ty().as_str().to_owned();
                 let index = self
                     .contract
                     .records
                     .keys()
-                    .position(|n| n == name)
+                    .position(|n| n == &name)
                     .unwrap();
                 self.expr(&a[0])?;
                 let source = match self.ops.last() {
@@ -652,9 +658,24 @@ impl Lower<'_> {
                     }
                     _ => None,
                 };
-                self.ops.push(Op::Convert(Conversion::Unpack(index)));
+                let nested = self.contract.records[&name]
+                    .iter()
+                    .any(|(_, ty)| self.needs_validator(ty));
+                let simple = self.simple_record(&name);
+                self.validate_argument(&name);
+                if (nested || simple)
+                    && let Some(slot) = source
+                {
+                    // Nested validators reuse the shared scratch area, and
+                    // map_get validation does not fill it. Re-unpack the
+                    // validated record so cached sibling fields are intact.
+                    self.push(I::LocalGet(slot));
+                    self.ops.push(Op::Convert(Conversion::UnpackRaw(index)));
+                    self.push(I::Drop);
+                }
+                self.push(I::I64Const(2));
                 if let Some(slot) = source {
-                    let mut fields = self.contract.records[name].iter().collect::<Vec<_>>();
+                    let mut fields = self.contract.records[&name].iter().collect::<Vec<_>>();
                     fields.sort();
                     for (i, (field, _)) in fields.into_iter().enumerate() {
                         let key = (slot, field.clone());
@@ -672,7 +693,7 @@ impl Lower<'_> {
                 let v = self.slot();
                 self.expr(&a[0])?;
                 self.push(I::LocalTee(v));
-                self.validate(e.ty());
+                self.validate_argument(e.ty());
                 self.push(I::LocalGet(v))
             }
             B::Address | B::MuxedId => {
@@ -792,7 +813,7 @@ impl Lower<'_> {
                     self.host("vec_get");
                     let item = self.slot();
                     self.push(I::LocalTee(item));
-                    self.validate(a[0].ty().item().unwrap());
+                    self.validate_argument(a[0].ty().item().unwrap());
                     self.push(I::LocalGet(item));
                 }
                 if let Some(base) = buffer {
@@ -890,7 +911,7 @@ impl Lower<'_> {
                 if op == B::Get {
                     let v = self.slot();
                     self.push(I::LocalTee(v));
-                    self.validate(e.ty());
+                    self.validate_argument(e.ty());
                     self.push(I::LocalGet(v));
                 }
             }

@@ -320,7 +320,7 @@ impl Journal {
             // diagnostics, events and every counter of all three invocations.
             assert_eq!(
                 abi::sha256(&serde_json::to_vec(&roles).unwrap()),
-                "9b3da9abdfdd3eaa95ec380a7def1bb358900057223e8b609237dd7a29b85b7b"
+                "587b3ecd284be59e1fd5f5760d365a09fe7241512698f16afeafa2a1f12298cc"
             );
             json!({"index": 2, "counter": 1, "disposition": "APPROVED_DIFFERENCE"})
         });

@@ -24,6 +24,88 @@ type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Debug) -> String {
     format!("{e:?}")
 }
+
+const MAX_DEPENDENCY_BYTES: u64 = 8 * 1024 * 1024;
+const XDR_LIMITS: Limits = Limits {
+    depth: 500,
+    len: 32 * 1024 * 1024,
+};
+
+fn dependency_root(root: &Path) -> Result<std::path::PathBuf> {
+    let root = root
+        .canonicalize()
+        .or_else(|_| std::path::absolute(root))
+        .map_err(err)?;
+    let marker = |path: &Path| {
+        path.join("soro.build.json").is_file()
+            || path.join("Cargo.toml").is_file()
+            || path.join(".git").exists()
+    };
+    Ok(root
+        .ancestors()
+        .find(|path| marker(path))
+        .unwrap_or(&root)
+        .to_path_buf())
+}
+
+fn dependency_path(root: &Path, name: &str) -> Result<std::path::PathBuf> {
+    let relative = Path::new(name);
+    if name.is_empty()
+        || relative.is_absolute()
+        || relative.components().any(|part| {
+            !matches!(
+                part,
+                std::path::Component::Normal(_)
+                    | std::path::Component::CurDir
+                    | std::path::Component::ParentDir
+            )
+        })
+    {
+        return Err(format!("invalid dependency path {name:?}"));
+    }
+    let project = dependency_root(root)?;
+    let base = root
+        .canonicalize()
+        .or_else(|_| std::path::absolute(root))
+        .map_err(err)?;
+    let candidate = base.join(relative);
+    let metadata = std::fs::symlink_metadata(&candidate).map_err(err)?;
+    if metadata.file_type().is_symlink() {
+        return Err(format!("dependency {name:?} must not be a symlink"));
+    }
+    if !metadata.is_file() {
+        return Err(format!("dependency {name:?} is not a regular file"));
+    }
+    if metadata.len() > MAX_DEPENDENCY_BYTES {
+        return Err(format!(
+            "dependency {name:?} exceeds {MAX_DEPENDENCY_BYTES} bytes"
+        ));
+    }
+    let path = candidate.canonicalize().map_err(err)?;
+    if !path.starts_with(&project) {
+        return Err(format!(
+            "dependency {name:?} escapes project root {}",
+            project.display()
+        ));
+    }
+    Ok(path)
+}
+
+fn read_dependency(path: &Path) -> Result<String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path).map_err(err)?;
+    let mut bytes = Vec::new();
+    file.take(MAX_DEPENDENCY_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(err)?;
+    if bytes.len() as u64 > MAX_DEPENDENCY_BYTES {
+        return Err(format!(
+            "dependency {} exceeds {MAX_DEPENDENCY_BYTES} bytes",
+            path.display()
+        ));
+    }
+    String::from_utf8(bytes).map_err(|e| e.to_string())
+}
 fn hex(text: &str) -> Result<Vec<u8>> {
     if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("invalid hex".into());
@@ -511,8 +593,8 @@ impl<'a> Test<'a> {
         {
             return Ok(wasm.to_vec());
         }
-        let path = self.root.join(name);
-        let src = std::fs::read_to_string(&path).map_err(err)?;
+        let path = dependency_path(self.root, name)?;
+        let src = read_dependency(&path)?;
         let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).map_err(err)?;
         Ok(compile_contract(contract, self.protocol)?.wasm)
     }

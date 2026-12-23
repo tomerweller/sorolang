@@ -1,8 +1,8 @@
 use super::*;
 
 pub(super) enum Unpack {
-    Explicit,
     Validator,
+    Raw,
     Parameter(u32),
 }
 
@@ -171,36 +171,32 @@ impl Lower<'_> {
         }));
         self.seq([keys, builtins::val(0)]);
         self.push(I::I64Const(((fields.len() as i64) << 32) | 4));
-        self.host(if self.protocol >= 28 || matches!(mode, Unpack::Explicit) {
+        self.host(if self.protocol >= 28 {
             "sparse_map_unpack_to_linear_memory"
         } else {
             "map_unpack_to_linear_memory"
         });
-        if !matches!(mode, Unpack::Explicit) {
-            // Nested validators share scratch memory. Read all siblings
-            // onto the WASM stack before calling any of them.
-            for i in (0..sorted.len()).rev() {
-                self.scratch_field(i);
+        if matches!(mode, Unpack::Raw) {
+            return;
+        }
+        // Nested validators share scratch memory. Read all siblings
+        // onto the WASM stack before calling any of them.
+        for i in (0..sorted.len()).rev() {
+            self.scratch_field(i);
+        }
+        for (field, ty) in sorted {
+            // A sparse missing key is void. A direct projection must
+            // still perform map_get when void is a valid field value.
+            if let Unpack::Parameter(source) = mode
+                && !matches!(ty.as_str(), "Unit" | "Val")
+                && crate::ir::option_inner(ty).is_none()
+            {
+                let saved = self.slot();
+                self.push(I::LocalTee(saved));
+                self.fields
+                    .insert((source, field.clone()), (saved, self.depth));
             }
-            for (field, ty) in sorted {
-                // A sparse missing key is void. A direct projection must
-                // still perform map_get when void is a valid field value.
-                if let Unpack::Parameter(source) = mode
-                    && !matches!(ty.as_str(), "Unit" | "Val")
-                    && crate::ir::option_inner(ty).is_none()
-                {
-                    let saved = self.slot();
-                    self.push(I::LocalTee(saved));
-                    self.fields
-                        .insert((source, field.clone()), (saved, self.depth));
-                }
-                self.validate_argument(ty);
-            }
-        } else {
-            for (i, (_, ty)) in sorted.iter().enumerate() {
-                self.scratch_field(i);
-                self.validate(ty);
-            }
+            self.validate_argument(ty);
         }
     }
     pub(super) fn scratch_field(&mut self, i: usize) {
@@ -755,7 +751,7 @@ impl Lower<'_> {
                                 self.push(I::LocalTee(slot));
                                 self.locals.insert(binding.op.clone(), slot);
                             }
-                            self.validate(field);
+                            self.validate_argument(field);
                         }
                     }
                     self.expr(&arm.args[0])?;
@@ -802,7 +798,6 @@ impl Lower<'_> {
                     ]);
                     return Ok(true);
                 }
-                let t = e.ty();
                 let source = match self.ops.last() {
                     Some(Op::Wasm(I::LocalGet(index)))
                         if self.locals.values().any(|i| i == index)
@@ -851,8 +846,6 @@ impl Lower<'_> {
                 }
                 let slot = self.slot();
                 self.push(I::LocalTee(slot));
-                self.validate(t);
-                self.push(I::LocalGet(slot));
                 if let Some(key) = source {
                     self.fields.insert(key, (slot, self.depth));
                 }

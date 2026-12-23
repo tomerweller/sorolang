@@ -4,25 +4,33 @@ contract Leaderboard {
     module roles = "openzeppelin/access"(existing)
     policy roles { always: RoleOperations }
     export AccessControl from roles
+    /// The old score type — field names and count must match what v1 stored.
+    struct ScoreV1 { points: u32 }
     /// The new score type with an additional `level` field.
     struct Score { points: u32, level: u32 }
-    persistent scores[account: Address]: Score key ['Score', account]
+    // Keep the upstream storage key and value layout. Reading as `Any` lets
+    // the lazy migration decode the v1 shape before validating v2.
+    persistent scores[account: Address]: Any key ['Score', account]
     persistent versions[account: Address]: u32 key ['ScoreVersion', account]
-    pub fn set_score(user: Address, points: u32, level: u32) {
+    fn write_score(user: Address, points: u32, level: u32) {
         write versions[user] = 2
-        write scores[user] = Score(points: points, level: level)
+        write scores[user] = interop::from_xdr(interop::to_xdr(Score(points: points, level: level)))
     }
     fn migrate(user: Address, points: u32) -> Score {
-        set_score(user, points, 0)
+        write_score(user, points, 0)
         return Score(points: points, level: 0)
+    }
+    pub fn set_score(user: Address, points: u32, level: u32) {
+        write_score(user, points, level)
     }
     /// Returns the score for `user`. If the entry was written by v1 (no
     /// version marker), it is converted to v2 format and written back before
     /// being returned — this happens exactly once per entry.
     pub fn get_score(user: Address) -> Score {
-        // Only the points field exists before the first read after upgrade.
-        let score = read scores[user] else trap
-        return if (read versions[user] ?? 1) == 1 { migrate(user, score.points) } else { score }
+        let raw = read scores[user] else trap
+        return if (read versions[user] ?? 1) == 1 {
+            migrate(user, (raw as ScoreV1).points)
+        } else { raw as Score }
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized

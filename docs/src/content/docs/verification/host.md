@@ -24,6 +24,10 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 
 ## Domain bounds and unmodeled host functions
 
+Contracts whose symbolic inputs or stored state include `i128` values use the Certora `[-2^48, 2^48]` domain. Soro reports those claims as `partial` by default. Pass `--bounded-i128` to explicitly accept that bounded-domain assumption for proof runs and locks.
+
+Host observations use recording authorization. They prove which principals and argument shapes a contract requests; they do not prove signature, nonce, or credential rejection. Exercise those paths with explicit signed or negative host scenarios.
+
 For object arguments such as `Address` and `Bytes32`, the rule constrains the
 Soroban value tag. A matching tag alone does not establish that an object
 handle exists on a particular host or that a byte string has length 32.

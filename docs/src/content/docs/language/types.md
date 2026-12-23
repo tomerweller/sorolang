@@ -45,4 +45,4 @@ Declared and inferred types allow up to seven nested collection layers around a 
 
 The compiler emits Soroban contract specifications for public functions. Records travel as maps keyed by field symbols; tuple structs use vectors, and union vectors start with a case symbol. Numeric enums use `u32`. An absent option uses the host void value.
 
-Validation of nested data at the ABI boundary is partial. Check domain constraints, collection lengths and raw argument types before using caller-supplied values. See [decoding](/library/builtins/#conversion-and-decoding).
+Fixed-shape values are validated recursively at public entry points, `unpack`, storage reads, casts and cross-contract results. Validation stops at vector and map boundaries; element checks happen on access. Check domain constraints, collection lengths and raw argument types before using caller-supplied values. See [decoding](/library/builtins/#conversion-and-decoding).

@@ -464,7 +464,7 @@ fn bulk_record_arguments_survive_nested_unpack_and_scratch_reuse() {
 #[test]
 fn record_arguments_use_the_target_protocols_map_encoding() {
     let src = "contract C {
-        struct Order { amount: i128, owner: Address }
+        struct Order { amount: i128, owner: Address, memo: u32? }
         pub fn accept(order: Order) -> bool { return true }
     }";
     for (protocol, unpack) in [

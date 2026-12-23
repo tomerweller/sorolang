@@ -53,7 +53,7 @@ enum Conversion {
     SymbolCmp,
     Product,
     Record(usize),
-    Unpack(usize),
+    UnpackRaw(usize),
     Key(u32),
 }
 
@@ -285,7 +285,7 @@ impl Lower<'_> {
             self.slot()
         };
         self.push(I::LocalTee(value));
-        self.validate(&st.ty);
+        self.validate_argument(&st.ty);
         self.seq([I::LocalGet(value), I::Else]);
         match e.kind() {
             Kind::Default => self.expr(&e.args[1])?,
@@ -1207,9 +1207,6 @@ fn emit_module(
         } else if let Conversion::Key(n) = kind {
             debug_assert!(n <= 32);
             lower.aggregate_body(kind);
-        } else if let Conversion::Unpack(index) = kind {
-            let fields = c.records.values().nth(index).unwrap();
-            lower.unpack(fields, data::Unpack::Explicit);
         } else if let Conversion::Record(index) = kind {
             let (name, fields) = c.records.iter().nth(index).unwrap();
             if c.local_records.contains(name) {
@@ -1217,6 +1214,9 @@ fn emit_module(
             } else {
                 lower.aggregate_body(kind);
             }
+        } else if let Conversion::UnpackRaw(index) = kind {
+            let fields = c.records.values().nth(index).unwrap();
+            lower.unpack(fields, data::Unpack::Raw);
         } else {
             lower.push(I::LocalGet(0));
             lower.convert(kind);
@@ -1251,10 +1251,11 @@ fn emit_module(
                     arity: arity as u32,
                     slots: arity as u32 + slots,
                     ops: vec![],
-                    // Shared helpers exist because they are used often.
+                    // Validators run on entry and storage reads, so their
+                    // checks stay inline instead of paying a shared call.
                     cold: match c.functions.get(i) {
                         Some(f) => !hot.contains(f.name.as_str()),
-                        None => i < c.functions.len() + validators.len(),
+                        None => false,
                     },
                 };
                 for op in ops {

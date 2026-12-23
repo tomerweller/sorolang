@@ -1768,7 +1768,31 @@ pub(crate) fn build_bundle(
         release_sha256,
         rules,
         skipped,
+        bounded_i128: uses_bounded_i128(c),
     })
+}
+
+fn type_uses_i128(ty: &str) -> bool {
+    ty.split(|ch: char| !ch.is_ascii_alphanumeric())
+        .any(|part| part == "i128")
+}
+
+fn uses_bounded_i128(c: &Contract) -> bool {
+    c.functions
+        .iter()
+        .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
+        || c.storage
+            .values()
+            .any(|st| type_uses_i128(&st.ty) || st.indices.iter().any(|ty| type_uses_i128(ty)))
+        || c.records
+            .values()
+            .any(|fields| fields.iter().any(|(_, ty)| type_uses_i128(ty)))
+        || c.schemas
+            .values()
+            .any(|schema| schema.types().iter().any(|ty| type_uses_i128(ty)))
+        || c.interfaces
+            .values()
+            .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
 }
 
 fn sanitize_id(name: &str) -> String {

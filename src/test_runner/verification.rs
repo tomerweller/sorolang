@@ -38,6 +38,8 @@ Attempts are per property. The first {BOUNDARIES} sequences visit each supported
 --seed N selects the input stream (default 0). Mutation attempts are shared.
 Quick compares an existing .audit.lock. Default and deep also compare .spec.lock.
 --infer prints and --lock replaces the proof baseline; neither writes a run report.
+--bounded-i128 accepts Certora proofs whose symbolic i128 inputs and stored state
+are restricted to [-2^48, 2^48]; without it those claims are reported partial.
 For proofs, install Java 21, z3, cvc5 and rustfilt. Set SORO_CERTORA_JAR to
 the Certora Prover 8.22.0 JAR or put certora-prover-8.22.0.jar in target/.
 See soro --help model for symbolic coverage limits.
@@ -74,6 +76,8 @@ pub struct Options {
     pub contract_id: Option<String>,
     /// Compiler protocol override; defaults to the suite's target.
     pub protocol: Option<u32>,
+    /// Explicitly accept Certora proofs bounded to small i128 inputs/state.
+    pub accept_bounded_i128: bool,
 }
 #[derive(Default)]
 struct Coverage {
@@ -376,7 +380,12 @@ fn lock_diff(lock_path: &Path, old: &str, new: &str) -> String {
 /// coverage-annotated `.spec.lock` baseline (writing it adjacent to `path` when `write_lock` is true).
 /// Refuses to succeed or write a lock if zero safety rules were generated or any
 /// required specification or policy claim was unmet.
-pub fn infer_lock(path: &Path, protocol: Option<u32>, write_lock: bool) -> Result<String> {
+pub fn infer_lock(
+    path: &Path,
+    protocol: Option<u32>,
+    write_lock: bool,
+    accept_bounded_i128: bool,
+) -> Result<String> {
     let input = read_suite(path)?;
     let protocol = protocol.unwrap_or(input.protocol);
     if !matches!(protocol, 28 | 30) {
@@ -391,7 +400,13 @@ pub fn infer_lock(path: &Path, protocol: Option<u32>, write_lock: bool) -> Resul
             .map_err(|msg| (0, msg))?;
         Ok((guarantees, bundle))
     })?;
-    let report = crate::certora::prove_bundle(&bundle, &crate::certora::ProveOptions::default())?;
+    let report = crate::certora::prove_bundle(
+        &bundle,
+        &crate::certora::ProveOptions {
+            accept_bounded_i128,
+            ..Default::default()
+        },
+    )?;
     let lock_text = guarantees.render_lock_with_coverage(
         crate::certora::lock_metadata(protocol),
         &report.checked_claims,
@@ -423,21 +438,13 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     // Reports are keyed by contract name, even for different source paths.
     // Own that destination through publication, including compilation failures.
     let out = Path::new("target/verification").join(&c.name);
-    fs::create_dir_all(&out).map_err(err)?;
-    let writer = fs::File::options()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(out.join(".writer"))
-        .map_err(err)?;
+    crate::output::ensure_dir(&out)?;
+    let writer = crate::output::open_lock(&out.join(".writer"))?;
     writer
         .try_lock()
         .map_err(|e| format!("cannot lock verification output {}: {e}", out.display()))?;
     for name in ["report.json", "report.html", "counterexample.test.soro"] {
-        match fs::remove_file(out.join(name)) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
-            _ => {}
-        }
+        crate::output::remove_regular(&out.join(name))?;
     }
     standalone.map_err(|(at, msg)| crate::format_error(&src[..contract_len], at, msg))?;
     let suite_hash = hex_hash(&digest(src.as_bytes()));
@@ -478,7 +485,9 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         "mode":if o.quick{"quick"}else if o.deep{"deep"}else{"default"},
         "audit":audit,"assumptions":if o.quick{"Certora Prover skipped (--quick)"}else{"pending"},
         "certora":{"release_sha256":compiled_hex,"rules":{},"skipped":[]},
-        "mutations":[],"mutation_status":NOT_RUN,"proof":NOT_RUN,"spec_lock":"not checked"});
+        "mutations":[],"mutation_status":NOT_RUN,"proof":NOT_RUN,"spec_lock":"not checked",
+        "host_auth":"recording",
+        "host_observation_scope":"Host observations use recording authorization to record requested principals and argument shapes; they do not prove signature, nonce, or credential rejection."});
     let lock = path.with_extension("audit.lock");
     match fs::read_to_string(lock) {
         Ok(old) if old == baseline => data["audit_lock"] = json!("matched"),
@@ -582,7 +591,10 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
                 }
                 match crate::certora::prove_bundle(
                     &bundle,
-                    &crate::certora::ProveOptions::default(),
+                    &crate::certora::ProveOptions {
+                        accept_bounded_i128: o.accept_bounded_i128,
+                        ..Default::default()
+                    },
                 ) {
                     Ok(prove_report) => {
                         data["proof"] = json!(prove_report.status.as_str());

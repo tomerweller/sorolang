@@ -112,3 +112,76 @@ fn test_runner_try_call_tuple_structs_and_resources() {
     }"#;
     assert_eq!(soro::run_tests(src).unwrap(), 1);
 }
+
+#[test]
+fn dependency_paths_stay_within_the_project() {
+    use std::fs;
+
+    let root = std::env::temp_dir().join(format!("soro-dependency-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let project = root.join("project");
+    fs::create_dir_all(&project).unwrap();
+    fs::write(root.join("outside.soro"), "contract Outside { init() {} }").unwrap();
+    fs::write(project.join("dep.soro"), "contract Dep { init() {} }").unwrap();
+    fs::write(project.join("main.soro"), "contract Main { init() {} }").unwrap();
+    let main = project.join("main.soro");
+    let test = project.join("main.test.soro");
+
+    fs::write(
+        &test,
+        "test \"local\" { assert init() == unit; _ = wasm_hash(\"dep.soro\") }",
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+
+    let outside = root.join("outside.soro");
+    let cases = [
+        ("../outside.soro", "escapes project root"),
+        (outside.to_str().unwrap(), "invalid dependency path"),
+    ];
+    for (path, expected) in cases {
+        fs::write(
+            &test,
+            format!("test \"local\" {{ assert init() == unit; _ = wasm_hash(\"{path}\") }}"),
+        )
+        .unwrap();
+        let err = soro::run_test_file(&main).unwrap_err();
+        assert!(err.contains(expected), "{path}: {err}");
+    }
+
+    #[cfg(unix)]
+    {
+        let link = project.join("linked.soro");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+        fs::write(
+            &test,
+            "test \"local\" { assert init() == unit; _ = wasm_hash(\"linked.soro\") }",
+        )
+        .unwrap();
+        let err = soro::run_test_file(&main).unwrap_err();
+        assert!(err.contains("symlink"), "{err}");
+    }
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn test_helpers_reject_deeply_nested_xdr() {
+    use soroban_env_host::xdr::{Limits, ScVal, WriteXdr};
+
+    let mut nested = ScVal::Void;
+    for _ in 0..510 {
+        let items = std::vec![nested];
+        nested = ScVal::Vec(Some(items.try_into().unwrap()));
+    }
+    let bytes = nested.to_xdr(Limits::none()).unwrap();
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let source = format!(
+        "contract Main {{ init() {{}} }}\ntest \"local\" {{ assert init() == unit; _ = env::xdr(\"{hex}\") }}"
+    );
+    let err = soro::run_tests(&source).unwrap_err();
+    let err_lower = err.to_lowercase();
+    assert!(
+        err_lower.contains("depth") || err_lower.contains("limit"),
+        "unexpected error: {err}"
+    );
+}
