@@ -115,3 +115,7 @@ The compiler is written in Rust. Run `cargo test --locked` from the repository r
 | SDK comparisons | [Benchmarks and replay](conformance/) · [Stellar](conformance/stellar-tests.txt) and [OpenZeppelin](conformance/oz-tests.txt) inventories |
 | Formal verification | [Certora rule compiler and runner](src/certora/mod.rs) · [Semantics and proof scope](spec/) |
 | Documentation | [Reference site and executable snippets](docs/) · [Design reports](reports/) · [Acceptance criteria](PLAN.md) |
+
+## License
+
+Soro is licensed under the [MIT License](LICENSE). Third-party code and contract ports retain their own licenses. See the accompanying license files and source headers, including the [Blend port’s AGPL-3.0 license](examples/blend/LICENSE).
