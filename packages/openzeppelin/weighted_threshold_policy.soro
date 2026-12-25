@@ -52,9 +52,6 @@
     view fn total_weight(signers: [Signer], weights: [Signer: u32]) -> u32 {
         return fold(signers, Total(weights: weights, value: 0), accumulate).value
     }
-    fn calculate_weight(signers: [Signer], context_rule: ContextRule, smart_account: Address) -> u32 {
-        return total_weight(signers, get_signer_weights(context_rule, smart_account))
-    }
     // Reachability uses all assigned weights. Enforcement counts only the
     // supplied signers, with zero contribution from an unassigned signer.
     fn store(account: Address, id: u32, p: WeightedThresholdAccountParams) {

@@ -170,5 +170,7 @@ test "examples/multisig-smart-account/weighted-threshold-policy::test::uninstall
 }
 
 fixture helper {
-    expose calculate_weight
+    pub fn calculate_weight(signers: [Signer], context_rule: ContextRule, smart_account: Address) -> u32 {
+        return total_weight(signers, get_signer_weights(context_rule, smart_account))
+    }
 }
