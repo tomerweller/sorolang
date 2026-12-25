@@ -1,4 +1,5 @@
 """Checks for Soroswap release inventories and crate disambiguators."""
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -75,6 +76,14 @@ class SoroswapCosts(unittest.TestCase):
 
             self.assertEqual(len(validate()["operations"]), 181)
             creation = next(row for row in rows if row.get("child"))
+            for ledger in (1, 518401):
+                with self.subTest(ledger=ledger), ExitStack() as changes:
+                    for row in rows:
+                        if row.get("child"):
+                            for side in ("soro", "sdk"):
+                                changes.enter_context(patch.dict(row[side]["inputs"], ledger=ledger))
+                    with self.assertRaisesRegex(ValueError, "creation ledger"):
+                        validate()
             for obj in (creation, rows[179], modules[PAIR]["linker"]):
                 with patch.dict(obj["soro"]["inputs"], timestamp=1), patch.dict(obj["sdk"]["inputs"], timestamp=1):
                     with self.assertRaisesRegex(ValueError, "observations differ by inventory"):

@@ -745,18 +745,33 @@ impl Lock {
 
 fn append_spec_changes(out: &mut String, old: &str, new: &str, common: usize) {
     // Remove the prefix first so a repeated guarantee can't count at both ends.
-    let [before, after] = [old, new].map(|text| text.lines().skip(common).collect::<Vec<_>>());
+    let [mut before, mut after] =
+        [old, new].map(|text| text.lines().skip(common).collect::<Vec<_>>());
+    // The digest covers the whole body, so a single changed line normally
+    // changes the trailer too. Compare it separately from the body suffix.
+    let [old_digest, new_digest] = [&mut before, &mut after]
+        .map(|lines| lines.pop_if(|line| line.starts_with("// obligations: sha256:")));
     let suffix = before
         .iter()
         .rev()
         .zip(after.iter().rev())
         .take_while(|(a, b)| a == b)
         .count();
+    let mut emit = |prefix, line: &str| {
+        out.push(prefix);
+        out.push_str(line);
+        out.push('\n');
+    };
     for (prefix, lines) in [('-', before), ('+', after)] {
         for line in &lines[..lines.len() - suffix] {
-            out.push(prefix);
-            out.push_str(line);
-            out.push('\n');
+            emit(prefix, line);
+        }
+    }
+    if old_digest != new_digest {
+        for (prefix, digest) in [('-', old_digest), ('+', new_digest)] {
+            if let Some(line) = digest {
+                emit(prefix, line);
+            }
         }
     }
 }
@@ -772,6 +787,22 @@ fn spec_changes_preserve_order_and_duplicate_lines() {
         append_spec_changes(&mut out, old, new, 1);
         assert_eq!(out, want);
     }
+}
+
+#[test]
+fn spec_changes_report_the_digest_separately() {
+    let old = include_str!("../../examples/soroban-examples/mint_lock/mint_lock.spec.lock");
+    let digest = old.lines().last().unwrap();
+    let changed = format!("// obligations: sha256:{}", "a".repeat(64));
+    let new = old
+        .replacen("MintLock", "Other", 1)
+        .replace(digest, &changed);
+    let mut out = String::new();
+    append_spec_changes(&mut out, old, &new, 1);
+    assert_eq!(
+        out,
+        format!("-guarantees MintLock {{\n+guarantees Other {{\n-{digest}\n+{changed}\n")
+    );
 }
 
 /// Compare a generated audit baseline against an optional `.audit.lock` file.

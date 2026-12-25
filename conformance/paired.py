@@ -135,6 +135,9 @@ class Child:
     code: int
 
     def check(self, obs, label):
+        ledger = obs.inputs.ledger
+        require(self.prior == ledger + 4095 and self.instance == self.code == ledger + 518400,
+                f"pair expiry inconsistent with creation ledger: {label}")
         address = xdr(obs.outcome)
         require(len(address) == 40 and address[:8] == u32(18) + u32(1), f"wrong pair address: {label}")
         key = instance_key(address[8:].hex())
