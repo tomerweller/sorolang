@@ -92,8 +92,11 @@ contract OzNft {
     /// * [`NonFungibleTokenError::NonExistentToken`] - If the token does not
     /// exist.
     pub fn get_approved(token_id: u32) -> Address? {
-        let owner = owner_of(token_id)
-        return match read approvals[token_id] { Some(entry) => active(entry), None => none }
+        _ = owner_of(token_id)
+        return approval(token_id)
+    }
+    view fn approval(id: u32) -> Address? {
+        return match read approvals[id] { Some(entry) => active(entry), None => none }
     }
     /// Returns whether the `operator` is allowed to manage all the assets of
     /// `owner`.
@@ -183,14 +186,14 @@ contract OzNft {
         _ = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
         emit(topics: ['approve_for_all', owner], data: OperatorData(operator: operator, live_until_ledger: live_until_ledger))
     }
-    fn authorize(spender: Address, owner: Address, id: u32) {
+    fn authorize(spender: Address, owner: Address, id: u32) -> Address {
         auth spender
-        let single = get_approved(id)
-        let all = is_approved_for_all(owner, spender)
-        check spender == owner || (is_some(single) && (require single else trap) == spender) || all else InsufficientApproval
+        let current = owner_of(id)
+        check spender == owner || approval(id) == some(spender) || is_approved_for_all(owner, spender) else InsufficientApproval
+        return current
     }
-    fn debit(from: Address, id: u32) {
-        check owner_of(id) == from else IncorrectOwner
+    fn debit(from: Address, owner: Address, id: u32) {
+        check owner == from else IncorrectOwner
         let n = balance(from)
         check n != 0 else MathOverflow
         write balances[from] = n - 1
@@ -207,8 +210,8 @@ contract OzNft {
         credit(to, token_id)
         emit Mint(to, token_id)
     }
-    fn move_token(from: Address, to: Address, id: u32) {
-        debit(from, id)
+    fn move_token(from: Address, to: Address, owner: Address, id: u32) {
+        debit(from, owner, id)
         credit(to, id)
         emit(topics: ['transfer', from, to], data: TokenData(token_id: id))
     }
@@ -238,7 +241,7 @@ contract OzNft {
     /// * data - `[token_id: u32]`
     pub fn transfer(from: Address, to: Address, token_id: u32) {
         auth from
-        move_token(from, to, token_id)
+        move_token(from, to, owner_of(token_id), token_id)
     }
     /// Transfers the token with `token_id` from `from` to `to` by using
     /// `spender`s approval.
@@ -271,11 +274,10 @@ contract OzNft {
     ///
     /// # Events
     pub fn transfer_from(spender: Address, from: Address, to: Address, token_id: u32) {
-        authorize(spender, from, token_id)
-        move_token(from, to, token_id)
+        move_token(from, to, authorize(spender, from, token_id), token_id)
     }
-    fn destroy(from: Address, id: u32) {
-        debit(from, id)
+    fn destroy(from: Address, owner: Address, id: u32) {
+        debit(from, owner, id)
         delete owners[id]
         emit(topics: ['burn', from], data: TokenData(token_id: id))
     }
@@ -300,7 +302,7 @@ contract OzNft {
     /// * data - `[token_id: u32]`
     pub fn burn(from: Address, token_id: u32) {
         auth from
-        destroy(from, token_id)
+        destroy(from, owner_of(token_id), token_id)
     }
     /// Destroys the token with `token_id` from `from`, by using `spender`s
     /// approval.
@@ -327,7 +329,6 @@ contract OzNft {
     /// * topics - `["burn", from: Address]`
     /// * data - `[token_id: u32]`
     pub fn burn_from(spender: Address, from: Address, token_id: u32) {
-        authorize(spender, from, token_id)
-        destroy(from, token_id)
+        destroy(from, authorize(spender, from, token_id), token_id)
     }
 }

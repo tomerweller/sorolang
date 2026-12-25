@@ -83,7 +83,7 @@
         auth smart_account
         check spending_limit > 0i128 else InvalidLimitOrPeriod
         let old = get_spending_limit_data(context_rule.id, smart_account)
-        write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: spending_limit, period_ledgers: old.period_ledgers, spending_history: old.spending_history, cached_total_spent: old.cached_total_spent)
+        write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: spending_limit, ..old)
         emit SpendingLimitChanged(smart_account, context_rule.id, spending_limit)
     }
     view fn amount_of(ctx: ContractContext) -> i128 {
@@ -95,7 +95,7 @@
     view fn reject() -> i128 { check false else NotAllowed; return 0i128 }
     view fn expire(w: Window, entry: SpendingEntry, i: u32) -> Window {
         return if i == w.first && entry.ledger_sequence <= w.cutoff {
-            Window(cutoff: w.cutoff, first: i + 1, total: w.total - entry.amount)
+            Window(first: i + 1, total: w.total - entry.amount, ..w)
         } else { w }
     }
     fn charge(account: Address, id: u32, context: Context, data: SpendingLimitData, amount: i128) {
@@ -114,7 +114,7 @@
         check len(history) - w.first < 815 else HistoryCapacityExceeded
         let kept = if w.first == 0 { history } else { slice(history, w.first, len(history)) }
         let next = push(kept, SpendingEntry(amount: amount, ledger_sequence: now))
-        write limits[account, id] = SpendingLimitData(spending_limit: data.spending_limit, period_ledgers: data.period_ledgers, spending_history: next, cached_total_spent: total)
+        write limits[account, id] = SpendingLimitData(spending_history: next, cached_total_spent: total, ..data)
         emit SpendingLimitEnforced(account, context, id, amount, total)
     }
     view fn expire_prefix(history: [SpendingEntry], start: Window) -> Window {

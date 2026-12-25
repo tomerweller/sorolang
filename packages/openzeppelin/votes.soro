@@ -10,7 +10,7 @@ contract OzVotes {
         /// The voting power at this ledger sequence number
         votes: u128
     }
-    struct Search { account: Address?, ledger: u32, low: u32, high: u32 }
+    struct Search { account: Address?, ledger: u32, low: u32, high: u32, votes: u128 }
     /// Event emitted when an account changes its delegate.
     event DelegateChanged('delegate_changed') {
         /// The account that changed its delegate
@@ -88,22 +88,22 @@ contract OzVotes {
     pub fn get_total_supply() -> u128 { return latest(none as Address?, read supply_count ?? 0).votes }
     fn bisect(s: Search, i: u32) -> Search {
         let mid = s.high - (s.high - s.low) / 2
-        return if get_checkpoint(s.account, mid).ledger <= s.ledger {
-            Search(low: mid, ..s)
+        let cp = get_checkpoint(s.account, mid)
+        return if cp.ledger <= s.ledger {
+            Search(low: mid, votes: cp.votes, ..s)
         } else { Search(high: mid - 1, ..s) }
     }
     view fn searching(s: Search, i: u32) -> bool { return s.low < s.high }
     fn find(account: Address?, ledger: u32, n: u32) -> u128 {
-        let pos = repeat_while(32, Search(account: account, ledger: ledger, low: 0, high: n - 1), searching, bisect)
-        return get_checkpoint(account, pos.low).votes
+        let first = get_checkpoint(account, 0)
+        let start = Search(account: account, ledger: ledger, low: 0, high: n - 1, votes: first.votes)
+        return if first.ledger > ledger { 0u128 } else { repeat_while(32, start, searching, bisect).votes }
     }
     fn historical(account: Address?, ledger: u32) -> u128 {
         check ledger < ledger_sequence else FutureLookup
         let n = count_for(account)
         let last = latest(account, n)
-        return if n == 0 || last.ledger <= ledger { last.votes } else {
-            if get_checkpoint(account, 0).ledger > ledger { 0u128 } else { find(account, ledger, n) }
-        }
+        return if n == 0 || last.ledger <= ledger { last.votes } else { find(account, ledger, n) }
     }
     pub fn get_votes_at_checkpoint(account: Address, ledger: u32) -> u128 {
         return historical(some(account), ledger)

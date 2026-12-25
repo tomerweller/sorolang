@@ -94,33 +94,36 @@ view fn gross(amount: u128) -> u128 {
     let net_rate = 10000u128-get_fee_fraction() as u128
     return (amount*10000u128+net_rate-1u128)/net_rate
 }
-view fn valid(i: u32, j: u32) {
+// The pool's tokens, once both indices are known to select one.
+view fn traded(i: u32, j: u32) -> [Address] {
     check i != j else CannotSwapSameToken
-    let n = len(get_tokens())
+    let tokens = get_tokens()
+    let n = len(tokens)
     check i < n else InTokenOutOfBounds
     check j < n else OutTokenOutOfBounds
+    return tokens
 }
 fn trade(user: Address, i: u32, j: u32, amount: u128, limit: u128, strict: bool) -> u128 {
     auth user
     check !get_is_killed_swap() else PoolSwapKilled
-    valid(i,j)
+    let tokens = traded(i,j)
     check amount > 0u128 else ZeroAmount
     let r = get_reserves()
     let x = get(r,i)
     let y = get(r,j)
     check x > 0u128 && y > 0u128 else EmptyPool
-    let cost = if strict { estimate_swap_strict_receive(i,j,amount) } else { amount }
-    let out = if strict { amount } else { estimate_swap(i,j,amount) }
+    let cost = if strict { quote_in(r,i,j,amount) } else { amount }
+    let out = if strict { amount } else { quote_out(r,i,j,amount) }
     check !strict || cost <= limit else InMaxNotSatisfied
     check strict || out >= limit else OutMinNotSatisfied
-    let tokens = get_tokens()
     let paid = if strict { limit } else { cost }
     call Token(get(tokens,i)).transfer(user,self,as_i128(paid))
     let standard = pool_type() == 'constant_product'
     if strict && (standard || paid > cost) { call Token(get(tokens,i)).transfer(self,user,as_i128(paid-cost)) }
     call Token(get(tokens,j)).transfer(self,user,as_i128(out))
-    store_reserves(vec_set(vec_set(r,i,x+cost),j,y-out))
-    backfill_plane_data()
+    let next = vec_set(vec_set(r,i,x+cost),j,y-out)
+    store_reserves(next)
+    publish_pool(next)
     let fee = if strict { gross(out)-out } else {
         if standard { ratio(cost,y,x+cost)-out } else { cost-after_fee(cost) }
     }
@@ -151,7 +154,7 @@ fn settle_requested(user: Address, amounts: [u128], n: u128, incoming: bool, req
     let s = get_total_shares()
     let id = share_id()
     let balance = as_u128(call Token(id).balance(user))
-    checkpoint(user,balance)
+    _ = checkpoint(user,balance)
     let standard = pool_type() == 'constant_product'
     let f = Flow(user: user,amounts: requested,reserves: get_reserves(),next: [] as [u128],incoming: incoming,skip_zero: !standard && (incoming || burn_limit > 0u128))
     if burn_limit > 0u128 {

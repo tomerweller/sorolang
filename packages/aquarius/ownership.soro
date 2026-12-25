@@ -42,19 +42,19 @@
         nominate(role_name, new_address)
         emit(topics: ['commit_transfer_ownership', role_name], data: [new_address])
     }
+    view fn nominee(role: Symbol) -> Address {
+        return if role == 'Admin' { read successor else NoActionActive } else { read rescue else NoActionActive }
+    }
     pub fn get_future_address(role_name: Symbol) -> Address {
-        let active = pending(role_name) != 0u64
-        return if role_name == 'Admin' {
-            if active { read successor else NoActionActive } else { read owner else RoleNotFound }
-        } else {
-            if active { read rescue else NoActionActive } else { read emergency else RoleNotFound }
+        return if pending(role_name) != 0u64 { nominee(role_name) } else {
+            if role_name == 'Admin' { read owner else RoleNotFound } else { read emergency else RoleNotFound }
         }
     }
     fn accept(role: Symbol) -> Address {
         let end = pending(role)
         check end != 0u64 else NoActionActive
         check ledger_timestamp >= end || (role == 'EmergencyAdmin' && !exists emergency) else ActionNotReadyYet
-        let next = get_future_address(role)
+        let next = nominee(role)
         schedule(role, 0u64)
         if role == 'Admin' { write owner = next } else { write emergency = next }
         return next

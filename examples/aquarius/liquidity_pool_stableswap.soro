@@ -33,14 +33,14 @@ contract StableSwap {
     }
     view fn largest(n: u32, x: u32, i: u32) -> u32 { return if n > x { n } else { x } }
     view fn ten(p: u128, i: u32) -> u128 { return p*10u128 }
-    view fn precision() -> u128 { return repeat(fold(get_decimals(),0,largest),1u128,ten) }
+    view fn precision(digits: [u32]) -> u128 { return repeat(fold(digits,0,largest),1u128,ten) }
     struct Factors { precision: u128, values: [u128] }
     view fn factor_for(f: Factors, n: u32, i: u32) -> Factors {
         return Factors(values: push(f.values,f.precision/repeat(n,1u128,ten)), ..f)
     }
     // One multiplier per coin, scaling its amounts to the largest precision.
     view fn factors() -> [u128] {
-        return read multipliers ?? fold(get_decimals(),Factors(precision: precision(),values: []),factor_for).values
+        return read multipliers ?? (let digits = get_decimals(); fold(digits,Factors(precision: precision(digits),values: []),factor_for).values)
     }
     fn cache_factors() -> [u128] {
         let m = factors()
@@ -121,21 +121,27 @@ contract StableSwap {
     }
     pub fn revert_new_parameters(admin: Address) { operate(admin); write fee_end = 0u64; emit(topics: ['revert_new_parameters'],data: unit) }
     pub fn get_virtual_price() -> u128 {
-        if !exists unit_scale { write unit_scale = precision() }
+        if !exists unit_scale { write unit_scale = precision(get_decimals()) }
         return ratio(invariant(xp(get_reserves(),factors()),a()),read unit_scale else trap,get_total_shares())
     }
     pub fn get_dy(i: u32, j: u32, dx: u128) -> u128 {
-        valid(i,j)
+        _ = traded(i,j)
+        return quote_out(get_reserves(),i,j,dx)
+    }
+    fn quote_out(r: [u128], i: u32, j: u32, dx: u128) -> u128 {
         let m = cache_factors()
-        let v = xp(get_reserves(),m)
+        let v = xp(r,m)
         let amp = a()
         let y = solve(vec_set(v,i,get(v,i)+dx*get(m,i)),j,amp,invariant(v,amp))
         return if y == 0u128 { 0u128 } else { after_fee((get(v,j)-y-1u128)/get(m,j)) }
     }
     pub fn get_dx(i: u32, j: u32, dy: u128) -> u128 {
-        valid(i,j)
+        _ = traded(i,j)
+        return quote_in(get_reserves(),i,j,dy)
+    }
+    fn quote_in(r: [u128], i: u32, j: u32, dy: u128) -> u128 {
         let m = cache_factors()
-        let v = xp(get_reserves(),m)
+        let v = xp(r,m)
         let amp = a()
         let amount = gross(dy)*get(m,j)
         check amount < get(v,j) else InsufficientBalance

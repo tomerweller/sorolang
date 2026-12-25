@@ -55,14 +55,13 @@ fn read_delegate(account: Address) -> Address {
     if is_some(stored) { extend delegates[account] to 2073600 threshold 1900800 }
     return stored ?? account
 }
-fn adjust(account: Address, delta: i128) {
+fn adjust(dates: [u32]?, account: Address, delta: i128) {
     let old = vote_word(account)
     let before = units(old)
     let after = before+delta
     check after >= 0i128 else InsufficientVotesError
     write power[account] = pack(after)
     extend power[account] to 2073600 threshold 1900800
-    let dates = read sequences
     if is_some(dates) {
         let items = read unit_history[account] ?? [] as [u128]
         let next = checkpoint(require dates else trap,items,old)
@@ -75,8 +74,9 @@ fn adjust(account: Address, delta: i128) {
 }
 fn move_votes(from: Address, to: Address, amount: i128) {
     if from != to && amount > 0i128 {
-        adjust(from,-amount)
-        adjust(to,amount)
+        let dates = read sequences
+        adjust(dates,from,-amount)
+        adjust(dates,to,amount)
     }
 }
 pub fn delegate(account: Address, delegatee: Address) {
@@ -111,7 +111,7 @@ fn change(user: Address, delta: i128) {
                 extend supply_history to 259200 threshold 259200
             }
         }
-        adjust(read_delegate(user),delta)
+        adjust(dates,read_delegate(user),delta)
         store_balance(user,b+delta)
     }
 }

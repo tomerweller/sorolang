@@ -527,7 +527,6 @@ contract OzGovernor {
         emit ProposalExecuted(id)
         return id
     }
-    fn unschedule(id: Bytes32) { call Lock(timelock()).cancel(read operations[id] else trap, self) }
     /// Restricted cancellation: only the original proposer can cancel.
     ///
     /// Cancelling at the governor level is sufficient — if someone later
@@ -539,7 +538,10 @@ contract OzGovernor {
         check operator == p.proposer else trap
         auth operator
         // The upstream timelock wrapper cancels before delegating to governor::cancel.
-        if proposals_need_queuing() && exists operations[id] { unschedule(id) }
+        if proposals_need_queuing() {
+            let operation = read operations[id]
+            if is_some(operation) { call Lock(timelock()).cancel(require operation else trap, self) }
+        }
         check p.state != ProposalState.Canceled && p.state != ProposalState.Expired && p.state != ProposalState.Executed else ProposalNotCancellable
         transition(id, ProposalState.Canceled)
         emit ProposalCancelled(id)

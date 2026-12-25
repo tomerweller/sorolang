@@ -44,17 +44,21 @@ contract LiquidityPool {
         return put(m,'fee',get(interop::values(get_fee_fraction()),0))
     }
     pub view fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 {
-        valid(in_idx,out_idx)
-        let r = get_reserves()
-        return if in_amount == 0u128 { 0u128 } else { after_fee(ratio(in_amount,get(r,out_idx),get(r,in_idx)+in_amount)) }
+        _ = traded(in_idx,out_idx)
+        return if in_amount == 0u128 { 0u128 } else { quote_out(get_reserves(),in_idx,out_idx,in_amount) }
+    }
+    view fn quote_out(r: [u128], i: u32, j: u32, amount: u128) -> u128 {
+        return after_fee(ratio(amount,get(r,j),get(r,i)+amount))
     }
     pub view fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 {
-        valid(in_idx,out_idx)
-        let r = get_reserves()
-        let n = gross(out_amount)
-        let y = get(r,out_idx)
-        check out_amount == 0u128 || n < y else InsufficientBalance
-        return if out_amount == 0u128 { 0u128 } else { ratio(n,get(r,in_idx),y-n)+1u128 }
+        _ = traded(in_idx,out_idx)
+        return if out_amount == 0u128 { 0u128 } else { quote_in(get_reserves(),in_idx,out_idx,out_amount) }
+    }
+    view fn quote_in(r: [u128], i: u32, j: u32, amount: u128) -> u128 {
+        let n = gross(amount)
+        let y = get(r,j)
+        check n < y else InsufficientBalance
+        return ratio(n,get(r,i),y-n)+1u128
     }
     pub fn deposit(user: Address, desired_amounts: [u128], min_shares: u128) -> ([u128],u128) {
         auth user
