@@ -94,6 +94,6 @@ with mainnet TTLs. These are host estimates, excluding transaction envelope
 size, network inclusion bids and RPC preparation.
 
 The queue walk keeps a cursor in invocation-local WASM memory and writes
-the final `Level` once. The 253-lot fill at depth 128 fell from 8,411,418
-to 2,768,050 modeled instructions (Rust: 2,905,696). The checks cover the
-recorded inputs, not every possible trading history.
+the final `Level` once. The 253-lot fill at depth 128 takes 1,804,869
+metered instructions (Rust: 5,322,732). The checks cover the recorded
+inputs, not every possible trading history.
