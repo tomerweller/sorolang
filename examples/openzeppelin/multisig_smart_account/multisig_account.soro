@@ -14,6 +14,6 @@ contract MultisigAccount {
     /// parameters
     init(signers: [Signer], policies: [Address: Any]) {
         checks.init()
-        let initial = create(ContextRuleType.Default, "multisig", none as u32?, signers, policies)
+        _ = create(ContextRuleType.Default, "multisig", none, signers, policies)
     }
 }
