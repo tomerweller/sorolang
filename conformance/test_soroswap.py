@@ -60,7 +60,12 @@ class SoroswapCosts(unittest.TestCase):
                 return check(path, trade)
 
             self.assertEqual(len(validate()["operations"]), 181)
-            child = next(row["child"] for row in rows if row.get("child"))
+            creation = next(row for row in rows if row.get("child"))
+            child = creation["child"]
+            creation["child"] = None
+            with self.assertRaisesRegex(ValueError, "wrong call.*create_pair"):
+                validate()
+            creation["child"] = child
             for obj, key, bad in [(child, "prior", 4096), (child, "instance", 518399),
                                   (child, "pair", "e" * 64), (child, "code", 518401),
                                   (rows[178], "profile", "second"), (rows[1], "implementations", ["a"*64]*2),

@@ -4,8 +4,18 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
-from paired import APPROVALS, DEPOSIT, NATIVE, ROOT, VOTES, expected_inventory, read_runs
+from paired import (APPROVALS, DEPOSIT, NATIVE, ROOT, VOTES, call_inventory, expected_calls,
+                    expected_inventory, read_runs)
+
+
+class CallInventory(unittest.TestCase):
+    def test_strict_inventory_matches_source_scenarios(self):
+        _, traces = expected_inventory((*NATIVE, "amm", "protocol"), "", ROOT, True, None)
+        pinned = {(case, name) for case, name in call_inventory()
+                  if case != "pagebook" and not name.startswith("local::")}
+        self.assertEqual(set(traces), pinned)
 
 
 class PairedEvidence(unittest.TestCase):
@@ -22,6 +32,11 @@ class PairedEvidence(unittest.TestCase):
         }))
         self.case = "alloc"
         self.suite(self.case, "alloc::test::space # · and punctuation")
+        self.enterContext(patch.dict(call_inventory(), {
+            ("alloc", "alloc::test::space # · and punctuation"): ["@", "sum", "sum"],
+            ("alloc", "alloc::second"): ["@", "sum"],
+            ("counter", "counter::one"): ["@", "sum"],
+        }))
         self.module = dict(suite="stellar", case=self.case, protocol=30, sdk_protocol=30,
                            soro="a" * 64, sdk="b" * 64, full=None, core=None, companion=None, linker=None)
         self.rows = [
@@ -81,7 +96,7 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "scenario inventory"):
             self.read()
 
-    def test_native_floor_and_exclusions(self):
+    def test_native_totals_and_exclusions(self):
         self.rows[0]["strict"] = False
         self.rows.pop(1)
         self.rows[-1].update(calls=2, constructors=0)
@@ -98,6 +113,67 @@ class PairedEvidence(unittest.TestCase):
         _, strict = expected_inventory(NATIVE, "", ROOT, True, None)
         self.assertIn(VOTES, {case for case, _ in strict})
         self.assertTrue(set(traces) < set(strict))
+        snapshot = json.loads((ROOT / "conformance/status.json").read_text())
+        methods = [f"{case} · {op}" for case, name in traces
+                   for _, op, _, _ in expected_calls((case, name), False)]
+        self.assertEqual((len(traces), len(methods), len(set(methods))), (528, 3652, 395))
+        self.assertEqual(len(methods), snapshot["nativeCount"])
+        self.assertEqual(set(methods), set(snapshot["nativeCpu"]))
+
+    def test_supplemental_requires_each_sum_in_its_own_scenario(self):
+        imported = "alloc::test::test"
+        for local, count in [("local::allocation_boundaries", 6), ("local::capacity_growth", 16)]:
+            self.suite(self.case, imported, local)
+            self.rows[0]["local"] = local
+            for first, second in [(3, count), (1, 1), (2, count + 1)]:
+                self.rows[1:-1] = [
+                    dict(self.call(i, "sum" if i else "__constructor"), scenario=name)
+                    for name, n in [(imported, first), (local, second)] for i in range(n + 1)
+                ]
+                self.rows[-1].update(calls=first + second + 2, constructors=2)
+                if first == 3:
+                    self.read()
+                    self.rows[-2]["method"] = "other"
+                    with self.assertRaisesRegex(ValueError, local + ".*sum.*other"):
+                        self.read()
+                else:
+                    with self.assertRaisesRegex(ValueError, imported + ".*sum"):
+                        self.read()
+
+    def test_unpinned_scenario_fails_even_when_declared(self):
+        del call_inventory()[self.case, self.rows[1]["scenario"]]
+        with self.assertRaisesRegex(ValueError, "missing call inventory"):
+            self.read()
+
+    def test_strict_and_cpu_only_reject_substitutions_and_ordinal_gaps(self):
+        scenario = "alloc::test::space # · and punctuation"
+        call_inventory()[self.case, scenario] = ["@", "sum", "@", "read"]
+        for strict in (True, False):
+            self.rows[0]["strict"] = strict
+            self.rows[1:-1] = [
+                dict(self.call(i, op), deployment=op == "__constructor",
+                     disposition="EXACT" if strict else "CPU_ONLY")
+                for i, op in enumerate(["__constructor", "sum", "__constructor", "read"])
+                if strict or i % 2
+            ]
+            self.rows[-1].update(calls=len(self.rows) - 2, constructors=2 if strict else 0)
+            self.read()
+            original = deepcopy(self.rows)
+            self.rows[-2]["method"] = "bogus"
+            with self.assertRaisesRegex(ValueError, "read.*bogus"):
+                self.read()
+            self.rows[-2]["method"] = "sum"
+            self.rows[2 if strict else 1]["method"] = "read"
+            with self.assertRaisesRegex(ValueError, "sum.*read"):
+                self.read()
+            self.rows = original
+            if strict:
+                self.rows[-3]["deployment"] = False  # Direct call to the reserved symbol.
+                self.rows[-1]["constructors"] = 1
+            else:
+                self.rows[-2]["ordinal"] = 2
+            with self.assertRaisesRegex(ValueError, "wrong call"):
+                self.read()
 
     def test_native_calls_and_inventory_bind_both_hashes(self):
         self.rows[0]["strict"] = False

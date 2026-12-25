@@ -1,0 +1,705 @@
+# Case, scenario and ordered calls (tab-separated). See conformance/README.md.
+# @ deploys; + requires factory child evidence; a,b*N repeats the block N times.
+account	account::test::test_token_auth	@ __check_auth __check_auth add_limit __check_auth*4
+alloc	alloc::test::test	@ sum sum sum
+alloc	local::allocation_boundaries	@ sum*6
+alloc	local::capacity_growth	@ sum*16
+aquarius_calculator	liquidity is the sum of both directions	@ init_admin init_admin set_pools_plane set_pools_plane get_pools_plane get_liquidity
+aquarius_calculator	nonconvergent stable invariant reaches the SDK iteration limit	@ init_admin set_pools_plane get_liquidity
+aquarius_calculator	reserve normalization rounds at both cutoffs	@ init_admin set_pools_plane get_liquidity
+aquarius_calculator	stable pool with balanced reserves	@ init_admin set_pools_plane get_liquidity
+aquarius_calculator	test_liquidity_overflow	@ init_admin set_pools_plane get_liquidity
+aquarius_calculator	test_out_of_fuel	@ init_admin set_pools_plane get_liquidity get_pools_plane
+aquarius_calculator	test_small	@ init_admin set_pools_plane get_liquidity
+aquarius_calculator	three balanced coins include all six directions	@ init_admin set_pools_plane get_liquidity
+aquarius_calculator	unequal reserves cross the immediate integer boundary	@ init_admin set_pools_plane get_liquidity
+aquarius_fees_collector	delayed ownership	@ version init_admin init_admin commit_transfer_ownership commit_transfer_ownership get_future_address commit_transfer_ownership get_future_address commit_transfer_ownership apply_transfer_ownership*4
+aquarius_fees_collector	upgrade cancellation and completion	@ init_admin apply_upgrade commit_upgrade commit_upgrade revert_upgrade apply_upgrade commit_upgrade apply_upgrade
+aquarius_locker_feed	emergency upgrade	@ get_emergency_mode set_emergency_mode commit_upgrade apply_upgrade set_emergency_mode get_emergency_mode apply_upgrade
+aquarius_locker_feed	operator rotation and total supply	@ total_supply set_total_supply set_total_supply total_supply set_privileged_addrs set_total_supply set_total_supply total_supply
+aquarius_plane	default pool, updates, repeated and unordered lookups	@ init_admin init_admin get get update get update get
+aquarius_plane	emergency admin appointment and replacement	@ init_admin get_future_address commit_transfer_ownership apply_transfer_ownership set_emergency_mode commit_transfer_ownership apply_transfer_ownership revert_transfer_ownership get_future_address
+aquarius_pool	balanced deposit and fee rounding	@ init_pools_plane initialize deposit get_total_shares get_reserves estimate_swap estimate_swap_strict_receive swap get_reserves swap get_reserves
+aquarius_pool	pool initialization, reserves and pausing	@ init_pools_plane init_pools_plane initialize initialize initialize pool_type get_fee_fraction get_tokens get_reserves get_total_shares estimate_swap estimate_swap estimate_swap kill_swap get_is_killed_swap swap unkill_swap unkill_swap get_is_killed_swap kill_deposit deposit unkill_deposit kill_claim claim unkill_claim
+aquarius_pool	test_simple_ongoing_reward	@ init_pools_plane initialize initialize_rewards_config set_rewards_config*4 deposit get_total_configured_reward get_total_accumulated_reward get_user_reward get_rewards_info get_total_accumulated_reward claim get_total_claimed_reward get_total_configured_reward get_user_reward claim get_total_claimed_reward get_user_reward set_rewards_config get_total_accumulated_reward get_user_reward
+aquarius_provider	exact input charges output fee	@ swap_chained
+aquarius_provider	provider limits and claims	@ get_router get_fee_destination get_max_swap_fee_fraction claim_fees swap_chained swap_chained_strict_receive claim_fees
+aquarius_provider	test_claim_fee_and_swap	@ claim_fees_and_swap
+aquarius_provider	test_strict_receive	@ swap_chained_strict_receive swap_chained_strict_receive
+aquarius_provider	test_strict_receive_bad_slippage	@ swap_chained_strict_receive
+aquarius_provider	test_strict_send_bad_slippage	@ swap_chained
+aquarius_provider_factory	independent provider deployments	@ set_swap_fee_contract_wasm set_swap_fee_contract_wasm deploy_swap_fee_contract deploy_swap_fee_contract
+aquarius_router	deploy a standard pool and reuse its index	@ init_admin set_token_hash set_pool_hash set_pools_plane set_reward_token set_reward_boost_config configure_init_pool_payment init_standard_pool get_tokens_sets_count get_tokens init_standard_pool get_tokens_sets_count
+aquarius_router	initialize roles, fees and rewards	@ init_admin init_admin set_pools_plane set_pools_plane get_plane set_liquidity_calculator get_liquidity_calculator configure_init_pool_payment get_init_pool_payment_token get_init_pool_payment_address get_standard_pool_payment_amount get_stable_pool_payment_amount get_tokens_sets_count get_pools get_pools get_pools swap_chained swap_chained_strict_receive set_privileged_addrs config_global_rewards config_global_rewards get_rewards_config
+aquarius_router	missing pool index returns the storage lookup error	@ get_pools get_pool get_info get_pools
+aquarius_stableswap	a one-coin exit moves only the chosen coin, even when it rounds to zero	@ init_pools_plane initialize deposit withdraw_one_coin get_reserves get_total_shares
+aquarius_stableswap	coins with different decimals share the largest precision	@ init_pools_plane initialize deposit get_virtual_price calc_token_amount get_dy get_dx get_virtual_price calc_token_amount calc_withdraw_one_coin
+aquarius_stableswap	stable invariant and swap	@ init_pools_plane initialize deposit get_virtual_price estimate_swap get_dy get_dx estimate_swap_strict_receive
+aquarius_stableswap	stable pool amplification and fee delay	@ init_pools_plane initialize pool_type get_decimals a ramp_a commit_new_fee apply_new_fee ramp_a a stop_ramp_a a apply_new_fee get_fee_fraction
+aquarius_stableswap	stable quotes with squared reserves larger than i128	@ init_pools_plane initialize deposit get_virtual_price get_dy get_dx
+aquarius_stableswap	test_remove_liquidity_imbalance	@ init_pools_plane initialize deposit remove_liquidity_imbalance remove_liquidity_imbalance get_total_shares get_reserves
+aquarius_stableswap	test_withdraw_one_token	@ init_pools_plane initialize deposit calc_withdraw_one_coin withdraw_one_coin withdraw_one_coin get_total_shares get_reserves
+aquarius_stableswap	the largest precision fits 38 powers of ten	@ init_pools_plane initialize initialize get_decimals
+aquarius_token	initialization, mint and delegated burn	@ initialize initialize initialize decimals name symbol mint burn approve approve burn_from burn_from balance allowance allowance burn balance
+aquarius_token	pool callbacks see balances before and after transfer	@ initialize mint transfer balance balance
+atomic_multiswap	atomic_multiswap::test::test_atomic_multi_swap	@ multi_swap
+atomic_multiswap	atomic_multiswap::test::test_multi_swap_with_duplicate_account	@ multi_swap
+atomic_swap	atomic_swap::test::test_atomic_swap	@ swap
+auth	auth::test::test	@ increment*5
+bls_signature	bls_signature::test::test	@ __check_auth
+cross_contract/contract_b	cross_contract/contract_b::test::test	@ add_with
+custom_types	custom_types::test::test	@ increment increment get_state
+deep_contract_auth	deep_contract_auth::test::test	@ @ @ call_b
+deployer/deployer	deployer/deployer::test::test	@ deploy
+errors	errors::test::test	@ increment*6
+errors	errors::test::test_panic	@ increment*6
+eth_abi	eth_abi::test::test_exec	@ exec
+events	events::test::test	@ increment increment increment
+examples/confidential/allowlist-policy	examples/confidential/allowlist-policy::test::allow_and_disallow_round_trip	@ allowed allow allowed disallow allowed
+examples/confidential/allowlist-policy	examples/confidential/allowlist-policy::test::allow_by_non_manager_panics	@ allow
+examples/confidential/allowlist-policy	examples/confidential/allowlist-policy::test::disallow_by_non_manager_panics	@ allow disallow
+examples/confidential/allowlist-policy	examples/confidential/allowlist-policy::test::is_authorized_follows_membership_for_every_token	@ is_authorized allow is_authorized is_authorized is_authorized disallow is_authorized is_authorized
+examples/confidential/allowlist-policy	examples/confidential/allowlist-policy::test::repeated_allow_and_disallow_are_no_ops	@ allow allow allowed disallow disallow allowed disallow allowed
+examples/confidential/auditor	examples/confidential/auditor::test::get_unknown_id_panics	@ get_key
+examples/confidential/auditor	examples/confidential/auditor::test::register_and_get_key_works	@ register_key get_key
+examples/confidential/auditor	examples/confidential/auditor::test::register_by_non_manager_panics	@ register_key
+examples/confidential/auditor	examples/confidential/auditor::test::register_duplicate_id_panics	@ register_key register_key
+examples/confidential/auditor	examples/confidential/auditor::test::register_identity_panics	@ register_key
+examples/confidential/auditor	examples/confidential/auditor::test::register_n_keys_round_trip	@ register_key,get_key*10 get_key*10
+examples/confidential/auditor	examples/confidential/auditor::test::register_non_canonical_panics	@ register_key
+examples/confidential/auditor	examples/confidential/auditor::test::register_off_curve_panics	@ register_key
+examples/confidential/auditor	examples/confidential/auditor::test::rotate_key_works	@ register_key rotate_key get_key
+examples/confidential/auditor	examples/confidential/auditor::test::rotate_unknown_id_panics	@ rotate_key
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::caller_without_a_role_is_rejected	@ grant_role grant_role grant_role freeze unfreeze set_compliance_config clawback force_revoke_spender freeze unfreeze set_compliance_config clawback force_revoke_spender
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::clawback_holder_cannot_freeze	@ grant_role grant_role grant_role freeze
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::clawback_nonce_advances_per_seizure	@ grant_role grant_role grant_role register deposit merge freeze clawback_nonce clawback clawback_nonce clawback clawback_nonce confidential_balance
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::clawback_on_unfrozen_account_fails	@ grant_role grant_role grant_role register deposit merge clawback
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::clawback_to_the_token_address_fails	@ grant_role grant_role grant_role register deposit merge freeze clawback
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::disallowed_account_cannot_receive	@ grant_role grant_role grant_role register register deposit merge confidential_transfer
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::disallowed_account_cannot_send	@ grant_role grant_role grant_role register register deposit merge confidential_transfer
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::force_revoke_spender_folds_the_allowance_into_spendable	@ grant_role grant_role grant_role register register deposit merge set_spender freeze force_revoke_spender confidential_balance get_spender_delegation
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::freezer_cannot_clawback	@ grant_role grant_role grant_role register deposit merge freeze clawback
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::freezer_cannot_set_compliance_config	@ grant_role grant_role grant_role set_compliance_config
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::frozen_account_cannot_deposit	@ grant_role grant_role grant_role register freeze deposit
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::frozen_account_cannot_transfer	@ grant_role grant_role grant_role register register deposit merge freeze confidential_transfer
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::frozen_account_cannot_withdraw	@ grant_role grant_role grant_role register deposit merge freeze withdraw
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::listed_account_registers	@ grant_role grant_role grant_role register confidential_balance
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::one_allowlist_gates_two_tokens	@ grant_role grant_role grant_role register register register
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::policy_none_disables_the_policy_gate	@ grant_role grant_role grant_role set_compliance_config register
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::revoke_spender_succeeds_after_spender_is_denied	@ grant_role grant_role grant_role register register deposit merge set_spender revoke_spender is_spender
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::sac_deauthorized_account_is_blocked	@ grant_role grant_role grant_role register register deposit merge confidential_transfer
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::set_compliance_config_replaces_the_policy	@ grant_role grant_role grant_role set_compliance_config compliance_config register register
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::set_spender_to_denied_spender_fails	@ grant_role grant_role grant_role register register deposit merge set_spender
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::unfreeze_restores_a_frozen_account	@ grant_role grant_role grant_role register register freeze is_frozen unfreeze is_frozen deposit merge confidential_transfer withdraw
+examples/confidential/compliant-token	examples/confidential/compliant-token::test::unlisted_account_cannot_register	@ grant_role grant_role grant_role register
+examples/confidential/factory	examples/confidential/factory::test::a_different_salt_yields_a_new_address	@ deploy_token deploy_token deploy_allowlist deploy_allowlist
+examples/confidential/factory	examples/confidential/factory::test::deploy_allowlist_and_token_returns_the_predicted_addresses	@ deploy_allowlist_and_token predict_allowlist_address predict_token_address
+examples/confidential/factory	examples/confidential/factory::test::deploy_allowlist_returns_the_predicted_address	@ predict_allowlist_address deploy_allowlist
+examples/confidential/factory	examples/confidential/factory::test::deploy_token_returns_the_predicted_address	@ predict_token_address deploy_token
+examples/confidential/factory	examples/confidential/factory::test::every_argument_changes_the_address	@ predict_token_address*8 predict_allowlist_address*4
+examples/confidential/factory	examples/confidential/factory::test::repeating_a_deploy_fails	@ deploy_token deploy_token deploy_allowlist deploy_allowlist deploy_allowlist_and_token deploy_allowlist_and_token
+examples/confidential/factory	examples/confidential/factory::test::token_is_gated_by_the_allowlist_deployed_alongside_it	@ deploy_allowlist_and_token
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::get_unregistered_panics_with_not_registered	@ get_verification_key
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::register_and_get_verification_key_works	@ register_verification_key get_verification_key
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::register_each_circuit_round_trips	@ register_verification_key,get_verification_key*6
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::register_twice_panics_with_already_registered	@ register_verification_key register_verification_key
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::storage_key_round_trip	@ register_verification_key
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::update_emits_update_event	@ register_verification_key update_verification_key
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::update_unregistered_panics_with_not_registered	@ update_verification_key
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::update_verification_key_replaces_in_place	@ register_verification_key update_verification_key get_verification_key
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::verify_proof_malformed_vk_panics_with_invalid_vk	@ register_verification_key verify_proof
+examples/confidential/verifier	examples/confidential/verifier::package::verifier::test::verify_proof_unregistered_panics_with_not_registered	@ verify_proof
+examples/confidential/verifier	examples/confidential/verifier::test::every_committed_vk_parses_under_the_backend	@ register_verification_key,verify_proof*6
+examples/confidential/verifier	examples/confidential/verifier::test::register_and_get_verification_key_works	@ register_verification_key get_verification_key
+examples/confidential/verifier	examples/confidential/verifier::test::register_by_non_manager_panics	@ register_verification_key
+examples/confidential/verifier	examples/confidential/verifier::test::update_verification_key_replaces_in_place	@ register_verification_key update_verification_key get_verification_key
+examples/confidential/verifier	examples/confidential/verifier::test::verify_proof_runs_backend_on_real_vk	@ register_verification_key verify_proof
+examples/fee-forwarder-permissioned	examples/fee-forwarder-permissioned::test::forward_basic	@ forward
+examples/fee-forwarder-permissioned	examples/fee-forwarder-permissioned::test::forward_two_subinvokes	@ forward
+examples/fee-forwarder-permissionless	examples/fee-forwarder-permissionless::test::forward_basic	@ forward
+examples/fee-forwarder-permissionless	examples/fee-forwarder-permissionless::test::forward_two_subinvokes	@ forward
+examples/fungible-allowlist	examples/fungible-allowlist::test::allowlist_approve_override_works	@ allowed allowed allowed allow_user allowed approve allowance
+examples/fungible-allowlist	examples/fungible-allowlist::test::allowlist_transfer_from_override_works	@ allowed allowed allowed allow_user allowed approve transfer_from balance
+examples/fungible-allowlist	examples/fungible-allowlist::test::burn_allowed_account_works	@ allow_user transfer balance burn balance
+examples/fungible-allowlist	examples/fungible-allowlist::test::burn_from_allowed_account_works	@ allow_user transfer approve burn_from balance
+examples/fungible-allowlist	examples/fungible-allowlist::test::cannot_burn_disallowed_account	@ allow_user transfer disallow_user allowed burn
+examples/fungible-allowlist	examples/fungible-allowlist::test::cannot_burn_from_disallowed_account	@ allow_user transfer approve disallow_user allowed burn_from
+examples/fungible-allowlist	examples/fungible-allowlist::test::cannot_transfer_after_disallow	@ allowed allowed allowed allow_user allowed transfer balance disallow_user allowed transfer
+examples/fungible-allowlist	examples/fungible-allowlist::test::cannot_transfer_before_allow	@ allowed allowed allowed transfer
+examples/fungible-allowlist	examples/fungible-allowlist::test::transfer_to_allowed_account_works	@ allowed allowed allowed allow_user allowed transfer balance
+examples/fungible-blocklist	examples/fungible-blocklist::test::block_unblock_works	@ blocked blocked block_user blocked unblock_user blocked transfer balance
+examples/fungible-blocklist	examples/fungible-blocklist::test::blocked_user_cannot_approve	@ transfer balance block_user blocked approve
+examples/fungible-blocklist	examples/fungible-blocklist::test::blocked_user_cannot_burn	@ transfer block_user blocked burn
+examples/fungible-blocklist	examples/fungible-blocklist::test::blocklist_approve_override_works	@ blocked blocked transfer balance approve allowance
+examples/fungible-blocklist	examples/fungible-blocklist::test::blocklist_transfer_from_override_works	@ blocked blocked blocked transfer balance approve allowance transfer_from balance balance
+examples/fungible-blocklist	examples/fungible-blocklist::test::burn_from_non_blocked_account_works	@ transfer approve burn_from balance
+examples/fungible-blocklist	examples/fungible-blocklist::test::burn_non_blocked_account_works	@ transfer balance burn balance
+examples/fungible-blocklist	examples/fungible-blocklist::test::cannot_burn_from_blocked_account	@ transfer approve block_user blocked burn_from
+examples/fungible-blocklist	examples/fungible-blocklist::test::transfer_from_blocked_user	@ transfer balance approve allowance block_user blocked transfer_from
+examples/fungible-blocklist	examples/fungible-blocklist::test::transfer_from_to_blocked_user	@ transfer balance approve allowance block_user blocked transfer_from
+examples/fungible-capped	examples/fungible-capped::test::mint_exact_cap	@ mint balance total_supply
+examples/fungible-capped	examples/fungible-capped::test::mint_exceeds_cap	@ mint
+examples/fungible-capped	examples/fungible-capped::test::mint_multiple_exceeds_cap	@ mint balance total_supply mint
+examples/fungible-capped	examples/fungible-capped::test::mint_under_cap	@ mint balance total_supply cap
+examples/fungible-capped	examples/fungible-capped::test::test_token_interface	@ balance
+examples/fungible-governor-timelock/token	examples/fungible-governor-timelock/token::test::cancel_queued_proposal	@ mint delegate mint delegate mint delegate
+examples/fungible-governor-timelock/token	examples/fungible-governor-timelock/token::test::execute_fails_before_timelock_delay	@ mint delegate mint delegate mint delegate
+examples/fungible-governor-timelock/token	examples/fungible-governor-timelock/token::test::execute_fails_when_caller_is_not_timelock	@ mint delegate mint delegate mint delegate
+examples/fungible-governor-timelock/token	examples/fungible-governor-timelock/token::test::execute_fails_without_queue	@ mint delegate mint delegate mint delegate
+examples/fungible-governor-timelock/token	examples/fungible-governor-timelock/token::test::full_governance_lifecycle_with_timelock	@ mint delegate mint delegate mint delegate
+examples/fungible-governor-timelock/token	examples/fungible-governor-timelock/token::test::queue_fails_when_not_succeeded	@ mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::abstain_votes_count_toward_quorum	@ mint delegate mint delegate mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::cancel_proposal	@ mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::cannot_vote_after_voting_ends	@ mint delegate mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::cannot_vote_before_voting_starts	@ mint delegate mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::delegation_to_another_account	@ mint delegate mint delegate get_votes get_votes
+examples/fungible-governor/token	examples/fungible-governor/token::test::execute_fails_when_defeated	@ mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::full_governance_lifecycle	@ mint delegate mint delegate mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::initialization	@
+examples/fungible-governor/token	examples/fungible-governor/token::test::multiple_proposals	@ mint delegate mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::proposal_defeated_when_against_votes_win	@ mint delegate mint delegate mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::proposal_defeated_when_quorum_not_reached	@ mint delegate mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::propose_and_query_state	@ mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::propose_fails_with_insufficient_voting_power	@ mint delegate
+examples/fungible-governor/token	examples/fungible-governor/token::test::token_minting_and_delegation	@ mint balance get_votes delegate get_votes
+examples/fungible-governor/token	examples/fungible-governor/token::test::voting_power_snapshot_at_proposal_creation	@ mint delegate mint delegate mint
+examples/fungible-governor/token	local::governor_checkpoints_get_total_supply_at_checkpoint_1025	@ get_total_supply_at_checkpoint*4
+examples/fungible-governor/token	local::governor_checkpoints_get_total_supply_at_checkpoint_4095	@ get_total_supply_at_checkpoint get_total_supply_at_checkpoint get_total_supply_at_checkpoint
+examples/fungible-governor/token	local::governor_checkpoints_get_total_supply_at_checkpoint_4288655295	@ get_total_supply_at_checkpoint get_total_supply_at_checkpoint get_total_supply_at_checkpoint
+examples/fungible-governor/token	local::governor_checkpoints_get_total_supply_at_checkpoint_518400	@ get_total_supply_at_checkpoint get_total_supply_at_checkpoint get_total_supply_at_checkpoint
+examples/fungible-governor/token	local::governor_checkpoints_get_total_supply_at_checkpoint_6311999	@ get_total_supply_at_checkpoint get_total_supply_at_checkpoint get_total_supply_at_checkpoint
+examples/fungible-governor/token	local::governor_checkpoints_get_votes_at_checkpoint_1025	@ get_votes_at_checkpoint*4
+examples/fungible-governor/token	local::governor_checkpoints_get_votes_at_checkpoint_4095	@ get_votes_at_checkpoint get_votes_at_checkpoint get_votes_at_checkpoint
+examples/fungible-governor/token	local::governor_checkpoints_get_votes_at_checkpoint_4288655295	@ get_votes_at_checkpoint get_votes_at_checkpoint get_votes_at_checkpoint
+examples/fungible-governor/token	local::governor_checkpoints_get_votes_at_checkpoint_518400	@ get_votes_at_checkpoint get_votes_at_checkpoint get_votes_at_checkpoint
+examples/fungible-governor/token	local::governor_checkpoints_get_votes_at_checkpoint_6311999	@ get_votes_at_checkpoint get_votes_at_checkpoint get_votes_at_checkpoint
+examples/fungible-governor/token	local::governor_checkpoints_minted	@ mint delegate mint get_votes_at_checkpoint mint get_votes_at_checkpoint mint mint get_votes_at_checkpoint mint*4 get_votes_at_checkpoint mint*8 get_votes_at_checkpoint mint*16 get_votes_at_checkpoint mint*32 get_votes_at_checkpoint mint*64 get_votes_at_checkpoint mint*128 get_votes_at_checkpoint mint*256 get_votes_at_checkpoint mint*512 get_votes_at_checkpoint mint get_votes_at_checkpoint*6 get_total_supply_at_checkpoint*6
+examples/fungible-governor/token	local::governor_checkpoints_sparse	@ mint delegate mint get_votes_at_checkpoint get_votes_at_checkpoint get_votes_at_checkpoint get_total_supply_at_checkpoint get_total_supply_at_checkpoint get_total_supply_at_checkpoint
+examples/fungible-merkle-airdrop	examples/fungible-merkle-airdrop::test::test_bad_claim	@ claim
+examples/fungible-merkle-airdrop	examples/fungible-merkle-airdrop::test::test_claimed_not_reset	@ claim claim claim
+examples/fungible-merkle-airdrop	examples/fungible-merkle-airdrop::test::test_double_claim	@ claim claim
+examples/fungible-merkle-airdrop	examples/fungible-merkle-airdrop::test::test_valid_claim	@ claim
+examples/fungible-pausable	examples/fungible-pausable::test::burn_fails_when_paused	@ pause burn
+examples/fungible-pausable	examples/fungible-pausable::test::burn_works	@ burn total_supply balance
+examples/fungible-pausable	examples/fungible-pausable::test::initial_state	@ total_supply balance symbol name decimals paused
+examples/fungible-pausable	examples/fungible-pausable::test::mint_fails_when_paused	@ pause mint
+examples/fungible-pausable	examples/fungible-pausable::test::mint_works	@ mint total_supply balance
+examples/fungible-pausable	examples/fungible-pausable::test::transfer_fails_when_paused	@ pause transfer
+examples/fungible-pausable	examples/fungible-pausable::test::transfer_from_fails_when_paused	@ pause transfer_from
+examples/fungible-pausable	examples/fungible-pausable::test::transfer_from_works	@ approve transfer_from balance balance
+examples/fungible-pausable	examples/fungible-pausable::test::transfer_works	@ transfer balance balance
+examples/fungible-vault	examples/fungible-vault::test::test_conversion_functions	@ convert_to_shares convert_to_assets preview_deposit preview_mint preview_withdraw preview_redeem deposit convert_to_shares convert_to_assets
+examples/fungible-vault	examples/fungible-vault::test::test_deposit_exceeding_virtual_supply_bound_is_rejected	@ deposit max_deposit max_mint deposit mint total_assets redeem withdraw
+examples/fungible-vault	examples/fungible-vault::test::test_deposit_max_validation	@ max_deposit deposit
+examples/fungible-vault	examples/fungible-vault::test::test_max_functions	@ max_mint max_deposit max_withdraw max_redeem deposit max_redeem max_withdraw
+examples/fungible-vault	examples/fungible-vault::test::test_multiple_users_deposit_withdraw	@ deposit deposit total_supply total_assets withdraw balance balance
+examples/fungible-vault	examples/fungible-vault::test::test_redeem_exceeds_max	@ deposit redeem
+examples/fungible-vault	examples/fungible-vault::test::test_vault_deposit	@ deposit balance total_supply total_assets
+examples/fungible-vault	examples/fungible-vault::test::test_vault_initialization	@ query_asset decimals total_supply total_assets
+examples/fungible-vault	examples/fungible-vault::test::test_vault_mint	@ preview_mint mint balance total_supply total_assets
+examples/fungible-vault	examples/fungible-vault::test::test_vault_redeem	@ deposit redeem balance total_supply
+examples/fungible-vault	examples/fungible-vault::test::test_vault_withdraw	@ deposit withdraw balance total_assets
+examples/fungible-vault	examples/fungible-vault::test::test_withdraw_exceeds_max	@ deposit max_withdraw withdraw
+examples/fungible-votes	examples/fungible-votes::test::burn_all_tokens_zeroes_delegate_votes	@ mint delegate get_votes burn balance get_votes
+examples/fungible-votes	examples/fungible-votes::test::burn_from_insufficient_allowance_panics	@ mint approve burn_from
+examples/fungible-votes	examples/fungible-votes::test::burn_from_updates_delegate_votes	@ mint delegate approve get_votes burn_from balance get_votes
+examples/fungible-votes	examples/fungible-votes::test::burn_insufficient_balance_panics	@ mint burn
+examples/fungible-votes	examples/fungible-votes::test::burn_self_delegated_updates_votes	@ mint delegate get_votes burn balance get_votes
+examples/fungible-votes	examples/fungible-votes::test::burn_updates_delegate_votes	@ mint delegate get_votes burn balance get_votes
+examples/fungible-votes	examples/fungible-votes::test::mint_and_delegate_works	@ mint balance delegate get_votes
+examples/fungible-votes	examples/fungible-votes::test::transfer_updates_delegate_votes	@ mint mint delegate delegate transfer get_votes get_votes
+examples/merkle-voting	examples/merkle-voting::test::test_merkle_voting	@ vote vote has_voted has_voted get_vote_results vote
+examples/multisig-smart-account/account	examples/multisig-smart-account/account::test::batch_add_signer_adds_all_signers	@ batch_add_signer get_context_rule
+examples/multisig-smart-account/account	examples/multisig-smart-account/account::test::create_account	@
+examples/multisig-smart-account/ed25519-verifier	examples/multisig-smart-account/ed25519-verifier::ed25519_batch_canonicalize_key_preserves_order	@ batch_canonicalize_key
+examples/multisig-smart-account/ed25519-verifier	examples/multisig-smart-account/ed25519-verifier::ed25519_canonicalize_key	@ canonicalize_key
+examples/multisig-smart-account/ed25519-verifier	examples/multisig-smart-account/ed25519-verifier::ed25519_verify_invalid_signature	@ verify
+examples/multisig-smart-account/ed25519-verifier	examples/multisig-smart-account/ed25519-verifier::ed25519_verify_success	@ verify
+examples/multisig-smart-account/ed25519-verifier	examples/multisig-smart-account/ed25519-verifier::ed25519_verify_wrong_key	@ verify
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::account_constructor_errors_fail_deployment	@ deploy
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::canonical_duplicate_external_signers_are_rejected	@ predict_address deploy
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::deployed_account_holds_exactly_the_requested_configuration	@ deploy
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::deploying_the_same_tuple_twice_traps	@ deploy deploy predict_address
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::every_deploy_uses_the_pinned_wasm	@ predict_address
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::every_part_of_the_tuple_changes_the_address	@ predict_address*7
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::exact_duplicate_signers_are_rejected	@ predict_address deploy predict_address
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::extra_salt_gives_one_configuration_several_accounts	@ deploy deploy
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::pinned_account_wasm_hash_returns_the_constructor_argument	@ pinned_account_wasm_hash
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::policy_map_order_does_not_change_the_address	@ predict_address predict_address
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::predict_address_and_deploy_agree	@ predict_address deploy
+examples/multisig-smart-account/factory	examples/multisig-smart-account/factory::test::signer_order_does_not_change_the_address	@ predict_address predict_address deploy
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_create_contract_context_with_signers_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_exceeds_limit	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_history_capacity_exceeded	@ install enforce*816
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_invalid_amount_arg_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_invalid_amount_arg_with_signers_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_missing_amount_arg_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_missing_amount_arg_with_signers_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_negative_amount_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_no_singers	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_non_transfer_context_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_non_transfer_fn_name_with_signers_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_on_non_contract_context_errors	@ install enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_within_limit	@ install get_spending_limit_data enforce get_spending_limit_data
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::enforce_zero_amount_allowed_after_limit_reduction	@ install enforce set_spending_limit get_spending_limit_data enforce get_spending_limit_data
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::get_spending_limit_data_not_installed	@ get_spending_limit_data
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::history_capacity_allows_new_transaction_after_cleanup	@ install enforce*816
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::install_already_installed_fails	@ install install
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::install_create_contract_rule_not_allowed	@ install
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::install_default_rule_not_allowed	@ install
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::install_invalid_period	@ install
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::install_invalid_spending_limit	@ install
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::install_success	@ install get_spending_limit_data
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::multiple_transactions_within_period	@ install enforce*5 get_spending_limit_data get_spending_limit_data
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::rolling_window_cutoff	@ install enforce enforce
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::rolling_window_functionality	@ install enforce*4 get_spending_limit_data
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::set_invalid_spending_limit	@ install set_spending_limit
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::set_spending_limit_success	@ install set_spending_limit get_spending_limit_data
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::spending_history_past_the_cap_exceeds_the_ledger_entry_limit	@
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::uninstall_not_installed_fails	@ uninstall
+examples/multisig-smart-account/spending-limit-policy	examples/multisig-smart-account/spending-limit-policy::test::uninstall_success	@ install get_spending_limit_data uninstall
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::enforce_not_installed_fails	@ enforce
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::enforce_success	@ install enforce
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::enforce_threshold_not_met_fails	@ install enforce
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::install_already_installed_fails	@ install install
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::install_success	@ install get_threshold
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::install_zero_threshold_fails	@ install
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::set_threshold_success	@ install set_threshold get_threshold
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::set_threshold_zero_fails	@ install set_threshold
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::smart_account_get_threshold_fails	@ get_threshold
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::uninstall_not_installed_fails	@ uninstall
+examples/multisig-smart-account/threshold-policy	examples/multisig-smart-account/threshold-policy::test::uninstall_success	@ install get_threshold uninstall
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::package_webauthn::canonicalize_key_short_input_fails	@ canonicalize_key
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::package_webauthn::canonicalize_key_strips_credential_id_suffix	@ canonicalize_key
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::package_webauthn::verify_authenticator_data_too_short	@ verify
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::package_webauthn::verify_client_data_too_long	@ verify
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::package_webauthn::verify_json_parse_error	@ verify
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::package_webauthn::webauthn_batch_canonicalize_key_preserves_order	@ batch_canonicalize_key
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::package_webauthn::webauthn_verify_fake_signature_fails	@ verify
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::package_webauthn::webauthn_verify_success	@ verify
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::test::verify_invalid_signature	@ verify
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::test::verify_key_data_invalid_fails	@ verify
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::test::verify_sig_data_invalid_fails	@ verify
+examples/multisig-smart-account/webauthn-verifier	examples/multisig-smart-account/webauthn-verifier::test::verify_success	@ verify
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::calculate_weight_overflow_fails	@ install
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::enforce_not_installed_fails	@ enforce
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::enforce_success	@ install enforce
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::enforce_threshold_not_met_fails	@ install enforce
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::install_already_installed_fails	@ install install
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::install_math_overflow_fails	@ install
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::install_success	@ install get_threshold get_signer_weights
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::install_threshold_exceeds_total_weight_fails	@ install
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::install_zero_threshold_fails	@ install
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::set_signer_weight_makes_threshold_unreachable_fails	@ install set_signer_weight
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::set_signer_weight_not_installed_fails	@ set_signer_weight
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::set_signer_weight_success	@ install set_signer_weight get_signer_weights
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::set_threshold_not_installed_fails	@ set_threshold
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::set_threshold_success	@ install set_threshold get_threshold
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::set_threshold_unreachable_fails	@ install set_threshold
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::set_threshold_zero_fails	@ install set_threshold
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::uninstall_not_installed_fails	@ uninstall
+examples/multisig-smart-account/weighted-threshold-policy	examples/multisig-smart-account/weighted-threshold-policy::test::uninstall_success	@ install get_threshold uninstall
+examples/nft-access-control	examples/nft-access-control::test::admin_can_call_admin_restricted_function	@ admin_restricted_function
+examples/nft-access-control	examples/nft-access-control::test::admin_transfer_works	@ transfer_admin_role accept_admin_transfer grant_role
+examples/nft-access-control	examples/nft-access-control::test::burner_admin_can_revoke_role	@ set_role_admin set_role_admin grant_role*6 revoke_role burn
+examples/nft-access-control	examples/nft-access-control::test::burners_can_burn	@ set_role_admin set_role_admin grant_role*6 mint burn
+examples/nft-access-control	examples/nft-access-control::test::burners_can_burn_from	@ set_role_admin set_role_admin grant_role*6 mint approve burn_from
+examples/nft-access-control	examples/nft-access-control::test::burners_can_call_multi_role_action	@ set_role_admin set_role_admin grant_role*6 multi_role_action multi_role_action
+examples/nft-access-control	examples/nft-access-control::test::burners_can_call_multi_role_auth_action	@ set_role_admin set_role_admin grant_role*6 multi_role_auth_action
+examples/nft-access-control	examples/nft-access-control::test::cannot_accept_after_admin_transfer_cancelled	@ transfer_admin_role transfer_admin_role accept_admin_transfer
+examples/nft-access-control	examples/nft-access-control::test::expired_admin_transfer_panics	@ transfer_admin_role accept_admin_transfer
+examples/nft-access-control	examples/nft-access-control::test::minter_admin_can_grant_role	@ set_role_admin set_role_admin grant_role*7 mint
+examples/nft-access-control	examples/nft-access-control::test::minters_can_call_multi_role_action	@ set_role_admin set_role_admin grant_role*6 multi_role_action multi_role_action
+examples/nft-access-control	examples/nft-access-control::test::minters_can_call_multi_role_auth_action	@ set_role_admin set_role_admin grant_role*6 multi_role_auth_action
+examples/nft-access-control	examples/nft-access-control::test::minters_can_mint	@ set_role_admin set_role_admin grant_role*6 mint mint
+examples/nft-access-control	examples/nft-access-control::test::non_admin_cannot_call_admin_restricted_function	@ admin_restricted_function
+examples/nft-access-control	examples/nft-access-control::test::non_admin_cannot_cancel_transfer_admin_role	@ transfer_admin_role
+examples/nft-access-control	examples/nft-access-control::test::non_admin_cannot_grant_role	@ set_role_admin set_role_admin grant_role*7
+examples/nft-access-control	examples/nft-access-control::test::non_admin_cannot_initiate_transfer	@ transfer_admin_role
+examples/nft-access-control	examples/nft-access-control::test::non_admin_cannot_revoke_role	@ set_role_admin set_role_admin grant_role*6 revoke_role
+examples/nft-access-control	examples/nft-access-control::test::non_admin_cannot_set_role_admin	@ set_role_admin
+examples/nft-access-control	examples/nft-access-control::test::non_burners_cannot_burn	@ set_role_admin set_role_admin grant_role*6 mint
+examples/nft-access-control	examples/nft-access-control::test::non_burners_cannot_burn_from	@ set_role_admin set_role_admin grant_role*6 mint
+examples/nft-access-control	examples/nft-access-control::test::non_minters_cannot_mint	@ set_role_admin set_role_admin grant_role*6 mint
+examples/nft-access-control	examples/nft-access-control::test::non_recipient_cannot_accept_transfer	@ transfer_admin_role
+examples/nft-access-control	examples/nft-access-control::test::outsiders_cannot_call_multi_role_action	@ set_role_admin set_role_admin grant_role*6 multi_role_action
+examples/nft-access-control	examples/nft-access-control::test::outsiders_cannot_call_multi_role_auth_action	@ set_role_admin set_role_admin grant_role*6 multi_role_auth_action
+examples/nft-consecutive	examples/nft-consecutive::test::consecutive_burn_from_override_works	@ mint_range approve burn_from balance owner_of owner_of
+examples/nft-consecutive	examples/nft-consecutive::test::consecutive_burn_override_works	@ mint_range owner_of burn balance owner_of owner_of
+examples/nft-consecutive	examples/nft-consecutive::test::consecutive_burn_works	@ mint_range burn balance
+examples/nft-consecutive	examples/nft-consecutive::test::consecutive_mint_range_works	@ mint_range burn balance mint_range owner_of
+examples/nft-consecutive	examples/nft-consecutive::test::consecutive_transfer_override_works	@ mint_range transfer balance balance owner_of
+examples/nft-enumerable	examples/nft-enumerable::test::enumerable_burn_from_override_works	@ mint approve burn_from balance mint balance get_owner_token_id
+examples/nft-enumerable	examples/nft-enumerable::test::enumerable_burn_override_works	@ mint burn balance mint balance get_owner_token_id
+examples/nft-enumerable	examples/nft-enumerable::test::enumerable_transfer_from_override_works	@ mint approve transfer_from balance balance get_owner_token_id
+examples/nft-enumerable	examples/nft-enumerable::test::enumerable_transfer_override_works	@ mint transfer balance balance get_owner_token_id
+examples/nft-royalties	examples/nft-royalties::test::test_default_royalty	@ mint royalty_info
+examples/nft-royalties	examples/nft-royalties::test::test_token_specific_royalty	@ mint_with_royalty royalty_info mint royalty_info
+examples/nft-royalties	examples/nft-royalties::test::test_zero_royalty	@ mint_with_royalty royalty_info
+examples/nft-sequential-minting	examples/nft-sequential-minting::test::burn_from_works	@ mint approve burn_from balance
+examples/nft-sequential-minting	examples/nft-sequential-minting::test::burn_works	@ mint burn balance
+examples/nft-sequential-minting	examples/nft-sequential-minting::test::transfer_works	@ mint transfer balance balance
+examples/ownable	examples/ownable::test::non_owner_cannot_increment	@ increment
+examples/ownable	examples/ownable::test::owner_can_increment	@ increment
+examples/pausable	examples/pausable::test::errors_emergency_reset_when_not_paused	@ emergency_reset
+examples/pausable	examples/pausable::test::errors_increment_when_paused	@ pause increment
+examples/pausable	examples/pausable::test::errors_pause_unauthorized	@ pause
+examples/pausable	examples/pausable::test::errors_unpause_unauthorized	@ pause unpause
+examples/pausable	examples/pausable::test::initial_state	@ paused increment
+examples/pausable	examples/pausable::test::pause_works	@ pause paused
+examples/pausable	examples/pausable::test::unpause_works	@ pause unpause paused
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::allow_key_and_remove_key_works	@ allow_key remove_key
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::allow_key_duplicate_panics	@ allow_key allow_key
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::allow_key_for_unregistered_topic_panics	@ allow_key
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::is_claim_valid_after_remove_key_panics	@ allow_key remove_key is_claim_valid
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::is_claim_valid_expired_claim_panics	@ allow_key is_claim_valid
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::is_claim_valid_sig_data_too_short_panics	@ is_claim_valid
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::is_claim_valid_unauthorized_key_panics	@ is_claim_valid
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::is_claim_valid_works	@ allow_key is_claim_valid
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::is_claim_valid_wrong_scheme_panics	@ is_claim_valid
+examples/rwa/claim-issuer	examples/rwa/claim-issuer::test::remove_nonexistent_key_panics	@ remove_key
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::add_and_get_claim_topics_works	@ get_claim_topics add_claim_topic add_claim_topic get_claim_topics
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::add_and_get_trusted_issuer_works	@ add_claim_topic get_trusted_issuers is_trusted_issuer add_trusted_issuer get_trusted_issuers is_trusted_issuer get_trusted_issuer_claim_topics has_claim_topic
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::add_duplicate_claim_topic_panics	@ add_claim_topic add_claim_topic
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::add_duplicate_issuer_panics	@ add_claim_topic add_trusted_issuer add_trusted_issuer
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::add_issuer_for_nonexistent_topic_panics	@ add_trusted_issuer
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::get_claim_topic_issuers_works	@ add_claim_topic add_trusted_issuer get_claim_topic_issuers
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::get_claim_topics_and_issuers_map_works	@ add_claim_topic add_claim_topic add_trusted_issuer add_trusted_issuer get_claim_topics_and_issuers
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::remove_claim_topic_cleans_up_issuer_mappings	@ add_claim_topic add_claim_topic add_trusted_issuer remove_claim_topic get_trusted_issuer_claim_topics
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::remove_claim_topic_works	@ add_claim_topic add_claim_topic remove_claim_topic get_claim_topics
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::remove_nonexistent_claim_topic_panics	@ remove_claim_topic
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::remove_nonexistent_issuer_panics	@ remove_trusted_issuer
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::remove_trusted_issuer_works	@ add_claim_topic add_trusted_issuer remove_trusted_issuer get_trusted_issuers is_trusted_issuer
+examples/rwa/claim-topics-and-issuers	examples/rwa/claim-topics-and-issuers::test::update_issuer_claim_topics_works	@ add_claim_topic add_claim_topic add_trusted_issuer has_claim_topic has_claim_topic update_issuer_claim_topics has_claim_topic has_claim_topic
+examples/rwa/compliance	examples/rwa/compliance::test::add_and_get_module_works	@ is_module_registered get_modules_for_hook add_module_to is_module_registered get_modules_for_hook
+examples/rwa/compliance	examples/rwa/compliance::test::add_module_already_registered_panics	@ add_module_to add_module_to
+examples/rwa/compliance	examples/rwa/compliance::test::bind_and_unbind_token_works	@ linked_tokens bind_token linked_tokens unbind_token linked_tokens
+examples/rwa/compliance	examples/rwa/compliance::test::bind_tokens_batch_works	@ bind_tokens linked_tokens
+examples/rwa/compliance	examples/rwa/compliance::test::created_hook_executes_modules	@ bind_token add_module_to created
+examples/rwa/compliance	examples/rwa/compliance::test::created_panics_when_module_rejects	@ bind_token add_module_to created
+examples/rwa/compliance	examples/rwa/compliance::test::destroyed_hook_executes_modules	@ bind_token add_module_to destroyed
+examples/rwa/compliance	examples/rwa/compliance::test::remove_module_works	@ add_module_to is_module_registered remove_module_from is_module_registered get_modules_for_hook
+examples/rwa/compliance	examples/rwa/compliance::test::remove_unregistered_module_panics	@ remove_module_from
+examples/rwa/compliance	examples/rwa/compliance::test::transferred_hook_executes_modules	@ bind_token add_module_to transferred
+examples/rwa/compliance	examples/rwa/compliance::test::transferred_no_modules_is_noop	@ bind_token transferred
+examples/rwa/compliance	examples/rwa/compliance::test::transferred_panics_when_module_rejects	@ bind_token add_module_to transferred
+examples/rwa/compliance	examples/rwa/compliance::test::transferred_unbound_token_panics	@ transferred
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::add_allowed_country_requires_manager_auth	@ add_allowed_country
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::add_and_remove_allowed_country_work	@ is_country_allowed add_allowed_country is_country_allowed remove_allowed_country is_country_allowed
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::batch_allow_and_disallow_countries_work	@ batch_allow_countries is_country_allowed is_country_allowed batch_disallow_countries is_country_allowed is_country_allowed
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::get_compliance_address_panics_when_not_configured	@ get_compliance_address
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::hooks_pass_for_allowed_recipient	@ set_identity_registry_storage add_allowed_country on_transfer on_created
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::name_returns_module_identifier	@ name
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::on_created_panics_for_disallowed_recipient	@ set_identity_registry_storage add_allowed_country on_created
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::on_transfer_forced_is_exempt_from_policy	@ on_transfer
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::on_transfer_panics_for_disallowed_recipient	@ set_identity_registry_storage add_allowed_country on_transfer
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::on_transfer_panics_when_irs_not_configured	@ on_transfer
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::set_and_get_compliance_address_round_trip	@ set_compliance_address get_compliance_address
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::set_compliance_address_requires_admin_auth	@ set_compliance_address
+examples/rwa/compliance-country-allow	examples/rwa/compliance-country-allow::test::set_identity_registry_storage_requires_manager_auth	@ set_identity_registry_storage
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::add_and_remove_country_restriction_work	@ is_country_restricted add_country_restriction is_country_restricted remove_country_restriction is_country_restricted
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::add_country_restriction_requires_manager_auth	@ add_country_restriction
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::batch_restrict_and_unrestrict_countries_work	@ batch_restrict_countries is_country_restricted is_country_restricted batch_unrestrict_countries is_country_restricted is_country_restricted
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::get_compliance_address_panics_when_not_configured	@ get_compliance_address
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::hooks_pass_for_unrestricted_recipient	@ set_identity_registry_storage add_country_restriction on_transfer on_created
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::name_returns_module_identifier	@ name
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::on_created_panics_for_restricted_recipient	@ set_identity_registry_storage add_country_restriction on_created
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::on_transfer_forced_is_exempt_from_policy	@ set_identity_registry_storage add_country_restriction on_transfer
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::on_transfer_panics_for_restricted_recipient	@ set_identity_registry_storage add_country_restriction on_transfer
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::on_transfer_panics_when_irs_not_configured	@ on_transfer
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::set_and_get_compliance_address_round_trip	@ set_compliance_address get_compliance_address
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::set_compliance_address_requires_admin_auth	@ set_compliance_address
+examples/rwa/compliance-country-restrict	examples/rwa/compliance-country-restrict::test::set_identity_registry_storage_requires_manager_auth	@ set_identity_registry_storage
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::mark_preset_completed_flips_flag	@ is_preset_completed mark_preset_completed is_preset_completed
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::name_returns_module_identifier	@ name
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::on_created_locks_minted_tokens	@ set_compliance_address set_lockup_period on_created get_locked_details get_locked_amount
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::on_destroyed_consumes_expired_locks	@ set_compliance_address set_lockup_period on_created on_destroyed get_locked_details
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::on_transfer_panics_when_tokens_still_locked	@ set_compliance_address set_lockup_period on_created on_transfer
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::preset_locks_panics_after_completed	@ mark_preset_completed preset_locks
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::preset_locks_seeds_wallet	@ preset_locks get_locked_details get_locked_amount
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::set_and_get_compliance_address_round_trip	@ set_compliance_address get_compliance_address
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::set_and_get_lockup_period_work	@ get_lockup_period set_lockup_period get_lockup_period
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::set_lockup_period_requires_manager_auth	@ set_lockup_period
+examples/rwa/compliance-initial-lockup-period	examples/rwa/compliance-initial-lockup-period::test::transfers_are_limited_to_unlocked_tokens	@ set_compliance_address set_lockup_period on_created on_transfer get_locked_details get_locked_details
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::batch_preset_id_balances_rejects_length_mismatch	@ batch_preset_id_balances
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::cap_applies_to_identity_aggregate	@ set_compliance_address set_identity_registry_storage set_max_balance preset_id_balance on_created on_created
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::mark_preset_completed_flips_flag	@ is_preset_completed mark_preset_completed is_preset_completed
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::name_returns_module_identifier	@ name
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::on_created_and_on_destroyed_track_aggregate_supply	@ set_compliance_address set_identity_registry_storage set_max_balance on_created on_created get_id_balance on_destroyed get_id_balance
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::on_transfer_panics_when_irs_not_configured	@ set_compliance_address set_max_balance on_transfer
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::preset_and_batch_preset_id_balances_work	@ preset_id_balance get_id_balance batch_preset_id_balances get_id_balance get_id_balance
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::preset_id_balance_panics_after_completed	@ mark_preset_completed preset_id_balance
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::set_and_get_compliance_address_round_trip	@ set_compliance_address get_compliance_address
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::set_and_get_max_balance_work	@ get_max_balance set_max_balance get_max_balance
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::set_compliance_address_requires_admin_auth	@ set_compliance_address
+examples/rwa/compliance-max-balance	examples/rwa/compliance-max-balance::test::set_max_balance_requires_manager_auth	@ set_max_balance
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::mark_preset_completed_requires_manager_auth	@ mark_preset_completed
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::name_returns_module_identifier	@ name
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::on_created_allows_minting_up_to_the_limit	@ set_compliance_address set_supply_limit on_created on_created get_supply_count
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::on_created_and_on_destroyed_track_supply	@ set_compliance_address set_supply_limit on_created get_supply_count on_destroyed get_supply_count
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::on_created_panics_when_exceeding_limit	@ set_compliance_address set_supply_limit on_created
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::on_transfer_is_a_noop	@ on_transfer get_supply_count
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::preset_flow_seeds_counter_and_finalizes	@ set_compliance_address set_supply_limit preset_supply_count get_supply_count is_preset_completed mark_preset_completed is_preset_completed on_destroyed on_created get_supply_count
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::preset_supply_count_panics_after_finalize	@ mark_preset_completed preset_supply_count
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::preset_supply_count_requires_manager_auth	@ preset_supply_count
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::set_and_get_compliance_address_round_trip	@ set_compliance_address get_compliance_address
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::set_and_get_supply_limit_work	@ get_supply_limit set_supply_limit get_supply_limit get_supply_count
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::set_compliance_address_requires_admin_auth	@ set_compliance_address
+examples/rwa/compliance-supply-limit	examples/rwa/compliance-supply-limit::test::set_supply_limit_requires_manager_auth	@ set_supply_limit
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::batch_set_and_remove_time_transfer_limits_work	@ batch_set_time_transfer_limit get_time_transfer_limits batch_remove_time_transfer_limit get_time_transfer_limits
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::name_returns_module_identifier	@ name
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::on_created_always_allows	@ on_created
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::on_transfer_forced_skips_check_and_counters	@ set_compliance_address set_identity_registry_storage set_time_transfer_limit on_transfer get_transfer_counter
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::on_transfer_panics_when_limit_exceeded	@ set_compliance_address set_identity_registry_storage set_time_transfer_limit on_transfer
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::on_transfer_skips_when_no_limits_configured	@ set_compliance_address on_transfer
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::remove_time_transfer_limit_panics_when_missing	@ remove_time_transfer_limit
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::set_and_get_compliance_address_round_trip	@ set_compliance_address get_compliance_address
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::set_and_get_time_transfer_limits_work	@ get_time_transfer_limits set_time_transfer_limit set_time_transfer_limit get_time_transfer_limits
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::set_time_transfer_limit_panics_at_bound	@ set_time_transfer_limit*9
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::set_time_transfer_limit_requires_manager_auth	@ set_time_transfer_limit
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::transfers_accumulate_against_identity_windows	@ set_compliance_address set_identity_registry_storage set_time_transfer_limit on_transfer get_transfer_counter on_transfer get_transfer_counter
+examples/rwa/compliance-time-transfers-limits	examples/rwa/compliance-time-transfers-limits::test::window_elapses_and_counting_restarts	@ set_compliance_address set_identity_registry_storage set_time_transfer_limit on_transfer get_transfer_counter on_transfer get_transfer_counter
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::allow_and_disallow_user_round_trip	@ is_user_allowed allow_user is_user_allowed disallow_user is_user_allowed
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::allow_user_requires_manager_auth	@ allow_user
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::batch_allow_and_disallow_users_work	@ batch_allow_users is_user_allowed is_user_allowed batch_disallow_users is_user_allowed is_user_allowed
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::name_returns_module_identifier	@ name
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::on_created_always_allows	@ on_created
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::on_transfer_checks_sender_then_recipient	@ allow_user on_transfer on_transfer
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::on_transfer_forced_is_exempt_from_policy	@ on_transfer
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::on_transfer_panics_when_neither_party_allowlisted	@ on_transfer
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::set_and_get_compliance_address_round_trip	@ set_compliance_address get_compliance_address
+examples/rwa/compliance-transfer-allow	examples/rwa/compliance-transfer-allow::test::set_compliance_address_requires_admin_auth	@ set_compliance_address
+examples/rwa/identity	examples/rwa/identity::test::add_claim_by_non_owner_panics	@ add_claim
+examples/rwa/identity	examples/rwa/identity::test::add_claim_by_owner_works	@ add_claim get_claim
+examples/rwa/identity	examples/rwa/identity::test::add_claim_invalid_issuer_panics	@ add_claim
+examples/rwa/identity	examples/rwa/identity::test::get_claim_ids_by_topic_works	@ add_claim get_claim_ids_by_topic get_claim_ids_by_topic
+examples/rwa/identity	examples/rwa/identity::test::get_claim_works	@ add_claim get_claim
+examples/rwa/identity	examples/rwa/identity::test::get_nonexistent_claim_panics	@ get_claim
+examples/rwa/identity	examples/rwa/identity::test::remove_claim_by_non_owner_panics	@ add_claim remove_claim
+examples/rwa/identity	examples/rwa/identity::test::remove_claim_by_owner_works	@ add_claim get_claim_ids_by_topic remove_claim get_claim_ids_by_topic
+examples/rwa/identity-registry	examples/rwa/identity-registry::test::bind_max	@ bind_tokens linked_tokens
+examples/rwa/identity-verifier	examples/rwa/identity-verifier::test::recovery_target_returns_new_account_when_set	@ recovery_target
+examples/rwa/identity-verifier	examples/rwa/identity-verifier::test::recovery_target_returns_none_when_not_set	@ recovery_target
+examples/rwa/identity-verifier	examples/rwa/identity-verifier::test::set_and_get_claim_topics_and_issuers_works	@ set_claim_topics_and_issuers claim_topics_and_issuers
+examples/rwa/identity-verifier	examples/rwa/identity-verifier::test::set_and_get_identity_registry_storage_works	@ set_identity_registry_storage identity_registry_storage
+examples/rwa/identity-verifier	examples/rwa/identity-verifier::test::verify_identity_fails_with_invalid_claim	@ verify_identity
+examples/rwa/identity-verifier	examples/rwa/identity-verifier::test::verify_identity_succeeds_with_second_valid_issuer	@ verify_identity
+examples/rwa/identity-verifier	examples/rwa/identity-verifier::test::verify_identity_succeeds_with_valid_claim	@ verify_identity
+examples/rwa/token	examples/rwa/token::package_rwa::issuer_can_refuse_muxed_destinations	@ mint transfer balance transfer balance
+examples/sac-admin-generic	examples/sac-admin-generic::test::test_sac_generic	@ __check_auth
+examples/sac-admin-generic	examples/sac-admin-generic::test::test_sac_generic_e2e_mint_and_clawback	@
+examples/sac-admin-wrapper	examples/sac-admin-wrapper::test::test_sac_transfer	@ mint
+examples/sac-admin-wrapper	examples/sac-admin-wrapper::test::test_transfer_admin	@ set_admin set_admin
+examples/timelock-controller	examples/timelock-controller::package_timelock::cancel_operation_already_done	@ update_delay schedule execute cancel
+examples/timelock-controller	examples/timelock-controller::package_timelock::cancel_operation_not_pending	@ hash_operation cancel
+examples/timelock-controller	examples/timelock-controller::package_timelock::cancel_operation_success	@ update_delay schedule get_operation_state cancel get_operation_state get_operation_state
+examples/timelock-controller	examples/timelock-controller::package_timelock::execute_operation_already_done	@ update_delay schedule execute execute
+examples/timelock-controller	examples/timelock-controller::package_timelock::execute_operation_not_ready	@ update_delay schedule execute
+examples/timelock-controller	examples/timelock-controller::package_timelock::execute_operation_success	@ update_delay schedule execute
+examples/timelock-controller	examples/timelock-controller::package_timelock::get_min_delay_not_set	@ get_min_delay
+examples/timelock-controller	examples/timelock-controller::package_timelock::hash_operation_deterministic	@ hash_operation hash_operation
+examples/timelock-controller	examples/timelock-controller::package_timelock::hash_operation_different_with_salt	@ hash_operation hash_operation
+examples/timelock-controller	examples/timelock-controller::package_timelock::initial_operation_state	@ hash_operation get_operation_state get_operation_ledger get_operation_state*4
+examples/timelock-controller	examples/timelock-controller::package_timelock::operation_state_transitions	@ update_delay schedule get_operation_state*4 execute get_operation_state get_operation_state get_operation_state
+examples/timelock-controller	examples/timelock-controller::package_timelock::predecessor_dependency	@ update_delay schedule schedule execute execute get_operation_state get_operation_state
+examples/timelock-controller	examples/timelock-controller::package_timelock::predecessor_dependency_fails_when_not_executed	@ update_delay schedule schedule execute
+examples/timelock-controller	examples/timelock-controller::package_timelock::schedule_operation_already_scheduled	@ update_delay schedule schedule
+examples/timelock-controller	examples/timelock-controller::package_timelock::schedule_operation_insufficient_delay	@ update_delay schedule
+examples/timelock-controller	examples/timelock-controller::package_timelock::schedule_operation_min_delay_not_set	@ schedule
+examples/timelock-controller	examples/timelock-controller::package_timelock::schedule_operation_success	@ update_delay schedule hash_operation get_operation_state get_operation_ledger get_operation_state*4
+examples/timelock-controller	examples/timelock-controller::package_timelock::set_and_get_min_delay	@ update_delay get_min_delay update_delay get_min_delay
+examples/timelock-controller	examples/timelock-controller::test::cancel_operation	@ schedule get_operation_state cancel get_operation_state
+examples/timelock-controller	examples/timelock-controller::test::execute_before_ready	@ schedule execute
+examples/timelock-controller	examples/timelock-controller::test::initialization	@ get_min_delay has_role has_role has_role get_admin
+examples/timelock-controller	examples/timelock-controller::test::schedule_and_execute_operation	@ schedule get_operation_state*4 execute get_operation_state
+examples/timelock-controller	examples/timelock-controller::test::schedule_and_execute_operation_no_executors	@ schedule get_operation_state*4 execute get_operation_state
+examples/timelock-controller	examples/timelock-controller::test::schedule_and_execute_self_admin_operation	@ schedule get_operation_state*4 __check_auth get_operation_state
+examples/timelock-controller	examples/timelock-controller::test::schedule_with_insufficient_delay	@ schedule
+examples/upgradeable/lazy-v1	examples/upgradeable/lazy-v1::test::test_lazy_migration	@ set_score set_score get_score grant_role upgrade get_score get_score set_score get_score get_score
+examples/upgradeable/upgrader	examples/upgradeable/upgrader::test::test_upgrade_with_upgrader	@ upgrade_and_migrate
+examples/upgradeable/v2	examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate	@ grant_role grant_role grant_role upgrade mint total_supply migrate total_supply
+examples/upgradeable/v2	examples/upgradeable/v2::test::test_upgrade_and_migrate	@ grant_role grant_role grant_role mint burn total_supply upgrade total_supply burn balance balance migrate total_supply mint burn total_supply migrate
+fuzzing	fuzzing::proptest::test	@,deposit,claim*100
+governor_admin	clawback removes delegated voting power	@ initialize mint delegate set_admin clawback clawback get_votes
+governor_bonding	bond, accrue emissions and withdraw	@ initialize deposit set_emis claim claim withdraw total_supply
+governor_core	council cancellation, snapshot expiry and upgrade	@ initialize settings vote_token propose propose cancel cancel propose cancel close execute propose vote close execute
+governor_core	execute a nested authorized treasury transfer against live voting contracts	@ initialize propose propose vote get_proposal_votes close execute execute
+governor_core	replace council after quorum and timelock	@ initialize propose close vote vote get_vote close execute execute council
+governor_subcall	forward governor authority	@ initialize subcall call_subcall
+governor_token	delegated transfer, allowance and historical votes	@ initialize mint set_vote_sequence approve transfer_from allowance burn_from burn_from delegate get_votes get_past_votes get_past_total_supply total_supply
+groth16_verifier/contracts/bls12_381_verifier	groth16_verifier/contracts/bls12_381_verifier::rejects_arkworks_fixture_with_wrong_public_signal	@ verify_proof
+groth16_verifier/contracts/bls12_381_verifier	groth16_verifier/contracts/bls12_381_verifier::rejects_circom_fixture_with_wrong_public_signal	@ verify_proof
+groth16_verifier/contracts/bls12_381_verifier	groth16_verifier/contracts/bls12_381_verifier::rejects_gnark_fixture_with_wrong_public_signal	@ verify_proof
+groth16_verifier/contracts/bls12_381_verifier	groth16_verifier/contracts/bls12_381_verifier::rejects_wrong_public_signal_count	@ verify_proof
+groth16_verifier/contracts/bls12_381_verifier	groth16_verifier/contracts/bls12_381_verifier::supplied_verification_key_switches_between_bls_fixture_sets	@ verify_proof verify_proof
+groth16_verifier/contracts/bls12_381_verifier	groth16_verifier/contracts/bls12_381_verifier::verifies_arkworks_fixture_with_supplied_vk	@ verify_proof
+groth16_verifier/contracts/bls12_381_verifier	groth16_verifier/contracts/bls12_381_verifier::verifies_circom_fixture_with_supplied_vk	@ verify_proof
+groth16_verifier/contracts/bls12_381_verifier	groth16_verifier/contracts/bls12_381_verifier::verifies_gnark_fixture_with_supplied_vk	@ verify_proof
+groth16_verifier/contracts/bn254_verifier	groth16_verifier/contracts/bn254_verifier::rejects_gnark_fixture_with_wrong_public_signal	@ verify_proof
+groth16_verifier/contracts/bn254_verifier	groth16_verifier/contracts/bn254_verifier::rejects_wrong_public_signal_count	@ verify_proof
+groth16_verifier/contracts/bn254_verifier	groth16_verifier/contracts/bn254_verifier::supplied_verification_key_is_used_without_admin_or_storage	@ verify_proof
+groth16_verifier/contracts/bn254_verifier	groth16_verifier/contracts/bn254_verifier::verifies_gnark_fixture_with_supplied_vk	@ verify_proof
+hello_world	hello_world::test::test	@ hello
+import_ark_bn254	import_ark_bn254::test::test_running_contract_as_native	@ mock_verify
+import_ark_bn254	import_ark_bn254::test::test_running_contract_as_wasm	@ mock_verify
+increment	increment::test::test	@ increment increment increment
+increment_with_fuzz	increment_with_fuzz::test::test	@ increment increment increment
+increment_with_pause	increment_with_pause::test_mock::test_notpaused	@ increment increment increment
+increment_with_pause	increment_with_pause::test_mock::test_paused	@ increment
+increment_with_pause	increment_with_pause::test_real::test	@ increment increment increment
+liquidity_pool	liquidity_pool::test::deposit_amount_zero_should_panic	@ deposit
+liquidity_pool	liquidity_pool::test::swap_reserve_one_nonzero_other_zero	@ swap
+liquidity_pool	liquidity_pool::test::test	@ deposit balance_shares swap withdraw balance_shares
+liquidity_pool	local::balanced_1000000000	@ deposit balance_shares
+liquidity_pool	local::balanced_13043817825332782212	@ deposit balance_shares
+logging	logging::test::test	@ hello
+merkle_distribution	merkle_distribution::test::test_bad_claim	@ claim
+merkle_distribution	merkle_distribution::test::test_double_claim	@ claim claim
+merkle_distribution	merkle_distribution::test::test_valid_claim	@ claim
+mint-lock	mint-lock::test::test	@ mint set_minter mint minter
+mint-lock	mint-lock::test::test_disallow_negative	@ mint set_minter mint minter
+ml_dsa_account	ml_dsa_account::test::test_signature_by_other_key	@ __check_auth
+ml_dsa_account	ml_dsa_account::test::test_signature_of_other_payload	@ __check_auth
+ml_dsa_account	ml_dsa_account::test::test_signature_with_non_empty_context	@ __check_auth
+ml_dsa_account	ml_dsa_account::test::test_valid_signature	@ __check_auth
+modular_account	modular_account::test::test	@ __check_auth
+modular_account	modular_account::test::test_empty_delegates_is_rejected	@ __check_auth
+modular_account	modular_account::test::test_unknown_delegate_is_rejected	@ __check_auth
+multisig_1_of_n_account/contract	multisig_1_of_n_account/contract::test::test_1of2_failed_verification	@ __check_auth
+multisig_1_of_n_account/contract	multisig_1_of_n_account/contract::test::test_1of2_invalid_signature_structure	@ __check_auth
+multisig_1_of_n_account/contract	multisig_1_of_n_account/contract::test::test_1of2_success	@ __check_auth __check_auth
+multisig_1_of_n_account/contract	multisig_1_of_n_account/contract::test::test_1of2_unknown_signer	@ __check_auth
+other_custom_types	other_custom_types::test::test	@ u32_fail_on_even
+packages/governance/votes	examples/fungible-votes::package_votes::binary_search_with_many_checkpoints	@ transfer_voting_units delegate transfer_voting_units*20 num_checkpoints get_votes_at_checkpoint*6
+packages/governance/votes	examples/fungible-votes::package_votes::burn_all_voting_units	@ transfer_voting_units delegate get_votes transfer_voting_units get_votes get_voting_units get_total_supply
+packages/governance/votes	examples/fungible-votes::package_votes::burn_decreases_voting_units	@ transfer_voting_units transfer_voting_units get_voting_units get_total_supply
+packages/governance/votes	examples/fungible-votes::package_votes::change_delegate	@ transfer_voting_units delegate get_votes get_votes delegate get_votes get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::checkpoints_created_on_delegation	@ transfer_voting_units delegate num_checkpoints
+packages/governance/votes	examples/fungible-votes::package_votes::delegate_to_other	@ transfer_voting_units delegate get_delegate get_votes get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::delegate_to_same_delegate_errors	@ transfer_voting_units delegate delegate
+packages/governance/votes	examples/fungible-votes::package_votes::delegate_to_self	@ transfer_voting_units delegate get_delegate get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::delegate_votes_overflow	@ transfer_voting_units delegate transfer_voting_units
+packages/governance/votes	examples/fungible-votes::package_votes::delegate_without_voting_units	@ delegate get_delegate get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::different_timestamps_create_new_checkpoints	@ transfer_voting_units delegate num_checkpoints transfer_voting_units num_checkpoints transfer_voting_units num_checkpoints get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::get_checkpoint_directly_panics_when_missing	@ get_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_at_current_timestamp	@ get_total_supply_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_before_first_checkpoint	@ transfer_voting_units get_total_supply_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_fails_for_future_ledger	@ get_total_supply_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_future_timestamp	@ get_total_supply_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_total_supply_at_checkpoint_returns_historical_value	@ transfer_voting_units transfer_voting_units transfer_voting_units get_total_supply_at_checkpoint*7
+packages/governance/votes	examples/fungible-votes::package_votes::get_votes_at_checkpoint_at_current_timestamp	@ get_votes_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_votes_at_checkpoint_before_first_checkpoint	@ transfer_voting_units delegate get_votes_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_votes_at_checkpoint_fails_for_future_ledger	@ get_votes_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_votes_at_checkpoint_future_timestamp	@ get_votes_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::get_votes_at_checkpoint_returns_historical_value	@ transfer_voting_units delegate transfer_voting_units transfer_voting_units get_votes_at_checkpoint*7
+packages/governance/votes	examples/fungible-votes::package_votes::initial_state_has_zero_votes	@ get_votes get_voting_units num_checkpoints get_delegate get_total_supply get_votes_at_checkpoint get_total_supply_at_checkpoint
+packages/governance/votes	examples/fungible-votes::package_votes::large_voting_power	@ transfer_voting_units delegate get_votes get_total_supply
+packages/governance/votes	examples/fungible-votes::package_votes::mint_does_not_create_votes_without_delegation	@ transfer_voting_units get_voting_units get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::mint_increases_voting_units	@ transfer_voting_units get_voting_units get_total_supply
+packages/governance/votes	examples/fungible-votes::package_votes::mint_overflow_voting_units	@ transfer_voting_units transfer_voting_units
+packages/governance/votes	examples/fungible-votes::package_votes::multiple_operations_same_timestamp_single_checkpoint	@ transfer_voting_units delegate transfer_voting_units num_checkpoints get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::receive_voting_units_after_delegation	@ delegate get_votes transfer_voting_units get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::total_supply_checkpoint_updates_on_mint_burn	@ transfer_voting_units transfer_voting_units transfer_voting_units get_total_supply_at_checkpoint get_total_supply_at_checkpoint get_total_supply_at_checkpoint get_total_supply
+packages/governance/votes	examples/fungible-votes::package_votes::transfer_moves_voting_units	@ transfer_voting_units transfer_voting_units get_voting_units get_voting_units get_total_supply
+packages/governance/votes	examples/fungible-votes::package_votes::transfer_to_self_with_delegation	@ transfer_voting_units delegate get_votes transfer_voting_units get_votes get_voting_units
+packages/governance/votes	examples/fungible-votes::package_votes::transfer_updates_delegate_votes	@ transfer_voting_units delegate get_votes transfer_voting_units delegate get_votes transfer_voting_units get_votes get_votes
+packages/governance/votes	examples/fungible-votes::package_votes::transfer_voting_units_insufficient_balance	@ transfer_voting_units transfer_voting_units
+packages/governance/votes	examples/fungible-votes::package_votes::zero_transfer_is_noop	@ transfer_voting_units get_voting_units get_total_supply
+pagebook	pagebook::book::fifo_tombstones_and_paused_exit	@ create_market place*4 settle settle settle place level order set_paused place route replace settle settle settle set_paused place level
+pagebook	pagebook::depth::full_queue_and_generation_isolation	@ create_market place*65 settle place set_market_caps place*65 level place place settle settle level
+pagebook	pagebook::market::admin_caps_authorization_and_ttl	@ set_paused keepalive set_admin set_fee_recipient create_market*9 set_market_caps*4 quote_place quote_place collect_fees quote_place best level
+pagebook	pagebook::matching::multi_level_take_sweeps_in_price_order	@ create_market place place place quote_place best place best level settle settle settle collect_fees collect_fees
+pagebook	pagebook::matching::overflow_rolls_back_the_walk	@ create_market place place place
+pagebook	pagebook::matching::sparse_word_frontiers_in_both_directions	@ create_market place*4 best place best place*4 best place best
+pagebook	pagebook::matching::stale_best_skipped_liquidity_and_dust	@ create_market place*4 settle best place place best place best best place best settle
+pagebook	pagebook::matching::take_and_rest_then_partial_bid_settlement	@ create_market place place best level collect_fees place place settle settle collect_fees collect_fees
+pagebook	pagebook::random0	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random1	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random10	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random11	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random12	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random13	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random14	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random15	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random16	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random17	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random18	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random19	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random2	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random20	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random21	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random22	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random23	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random3	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random4	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random5	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random6	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random7	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random8	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::random9	@ create_market place*20 settle*4 quote_place,place,best*10
+pagebook	pagebook::route::chained_route_needs_no_intermediate_balance	@ create_market create_market place place route best collect_fees route route settle settle collect_fees collect_fees
+pagebook	pagebook::route::replace_batch_rollback_and_reuse	@ create_market place*4 replace_batch replace_batch replace_batch level replace_batch level replace settle settle
+pagebook	pagebook::route::shared_budget_and_self_trade	@ create_market create_market route best route place place place set_market_caps route best best best
+pause	pause::test::test	@ paused set paused
+privacy-pools/contract	local::a commitment equal to the field order	@ deposit get_commitments get_merkle_root
+privacy-pools/contract	local::later deposits fit the stock budget	@ deposit deposit
+privacy-pools/contract	local::the largest commitment	@ deposit get_commitments get_merkle_root
+privacy-pools/contract	privacy-pools/contract::test::test_contract_initialization	@ get_merkle_root get_merkle_depth get_commitment_count get_commitments get_nullifiers
+privacy-pools/contract	privacy-pools/contract::test::test_deposit_and_withdraw_correct_proof	@ get_balance deposit get_commitments set_association_root withdraw get_nullifiers
+privacy-pools/contract	privacy-pools/contract::test::test_deposit_and_withdraw_wrong_proof	@ get_balance deposit get_commitments set_association_root withdraw get_nullifiers
+privacy-pools/contract	privacy-pools/contract::test::test_reuse_nullifier	@ deposit set_association_root withdraw get_nullifiers withdraw
+privacy-pools/contract	privacy-pools/contract::test::test_set_association_root_non_admin	@ set_association_root get_association_root has_association_set
+privacy-pools/contract	privacy-pools/contract::test::test_withdraw_association_root_mismatch	@ get_balance deposit get_commitments set_association_root has_association_set withdraw get_nullifiers
+privacy-pools/contract	privacy-pools/contract::test::test_withdraw_insufficient_balance	@ set_association_root withdraw get_nullifiers
+privacy-pools/contract	privacy-pools/contract::test::test_withdraw_requires_association_root	@ deposit has_association_set get_nullifiers withdraw
+privacy-pools/contract	privacy-pools/contract::test::test_withdraw_without_association_set	@ get_balance deposit get_commitments has_association_set get_nullifiers withdraw
+reflector_beam	a full request in reverse order	@ config track tracked_until
+reflector_beam	full 256-asset subscription	@ config track tracked_until track track tracked_until tracked_until
+reflector_beam	independent consumers only increase shared feed expirations	@ config expires track set_fee_config track track track expires expires expires track expires tracked_until
+reflector_beam	paid access, base asset and expiration	@ config lastprice track track tracked_until expires set_price lastprice price track
+reflector_beam	partial chunks at byte, query and history boundaries	@,config,track,tracked_until*14
+reflector_beam	requests in any order, with gaps and repeats	@ config tracked_until tracked_until track tracked_until tracked_until track*9
+reflector_pulse	full 256-asset updates and history boundary	@ config add_assets set_price lastprice set_price prices set_price set_price lastprice
+reflector_pulse	history crosses a 128-bit limb and expires after 256 periods	@ config set_price set_price set_price lastprice set_price lastprice set_price lastprice set_cache_size set_history_retention_period history_retention_period update_contract
+reflector_pulse	long listings reject duplicates in input order	@ config assets add_assets*11 assets add_assets assets expires expires expires add_assets add_assets add_assets assets expires add_assets
+reflector_pulse	partial chunks at byte, query and history boundaries	@,config,set_price,set_price,lastprice*28
+reflector_pulse	prices::timestamp validation and fetch_prices::skipped rounds	@ config set_price*6 lastprice set_price prices set_price prices
+reflector_pulse	sparse price masks, cache eviction and skipped periods	@ config config admin assets resolution history_retention_period expires lastprice set_price set_price set_price price price lastprice prices lastprice add_assets set_fee_config estimate_retention_cost extend_asset_ttl
+reflector_pulse	timestamps that overflow milliseconds fail	@ config set_price price*4 estimate_retention_cost
+simple_account	simple_account::test::test_account	@ __check_auth __check_auth
+single_offer	single_offer::test::test	@ create trade trade withdraw updt_price trade
+soroswap_factory	create pair in reverse order	@ initialize +create_pair all_pairs_length all_pairs get_pair get_pair pair_exists create_pair
+soroswap_factory	factory roles, fees and missing pairs	@ fee_to initialize initialize fees_enabled fee_to set_fee_to fee_to set_fee_to_setter fee_to_setter set_fees_enabled fees_enabled all_pairs_length pair_exists create_pair get_pair all_pairs
+soroswap_factory	non_authorized_invocation	@ initialize set_fee_to_setter set_fee_to set_fees_enabled fee_to fee_to_setter fees_enabled
+soroswap_factory	not_yet_initialized	@ fee_to fee_to_setter fees_enabled all_pairs_length get_pair all_pairs set_fee_to set_fee_to_setter set_fees_enabled create_pair
+soroswap_library	get_amount_in	@ get_amount_in*6
+soroswap_library	get_amount_out	@ get_amount_out*8
+soroswap_library	quote	@ quote*6
+soroswap_library	sort_tokens and pair_for	@ sort_tokens sort_tokens sort_tokens pair_for pair_for get_amounts_out get_amounts_in
+soroswap_library	two hops with reversed reserves	@ pair_for pair_for get_amounts_out get_amounts_in
+soroswap_pair	initialization and minimum liquidity	@ deposit initialize initialize initialize token_0 token_1 factory symbol name decimals withdraw deposit total_supply balance balance get_reserves swap*4 get_reserves
+soroswap_router	router validation and quote errors	@ get_factory quote sort_tokens initialize get_factory initialize router_quote router_get_amount_out router_get_amount_in router_quote router_get_amount_out router_get_amount_out router_get_amount_in router_get_amounts_out router_pair_for swap_exact_tokens_for_tokens swap_tokens_for_exact_tokens
+soroswap_token	decimal_is_over_max	@ initialize initialize decimals
+soroswap_token	delegated transfers, burns, and expiry	@ initialize name symbol decimals mint approve transfer_from burn_from allowance balance transfer burn balance allowance allowance set_admin mint balance
+soroswap_token	initialize_already_initialized	@ initialize initialize name decimals
+soroswap_token	test_burn	@ initialize mint approve burn_from allowance balance burn balance
+soroswap_token	test_zero_allowance	@ initialize transfer_from allowance balance
+soroswap_token	transfer_from_insufficient_allowance	@ initialize mint approve transfer_from balance allowance
+soroswap_token	transfer_insufficient_balance	@ initialize mint transfer balance balance
+timelock	timelock::test::test_deposit_after_claim_not_possible	@ deposit claim deposit
+timelock	timelock::test::test_deposit_and_claim	@ deposit claim
+timelock	timelock::test::test_double_claim_not_possible	@ deposit claim claim
+timelock	timelock::test::test_double_deposit_not_possible	@ deposit deposit
+timelock	timelock::test::test_out_of_time_bound_claim_not_possible	@ deposit claim
+timelock	timelock::test::test_unauthorized_claim_not_possible	@ deposit claim
+token	token::test::decimal_is_over_eighteen	@
+token	token::test::test	@ mint balance approve allowance transfer balance balance transfer_from balance balance transfer balance balance set_admin approve allowance approve allowance
+token	token::test::test_burn	@ mint balance approve allowance burn_from allowance balance balance burn balance balance
+token	token::test::test_zero_allowance	@ transfer_from
+token	token::test::transfer_from_insufficient_allowance	@ mint balance approve allowance transfer_from
+token	token::test::transfer_insufficient_balance	@ mint balance transfer
+ttl	ttl::test::test_extend_ttl_behavior	@ setup extend_persistent extend_instance extend_temporary extend_persistent extend_instance extend_temporary
+ttl	ttl::test::test_persistent_entry_auto_restored	@ setup extend_instance extend_persistent extend_persistent extend_persistent
+ttl	ttl::test::test_temp_entry_removal	@ setup extend_instance extend_temporary
+upgradeable_contract/old_contract	upgradeable_contract/old_contract::test::test	@ version upgrade version new_v2_fn upgrade handle_upgrade upgrade
+workspace/contract_b	workspace/contract_b::test::test	@ add_with

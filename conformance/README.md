@@ -170,8 +170,11 @@ has a `version`, zero-based `sequence` and `kind`:
 The [reader](paired.py) checks framing, types, inventories, ordinals,
 implementations, individual costs and totals before reporting. It checks
 the ordered scenario list against the contract and companion declarations
-in the selected inventory. The native CPU report requires at least 3,596
-methods. It excludes deployment-only scenarios and shared fixtures, including
+in the selected inventory. Each scenario must also match the
+[ordered call inventory](paired-calls.txt), including repeated calls,
+deployments after resets, and the position of the factory child. The native
+CPU report requires 3,652 calls across 528 scenarios and 395 entry points.
+It excludes deployment-only scenarios and shared fixtures, including
 the Votes facade and the v1-to-v2 upgrade; strict runs require these traces.
 `status.py` checks the native hashes against the rebuilt replay artifacts.
 The `native` command uses the published hashes in `status.json`. Strict
@@ -181,6 +184,27 @@ and the surrounding probe costs.
 Console output is for people. These journals cover costs and inventory; the host
 comparisons and dedicated [decision checks](PARITY.md) remain required for
 inputs, outcomes, effects and rollback.
+
+The call inventory uses the earlier approved version 1 journals from the
+paired meter work at `b5934b17`. Strict and native runs share one sequence
+per case and scenario. Each tab-separated row lists both names and the
+operations starting at ordinal zero. `@` means deployment of `__constructor`,
+`+create_pair` requires child evidence, and `a,b*4` repeats `a b` four times.
+Native comparisons skip deployments and calls after the first upgrade in
+the pinned upgrade scenarios, preserving the original ordinals.
+
+For Stellar cases with only native measurements, the test sources supply
+the deployments (including three for `deep_contract_auth` and 100 resets
+for `fuzzing`), callback and deployment-only cases. The upgrade sequences
+are also specified in `paired.py`. The optional PageBook sequences come
+from [its tests](../examples/pagebook/pagebook.test.soro) and the
+[24 generated histories](../examples/pagebook/compare.py).
+
+To change coverage, review the affected tests and their fixture roles, then
+edit the corresponding inventory rows from those sources or a separately
+approved run. Include the reason and reference revision in the review.
+Run `python3 -m unittest discover -s conformance -p test_paired.py` and the
+affected comparisons. Never regenerate pins from the journal under test.
 
 Before running strict OpenZeppelin comparisons, build the separate Votes
 package reference with `python3 conformance/votes.py`. The package tests call
