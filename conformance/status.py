@@ -2,14 +2,14 @@
 import json
 import os
 from pathlib import Path
-import re
 from statistics import median
 import subprocess
 import sys
 
+from benchmark import BLEND, benchmark, blend_measurements, stellar_cpu
 from build_times import SNAPSHOT, summarize
-from measurements import check_costs, soro_sources
-from paired import NATIVE, read_runs
+from measurements import soro_sources
+from paired import NATIVE, read_runs, unique
 from sizes import TABLE, build_tools, matched, replay_sizes, table_row
 from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
@@ -26,68 +26,22 @@ def contract(case, files, crate, reference, evidence):
 
 def blend():
     root = ensure_source("blend")
-    log = subprocess.check_output(
-        ["cargo", "test", "--locked", "--test", "correctness", "blend::", "--",
-         "--ignored", "--nocapture", "--test-threads=1"],
-        env=dict(os.environ, SORO_TRACE_METER="1"), text=True)
-    labels = {"factory_parity": "factory", "pool_setup": "pool", "backstop_lifecycle": "backstop"}
-    traces = {}
-    observations = {}
-    name = None
-    for line in log.splitlines():
-        test = re.search(r"\bblend::(\w+)", line)
-        if test:
-            name = labels.get(test[1])
-        if "BLEND_SIZE" in line:
-            match = re.search(r"BLEND_SIZE,(\d+),(\d+),([a-f0-9]{64}),([a-f0-9]{64})$", line)
-            if not match or name is None or name in traces:
-                raise SystemExit(f"Unexpected Blend size: {line}")
-            traces[name] = {}
-            observations[name] = []
-            contract("blend/" + name, [Path(f"examples/blend/{name}.soro")],
-                     root / ("pool-factory" if name == "factory" else name),
-                     Path(f"target/reference/blend_{name}.wasm"),
-                     ([int(match[1]), int(match[2])], [match[3], match[4]]))
-        if line.startswith("TRACE_METER,"):
-            if name not in traces:
-                raise SystemExit(f"Unexpected Blend trace: {line}")
-            _, digest, op, ok, instructions, mem = line.split(",")
-            traces[name].setdefault(digest, []).append((op, ok, int(instructions), int(mem)))
-        if line.startswith("BLEND_COST "):
-            observations[name].append(json.loads(line.removeprefix("BLEND_COST ")))
-    if set(traces) != set(labels.values()):
-        raise SystemExit("Incomplete Blend measurements")
-    records = []
-    for name, scenarios in {"factory": [("factory", 13)], "pool": [("pool", 107), ("pool_caps", 46)],
-                            "backstop": [("backstop", 20), ("rewards", 22)]}.items():
-        implementations = traces[name]
-        (s,), r = artifacts["blend/" + name]["sha256"]
-        if set(implementations) != {s, r}:
-            raise SystemExit(f"Unexpected Blend implementations: {name}")
-        rust, soro = implementations[r], implementations[s]
-        expected = [(case, i) for case, count in scenarios for i in range(count)]
-        nondeploy = []
-        for (case, i), row in zip(expected, observations[name], strict=True):
-            label = f"blend/{case} #{i}"
-            if ((row["scenario"], row["ordinal"]) != (case, i)
-                    or (row["method"] == "__constructor") != (i == 0)):
-                raise SystemExit(f"Unexpected Blend observation: {label}")
-            vectors = row["soro"], row["sdk"]
-            if any(len(v) != 16 or any(type(n) is not int or n < 0 for n in v) for v in vectors):
-                raise SystemExit(f"Malformed Blend costs: {label}")
-            check_costs(label, dict(enumerate(zip(*vectors))))
-            records.append(dict(contract=name, sha256=[s, r], **row))
-            if i:
-                nondeploy.append(row)
-        for i, (a, b, row) in enumerate(zip(soro, rust, nondeploy, strict=True)):
-            ok = "true" if row["outcome"].startswith("ok:") else "false"
-            if (a[:2] != b[:2] or a[:2] != (row["method"], ok)
-                    or list(a[2:]) != row["soro"][:2] or list(b[2:]) != row["sdk"][:2]):
-                raise SystemExit(f"Unpaired invocation {name} #{i}")
-            label = f"blend/{name} #{i} {a[0]}" + (" (rejected)" if a[1] == "false" else "")
-            cpu[label] = [a[2], b[2]]
-            memory[label] = [a[3], b[3]]
-            check_costs(label, {"cpu": cpu[label], "memory": memory[label]})
+    path = benchmark("blend", BLEND, "correctness", "blend::", "--", "--ignored")
+    measured, records = blend_measurements(path)
+    for name, artifact in measured.items():
+        contract("blend/" + name, [Path(f"examples/blend/{name}.soro")],
+                 root / ("pool-factory" if name == "factory" else name),
+                 Path(f"target/reference/blend_{name}.wasm"), artifact)
+    counts = dict.fromkeys(measured, 0)
+    for row in records:
+        if row["ordinal"]:
+            name = row["contract"]
+            label = f"blend/{name} #{counts[name]} {row['method']}"
+            if row["outcome"].startswith("error:"):
+                label += " (rejected)"
+            cpu[label] = [row["soro"][0], row["sdk"][0]]
+            memory[label] = [row["soro"][1], row["sdk"][1]]
+            counts[name] += 1
     Path("conformance/blend-costs.jsonl").write_text("".join(
         json.dumps(record, sort_keys=True) + "\n" for record in records))
 
@@ -121,12 +75,17 @@ def native_calls():
     return calls, worst
 
 
+if len(sys.argv) != 1:
+    raise SystemExit("Usage: python3 conformance/status.py (reads target/replay-{stellar,oz}.jsonl)")
+
 modules, counts, cpu, memory = {}, {}, {}, {}
 artifacts, core = {}, {}
-sizes = replay_sizes(Path(sys.argv[1]).read_text())
 os.chdir(ROOT)
+stellar = json.loads(Path("conformance/benchmarks.json").read_text(), object_pairs_hook=unique)
+operations = stellar_cpu(stellar)
 build_tools()
 for key in REPOS:
+    sizes = replay_sizes(ROOT / f"target/replay-{key}.jsonl")
     repo = ensure_source(key)
     for case, source in matched_sources(key):
         files = [Path("examples", source)]
@@ -134,16 +93,13 @@ for key in REPOS:
             raise SystemExit(f"Missing replay size: {case}")
         contract(case, files, repo / case, Path("target/reference/matched", case, "reference.wasm"),
                  sizes.pop(case))
-if sizes:
-    raise SystemExit(f"Unexpected sizes: {list(sizes)}")
+    if sizes:
+        raise SystemExit(f"Unexpected sizes: {list(sizes)}")
 blend()
-stellar = json.loads(Path("conformance/benchmarks.json").read_text())
 for case in STELLAR_MODULES:
     if stellar["artifacts"][Path(case).name] != artifacts[case]:
         raise SystemExit(f"{case}: benchmark and replay artifacts differ")
-operations = {f"{case}.{op}": stats["cpu"] for case, calls in stellar["operations"].items()
-              for op, stats in calls.items()}
-if len(cpu) != 203 or len(operations) < 19:
+if len(cpu) != 203:
     raise SystemExit("Incomplete host measurements")
 native, worst = native_calls()
 metrics = {"modules": modules, "lines": counts, "cpu": cpu | operations | native}

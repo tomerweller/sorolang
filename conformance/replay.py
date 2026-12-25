@@ -3,8 +3,10 @@
 Keep upstream clients, fixtures and expected errors. Replace registrations and
 imports; check the one WASM-specific TTL assertion against both implementations.
 """
-import os
+from functools import partial
 from hashlib import sha256
+import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -284,7 +286,7 @@ def votes_tests(tree, crate):
         lib.write("\n#[cfg(test)] mod package_votes;\n")
 
 
-def production_pair(tree, case, name, symbol, cached_reference, build_env):
+def production_pair(tree, case, name, symbol, cached_reference, build_env, *, sizes):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
@@ -336,11 +338,12 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env):
         oz_upgrade.check(digests == [SORO, oz_upgrade.WASM[oz_upgrade.CANONICAL]],
                          "registry pair changed; review the pinned parity decisions")
     print(f"SIZE {case} {a} {b}", *digests, flush=True)
+    sizes.append(dict(version=1, sequence=len(sizes), case=case, full=[a, b], sha256=digests))
     return src, bindings, reference
 
 
-def replay(tree, case, name, symbol, cached_reference=False, build_env=None):
-    src, bindings, reference = production_pair(tree, case, name, symbol, cached_reference, build_env)
+def replay(tree, case, name, symbol, pair, cached_reference=False, build_env=None):
+    src, bindings, reference = pair(tree, case, name, symbol, cached_reference, build_env)
     crate = tree / case
     manifest = crate / "Cargo.toml"
     artifact = reference.name
@@ -503,6 +506,8 @@ def replay_suite(tree, key, rebuild_reference=False):
     cached = not rebuild_reference and cache_matches(stamp_path, stamp, outputs)
     packages = set()
     results = {}
+    sizes = []
+    pair = partial(production_pair, sizes=sizes)
     try:
         for case, name, symbol in CASES[key]:
             if case == oz_upgrade.CASE:
@@ -512,7 +517,7 @@ def replay_suite(tree, key, rebuild_reference=False):
                     isolated = Path(tmp)
                     extract_archive("oz", isolated)
                     shutil.copytree(tree / "soro", isolated / "soro")
-                    tests = replay_registry(isolated, production_pair, run)
+                    tests = replay_registry(isolated, pair, run)
                 results[case] = (name, tests)
                 continue
             package = tomllib.loads((tree / case / "Cargo.toml").read_text())["package"]
@@ -521,7 +526,7 @@ def replay_suite(tree, key, rebuild_reference=False):
             if artifact in packages:
                 build_env = dict(os.environ, CARGO_TARGET_DIR=str(OUT / "replay-isolated" / key / case))
             packages.add(artifact)
-            results[case] = (name, replay(tree, case, name, symbol, cached_reference=cached, build_env=build_env))
+            results[case] = (name, replay(tree, case, name, symbol, pair, cached_reference=cached, build_env=build_env))
         stamp_path.parent.mkdir(parents=True, exist_ok=True)
         stamp_path.write_text(artifact_stamp(stamp, outputs))
     finally:
@@ -530,7 +535,7 @@ def replay_suite(tree, key, rebuild_reference=False):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-    return results
+    return results, sizes
 
 
 def inventory(tree, key, results):
@@ -552,16 +557,25 @@ def inventory(tree, key, results):
     return "\n".join(lines) + "\n"
 
 
-if __name__ == "__main__":
-    os.chdir(ROOT)
-    OUT.mkdir(parents=True, exist_ok=True)
-    run("cargo", "build", "--locked")
+def main(args):
     flags = {"--update", "--rebuild-reference"}
-    update = "--update" in sys.argv[1:]
-    rebuild_reference = "--rebuild-reference" in sys.argv[1:]
-    for key in [arg for arg in sys.argv[1:] if arg not in flags] or REPOS:
+    update = "--update" in args
+    rebuild_reference = "--rebuild-reference" in args
+    suites = [arg for arg in args if arg not in flags] or REPOS
+    outputs = {}
+    for key in suites:
         if key not in REPOS:
             raise SystemExit(f"Unknown replay suite: {key}")
+        if key in outputs:
+            raise SystemExit(f"Duplicate replay suite: {key}")
+        outputs[key] = ROOT / f"target/replay-{key}.jsonl"
+    # A failed build or interrupted first suite must not leave stale evidence
+    # for any other suite requested by this command.
+    for evidence in outputs.values():
+        evidence.unlink(missing_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    run("cargo", "build", "--locked")
+    for key, evidence in outputs.items():
         if key == "oz":
             oz_upgrade.prepare(rebuild_reference)
         with tempfile.TemporaryDirectory(dir=OUT) as tmp:
@@ -574,10 +588,16 @@ if __name__ == "__main__":
             # Package-level helper contracts are built inside the SDK workspace.
             if key == "oz":
                 (tree / "packages/openzeppelin").symlink_to(tree / "soro/packages/openzeppelin")
-            results = replay_suite(tree, key, rebuild_reference=rebuild_reference)
+            results, sizes = replay_suite(tree, key, rebuild_reference=rebuild_reference)
             report = inventory(tree, key, results)
             path = ROOT / f"conformance/{key}-tests.txt"
             if update:
                 path.write_text(report)
             elif report != path.read_text():
                 raise SystemExit(f"{key}: upstream coverage changed; review before --update")
+            evidence.write_text("".join(json.dumps(row) + "\n" for row in sizes))
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    main(sys.argv[1:])

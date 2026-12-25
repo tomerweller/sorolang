@@ -3,20 +3,67 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from statistics import median
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+import replay
 from sizes import build_tools, compile_module, measure, replay_sizes
 from upstream import ROOT, REPOS, STELLAR_MODULES
 
 
 class Sizes(unittest.TestCase):
+    def test_replay_invalidates_selected_suites_before_build(self):
+        with TemporaryDirectory() as folder, patch.object(replay, "ROOT", Path(folder)), \
+                patch.object(replay, "OUT", Path(folder) / "target/reference"), \
+                patch.object(replay, "run", side_effect=RuntimeError("build failed")):
+            paths = {key: Path(folder) / f"target/replay-{key}.jsonl" for key in REPOS}
+            (Path(folder) / "target").mkdir()
+            for args in ([], ["oz", "stellar"], ["stellar", "--rebuild-reference"]):
+                for path in paths.values():
+                    path.write_text("stale\n")
+                with self.assertRaisesRegex(RuntimeError, "build failed"):
+                    replay.main(args)
+                for key, path in paths.items():
+                    self.assertEqual(path.exists(), key not in (args or REPOS))
+
+    def test_status_rejects_legacy_log(self):
+        result = subprocess.run([sys.executable, ROOT / "conformance/status.py", "target/replay.log"],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Usage: python3 conformance/status.py", result.stderr)
+
     def test_replay_records(self):
-        record = f"SIZE increment 81 82 {'a'*64} {'b'*64}"
-        self.assertEqual(replay_sizes(record)["increment"], ([81, 82], ["a"*64, "b"*64]))
-        for log in (record + "\n" + record, record[:-1], "SIZE increment 81 82", record + " extra"):
-            with self.assertRaises(SystemExit):
-                replay_sizes(log)
+        record = dict(version=1, sequence=0, case="increment", full=[81, 82], sha256=["a"*64, "b"*64])
+        line = json.dumps(record) + "\n"
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "replay.jsonl"
+            path.write_text(line)
+            artifact = replay_sizes(path)["increment"]
+            self.assertEqual((artifact.full, artifact.sha256), ([81, 82], ["a"*64, "b"*64]))
+            for log in ("", line*2, line + json.dumps(record | dict(sequence=1)) + "\n",
+                        line[:-1], "SIZE increment 81 82\n", line + " extra\n",
+                        line.replace('"version": 1', '"version": 2'),
+                        line.replace('"version": 1', '"version": 1, "version": 1'),
+                        line.replace("a"*64, "a"*63)):
+                path.write_text(log)
+                with self.assertRaises(ValueError):
+                    replay_sizes(path)
+
+    @patch("sizes.subprocess.check_output")
+    def test_size_helper_schema(self, output):
+        module = dict(full=8, core=8, custom=0, contractspecv0=0, sha256="a"*64)
+        with TemporaryDirectory() as folder:
+            a, b = (Path(folder) / name for name in ("a.wasm", "b.wasm"))
+            for path in (a, b):
+                path.write_bytes(b"\0asm\x01\0\0\0")
+            for version, change in ((2, {}), (True, {}), (1, dict(core=True)), (1, dict(custom=1)),
+                                    (1, dict(contractspecv0=1)), (1, dict(extra=1))):
+                output.return_value = json.dumps(dict(version=version, modules=[module | change, module]))
+                with self.assertRaises(ValueError):
+                    measure("fixture", [a], b, ["a"*64]*2)
 
     def test_real_artifact_and_same_length_drift(self):
         build_tools()

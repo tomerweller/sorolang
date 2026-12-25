@@ -31,6 +31,7 @@ fn expected(count: u32, cliff: u32) -> ScVal {
 #[test]
 #[ignore = "requires pinned Stellar alloc WASM; run via conformance/allocation.py"]
 fn paired_allocation_limits() {
+    let mut file = stock::journal("alloc");
     let root = Path::new("examples/soroban-examples/alloc");
     let src = std::fs::read_to_string(root.join("alloc.soro")).unwrap();
     let sdk = std::fs::read("target/reference/matched/alloc/reference.wasm").unwrap();
@@ -112,7 +113,7 @@ fn paired_allocation_limits() {
         let case = format!("sum({count})");
         assert_eq!([a.len(), b.len()], [3, 3]);
         for (i, (x, y)) in a.iter().zip(&b).enumerate() {
-            stock::emit(&case, i, x, y);
+            stock::emit(&mut file, "alloc", &case, i, x, y);
             assert_call_state("alloc", &case, i, x, y);
             assert_ne!(x.implementation, y.implementation);
             let left = costs(x.resources.as_ref().unwrap());

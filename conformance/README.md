@@ -8,8 +8,8 @@ From the repository root, with Python 3.11+, Git, Stellar CLI 30.0.1, wasm-tools
 python3 conformance/build.py
 python3 conformance/report.py
 python3 conformance/blend.py
-python3 conformance/replay.py > target/replay.log
-python3 conformance/status.py target/replay.log
+python3 conformance/replay.py
+python3 conformance/status.py
 ```
 
 Run from a fresh checkout, stopping on any error. The scripts fetch missing
@@ -54,8 +54,13 @@ In both JSON snapshots `modules` and `core` give the paired bytes for each
 median, Soro first. `artifacts` includes all measured cases, even outside
 the headlines: `full = core + custom`, with `contractspecv0` reported as a
 subset of `custom`. `sha256` pairs an ordered list of Soro module hashes
-with the Rust file hash. Replay records these hashes before test adaptations;
-use a fresh replay log. Status rebuilds production modules, verifies the
+with the Rust file hash. Replay measures production modules before test adaptations
+and writes `target/replay-{stellar,oz}.jsonl` after each suite passes. Each
+version 1 record contains a zero-based `sequence`, `case`, `full` and `sha256`
+(both pairs Soro first). Replay clears every selected journal before building.
+`status.py` takes no arguments and requires both files.
+The `wasm_sizes` helper returns one version 1 JSON object with a `modules`
+array in argument order. Status rebuilds production modules, verifies the
 hashes against replay and Blend execution, and checks the overlapping Stellar
 records against the [scenario results](RESULTS.md). The latter also include
 the metered entry-module subset separately.
@@ -87,14 +92,36 @@ entry is `examples/soroban-examples/atomic_swap/sdk_swap.soro`. OpenZeppelin con
 Repeated spending-history calls therefore have a
 large influence on the median. The result applies to these inputs.
 
+`report.py` and `status.py` run the Rust tests with `SORO_BENCHMARK_EVIDENCE`
+set to fresh `target/stellar-benchmark.jsonl` and `target/blend-benchmark.jsonl`
+files, respectively. The [shared writer](../tests/support/benchmark.rs) lives
+with the tests so isolated mutation builds include it. CI retains both journals.
+Each version 1 record identifies
+the Cargo `test`, zero-based `sequence` and `kind`. `artifact` records contain
+the module sizes and hashes. Stellar `measurement` records identify the operation,
+entry size, costs and executable hash read from the invoked contract instance.
+Each hash must match the corresponding Soro or Rust artifact.
+Blend `trace` records sample the active
+implementation and meter independently of the paired `call` records.
+Require a successful test process, the expected tests and the complete ordered
+journal. Console output supplies only the test statuses.
+
 `report.py` compares all 16 counters for each measured Stellar operation.
 The [raw vectors](benchmarks.json) are in `resources`, Soro first, in
 `resourceFields` order. The summary combines memory and disk reads only
-after checking each separately. Blend tests gate the same 16
+after checking each separately. Before computing the combined median,
+`status.py` requires exactly the 20 expected Stellar operations in both
+`operations` and `resources` and checks each CPU pair against its vectors.
+Blend tests gate the same 16
 [resource fields](../src/test_runner/meter/resources.rs) per invocation,
 including rejected calls and five deployments. `status.py` checks the
 ordered records against the CPU and memory traces for the 203 calls
-after deployment. Run `python3 -m unittest discover -s conformance`
+after deployment. For each scenario, [the checker](benchmark.py) also pins
+the SHA-256 of the ordered `[method, input, outcome]` triples, including
+deployment, encoded as a compact JSON array. The pins come from
+[`3f957aeb`](https://github.com/tomerweller/sorolang/blob/3f957aeb/conformance/blend-costs.jsonl);
+regenerating the report leaves them unchanged.
+Run `python3 -m unittest discover -s conformance`
 for negative controls.
 
 The [native comparison](../src/test_runner/meter.rs) runs the same test

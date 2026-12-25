@@ -2,6 +2,13 @@
 //! Keep these calls out of the exact-parity totals.
 use super::*;
 use serde_json::json;
+use std::{fs::File, io::Write};
+
+// Each ignored test owns one fresh file, including on a partial or failed run.
+pub(super) fn journal(name: &str) -> File {
+    let dir = std::env::var_os("SORO_STOCK_EVIDENCE").expect("stock evidence directory");
+    File::create_new(Path::new(&dir).join(format!("{name}.jsonl"))).unwrap()
+}
 
 fn digest(value: &impl WriteXdr) -> String {
     abi::sha256(&value.to_xdr(Limits::none()).unwrap())
@@ -41,7 +48,7 @@ fn state(data: &Storage) -> Vec<(String, String, Option<u32>)> {
         .collect()
 }
 
-pub(super) fn emit(case: &str, ordinal: usize, x: &Call, y: &Call) {
+pub(super) fn emit(file: &mut File, suite: &str, case: &str, ordinal: usize, x: &Call, y: &Call) {
     assert_eq!(
         (&x.id, x.deployment, &x.name, &x.args, x.ledger),
         (&y.id, y.deployment, &y.name, &y.args, y.ledger)
@@ -49,11 +56,12 @@ pub(super) fn emit(case: &str, ordinal: usize, x: &Call, y: &Call) {
     assert_eq!(x.code, y.code);
     assert_eq!(x.code.len(), 1);
     let record = json!({
+        "version":1, "kind":"call", "suite":suite,
         "case":case, "ordinal":ordinal, "operation":x.name,
         "input":digest(&vector(x.args.clone()).unwrap()),
         "soro":observation(x), "sdk":observation(y),
     });
-    println!("\nSTOCK {record}");
+    writeln!(file, "{record}").unwrap();
 }
 
 // Evaluate the same companion fixture on each host. Capture the unmodified
@@ -116,11 +124,12 @@ fn account_security() {
     assert_eq!(names.join(","), std::env::var("ACCOUNT_CASES").unwrap());
     let case = std::env::var("ACCOUNT_CASE").unwrap();
     let fixture = cases[names.iter().position(|&label| label == case).unwrap()];
+    let mut file = journal(case.strip_prefix("local::").unwrap());
     assert!(fixture.fixture.is_none() && fixture.params.is_empty());
     let [a, b] =
         [&program.wasm, &sdk].map(|wasm| run(wasm, root, &program.schema, &fixture.checks));
     assert_eq!(a.len(), b.len());
     for (i, (x, y)) in a.iter().zip(&b).enumerate() {
-        emit(&case, i, x, y);
+        emit(&mut file, "account", &case, i, x, y);
     }
 }

@@ -12,6 +12,9 @@ use soroban_sdk::{
 };
 use std::string::String;
 
+#[path = "support/benchmark.rs"]
+mod benchmark;
+
 fn auth_log(e: &Env) -> String {
     use soroban_sdk::testutils::{AuthorizedFunction, AuthorizedInvocation};
     fn node(e: &Env, inv: AuthorizedInvocation) -> String {
@@ -52,13 +55,8 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
         std::fs::read_to_string(format!("examples/soroban-examples/{folder}/{name}.soro")).unwrap();
     let bytes = soro::compile(&src).unwrap();
     if std::env::var_os("SORO_DIFFERENTIAL").is_some() {
-        use sha2::{Digest, Sha256};
         let reference = wasm(case, true);
-        println!(
-            "ARTIFACT {case} {:x} {:x}",
-            Sha256::digest(&bytes),
-            Sha256::digest(&reference)
-        );
+        benchmark::artifact(case, &bytes, &reference);
         let limit = reference.len();
         if matches!(case, "events" | "token") {
             let spec = |module: &[u8]| {
@@ -103,15 +101,36 @@ macro_rules! invoke{
 #[path = "../src/test_runner/meter/resources.rs"]
 mod resources;
 
-fn meter(e: &Env, case: &str, op: &str, rust: bool, size: usize) {
+fn meter(e: &Env, id: &Address, case: &str, op: &str, rust: bool, size: usize) {
+    use soroban_sdk::xdr::{ContractExecutable, LedgerEntryData, ScAddress, ScVal};
     let values = resources::costs(&e.cost_estimate().resources());
     let budget = e.host().budget_cloned();
     assert!(!budget.shadow_cpu_limit_exceeded().unwrap());
     assert!(!budget.shadow_mem_limit_exceeded().unwrap());
-    println!(
-        "MEASURE,{case},{op},{},{size},{}",
-        if rust { "rust" } else { "soro" },
-        values.map(|n| n.to_string()).join(",")
+    // Read the invoked instance, independently of the bytes loaded for the size comparison.
+    let address: ScAddress = id.into();
+    let implementation = e
+        .to_ledger_snapshot()
+        .ledger_entries
+        .iter()
+        .find_map(|(_, (entry, _))| {
+            if let LedgerEntryData::ContractData(data) = &entry.data
+                && data.contract == address
+                && data.key == ScVal::LedgerKeyContractInstance
+                && let ScVal::ContractInstance(instance) = &data.val
+                && let ContractExecutable::Wasm(hash) = &instance.executable
+            {
+                return Some(hash.to_string());
+            }
+            None
+        })
+        .expect("missing metered WASM instance");
+    benchmark::record(
+        "measurement",
+        serde_json::json!({
+            "case": case, "operation": op, "rust": rust, "bytes": size,
+            "implementation": implementation, "costs": values,
+        }),
     );
 }
 
@@ -207,7 +226,7 @@ fn basic(case: &str, rust: bool) -> String {
                 invoke!(e, id, op, ());
             }
             // The storage probe below replaces the last invocation's meter.
-            meter(&e, case, "extend_temporary", rust, bytes.len());
+            meter(&e, &id, case, "extend_temporary", rust, bytes.len());
             let k = (Symbol::new(&e, "MyKey"),);
             results.push(e.as_contract(&id, || {
                 format!(
@@ -227,7 +246,7 @@ fn basic(case: &str, rust: bool) -> String {
         _ => unreachable!(),
     }
     if case != "ttl" {
-        meter(&e, case, "last", rust, bytes.len());
+        meter(&e, &id, case, "last", rust, bytes.len());
     }
     format!("{results:?} {}", contract_state(&e, &id))
 }
@@ -275,6 +294,7 @@ fn trading(case: &str, rust: bool) -> String {
                     5000i128,
                     950i128
                 );
+                meter(&e, &market, case, "swap", rust, bytes.len());
             } else {
                 let id = e.register(bytes.as_slice(), ());
                 let asks = soroban_sdk::vec![
@@ -299,13 +319,8 @@ fn trading(case: &str, rust: bool) -> String {
                     }
                 ];
                 invoke!(e, id, "multi_swap", (), &market, &x, &y, asks, bids);
+                meter(&e, &id, case, "multi_swap", rust, bytes.len());
             }
-            let method = if case == "atomic_swap" {
-                "swap"
-            } else {
-                "multi_swap"
-            };
-            meter(&e, case, method, rust, bytes.len());
             values = format!("{:?} {}", e.events().all().events(), auth_log(&e));
             assert_eq!((tx.balance(&b), ty.balance(&a)), (950, 4500));
         }
@@ -325,7 +340,7 @@ fn trading(case: &str, rust: bool) -> String {
                     timestamp: 100
                 }
             );
-            meter(&e, case, "deposit", rust, bytes.len());
+            meter(&e, &id, case, "deposit", rust, bytes.len());
             let early = e.try_invoke_contract::<(), Error>(
                 &id,
                 &Symbol::new(&e, "claim"),
@@ -334,7 +349,7 @@ fn trading(case: &str, rust: bool) -> String {
             assert!(early.is_err());
             e.ledger().set_timestamp(100);
             invoke!(e, id, "claim", (), &b);
-            meter(&e, case, "claim", rust, bytes.len());
+            meter(&e, &id, case, "claim", rust, bytes.len());
             let late = e.try_invoke_contract::<(), Error>(
                 &id,
                 &Symbol::new(&e, "claim"),
@@ -348,12 +363,12 @@ fn trading(case: &str, rust: bool) -> String {
             let id = e.register(bytes.as_slice(), (&x, &y));
             ty.mint(&a, &10000);
             invoke!(e, id, "deposit", (), &a, 1000i128, 0i128, 2000i128, 0i128);
-            meter(&e, case, "deposit", rust, bytes.len());
+            meter(&e, &id, case, "deposit", rust, bytes.len());
             assert_eq!(invoke!(e, id, "balance_shares", i128, &a), 1414);
             invoke!(e, id, "swap", (), &a, true, 10i128, 100i128);
-            meter(&e, case, "swap", rust, bytes.len());
+            meter(&e, &id, case, "swap", rust, bytes.len());
             let got = invoke!(e, id, "withdraw", (i128, i128), &a, 500i128, 0i128, 0i128);
-            meter(&e, case, "withdraw", rust, bytes.len());
+            meter(&e, &id, case, "withdraw", rust, bytes.len());
             values = format!(
                 "{got:?} {:?} {}",
                 invoke!(e, id, "get_rsrvs", (i128, i128)),
@@ -372,13 +387,13 @@ fn trading(case: &str, rust: bool) -> String {
             );
             let client = token::TokenClient::new(&e, &id);
             invoke!(e, id, "mint", (), &a, 200i128);
-            meter(&e, case, "mint", rust, bytes.len());
+            meter(&e, &id, case, "mint", rust, bytes.len());
             client.transfer(&a, &b, &50);
-            meter(&e, case, "transfer", rust, bytes.len());
+            meter(&e, &id, case, "transfer", rust, bytes.len());
             client.approve(&a, &b, &30, &100);
-            meter(&e, case, "approve", rust, bytes.len());
+            meter(&e, &id, case, "approve", rust, bytes.len());
             client.burn(&a, &10);
-            meter(&e, case, "burn", rust, bytes.len());
+            meter(&e, &id, case, "burn", rust, bytes.len());
             client.burn_from(&b, &a, &5);
             client.transfer_from(&b, &a, &b, &15);
             values = format!(
@@ -389,7 +404,7 @@ fn trading(case: &str, rust: bool) -> String {
                     client.balance(&b)
                 )
             );
-            meter(&e, case, "balance", rust, bytes.len());
+            meter(&e, &id, case, "balance", rust, bytes.len());
             assert_eq!(values, "(10, 120, 65)");
             values = format!("{values} {}", contract_state(&e, &id));
         }

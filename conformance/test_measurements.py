@@ -1,7 +1,11 @@
+import json
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from measurements import RESOURCE_FIELDS, check_costs, soro_sources, stellar_measurements
+from benchmark import BLEND, BLEND_SIGNATURES, blend_measurements, stellar_cpu, stellar_measurements
+from measurements import RESOURCE_FIELDS, soro_sources
 
 
 class SourceAccounting(unittest.TestCase):
@@ -16,32 +20,125 @@ class SourceAccounting(unittest.TestCase):
         self.assertEqual(soro_sources([matcher]), [matcher])
 
 
+class StellarSnapshot(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = json.loads(Path(__file__).with_name("benchmarks.json").read_text())
+
+    def test_exact_operation_inventory(self):
+        self.assertEqual(len(stellar_cpu(self.snapshot)), 20)
+        for field in ("operations", "resources"):
+            ops = self.snapshot[field]["token"]
+            row = ops.pop("mint")
+            with self.assertRaisesRegex(ValueError, "operation inventory"):
+                stellar_cpu(self.snapshot)
+            ops["other"] = row
+            with self.assertRaisesRegex(ValueError, "operation inventory"):
+                stellar_cpu(self.snapshot)
+            ops["mint"] = ops.pop("other")
+        for field in ("operations", "resources"):
+            ops = self.snapshot[field]["token"]
+            ops["other"] = ops.pop("mint")
+        with self.assertRaisesRegex(ValueError, "operation inventory"):
+            stellar_cpu(self.snapshot)
+
+    def test_cpu_must_match_full_vectors(self):
+        for side in (0, 1):
+            cpu = self.snapshot["operations"]["token"]["mint"]["cpu"]
+            cpu[side] += 1
+            with self.assertRaisesRegex(ValueError, "CPU differs"):
+                stellar_cpu(self.snapshot)
+            cpu[side] -= 1
+        self.snapshot["resourceFields"].reverse()
+        with self.assertRaisesRegex(ValueError, "resource order"):
+            stellar_cpu(self.snapshot)
+
+
 class CostGates(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "benchmark.jsonl"
+        self.artifact = dict(kind="artifact", case="timelock", full=[8, 10], sha256=["a"*64, "b"*64])
+        self.stellar = [self.artifact, *(
+            dict(kind="measurement", case="timelock", operation=op, rust=rust,
+                 bytes=size, implementation=self.artifact["sha256"][rust], costs=[n]*16)
+            for rust, size, n in ((False, 8, 1), (True, 10, 10))
+            for op in ("deposit", "claim"))]
+
+    def write(self, rows, test="timelock"):
+        self.path.write_text("".join(json.dumps(dict(version=1, test=test, sequence=i) | row) + "\n"
+                                     for i, row in enumerate(rows)))
+        return self.path
+
     def test_regression_cannot_be_offset_by_another_operation(self):
         self.assertEqual(len(RESOURCE_FIELDS), 16)
-        reference = ",".join(["10"] * 17)
-        lower = ",".join(["1"] * 17)
-        for i, metric in enumerate(("bytes", *RESOURCE_FIELDS)):
-            counters = ["1"] * 17
-            counters[i] = "11"
-            with self.subTest(metric=metric), self.assertRaisesRegex(SystemExit, f"pool.swap {metric}"):
-                stellar_measurements(f"""MEASURE,pool,swap,soro,{','.join(counters)}
-MEASURE,pool,swap,rust,{reference}
-MEASURE,pool,deposit,soro,{lower}
-MEASURE,pool,deposit,rust,{reference}""")
+        _, metrics = stellar_measurements(self.write(self.stellar), ["timelock"])
+        self.assertEqual(metrics["timelock", "deposit"]["soro"], [8] + [1]*16)
+        for i, metric in enumerate(RESOURCE_FIELDS):
+            counters = [1]*16
+            counters[i] = 11
+            self.stellar[1]["costs"] = counters
+            with self.subTest(metric=metric), self.assertRaisesRegex(ValueError, f"timelock.deposit: {metric}"):
+                stellar_measurements(self.write(self.stellar), ["timelock"])
+        self.artifact["full"] = [11, 10]
+        with self.assertRaisesRegex(ValueError, "invalid artifact"):
+            stellar_measurements(self.write(self.stellar), ["timelock"])
 
     def test_missing_costs_are_not_zero(self):
-        for values in (["1"] * 16, ["0"] * 17, ["1"] * 16 + ["-1"]):
-            with self.assertRaisesRegex(SystemExit, "invalid resource vector"):
-                stellar_measurements(f"MEASURE,pool,swap,soro,{','.join(values)}\n"
-                                     f"MEASURE,pool,swap,rust,{','.join(['1'] * 17)}")
+        for values in ([1]*15, [0]*16, [1]*15 + [-1], [True]*16, [1]*12 + [0]*4):
+            self.stellar[1]["costs"] = values
+            with self.assertRaises(ValueError):
+                stellar_measurements(self.write(self.stellar), ["timelock"])
 
     def test_duplicate_cannot_mask_a_regression(self):
-        with self.assertRaisesRegex(SystemExit, "Unexpected measurement"):
-            stellar_measurements("""MEASURE,pool,swap,soro,1,11,1,0,0
-MEASURE,pool,swap,soro,1,1,1,0,0
-MEASURE,pool,swap,rust,10,10,10,1,1""")
+        first, second, *rest = self.stellar
+        for rows in ([first, second, second, *rest], [first, *rest, second],
+                     self.stellar[:-1], self.stellar + [first]):
+            with self.assertRaises(ValueError):
+                stellar_measurements(self.write(rows), ["timelock"])
+        for change in (dict(version=2), dict(test="other"), dict(sequence=2), dict(extra=0),
+                       dict(bytes=9), dict(operation="claim"), dict(rust=True), dict(kind="trace")):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                stellar_measurements(self.write([first, second | change, *rest]), ["timelock"])
 
+    def test_swap_requires_both_loads_of_the_same_market(self):
+        market = self.artifact | dict(case="atomic_swap")
+        pair = [self.stellar[i] | dict(case="atomic_swap", operation="swap") for i in (1, 3)]
+        for loads in ([market], [market, market | dict(sha256=["c"*64, "b"*64])],
+                      [market, market | dict(case="other")]):
+            with self.assertRaises(ValueError):
+                stellar_measurements(self.write(loads + pair, "atomic_swap"), ["atomic_swap"])
+
+    def test_same_size_substitution(self):
+        for index in (1, 3):
+            rows = self.stellar.copy()
+            rows[index] = rows[index] | dict(implementation="c"*64)
+            with self.assertRaisesRegex(ValueError, "WASM digest differs"):
+                stellar_measurements(self.write(rows), ["timelock"])
+
+    @patch.dict(BLEND, {"blend::pool_setup": ("pool", [("pool", 2)])}, clear=True)
+    @patch.dict(BLEND_SIGNATURES, pool="816558707023879713522c17eb549d779d981af5fd663bed8132f6ddb3994348")
     def test_rejected_blend_operation(self):
-        with self.assertRaisesRegex(SystemExit, "memory"):
-            check_costs("blend/pool #2 submit (rejected)", {"cpu": [1, 10], "memory": [11, 10]})
+        trace = dict(kind="trace", method="submit", ok=False, cpu=10, memory=10)
+        call = dict(kind="call", scenario="pool", input="c"*64, soro=[1]*16, sdk=[10]*16)
+        rows = [self.artifact | dict(case="pool"),
+                trace | dict(implementation="b"*64),
+                trace | dict(implementation="a"*64, cpu=1, memory=1),
+                call | dict(ordinal=0, method="__constructor", outcome="ok:" + "d"*64),
+                call | dict(ordinal=1, method="submit", outcome="error:Contract(1)")]
+        _, calls = blend_measurements(self.write(rows, "blend::pool_setup"))
+        self.assertEqual(calls[1]["sdk"], [10]*16)
+        for index, change in ((1, dict(implementation="a"*64)), (2, dict(ok=True)),
+                              (2, dict(method="swap")), (2, dict(cpu=2)), (3, dict(ordinal=1)),
+                              (3, dict(soro=[1]*15 + [11])), (4, dict(soro=[1, 11] + [1]*14)),
+                              (4, dict(scenario="other")), (4, dict(input="bad"))):
+            changed = rows.copy()
+            changed[index] = rows[index] | change
+            with self.subTest(index=index, change=change), self.assertRaises(ValueError):
+                blend_measurements(self.write(changed, "blend::pool_setup"))
+        for indices, change in (((1, 2, 4), dict(method="swap")), ((4,), dict(input="a"*64)),
+                                ((3,), dict(outcome="ok:" + "a"*64)), ((4,), dict(outcome="error:garbage")),
+                                ((4,), dict(outcome="error:Contract(2)"))):
+            changed = [row | change if i in indices else row for i, row in enumerate(rows)]
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "changed Blend scenario"):
+                blend_measurements(self.write(changed, "blend::pool_setup"))

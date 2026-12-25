@@ -1,8 +1,9 @@
 """Bind the published byte counts to the actual paired WASMs."""
+from dataclasses import dataclass
 import json
-import re
 import subprocess
 
+from paired import decode, digest, records, require, unique
 from upstream import ROOT, STELLAR_PREFIX
 
 
@@ -18,27 +19,61 @@ def compile_module(source, output, protocol="30"):
     return output
 
 
-def replay_sizes(log):
+@dataclass
+class Artifact:
+    case: str
+    full: list[int]
+    sha256: list[str]
+
+    def check(self, case):
+        require(self.case == case and len(self.full) == len(self.sha256) == 2
+                and 0 < self.full[0] <= self.full[1], f"invalid artifact: {case}")
+        for value in self.sha256:
+            digest(value)
+
+
+def replay_sizes(path):
     rows = {}
-    for line in log.splitlines():
-        if not line.startswith("SIZE"):
-            continue
-        match = re.fullmatch(r"SIZE (\S+) (\d+) (\d+)((?: [0-9a-f]{64}){2,})", line)
-        if not match or match[1] in rows:
-            raise SystemExit(f"Malformed or duplicate size: {line}")
-        rows[match[1]] = ([int(match[2]), int(match[3])], match[4].split())
+    for i, record in enumerate(records(path)):
+        require(decode(int, record.pop("sequence", None)) == i, f"{path}: wrong sequence at {i}")
+        row = decode(Artifact, record)
+        row.check(row.case)
+        require(row.case and row.case not in rows, f"duplicate or missing case: {row.case}")
+        rows[row.case] = row
+    require(rows, f"{path}: no replay sizes")
     return rows
+
+
+@dataclass
+class Sizes:
+    full: int
+    core: int
+    custom: int
+    contractspecv0: int
+    sha256: str
+
+
+@dataclass
+class SizeReport:
+    version: int
+    modules: list[Sizes]
 
 
 def measure(case, sources, reference, hashes, full=None):
     paths = [*sources, reference]
     if not sources or len(set(paths)) != len(paths):
         raise SystemExit(f"{case}: missing or duplicate WASM")
-    records = json.loads(subprocess.check_output(
-        [ROOT / "target/debug/examples/wasm_sizes", *paths]))
-    if len(records) != len(paths) or [r["sha256"] for r in records] != hashes:
+    output = subprocess.check_output([ROOT / "target/debug/examples/wasm_sizes", *paths])
+    report = decode(SizeReport, json.loads(output, object_pairs_hook=unique))
+    require(report.version == 1, f"{case}: invalid size report version")
+    modules = report.modules
+    if len(modules) != len(paths) or [digest(r.sha256) for r in modules] != hashes:
         raise SystemExit(f"{case}: WASM digest mismatch")
-    result = {key: [sum(r[key] for r in records[:-1]), records[-1][key]]
+    for module, path in zip(modules, paths, strict=True):
+        require(module.full == path.stat().st_size == module.core + module.custom
+                and module.core >= 8 and module.contractspecv0 <= module.custom,
+                f"{case}: invalid WASM sizes for {path}")
+    result = {key: [sum(getattr(r, key) for r in modules[:-1]), getattr(modules[-1], key)]
               for key in ("full", "core", "custom", "contractspecv0")}
     if full is not None and result["full"] != full:
         raise SystemExit(f"{case}: WASM length mismatch")
@@ -62,8 +97,7 @@ def matched(case, files, reference, evidence):
         protocol = protocol_for(source.relative_to("examples").as_posix())
         dest = ROOT / "target/benchmarks/matched" / case / source.with_suffix(".wasm").name
         outputs.append(compile_module(source, dest, protocol))
-    full, hashes = evidence
-    return measure(case, outputs, reference, hashes, full)
+    return measure(case, outputs, reference, evidence.sha256, evidence.full)
 
 
 TABLE = [

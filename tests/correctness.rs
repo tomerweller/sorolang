@@ -351,6 +351,9 @@ struct Trace {
 #[path = "correctness/blend.rs"]
 mod blend;
 
+#[path = "support/benchmark.rs"]
+mod benchmark;
+
 #[path = "../src/test_runner/meter/resources.rs"]
 mod resources;
 
@@ -388,13 +391,14 @@ fn trace(e: &Env, id: &Address, name: &str, args: soroban_sdk::Vec<Val>) -> Trac
         Err(Ok(err)) => Err(err.try_into().unwrap()),
         _ => panic!("invalid outcome"),
     };
-    if std::env::var_os("SORO_TRACE_METER").is_some() {
+    if std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
         let resources = e.cost_estimate().resources();
-        println!(
-            "TRACE_METER,{implementation},{name},{},{},{}",
-            result.is_ok(),
-            resources.instructions,
-            resources.mem_bytes
+        benchmark::record(
+            "trace",
+            serde_json::json!({
+                "implementation": implementation.to_string(), "method": name,
+                "ok": result.is_ok(), "cpu": resources.instructions, "memory": resources.mem_bytes,
+            }),
         );
     }
     capture(e, implementation, before, result)

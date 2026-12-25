@@ -22,8 +22,9 @@ Run from the repository root:
 ```sh
 cargo run --locked -j2 -- test examples/ultrahonk/ultrahonk.soro
 python3 conformance/ultrahonk.py
-cargo test --locked -j2 --lib meter::ultrahonk::nethermind_ -- --ignored --nocapture --test-threads=1 > target/ultrahonk.log 2>&1
-python3 conformance/ultrahonk_evidence.py target/ultrahonk.log
+evidence=$(mktemp -d target/ultrahonk.XXXXXXXX)
+SORO_STOCK_EVIDENCE="$evidence" cargo test --locked -j2 --lib meter::ultrahonk::nethermind_ -- --ignored --test-threads=1
+python3 conformance/ultrahonk_evidence.py "$evidence"
 ```
 
 The script checks the annotated `ultrahonk_soroban_verifier-v0.1.1` tag,
@@ -34,10 +35,14 @@ Its committed `circuits/*/fixtures` use Noir 1.0.0-beta.9 and Barretenberg
 0.87.0. To regenerate them in a separate checkout at the same revision, use
 `./circuits/scripts/build_all.sh` and compare against the committed files.
 
-`WASM_BYTES` reports full and core byte counts and SHA-256 digests for the
-two modules actually invoked, Soro first. Neither count may exceed the
-reference. The tests compare the published spec, raw function signatures,
-deployment, return values and errors, auth, events, storage and TTLs. Each `HONK` line
+All four `inventory` records must match the pinned SHA-256 digests and
+byte counts: Soro **14,677 full / 13,463 core** and Nethermind **22,320
+full / 20,871 core**. For these two modules, `wasm-tools objdump` shows
+that all custom sections follow the data section, so its end offset gives
+the core size. Neither Soro count may exceed the reference.
+
+The tests compare the published spec, raw function signatures,
+deployment, return values and errors, auth, events, storage and TTLs. Each `call` record
 lists Soro and reference costs separately: CPU, memory, disk and memory read
 entries, write entries, disk read and write bytes, event bytes, persistent
 and temporary rent ledger-bytes and bumps, total fee, persistent and temporary
@@ -69,15 +74,17 @@ these four pinned calls can receive `APPROVED_DIFFERENCE`:
 | 28 | 0 | 268,435,456 | 65,490,347 | 102,503,714 |
 | 28 | 128 | 1 | 72,469,515 | 100,489,314 |
 
-CI retains `target/ultrahonk.log` as `ultrahonk-costs`. Each `ULTRAHONK`
-JSON record identifies a suite, case, operation and one-based suite ordinal.
+CI retains `target/ultrahonk/*.jsonl` as `ultrahonk-costs`. Each suite writes
+a fresh version 1 JSONL file, starting with its `inventory` and ending with
+a `summary` of the call count and approved cases and input digests.
+Each `call` identifies a suite, case, operation and one-based suite ordinal.
 The input digest covers the key, followed for verification by the public
 inputs and proof. Each record includes both modules' identities, expected
 and actual results, success flags, cost vectors and effect checks. The
 checker pins the ordered identities and expected results for every suite.
 Missing, duplicate or extra observations, `MISMATCH`, changes in effects
 or rollback, and any individual cost increase fail the check. Negative
-controls modify copies of the log records without rerunning the contracts.
+controls modify copies of the records without rerunning the contracts.
 
 To isolate CPU exhaustion, run the separate diagnostic:
 

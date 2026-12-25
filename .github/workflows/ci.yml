@@ -120,6 +120,7 @@ jobs:
                   return (
                       path in {
                           "tests/conformance.rs",
+                          "tests/support/benchmark.rs",
                           "tests/correctness.rs",
                           "tests/verification.rs",
                           "tests/language.rs",
@@ -373,6 +374,11 @@ jobs:
           key: cargo-diff-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - run: python3 conformance/build.py
       - run: python3 conformance/report.py
+      - uses: *upload
+        if: always() && hashFiles('target/stellar-benchmark.jsonl') != ''
+        with:
+          name: stellar-benchmark
+          path: target/stellar-benchmark.jsonl
       - run: python3 conformance/blend.py
       - uses: *restore
         id: amm-cache
@@ -483,27 +489,21 @@ jobs:
         run: |
           python3 conformance/ultrahonk.py
           gate=(cargo test --locked -j2 --release --lib test_runner::meter::ultrahonk::nethermind_ -- --ignored)
-          "${gate[@]}" --list > target/ultrahonk-suites.txt
+          "${gate[@]}" --list --format terse | sort > target/ultrahonk-suites.txt
           printf 'test_runner::meter::ultrahonk::nethermind_%s: test\n' \
             key_controls proof_controls round_limits vectors > target/ultrahonk-expected.txt
-          grep ': test$' target/ultrahonk-suites.txt | sort | diff -u target/ultrahonk-expected.txt -
-          # Check coverage even when a comparison fails, preserving its exit status.
-          status=0
-          "${gate[@]}" --nocapture --test-threads=1 2>&1 | tee target/ultrahonk.log || status=$?
-          grep -Fq 'WASM_BYTES ultrahonk full=' target/ultrahonk.log
-          grep -Fq 'HONK log=27/public=0/offset=1 verify_proof ' target/ultrahonk.log
-          grep -Fq 'HONK log=28/public=0/offset=1 verify_proof ' target/ultrahonk.log
-          grep -Fq 'HONK log=28/public=0/offset=268435456 verify_proof ' target/ultrahonk.log
-          grep -Fq 'HONK log=28/public=128/offset=1 verify_proof ' target/ultrahonk.log
-          grep -Fq 'HONK recursive verify_proof ' target/ultrahonk.log
-          if (( status != 0 )); then exit "$status"; fi
-          grep -Fq 'test result: ok. 4 passed; 0 failed; 0 ignored;' target/ultrahonk.log
-          python3 conformance/ultrahonk_evidence.py target/ultrahonk.log
+          diff -u target/ultrahonk-expected.txt target/ultrahonk-suites.txt
+          mkdir target/ultrahonk
+          SORO_STOCK_EVIDENCE=target/ultrahonk "${gate[@]}" --test-threads=1
+      - name: Check UltraKeccak coverage, costs and negative controls
+        if: ${{ !cancelled() }}
+        run: python3 conformance/ultrahonk_evidence.py target/ultrahonk
       - uses: *upload
-        if: ${{ !cancelled() && hashFiles('target/ultrahonk.log') != '' }}
+        if: ${{ !cancelled() && hashFiles('target/ultrahonk/*.jsonl') != '' }}
         with:
           name: ultrahonk-costs
-          path: target/ultrahonk.log
+          path: target/ultrahonk/*.jsonl
+          if-no-files-found: error
       - &replay-budget
         id: budget
         env:
@@ -666,6 +666,7 @@ jobs:
           name: replay-${{ matrix.suite }}
           path: |
             target/replay-${{ matrix.suite }}.log
+            target/replay-${{ matrix.suite }}.jsonl
             target/reference/matched
           retention-days: 1
       - name: Prune test binaries before cache save
@@ -718,9 +719,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 conformance/blend.py
-          cat target/replay-stellar.log target/replay-oz.log > target/replay.log
-          python3 conformance/status.py target/replay.log
+          python3 conformance/status.py
           python3 -m unittest discover -s conformance -p test_sizes.py
+          python3 -m unittest discover -s conformance -p test_measurements.py
+      - uses: *upload
+        if: always() && hashFiles('target/blend-benchmark.jsonl') != ''
+        with:
+          name: blend-benchmark
+          path: target/blend-benchmark.jsonl
       - name: Check Stellar and OpenZeppelin interfaces including dependencies
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py matched
@@ -750,13 +756,10 @@ jobs:
           git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md conformance/blend-costs.jsonl
       - name: Check Stellar account security decisions against the pinned SDK
         if: ${{ !cancelled() }}
-        shell: bash
-        run: |
-          python3 conformance/security.py | tee target/account-stock.log
+        run: python3 conformance/security.py
       - name: Check Stellar allocation limits, rollback and recovery
         if: ${{ !cancelled() }}
-        shell: bash
-        run: python3 conformance/allocation.py | tee target/alloc-stock.log
+        run: python3 conformance/allocation.py
       - name: Check stock evidence negative controls
         if: ${{ !cancelled() }}
         run: python3 -m unittest discover -s conformance -p test_stock.py
@@ -764,9 +767,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: stellar-stock-observations
-          path: |
-            target/account-stock.log
-            target/alloc-stock.log
+          path: target/stock/*/*.jsonl
           if-no-files-found: error
       - name: Compare allocation growth and overflow costs
         if: ${{ !cancelled() }}

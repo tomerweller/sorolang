@@ -4,9 +4,12 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import tomllib
 from itertools import zip_longest
+from pathlib import Path
 
+from paired import unique
 from upstream import PINS, ROOT
 
 REVISION = "53536cff84f45f2a436f00afd3a9e7eb208cc783"
@@ -31,7 +34,7 @@ def validate(suite, pins, spec, row):
     sides = [row.get(k, {}) for k in ("soro", "sdk")]
     vectors = [s.get("costs") for s in sides]
     if not all(isinstance(v, list) and len(v) == 16 and
-               all(type(n) is int and n >= 0 for n in v) and
+               all(type(n) is int and 0 <= n < 2**63 for n in v) and
                v[0] > 0 and 0 < v[1] <= MEMORY and v[12] > 0 for v in vectors):
         return "MISMATCH"
     if any(s > r for s, r in zip(*vectors)):
@@ -40,7 +43,8 @@ def validate(suite, pins, spec, row):
         exhausted = oracle["outcome"] == "Error(Budget(ExceededLimit))"
         if (costs[0] > CPU) != exhausted or (exhausted and suite != "alloc"):
             return "MISMATCH"
-    want = dict(case=case, ordinal=ordinal, operation=operation, input=args,
+    want = dict(version=1, kind="call", suite=suite,
+                case=case, ordinal=ordinal, operation=operation, input=args,
                 soro=dict(left, sha256=pins[0], costs=vectors[0]),
                 sdk=dict(right, sha256=pins[1], costs=vectors[1]))
     # Strict JSON equality: neither missing fields nor e.g. 1 for true.
@@ -49,42 +53,59 @@ def validate(suite, pins, spec, row):
     return "EXACT" if left == right else "APPROVED_DIFFERENCE"
 
 
-def report(suite, pins, specs, rows):
-    passed = bool(rows)
+def observations(path):
+    # Keep a bad line at its original position so later calls are still checked.
+    def invalid_number(value):
+        raise ValueError(f"expected integer, got {value}")
+
+    with path.open("rb") as file:
+        for line in file:
+            try:
+                if line.endswith(b"\n"):
+                    yield json.loads(line.decode(), object_pairs_hook=unique,
+                                     parse_float=invalid_number, parse_constant=invalid_number)
+                    continue
+            except ValueError:
+                pass
+            yield {"malformed": line.decode(errors="replace")}
+
+
+def report(suite, pins, specs, rows, output):
+    counts = {"EXACT": 0, "APPROVED_DIFFERENCE": 0, "MISMATCH": 0}
     for spec, row in zip_longest(specs, rows):
         disposition = validate(suite, pins, spec, row) if spec else "MISMATCH"
-        passed &= disposition != "MISMATCH"
+        counts[disposition] += 1
         print(json.dumps(dict(
+            version=1, kind="comparison",
             suite=suite, reference_role="unchanged Stellar SDK", revision=REVISION,
             host="30.0.1", protocols=[30, 30], cpu_limit=CPU, memory_limit=MEMORY,
             disposition=disposition, actual=row,
             expected=None if not spec else dict(
                 case=spec[0], ordinal=spec[1], operation=spec[2], input=spec[3],
                 soro=dict(spec[4], sha256=pins[0]), sdk=dict(spec[5], sha256=pins[1]))
-        )), flush=True)
-    return passed
+        )), file=output)
+    print(f"{suite}: " + ", ".join(f"{n} {k}" for k, n in counts.items()))
+    return bool(rows) and not counts["MISMATCH"]
 
 
 def run(suite, pins, specs, test, **env):
+    root = ROOT / "target/stock"
+    root.mkdir(parents=True, exist_ok=True)
+    name = env.get("ACCOUNT_CASE", suite).removeprefix("local::")
+    directory = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=root))
+    print(f"Stock evidence: {directory}", flush=True)
+    path = directory / f"{name}.jsonl"
     host = [p["version"] for p in tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
             if p["name"] == "soroban-env-host"]
     reference = ROOT / f"target/reference/matched/{suite}/reference.wasm"
-    if (host != ["30.0.1"] or PINS["stellar"][1] != REVISION or not reference.is_file() or
-            hashlib.sha256(reference.read_bytes()).hexdigest() != pins[1]):
-        print(f"MISMATCH: {suite} host or reference changed", file=sys.stderr)
-        return report(suite, pins, specs, [])
-    result = subprocess.run(
-        ["cargo", "test", "--locked", "--lib", f"test_runner::meter::{test}",
-         "--", "--exact", "--ignored", "--nocapture", "--test-threads=1"],
-        cwd=ROOT, text=True, stdout=subprocess.PIPE, env=dict(os.environ, **env))
-    rows = []
-    for line in result.stdout.splitlines():
-        if line.startswith("STOCK "):
-            try:
-                rows.append(json.loads(line[6:]))
-            except json.JSONDecodeError:
-                # Preserve this ordinal as a mismatch and report later calls too.
-                rows.append({"malformed": line})
-        else:
-            print(line)
-    return report(suite, pins, specs, rows) and result.returncode == 0
+    with (directory / f"{name}-report.jsonl").open("x") as output:
+        if (host != ["30.0.1"] or PINS["stellar"][1] != REVISION or not reference.is_file() or
+                hashlib.sha256(reference.read_bytes()).hexdigest() != pins[1]):
+            print(f"MISMATCH: {suite} host or reference changed", file=sys.stderr)
+            return report(suite, pins, specs, [], output)
+        result = subprocess.run(
+            ["cargo", "test", "--locked", "--lib", f"test_runner::meter::{test}",
+             "--", "--exact", "--ignored", "--test-threads=1"],
+            cwd=ROOT, env=dict(os.environ, SORO_STOCK_EVIDENCE=str(directory), **env))
+        rows = list(observations(path)) if path.is_file() else []
+        return report(suite, pins, specs, rows, output) and result.returncode == 0

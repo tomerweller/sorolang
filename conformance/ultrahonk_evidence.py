@@ -5,9 +5,14 @@ import json
 from pathlib import Path
 import sys
 
-from ultrahonk import REV, WASM, require
+from paired import decode, records, require
+from ultrahonk import REV, WASM
 
 SORO = "1c38eda473d5abe6a1374621bfd87f7050bceb7149b7ef7db5246f1e3daf881d"
+# All four inventories must match the same independently measured modules
+# [SORO, WASM]. Their custom sections follow the data section (wasm-tools objdump).
+FULL = [14_677, 22_320]
+CORE = [13_463, 20_871]
 # SHA-256 of each ordered suite's JSON identity rows (see check below).
 # Pin inputs and expected results, not measured costs or elapsed times.
 SUITES = {
@@ -22,70 +27,107 @@ STOCK = [
 ]
 
 
-def check(records, markers):
-    identities = {name: [] for name in SUITES}
+def check(name, journal):
+    require(len(journal) == SUITES[name][0] + 2, f"wrong record count: {name}")
+    inventory, *calls, summary = journal
+    full, core = (decode(list[int], inventory.get(k)) for k in ("full", "core"))
+    require(inventory == dict(kind="inventory", suite=name, full=FULL, core=CORE, sha256=[SORO, WASM],
+                              host_version="30.0.1", cpu_limit=100_000_000, memory_limit=40 * 1024**2)
+            and type(inventory["cpu_limit"]) is type(inventory["memory_limit"]) is int
+            and len(full) == len(core) == 2 and 0 < full[0] <= full[1] and 0 < core[0] <= core[1]
+            and all(c <= f for c, f in zip(core, full)), f"wrong module inventory: {name}")
+    identities = []
     differences = []
-    for row in records:
-        name, case, op = row["suite"], row["case"], row["operation"]
+    for ordinal, row in enumerate(calls, 1):
+        require(row.keys() == {"kind", "suite", "case", "operation", "ordinal", "input", "disposition",
+                               "revision", "role", "protocol", "host", "effects_match", "rollback_checked",
+                               "soro", "reference"} and row["kind"] == "call" and row["suite"] == name,
+                f"invalid call: {name} #{ordinal}")
+        case, op = row["case"], row["operation"]
         where = f"{name}/{case}/{op} #{row['ordinal']}"
-        require(name in identities and row["ordinal"] == len(identities[name]) + 1,
+        require(decode(int, row["ordinal"]) == ordinal,
                 f"unexpected or out-of-order observation: {where}")
         a, b = row["soro"], row["reference"]
-        identities[name].append([row["ordinal"], case, op, row["input"], a["expected"], b["expected"]])
+        for side in (a, b):
+            require(type(side) is dict and side.keys() == {"sha256", "expected", "actual", "success", "costs"}
+                    and type(side["expected"]) is str, f"incomplete result: {where}")
+        identities.append([ordinal, case, op, row["input"], a["expected"], b["expected"]])
         require(row["role"] == "canonical" and row["revision"] == REV
                 and (a["sha256"], b["sha256"]) == (SORO, WASM)
-                and (row["protocol"], row["host"]) == (28, 30), f"wrong identity: {where}")
+                and (decode(int, row["protocol"]), decode(int, row["host"])) == (28, 30),
+                f"wrong identity: {where}")
         success = not a["expected"].startswith("Error(")
         require(row["effects_match"] is True and row["rollback_checked"] is (not success),
                 f"missing effects or rollback: {where}")
         for side in (a, b):
             require(side["success"] is success and side["actual"] == side["expected"],
                     f"unexpected result: {where}")
-            costs = side["costs"]
-            require(len(costs) == 16 and all(type(n) is int and n >= 0 for n in costs)
-                    and min(costs[:2]) > 0, f"incomplete costs: {where}")
+            costs = decode(list[int], side["costs"])
+            require(len(costs) == 16 and costs[0] > 0 and 0 < costs[1] <= inventory["memory_limit"]
+                    and (costs[0] > inventory["cpu_limit"]) == (side["actual"] == "Error(Budget(ExceededLimit))"),
+                    f"invalid costs: {where}")
         require(all(x <= y for x, y in zip(a["costs"], b["costs"])), f"cost regression: {where}")
         if name == "nethermind_round_limits" and op == "verify_proof" and case in STOCK:
             require(row["disposition"] == "APPROVED_DIFFERENCE" and not success
                     and a["actual"] == "Error(Contract(4))"
                     and b["actual"] == "Error(Budget(ExceededLimit))"
                     and a["costs"][0] <= 100_000_000 < b["costs"][0], f"wrong stock result: {where}")
-            differences.append(f"STOCK_DIFFERENCE ultrahonk {case} {op} {row['input']}")
+            differences.append([case, row["input"]])
         else:
             require(row["disposition"] == "EXACT" and a["actual"] == b["actual"],
                     f"unexpected difference: {where}")
-    for name, rows in identities.items():
-        digest = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
-        require((len(rows), digest) == SUITES[name], f"changed coverage: {name} ({len(rows)}, {digest})")
-    require(len(differences) == 4 and differences == markers, "missing or extra stock evidence")
+    digest = hashlib.sha256(json.dumps(identities).encode()).hexdigest()
+    require((len(calls), digest) == SUITES[name], f"changed coverage: {name} ({len(calls)}, {digest})")
+    if name == "nethermind_vectors":
+        require(any(r["case"] == "recursive" and r["operation"] == "verify_proof"
+                    and r["soro"]["actual"] == "Error(Contract(4))" for r in calls), "missing recursive rejection")
+    expected = STOCK if name == "nethermind_round_limits" else []
+    require([label for label, _ in differences] == expected
+            and summary == dict(kind="summary", suite=name, calls=len(calls), approved=differences)
+            and type(summary["calls"]) is int, f"missing or extra stock evidence: {name}")
 
 
-def negative_controls(records, markers):
+def negative_controls(name, journal):
     # Tamper with copies of real observations. No additional contract execution.
-    index = next(i for i, row in enumerate(records) if row["disposition"] == "APPROVED_DIFFERENCE")
-
-    def reject(rows, evidence=markers):
+    def reject(rows):
         try:
-            check(rows, evidence)
-        except SystemExit:
+            check(name, rows)
+        except ValueError:
             return
         raise SystemExit("accepted corrupted UltraKeccak evidence")
 
-    reject(records[:index] + records[index + 1:])
-    reject(records + [records[index]])
-    reject(records, markers[:-1])
-    reject(records, markers + markers[:1])
+    reject(journal[1:])
+    reject(journal[:-1])
+    reject([journal[0], journal[2], journal[1], *journal[3:]])
+    reject([dict(journal[0], full=[2, 1]), *journal[1:]])
+    reject([dict(journal[0], core=[2, 1]), *journal[1:]])
+    reject([dict(journal[0], full=[1, 1], core=[1, 1]), *journal[1:]])
+    for metric in ("full", "core"):
+        for side in (0, 1):
+            sizes = journal[0][metric].copy()
+            sizes[side] += 1  # Still ordered, but inconsistent with this module's digest.
+            reject([{**journal[0], metric: sizes}, *journal[1:]])
+    if name != "nethermind_round_limits":
+        return
+    index = next(i for i, row in enumerate(journal) if row.get("disposition") == "APPROVED_DIFFERENCE")
+    reject(journal[:index] + journal[index + 1:])
+    reject(journal + [journal[index]])
+    approved = journal[-1]["approved"]
+    for wrong in (approved[:-1], approved + approved[:1], approved[::-1]):
+        reject([*journal[:-1], dict(journal[-1], approved=wrong)])
     for path, value in [
+        (("kind",), "summary"), (("suite",), "nethermind_vectors"), (("ordinal",), True),
         (("case",), "log=26/public=0/offset=1"), (("operation",), "vk_bytes"),
         (("input",), "0" * 64), (("reference", "sha256"), SORO), (("soro", "sha256"), WASM),
         (("soro", "success"), True), (("reference", "success"), True),
         (("soro", "actual"), "Error(Contract(3))"), (("reference", "actual"), "Error(Contract(4))"),
         (("reference", "costs", 0), 100_000_000), (("soro", "costs", 0), 100_000_001),
-        (("soro", "costs", 12), 1_000_000), (("effects_match",), False),
+        (("soro", "costs", 12), 1_000_000), (("soro", "costs", 3), False), (("effects_match",), False),
         (("rollback_checked",), False), (("disposition",), "EXACT"),
+        *[(("soro", "costs", i), limit + 1) for i, limit in enumerate(journal[index]["reference"]["costs"])],
     ]:
-        rows = records.copy()
-        rows[index] = obj = deepcopy(records[index])
+        rows = journal.copy()
+        rows[index] = obj = deepcopy(journal[index])
         for field in path[:-1]:
             obj = obj[field]
         obj[path[-1]] = value
@@ -93,9 +135,10 @@ def negative_controls(records, markers):
 
 
 if __name__ == "__main__":
-    lines = Path(sys.argv[1]).read_text().splitlines()
-    records = [json.loads(line.removeprefix("ULTRAHONK ")) for line in lines if line.startswith("ULTRAHONK ")]
-    markers = [line for line in lines if line.startswith("STOCK_DIFFERENCE ")]
-    check(records, markers)
-    negative_controls(records, markers)
+    directory = Path(sys.argv[1])
+    require({p.stem for p in directory.glob("*.jsonl")} == SUITES.keys(), "unexpected UltraKeccak inventory")
+    for name in SUITES:
+        journal = list(records(directory / f"{name}.jsonl"))
+        check(name, journal)
+        negative_controls(name, journal)
     print("UltraKeccak: 97 EXACT, 4 APPROVED_DIFFERENCE, 0 MISMATCH; negative controls passed")
