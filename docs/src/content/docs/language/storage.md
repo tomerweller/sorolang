@@ -51,6 +51,11 @@ Use a symbol followed by the indices in a vector to keep different collections d
 
 Storage names are unique, and keys cannot collide within a storage class. Only one collection per class can use a given bare index type. Changing a key, class or index order changes which entry you read.
 
+Certora rules have space for 32 key elements. A tagged vector uses one
+element for its symbol, leaving at most 31 indices. Contract code can still
+access a longer key, but a specification that uses it fails at the clause
+that references the key.
+
 ## Read, write and delete
 
 The declaration names a location and gives the type of its contents. It does not create an entry. `read` fetches the value; `exists` tests membership without decoding the value. For a location `entry` holding `T`:

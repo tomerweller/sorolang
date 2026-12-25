@@ -362,6 +362,7 @@ impl Context<'_> {
         if field.indices.len() != keys.len() {
             return Err((at, "wrong number of storage keys".into()));
         }
+        crate::certora::support::key_capacity(field).map_err(|why| (at, why.into()))?;
         keys.iter()
             .zip(&field.indices)
             .map(|(k, t)| {

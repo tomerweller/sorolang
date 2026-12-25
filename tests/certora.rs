@@ -76,10 +76,14 @@ fn tagged_key_capacity_includes_the_symbol() {
         .replace("spec { get() {", "spec { rule check_key() {")
         .replace("ensures read", "let value: u32 = read")
         .replace("?? 0 == 0", "?? 0; call get(); assert result == value");
+    let nested = scenario
+        .replace("= read n", "= if exists n")
+        .replace("?? 0; call", "{ 1 } else { 0 }; call");
     for error in [
         soro::compile(&too_large).unwrap_err(),
         soro::emit_certora(&too_large).unwrap_err(),
         soro::compile(&scenario).unwrap_err(),
+        soro::compile(&nested).unwrap_err(),
     ] {
         assert!(error.starts_with("5:"), "{error}");
         assert!(error.contains("at most 31 indices"), "{error}");

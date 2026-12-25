@@ -33,7 +33,7 @@ soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-For contracts whose symbolic inputs or stored state include `i128`, pass `--bounded-i128` to accept Certora's `[-2^48, 2^48]` domain; otherwise those claims remain `partial`.
+For contracts whose symbolic inputs or stored state include `i128`, pass `--bounded-i128` to accept Certora's `[-2^48, 2^48]` domain; otherwise those claims remain `partial`. This includes `i128` rule parameters and fresh symbolic bindings, even when the contract's public methods and storage use other types.
 
 The second command prints the proof baseline. `guarantees Tallies` contains `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. The separate `requirements` block includes `ensures authorized(user) for invocation` and `on_failure rollback`. Permission for a principal does not establish the arguments of an authorization request. The checksum covers both blocks. Replacing a lock checks no runtime behavior.
 
