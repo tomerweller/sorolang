@@ -314,6 +314,16 @@ fn invalid_input_clears_only_its_own_prior_evidence() {
 fn test_and_verify_require_a_complete_root_file() {
     let project = Project::new("suite-boundary", ID);
     let path = project.0.join("main.soro");
+    let root = ID.strip_suffix('}').unwrap();
+    fs::write(&path, root).unwrap();
+    fs::write(
+        path.with_extension("test.soro"),
+        "test \"valid\" { assert true }",
+    )
+    .unwrap();
+    let expected = format!("1:{}: incomplete contract before companion", root.len() + 1);
+    assert_eq!(soro::run_named_tests(&path).unwrap_err(), expected);
+    assert_eq!(project.verify_error(), expected);
     for (root, companion, expected) in [
         (
             ID.strip_suffix('}').unwrap().to_owned(),
@@ -871,6 +881,11 @@ fn shrinking_preserves_mock_declarations_and_methods_at_reset_and_completion() {
             "unexpected mock",
         ),
         (queued, "_ = env::invoke_at(peer, 'bar')", "unexpected mock"),
+        (
+            "env::mock(peer, 'foo', [], unit)",
+            "_ = if a == 4294967295 { env::fails(env::invoke_at(peer, 'bar')) } else { env::fails(env::invoke_at(peer, 'bar')) }",
+            "unexpected mock",
+        ),
         ("env::mock(peer, method, [], unit)", "", "unused mock"),
         (
             "env::mock(peer, 'foo', [], unit)",

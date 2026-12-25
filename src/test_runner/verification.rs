@@ -149,7 +149,7 @@ impl Evidence {
 // and positions in a generated sequence can change during shrinking.
 #[derive(PartialEq)]
 enum FailureId {
-    Expectation(Option<usize>, ExpectationFailure),
+    Expectation(usize, ExpectationFailure),
     Claim(String, ClaimId),
     ViewEffects(String),
     Differential {
@@ -237,7 +237,7 @@ fn example(
                 return Err(Failure {
                     id: t
                         .expectation_failed
-                        .map(|kind| FailureId::Expectation(Some(t.site), kind)),
+                        .map(|kind| FailureId::Expectation(t.site, kind)),
                     message: input.diagnostic((t.site, msg)),
                 });
             }
@@ -247,8 +247,8 @@ fn example(
             return Err(Failure {
                 id: t
                     .expectation_failed
-                    .map(|kind| FailureId::Expectation(None, kind)),
-                message,
+                    .map(|kind| FailureId::Expectation(t.site, kind)),
+                message: input.diagnostic((t.site, message)),
             });
         }
         observe(p, &t.calls, e)?;

@@ -426,6 +426,7 @@ struct Test<'a> {
     schema: &'a syntax::Contract,
     vars: BTreeMap<String, ScVal>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
+    pending_mock: Option<(usize, ExpectationFailure, String)>,
     current: ContractId,
     deployed: bool,
     events: Vec<ScVal>,
@@ -482,6 +483,7 @@ impl<'a> Test<'a> {
             current,
             vars: BTreeMap::new(),
             mocks: BTreeMap::new(),
+            pending_mock: None,
             deployed: false,
             events: vec![],
             auth: vec![],
@@ -843,6 +845,15 @@ impl<'a> Test<'a> {
                 cpu,
             });
         }
+        // A try-call can catch a mock rejection. Preserve the original
+        // invocation until the test checks outstanding mocks at reset or exit.
+        if self.pending_mock.is_none() {
+            self.pending_mock = self.mocks.values().find_map(|mock| {
+                mock.failure
+                    .take()
+                    .map(|(kind, message)| (self.site, kind, message))
+            });
+        }
         match (result, mode) {
             (Err(e), CallMode::ExpectFail | CallMode::Try) => {
                 ScVal::try_from_val(h, &Val::from(e.error)).map_err(err)
@@ -937,10 +948,9 @@ impl<'a> Test<'a> {
         Ok(())
     }
     fn check_unexpected_mocks(&mut self) -> Result<()> {
-        for m in self.mocks.values() {
-            if let Some((kind, message)) = m.failure.take() {
-                return self.failed(kind, message);
-            }
+        if let Some((site, kind, message)) = self.pending_mock.take() {
+            self.site = site;
+            return self.failed(kind, message);
         }
         Ok(())
     }
@@ -948,6 +958,7 @@ impl<'a> Test<'a> {
         self.check_unexpected_mocks()?;
         for m in self.mocks.values() {
             if let Some(next) = m.calls.borrow().front() {
+                self.site = next.at;
                 self.expectation_failed = Some(ExpectationFailure::UnusedMock {
                     at: next.at,
                     method: next.method.clone(),

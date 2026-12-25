@@ -462,6 +462,7 @@ impl Report<'_> {
             "exploration",
             "runs",
             "host",
+            "proof",
             "spec_lock",
             "audit_lock",
             "artifacts",

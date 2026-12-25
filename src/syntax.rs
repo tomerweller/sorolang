@@ -445,11 +445,17 @@ fn parse_suite_inner(
 ) -> Result<SuiteAst> {
     let mut parser = Parser::new(src, None)?;
     let mut imports = Imports::new(dir);
-    let base = parser.contract_body(&mut imports, dir)?;
+    let root_error = |(at, msg)| match contract_len {
+        Some(end) if at > end => (end, "incomplete contract before companion".into()),
+        _ => (at, msg),
+    };
+    let base = parser
+        .contract_body(&mut imports, dir)
+        .map_err(root_error)?;
     let mut tests = Vec::new();
     let standalone = if let Some(end) = contract_len {
         while parser.at() < end && parser.eat("test") {
-            tests.push(parser.test_case()?);
+            tests.push(parser.test_case().map_err(root_error)?);
         }
         if parser.tokens[parser.pos - 1].1 >= end {
             Err((end, "incomplete contract before companion".into()))
