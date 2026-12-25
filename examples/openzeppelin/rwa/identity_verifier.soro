@@ -4,7 +4,7 @@ contract IdentityVerifier {
     use "openzeppelin/identity_verifier"
     use "openzeppelin/access_control"
     init(admin: Address, manager: Address, identity_registry_storage: Address, claim_topics_and_issuers: Address) {
-        roles.init(admin, [manager], ['manager'], [] as [Address])
+        roles.init(admin, [manager], ['manager'], [])
         set_registry(identity_registry_storage)
         set_topics(claim_topics_and_issuers)
     }

@@ -27,7 +27,7 @@ contract OzTokenBinder {
     pub fn linked_tokens() -> [Address] {
         let stored = read bound
         if is_some(stored) { extend bound to 518400 threshold 501120 }
-        return stored ?? [] as [Address]
+        return stored ?? []
     }
     pub fn bind_token(token: Address) {
         let old = linked_tokens()
@@ -36,9 +36,9 @@ contract OzTokenBinder {
         write bound = push(old, token)
         emit TokenBound(token)
     }
-    view fn unique(seen: [Address], token: Address, i: u32) -> [Address] {
-        check !contains(seen, token) else BindBatchDuplicates
-        return push(seen, token)
+    view fn unique(all: [Address], token: Address, i: u32) -> [Address] {
+        check index_of(all, token) == some(i) else BindBatchDuplicates
+        return all
     }
     fn bind(old: [Address], token: Address, i: u32) -> [Address] {
         check !contains(old, token) else TokenAlreadyBound
@@ -46,15 +46,18 @@ contract OzTokenBinder {
         return push(old, token)
     }
     fn first_batch(seen: [Address], token: Address, i: u32) -> [Address] {
-        let next = unique(seen, token, i)
+        check !contains(seen, token) else BindBatchDuplicates
         emit TokenBound(token)
-        return next
+        return push(seen, token)
     }
     pub fn bind_tokens(tokens: [Address]) {
         let old = linked_tokens()
         check len(old) + len(tokens) <= 75 else MaxTokensReached
-        write bound = if len(old) == 0 { fold(tokens, old, first_batch) }
-            else { fold(fold(tokens, [], unique), old, bind) }
+        // An empty list only needs the duplicate check, so one pass is enough.
+        if len(old) == 0 { write bound = fold(tokens, old, first_batch) } else {
+            _ = fold(tokens, tokens, unique)
+            write bound = fold(tokens, old, bind)
+        }
     }
     pub fn unbind_token(token: Address) {
         let old = linked_tokens()

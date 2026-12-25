@@ -39,7 +39,7 @@
     pub fn get_claim_topics() -> [u32] {
         let stored = read topics
         if is_some(stored) { extend topics to 518400 threshold 501120 }
-        return stored ?? [] as [u32]
+        return stored ?? []
     }
     /// Returns all the trusted claim issuers stored.
     ///
@@ -49,7 +49,7 @@
     pub fn get_trusted_issuers() -> [Address] {
         let stored = read trusted
         if is_some(stored) { extend trusted to 518400 threshold 501120 }
-        return stored ?? [] as [Address]
+        return stored ?? []
     }
     /// Returns all the trusted issuers allowed for a given claim topic.
     ///
@@ -125,14 +125,13 @@
         check len(old) < 15 else MaxClaimTopicsLimitReached
         check !contains(old, claim_topic) else ClaimTopicAlreadyExists
         write topics = push(old, claim_topic)
-        write by_topic[claim_topic] = [] as [Address]
+        write by_topic[claim_topic] = []
         emit ClaimTopicAdded(claim_topic)
     }
-    fn drop_topic(issuer: Address, old: [u32], index: u32) { write by_issuer[issuer] = remove(old, index) }
     fn forget(topic: u32, issuer: Address, i: u32) -> u32 {
-        let old = read by_issuer[issuer] ?? [] as [u32]
+        let old = read by_issuer[issuer] ?? []
         let index = index_of(old, topic)
-        if is_some(index) { drop_topic(issuer, old, (require index else trap)) }
+        if is_some(index) { write by_issuer[issuer] = remove(old, require index else trap) }
         return topic
     }
     pub fn remove_claim_topic(claim_topic: u32, operator: Address) {
@@ -143,9 +142,9 @@
         delete by_topic[claim_topic]
         emit ClaimTopicRemoved(claim_topic)
     }
-    view fn unique(seen: [u32], topic: u32, i: u32) -> [u32] {
-        check !contains(seen, topic) else ClaimTopicAlreadyExists
-        return push(seen, topic)
+    view fn unique(all: [u32], topic: u32, i: u32) -> [u32] {
+        check index_of(all, topic) == some(i) else ClaimTopicAlreadyExists
+        return all
     }
     view fn exists(all: [u32], topic: u32, i: u32) -> [u32] {
         check contains(all, topic) else ClaimTopicDoesNotExist
@@ -154,25 +153,20 @@
     fn validate(selected: [u32]) {
         check len(selected) != 0 else ClaimTopicsSetCannotBeEmpty
         check len(selected) <= 15 else MaxClaimTopicsLimitReached
-        let seen = fold(selected, [], unique)
-        _ = fold(seen, get_claim_topics(), exists)
+        _ = fold(selected, selected, unique)
+        _ = fold(selected, get_claim_topics(), exists)
     }
     // Update only the set difference so retained issuers keep their order.
-    fn append(topic: u32, issuer: Address) {
-        write by_topic[topic] = push(get_claim_topic_issuers(topic), issuer)
-    }
     fn link(d: Diff, topic: u32, i: u32) -> Diff {
-        if !(contains(d.exclude, topic)) { append(topic, d.issuer) }
+        if !contains(d.exclude, topic) { write by_topic[topic] = push(get_claim_topic_issuers(topic), d.issuer) }
         return d
     }
-    fn drop_issuer(topic: u32, old: [Address], index: u32) { write by_topic[topic] = remove(old, index) }
-    fn detach(topic: u32, issuer: Address) {
-        let old = get_claim_topic_issuers(topic)
-        let index = index_of(old, issuer)
-        if is_some(index) { drop_issuer(topic, old, (require index else trap)) }
-    }
     fn unlink(d: Diff, topic: u32, i: u32) -> Diff {
-        if !(contains(d.exclude, topic)) { detach(topic, d.issuer) }
+        if !contains(d.exclude, topic) {
+            let old = get_claim_topic_issuers(topic)
+            let index = index_of(old, d.issuer)
+            if is_some(index) { write by_topic[topic] = remove(old, require index else trap) }
+        }
         return d
     }
     pub fn add_trusted_issuer(trusted_issuer: Address, claim_topics: [u32], operator: Address) {
@@ -183,17 +177,17 @@
         check !contains(old, trusted_issuer) else IssuerAlreadyExists
         write trusted = push(old, trusted_issuer)
         write by_issuer[trusted_issuer] = claim_topics
-        _ = fold(claim_topics, Diff(issuer: trusted_issuer, exclude: [] as [u32]), link)
+        _ = fold(claim_topics, Diff(issuer: trusted_issuer, exclude: []), link)
         emit TrustedIssuerAdded(trusted_issuer, claim_topics)
     }
     pub fn remove_trusted_issuer(trusted_issuer: Address, operator: Address) {
         authorize(operator)
         let old = get_trusted_issuers()
         let index = require index_of(old, trusted_issuer) else IssuerDoesNotExist
-        let selected = get_trusted_issuer_claim_topics(trusted_issuer)
+        let selected = read by_issuer[trusted_issuer] else IssuerDoesNotExist
         write trusted = remove(old, index)
         delete by_issuer[trusted_issuer]
-        _ = fold(selected, Diff(issuer: trusted_issuer, exclude: [] as [u32]), unlink)
+        _ = fold(selected, Diff(issuer: trusted_issuer, exclude: []), unlink)
         emit TrustedIssuerRemoved(trusted_issuer)
     }
     pub fn update_issuer_claim_topics(trusted_issuer: Address, claim_topics: [u32], operator: Address) {

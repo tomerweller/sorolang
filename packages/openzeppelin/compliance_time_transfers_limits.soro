@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    use "openzeppelin/compliance_module"
+    use "openzeppelin/compliance_dispatcher"
+    use "openzeppelin/compliance_registry"
     /// Emitted when a time-window limit is added or updated.
     event TimeTransferLimitSet('time_transfer_limit_set') { topic token: Address, limit_duration: u32, limit_value: i128 }
     /// Emitted when a time-window limit is removed.
@@ -23,41 +24,12 @@
     /// window duration.
     struct TransferCounter { value: i128, deadline: u32 }
     struct TransferCounterKey { token: Address, identity: Address, limit_duration: u32 }
+    local struct Windows { token: Address, limits: [TransferLimit] }
     struct Search { duration: u32, index: u32 }
     struct Spend { token: Address, identity: Address, amount: i128, now: u32 }
-    persistent controllers[account: Address]: Address key ['Compliance', account]
-    persistent registries[account: Address]: Address key ['Registry', account]
     persistent windows[account: Address]: [TransferLimit] key ['Limits', account]
     persistent counters[k: TransferCounterKey]: TransferCounter key ['Counter', k]
     pub view fn name() -> String { return "TimeTransfersLimitsModule" }
-    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
-        auth require get_admin() else AdminNotSet
-        write controllers[token] = compliance
-    }
-    /// Returns the dispatcher address authorized to drive hooks for `token`.
-    ///
-    /// State-mutating modules should call this and `require_auth()` on the
-    /// result at the top of each `on_*` hook — see the trait-level
-    /// `# Security Note` for the recommended pattern and an example.
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - Access to the Soroban environment.
-    /// * `token` - The token whose authorized dispatcher is being queried.
-    ///
-    /// # Errors
-    ///
-    /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
-    /// been bound for `token`.
-    pub fn get_compliance_address(token: Address) -> Address {
-        let controller = read controllers[token] else ComplianceNotSet
-        extend controllers[token] to 518400 threshold 501120
-        return controller
-    }
-    pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
-        authorize(operator)
-        write registries[token] = irs
-    }
     /// Returns the time-window limits configured for `token`.
     ///
     /// # Arguments
@@ -67,7 +39,7 @@
     pub fn get_time_transfer_limits(token: Address) -> [TransferLimit] {
         let stored = read windows[token]
         if is_some(stored) { extend windows[token] to 518400 threshold 501120 }
-        return stored ?? [] as [TransferLimit]
+        return stored ?? []
     }
     /// Returns the transfer counter tracked for `identity` within the
     /// `limit_duration` window under `token`.
@@ -79,51 +51,56 @@
     /// * `identity` - The identity address.
     /// * `limit_duration` - The window duration in ledgers.
     pub fn get_transfer_counter(token: Address, identity: Address, limit_duration: u32) -> TransferCounter {
-        let key = TransferCounterKey(token: token, identity: identity, limit_duration: limit_duration)
+        return counter(TransferCounterKey(token: token, identity: identity, limit_duration: limit_duration))
+    }
+    fn counter(key: TransferCounterKey) -> TransferCounter {
         let stored = read counters[key]
         if is_some(stored) { extend counters[key] to 518400 threshold 501120 }
         return stored ?? TransferCounter(value: 0i128, deadline: 0)
     }
     view fn find(s: Search, limit: TransferLimit, i: u32) -> Search {
-        return if limit.limit_duration == s.duration { Search(duration: s.duration, index: i) } else { s }
+        return if limit.limit_duration == s.duration { Search(index: i, ..s) } else { s }
     }
-    fn configure(token: Address, limit: TransferLimit, i: u32) -> Address {
+    fn configure(w: Windows, limit: TransferLimit, i: u32) -> Windows {
         check limit.limit_value >= 0i128 else InvalidAmount
-        let old = get_time_transfer_limits(token)
-        let slot = fold(old, Search(duration: limit.limit_duration, index: len(old)), find)
+        let count = len(w.limits)
+        let slot = fold(w.limits, Search(duration: limit.limit_duration, index: count), find)
         check slot.index < 8 else LimitBoundExceeded
-        write windows[token] = if slot.index == len(old) { push(old, limit) } else { vec_set(old, slot.index, limit) }
-        emit(topics: ['time_transfer_limit_set', token], data: limit)
-        return token
+        emit(topics: ['time_transfer_limit_set', w.token], data: limit)
+        return Windows(limits: if slot.index == count { push(w.limits, limit) } else { vec_set(w.limits, slot.index, limit) }, ..w)
     }
-    fn discard(token: Address, duration: u32, i: u32) -> Address {
-        let old = get_time_transfer_limits(token)
-        let slot = fold(old, Search(duration: duration, index: len(old)), find)
-        check slot.index < len(old) else LimitNotFound
-        write windows[token] = remove(old, slot.index)
-        emit TimeTransferLimitRemoved(token, duration)
-        return token
+    fn discard(w: Windows, duration: u32, i: u32) -> Windows {
+        let count = len(w.limits)
+        let slot = fold(w.limits, Search(duration: duration, index: count), find)
+        check slot.index < count else LimitNotFound
+        emit TimeTransferLimitRemoved(w.token, duration)
+        return Windows(limits: remove(w.limits, slot.index), ..w)
     }
+    fn load(token: Address) -> Windows { return Windows(token: token, limits: get_time_transfer_limits(token)) }
     pub fn set_time_transfer_limit(token: Address, limit: TransferLimit, operator: Address) {
         authorize(operator)
-        let result = configure(token, limit, 0)
+        write windows[token] = configure(load(token), limit, 0).limits
     }
+    // Batches read and write the stored list once. Empty batches leave it
+    // alone. A second entry renews the list even if this call created it.
     pub fn batch_set_time_transfer_limit(token: Address, limits: [TransferLimit], operator: Address) {
         authorize(operator)
-        _ = fold(limits, token, configure)
+        if len(limits) > 0 { write windows[token] = fold(limits, load(token), configure).limits }
+        if len(limits) > 1 { extend windows[token] to 518400 threshold 501120 }
     }
     pub fn remove_time_transfer_limit(token: Address, limit_duration: u32, operator: Address) {
         authorize(operator)
-        let result = discard(token, limit_duration, 0)
+        write windows[token] = discard(load(token), limit_duration, 0).limits
     }
     pub fn batch_remove_time_transfer_limit(token: Address, limit_durations: [u32], operator: Address) {
         authorize(operator)
-        _ = fold(limit_durations, token, discard)
+        if len(limit_durations) > 0 { write windows[token] = fold(limit_durations, load(token), discard).limits }
     }
     // Each window restarts on its first transfer at or after the deadline.
     fn charge(s: Spend, limit: TransferLimit, i: u32) -> Spend {
         let duration = limit.limit_duration
-        let old = get_transfer_counter(s.token, s.identity, duration)
+        let key = TransferCounterKey(token: s.token, identity: s.identity, limit_duration: duration)
+        let old = counter(key)
         let restart = old.deadline <= s.now
         let before = if restart { 0i128 } else { old.value }
         let deadline = if !restart { old.deadline } else {
@@ -132,24 +109,20 @@
         check s.amount <= 170141183460469231731687303715884105727i128 - before else MathOverflow
         let next = before + s.amount
         check next <= limit.limit_value else TransferLimitExceeded
-        write counters[TransferCounterKey(token: s.token, identity: s.identity, limit_duration: duration)] = TransferCounter(value: next, deadline: deadline)
+        write counters[key] = TransferCounter(value: next, deadline: deadline)
         return s
-    }
-    fn track(token: Address, sender: Address, amount: i128, limits: [TransferLimit]) {
-        let irs = read registries[token] else IdentityRegistryNotSet
-        extend registries[token] to 518400 threshold 501120
-        let identity = call Registry(irs).stored_identity(sender)
-        _ = fold(limits, Spend(token: token, identity: identity, amount: amount, now: ledger_sequence), charge)
     }
     fn enforce(token: Address, sender: Address, amount: i128) {
         let limits = get_time_transfer_limits(token)
-        if len(limits) != 0 { track(token, sender, amount, limits) }
+        if len(limits) != 0 {
+            let identity = call Registry(registry(token)).stored_identity(sender)
+            _ = fold(limits, Spend(token: token, identity: identity, amount: amount, now: ledger_sequence), charge)
+        }
     }
     pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
         auth get_compliance_address(token)
         check amount >= 0i128 else InvalidAmount
-        let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
-        if !(exempt) { enforce(token, from.address, amount) }
+        if !privileged(kind) { enforce(token, from.address, amount) }
     }
     pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {}
     pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}

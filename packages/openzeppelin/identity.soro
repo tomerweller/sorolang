@@ -42,7 +42,7 @@
     pub fn get_claim_ids_by_topic(topic: u32) -> [Bytes32] {
         let stored = read indices[topic]
         if is_some(stored) { extend indices[topic] to 518400 threshold 501120 }
-        return stored ?? [] as [Bytes32]
+        return stored ?? []
     }
     /// Retrieves a claim by its ID.
     ///
@@ -59,11 +59,6 @@
         extend claims[claim_id] to 518400 threshold 501120
         return claim
     }
-    fn added(claim: Claim, id: Bytes32) {
-        write indices[claim.topic] = push(read indices[claim.topic] ?? [] as [Bytes32], id)
-        emit ClaimAdded(claim)
-    }
-    fn changed(claim: Claim) { emit(topics: ['claim_changed', claim]) }
     pub fn add_claim(topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String) -> Bytes32 {
         owner_role.only_owner()
         call Issuer(issuer).is_claim_valid(self, topic, scheme, signature, data)
@@ -72,21 +67,21 @@
         let exists = exists claims[id]
         let claim = Claim(topic: topic, scheme: scheme, issuer: issuer, signature: signature, data: data, uri: uri)
         write claims[id] = claim
-        _ = if exists { changed(claim) } else { added(claim, id) }
+        if exists { emit ClaimChanged(claim) } else {
+            write indices[topic] = push(read indices[topic] ?? [], id)
+            emit ClaimAdded(claim)
+        }
         return id
-    }
-    fn clear(topic: u32) { delete indices[topic] }
-    fn store(topic: u32, ids: [Bytes32]) { write indices[topic] = ids }
-    fn unlink(topic: u32, ids: [Bytes32], i: u32) {
-        let remaining = remove(ids, i)
-        _ = if len(remaining) == 0 { clear(topic) } else { store(topic, remaining) }
     }
     pub fn remove_claim(claim_id: Bytes32) {
         owner_role.only_owner()
         let claim = read claims[claim_id] else ClaimNotFound
         delete claims[claim_id]
-        let ids = read indices[claim.topic] ?? [] as [Bytes32]
+        let ids = read indices[claim.topic] ?? []
         let index = index_of(ids, claim_id)
-        if is_some(index) { unlink(claim.topic, ids, (require index else trap)) }
+        if is_some(index) {
+            let remaining = remove(ids, require index else trap)
+            if len(remaining) == 0 { delete indices[claim.topic] } else { write indices[claim.topic] = remaining }
+        }
         emit ClaimRemoved(claim)
     }

@@ -14,63 +14,7 @@
     event ModuleAdded('module_added') { topic hook: ComplianceHook, module: Address }
     /// Event emitted when a module is removed from compliance.
     event ModuleRemoved('module_removed') { topic hook: ComplianceHook, module: Address }
-    /// A point-in-time view of one account, captured as of *before* the operation
-    /// that triggered the hook.
-    ///
-    /// Soroban forbids reentrancy, and the token contract is still on the call
-    /// stack while a hook runs, so a module cannot call back into the token to
-    /// read a balance. The snapshot carries that state into the hook instead, so a
-    /// module can reason about a wallet's holdings without a balance mirror of its
-    /// own.
-    ///
-    /// `balance` and `frozen` are measured at the same instant, before the
-    /// operation is applied. `balance - frozen` is the wallet's free (movable)
-    /// amount. The hooks run after the operation's state changes, so the snapshot
-    /// is what gives a module a stable pre-operation view to validate against.
-    struct AccountSnapshot {
-        /// The wallet address this snapshot describes.
-        address: Address,
-        /// The wallet's total token balance, before the operation.
-        balance: i128,
-        /// The partially-frozen portion of `balance`, before the operation.
-        frozen: i128
-    }
-    /// Describes who initiated a transfer and under what authority, so each
-    /// compliance module can decide whether its policy applies.
-    ///
-    /// Privileged operations (`forced_transfer`, `recover_balance`) deliberately
-    /// bypass investor-facing policy: a sanctions rule should not block a
-    /// court-ordered seizure or an account recovery the admin is consciously
-    /// executing. At the same time, bookkeeping modules must still observe the
-    /// movement or their records drift from reality. Passing the kind into the
-    /// hook makes that decision explicit and per-module: a policy module exempts
-    /// the privileged kinds from its checks, while an accounting module updates
-    /// its books for every kind.
-    ///
-    /// The two privileged kinds differ in what happens to the tokens. A
-    /// [`TransferKind::Forced`] transfer is a seizure: the tokens leave the
-    /// holder, so wallet-bound module state (e.g. a lock schedule) is consumed
-    /// along with them. A [`TransferKind::Recovery`] transfer is a wallet
-    /// migration: the same investor continues on a new wallet, so wallet-bound
-    /// state should move to th
-    union TransferKind {
-        /// The holder moves its own tokens.
-        Standard,
-        /// A delegate moves the holder's tokens via `transfer_from`; carries the
-        /// delegate (spender) address.
-        Delegated(Address),
-        /// A privileged operation seizes the tokens (`forced_transfer`): the
-        /// tokens leave the holder for another party. Policy modules should
-        /// generally exempt this kind; bookkeeping must still be applied, and
-        /// wallet-bound restrictions are consumed with the departing tokens.
-        Forced,
-        /// A privileged operation migrates a lost wallet's balance to the same
-        /// investor's new wallet (`recover_balance`). Policy modules should
-        /// generally exempt this kind; bookkeeping must still be applied, and
-        /// wallet-bound state (e.g. lock schedules) should move to the
-        /// destination wallet.
-        Recovery
-    }
+    use "openzeppelin/compliance_types"
     /// Hook types for modular compliance system.
     ///
     /// One hook exists per token operation, invoked after the operation's state
@@ -124,7 +68,7 @@
     pub fn get_modules_for_hook(hook: ComplianceHook) -> [Address] {
         let stored = read hooks[hook]
         if is_some(stored) { extend hooks[hook] to 518400 threshold 501120 }
-        return stored ?? [] as [Address]
+        return stored ?? []
     }
     /// Checks if a module is registered for a specific hook type.
     ///

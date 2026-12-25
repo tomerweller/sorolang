@@ -1,41 +1,14 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    use "openzeppelin/compliance_module"
-    /// Emitted when the preset phase for a token is finalized.
-    event PresetCompleted('preset_completed') { topic token: Address }
+    use "openzeppelin/compliance_dispatcher"
+    use "openzeppelin/compliance_preset"
     /// Emitted when the per-token supply cap is configured.
     event SupplyLimitSet('supply_limit_set') { topic token: Address, limit: i128 }
     /// Emitted whenever the tracked supply counter for a token changes.
     event SupplyCountUpdated('supply_count_updated') { topic token: Address, supply: i128 }
-    persistent controllers[account: Address]: Address key ['Compliance', account]
     persistent limits[account: Address]: i128 key ['SupplyLimit', account]
     persistent counts[account: Address]: i128 key ['SupplyCount', account]
-    persistent finalized[account: Address]: Unit key ['PresetCompleted', account]
     pub view fn name() -> String { return "SupplyLimitModule" }
-    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
-        auth require get_admin() else AdminNotSet
-        write controllers[token] = compliance
-    }
-    /// Returns the dispatcher address authorized to drive hooks for `token`.
-    ///
-    /// State-mutating modules should call this and `require_auth()` on the
-    /// result at the top of each `on_*` hook — see the trait-level
-    /// `# Security Note` for the recommended pattern and an example.
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - Access to the Soroban environment.
-    /// * `token` - The token whose authorized dispatcher is being queried.
-    ///
-    /// # Errors
-    ///
-    /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
-    /// been bound for `token`.
-    pub fn get_compliance_address(token: Address) -> Address {
-        let controller = read controllers[token] else ComplianceNotSet
-        extend controllers[token] to 518400 threshold 501120
-        return controller
-    }
     /// Returns the configured supply cap for `token`.
     ///
     /// # Arguments
@@ -58,17 +31,6 @@
         if is_some(stored) { extend counts[token] to 518400 threshold 501120 }
         return stored ?? 0i128
     }
-    /// Returns `true` when the preset phase for `token` has been finalized.
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - Access to the Soroban environment.
-    /// * `token` - The token address.
-    pub fn is_preset_completed(token: Address) -> bool {
-        let done = exists finalized[token]
-        if done { extend finalized[token] to 518400 threshold 501120 }
-        return done
-    }
     pub fn set_supply_limit(token: Address, limit: i128, operator: Address) {
         authorize(operator)
         check limit >= 0i128 else InvalidAmount
@@ -84,11 +46,6 @@
         check supply >= 0i128 else InvalidAmount
         check !is_preset_completed(token) else PresetAlreadyCompleted
         update(token, supply)
-    }
-    pub fn mark_preset_completed(token: Address, operator: Address) {
-        authorize(operator)
-        write finalized[token] = unit
-        emit PresetCompleted(token)
     }
     // Transfers conserve supply. Only the configured controller can change it.
     pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {}

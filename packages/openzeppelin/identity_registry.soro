@@ -104,29 +104,16 @@
         check len(bytes(metadata[key] ?? "")) <= 100 else MetadataStringTooLong
         return metadata
     }
-    view fn validate_map(metadata: [Symbol: String]) -> bool {
+    view fn validate_map(metadata: [Symbol: String]) {
         let names = keys(metadata)
         check len(names) <= 10 else MetadataTooManyEntries
         _ = fold(names, metadata, validate_entry)
-        return true
     }
-    view fn individual(rel: IndividualCountryRelation) -> u32 {
-        return match rel {
-            Residence(c) => c, Citizenship(c) => c, SourceOfFunds(c) => c,
-            TaxResidency(c) => c, Custom(label, c) => c
-        }
-    }
-    view fn organization(rel: OrganizationCountryRelation) -> u32 {
-        return match rel {
-            Incorporation(c) => c, OperatingJurisdiction(c) => c, TaxJurisdiction(c) => c,
-            SourceOfFunds(c) => c, Custom(label, c) => c
-        }
-    }
-    view fn validate(ok: bool, raw: Any, i: u32) -> bool {
-        let data = raw as CountryData
-        _ = match data.country { Individual(p) => individual(p), Organization(o) => organization(o) }
-        let metadata = data.metadata
-        return !is_some(metadata) || validate_map((require metadata else trap))
+    // The conversion rejects malformed country data before it is stored.
+    view fn validate(done: Unit, raw: Any, i: u32) -> Unit {
+        let metadata = (raw as CountryData).metadata
+        if is_some(metadata) { validate_map(require metadata else trap) }
+        return unit
     }
     fn added(account: Address, raw: Any, i: u32) -> Address {
         emit CountryDataAdded(account, raw)
@@ -140,7 +127,7 @@
         check !is_some(get_recovered_to(account)) else AccountRecovered
         check len(entries) > 0 else EmptyCountryList
         check len(entries) <= 15 else MaxCountryEntriesReached
-        _ = fold(entries, true, validate)
+        _ = fold(entries, unit, validate)
         check !exists owners[account] else IdentityOverwrite
         write owners[account] = identity
         emit IdentityStored(account, identity)
@@ -202,7 +189,7 @@
     pub fn add_country_data_entries(account: Address, profiles: [Any], operator: Address) {
         authorize(operator)
         check len(profiles) > 0 else EmptyCountryList
-        _ = fold(profiles, true, validate)
+        _ = fold(profiles, unit, validate)
         let old = profile_for(account)
         check len(old.countries) + len(profiles) <= 15 else MaxCountryEntriesReached
         write records[account] = IdentityProfile(countries: fold(profiles, old.countries, append), ..old)
@@ -210,7 +197,7 @@
     }
     pub fn modify_country_data(account: Address, index: u32, profile: Any, operator: Address) {
         authorize(operator)
-        _ = validate(true, profile, index)
+        _ = validate(unit, profile, index)
         let old = profile_for(account)
         check index < len(old.countries) else CountryDataNotFound
         write records[account] = IdentityProfile(countries: vec_set(old.countries, index, profile), ..old)
@@ -223,5 +210,5 @@
         check index < len(old.countries) else CountryDataNotFound
         let raw = get(old.countries, index)
         write records[account] = IdentityProfile(countries: remove(old.countries, index), ..old)
-        _ = removed(account, raw, index)
+        emit CountryDataRemoved(account, raw)
     }
