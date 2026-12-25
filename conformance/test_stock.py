@@ -1,8 +1,13 @@
 """Negative controls for the per-invocation stock evidence gate."""
 from contextlib import redirect_stdout
 from copy import deepcopy
+from hashlib import sha256
 from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 import allocation
 import security
@@ -12,12 +17,64 @@ import stock
 def sample(spec, pins):
     case, ordinal, operation, args, a, b = deepcopy(spec)
     costs = [1] * 16
-    return dict(case=case, ordinal=ordinal, operation=operation, input=args,
+    return dict(version=1, kind="call", suite="account" if pins == security.PINS else "alloc",
+                case=case, ordinal=ordinal, operation=operation, input=args,
                 soro=dict(a, sha256=pins[0], costs=costs.copy()),
                 sdk=dict(b, sha256=pins[1], costs=costs.copy()))
 
 
 class Evidence(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(redirect_stdout(StringIO()))
+
+    def test_journal_framing_and_diagnostics(self):
+        specs = list(security.manifest("local::empty_signatures"))
+        rows = [sample(spec, security.PINS) for spec in specs]
+        first, second = [json.dumps(row) + "\n" for row in rows]
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "stock.jsonl"
+            path.write_text(first + second)
+            self.assertEqual(list(stock.observations(path)), rows)
+            for bad in ("not JSON\n", "\n", "NaN\n", first.replace('"version": 1', '"version": 1, "version": 1'),
+                        first.replace('"version": 1', '"version": true'), first.replace('"version": 1', '"version": 2')):
+                path.write_text(bad + second)
+                output = StringIO()
+                self.assertFalse(stock.report("account", security.PINS, specs, list(stock.observations(path)), output))
+                a, b = map(json.loads, output.getvalue().splitlines())
+                self.assertEqual((a["disposition"], b["disposition"]), ("MISMATCH", "APPROVED_DIFFERENCE"))
+                self.assertEqual((b["version"], b["kind"], b["actual"]), (1, "comparison", rows[1]))
+            path.write_text(first + second.rstrip())
+            self.assertIn("malformed", list(stock.observations(path))[1])
+
+    def test_failed_or_missing_producer_cannot_reuse_evidence(self):
+        with TemporaryDirectory() as tmp, patch.object(stock, "ROOT", Path(tmp)), \
+                patch.object(stock.subprocess, "run") as cargo:
+            (stock.ROOT / "Cargo.lock").write_text('[[package]]\nname="soroban-env-host"\nversion="30.0.1"\n')
+            reference = stock.ROOT / "target/reference/matched/alloc/reference.wasm"
+            reference.parent.mkdir(parents=True)
+            reference.write_bytes(b"reference")
+            pins = allocation.PINS[0], sha256(reference.read_bytes()).hexdigest()
+            spec = next(allocation.manifest())
+            path = stock.ROOT / "target/stock/alloc.jsonl"
+            line = json.dumps(sample(spec, pins)) + "\n"
+
+            def run():
+                return stock.run("alloc", pins, [spec], "allocation::paired_allocation_limits")
+
+            def produce(*args, **kwargs):
+                path.write_text(line)
+                return cargo.return_value
+
+            cargo.side_effect = produce
+            cargo.return_value.returncode = 0
+            self.assertTrue(run())
+            cargo.return_value.returncode = 1
+            self.assertFalse(run())
+            cargo.side_effect = None
+            cargo.return_value.returncode = 0
+            self.assertFalse(run())
+            self.assertFalse(path.exists())
+
     def test_allocation_requires_real_exhaustion_and_recovery(self):
         specs = {(s[0], s[1]): s for s in allocation.manifest()}
         self.assertEqual(len(specs), 243)
@@ -42,14 +99,13 @@ class Evidence(unittest.TestCase):
         rows = [sample(spec, security.PINS) for spec in specs]
 
         def accepted(observed):
-            with redirect_stdout(StringIO()):
-                return stock.report("account", security.PINS, specs, observed)
+            return stock.report("account", security.PINS, specs, observed, StringIO())
 
         self.assertTrue(accepted(rows))
         for invalid in [[], rows[:-1], rows + rows[:1], [rows[1], *rows[1:]], rows[::-1],
-                        [None, *rows[1:]], [{"malformed": "STOCK {"}, *rows[1:]]]:
+                        [None, *rows[1:]], [{"malformed": "{"}, *rows[1:]]]:
             self.assertFalse(accepted(invalid))
-        for field in ("case", "ordinal", "operation", "input"):
+        for field in ("version", "kind", "suite", "case", "ordinal", "operation", "input"):
             wrong = deepcopy(rows)
             wrong[0][field] = "different"
             self.assertFalse(accepted(wrong))

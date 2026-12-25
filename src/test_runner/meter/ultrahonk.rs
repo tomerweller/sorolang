@@ -1,10 +1,13 @@
 //! Pinned UltraKeccak differential checks. See examples/ultrahonk/README.md.
 use super::*;
+use serde_json::json;
+use std::{fs::File, io::Write};
 
 const LATEST: &str = "6bd583d3e403b43bafd0194247bd1dab8ce7311622a5b8cc02c0e762131502c4";
 const SORO: &str = "1c38eda473d5abe6a1374621bfd87f7050bceb7149b7ef7db5246f1e3daf881d";
 const REVISION: &str = "f512c202db5cadf564e79cb07319aea43f3aac8b";
 const STOCK_CPU: i64 = 100_000_000;
+const STOCK_MEMORY: u64 = 40 * 1024 * 1024;
 // SHA-256 of the deployed VK || public inputs || proof. The VK and proof
 // lengths are fixed. Never apply a rejection policy based on depth alone.
 const STOCK: [(&str, &str); 4] = [
@@ -56,56 +59,56 @@ fn bytes(b: &[u8]) -> ScVal {
     ScVal::Bytes(b.to_vec().try_into().unwrap())
 }
 
-fn pair(src: &str, artifact: &str, digest: &str) -> (Program, Vec<u8>) {
+fn latest() -> (Program, Vec<u8>, [wasm_bytes::Sizes; 2]) {
+    let src = include_str!("../../../examples/ultrahonk/ultrahonk.soro");
+    let artifact = "target/nethermind-reference/rs_soroban_ultrahonk.wasm";
     let root = Path::new(".");
     let (contract, _) = syntax::parse_suite(src, root).unwrap();
     let p = compile_contract(contract, 28).unwrap();
     let reference = std::fs::read(artifact).unwrap();
     let a = wasm_bytes::measure(&p.wasm).unwrap();
     let b = wasm_bytes::measure(&reference).unwrap();
-    let sizes = format!(
-        "ultrahonk full={}/{} core={}/{} sha256={}/{}",
-        a.full, b.full, a.core, b.core, a.sha256, b.sha256
-    );
-    println!("WASM_BYTES {sizes}");
-    assert_eq!(b.sha256, digest);
+    assert_eq!(b.sha256, LATEST);
     assert_eq!(a.sha256, SORO);
     assert!(
         a.full <= b.full && a.core <= b.core,
-        "Soro exceeds SDK: {sizes}"
+        "Soro exceeds SDK: {a:?} vs {b:?}"
     );
     assert_eq!(wasm_protocol(&reference).unwrap(), 28);
     assert_eq!(wasm_protocol(&p.wasm).unwrap(), 28);
-    abi::check("ultrahonk", &p, &reference, digest, root, 28).unwrap();
-    (p, reference)
-}
-
-fn latest() -> (Program, Vec<u8>) {
-    pair(
-        include_str!("../../../examples/ultrahonk/ultrahonk.soro"),
-        "target/nethermind-reference/rs_soroban_ultrahonk.wasm",
-        LATEST,
-    )
+    abi::check("ultrahonk", &p, &reference, LATEST, root, 28).unwrap();
+    (p, reference, [a, b])
 }
 
 struct Suite {
     name: &'static str,
+    file: File,
     ordinal: usize,
-    differences: Vec<String>,
+    differences: Vec<(String, String)>,
     gaps: Vec<String>,
 }
 
 impl Suite {
-    fn new(name: &'static str) -> Self {
-        Self {
+    fn start(name: &'static str) -> (Program, Vec<u8>, Self) {
+        let mut file = stock::journal(name);
+        let (p, reference, [a, b]) = latest();
+        let inventory = json!({
+            "version": 1, "kind": "inventory", "suite": name,
+            "full": [a.full, b.full], "core": [a.core, b.core], "sha256": [a.sha256, b.sha256],
+            "host_version": soroban_env_host::VERSION.pkg, "cpu_limit": STOCK_CPU, "memory_limit": STOCK_MEMORY,
+        });
+        writeln!(file, "{inventory}").unwrap();
+        let suite = Self {
             name,
+            file,
             ordinal: 0,
             differences: vec![],
             gaps: vec![],
-        }
+        };
+        (p, reference, suite)
     }
 
-    fn finish(self, count: usize) {
+    fn finish(mut self, count: usize) {
         assert_eq!(self.ordinal, count, "{}", self.name);
         assert!(
             self.gaps.is_empty(),
@@ -113,10 +116,18 @@ impl Suite {
             self.gaps.join("\n")
         );
         if self.name == "nethermind_round_limits" {
-            assert_eq!(self.differences, STOCK.map(|(label, _)| label));
+            assert_eq!(
+                self.differences,
+                STOCK.map(|(label, digest)| (label.to_owned(), digest.to_owned()))
+            );
         } else {
             assert!(self.differences.is_empty());
         }
+        let summary = json!({
+            "version": 1, "kind": "summary", "suite": self.name,
+            "calls": self.ordinal, "approved": self.differences,
+        });
+        writeln!(self.file, "{summary}").unwrap();
     }
 }
 
@@ -154,7 +165,7 @@ impl<'a> Pair<'a> {
             t.h.with_budget(|b| b.reset_default()).unwrap();
             let budget = t.h.budget_cloned();
             assert_eq!(budget.get_cpu_insns_remaining().unwrap(), STOCK_CPU as u64);
-            assert_eq!(budget.get_mem_bytes_remaining().unwrap(), 40 * 1024 * 1024);
+            assert_eq!(budget.get_mem_bytes_remaining().unwrap(), STOCK_MEMORY);
             t.invoke(&t.current.clone(), method, args, CallMode::Try)
                 .unwrap();
         }
@@ -170,13 +181,6 @@ impl<'a> Pair<'a> {
             y.implementation,
             Some(Hash(Sha256::digest(self.reference.wasm).into()))
         );
-        println!("HONK {label} {} soro={a:?} reference={b:?}", x.name);
-        if !x.success || !y.success {
-            println!(
-                "OUTCOME {label} {} Soro {:?} reference {:?}",
-                x.name, x.outcome, y.outcome
-            );
-        }
         assert!(a[0] > 0 && b[0] > 0 && a[1] > 0 && b[1] > 0);
         // Report distinct results without dumping entire proofs. All remaining
         // fields are still compared on failures and on successes.
@@ -237,7 +241,7 @@ impl<'a> Pair<'a> {
                 && x.cpu <= STOCK_CPU
                 && y.cpu > STOCK_CPU
             {
-                suite.differences.push(label.into());
+                suite.differences.push((label.into(), input.clone()));
                 "APPROVED_DIFFERENCE"
             } else {
                 "MISMATCH"
@@ -245,7 +249,8 @@ impl<'a> Pair<'a> {
         } else {
             "EXACT"
         };
-        let record = serde_json::json!({
+        let record = json!({
+            "version": 1, "kind": "call",
             "suite": suite.name, "case": label, "operation": x.name, "ordinal": suite.ordinal,
             "input": input, "disposition": disposition, "revision": REVISION, "role": "canonical",
             "protocol": 28, "host": 30, "effects_match": effects_match, "rollback_checked": rollback_checked,
@@ -254,11 +259,9 @@ impl<'a> Pair<'a> {
             "reference": {"sha256": LATEST, "expected": outcome(reference_expected), "actual": outcome(&y.outcome),
                           "success": y.success, "costs": b},
         });
-        println!("ULTRAHONK {record}");
+        writeln!(suite.file, "{record}").unwrap();
         if disposition == "MISMATCH" {
             suite.gaps.push(record.to_string());
-        } else if disposition == "APPROVED_DIFFERENCE" {
-            println!("STOCK_DIFFERENCE ultrahonk {label} {} {input}", x.name);
         }
     }
 }
@@ -266,8 +269,7 @@ impl<'a> Pair<'a> {
 #[test]
 #[ignore = "run conformance/ultrahonk.py first"]
 fn nethermind_vectors() {
-    let (p, reference) = latest();
-    let mut suite = Suite::new("nethermind_vectors");
+    let (p, reference, mut suite) = Suite::start("nethermind_vectors");
     for &circuit in CIRCUITS {
         let mut t = Pair::new(&p, &reference, &mut suite);
         let vk = bytes(&fixture(circuit, "vk"));
@@ -290,8 +292,7 @@ fn nethermind_vectors() {
 #[test]
 #[ignore = "run conformance/ultrahonk.py first"]
 fn nethermind_proof_controls() {
-    let (p, reference) = latest();
-    let mut suite = Suite::new("nethermind_proof_controls");
+    let (p, reference, mut suite) = Suite::start("nethermind_proof_controls");
     let mut t = Pair::new(&p, &reference, &mut suite);
     let vk = fixture("simple_circuit", "vk");
     let proof = fixture("simple_circuit", "non_zk.proof");
@@ -344,9 +345,8 @@ fn nethermind_proof_controls() {
 #[test]
 #[ignore = "run conformance/ultrahonk.py first"]
 fn nethermind_key_controls() {
-    let (p, reference) = latest();
+    let (p, reference, mut suite) = Suite::start("nethermind_key_controls");
     let vk = fixture("simple_circuit", "vk");
-    let mut suite = Suite::new("nethermind_key_controls");
     let mut reject = |label, key: &[u8]| {
         let mut t = Pair::new(&p, &reference, &mut suite);
         // CreateContractV2 reports failed constructors as Context/InvalidAction.
@@ -404,8 +404,7 @@ fn depth_case(log: u32, count: usize, offset: u64) -> (ScVal, [ScVal; 2]) {
 #[test]
 #[ignore = "run conformance/ultrahonk.py first"]
 fn nethermind_round_limits() {
-    let (p, reference) = latest();
-    let mut suite = Suite::new("nethermind_round_limits");
+    let (p, reference, mut suite) = Suite::start("nethermind_round_limits");
     for (log, count, offset) in [
         (1, 0, 2),
         (25, 0, 1),
@@ -435,7 +434,7 @@ fn nethermind_round_limits() {
 #[test]
 #[ignore = "diagnosis only; no parity credit"]
 fn raised_cpu_diagnostic() {
-    let (p, reference) = latest();
+    let (p, reference, _) = latest();
     for (log, count, offset) in [(27, 0, 1), (28, 0, 1), (28, 0, 1 << 28), (28, 128, 1)] {
         let (key, args) = depth_case(log, count, offset);
         for (role, wasm) in [("reference", &reference), ("soro", &p.wasm)] {
