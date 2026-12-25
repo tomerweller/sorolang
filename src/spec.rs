@@ -98,7 +98,7 @@ pub(crate) fn without_renewal(f: &Func) -> Cow<'_, [Stmt]> {
 }
 
 /// Provenance of a contract guarantee claim.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize)]
 pub enum ClaimOrigin {
     /// Authored directly inside a contract `spec { ... }` block.
     Explicit,

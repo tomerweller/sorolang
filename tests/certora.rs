@@ -594,6 +594,131 @@ const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
 #[test]
+fn policy_lock_tracks_record_layout_and_field_selection() {
+    let (root, good, _) = named_policy_sources("fields");
+    let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
+    let first = good
+        .replace(
+            "fn via() { inner.enable() }",
+            "fn via() -> bool { inner.enable(); return true }",
+        )
+        .replace(
+            "view fn blocked() -> bool { return read stop ?? false }",
+            "struct Flags { a: bool, b: bool }
+         view fn blocked() -> bool {
+             let flags = Flags(a: true, b: false)
+             return flags.a
+         }",
+        );
+    let second = first
+        .replace("a: bool, b: bool", "b: bool, a: bool")
+        .replace("a: true, b: false", "b: true, a: false");
+    let main = root.join("main.soro");
+    for (source, check) in [
+        (&first, "assert env::fails(via()) == env::error(2)"),
+        (&second, "assert via()"),
+    ] {
+        std::fs::write(&main, format!("{source}\ntest \"guard\" {{ {check} }}")).unwrap();
+        assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    }
+    let original = lock(&first);
+    for changed in [
+        second,
+        first.replace("flags.a", "flags.b"),
+        // Same selected index and operands, different constructed keys.
+        first.replace("b:", "other:"),
+    ] {
+        let other = lock(&changed);
+        let (text, digest) = original.rsplit_once("// obligations: ").unwrap();
+        let (other_text, other_digest) = other.rsplit_once("// obligations: ").unwrap();
+        assert_eq!(text, other_text);
+        assert_ne!(digest, other_digest);
+    }
+    assert_eq!(
+        original,
+        lock(&first.replace("struct Flags", "struct Extra { x: u32 } struct Flags"))
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn policy_lock_tracks_checked_types_branches_reads_and_failures() {
+    let (root, good, _) = named_policy_sources("operands");
+    let lock = |helper: &str, body: &str, code: u32| {
+        let source = good
+            .replace("Other = 3", &format!("Other = {code}"))
+            .replace("instance stop", "instance other: bool instance stop")
+            .replace("view fn blocked()", &format!("{helper} view fn blocked()"))
+            .replace("return read stop ?? false", body);
+        Source::new(&source, &root)
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    let guard = |body| lock("", body, 3);
+    let original = guard("return read stop ?? false");
+    for other in [
+        "return read stop ?? true",
+        "return read other ?? false",
+        "let flag = read stop; return flag ?? false",
+        "let flags = [0: true]; return flags[0] ?? false",
+        "return exists stop",
+    ] {
+        assert_ne!(original, guard(other), "{other}");
+    }
+    assert_eq!(original, lock("", "return read stop ?? false", 4));
+    assert_ne!(
+        guard("if true { if false {} else {} } else { return false }; return true"),
+        guard("if true { if false {} else { return false } } else {}; return true")
+    );
+    assert_ne!(
+        guard(r#"let data = bytes("a") as Bytes32; return true"#),
+        guard(r#"let data = bytes("a") as Bytes64; return true"#)
+    );
+    let helper = "view fn load() -> Bytes32 { return fail Other }";
+    let use_helper = "let data = load(); return false";
+    assert_ne!(
+        lock(helper, use_helper, 3),
+        lock(&helper.replace("Bytes32", "Bytes64"), use_helper, 3)
+    );
+    for body in [
+        "check true else Other; return false",
+        "return read stop else Other",
+        "return if true { false } else { fail Other }",
+    ] {
+        let helper = format!("view fn inner_check() -> bool {{ {body} }}");
+        assert_ne!(
+            lock(&helper, "return inner_check()", 3),
+            lock(&helper, "return inner_check()", 4),
+            "{body}"
+        );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn policy_lock_binds_call_sites_independently_of_function_table_order() {
+    let (root, good, _) = named_policy_sources("calls");
+    let lock = |helpers: &str, body: &str| {
+        let source = good
+            .replace("view fn blocked()", &format!("{helpers} view fn blocked()"))
+            .replace("read stop ?? false", body);
+        Source::new(&source, &root)
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    let a = "view fn a() -> bool { return true }";
+    let b = "view fn b() -> bool { return false }";
+    let helpers = format!("{a} {b}");
+    let original = lock(&helpers, "a() && !b()");
+    assert_eq!(original, lock(&format!("{b}\n{a}"), "a() && !b()"));
+    assert_ne!(original, lock(&helpers, "b() && !a()"));
+    assert_ne!(original, lock(&helpers, "a() || !b()"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn policy_lock_tracks_numeric_variant_values() {
     let (root, good, _) = named_policy_sources("numeric");
     let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
@@ -617,6 +742,10 @@ fn policy_lock_tracks_numeric_variant_values() {
     assert_ne!(
         lock(&stored),
         lock(&stored.replace("B = 2, C = 3", "B = 3, C = 2"))
+    );
+    assert_ne!(
+        lock(&stored),
+        lock(&stored.replace("A => false, B => true", "B => true, A => false"))
     );
     std::fs::remove_dir_all(root).unwrap();
 }

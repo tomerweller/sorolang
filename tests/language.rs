@@ -156,14 +156,26 @@ fn storage_helpers_and_wasm_agree_on_distinct_ledger_keys() {
         assert grant[user, 7] == 11 && env::read('Persistent', ['Grant', user, 7]) == 11
     }"#;
     assert_eq!(soro::run_tests(suite).unwrap(), 1);
-    // The v2 digest covers every physical key and class, including the
-    // normalized decimal key, the escaped string and all bare index types.
-    let source = soro::Source::new(suite, std::path::Path::new("."));
-    let lock = source.guarantees().unwrap().render_lock();
-    assert_eq!(
-        lock.lines().last().unwrap(),
-        "// obligations: sha256:fe8cdba47ad611c92f95aa296c6292cc31b7fea398bceea018e5907a7939d446"
-    );
+    let lock = |text: &str| {
+        soro::Source::new(text, std::path::Path::new("."))
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    let original = lock(suite);
+    assert_eq!(original, lock(&suite.replace("key 007", "key 7")));
+    for (from, to) in [
+        ("key 007", "key 008"),
+        (r#"key "!Address\n\"""#, r#"key "!Address""#),
+        ("key ['shared']", "key ['other']"),
+        ("key [x]", "key ['Account', x]"),
+        ("key x", "key ['Owner', x]"),
+        ("key t", "key ['Time', t]"),
+        ("key n", "key ['Amount', n]"),
+        ("persistent number", "temporary number"),
+    ] {
+        assert_ne!(original, lock(&suite.replace(from, to)), "{to}");
+    }
 }
 
 #[test]

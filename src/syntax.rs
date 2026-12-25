@@ -51,16 +51,18 @@ pub struct Expr {
     pub annotation: Option<Box<Type>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Stmt<E = Expr, S = String, T = S> {
+    #[serde(skip)]
     pub at: usize,
     pub kind: StmtKind<E, S, T>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub enum StmtKind<E = Expr, S = String, T = S> {
     Let {
         name: String,
+        #[serde(skip)] // The checked value carries the resolved type.
         annotation: Option<Type>,
         value: E,
     },
@@ -401,7 +403,7 @@ impl Contract {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
 pub enum Schema {
     Tuple(Vec<Type>),
     Union(Vec<(String, Vec<Type>)>),
@@ -418,14 +420,14 @@ impl Schema {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum BareIndex {
     Address,
     U64,
     U128,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum StorageKey {
     /// Only implicit symbols are prefixed during module expansion.
     ImplicitSymbol(String),
@@ -463,7 +465,7 @@ impl StorageKey {
         }
     }
 
-    /// Published audit and v2 spec locks use these spellings. They are
+    /// Published audit locks use these spellings. They are
     /// output only; ledger operations use the key variants directly.
     pub fn lock_name(&self) -> String {
         match self {

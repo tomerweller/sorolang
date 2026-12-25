@@ -2,7 +2,7 @@
 //! generic arguments are carried by the expression type.
 macro_rules! operations {
     ($($variant:ident => $name:literal),* $(,)?) => {
-        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
         pub enum Builtin { $($variant,)* Project(usize), Bind(super::LocalId) }
         impl Builtin {
             pub(super) const ALL: &'static [(&'static str, Self)] = &[$(($name, Self::$variant),)*];

@@ -7,11 +7,11 @@ pub struct FuncId(pub usize);
 
 /// Lexical slot within one function. Parameters occupy the first slots;
 /// each binding takes the next slot until its enclosing scope ends.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub struct LocalId(pub usize);
 
 // The shared 128-bit WASM helper takes the ASCII opcode as its selector.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 #[repr(u8)]
 pub enum Arithmetic {
     Add = b'+',
@@ -21,7 +21,7 @@ pub enum Arithmetic {
     Rem = b'%',
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Comparison {
     Eq,
     Ne,
@@ -31,14 +31,17 @@ pub enum Comparison {
     Ge,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum Logic {
     Not,
     And,
     Or,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+// Locks record storage declarations once by name, and the resolved target
+// names of calls and callbacks in expression order. Only lexical slots are
+// stable within a body; function table indices depend on unrelated code.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub enum Kind {
     Builtin(Op),
     // The wire method may differ from the qualified interface name in `op`.
@@ -46,12 +49,16 @@ pub enum Kind {
     TryCall(String),
     Literal,
     Local(LocalId),
-    Read { name: String, slot: Arc<Storage> },
+    Read {
+        name: String,
+        #[serde(skip)]
+        slot: Arc<Storage>,
+    },
     Default,
     Require,
     Fail,
     Checked(Arithmetic),
-    LocalCall(FuncId),
+    LocalCall(#[serde(skip)] FuncId),
     Construct,
     Field(usize),
     Variant,
@@ -62,8 +69,10 @@ pub enum Kind {
     Logic(Logic),
     // Non-value operands carry the type of the referenced result, payload
     // field, or variant type. They never execute as standalone expressions.
-    Callback(FuncId),
-    Arm { discriminant: Option<u32> },
+    Callback(#[serde(skip)] FuncId),
+    Arm {
+        discriminant: Option<u32>,
+    },
     Binding(LocalId),
     TypeName,
 }
@@ -73,7 +82,7 @@ pub struct Expr {
     pub at: usize,
     pub kind: Kind,
     pub ty: Type,
-    /// Canonical spelling for literals, operators, names and proof fingerprints.
+    /// Canonical spelling for literals, operators and names.
     pub op: String,
     pub args: Vec<Expr>,
 }
@@ -123,9 +132,10 @@ impl Expr {
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct StorageRef {
     pub name: String,
+    #[serde(skip)]
     pub slot: Arc<Storage>,
 }
 
