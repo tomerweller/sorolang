@@ -63,6 +63,11 @@ struct Context {
     loops: Vec<String>,
 }
 impl Context {
+    fn authorized(&self, principal: &str) -> bool {
+        // A truncated label may describe several different addresses or keys.
+        !principal.contains('?') && self.auth.contains(&format!("{principal} for invocation"))
+    }
+
     fn authority(&self) -> String {
         if self.auth.is_empty() {
             "unknown (no preceding local auth established)".into()
@@ -271,11 +276,9 @@ impl Review<'_> {
                         "upgrade-authority",
                         "unknown; check governance or missing authorization",
                     )
-                } else if !ctx
-                    .auth
-                    .iter()
-                    .any(|x| x.starts_with("stored(") && x.ends_with(" for invocation"))
-                {
+                } else if !ctx.auth.iter().any(|x| {
+                    !x.contains('?') && x.starts_with("stored(") && x.ends_with(" for invocation")
+                }) {
                     self.review(
                         "upgrade-authority",
                         "check principal provenance and hash scope",
@@ -422,9 +425,7 @@ impl Review<'_> {
                         && keys
                             .iter()
                             .any(|k| self.entry.params.iter().any(|(p, _)| p == k))
-                        && !keys
-                            .iter()
-                            .any(|k| ctx.auth.contains(&format!("{k} for invocation")))
+                        && !keys.iter().any(|k| ctx.authorized(k))
                     {
                         self.review(
                             "mapping-authority",
@@ -439,7 +440,7 @@ impl Review<'_> {
                             Some("admin" | "owner" | "next_owner")
                         )
                     {
-                        if !ctx.auth.contains(&format!("stored({path}) for invocation")) {
+                        if !ctx.authorized(&format!("stored({path})")) {
                             self.review(
                                 "admin-authority",
                                 format!("{path}: check outgoing authority or pending handover"),
@@ -450,11 +451,7 @@ impl Review<'_> {
                                 "admin-removal",
                                 format!("{path}: check recovery or intentional renunciation"),
                             );
-                        } else if a.last().is_none_or(|incoming| {
-                            // Truncated subexpressions can make different addresses look alike.
-                            incoming.contains('?')
-                                || !ctx.auth.contains(&format!("{incoming} for invocation"))
-                        }) {
+                        } else if !a.last().is_some_and(|incoming| ctx.authorized(incoming)) {
                             self.review(
                                 "admin-acceptance",
                                 format!("{path}: check incoming acceptance or two-step handover"),

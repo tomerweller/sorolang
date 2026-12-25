@@ -360,6 +360,20 @@ fn truncated_match_bodies_cannot_establish_acceptance() {
         nested("b")
     ));
     assert!(report.contains("admin-acceptance"), "{report}");
+    let keyed = audit(&format!(
+        "contract Handover {{
+            union Pair {{ Both(Address, Address) }}
+            persistent owner[key_id: Address]: Address key key_id
+            pub fn set_owner(p: Pair, next: Address) {{
+                auth read owner[{}] else trap
+                auth next
+                write owner[{}] = next
+            }}
+        }}",
+        nested("a"),
+        nested("b")
+    ));
+    assert!(keyed.contains("admin-authority"), "{keyed}");
 }
 
 #[test]
