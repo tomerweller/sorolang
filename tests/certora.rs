@@ -882,11 +882,13 @@ fn prove_conditional_snapshots_and_refute_reversed_selection() {
 fn stored_permission_cannot_be_supplied_by_the_new_seller() {
     // The replacement has permission at return. A post-state projection
     // substituted for old(current.seller) would let this mutation pass.
-    let source = include_str!("../examples/soroban-examples/single_offer/single_offer.soro")
-        .replace(
-            "auth offer.seller\n        write current = Offer(seller: offer.seller,",
-            "auth offer.buy_token\n        write current = Offer(seller: offer.buy_token,",
-        );
+    let original = include_str!("../examples/soroban-examples/single_offer/single_offer.soro");
+    let update = "auth offer.seller\n        write current = Offer(";
+    assert_eq!(original.matches(update).count(), 1);
+    let source = original.replace(
+        update,
+        "auth offer.buy_token\n        write current = Offer(seller: offer.buy_token, ",
+    );
     let bundle = soro::emit_certora(&source).unwrap();
     let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
     assert!(

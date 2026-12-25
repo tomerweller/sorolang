@@ -321,9 +321,9 @@ class TokenMutations(unittest.TestCase):
         # Independent defects in disjoint entry points, retaining the supply updates.
         for method, before, after in [
             ("transfer", "credit(dest, amount)", "if dest != from { credit(dest, amount) }"),
-            ("transfer_from", "plain(from, to, amount)",
-             "if spender != from && spender != to { credit(spender, amount) }\n"
-             "        plain(from, to, amount)"),
+            ("transfer_from", "credit(to, amount)",
+             "credit(to, amount)\n"
+             "        if spender != from && spender != to { credit(spender, amount) }"),
             ("burn_untracked", "debit(from, amount)",
              "debit(from, amount)\n        credit(from, amount)"),
             ("burn_from_untracked", "spend(spender, from, amount)",
