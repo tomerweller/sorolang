@@ -56,7 +56,9 @@ contract Account {
         } else { left }
     }
     fn charge(left: [Address: i128], token: Address, spent: i128) -> [Address: i128] {
-        let available = (let fallback = read limits[token] else trap; left[token] ?? fallback)
+        // Earlier contexts in this check may have spent part of the stored limit.
+        let limit = read limits[token] else trap
+        let available = left[token] ?? limit
         check spent >= 0i128 else NegativeAmount
         check spent <= available else NotEnoughSigners
         return put(left, token, available - spent)
