@@ -1,6 +1,6 @@
 // Certora: 7/7 formal claims proven; 0 unresolved; 3 methods without proven postconditions.
 guarantees MintLock {
-    // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
+    // Soroban 30; Certora 8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
 
     init(admin: Address) {
@@ -50,4 +50,4 @@ requirements { // Evidence collected separately from proofs.
     runtime set_admin: ensures event_count() == 0 // inferred
     runtime set_admin: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:210c73025e2d410ee848b21c2b118da74ce40edda4f7a2c0c8aa735f1a53c6bc
+// obligations: sha256:08e012a9e68012257e2cc4d9d8a5b7e7a8c46044126c72d7e5e73b1e6f67a30c

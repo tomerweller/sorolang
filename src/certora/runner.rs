@@ -74,7 +74,7 @@ fn ambiguous_verdicts_are_not_proof() {
 /// Configuration for running Certora Prover on a compiled [`Bundle`].
 #[derive(Clone, Debug)]
 pub struct ProveOptions {
-    /// Explicit path to `certora-prover-8.22.0.jar`; overrides `SORO_CERTORA_JAR` and defaults.
+    /// Explicit path to `certora-prover-8.22.0-soro.1.jar`; overrides `SORO_CERTORA_JAR` and defaults.
     pub jar: Option<PathBuf>,
     /// Per-problem SMT solver timeout in seconds (passed as `-t`).
     pub timeout_secs: u64,
@@ -170,7 +170,7 @@ fn run_java(
         .stderr(log.try_clone().map_err(|e| e.to_string())?)
         .stdout(log)
         .spawn().map_err(|e| format!(
-            "cannot run java for Certora Prover 8.22.0 ({e}); install Java 21, z3, cvc5 and rustfilt on PATH or pass --quick"
+            "cannot run java for Certora Prover 8.22.0-soro.1 ({e}); install Java 21, z3, cvc5 and rustfilt on PATH or pass --quick"
         ))?;
     let start = Instant::now();
     loop {
@@ -193,7 +193,7 @@ fn run_java(
     }
 }
 
-/// Locate the Certora Prover 8.22.0 JAR from an explicit path, `SORO_CERTORA_JAR`,
+/// Locate the Certora Prover 8.22.0-soro.1 JAR from an explicit path, `SORO_CERTORA_JAR`,
 /// or standard local locations.
 pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String> {
     if let Some(p) = explicit {
@@ -201,7 +201,7 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
             Ok(p.to_path_buf())
         } else {
             Err(format!(
-                "Certora Prover 8.22.0 JAR not found at {}; pass --quick to run host checks without proofs",
+                "Certora Prover 8.22.0-soro.1 JAR not found at {}; pass --quick to run host checks without proofs",
                 p.display()
             ))
         };
@@ -214,25 +214,25 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
                 Ok(p)
             } else {
                 Err(format!(
-                    "SORO_CERTORA_JAR points to missing file {}; set it to certora-prover-8.22.0.jar or pass --quick",
+                    "SORO_CERTORA_JAR points to missing file {}; set it to certora-prover-8.22.0-soro.1.jar or pass --quick",
                     p.display()
                 ))
             };
         }
     }
     let mut candidates = vec![
-        PathBuf::from("target/certora-prover-8.22.0.jar"),
+        PathBuf::from("target/certora-prover-8.22.0-soro.1.jar"),
         PathBuf::from("target/certora-prover.jar"),
     ];
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        candidates.push(dir.join("certora-prover-8.22.0.jar"));
+        candidates.push(dir.join("certora-prover-8.22.0-soro.1.jar"));
         candidates.push(dir.join("certora-prover.jar"));
     }
     if let Ok(home) = std::env::var("HOME") {
         let base = PathBuf::from(home).join(".local/share/soro");
-        candidates.push(base.join("certora-prover-8.22.0.jar"));
+        candidates.push(base.join("certora-prover-8.22.0-soro.1.jar"));
         candidates.push(base.join("certora-prover.jar"));
     }
     for cand in candidates {
@@ -241,7 +241,7 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
         }
     }
     Err(
-        "Certora Prover 8.22.0 JAR not found; set SORO_CERTORA_JAR to certora-prover-8.22.0.jar (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
+        "Certora Prover 8.22.0-soro.1 JAR not found; set SORO_CERTORA_JAR to certora-prover-8.22.0-soro.1.jar (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
             .into(),
     )
 }
@@ -262,7 +262,7 @@ pub fn assumptions(bundle: &Bundle) -> String {
         .count();
     writeln!(
         out,
-        "engine: Certora Prover 8.22.0 (Sunbeam Soroban WASM backend, -smt_useBV)"
+        "engine: Certora Prover 8.22.0-soro.1 (Sunbeam Soroban WASM backend, -smt_useBV)"
     )
     .unwrap();
     writeln!(out, "release_wasm_sha256: {}", bundle.release_sha256).unwrap();
@@ -441,10 +441,10 @@ fn run_prover(
     let mut file = std::fs::File::open(&jar).map_err(|e| e.to_string())?;
     std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
     if format!("{:x}", hash.finalize())
-        != "8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c"
+        != "1cb37e94b3e04347b9bf3612a77b46b704c09366c99b3437c16d406355a47653"
     {
         return Err(
-            "verification incomplete: Certora Prover JAR SHA-256 does not match version 8.22.0"
+            "verification incomplete: Certora Prover JAR SHA-256 does not match version 8.22.0-soro.1"
                 .into(),
         );
     }
@@ -460,6 +460,7 @@ fn run_prover(
     let (status, combined) = run_java(
         Command::new("java")
             .args([
+                "-Dcvt.soroban.wholeQuery=true",
                 "-jar",
                 jar.to_str().ok_or("non-UTF-8 Certora JAR path")?,
                 wasm_path.to_str().ok_or("non-UTF-8 temp WASM path")?,

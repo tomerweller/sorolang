@@ -9,7 +9,7 @@ import Verification from '../../../components/Verification.astro'
 
 ## What the checks establish
 
-Soro verifies compiled Soroban WebAssembly directly with Certora Prover 8.22.0 (`-smt_useBV`). The proofs job checks:
+Soro verifies compiled Soroban WebAssembly directly with Certora Prover 8.22.0-soro.1 (`-smt_useBV`). The proofs job checks:
 
 - **Locked contracts:** `soro verify` runs local host tests, property exploration, static audit and Certora Prover rules, then compares regenerated guarantees against each reviewed `.spec.lock`.
 - **Module policies and reachability:** a guard proof checks non-return when the guard fails. A method postcondition has a separate witness for a successful return under the model assumptions. Check the report for uncovered methods and partial invariants.

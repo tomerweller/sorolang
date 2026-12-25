@@ -178,17 +178,17 @@ jobs:
         id: certora-cache
         with:
           path: &tool-path certora-tools
-          key: certora-8.22.0-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-v3
+          key: certora-8.22.0-soro.1-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-v3
       - if: steps.certora-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p certora-tools/bin
-          curl -fsSL https://github.com/Certora/CertoraProver/releases/download/8.22.0/certora-prover-8.22.0.jar -o certora-tools/certora-prover-8.22.0.jar
+          curl -fsSL https://github.com/tomerweller/CertoraProver/releases/download/8.22.0-soro.1/certora-prover-8.22.0-soro.1.jar -o certora-tools/certora-prover-8.22.0-soro.1.jar
           curl -fsSL https://github.com/Z3Prover/z3/releases/download/z3-4.13.4/z3-4.13.4-x64-glibc-2.35.zip -o certora-tools/z3.zip
           curl -fsSL https://github.com/cvc5/cvc5/releases/download/cvc5-1.5.0/cvc5-Linux-x86_64-static.zip -o certora-tools/cvc5.zip
           cargo install --locked rustfilt@0.2.1 --root certora-tools
       - name: Validate prover and solver archives on every run
         run: |
-          echo '8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c  certora-tools/certora-prover-8.22.0.jar' | sha256sum -c
+          echo '1cb37e94b3e04347b9bf3612a77b46b704c09366c99b3437c16d406355a47653  certora-tools/certora-prover-8.22.0-soro.1.jar' | sha256sum -c
           echo '93f91f9c6f4a00a041c19fc7a74adc1f441c8244ce70d486e19abcd89c6a014b  certora-tools/z3.zip' | sha256sum -c
           unzip -qo -j certora-tools/z3.zip '*/bin/z3' -d certora-tools/bin
           echo '1627d6a1debbb64d1f7ae3659233d8e14e1ac53db22c1f4e5663da8972ddd6a6  certora-tools/cvc5.zip' | sha256sum -c
@@ -213,7 +213,7 @@ jobs:
       - name: Run Certora suite
         run: |
           export PATH="$PWD/certora-tools/bin:$PATH"
-          export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
+          export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.1.jar"
           cargo build --locked
           if [[ '${{ matrix.suite }}' == pausable || '${{ matrix.suite }}' == mutations ]]; then
             export JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3
@@ -223,7 +223,7 @@ jobs:
             java -version
             z3 -version
             cvc5 --version
-            echo "Certora 8.22.0 P28: -smt_useBV -multiAssertCheck -loopIter 4 -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
+            echo "Certora 8.22.0-soro.1 P28: -Dcvt.soroban.wholeQuery=true -smt_useBV -multiAssertCheck -loopIter 4 -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
             sha256sum target/debug/soro tests/verify_ci.py
           fi
           if [[ '${{ matrix.suite }}' == controls ]]; then

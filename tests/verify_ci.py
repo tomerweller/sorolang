@@ -269,8 +269,16 @@ class VerificationFailures(unittest.TestCase):
         )
         self.assertEqual(data["proof"], "incomplete")
         self.assertEqual(data["spec_lock"], "not checked")
-        self.assertIn("certora-prover-8.22.0.jar", error)
+        self.assertIn("certora-prover-8.22.0-soro.1.jar", error)
         self.assertIn("--quick", error)
+
+    def test_wrong_prover_build(self):
+        jar = self.root / "certora-prover-8.22.0-soro.1.jar"
+        jar.write_bytes(b"untrusted build")
+        data, error = self.failure(SORO_CERTORA_JAR=str(jar), PATH=str(self.root))
+        self.assertEqual(data["proof"], "incomplete")
+        self.assertEqual(data["spec_lock"], "not checked")
+        self.assertIn("JAR SHA-256 does not match version 8.22.0-soro.1", error)
 
     def test_changed_lock(self):
         lock = self.root / "tallies.spec.lock"
@@ -367,7 +375,15 @@ class TokenMutations(unittest.TestCase):
         # The temporary copy has no companion file to select protocol 28.
         result = subprocess.run(
             [cli, "verify", source, "--infer", "--protocol", "28"],
-            env={**os.environ, "SORO_KEEP_CERTORA": "1", "TMPDIR": str(root)},
+            env={
+                **os.environ,
+                "SORO_KEEP_CERTORA": "1",
+                "TMPDIR": str(root),
+                # Preserve CI's processor cap. Only SAT can win this extra search.
+                "JAVA_TOOL_OPTIONS": (
+                    os.environ.get("JAVA_TOOL_OPTIONS", "") + " -Dcvt.soroban.smallWitness=true"
+                ).strip(),
+            },
             capture_output=True, text=True,
         )
         print(f"PausableToken mutants: {time.monotonic() - start:.1f}s", flush=True)

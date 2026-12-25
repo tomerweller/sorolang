@@ -62,7 +62,7 @@ Use these fenced-code info strings:
 | `soro api=soro/pause` | Empty fence: list module declarations and public signatures. For `use` fragments, include local function signatures too. |
 
 The [formal verification tutorial](src/content/docs/verification/index.md) uses the
-same checks as the `proofs` CI job (`python3 tests/verify_ci.py` with Certora Prover 8.22.0).
+same checks as the `proofs` CI job (`python3 tests/verify_ci.py` with Certora Prover 8.22.0-soro.1).
 `npm run check` checks Soro examples, not Certora proofs.
 
 `npm run check` also runs the Soro examples in the root and conformance READMEs.

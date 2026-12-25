@@ -2,7 +2,7 @@
 
 Use the [language reference](https://tomerweller.com/sorolang/language/syntax/) to look up
 syntax and the [verification guide](verification.md) to understand how Soro extracts
-guarantees and verifies compiled Soroban WebAssembly directly with Certora Prover 8.22.0.
+guarantees and verifies compiled Soroban WebAssembly directly with Certora Prover 8.22.0-soro.1.
 
 | Question | Start here |
 | --- | --- |

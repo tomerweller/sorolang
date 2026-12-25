@@ -75,7 +75,7 @@ Quick compares an existing .audit.lock. Default and deep also compare .spec.lock
 --bounded-i128 accepts Certora proofs whose symbolic i128 inputs and stored state
 are restricted to [-2^48, 2^48]; without it those claims are reported partial.
 For proofs, install Java 21, z3, cvc5 and rustfilt. Set SORO_CERTORA_JAR to
-the Certora Prover 8.22.0 JAR or put certora-prover-8.22.0.jar in target/.
+the Certora Prover 8.22.0-soro.1 JAR or put certora-prover-8.22.0-soro.1.jar in target/.
 See soro --help model for symbolic coverage limits.
 
 Host verdicts: {}, {}, {}

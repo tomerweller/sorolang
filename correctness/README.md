@@ -8,7 +8,7 @@ witnesses and targeted WASM mutations.
 
 ## Reproduce
 
-Use Python 3.11+, Rust 1.95.0 with `wasm32v1-none`, Stellar CLI 30.0.1, wasm-tools 1.264.0, Java 21, `z3`, `cvc5` and Certora Prover 8.22.0. The [CI workflow](../.github/workflows/ci.yml) pins the tools. From the repository root:
+Use Python 3.11+, Rust 1.95.0 with `wasm32v1-none`, Stellar CLI 30.0.1, wasm-tools 1.264.0, Java 21, `z3`, `cvc5` and Certora Prover 8.22.0-soro.1. The [CI workflow](../.github/workflows/ci.yml) pins the tools. From the repository root:
 
 ```sh
 python3 conformance/build.py
@@ -27,7 +27,7 @@ The Python scripts in this directory resolve repository inputs and `target/` rel
 
 ## What Certora checks
 
-Soro verifies both low-level Soroban bitvector value-tagging primitives (`certora_proves_soroban_tag_primitives` in `tests/certora.rs`) and compiled contract WASMs directly with Certora Prover 8.22.0 (`-smt_useBV`). Contract rules are appended to the unmodified release WASM module without altering any contract function body. See the [verification guide](../spec/verification.md) and run `python3 tests/verify_ci.py` with `SORO_CERTORA_JAR` set to reproduce all locked contract checks independently of the benchmark setup.
+Soro verifies both low-level Soroban bitvector value-tagging primitives (`certora_proves_soroban_tag_primitives` in `tests/certora.rs`) and compiled contract WASMs directly with Certora Prover 8.22.0-soro.1 (`-smt_useBV`). Contract rules are appended to the unmodified release WASM module without altering any contract function body. See the [verification guide](../spec/verification.md) and run `python3 tests/verify_ci.py` with `SORO_CERTORA_JAR` set to reproduce all locked contract checks independently of the benchmark setup.
 
 ## Evidence
 
@@ -56,5 +56,5 @@ Token seed 5, step 1 exposed a mismatch: a transfer without a muxed ID emitted `
 1. Record the full commit hash, reviewer identity, independence from implementation, tool versions and commands. Reproduce the run in a fresh checkout.
 2. Review normalization: the trace comparator substitutes the initial root WASM identity and its code/cache data, preserving TTL. It excludes deployment authorization and implementation diagnostics other than calls/returns. Inspect failures, rollback and whether any real divergence could be hidden. Resource use is measured separately.
 3. Challenge the oracles, generated input diversity, mock authorization outside C4, and mutant assertions. Check the intentional multiswap difference on undecodable successful receipts. Dedicated Rust tests cover nested ABI validation at entry points, unpack, storage reads and casts; arbitrary contract generation and every SDK feature remain outside this corpus.
-4. Review the Certora verification bundle preservation checks, small-`i128` domain assumptions and explicitly skipped host calls in `src/certora/mod.rs`. Certora Prover 8.22.0's Sunbeam Soroban host model and SMT solvers are trusted for the properties they discharge.
+4. Review the Certora verification bundle preservation checks, small-`i128` domain assumptions and explicitly skipped host calls in `src/certora/mod.rs`. Certora Prover 8.22.0-soro.1's Sunbeam Soroban host model and SMT solvers are trusted for the properties they discharge.
 5. Publish severity, reproduction and expected/observed behavior for each finding. Link fixes and independent retests on any replacement revision. Explicitly state whether critical findings remain. A green build or compiler-author self-review cannot close C10.

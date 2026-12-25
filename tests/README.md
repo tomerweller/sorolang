@@ -18,7 +18,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for the [Stellar and OpenZeppelin inventories](../conformance/README.md#native-soro-tests) |
 | `conformance` | Soro scenarios by default; paired optimized Rust WASM with the [comparison setup](../conformance/README.md) |
 | `correctness` | Arithmetic and branching by default. Opt in to signed authorization, [Blend](../examples/blend/), [AMM](../conformance/README.md#soroswap-and-aquarius) and [protocol](../conformance/README.md#reflector-and-soroban-governor) comparisons, plus [generated and differential checks](../correctness/README.md) |
-| `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
+| `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0-soro.1 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
 
 The paired invocation tests live in the library. Run them with `--lib` and
 `--ignored` after building the [reference artifacts](../conformance/README.md).
@@ -43,10 +43,17 @@ Start with `cargo test --locked`. Add the relevant rows below from the repositor
 
 ## Check the local prover environment
 
-Use Java 21, Certora Prover 8.22.0, Z3 4.13.4, cvc5 1.5.0 and rustfilt
+Use Java 21, Certora Prover 8.22.0-soro.1, Z3 4.13.4, cvc5 1.5.0 and rustfilt
 0.2.1. See the [CI workflow](../.github/workflows/ci.yml) for the pinned
 downloads and SHA-256 checks. Put the JAR in `certora-tools/` and the three
 native executables in `certora-tools/bin/` as in CI.
+
+Download the [Soro fork](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.1)
+with `gh release download 8.22.0-soro.1 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.1.jar -D certora-tools`.
+Soro enables `-Dcvt.soroban.wholeQuery=true`. `TokenMutations` also sets
+`-Dcvt.soroban.smallWitness=true` to search for counterexamples on small
+ledgers alongside the unrestricted solver. Only the unrestricted query
+can prove a property.
 
 Check the environment **inside Cargo's test process**. A version manager's
 shim can change `PATH` when launching Cargo, or fail to find a project-local
@@ -61,7 +68,7 @@ proofs. Use the same shell for the checks in the table above.
 
 ```sh
 export PATH="$PWD/certora-tools/bin:${JAVA_HOME:?}/bin:${RUST_BIN:?}:/usr/bin:/bin"
-export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0.jar"
+export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.1.jar"
 mkdir -p target
 export TMPDIR="$(mktemp -d "$PWD/target/prover.XXXXXXXX")"
 cat > "$TMPDIR/preflight" <<'SH'
@@ -74,7 +81,7 @@ probe() {
         sha256sum "$path"
         "$path" --version
     done
-    echo "8eaaaf21017e9a58697d55d7a4c3a470736771a85325a21988d568ff67e9091c  $SORO_CERTORA_JAR" | sha256sum -c
+    echo "1cb37e94b3e04347b9bf3612a77b46b704c09366c99b3437c16d406355a47653  $SORO_CERTORA_JAR" | sha256sum -c
 }
 probe
 (cd "$(mktemp -d "$TMPDIR/check.XXXXXXXX")" && probe)

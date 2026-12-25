@@ -1,6 +1,6 @@
 // Certora: 4/4 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Old {
-    // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
+    // Soroban 30; Certora 8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
 
     init(admin: Address) {
@@ -28,4 +28,4 @@ requirements { // Evidence collected separately from proofs.
     runtime version: ensures event_count() == 0 // inferred
     runtime version: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:8a55331ac5e400008441246fc235f8f8d2befdc0fc8210f957aa51f289dbdb78
+// obligations: sha256:a3207b85ae6bd3d1dae10e2a56ab17c21e3fd446fbd19c44389f517ace05c138

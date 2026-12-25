@@ -1,6 +1,6 @@
 // Certora: 7/7 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Swap {
-    // Soroban 30; Certora 8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
+    // Soroban 30; Certora 8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
     rule positive_refunds(a: Address, b: Address, x: Address, y: Address, offer_a: i128, min_b: i128, offer_b: i128, min_a: i128) { call swap(a, b, x, y, offer_a, min_b, offer_b, min_a); satisfy (((min_a > 0) && (min_b > 0)) && (offer_a > min_a)) && (offer_b > min_b) } // explicit
 
@@ -20,4 +20,4 @@ requirements { // Evidence collected separately from proofs.
     runtime swap: ensures auth_count() == 2 // inferred
     runtime swap: ensures event_count() == 0 // inferred
 }
-// obligations: sha256:837fcec5683414ccaa66f408fcd4be0bbf142b2aa4f1aa3a44e2e35b4c942387
+// obligations: sha256:63c57cf9ddc030a2422a1feaa9def1c7849435601adb840d2a8cc23c659d07ad
