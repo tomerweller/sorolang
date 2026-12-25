@@ -45,7 +45,7 @@ two modules. The report shows the effects of the functions after expansion.
    the checked IR: explicit [specifications](spec.rs), module policy guards,
    standard profiles and bounded symbolic inference, plus canonical `.spec.lock`
    rendering and host runtime observations.
-6. [certora.rs](certora.rs) attaches Certora Prover WASM verification rules and
+6. [Certora integration](certora/mod.rs) attaches Certora Prover WASM verification rules and
    reachability witnesses to the unmodified release WASM module (verifying
    section and body preservation) and runs Certora Prover 8.22.0 (`-smt_useBV`).
 

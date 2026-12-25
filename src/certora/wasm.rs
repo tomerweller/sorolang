@@ -1,23 +1,25 @@
 //! Decode, relocate and check preservation of release code and memory.
 use super::{RULE_DATA_BASE, RULE_SCRATCH};
 use std::collections::BTreeMap;
+use wasm_encoder::reencode::{self, Reencode};
 use wasm_encoder::{
-    BlockType, CodeSection, ConstExpr, CustomSection, DataSection, EntityType, ExportKind,
-    ExportSection, Function, FunctionSection, GlobalSection, GlobalType, Instruction as I, MemArg,
-    MemArgTarget, MemorySection, MemoryType, Module, TypeSection, ValType,
+    CodeSection, ConstExpr, CustomSection, DataSection, EntityType, ExportKind, ExportSection,
+    Function, FunctionSection, GlobalSection, GlobalType, MemorySection, MemoryType, Module,
+    TypeSection, ValType,
 };
 use wasmparser::{ExternalKind, Operator, Parser, Payload, Validator};
 
-type WasmBody = (Vec<(u32, ValType)>, Vec<Operator<'static>>);
+type WasmBody<'a> = (Vec<(u32, ValType)>, Vec<Operator<'a>>);
 
-pub(super) struct ParsedModule {
+#[derive(Default)]
+pub(super) struct ParsedModule<'a> {
     pub(super) types: Vec<(Vec<ValType>, Vec<ValType>)>,
     pub(super) imports: Vec<(String, String, u32)>,
     func_types: Vec<u32>,
     memories: Vec<(u64, Option<u64>)>,
     globals: Vec<(ValType, bool, i32)>,
     pub(super) exports: Vec<(String, ExternalKind, u32)>,
-    bodies: Vec<WasmBody>,
+    bodies: Vec<WasmBody<'a>>,
     data: Vec<(u32, i32, Vec<u8>)>,
     custom: Vec<(String, Vec<u8>)>,
 }
@@ -34,43 +36,58 @@ fn convert_valtype(ty: wasmparser::ValType) -> std::result::Result<ValType, Stri
     }
 }
 
-pub(super) fn parse_module(bytes: &[u8]) -> std::result::Result<ParsedModule, String> {
-    let mut parsed = ParsedModule {
-        types: vec![],
-        imports: vec![],
-        func_types: vec![],
-        memories: vec![],
-        globals: vec![],
-        exports: vec![],
-        bodies: vec![],
-        data: vec![],
-        custom: vec![],
-    };
+fn i32_initializer(expr: wasmparser::ConstExpr<'_>, context: &str) -> Result<i32, String> {
+    let mut ops = expr.get_operators_reader();
+    let mut read = || ops.read().map_err(|e| e.to_string());
+    match (read()?, read()?) {
+        (Operator::I32Const { value }, Operator::End) => Ok(value),
+        _ => Err(format!(
+            "unsupported {context}: expected a single i32.const"
+        )),
+    }
+}
+
+// Assembly retains only parameter and result types. Reject declarations whose
+// other properties would disappear before the preservation check.
+fn plain_function(ty: &wasmparser::SubType) -> Result<&wasmparser::FuncType, String> {
+    match ty {
+        wasmparser::SubType {
+            is_final: true,
+            supertype_idxs,
+            composite_type:
+                wasmparser::CompositeType {
+                    inner: wasmparser::CompositeInnerType::Func(func),
+                    shared: false,
+                    descriptor_idx: None,
+                    describes_idx: None,
+                },
+        } if supertype_idxs.is_empty() => Ok(func),
+        _ => Err(format!("unsupported WASM type declaration: {ty:?}")),
+    }
+}
+
+pub(super) fn parse_module(bytes: &[u8]) -> Result<ParsedModule<'_>, String> {
+    let mut parsed = ParsedModule::default();
     for payload in Parser::new(0).parse_all(bytes) {
         match payload.map_err(|e| e.to_string())? {
             Payload::TypeSection(reader) => {
+                let convert = |types: &[wasmparser::ValType]| {
+                    types
+                        .iter()
+                        .copied()
+                        .map(convert_valtype)
+                        .collect::<Result<Vec<_>, _>>()
+                };
                 for group in reader {
-                    for ty in group.map_err(|e| e.to_string())?.into_types() {
-                        match ty.composite_type.inner {
-                            wasmparser::CompositeInnerType::Func(func) => {
-                                let params = func
-                                    .params()
-                                    .iter()
-                                    .copied()
-                                    .map(convert_valtype)
-                                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                                let results = func
-                                    .results()
-                                    .iter()
-                                    .copied()
-                                    .map(convert_valtype)
-                                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                                parsed.types.push((params, results));
-                            }
-                            other => {
-                                return Err(format!("unsupported composite type: {other:?}"));
-                            }
-                        }
+                    let group = group.map_err(|e| e.to_string())?;
+                    if group.is_explicit_rec_group() {
+                        return Err("unsupported explicit WASM recursion group".into());
+                    }
+                    for ty in group.types() {
+                        let func = plain_function(ty)?;
+                        parsed
+                            .types
+                            .push((convert(func.params())?, convert(func.results())?));
                     }
                 }
             }
@@ -95,18 +112,20 @@ pub(super) fn parse_module(bytes: &[u8]) -> std::result::Result<ParsedModule, St
             Payload::MemorySection(reader) => {
                 for mem in reader {
                     let mem = mem.map_err(|e| e.to_string())?;
+                    if mem.memory64 || mem.shared || mem.page_size_log2.is_some() {
+                        return Err(format!("unsupported WASM memory: {mem:?}"));
+                    }
                     parsed.memories.push((mem.initial, mem.maximum));
                 }
             }
             Payload::GlobalSection(reader) => {
                 for g in reader {
                     let g = g.map_err(|e| e.to_string())?;
+                    if g.ty.shared {
+                        return Err("unsupported shared WASM global".into());
+                    }
                     let ty = convert_valtype(g.ty.content_type)?;
-                    let mut init = g.init_expr.get_operators_reader();
-                    let val = match init.read().map_err(|e| e.to_string())? {
-                        Operator::I32Const { value } => value,
-                        other => return Err(format!("unsupported global init: {other:?}")),
-                    };
+                    let val = i32_initializer(g.init_expr, "global init")?;
                     parsed.globals.push((ty, g.ty.mutable, val));
                 }
             }
@@ -125,8 +144,8 @@ pub(super) fn parse_module(bytes: &[u8]) -> std::result::Result<ParsedModule, St
                 let mut ops = vec![];
                 for op in body.get_operators_reader().map_err(|e| e.to_string())? {
                     let op = op.map_err(|e| e.to_string())?;
-                    // Soro emits no branch tables or references; assert none sneak in.
-                    ops.push(clone_static_op(&op)?);
+                    check_operator(&op)?;
+                    ops.push(op);
                 }
                 parsed.bodies.push((locals, ops));
             }
@@ -138,11 +157,7 @@ pub(super) fn parse_module(bytes: &[u8]) -> std::result::Result<ParsedModule, St
                             memory_index,
                             offset_expr,
                         } => {
-                            let mut ops = offset_expr.get_operators_reader();
-                            let off = match ops.read().map_err(|e| e.to_string())? {
-                                Operator::I32Const { value } => value,
-                                other => return Err(format!("unsupported data offset: {other:?}")),
-                            };
+                            let off = i32_initializer(offset_expr, "data offset")?;
                             parsed.data.push((memory_index, off, seg.data.to_vec()));
                         }
                         wasmparser::DataKind::Passive => {
@@ -161,263 +176,96 @@ pub(super) fn parse_module(bytes: &[u8]) -> std::result::Result<ParsedModule, St
     Ok(parsed)
 }
 
-fn clone_static_op(op: &Operator<'_>) -> std::result::Result<Operator<'static>, String> {
-    macro_rules! copy_ops {
-        ($($pat:pat => $out:expr),* $(,)?) => {
-            match *op {
-                $($pat => Ok($out),)*
-                ref other => Err(format!("unsupported WASM operator during instrumentation: {other:?}")),
+// Reencode can translate many more instructions than the verifier models.
+// Enforce the subset even for bundles that do not need rule memory.
+fn check_operator(op: &Operator<'_>) -> Result<(), String> {
+    use Operator::*;
+    match *op {
+        Block { blockty } | Loop { blockty } | If { blockty } => {
+            if let wasmparser::BlockType::Type(ty) = blockty {
+                convert_valtype(ty)?;
             }
-        };
+        }
+        I32Load { memarg }
+        | I64Load { memarg }
+        | I32Load8U { memarg }
+        | I32Load8S { memarg }
+        | I32Load16U { memarg }
+        | I32Load16S { memarg }
+        | I64Load8U { memarg }
+        | I64Load8S { memarg }
+        | I64Load16U { memarg }
+        | I64Load16S { memarg }
+        | I64Load32U { memarg }
+        | I64Load32S { memarg }
+        | I32Store { memarg }
+        | I64Store { memarg }
+        | I32Store8 { memarg }
+        | I32Store16 { memarg }
+        | I64Store8 { memarg }
+        | I64Store16 { memarg }
+        | I64Store32 { memarg } => {
+            if !matches!(memarg.target, wasmparser::MemArgTarget::Memory(_))
+                || memarg.ordering.is_some()
+            {
+                return Err(format!("unsupported WASM memory argument: {memarg:?}"));
+            }
+        }
+        Unreachable | Nop | Else | End | Br { .. } | BrIf { .. } | Return | Call { .. } => {}
+        Drop | LocalSet { .. } | GlobalSet { .. } | I32Const { .. } | I64Const { .. } => {}
+        MemoryGrow { .. } | MemoryCopy { .. } | MemoryFill { .. } => {}
+        _ => {
+            scalar_inputs(op)?;
+        }
     }
-    copy_ops! {
-        Operator::Unreachable => Operator::Unreachable,
-        Operator::Nop => Operator::Nop,
-        Operator::Block { blockty } => Operator::Block { blockty },
-        Operator::Loop { blockty } => Operator::Loop { blockty },
-        Operator::If { blockty } => Operator::If { blockty },
-        Operator::Else => Operator::Else,
-        Operator::End => Operator::End,
-        Operator::Br { relative_depth } => Operator::Br { relative_depth },
-        Operator::BrIf { relative_depth } => Operator::BrIf { relative_depth },
-        Operator::Return => Operator::Return,
-        Operator::Call { function_index } => Operator::Call { function_index },
-        Operator::Drop => Operator::Drop,
-        Operator::Select => Operator::Select,
-        Operator::LocalGet { local_index } => Operator::LocalGet { local_index },
-        Operator::LocalSet { local_index } => Operator::LocalSet { local_index },
-        Operator::LocalTee { local_index } => Operator::LocalTee { local_index },
-        Operator::GlobalGet { global_index } => Operator::GlobalGet { global_index },
-        Operator::GlobalSet { global_index } => Operator::GlobalSet { global_index },
-        Operator::I32Load { memarg } => Operator::I32Load { memarg },
-        Operator::I64Load { memarg } => Operator::I64Load { memarg },
-        Operator::I32Load8U { memarg } => Operator::I32Load8U { memarg },
-        Operator::I32Load8S { memarg } => Operator::I32Load8S { memarg },
-        Operator::I32Load16U { memarg } => Operator::I32Load16U { memarg },
-        Operator::I32Load16S { memarg } => Operator::I32Load16S { memarg },
-        Operator::I64Load8U { memarg } => Operator::I64Load8U { memarg },
-        Operator::I64Load8S { memarg } => Operator::I64Load8S { memarg },
-        Operator::I64Load16U { memarg } => Operator::I64Load16U { memarg },
-        Operator::I64Load16S { memarg } => Operator::I64Load16S { memarg },
-        Operator::I64Load32U { memarg } => Operator::I64Load32U { memarg },
-        Operator::I64Load32S { memarg } => Operator::I64Load32S { memarg },
-        Operator::I32Store { memarg } => Operator::I32Store { memarg },
-        Operator::I64Store { memarg } => Operator::I64Store { memarg },
-        Operator::I32Store8 { memarg } => Operator::I32Store8 { memarg },
-        Operator::I32Store16 { memarg } => Operator::I32Store16 { memarg },
-        Operator::I64Store8 { memarg } => Operator::I64Store8 { memarg },
-        Operator::I64Store16 { memarg } => Operator::I64Store16 { memarg },
-        Operator::I64Store32 { memarg } => Operator::I64Store32 { memarg },
-        Operator::MemorySize { mem } => Operator::MemorySize { mem },
-        Operator::MemoryGrow { mem } => Operator::MemoryGrow { mem },
-        Operator::MemoryCopy { dst_mem, src_mem } => Operator::MemoryCopy { dst_mem, src_mem },
-        Operator::MemoryFill { mem } => Operator::MemoryFill { mem },
-        Operator::I32Const { value } => Operator::I32Const { value },
-        Operator::I64Const { value } => Operator::I64Const { value },
-        Operator::I32Eqz => Operator::I32Eqz,
-        Operator::I32Eq => Operator::I32Eq,
-        Operator::I32Ne => Operator::I32Ne,
-        Operator::I32LtS => Operator::I32LtS,
-        Operator::I32LtU => Operator::I32LtU,
-        Operator::I32GtS => Operator::I32GtS,
-        Operator::I32GtU => Operator::I32GtU,
-        Operator::I32LeS => Operator::I32LeS,
-        Operator::I32LeU => Operator::I32LeU,
-        Operator::I32GeS => Operator::I32GeS,
-        Operator::I32GeU => Operator::I32GeU,
-        Operator::I64Eqz => Operator::I64Eqz,
-        Operator::I64Eq => Operator::I64Eq,
-        Operator::I64Ne => Operator::I64Ne,
-        Operator::I64LtS => Operator::I64LtS,
-        Operator::I64LtU => Operator::I64LtU,
-        Operator::I64GtS => Operator::I64GtS,
-        Operator::I64GtU => Operator::I64GtU,
-        Operator::I64LeS => Operator::I64LeS,
-        Operator::I64LeU => Operator::I64LeU,
-        Operator::I64GeS => Operator::I64GeS,
-        Operator::I64GeU => Operator::I64GeU,
-        Operator::I32Clz => Operator::I32Clz,
-        Operator::I32Ctz => Operator::I32Ctz,
-        Operator::I32Popcnt => Operator::I32Popcnt,
-        Operator::I32Add => Operator::I32Add,
-        Operator::I32Sub => Operator::I32Sub,
-        Operator::I32Mul => Operator::I32Mul,
-        Operator::I32DivS => Operator::I32DivS,
-        Operator::I32DivU => Operator::I32DivU,
-        Operator::I32RemS => Operator::I32RemS,
-        Operator::I32RemU => Operator::I32RemU,
-        Operator::I32And => Operator::I32And,
-        Operator::I32Or => Operator::I32Or,
-        Operator::I32Xor => Operator::I32Xor,
-        Operator::I32Shl => Operator::I32Shl,
-        Operator::I32ShrS => Operator::I32ShrS,
-        Operator::I32ShrU => Operator::I32ShrU,
-        Operator::I32Rotl => Operator::I32Rotl,
-        Operator::I32Rotr => Operator::I32Rotr,
-        Operator::I64Clz => Operator::I64Clz,
-        Operator::I64Ctz => Operator::I64Ctz,
-        Operator::I64Popcnt => Operator::I64Popcnt,
-        Operator::I64Add => Operator::I64Add,
-        Operator::I64Sub => Operator::I64Sub,
-        Operator::I64Mul => Operator::I64Mul,
-        Operator::I64DivS => Operator::I64DivS,
-        Operator::I64DivU => Operator::I64DivU,
-        Operator::I64RemS => Operator::I64RemS,
-        Operator::I64RemU => Operator::I64RemU,
-        Operator::I64And => Operator::I64And,
-        Operator::I64Or => Operator::I64Or,
-        Operator::I64Xor => Operator::I64Xor,
-        Operator::I64Shl => Operator::I64Shl,
-        Operator::I64ShrS => Operator::I64ShrS,
-        Operator::I64ShrU => Operator::I64ShrU,
-        Operator::I64Rotl => Operator::I64Rotl,
-        Operator::I64Rotr => Operator::I64Rotr,
-        Operator::I32WrapI64 => Operator::I32WrapI64,
-        Operator::I64ExtendI32S => Operator::I64ExtendI32S,
-        Operator::I64ExtendI32U => Operator::I64ExtendI32U,
+    Ok(())
+}
+
+// These operators each leave one value of unknown provenance on the stack.
+fn scalar_inputs(op: &Operator<'_>) -> Result<usize, String> {
+    use Operator::*;
+    match op {
+        LocalGet { .. } | GlobalGet { .. } | MemorySize { .. } => Ok(0),
+        LocalTee { .. } | I32Eqz | I64Eqz | I32WrapI64 | I64ExtendI32S | I64ExtendI32U => Ok(1),
+        I32Clz | I32Ctz | I32Popcnt | I64Clz | I64Ctz | I64Popcnt => Ok(1),
+        I32Eq | I32Ne | I32LtS | I32LtU | I32GtS | I32GtU | I32LeS | I32LeU | I32GeS | I32GeU => {
+            Ok(2)
+        }
+        I64Eq | I64Ne | I64LtS | I64LtU | I64GtS | I64GtU | I64LeS | I64LeU | I64GeS | I64GeU => {
+            Ok(2)
+        }
+        I32Add | I32Sub | I32Mul | I32DivS | I32DivU | I32RemS | I32RemU => Ok(2),
+        I32And | I32Or | I32Xor | I32Shl | I32ShrS | I32ShrU | I32Rotl | I32Rotr => Ok(2),
+        I64Add | I64Sub | I64Mul | I64DivS | I64DivU | I64RemS | I64RemU => Ok(2),
+        I64And | I64Or | I64Xor | I64Shl | I64ShrS | I64ShrU | I64Rotl | I64Rotr => Ok(2),
+        Select => Ok(3),
+        _ => Err(format!(
+            "unsupported WASM operator during instrumentation: {op:?}"
+        )),
     }
 }
 
-fn memarg(m: wasmparser::MemArg) -> std::result::Result<MemArg, String> {
-    let target = match m.target {
-        wasmparser::MemArgTarget::Memory(i) => MemArgTarget::Memory(i),
-        other => return Err(format!("unsupported memarg target: {other:?}")),
-    };
-    Ok(MemArg {
-        offset: m.offset,
-        align: m.align as u32,
-        target,
-        ordering: None,
-    })
-}
-
-fn block_type(bt: wasmparser::BlockType) -> std::result::Result<BlockType, String> {
-    match bt {
-        wasmparser::BlockType::Empty => Ok(BlockType::Empty),
-        wasmparser::BlockType::Type(ty) => Ok(BlockType::Result(convert_valtype(ty)?)),
-        wasmparser::BlockType::FuncType(i) => Ok(BlockType::FunctionType(i)),
-    }
-}
-
-fn encode_op(
-    op: &Operator<'static>,
+struct Relocate {
     orig_imports: u32,
     shift: u32,
-) -> std::result::Result<I<'static>, String> {
-    Ok(match *op {
-        Operator::Unreachable => I::Unreachable,
-        Operator::Nop => I::Nop,
-        Operator::Block { blockty } => I::Block(block_type(blockty)?),
-        Operator::Loop { blockty } => I::Loop(block_type(blockty)?),
-        Operator::If { blockty } => I::If(block_type(blockty)?),
-        Operator::Else => I::Else,
-        Operator::End => I::End,
-        Operator::Br { relative_depth } => I::Br(relative_depth),
-        Operator::BrIf { relative_depth } => I::BrIf(relative_depth),
-        Operator::Return => I::Return,
-        Operator::Call { function_index } => {
-            let idx = if function_index < orig_imports {
-                function_index
-            } else {
-                function_index + shift
-            };
-            I::Call(idx)
+}
+
+impl Relocate {
+    fn index(&self, index: u32) -> u32 {
+        if index < self.orig_imports {
+            index
+        } else {
+            index + self.shift
         }
-        Operator::Drop => I::Drop,
-        Operator::Select => I::Select,
-        Operator::LocalGet { local_index } => I::LocalGet(local_index),
-        Operator::LocalSet { local_index } => I::LocalSet(local_index),
-        Operator::LocalTee { local_index } => I::LocalTee(local_index),
-        Operator::GlobalGet { global_index } => I::GlobalGet(global_index),
-        Operator::GlobalSet { global_index } => I::GlobalSet(global_index),
-        Operator::I32Load { memarg: m } => I::I32Load(memarg(m)?),
-        Operator::I64Load { memarg: m } => I::I64Load(memarg(m)?),
-        Operator::I32Load8U { memarg: m } => I::I32Load8U(memarg(m)?),
-        Operator::I32Load8S { memarg: m } => I::I32Load8S(memarg(m)?),
-        Operator::I32Load16U { memarg: m } => I::I32Load16U(memarg(m)?),
-        Operator::I32Load16S { memarg: m } => I::I32Load16S(memarg(m)?),
-        Operator::I64Load8U { memarg: m } => I::I64Load8U(memarg(m)?),
-        Operator::I64Load8S { memarg: m } => I::I64Load8S(memarg(m)?),
-        Operator::I64Load16U { memarg: m } => I::I64Load16U(memarg(m)?),
-        Operator::I64Load16S { memarg: m } => I::I64Load16S(memarg(m)?),
-        Operator::I64Load32U { memarg: m } => I::I64Load32U(memarg(m)?),
-        Operator::I64Load32S { memarg: m } => I::I64Load32S(memarg(m)?),
-        Operator::I32Store { memarg: m } => I::I32Store(memarg(m)?),
-        Operator::I64Store { memarg: m } => I::I64Store(memarg(m)?),
-        Operator::I32Store8 { memarg: m } => I::I32Store8(memarg(m)?),
-        Operator::I32Store16 { memarg: m } => I::I32Store16(memarg(m)?),
-        Operator::I64Store8 { memarg: m } => I::I64Store8(memarg(m)?),
-        Operator::I64Store16 { memarg: m } => I::I64Store16(memarg(m)?),
-        Operator::I64Store32 { memarg: m } => I::I64Store32(memarg(m)?),
-        Operator::MemorySize { mem } => I::MemorySize(mem),
-        Operator::MemoryGrow { mem } => I::MemoryGrow(mem),
-        Operator::MemoryCopy { dst_mem, src_mem } => I::MemoryCopy { dst_mem, src_mem },
-        Operator::MemoryFill { mem } => I::MemoryFill(mem),
-        Operator::I32Const { value } => I::I32Const(value),
-        Operator::I64Const { value } => I::I64Const(value),
-        Operator::I32Eqz => I::I32Eqz,
-        Operator::I32Eq => I::I32Eq,
-        Operator::I32Ne => I::I32Ne,
-        Operator::I32LtS => I::I32LtS,
-        Operator::I32LtU => I::I32LtU,
-        Operator::I32GtS => I::I32GtS,
-        Operator::I32GtU => I::I32GtU,
-        Operator::I32LeS => I::I32LeS,
-        Operator::I32LeU => I::I32LeU,
-        Operator::I32GeS => I::I32GeS,
-        Operator::I32GeU => I::I32GeU,
-        Operator::I64Eqz => I::I64Eqz,
-        Operator::I64Eq => I::I64Eq,
-        Operator::I64Ne => I::I64Ne,
-        Operator::I64LtS => I::I64LtS,
-        Operator::I64LtU => I::I64LtU,
-        Operator::I64GtS => I::I64GtS,
-        Operator::I64GtU => I::I64GtU,
-        Operator::I64LeS => I::I64LeS,
-        Operator::I64LeU => I::I64LeU,
-        Operator::I64GeS => I::I64GeS,
-        Operator::I64GeU => I::I64GeU,
-        Operator::I32Clz => I::I32Clz,
-        Operator::I32Ctz => I::I32Ctz,
-        Operator::I32Popcnt => I::I32Popcnt,
-        Operator::I32Add => I::I32Add,
-        Operator::I32Sub => I::I32Sub,
-        Operator::I32Mul => I::I32Mul,
-        Operator::I32DivS => I::I32DivS,
-        Operator::I32DivU => I::I32DivU,
-        Operator::I32RemS => I::I32RemS,
-        Operator::I32RemU => I::I32RemU,
-        Operator::I32And => I::I32And,
-        Operator::I32Or => I::I32Or,
-        Operator::I32Xor => I::I32Xor,
-        Operator::I32Shl => I::I32Shl,
-        Operator::I32ShrS => I::I32ShrS,
-        Operator::I32ShrU => I::I32ShrU,
-        Operator::I32Rotl => I::I32Rotl,
-        Operator::I32Rotr => I::I32Rotr,
-        Operator::I64Clz => I::I64Clz,
-        Operator::I64Ctz => I::I64Ctz,
-        Operator::I64Popcnt => I::I64Popcnt,
-        Operator::I64Add => I::I64Add,
-        Operator::I64Sub => I::I64Sub,
-        Operator::I64Mul => I::I64Mul,
-        Operator::I64DivS => I::I64DivS,
-        Operator::I64DivU => I::I64DivU,
-        Operator::I64RemS => I::I64RemS,
-        Operator::I64RemU => I::I64RemU,
-        Operator::I64And => I::I64And,
-        Operator::I64Or => I::I64Or,
-        Operator::I64Xor => I::I64Xor,
-        Operator::I64Shl => I::I64Shl,
-        Operator::I64ShrS => I::I64ShrS,
-        Operator::I64ShrU => I::I64ShrU,
-        Operator::I64Rotl => I::I64Rotl,
-        Operator::I64Rotr => I::I64Rotr,
-        Operator::I32WrapI64 => I::I32WrapI64,
-        Operator::I64ExtendI32S => I::I64ExtendI32S,
-        Operator::I64ExtendI32U => I::I64ExtendI32U,
-        ref other => return Err(format!("cannot reencode operator: {other:?}")),
-    })
+    }
+}
+
+impl Reencode for Relocate {
+    type Error = std::convert::Infallible;
+
+    fn function_index(&mut self, index: u32) -> Result<u32, reencode::Error<Self::Error>> {
+        Ok(self.index(index))
+    }
 }
 
 /// One additional verifier or Soroban function import: module, field,
@@ -469,20 +317,15 @@ pub fn instrument_sunbeam(
         }
         ids.push(*id);
     }
+    let relocate = Relocate {
+        orig_imports: parsed.imports.len() as u32,
+        shift: added.len() as u32,
+    };
     let entries = parsed
         .exports
         .iter()
-        .filter_map(|(name, kind, id)| {
-            if *kind != ExternalKind::Func {
-                return None;
-            }
-            let shifted = if (*id as usize) < parsed.imports.len() {
-                *id
-            } else {
-                *id + added.len() as u32
-            };
-            Some((name.clone(), shifted))
-        })
+        .filter(|(_, kind, _)| *kind == ExternalKind::Func)
+        .map(|(name, _, id)| (name.clone(), relocate.index(*id)))
         .collect();
     let rules = build(&entries, &ids);
     if rules.is_empty() {
@@ -492,7 +335,7 @@ pub fn instrument_sunbeam(
 }
 
 pub(super) fn assemble(
-    parsed: &ParsedModule,
+    parsed: &ParsedModule<'_>,
     extra_imports: &[HarnessImport],
     rule_bodies: Vec<HarnessRule>,
     rule_data: Vec<u8>,
@@ -500,6 +343,10 @@ pub(super) fn assemble(
 ) -> std::result::Result<Vec<u8>, String> {
     let orig_import_count = parsed.imports.len() as u32;
     let shift = extra_imports.len() as u32;
+    let mut relocate = Relocate {
+        orig_imports: orig_import_count,
+        shift,
+    };
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut type_map: BTreeMap<(Vec<ValType>, Vec<ValType>), u32> = BTreeMap::new();
@@ -586,14 +433,7 @@ pub(super) fn assemble(
     let mut exports = ExportSection::new();
     for (name, kind, idx) in &parsed.exports {
         let (ek, shifted) = match kind {
-            ExternalKind::Func => (
-                ExportKind::Func,
-                if *idx < orig_import_count {
-                    *idx
-                } else {
-                    *idx + shift
-                },
-            ),
+            ExternalKind::Func => (ExportKind::Func, relocate.index(*idx)),
             ExternalKind::Memory => (ExportKind::Memory, *idx),
             ExternalKind::Global => (ExportKind::Global, *idx),
             ExternalKind::Table => (ExportKind::Table, *idx),
@@ -613,7 +453,11 @@ pub(super) fn assemble(
     for (locals, ops) in &parsed.bodies {
         let mut body = Function::new(locals.iter().copied());
         for op in ops {
-            body.instruction(&encode_op(op, orig_import_count, shift)?);
+            body.instruction(
+                &relocate
+                    .instruction(op.clone())
+                    .map_err(|e| e.to_string())?,
+            );
         }
         code.function(&body);
     }
@@ -644,7 +488,7 @@ pub(super) fn assemble(
     Validator::new()
         .validate_all(&wasm)
         .map_err(|e| format!("generated Certora WASM failed validation: {e}"))?;
-    verify_unmodified_preservation(parsed, &wasm, orig_import_count, shift)?;
+    verify_unmodified_preservation(parsed, &wasm, shift)?;
 
     Ok(wasm)
 }
@@ -820,7 +664,7 @@ fn host_buffers_must_end_before_rule_memory() {
 /// Prove that no data segment or instruction in the release module can overlap
 /// the Certora rule memory range `[RULE_DATA_BASE, 65536)`, or fail closed.
 pub(super) fn verify_rule_memory_isolation(
-    parsed: &ParsedModule,
+    parsed: &ParsedModule<'_>,
     rule_data: &[u8],
 ) -> std::result::Result<(), String> {
     if (RULE_DATA_BASE as u64) + (rule_data.len() as u64) > (RULE_SCRATCH as u64) {
@@ -853,7 +697,7 @@ pub(super) fn verify_rule_memory_isolation(
         let mut stack: Vec<Option<i64>> = vec![];
         // Operands below a construct are out of its reach. Restore them when
         // it ends, whatever unreachable code inside appeared to consume.
-        let mut open: Vec<(Vec<Option<i64>>, bool)> = vec![];
+        let mut open: Vec<(Vec<Option<i64>>, usize)> = vec![];
         for op in ops {
             match op {
                 Operator::If { blockty }
@@ -862,10 +706,21 @@ pub(super) fn verify_rule_memory_isolation(
                     if matches!(op, Operator::If { .. }) {
                         stack.pop();
                     }
-                    open.push((
-                        stack.clone(),
-                        !matches!(blockty, wasmparser::BlockType::Empty),
-                    ));
+                    let results = match blockty {
+                        wasmparser::BlockType::Empty => 0,
+                        wasmparser::BlockType::Type(_) => 1,
+                        wasmparser::BlockType::FuncType(idx) => {
+                            match parsed.types.get(*idx as usize) {
+                                Some((params, results)) if params.is_empty() => results.len(),
+                                _ => {
+                                    return Err(format!(
+                                        "cannot isolate Certora rule memory across unsupported block type {idx} in function {body_idx}"
+                                    ));
+                                }
+                            }
+                        }
+                    };
+                    open.push((stack.clone(), results));
                 }
                 Operator::Else => {
                     if let Some((below, _)) = open.last() {
@@ -873,11 +728,9 @@ pub(super) fn verify_rule_memory_isolation(
                     }
                 }
                 Operator::End => {
-                    if let Some((below, result)) = open.pop() {
+                    if let Some((below, results)) = open.pop() {
                         stack = below;
-                        if result {
-                            stack.push(None);
-                        }
+                        stack.resize(stack.len() + results, None);
                     }
                 }
                 Operator::BrIf { .. } => {
@@ -887,86 +740,8 @@ pub(super) fn verify_rule_memory_isolation(
                 Operator::Br { .. } | Operator::Return | Operator::Unreachable => {}
                 Operator::I32Const { value } => stack.push(Some(i64::from(*value))),
                 Operator::I64Const { value } => stack.push(Some(*value)),
-                Operator::LocalGet { .. }
-                | Operator::GlobalGet { .. }
-                | Operator::MemorySize { .. } => stack.push(None),
                 Operator::LocalSet { .. } | Operator::Drop => {
                     stack.pop();
-                }
-                Operator::LocalTee { .. }
-                | Operator::I32Eqz
-                | Operator::I64Eqz
-                | Operator::I32WrapI64
-                | Operator::I64ExtendI32S
-                | Operator::I64ExtendI32U
-                | Operator::I32Clz
-                | Operator::I32Ctz
-                | Operator::I32Popcnt
-                | Operator::I64Clz
-                | Operator::I64Ctz
-                | Operator::I64Popcnt => {
-                    stack.pop();
-                    stack.push(None);
-                }
-                Operator::I32Eq
-                | Operator::I32Ne
-                | Operator::I32LtS
-                | Operator::I32LtU
-                | Operator::I32GtS
-                | Operator::I32GtU
-                | Operator::I32LeS
-                | Operator::I32LeU
-                | Operator::I32GeS
-                | Operator::I32GeU
-                | Operator::I64Eq
-                | Operator::I64Ne
-                | Operator::I64LtS
-                | Operator::I64LtU
-                | Operator::I64GtS
-                | Operator::I64GtU
-                | Operator::I64LeS
-                | Operator::I64LeU
-                | Operator::I64GeS
-                | Operator::I64GeU
-                | Operator::I32Add
-                | Operator::I32Sub
-                | Operator::I32Mul
-                | Operator::I32DivS
-                | Operator::I32DivU
-                | Operator::I32RemS
-                | Operator::I32RemU
-                | Operator::I32And
-                | Operator::I32Or
-                | Operator::I32Xor
-                | Operator::I32Shl
-                | Operator::I32ShrS
-                | Operator::I32ShrU
-                | Operator::I32Rotl
-                | Operator::I32Rotr
-                | Operator::I64Add
-                | Operator::I64Sub
-                | Operator::I64Mul
-                | Operator::I64DivS
-                | Operator::I64DivU
-                | Operator::I64RemS
-                | Operator::I64RemU
-                | Operator::I64And
-                | Operator::I64Or
-                | Operator::I64Xor
-                | Operator::I64Shl
-                | Operator::I64ShrS
-                | Operator::I64ShrU
-                | Operator::I64Rotl
-                | Operator::I64Rotr => {
-                    stack.pop();
-                    stack.pop();
-                    stack.push(None);
-                }
-                Operator::Select => {
-                    stack.pop();
-                    stack.pop();
-                    stack.pop();
-                    stack.push(None);
                 }
                 Operator::Call { function_index } => {
                     let ty_idx = if (*function_index as usize) < parsed.imports.len() {
@@ -1063,8 +838,8 @@ pub(super) fn verify_rule_memory_isolation(
                 }
                 Operator::Nop => {}
                 _ => {
-                    // Conservative reset across control-flow boundaries.
-                    stack.clear();
+                    stack.truncate(stack.len().saturating_sub(scalar_inputs(op)?));
+                    stack.push(None);
                 }
             }
         }
@@ -1073,27 +848,23 @@ pub(super) fn verify_rule_memory_isolation(
 }
 
 fn verify_unmodified_preservation(
-    before: &ParsedModule,
+    before: &ParsedModule<'_>,
     after_wasm: &[u8],
-    orig_imports: u32,
     shift: u32,
 ) -> std::result::Result<(), String> {
     let after = parse_module(after_wasm)?;
+    let orig_imports = before.imports.len() as u32;
     if !after.func_types.starts_with(&before.func_types) {
         return Err("instrumentation changed original function signatures".into());
     }
-    if after.types.len() < before.types.len()
-        || after.types[..before.types.len()] != before.types[..]
-    {
+    if !after.types.starts_with(&before.types) {
         return Err("instrumentation altered original WASM types".into());
     }
     if after.imports.len() != before.imports.len() + shift as usize {
         return Err("unexpected import count after instrumentation".into());
     }
-    for (a, b) in before.imports.iter().zip(&after.imports) {
-        if a != b {
-            return Err("instrumentation altered an original import".into());
-        }
+    if !after.imports.starts_with(&before.imports) {
+        return Err("instrumentation altered an original import".into());
     }
     if !before.memories.is_empty() && after.memories != before.memories {
         return Err("instrumentation altered original WASM memory section".into());
@@ -1117,7 +888,7 @@ fn verify_unmodified_preservation(
             ));
         }
     }
-    if after.data.len() < before.data.len() || after.data[..before.data.len()] != before.data[..] {
+    if !after.data.starts_with(&before.data) {
         return Err("instrumentation altered original WASM data segments".into());
     }
     if after.custom != before.custom {
@@ -1131,15 +902,16 @@ fn verify_unmodified_preservation(
             return Err(format!("instrumentation altered original body {i}"));
         }
         for (bo, ao) in bops.iter().zip(aops) {
-            let expected = match *bo {
+            // Derive expected calls directly from the release, independently of Reencode.
+            let preserved = match *bo {
                 Operator::Call { function_index } if function_index >= orig_imports => {
-                    Operator::Call {
+                    *ao == Operator::Call {
                         function_index: function_index + shift,
                     }
                 }
-                ref other => clone_static_op(other)?,
+                _ => bo == ao,
             };
-            if format!("{expected:?}") != format!("{ao:?}") {
+            if !preserved {
                 return Err(format!(
                     "instrumentation altered instruction in original body {i}"
                 ));
@@ -1147,4 +919,303 @@ fn verify_unmodified_preservation(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasm_encoder::{BlockType, ImportSection, Instruction as I, MemArg};
+
+    const MEMORY: MemoryType = MemoryType {
+        minimum: 1,
+        maximum: None,
+        memory64: false,
+        shared: false,
+        page_size_log2: None,
+    };
+    const ARG: MemArg = MemArg {
+        offset: 7,
+        align: 1,
+        target: wasm_encoder::MemArgTarget::Memory(0),
+        ordering: None,
+    };
+
+    // Construct both sides of preservation tests without using the instrumenter.
+    fn fixture(extra_import: bool, instructions: &[I<'_>]) -> Vec<u8> {
+        let mut types = TypeSection::new();
+        types.ty().function([], []);
+        types.ty().function([], [ValType::I32, ValType::I32]);
+        types.ty().function([ValType::I32], []);
+        let mut imports = ImportSection::new();
+        imports.import("env", "original", EntityType::Function(0));
+        if extra_import {
+            imports.import("env", "extra", EntityType::Function(0));
+        }
+        let mut body = Function::new([(1, ValType::I32)]);
+        for op in instructions {
+            body.instruction(op);
+        }
+        body.instruction(&I::End);
+        let mut module = Module::new();
+        module
+            .section(&types)
+            .section(&imports)
+            .section(FunctionSection::new().function(0))
+            .section(MemorySection::new().memory(MEMORY))
+            .section(
+                ExportSection::new()
+                    .export("import", ExportKind::Func, 0)
+                    .export("entry", ExportKind::Func, imports.len()),
+            )
+            .section(CodeSection::new().function(&body));
+        let bytes = module.finish();
+        wasmparser::validate(&bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn relocates_only_defined_calls_and_exports() {
+        let release = fixture(false, &[I::Call(0), I::Call(1)]);
+        let import = |name: &str| ("env".into(), name.into(), vec![], vec![]);
+        let imports = [
+            import("extra"),
+            import("original"),
+            import("extra"),
+            import("other"),
+        ];
+        let wasm = instrument_sunbeam(&release, &imports, |entries, ids| {
+            assert_eq!(ids, [1, 0, 1, 2]);
+            assert_eq!(entries["import"], 0);
+            assert_eq!(entries["entry"], 3);
+            let mut rule = Function::new([]);
+            rule.instruction(&I::Call(entries["entry"]))
+                .instruction(&I::End);
+            vec![("rule".into(), vec![], rule)]
+        })
+        .unwrap();
+        let parsed = parse_module(&wasm).unwrap();
+        assert_eq!(
+            parsed.bodies[0].1,
+            [
+                Operator::Call { function_index: 0 },
+                Operator::Call { function_index: 3 },
+                Operator::End,
+            ]
+        );
+        assert_eq!(
+            parsed.bodies[1].1,
+            [Operator::Call { function_index: 3 }, Operator::End]
+        );
+        assert_eq!(parsed.exports[2], ("rule".into(), ExternalKind::Func, 4));
+    }
+
+    #[test]
+    fn preservation_rejects_valid_but_changed_instructions() {
+        let body = |import, defined, arg| {
+            [
+                I::Block(BlockType::FunctionType(0)),
+                I::Call(import),
+                I::Call(defined),
+                I::I32Const(5),
+                I::I32Load(arg),
+                I::Drop,
+                I::End,
+            ]
+        };
+        let release = fixture(false, &body(0, 1, ARG));
+        let before = parse_module(&release).unwrap();
+        let imports = [("env".into(), "extra".into(), vec![], vec![])];
+        assert_eq!(
+            assemble(&before, &imports, vec![], vec![], false).unwrap(),
+            fixture(true, &body(0, 2, ARG))
+        );
+        let verify =
+            |ops: &[I<'_>]| verify_unmodified_preservation(&before, &fixture(true, ops), 1);
+        verify(&body(0, 2, ARG)).unwrap();
+        for changed in [
+            body(1, 2, ARG),
+            body(0, 1, ARG),
+            body(0, 2, MemArg { offset: 8, ..ARG }),
+            body(0, 2, MemArg { align: 2, ..ARG }),
+        ] {
+            assert!(
+                verify(&changed)
+                    .unwrap_err()
+                    .contains("altered instruction")
+            );
+        }
+        let mut changed = body(0, 2, ARG);
+        changed[0] = I::Block(BlockType::Empty);
+        assert!(
+            verify(&changed)
+                .unwrap_err()
+                .contains("altered instruction")
+        );
+        assert!(verify(&[]).unwrap_err().contains("altered original body"));
+    }
+
+    #[test]
+    fn rejects_unmodeled_operators_even_without_rule_memory() {
+        for ops in [
+            vec![I::I32Const(0), I::BrTable(vec![0].into(), 0)],
+            vec![I::I32Const(0), I::I32Extend8S, I::Drop],
+            vec![I::F32Const(1.0.into()), I::Drop],
+        ] {
+            let wasm = fixture(false, &ops);
+            let err =
+                instrument_sunbeam(&wasm, &[], |_, _| panic!("accepted {ops:?}")).unwrap_err();
+            assert!(err.contains("unsupported WASM operator"), "{err}");
+        }
+    }
+
+    fn assert_unsupported(module: Module, expected: &str) {
+        let bytes = module.finish();
+        wasmparser::validate(&bytes).unwrap();
+        let Err(err) = parse_module(&bytes) else {
+            panic!("expected {expected}");
+        };
+        assert!(err.contains(expected), "{err}");
+    }
+
+    #[test]
+    fn rejects_subtypes_and_explicit_recursion_groups() {
+        use wasm_encoder::{CompositeInnerType, CompositeType, FuncType, SubType};
+        let function = SubType {
+            is_final: true,
+            supertype_idxs: vec![],
+            composite_type: CompositeType {
+                inner: CompositeInnerType::Func(FuncType::new([], [])),
+                shared: false,
+                descriptor: None,
+                describes: None,
+            },
+        };
+        let mut types = TypeSection::new();
+        types.ty().subtype(&SubType {
+            is_final: false,
+            ..function.clone()
+        });
+        let mut module = Module::new();
+        module.section(&types);
+        assert_unsupported(module, "unsupported WASM type declaration");
+
+        // A valid module would fail on the non-final parent before reaching its child.
+        let mut child = wasmparser::SubType::func(wasmparser::FuncType::new([], []), false);
+        child
+            .supertype_idxs
+            .push(wasmparser::PackedIndex::from_module_index(0).unwrap());
+        assert!(plain_function(&child).is_err());
+
+        for count in [1, 2] {
+            let mut types = TypeSection::new();
+            types.ty().rec(vec![function.clone(); count]);
+            let mut module = Module::new();
+            module.section(&types);
+            assert_unsupported(module, "unsupported explicit WASM recursion group");
+        }
+    }
+
+    #[test]
+    fn rejects_lossy_memory_and_initializer_conversion() {
+        for memory in [
+            MemoryType {
+                memory64: true,
+                ..MEMORY
+            },
+            MemoryType {
+                shared: true,
+                maximum: Some(1),
+                ..MEMORY
+            },
+        ] {
+            let mut module = Module::new();
+            module.section(MemorySection::new().memory(memory));
+            assert_unsupported(module, "unsupported WASM memory");
+        }
+
+        let offset = ConstExpr::i32_const(0)
+            .with_i32_const(RULE_DATA_BASE)
+            .with_i32_add();
+        let mut module = Module::new();
+        module
+            .section(MemorySection::new().memory(MEMORY))
+            .section(DataSection::new().active(0, &offset, [1]));
+        assert_unsupported(module, "unsupported data offset");
+
+        let mut module = Module::new();
+        module.section(GlobalSection::new().global(
+            GlobalType {
+                val_type: ValType::I32,
+                mutable: false,
+                shared: false,
+            },
+            &offset,
+        ));
+        assert_unsupported(module, "unsupported global init");
+    }
+
+    #[test]
+    fn isolation_rejects_parameterized_blocks() {
+        let bytes = fixture(
+            false,
+            &[
+                I::I32Const(0),
+                I::Block(BlockType::FunctionType(2)),
+                I::Drop,
+                I::End,
+            ],
+        );
+        let parsed = parse_module(&bytes).unwrap();
+        let err = verify_rule_memory_isolation(&parsed, &[]).unwrap_err();
+        assert!(err.contains("unsupported block type 2"), "{err}");
+    }
+
+    #[test]
+    fn isolation_checks_access_width_offset_and_stack_effects() {
+        let isolate = |ops: &[I<'_>]| {
+            let wasm = fixture(false, ops);
+            let parsed = parse_module(&wasm).unwrap();
+            verify_rule_memory_isolation(&parsed, &[])
+        };
+        let base = RULE_DATA_BASE - ARG.offset as i32;
+        let load = |addr| [I::I32Const(addr), I::I64Load(ARG), I::Drop];
+        let store = |addr| [I::I32Const(addr), I::I64Const(0), I::I64Store16(ARG)];
+        isolate(&load(base - 8)).unwrap();
+        isolate(&store(base - 2)).unwrap();
+        // Computing the stored value consumes two operands, leaving the
+        // independent, constant store address below them intact.
+        let computed = |address| {
+            [
+                I::I32Const(address),
+                I::I32Const(1),
+                I::LocalGet(0),
+                I::I32Add,
+                I::I32Store(ARG),
+            ]
+        };
+        isolate(&computed(base - 4)).unwrap();
+        assert!(
+            isolate(&computed(base - 3))
+                .unwrap_err()
+                .contains("overlaps")
+        );
+        assert!(isolate(&load(base - 7)).unwrap_err().contains("overlaps"));
+        assert!(isolate(&store(base - 1)).unwrap_err().contains("overlaps"));
+        assert!(isolate(&[I::I32Const(1), I::MemoryGrow(0), I::Drop]).is_err());
+        // Dropping just one of two block results must not expose the known
+        // address underneath as the apparent operand of the load.
+        let err = isolate(&[
+            I::I32Const(0),
+            I::Block(BlockType::FunctionType(1)),
+            I::I32Const(RULE_DATA_BASE),
+            I::I32Const(0),
+            I::End,
+            I::Drop,
+            I::I32Load(ARG),
+            I::Drop,
+            I::Drop,
+        ])
+        .unwrap_err();
+        assert!(err.contains("non-constant load"), "{err}");
+    }
 }

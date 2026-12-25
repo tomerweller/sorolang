@@ -115,62 +115,20 @@ fn calls_out(n: &str) -> bool {
     )
 }
 
-/// Operands taken and left by an instruction, unless it needs special care.
+/// Fact reuse also understands some instructions the outliner cannot move.
 fn arity(op: &I<'static>) -> Option<(usize, usize)> {
     Some(match op {
-        I::I64Const(_) | I::I32Const(_) | I::LocalGet(_) | I::GlobalGet(_) | I::MemorySize(_) => {
-            (0, 1)
-        }
-        I::Drop | I::LocalSet(_) | I::GlobalSet(_) | I::BrIf(_) => (1, 0),
-        I::I64Eqz
-        | I::I32Eqz
-        | I::I32WrapI64
-        | I::I64ExtendI32U
-        | I::I64ExtendI32S
-        | I::I64Clz
-        | I::I32Clz
-        | I::I64Extend8S
-        | I::I64Load(_)
+        I::GlobalGet(_) | I::MemorySize(_) => (0, 1),
+        I::Drop | I::GlobalSet(_) | I::BrIf(_) => (1, 0),
+        I::I32Clz
         | I::I64Load8U(_)
         | I::I64Load32U(_)
         | I::I32Load(_)
         | I::I32Load8U(_)
-        | I::LocalTee(_)
         | I::MemoryGrow(_)
         | I::I64Ctz => (1, 1),
-        I::I64Store(_) | I::I64Store8(_) | I::I64Store32(_) | I::I32Store(_) | I::I32Store8(_) => {
-            (2, 0)
-        }
-        I::I64Eq
-        | I::I64Ne
-        | I::I64LtS
-        | I::I64LtU
-        | I::I64GtS
-        | I::I64GtU
-        | I::I64LeS
-        | I::I64LeU
-        | I::I64GeS
-        | I::I64GeU
-        | I::I64Add
-        | I::I64Sub
-        | I::I64Mul
-        | I::I64DivS
-        | I::I64DivU
-        | I::I64RemS
-        | I::I64RemU
-        | I::I64And
-        | I::I64Or
-        | I::I64Xor
-        | I::I64Shl
-        | I::I64ShrS
-        | I::I64ShrU
-        | I::I32Eq
-        | I::I32Ne
-        | I::I32Add
-        | I::I32Sub
-        | I::I32Mul
-        | I::I32And
-        | I::I32Or
+        I::I64Store8(_) | I::I64Store32(_) | I::I32Store(_) | I::I32Store8(_) => (2, 0),
+        I::I32Mul
         | I::I32Xor
         | I::I32Shl
         | I::I32ShrU
@@ -184,7 +142,10 @@ fn arity(op: &I<'static>) -> Option<(usize, usize)> {
         | I::I32LeU
         | I::I32LeS => (2, 1),
         I::Select => (3, 1),
-        _ => return None,
+        _ => {
+            let (inputs, result) = optimize::stack_types(op)?;
+            (inputs.len(), usize::from(result.is_some()))
+        }
     })
 }
 

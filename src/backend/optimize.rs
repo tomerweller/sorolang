@@ -399,6 +399,54 @@ impl Program {
     }
 }
 
+/// Inputs in stack order and optional result. Each flag is true for i64,
+/// false for i32, as in the outliner's operand stack.
+pub(super) type StackTypes = (&'static [bool], Option<bool>);
+
+/// Fixed signatures shared by outlining and fact reuse. Instructions that
+/// only fact reuse can track by arity belong in `facts::arity`.
+pub(super) fn stack_types(op: &I<'_>) -> Option<StackTypes> {
+    const I32: bool = false;
+    const I64: bool = true;
+    Some(match op {
+        I::I64Const(_) | I::LocalGet(_) => (&[], Some(I64)),
+        I::I32Const(_) => (&[], Some(I32)),
+        I::LocalSet(_) => (&[I64], None),
+        I::LocalTee(_) | I::I64Clz | I::I64Extend8S => (&[I64], Some(I64)),
+        I::I64Eqz | I::I32WrapI64 => (&[I64], Some(I32)),
+        I::I32Eqz => (&[I32], Some(I32)),
+        I::I64ExtendI32S | I::I64ExtendI32U | I::I64Load(_) => (&[I32], Some(I64)),
+        I::I64Store(_) => (&[I32, I64], None),
+        I::I64Eq
+        | I::I64Ne
+        | I::I64LtS
+        | I::I64LtU
+        | I::I64GtS
+        | I::I64GtU
+        | I::I64LeS
+        | I::I64LeU
+        | I::I64GeS
+        | I::I64GeU => (&[I64, I64], Some(I32)),
+        I::I64Add
+        | I::I64Sub
+        | I::I64Mul
+        | I::I64DivS
+        | I::I64DivU
+        | I::I64RemS
+        | I::I64RemU
+        | I::I64And
+        | I::I64Or
+        | I::I64Xor
+        | I::I64Shl
+        | I::I64ShrS
+        | I::I64ShrU => (&[I64, I64], Some(I64)),
+        I::I32Eq | I::I32Ne | I::I32And | I::I32Or | I::I32Add | I::I32Sub => {
+            (&[I32, I32], Some(I32))
+        }
+        _ => return None,
+    })
+}
+
 /// Fuel for a call, before anything the callee does.
 const CALL: usize = 67;
 
