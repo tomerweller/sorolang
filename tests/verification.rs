@@ -574,6 +574,150 @@ fn generated_cases_are_replayable_and_require_a_witness() {
 }
 
 #[test]
+fn shrinking_preserves_the_failing_assertion_on_one_line_and_in_loops() {
+    let p = Project::new("assertion-site", ID);
+    for body in [
+        "assert a == b; assert a != 4294967295",
+        "for i in 2 { assert a == b; assert a != 4294967295 }",
+    ] {
+        fs::write(
+            p.0.join("main.test.soro"),
+            format!(r#"test "property" (a: u32, b: u32) {{ {body} }}"#),
+        )
+        .unwrap();
+        let report = p.check(&[], false);
+        let msg = report["errors"][0].as_str().unwrap();
+        assert!(msg.contains("let a = 4294967295"), "{msg}");
+        assert!(msg.contains("let b = 4294967295"), "{msg}");
+        let replay = p.replay(ID);
+        for error in [msg, &replay] {
+            assert!(error.contains("assertion failed: Bool(false)"), "{error}");
+        }
+    }
+}
+
+#[test]
+fn shrinking_preserves_assertions_over_call_errors_and_updates_the_message() {
+    let source = "contract Example {
+        errors { Denied = 1 }
+        pub fn value(n: u32) -> u32 { check n == 4294967295 else Denied; return n }
+    }";
+    let p = Project::new("assertion-kind", source);
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "property" (a: u32, b: u32, c: u32) {
+            assume c == 4294967295
+            for i in 2 {
+                assert value(a) == b % 2
+            }
+        }"#,
+    )
+    .unwrap();
+    let report = p.check(&[], false);
+    let msg = report["errors"][0].as_str().unwrap();
+    assert!(msg.contains("let a = 4294967295"), "{msg}");
+    assert!(msg.contains("let b = 0"), "{msg}");
+    let replay = p.replay(source);
+    for error in [msg, &replay] {
+        assert!(
+            error.contains("i=0: @value returned U32(4294967295), expected U32(0)"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn property_shrinking_preserves_the_claim_on_the_same_method() {
+    let source = "contract Example {
+        spec { value(n) { ensures result > 1; ensures result != 4294967295 } }
+        pub fn value(n: u32) -> u32 { return n }
+    }";
+    let p = Project::new("property-claim", source);
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "property" (a: u32, b: u32) {
+            assume b == 4294967295
+            assert value(a) == a
+        }"#,
+    )
+    .unwrap();
+    let report = p.check(&[], false);
+    let msg = report["errors"][0].as_str().unwrap();
+    assert!(msg.contains("let a = 4294967295"), "{msg}");
+    let replay = p.replay(source);
+    for error in [msg, &replay] {
+        assert!(
+            error.contains("violated ensures result != 4294967295"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn shrinking_keeps_the_method_that_violated_an_invariant_even_with_a_reference() {
+    let source = "contract Example {
+        instance n: u32
+        spec { invariant (read n ?? 0) != 2 }
+        pub fn setup() { write n = 1 }
+        pub fn prepare() {
+            if (read n ?? 0) == 0 { write n = 2 } else { write n = 3 }
+        }
+        pub fn finish() -> u32 {
+            if (read n ?? 0) == 3 { write n = 2 }
+            return 0
+        }
+    }";
+    let p = Project::new("invariant-method", source);
+    let reference = source.replace("return 0", "return 1");
+    fs::write(
+        p.0.join("reference.wasm"),
+        soro::compile(&reference).unwrap(),
+    )
+    .unwrap();
+    let report = p.check(&["--reference", "reference.wasm"], false);
+    let msg = report["errors"][0].as_str().unwrap();
+    assert!(msg.contains("violated invariant"), "{msg}");
+    let test = fs::read_to_string(p.0.join("target/verification/Example/counterexample.test.soro"))
+        .unwrap();
+    assert!(
+        test.contains("'setup'") && test.contains("'finish'"),
+        "{test}"
+    );
+    let replay = p.replay(source);
+    assert!(replay.contains("violated invariant"), "{replay}");
+}
+
+#[test]
+fn differential_shrinking_keeps_the_field_and_reports_the_replay_step() {
+    let source = "contract Example {
+        instance enabled: bool
+        pub fn unrelated() {}
+        pub fn enable() { write enabled = true }
+        pub fn value(n: u32) -> u32 {
+            if read enabled ?? false { return n }
+            return 0
+        }
+    }";
+    let reference = source
+        .replace("return n", "return n + 1")
+        .replace("return 0", "emit(topics: ['off'], data: n); return 0");
+    let p = Project::new("differential-field", source);
+    fs::write(
+        p.0.join("reference.wasm"),
+        soro::compile(&reference).unwrap(),
+    )
+    .unwrap();
+    let report = p.check(&["--reference", "reference.wasm"], false);
+    let msg = report["errors"][0].as_str().unwrap();
+    assert!(
+        msg.contains("value at step 2") && msg.contains("outcome"),
+        "{msg}"
+    );
+    let replay = p.replay(source);
+    assert!(replay.contains("expected U32(1)"), "{replay}");
+}
+
+#[test]
 fn successful_calls_refute_native_claims_and_rejections_are_not_witnesses() {
     let source = "contract Example { spec { value(n) { ensures result == n } }
         pub fn value(n: u32) -> u32 { return n + 1 } }";

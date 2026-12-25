@@ -373,6 +373,15 @@ enum CallMode {
     Try,
 }
 
+#[derive(PartialEq)]
+enum ExpectationFailure {
+    Assertion,
+    Rejected(String, soroban_env_common::Error),
+    Succeeded(String),
+    UnexpectedMock,
+    UnusedMock,
+}
+
 struct Test<'a> {
     paired_meter: bool,
     #[cfg(test)]
@@ -386,7 +395,8 @@ struct Test<'a> {
     #[cfg(test)]
     paired_children: Option<&'a BTreeMap<&'static str, &'a [u8]>>,
     discarded: bool,
-    expectation_failed: bool,
+    step_at: usize,
+    expectation_failed: Option<ExpectationFailure>,
     calls: Vec<meter::Call>,
     h: Host,
     frame_finished: Rc<Cell<bool>>,
@@ -406,8 +416,8 @@ struct Test<'a> {
 impl<'a> Test<'a> {
     // Mutation reports credit failed test expectations, not evaluator or
     // harness errors. Record the distinction before formatting diagnostics.
-    fn failed<T>(&mut self, message: impl Into<String>) -> Result<T> {
-        self.expectation_failed = true;
+    fn failed<T>(&mut self, kind: ExpectationFailure, message: impl Into<String>) -> Result<T> {
+        self.expectation_failed = Some(kind);
         Err(message.into())
     }
     fn adversary(&self, id: &ContractId, mode: &str) -> Result<()> {
@@ -441,7 +451,8 @@ impl<'a> Test<'a> {
             #[cfg(test)]
             paired_children: None,
             discarded: false,
-            expectation_failed: false,
+            step_at: 0,
+            expectation_failed: None,
             calls: vec![],
             h,
             protocol,
@@ -815,14 +826,20 @@ impl<'a> Test<'a> {
             (Err(e), CallMode::ExpectFail | CallMode::Try) => {
                 ScVal::try_from_val(h, &Val::from(e.error)).map_err(err)
             }
-            (Err(e), CallMode::Normal) => self.failed(format!("{name}: {:?}", e.error)),
-            (Ok(_), CallMode::ExpectFail) => {
-                self.failed(format!("{name} succeeded, expected failure"))
-            }
+            (Err(e), CallMode::Normal) => self.failed(
+                ExpectationFailure::Rejected(name.into(), e.error),
+                format!("{name}: {:?}", e.error),
+            ),
+            (Ok(_), CallMode::ExpectFail) => self.failed(
+                ExpectationFailure::Succeeded(name.into()),
+                format!("{name} succeeded, expected failure"),
+            ),
             (Ok(v), CallMode::Normal | CallMode::Try) => ScVal::try_from_val(h, &v).map_err(err),
         }
     }
     fn step(&mut self, s: &Expr) -> Result<()> {
+        // Recursive loop steps have their own source offsets, even on one line.
+        self.step_at = s.at;
         if self.discarded {
             return Ok(());
         }
@@ -852,10 +869,13 @@ impl<'a> Test<'a> {
             let actual = self.eval(&e.args[0], false)?;
             let expected = self.eval(&e.args[1], false)?;
             if !equal(&actual, &expected)? {
-                return self.failed(format!(
-                    "{} returned {actual:?}, expected {expected:?}",
-                    e.args[0].op
-                ));
+                return self.failed(
+                    ExpectationFailure::Assertion,
+                    format!(
+                        "{} returned {actual:?}, expected {expected:?}",
+                        e.args[0].op
+                    ),
+                );
             }
             return Ok(());
         }
@@ -885,18 +905,21 @@ impl<'a> Test<'a> {
                 return Err(format!("duplicate or reserved binding {name}"));
             }
         } else if s.op == "assert" && v != ScVal::Bool(true) {
-            return self.failed(format!("assertion failed: {v:?}"));
+            return self.failed(
+                ExpectationFailure::Assertion,
+                format!("assertion failed: {v:?}"),
+            );
         }
         Ok(())
     }
     fn verify_mocks(&mut self) -> Result<()> {
         for m in self.mocks.values() {
             if let Some(failure) = m.failure.borrow().as_ref() {
-                self.expectation_failed = true;
+                self.expectation_failed = Some(ExpectationFailure::UnexpectedMock);
                 return Err(failure.clone());
             }
             if !m.calls.borrow().is_empty() {
-                return self.failed("unused mock expectations");
+                return self.failed(ExpectationFailure::UnusedMock, "unused mock expectations");
             }
         }
         Ok(())

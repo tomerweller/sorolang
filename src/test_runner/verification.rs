@@ -133,14 +133,56 @@ pub(super) struct Evidence {
     witnesses: Vec<(String, Vec<ScVal>)>,
 }
 impl Evidence {
-    fn violation(&mut self, id: &ClaimId) -> String {
-        self.refuted = Some(id.clone());
-        format!("{}: violated {}", id.method, id.statement())
-    }
     fn hit(&mut self, id: ClaimId) {
         *self.hits.entry(id).or_default() += 1;
     }
 }
+
+// Locations and obligations identify failures; input values, loop iterations
+// and positions in a generated sequence can change during shrinking.
+#[derive(PartialEq)]
+enum FailureId {
+    Expectation(Option<usize>, ExpectationFailure),
+    Claim(String, ClaimId),
+    ViewEffects(String),
+    Differential(String, &'static str),
+    TraceLength,
+}
+
+struct Failure {
+    id: Option<FailureId>,
+    message: String,
+}
+
+type CheckResult<T> = std::result::Result<T, Failure>;
+
+impl Failure {
+    fn new(id: FailureId, message: String) -> Self {
+        Self {
+            id: Some(id),
+            message,
+        }
+    }
+
+    fn accept<T>(&mut self, check: impl FnOnce() -> CheckResult<T>) -> bool {
+        if self.id.is_some()
+            && let Err(candidate) = check()
+            && self.id == candidate.id
+        {
+            self.message = candidate.message;
+            return true;
+        }
+        false
+    }
+}
+
+// Setup and evaluator errors have no stable identity. Keep their original inputs.
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self { id: None, message }
+    }
+}
+
 fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
@@ -164,12 +206,12 @@ pub(super) fn example(
     };
     let mut passed = 0;
     let title = &case.name;
-    let run = |args: &[ScVal], e: &mut Evidence| -> Result<bool> {
+    let run = |args: &[ScVal], e: &mut Evidence| -> CheckResult<bool> {
         let mut t = Test::new(&p.wasm, &p.schema, root, protocol)?;
         e.hash = digest(&p.wasm);
         for ((param, _), value) in case.params.iter().zip(args) {
             if reserved_var(param) || p.schema.constants.contains_key(param) {
-                return Err(format!("reserved test parameter {param}"));
+                return Err(format!("reserved test parameter {param}").into());
             }
             t.vars.insert(param.clone(), value.clone());
         }
@@ -179,15 +221,25 @@ pub(super) fn example(
                 return Ok(false);
             }
             if let Err(msg) = result {
-                e.expectation_failed = t.expectation_failed;
-                return Err(format!(
-                    "line {}: {msg}",
-                    src[..step.at].bytes().filter(|b| *b == b'\n').count() + 1
-                ));
+                e.expectation_failed = t.expectation_failed.is_some();
+                let line = src[..t.step_at].bytes().filter(|b| *b == b'\n').count() + 1;
+                return Err(Failure {
+                    id: t
+                        .expectation_failed
+                        .map(|kind| FailureId::Expectation(Some(t.step_at), kind)),
+                    message: format!("line {line}: {msg}"),
+                });
             }
         }
-        t.verify_mocks()
-            .inspect_err(|_| e.expectation_failed = true)?;
+        if let Err(message) = t.verify_mocks() {
+            e.expectation_failed = true;
+            return Err(Failure {
+                id: t
+                    .expectation_failed
+                    .map(|kind| FailureId::Expectation(None, kind)),
+                message,
+            });
+        }
         observe(p, &t.calls, e)?;
         for call in t
             .calls
@@ -217,18 +269,16 @@ pub(super) fn example(
                     e.examples += 1
                 }
             }
-            Err(failure) => {
+            Err(mut failure) => {
                 if !property {
-                    return Err(format!("{title} {failure}"));
+                    return Err(format!("{title} {}", failure.message));
                 }
                 for i in 0..args.len() {
                     for simple in 0..2 {
                         let mut candidate = args.clone();
                         candidate[i] =
                             values::args(&p.schema, &case.params, e.seed, simple)?[i].clone();
-                        if run(&candidate, &mut Evidence::default())
-                            .is_err_and(|msg| msg.split(':').next() == failure.split(':').next())
-                        {
+                        if failure.accept(|| run(&candidate, &mut Evidence::default())) {
                             args = candidate;
                             break;
                         }
@@ -271,8 +321,8 @@ pub(super) fn example(
                     }
                 }
                 return Err(format!(
-                    "{title} seed {} case {row}: {failure}\n{bindings}",
-                    e.seed
+                    "{title} seed {} case {row}: {}\n{bindings}",
+                    e.seed, failure.message
                 ));
             }
         }
