@@ -85,10 +85,14 @@ contract Beam {
         emit(topics: ['REFLECTOR','track',consumer],data: TrackEvent(sponsor: sponsor,amount: amount,assets: p.tracked))
         return p.result
     }
+    view fn subscribed(caller: Address, id: u32) -> bool {
+        let entries = read access[caller]
+        return is_some(entries) && wide((require entries else trap)[id] ?? 0u64) >= now()
+    }
     fn allow(caller: Address, asset: Asset) {
         auth caller
         let pos = index_of(assets(),asset)
-        check asset == base() || (is_some(pos) && exists access[caller] && wide(subscriptions(caller)[(require pos else trap)] ?? 0u64) >= now()) else AccessDenied
+        check asset == base() || (is_some(pos) && subscribed(caller,require pos else trap)) else AccessDenied
     }
     pub fn price(caller: Address, asset: Asset, timestamp: u64) -> PriceData? { allow(caller,asset); return at(asset,timestamp) }
     pub fn lastprice(caller: Address, asset: Asset) -> PriceData? { allow(caller,asset); return latest_price(asset) }

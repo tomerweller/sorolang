@@ -47,9 +47,7 @@ pub view fn history_retention_period() -> u64? {
     return if ms == 0u64 { none as u64? } else { some(ms/1000u64) }
 }
 view fn index(asset: Asset) -> u32 {
-    let pos = index_of(assets(),asset)
-    check is_some(pos) else AssetMissing
-    return (require pos else trap)
+    return require index_of(assets(),asset) else AssetMissing
 }
 pub view fn expires(asset: Asset) -> u64? {
     return if asset == base() { some(32503680000u64) } else { some((get(read ends else trap,index(asset)))/1000u64) }
@@ -297,13 +295,17 @@ view fn recorded(mask: Bytes, id: u32, back: u32) -> bool {
     return offset < len(mask) && bit_and(shift_right(byte_at(mask,offset),back%8),1) == 1
 }
 view fn old_price(id: u32, ts: u64) -> PriceData? {
-    let k = legacy_key(ts,id)
-    return if exists legacy[k] { some(PriceData(price: read legacy[k] else trap,timestamp: ts/1000u64)) } else { none as PriceData? }
+    return match read legacy[legacy_key(ts,id)] {
+        Some(price) => some(PriceData(price: price,timestamp: ts/1000u64)),
+        None => none
+    }
 }
 view fn read_price(id: u32, ts: u64) -> PriceData? {
     let cached = fold(read recent ?? [] as [(u64,PriceUpdate)],Search(ts: ts,result: none as PriceUpdate?),find).result
-    let exists = is_some(cached) || exists rows[ts]
-    return if exists { some(PriceData(price: extract(if is_some(cached) { (require cached else trap) } else { read rows[ts] else trap },id),timestamp: ts/1000u64)) } else { none as PriceData? }
+    return match if is_some(cached) { cached } else { read rows[ts] } {
+        Some(row) => some(PriceData(price: extract(row,id),timestamp: ts/1000u64)),
+        None => none
+    }
 }
 view fn ten(p: i128, i: u32) -> i128 { return p*10i128 }
 view fn base_price(t: u64) -> PriceData { return PriceData(price: repeat(decimals(),1i128,ten),timestamp: t/1000u64) }

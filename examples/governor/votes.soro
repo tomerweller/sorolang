@@ -33,11 +33,11 @@ contract Votes {
     }
     fn send(from: Address, to: Address, amount: i128) {
         if amount > 0i128 {
-            let b = balance(from)
+            let b = read_balance(from)
             check b >= amount else BalanceError
             store_balance(from,b-amount)
-            store_balance(to,balance(to)+amount)
-            move_votes(get_delegate(from),get_delegate(to),amount)
+            store_balance(to,read_balance(to)+amount)
+            move_votes(read_delegate(from),read_delegate(to),amount)
         }
         emit(topics: ['transfer',from,to],data: amount)
     }
@@ -52,7 +52,7 @@ contract Votes {
         send(from,to,amount)
     }
     fn destroy(from: Address, amount: i128) {
-        change(from,0i128-amount)
+        change(from,-amount)
         emit(topics: ['burn',from],data: amount)
     }
     pub fn burn(from: Address, amount: i128) {

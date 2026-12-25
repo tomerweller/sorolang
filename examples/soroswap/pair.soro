@@ -115,9 +115,9 @@ contract SoroswapPair {
     }
     view fn integer_root(value: i128) -> i128 { return sqrt(value) }
     fn fees(a: i128, b: i128) -> bool {
-        let f = factory()
+        let f = read parent else trap
         let on = call Factory(f).fees_enabled()
-        let k = k_last()
+        let k = read last ?? 0i128
         if on {
             let to = call Factory(f).fee_to()
             if k != 0i128 {
@@ -147,7 +147,7 @@ contract SoroswapPair {
     /// # Arguments
     /// * `e` - The runtime environment.
     pub fn sync() {
-        update(reserve_balance(token_0()), reserve_balance(token_1()))
+        update(reserve_balance(token_0()), reserve_balance(read right else trap))
     }
     /// Skims excess tokens from reserves and sends them to the specified address.
     ///
@@ -156,7 +156,7 @@ contract SoroswapPair {
     /// * `to` - The address where the excess tokens will be sent.
     pub fn skim(to: Address) {
         let a = token_0()
-        let b = token_1()
+        let b = read right else trap
         let x = reserve_balance(a) - (read ra else trap)
         let y = reserve_balance(b) - (read rb else trap)
         send(a, to, x)
@@ -189,7 +189,7 @@ contract SoroswapPair {
         let a = read ra else SoroswapPairError.NotInitialized
         let b = read rb else SoroswapPairError.NotInitialized
         let x = reserve_balance(token_0())
-        let y = reserve_balance(token_1())
+        let y = reserve_balance(read right else trap)
         check x > a else SoroswapPairError.DepositInsufficientAmountToken0
         check y > b else SoroswapPairError.DepositInsufficientAmountToken1
         let on = fees(a,b)
@@ -230,7 +230,7 @@ contract SoroswapPair {
         check amount_0_out >= 0i128 && amount_1_out >= 0i128 else SoroswapPairError.SwapNegativesOutNotSupported
         check amount_0_out < a && amount_1_out < b else SoroswapPairError.SwapInsufficientLiquidity
         let l = token_0()
-        let r = token_1()
+        let r = read right else trap
         check to != l && to != r else SoroswapPairError.SwapInvalidTo
         if amount_0_out > 0i128 { send(l, to, amount_0_out) }
         if amount_1_out > 0i128 { send(r, to, amount_1_out) }
@@ -260,15 +260,17 @@ contract SoroswapPair {
         check n > 0i128 else SoroswapPairError.WithdrawInsufficientSentShares
         let on = fees(a,b)
         let s = total_supply()
-        let x = reserve_balance(token_0()) * n / s
-        let y = reserve_balance(token_1()) * n / s
+        let l = read left else trap
+        let r = read right else trap
+        let x = reserve_balance(l) * n / s
+        let y = reserve_balance(r) * n / s
         check x > 0i128 && y > 0i128 else SoroswapPairError.WithdrawInsufficientLiquidityBurned
         destroy(self, n)
-        send(token_0(), to, x)
-        send(token_1(), to, y)
-        sync()
-        let u = read ra else trap
-        let v = read rb else trap
+        send(l, to, x)
+        send(r, to, y)
+        let u = reserve_balance(l)
+        let v = reserve_balance(r)
+        update(u,v)
         if on { write last = u*v }
         emit(topics: ["SoroswapPair", 'withdraw'], data: WithdrawEvent(to: to, amount_0: x, amount_1: y, liquidity: n, new_reserve_0: u, new_reserve_1: v))
         return (x,y)

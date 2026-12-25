@@ -102,7 +102,7 @@ contract SoroswapFactory {
     pub fn set_fee_to(to: Address) throws FactoryError abi tuple {
         let setter = fee_to_setter()
         auth setter
-        let old = fee_to()
+        let old = read recipient else FactoryError.NotInitialized
         write recipient = to
         emit(topics: ["SoroswapFactory", 'fee_to'], data: FeeToSettedEvent(setter: setter, old: old, new: to))
     }
@@ -213,7 +213,7 @@ contract SoroswapFactory {
         extend code to 1036800 threshold 1019520
         let pair = deploy(hash, sha256(concat(interop::to_xdr(a), interop::to_xdr(b))), [] as [Any])
         call PairContract(pair).initialize(self, a, b)
-        let n = all_pairs_length()
+        let n = read count else FactoryError.NotInitialized
         write pairs[key] = pair
         write indices[n] = pair
         extend pairs[key] to 1036800 threshold 1019520

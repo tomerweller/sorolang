@@ -160,9 +160,11 @@ contract Governor {
         return id
     }
     pub view fn get_proposal(proposal_id: u32) -> Proposal? {
-        return if exists configs[proposal_id] && exists proposals[proposal_id] {
-            some(Proposal(id: proposal_id,config: read configs[proposal_id] else NonExistentProposalError,data: read proposals[proposal_id] else NonExistentProposalError))
-        } else { none as Proposal? }
+        let config = read configs[proposal_id]
+        let data = if is_some(config) { read proposals[proposal_id] } else { none }
+        return if is_some(data) {
+            some(Proposal(id: proposal_id,config: require config else trap,data: require data else trap))
+        } else { none }
     }
     pub view fn get_vote(voter: Address, proposal_id: u32) -> u32? {
         return read supports[VoterStatusKey(proposal_id: proposal_id,voter: voter)]

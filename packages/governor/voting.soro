@@ -49,8 +49,8 @@ fn read_balance(id: Address) -> i128 {
 }
 pub fn get_votes(account: Address) -> i128 { bump(); return units(vote_word(account)) }
 pub fn total_supply() -> i128 { bump(); return units(supply_word()) }
-pub fn get_delegate(account: Address) -> Address {
-    bump()
+pub fn get_delegate(account: Address) -> Address { bump(); return read_delegate(account) }
+fn read_delegate(account: Address) -> Address {
     let stored = read delegates[account]
     if is_some(stored) { extend delegates[account] to 2073600 threshold 1900800 }
     return stored ?? account
@@ -62,9 +62,10 @@ fn adjust(account: Address, delta: i128) {
     check after >= 0i128 else InsufficientVotesError
     write power[account] = pack(after)
     extend power[account] to 2073600 threshold 1900800
-    if exists sequences {
+    let dates = read sequences
+    if is_some(dates) {
         let items = read unit_history[account] ?? [] as [u128]
-        let next = checkpoint(items,old)
+        let next = checkpoint(require dates else trap,items,old)
         if items != next {
             write unit_history[account] = next
             extend unit_history[account] to 259200 threshold 259200
@@ -74,7 +75,7 @@ fn adjust(account: Address, delta: i128) {
 }
 fn move_votes(from: Address, to: Address, amount: i128) {
     if from != to && amount > 0i128 {
-        adjust(from,0i128-amount)
+        adjust(from,-amount)
         adjust(to,amount)
     }
 }
@@ -84,7 +85,7 @@ pub fn delegate(account: Address, delegatee: Address) {
     check old != delegatee else InvalidDelegateeError
     write delegates[account] = delegatee
     extend delegates[account] to 2073600 threshold 1900800
-    move_votes(old,delegatee,balance(account))
+    move_votes(old,delegatee,read_balance(account))
     emit(topics: ['delegate',account,delegatee],data: old)
 }
 fn store_balance(id: Address, n: i128) {
@@ -94,22 +95,23 @@ fn store_balance(id: Address, n: i128) {
 fn change(user: Address, delta: i128) {
     if delta != 0i128 {
         let b = read_balance(user)
-        check delta >= 0i128 || b >= 0i128-delta else BalanceError
+        check delta >= 0i128 || b >= -delta else BalanceError
         let old = supply_word()
         let n = units(old)
         accrue(user,b,n)
         check delta <= 170141183460469231731687303715884105727i128-n else OverflowError
         write supply = pack(n+delta)
         extend supply to 2073600 threshold 1900800
-        if exists sequences {
+        let dates = read sequences
+        if is_some(dates) {
             let items = read supply_history ?? [] as [u128]
-            let next = checkpoint(items,old)
+            let next = checkpoint(require dates else trap,items,old)
             if items != next {
                 write supply_history = next
                 extend supply_history to 259200 threshold 259200
             }
         }
-        adjust(get_delegate(user),delta)
+        adjust(read_delegate(user),delta)
         store_balance(user,b+delta)
     }
 }

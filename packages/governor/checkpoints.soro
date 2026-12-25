@@ -38,8 +38,7 @@ local struct History { first: u128, items: [u128] }
 view fn prune(h: History, word: u128, i: u32) -> History {
     return History(items: if word <= h.first { [word] } else { push(h.items,word) }, ..h)
 }
-view fn checkpoint(old: [u128], word: u128) -> [u128] {
-    let dates = read sequences ?? [] as [u32]
+view fn checkpoint(dates: [u32], old: [u128], word: u128) -> [u128] {
     let w = fold(dates,Window(target: seq(word),prev: none as u32?,next: none as u32?),window)
     let n = len(old)
     let add = (is_some(w.next) && (require w.next else trap) < ledger_sequence) || (!is_some(w.next) && w.target == 0 && ledger_sequence > 0)

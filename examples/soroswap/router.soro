@@ -374,25 +374,29 @@ contract SoroswapRouter {
         check call Factory(f).pair_exists(token_a,token_b) else CombinedRouterError.RouterPairDoesNotExist
         let pair = predict(f, token_a, token_b)
         call Token(pair).transfer(to, pair, liquidity)
-        let q = call Pool(pair).withdraw(to)
-        let a = if token_a < token_b { get(q,0) } else { get(q,1) }
-        let b = if token_a < token_b { get(q,1) } else { get(q,0) }
+        let r = call Pool(pair).withdraw(to)
+        let q = if token_a < token_b { r } else { (get(r,1), get(r,0)) }
+        let a = get(q,0)
+        let b = get(q,1)
         check a >= amount_a_min else CombinedRouterError.RouterInsufficientAAmount
         check b >= amount_b_min else CombinedRouterError.RouterInsufficientBAmount
         emit(topics: ["SoroswapRouter", 'remove'], data: RemoveLiquidityEvent(token_a: token_a, token_b: token_b, pair: pair, amount_a: a, amount_b: b, liquidity: liquidity, to: to))
         return (a,b)
     }
-    fn hop(r: Route, token: Address, i: u32) -> Route {
-        let a = get(r.path,i)
-        let out = get(r.amounts,i+1)
-        let dest = if i+2 < len(r.path) { predict(r.factory,token,get(r.path,i+2)) } else { r.token }
-        call Pool(predict(r.factory,a,token)).swap(if a < token { 0i128 } else { out }, if a < token { out } else { 0i128 }, dest)
-        return r
+    // Each pair pays the next one directly, and the last pays the recipient.
+    local struct Trade { factory: Address, path: [Address], amounts: [i128], pair: Address, to: Address }
+    fn hop(t: Trade, token: Address, i: u32) -> Trade {
+        let out = get(t.amounts,i+1)
+        let dest = if i+2 < len(t.path) { predict(t.factory,token,get(t.path,i+2)) } else { t.to }
+        let sorted = get(t.path,i) < token
+        call Pool(t.pair).swap(if sorted { 0i128 } else { out }, if sorted { out } else { 0i128 }, dest)
+        return Trade(pair: dest, ..t)
     }
     fn execute(f: Address, path: [Address], amounts: [i128], to: Address) {
         let first = get(path,0)
-        call Token(first).transfer(to,predict(f,first,get(path,1)),get(amounts,0))
-        _ = fold(slice(path,1,len(path)), Route(factory: f, token: to, amounts: amounts, path: path), hop)
+        let pair = predict(f,first,get(path,1))
+        call Token(first).transfer(to,pair,get(amounts,0))
+        _ = fold(slice(path,1,len(path)), Trade(factory: f, path: path, amounts: amounts, pair: pair, to: to), hop)
         emit(topics: ["SoroswapRouter", 'swap'], data: SwapEvent(path: path, amounts: amounts, to: to))
     }
     /// Swaps an exact amount of input tokens for as many output tokens as possible

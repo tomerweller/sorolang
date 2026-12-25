@@ -6,7 +6,7 @@ contract AdminVotes {
         let a = admin()
         auth a
         bump()
-        change(from,0i128-amount)
+        change(from,-amount)
         emit(topics: ['clawback',from],data: amount)
     }
 }
