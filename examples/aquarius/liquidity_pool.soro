@@ -40,6 +40,9 @@ contract LiquidityPool {
         call Plane(get_pools_plane()).update(self,'standard',[get_fee_fraction() as u128],r)
     }
     struct Info { pool_type: Symbol, fee: u32 }
+    fn announce(tag: Symbol, t: [Address], data: [i128]) {
+        emit(topics: [tag,get(t,0),get(t,1)],data: data)
+    }
     pub view fn get_info() -> [Symbol: Any] {
         return interop::values(Info(pool_type: pool_type(),fee: get_fee_fraction()))[0] as [Symbol: Any]
     }
@@ -79,7 +82,13 @@ contract LiquidityPool {
         let n = if u < v { u } else { v }
         check n >= min_shares else OutMinNotSatisfied
         let amounts = [dx,dy]
-        settle_requested(user,amounts,n,true,desired_amounts,0u128)
+        let balance = shares_before(user)
+        let t = get_tokens()
+        call Token(get(t,0)).transfer(user,self,as_i128(x))
+        call Token(get(t,1)).transfer(user,self,as_i128(y))
+        if x > dx { call Token(get(t,0)).transfer(self,user,as_i128(x-dx)) }
+        if y > dy { call Token(get(t,1)).transfer(self,user,as_i128(y-dy)) }
+        settle(user,balance,t,amounts,n,[a+dx,b+dy],true)
         return (amounts,n)
     }
 }

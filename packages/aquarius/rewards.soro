@@ -43,8 +43,7 @@ fn add_cell(u: Update, level: u32) -> Update {
     let page = u.block/100i128
     let slot = as_u32(u.block-page*100i128)
     let id = as_u64(page)
-    let old = read history[level,id] ?? [] as [u128]
-    let cells = if level == 0 { repeat(100-len(old),old,pad) } else { old }
+    let cells = read history[level,id] ?? if level == 0 { repeat(100,[] as [u128],pad) } else { [] }
     write history[level,id] = if slot == len(cells) { push(cells,u.delta) } else {
         vec_set(cells,slot,get(cells,slot)+u.delta)
     }
