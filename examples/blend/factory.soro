@@ -22,17 +22,14 @@ contract PoolFactory {
     /// ### Arguments
     /// * `pool_init_meta` - The pool initialization metadata
     init(pool_init_meta: PoolInitMeta) {
-        write metadata = PoolInitMeta(pool_hash: pool_init_meta.pool_hash, backstop: pool_init_meta.backstop, blnd_id: pool_init_meta.blnd_id)
+        write metadata = pool_init_meta
     }
     fn renew() { extend instance to 535680 threshold 518400 }
-    fn registered(pool: Address) -> bool {
-        let value = read deployed[pool] else trap
-        extend deployed[pool] to 2073600 threshold 1728000
-        return value
-    }
     pub fn is_pool(pool_address: Address) -> bool {
         renew()
-        return if exists deployed[pool_address] { registered(pool_address) } else { false }
+        let known = read deployed[pool_address]
+        if is_some(known) { extend deployed[pool_address] to 2073600 threshold 1728000 }
+        return known ?? false
     }
     pub fn deploy(admin: Address, name: String, salt: Bytes32, oracle: Address,
                   backstop_take_rate: u32, max_positions: u32, min_collateral: i128) -> Address {
