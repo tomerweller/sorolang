@@ -95,7 +95,7 @@ and 40 MiB memory. Required WASM SHA-256:
 
 - Canonical: `554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726`
 - Historical 0.1.0 control: `0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc`
-- Soro: `c3798c575ac76757acea0ae69808b694396f0713ba5baf7975156bb071b9b908`
+- Soro: `5ef5d9f11f1251dcf79733219c5c7f95bda94d517cf19505c76a684efeccba97`
 
 | Zero-based root ordinal | (log, public inputs, offset) | SHA-256 of stored key ‖ public inputs ‖ proof |
 | --- | --- | --- |
@@ -116,7 +116,7 @@ ledger, TTLs and code unchanged, with no authorizations or contract events.
 This decision covers no other circuit, deployment, inherited method,
 nested call or cost increase.
 Stock journal SHA-256:
-`27aa71f0efef3972cf27092cb67f02e27bf80ee642db3ccfa8894bf7bdbf721e`.
+`aa87da89859113a0c0bf7a1929712d91c07bdfdf46dfb39232fb9325a38fdffd`.
 
 ## Decision of 17 December 2026: one SAC memory measurement
 
@@ -141,15 +141,15 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 | Proof | `36831e08bda915dceb1f44dd9d687ba9013c3edc34b51f0e4e339f30a9fca999` |
 | Verifier argument XDR | `d282dc877f8559767d5af3890e080f83bb1b1a03c53318134949539010b1ef1b` |
 | SAC argument XDR | `fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f` |
-| Complete ordered role records (compact sorted JSON) | `b0820209e26db3fc17e8ea7fb8fd52f238525a2d992ba54dc2a4869fd9ff1382` |
+| Complete ordered role records (compact sorted JSON) | `366546d1bff9981ec5e9125a3864a8f68061bc23910c01d18feba2fd185008f5` |
 | Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
 | Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
-| Reviewed graph journal | `faa067d488c73ab637c522dc9a851c3863d00aacfb612172d1c3a0046e687b50` |
-| Graph journal with the child decision recorded | `72ce95434676c83fe9df5af5b30e24ba6387ee9ad9fd4bb0fc0a5f75a6eed8c8` |
+| Reviewed graph journal | `2a3c2d1f6fbfa8d4b10b805655c6d7b77c4909c6732b6fa16c346e64f3fd814a` |
+| Graph journal with the child decision recorded | `ee9cfd22fa184b2841e81c20ef3ef5d4311d017e012b7e2a5db6b293f87d1040` |
 
 Require successful `Void` transfer and root, unchanged expected signer
 tree, events, storage, TTLs and subsequent balances, and root peaks of
-5,444,903 / 5,450,373 / 3,597,562 bytes (historical / canonical / Soro).
+5,444,903 / 5,450,373 / 3,410,434 bytes (historical / canonical / Soro).
 Exact transfer vectors in [meter order](../src/test_runner/meter/resources.rs):
 
 ```text
@@ -193,7 +193,9 @@ to earlier releases. The replaced pins are:
   except for its two digests of the evidence reviewed that day. The
   fixed-shape validation compiler change of 23 December refreshed these pins
   and journals again, as did the single storage reads added to the shared
-  modules that day; all bound checks still pass.
+  modules that day. The user approved new pins for the example and package
+  simplifications of 24 December, which refreshed them once more. All bound
+  checks still pass.
 - The standalone UltraHonk module: 97 `EXACT` and four `APPROVED_DIFFERENCE`.
 - The `account` module: 11 `EXACT` and 14 `APPROVED_DIFFERENCE`.
 - The `alloc` module: 222 `EXACT` and 21 `APPROVED_DIFFERENCE`. The user
@@ -203,7 +205,7 @@ to earlier releases. The replaced pins are:
 These totals match the earlier decisions, as do the registry's 1,123 `EXACT`
 and five `APPROVED_DIFFERENCE`. In the approved SAC memory case the measured
 excess is still 29,934 bytes; Soro's root peak, recorded in the same evidence,
-fell from 3,607,663 to 3,597,562 bytes.
+has fallen from 3,607,663 to 3,410,434 bytes.
 
 ## Decision of 23 December 2026: later Privacy Pools deposits
 

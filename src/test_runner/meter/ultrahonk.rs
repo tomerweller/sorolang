@@ -2,7 +2,7 @@
 use super::*;
 
 const LATEST: &str = "6bd583d3e403b43bafd0194247bd1dab8ce7311622a5b8cc02c0e762131502c4";
-const SORO: &str = "5bd9f3221169fa9fe1494b5700431970c6c6b6443b306246ad03c6c6df4622e8";
+const SORO: &str = "1c38eda473d5abe6a1374621bfd87f7050bceb7149b7ef7db5246f1e3daf881d";
 const REVISION: &str = "f512c202db5cadf564e79cb07319aea43f3aac8b";
 const STOCK_CPU: i64 = 100_000_000;
 // SHA-256 of the deployed VK || public inputs || proof. The VK and proof
