@@ -766,7 +766,7 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: stellar-stock-observations
-          path: target/stock/*.jsonl
+          path: target/stock/*/*.jsonl
           if-no-files-found: error
       - name: Compare allocation growth and overflow costs
         if: ${{ !cancelled() }}

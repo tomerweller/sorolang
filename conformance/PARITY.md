@@ -48,12 +48,13 @@ authorization and state across resets. Require all 25 observations:
 11 `EXACT` and 14 `APPROVED_DIFFERENCE`. The counts alone cannot establish
 that the right calls ran or that deployment and rollback were correct.
 
-Both the account and allocation commands write version 1 JSONL under
-`target/stock/`. Each account scenario and the allocation suite have a
-separate file of ordered `call` observations and a `-report.jsonl` file
-with each expected and actual observation and its disposition. CI retains
-both as `stellar-stock-observations`, including on failure. Missing or
-malformed observations fail the check; later calls still appear in the report.
+Each account scenario and allocation run creates a fresh directory under
+`target/stock/` and prints its path. Overlapping runs stay separate. Each
+directory contains two version 1 JSONL files: ordered `call` observations
+and a `-report.jsonl` file with each expected and actual observation and
+its disposition. CI retains both as `stellar-stock-observations`, including
+on failure. Missing or malformed observations fail the check; later calls
+still appear in the report.
 
 ### 2. Allow only the known stock-budget failure differences
 

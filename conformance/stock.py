@@ -4,8 +4,10 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import tomllib
 from itertools import zip_longest
+from pathlib import Path
 
 from paired import unique
 from upstream import PINS, ROOT
@@ -87,15 +89,16 @@ def report(suite, pins, specs, rows, output):
 
 
 def run(suite, pins, specs, test, **env):
-    directory = ROOT / "target/stock"
-    directory.mkdir(parents=True, exist_ok=True)
+    root = ROOT / "target/stock"
+    root.mkdir(parents=True, exist_ok=True)
     name = env.get("ACCOUNT_CASE", suite).removeprefix("local::")
+    directory = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=root))
+    print(f"Stock evidence: {directory}", flush=True)
     path = directory / f"{name}.jsonl"
-    path.unlink(missing_ok=True)
     host = [p["version"] for p in tomllib.loads((ROOT / "Cargo.lock").read_text())["package"]
             if p["name"] == "soroban-env-host"]
     reference = ROOT / f"target/reference/matched/{suite}/reference.wasm"
-    with (directory / f"{name}-report.jsonl").open("w") as output:
+    with (directory / f"{name}-report.jsonl").open("x") as output:
         if (host != ["30.0.1"] or PINS["stellar"][1] != REVISION or not reference.is_file() or
                 hashlib.sha256(reference.read_bytes()).hexdigest() != pins[1]):
             print(f"MISMATCH: {suite} host or reference changed", file=sys.stderr)

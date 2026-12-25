@@ -46,34 +46,63 @@ class Evidence(unittest.TestCase):
             path.write_text(first + second.rstrip())
             self.assertIn("malformed", list(stock.observations(path))[1])
 
-    def test_failed_or_missing_producer_cannot_reuse_evidence(self):
-        with TemporaryDirectory() as tmp, patch.object(stock, "ROOT", Path(tmp)), \
-                patch.object(stock.subprocess, "run") as cargo:
-            (stock.ROOT / "Cargo.lock").write_text('[[package]]\nname="soroban-env-host"\nversion="30.0.1"\n')
-            reference = stock.ROOT / "target/reference/matched/alloc/reference.wasm"
-            reference.parent.mkdir(parents=True)
-            reference.write_bytes(b"reference")
-            pins = allocation.PINS[0], sha256(reference.read_bytes()).hexdigest()
-            spec = next(allocation.manifest())
-            path = stock.ROOT / "target/stock/alloc.jsonl"
-            line = json.dumps(sample(spec, pins)) + "\n"
+    def allocation_fixture(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(stock, "ROOT", root))
+        (root / "Cargo.lock").write_text('[[package]]\nname="soroban-env-host"\nversion="30.0.1"\n')
+        reference = root / "target/reference/matched/alloc/reference.wasm"
+        reference.parent.mkdir(parents=True)
+        reference.write_bytes(b"reference")
+        pins = allocation.PINS[0], sha256(reference.read_bytes()).hexdigest()
+        spec = next(allocation.manifest())
 
-            def run():
-                return stock.run("alloc", pins, [spec], "allocation::paired_allocation_limits")
+        def run():
+            return stock.run("alloc", pins, [spec], "allocation::paired_allocation_limits")
 
-            def produce(*args, **kwargs):
-                path.write_text(line)
-                return cargo.return_value
+        return run, sample(spec, pins)
 
-            cargo.side_effect = produce
-            cargo.return_value.returncode = 0
-            self.assertTrue(run())
-            cargo.return_value.returncode = 1
-            self.assertFalse(run())
-            cargo.side_effect = None
-            cargo.return_value.returncode = 0
-            self.assertFalse(run())
-            self.assertFalse(path.exists())
+    @patch.object(stock.subprocess, "run")
+    def test_failed_or_missing_producer_cannot_reuse_evidence(self, cargo):
+        run, row = self.allocation_fixture()
+
+        def produce(*args, env, **kwargs):
+            (Path(env["SORO_STOCK_EVIDENCE"]) / "alloc.jsonl").write_text(json.dumps(row) + "\n")
+            return cargo.return_value
+
+        cargo.side_effect = produce
+        cargo.return_value.returncode = 0
+        self.assertTrue(run())
+        cargo.return_value.returncode = 1
+        self.assertFalse(run())
+        cargo.side_effect = None
+        cargo.return_value.returncode = 0
+        self.assertFalse(run())
+        self.assertEqual(len(list(stock.ROOT.glob("target/stock/*/alloc.jsonl"))), 2)
+
+    @patch.object(stock.subprocess, "run")
+    def test_overlapping_runs_check_only_their_own_evidence(self, cargo):
+        run, valid = self.allocation_fixture()
+        invalid = dict(valid, ordinal=99)
+        directories = []
+
+        def produce(*args, env, **kwargs):
+            directory = Path(env["SORO_STOCK_EVIDENCE"])
+            directories.append(directory)
+            outer = len(directories) == 1
+            (directory / "alloc.jsonl").write_text(json.dumps(invalid if outer else valid) + "\n")
+            if outer:
+                # Complete a valid run between the first producer's write and its validation.
+                self.assertTrue(run())
+            return cargo.return_value
+
+        cargo.side_effect = produce
+        cargo.return_value.returncode = 0
+        self.assertFalse(run())
+        self.assertEqual(len(set(directories)), 2)
+        for directory, row, verdict in zip(directories, (invalid, valid), ("MISMATCH", "EXACT"), strict=True):
+            self.assertEqual(json.loads((directory / "alloc.jsonl").read_text()), row)
+            report = json.loads((directory / "alloc-report.jsonl").read_text())
+            self.assertEqual((report["actual"], report["disposition"]), (row, verdict))
 
     def test_allocation_requires_real_exhaustion_and_recovery(self):
         specs = {(s[0], s[1]): s for s in allocation.manifest()}
