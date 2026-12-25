@@ -373,14 +373,12 @@
     /// * `account` - The delegating account.
     /// * `spender` - The delegated spender.
     pub fn is_spender(account: Address, spender: Address) -> bool {
-        return exists allowances[account, spender] && ledger_sequence <= get_spender_delegation(account, spender).live_until_ledger
+        let stored = read allowances[account, spender]
+        if is_some(stored) { extend allowances[account, spender] to 518400 threshold 501120 }
+        return match stored { Some(d) => ledger_sequence <= d.live_until_ledger, None => false }
     }
     fn save(account: Address, a: ConfidentialAccount, spend: Bytes64, receive: Bytes64) {
-        write accounts[account] = ConfidentialAccount(spending_public_key: a.spending_public_key, viewing_public_key: a.viewing_public_key, spendable_commitment: spend, receiving_commitment: receive, auditor_id: a.auditor_id)
-    }
-    fn receive(account: Address, incoming: Bytes64) {
-        let a = confidential_balance(account)
-        save(account, a, a.spendable_commitment, add(a.receiving_commitment, incoming))
+        write accounts[account] = ConfidentialAccount(spendable_commitment: spend, receiving_commitment: receive, ..a)
     }
     // Circuit inputs are big-endian field elements; reject noncanonical
     // coordinates before the proof backend can reduce them modulo r.
@@ -434,7 +432,6 @@
         write accounts[account] = ConfidentialAccount(spending_public_key: d.payload.y, viewing_public_key: d.payload.pvk, spendable_commitment: identity(), receiving_commitment: identity(), auditor_id: auditor_id)
         emit Register(account, auditor_id)
     }
-    struct AmountEvent { amount: i128 }
     /// Deposits `amount` units of the underlying SEP-41 token from `from`
     /// into `to`'s confidential receiving balance.
     ///
@@ -464,7 +461,7 @@
         check amount >= 0i128 else NegativeAmount
         let recipient = confidential_balance(to)
         call Token(read asset else UnderlyingAssetNotSet).transfer(from, self, amount)
-        receive(to, commitment(amount))
+        save(to, recipient, recipient.spendable_commitment, add(recipient.receiving_commitment, commitment(amount)))
         emit Deposit(from, to, amount)
     }
     /// Folds `account.receiving_commitment` into `account.spendable_commitment`
@@ -499,10 +496,7 @@
         b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
     }
     struct WithdrawData { payload: WithdrawPayload, proof: Bytes }
-    fn pay(to: Address, amount: i128) -> bool {
-        call Token(read asset else UnderlyingAssetNotSet).transfer(self, to, amount)
-        return true
-    }
+    fn pay(to: Address, amount: i128) { call Token(read asset else UnderlyingAssetNotSet).transfer(self, to, amount) }
     /// Withdraws `amount` units to the public SEP-41 address `to` from the
     /// confidential spendable balance of `from`.
     ///
@@ -536,7 +530,7 @@
             word(amount), bytes(p.c_spend_new), bytes(p.sigma), bytes(p.b_tilde), bytes(p.r_e_point),
             bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)], d.proof)
         save(from, a, p.c_spend_new, a.receiving_commitment)
-        let paid = pay(to, amount)
+        pay(to, amount)
         emit Withdraw(from, to, amount, p.r_e_point, p.sigma, p.b_tilde, p.b_tilde_aud_s, p.r_tilde_aud_s)
     }
     struct TransferPayload {
@@ -674,8 +668,8 @@
             bytes(b.viewing_public_key), key(b.auditor_id), key(a.auditor_id), bytes(p.c_a_new), bytes(p.c_transfer),
             bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.a_tilde_new), bytes(p.sigma_a_new), bytes(p.v_tilde_aud_r),
             bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.a_tilde_aud_s), bytes(p.r_tilde_aud_s)], d.proof)
-        write allowances[from, spender] = SpenderDelegation(allowance_commitment: p.c_a_new, a_tilde: p.a_tilde_new, escrowed_dvk: old.escrowed_dvk, allowance_salt: p.sigma_a_new, live_until_ledger: old.live_until_ledger)
-        receive(to, p.c_transfer)
+        write allowances[from, spender] = SpenderDelegation(allowance_commitment: p.c_a_new, a_tilde: p.a_tilde_new, allowance_salt: p.sigma_a_new, ..old)
+        save(to, b, b.spendable_commitment, add(b.receiving_commitment, p.c_transfer))
         emit SpenderTransfer(spender, from, to, p.r_e_point, p.v_tilde, p.sigma_a_new, p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.a_tilde_aud_s, p.r_tilde_aud_s)
     }
     fn revoke(account: Address, spender: Address) {
@@ -716,10 +710,6 @@
         check is_frozen(account) else AccountNotFrozen
         revoke(account, spender)
     }
-    fn nonce(account: Address) -> u32 {
-        extend nonces[account] to 518400 threshold 501120
-        return read nonces[account] else trap
-    }
     /// Returns the number of seizures executed against `account`, which the
     /// auditor binds into the next clawback proof.
     ///
@@ -727,7 +717,11 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The confidential account to query.
-    pub fn clawback_nonce(account: Address) -> u32 { return if exists nonces[account] { nonce(account) } else { 0 } }
+    pub fn clawback_nonce(account: Address) -> u32 {
+        let stored = read nonces[account]
+        if is_some(stored) { extend nonces[account] to 518400 threshold 501120 }
+        return stored ?? 0
+    }
     struct ClawbackData { proof: Bytes }
     pub fn clawback(account: Address, amount: i128, destination: Address?, data: Bytes, operator: Address) {
         authorize(operator, 'clawback')
@@ -746,11 +740,7 @@
         let total = add(a.spendable_commitment, a.receiving_commitment)
         save(account, a, add(total, encode(seized.x, neg(seized.y))), identity())
         write nonces[account] = n + 1
-        let paid = is_some(destination) && pay((require destination else trap), amount)
-        // The SDK omits absent optional fields from event maps.
-        if is_some(destination) {
-            emit Clawback(account, amount, destination)
-        } else {
-            emit(topics: ['clawback', account], data: AmountEvent(amount: amount))
-        }
+        if is_some(destination) { pay(require destination else trap, amount) }
+        // As in the SDK, the event map leaves out an absent destination.
+        emit Clawback(account, amount, destination)
     }
