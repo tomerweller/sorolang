@@ -33,10 +33,10 @@ contract Votes {
     }
     fn send(from: Address, to: Address, amount: i128) {
         if amount > 0i128 {
-            let b = read_balance(from)
+            let b = read holdings[from] ?? 0i128
             check b >= amount else BalanceError
             store_balance(from,b-amount)
-            store_balance(to,read_balance(to)+amount)
+            store_balance(to,(read holdings[to] ?? 0i128)+amount)
             move_votes(read_delegate(from),read_delegate(to),amount)
         }
         emit(topics: ['transfer',from,to],data: amount)

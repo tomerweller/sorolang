@@ -33,38 +33,48 @@ contract BondingVotes {
     }
     fn update(cfg: EmissionConfig, total: i128) -> i128 {
         let old = read emission else trap
-        extend config to 2073600 threshold 1900800
-        extend emission to 2073600 threshold 1900800
-        let end = if ledger_timestamp > cfg.expiration { cfg.expiration } else { ledger_timestamp }
-        let changed = old.last_time < cfg.expiration && ledger_timestamp != old.last_time && cfg.eps > 0u64 && total > 0i128
-        let delta = if changed { mul_div((wide(end)-wide(old.last_time))*wide(cfg.eps),10000000i128,total) } else { 0i128 }
-        if changed { write emission = EmissionData(index: old.index+delta,last_time: ledger_timestamp) }
-        return old.index+delta
-    }
-    fn accrue(user: Address, b: i128, supply_now: i128) {
-        let cfg = read config
-        if is_some(cfg) {
-            let next = update(require cfg else trap,supply_now)
-            let stored = read users[user]
-            let old = stored ?? UserEmissionData(index: 0i128,accrued: 0i128)
-            // A balance change at an already-settled index only renews the entry.
-            if old.index < next || !is_some(stored) {
-                let added = mul_div(b,next-old.index,10000000i128)
-                write users[user] = UserEmissionData(index: next,accrued: old.accrued+added)
-            }
-            extend users[user] to 2073600 threshold 1900800
+        extend config to ENTRY_TTL threshold ENTRY_THRESHOLD
+        extend emission to ENTRY_TTL threshold ENTRY_THRESHOLD
+        if old.last_time >= cfg.expiration || ledger_timestamp == old.last_time || cfg.eps == 0u64 || total <= 0i128 {
+            return old.index
         }
+        let end = if ledger_timestamp > cfg.expiration { cfg.expiration } else { ledger_timestamp }
+        let next = old.index+mul_div((wide(end)-wide(old.last_time))*wide(cfg.eps),10000000i128,total)
+        write emission = EmissionData(index: next,last_time: ledger_timestamp)
+        return next
     }
+    // Bring the user up to the current index and return what they are owed.
+    // A claim resets that to zero.
+    fn settle(user: Address, b: i128, supply_now: i128, claiming: bool) -> i128 {
+        let cfg = read config
+        if !is_some(cfg) { return 0i128 }
+        let next = update(require cfg else trap,supply_now)
+        let stored = read users[user]
+        let old = stored ?? UserEmissionData(index: 0i128,accrued: 0i128)
+        let index = old.index
+        let saved = old.accrued
+        let behind = index < next
+        let owed = if behind { saved+mul_div(b,next-index,10000000i128) } else { saved }
+        let left = if claiming { 0i128 } else { owed }
+        // An unchanged entry is only renewed.
+        if behind || left != saved || !is_some(stored) {
+            write users[user] = UserEmissionData(index: if behind { next } else { index },accrued: left)
+        }
+        extend users[user] to ENTRY_TTL threshold ENTRY_THRESHOLD
+        return owed
+    }
+    fn accrue(user: Address, b: i128, supply_now: i128) { _ = settle(user,b,supply_now,false) }
     pub fn claim(address: Address) -> i128 {
         auth address
-        accrue(address,read_balance(address),units(supply_word()))
-        let old = read users[address] ?? UserEmissionData(index: 0i128,accrued: 0i128)
-        if old.accrued > 0i128 {
-            write users[address] = UserEmissionData(accrued: 0i128, ..old)
-            change(address,old.accrued)
-            emit(topics: ['claim',address],data: old.accrued)
+        let b = read_balance(address)
+        let word = supply_word()
+        let total = units(word)
+        let owed = settle(address,b,total,true)
+        if owed > 0i128 {
+            apply(address,b,word,total,owed)
+            emit(topics: ['claim',address],data: owed)
         }
-        return old.accrued
+        return owed
     }
     pub fn set_emis(tokens: i128, expiration: u64) {
         let governor = read gov else trap
@@ -81,8 +91,8 @@ contract BondingVotes {
         let index = match stored { Some(cfg) => update(cfg,total), None => 0i128 }
         write emission = EmissionData(index: index,last_time: ledger_timestamp)
         write config = EmissionConfig(expiration: expiration,eps: rate)
-        extend emission to 2073600 threshold 1900800
-        extend config to 2073600 threshold 1900800
+        extend emission to ENTRY_TTL threshold ENTRY_THRESHOLD
+        extend config to ENTRY_TTL threshold ENTRY_THRESHOLD
         emit(topics: ['set_emissions',rate,expiration],data: unit)
     }
 }

@@ -106,6 +106,8 @@ contract Governor {
         AlreadyVotedError = 209, InvalidProposalType = 210, ProposalAlreadyOpenError = 211,
         OutsideOfVotePeriodError = 212, InvalidProposalActionError = 213
     }
+    // Proposals, their votes and the open flag last 45 days.
+    const PROPOSAL_TTL = 777600
     fn bump() { extend instance to 777600 threshold 725760 }
     view fn validate(s: GovernorSettings) {
         check s.vote_period >= 720 && s.vote_period <= 120960 else InvalidSettingsError
@@ -130,6 +132,7 @@ contract Governor {
         return match action { Calldata(..) => 0, Upgrade(..) => 1, Settings(..) => 2, Council(..) => 3, Snapshot => 4 }
     }
     view fn external(c: Calldata) { check c.contract_id != self else InvalidProposalActionError }
+    view fn noop() {}
     view fn valid_action(action: ProposalAction) {
         _ = match action { Calldata(c) => external(c), Settings(s) => validate(s), Upgrade(..) => noop(), Council(..) => noop(), Snapshot => noop() }
     }
@@ -137,25 +140,27 @@ contract Governor {
         auth creator
         bump()
         check !exists open_by[creator] else ProposalAlreadyOpenError
-        check kind(action) != 1 || creator == council() else UnauthorizedError
+        let k = kind(action)
+        check k != 1 || creator == council() else UnauthorizedError
         let s = settings()
-        check call Voting(vote_token()).get_votes(creator) >= s.proposal_threshold else InsufficientVotingUnitsError
+        let votes = vote_token()
+        check call Voting(votes).get_votes(creator) >= s.proposal_threshold else InsufficientVotingUnitsError
         valid_action(action)
         let id = read counter ?? 0
-        let executable = kind(action) != 4
+        let executable = k != 4
         let start = if executable { ledger_sequence+s.vote_delay } else { ledger_sequence }
         let end = start+s.vote_period
         write counter = id+1
         extend counter to 777600 threshold 725760
         write configs[id] = ProposalConfig(title: title,description: description,action: action)
-        extend configs[id] to 777600 threshold 777600
+        extend configs[id] to PROPOSAL_TTL threshold PROPOSAL_TTL
         write proposals[id] = ProposalData(creator: creator,vote_start: start,vote_end: end,eta: 0,status: ProposalStatus.Open,executable: executable)
-        extend proposals[id] to 777600 threshold 777600
+        extend proposals[id] to PROPOSAL_TTL threshold PROPOSAL_TTL
         write tallies[id] = VoteCount(against: 0i128,_for: 0i128,abstain: 0i128)
-        extend tallies[id] to 777600 threshold 777600
+        extend tallies[id] to PROPOSAL_TTL threshold PROPOSAL_TTL
         write open_by[creator] = true
-        extend open_by[creator] to 777600 threshold 777600
-        call Voting(vote_token()).set_vote_sequence(start)
+        extend open_by[creator] to PROPOSAL_TTL threshold PROPOSAL_TTL
+        call Voting(votes).set_vote_sequence(start)
         emit(topics: ['proposal_created',id,creator],data: (title,description,action,start,end))
         return id
     }
@@ -269,10 +274,8 @@ contract Governor {
     fn set_rules(s: GovernorSettings) { write rules = s }
     fn set_council(a: Address) { write guardian = a }
     fn upgrade(hash: Bytes32) { upgrade hash }
-    view fn noop() {}
     fn apply(action: ProposalAction) {
-        check kind(action) != 4 else InvalidProposalType
-        _ = match action { Calldata(c) => dispatch(c), Upgrade(h) => upgrade(h), Settings(s) => set_rules(s), Council(a) => set_council(a), Snapshot => noop() }
+        _ = match action { Calldata(c) => dispatch(c), Upgrade(h) => upgrade(h), Settings(s) => set_rules(s), Council(a) => set_council(a), Snapshot => fail InvalidProposalType }
     }
     pub fn execute(proposal_id: u32) {
         bump()

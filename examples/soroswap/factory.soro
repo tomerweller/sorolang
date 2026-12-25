@@ -24,6 +24,9 @@ contract SoroswapFactory {
     record NewSetterEvent { old: Address, new: Address }
     record NewFeesEnabledEvent { fees_enabled: bool }
 
+    // Pair entries last 60 days, renewed once a day has passed.
+    const PAIR_TTL = 1036800
+    const PAIR_THRESHOLD = 1019520
     fn renew() { extend instance to 518400 threshold 501120 }
     fn ready() {
         check exists count else FactoryError.NotInitialized
@@ -45,7 +48,7 @@ contract SoroswapFactory {
         write setter_key = setter
         write recipient = setter
         write code = pair_wasm_hash
-        extend code to 1036800 threshold 1019520
+        extend code to PAIR_TTL threshold PAIR_THRESHOLD
         write count = 0
         renew()
         emit(topics: ["SoroswapFactory", 'init'], data: InitializedEvent(setter: setter))
@@ -157,7 +160,7 @@ contract SoroswapFactory {
     pub fn all_pairs(n: u32) -> Address throws FactoryError {
         ready()
         let pair = read indices[n] else FactoryError.IndexDoesNotExist
-        extend indices[n] to 1036800 threshold 1019520
+        extend indices[n] to PAIR_TTL threshold PAIR_THRESHOLD
         return pair
     }
     /// Returns the address of the pair for `token_a` and `token_b`, if it has been created.
@@ -174,7 +177,7 @@ contract SoroswapFactory {
     pub fn get_pair(token_a: Address, token_b: Address) -> Address throws FactoryError {
         let key = sorted(token_a, token_b)
         let pair = read pairs[key] else FactoryError.PairDoesNotExist
-        extend pairs[key] to 1036800 threshold 1019520
+        extend pairs[key] to PAIR_TTL threshold PAIR_THRESHOLD
         return pair
     }
     /// Checks if a pair exists for the given `token_a` and `token_b`.
@@ -191,7 +194,7 @@ contract SoroswapFactory {
     pub fn pair_exists(token_a: Address, token_b: Address) -> bool throws FactoryError {
         let key = sorted(token_a, token_b)
         let found = exists pairs[key]
-        if found { extend pairs[key] to 1036800 threshold 1019520 }
+        if found { extend pairs[key] to PAIR_TTL threshold PAIR_THRESHOLD }
         return found
     }
     /// Creates a pair for `token_a` and `token_b` if one doesn't exist already.
@@ -211,14 +214,14 @@ contract SoroswapFactory {
         let a = get(key, 0)
         let b = get(key, 1)
         let hash = read code else FactoryError.NotInitialized
-        extend code to 1036800 threshold 1019520
+        extend code to PAIR_TTL threshold PAIR_THRESHOLD
         let pair = deploy(hash, sha256(concat(interop::to_xdr(a), interop::to_xdr(b))), [] as [Any])
         call PairContract(pair).initialize(self, a, b)
         let n = read count else FactoryError.NotInitialized
         write pairs[key] = pair
         write indices[n] = pair
-        extend pairs[key] to 1036800 threshold 1019520
-        extend indices[n] to 1036800 threshold 1019520
+        extend pairs[key] to PAIR_TTL threshold PAIR_THRESHOLD
+        extend indices[n] to PAIR_TTL threshold PAIR_THRESHOLD
         write count = n + 1
         emit(topics: ["SoroswapFactory", 'new_pair'], data: NewPairEvent(token_0: a, token_1: b, pair: pair, new_pairs_length: n + 1))
         return pair

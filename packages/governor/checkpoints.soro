@@ -1,69 +1,77 @@
 // SPDX-License-Identifier: MIT
 // A checkpoint is one unsigned word: ledger in the top 32 bits, units
 // in the lower 96. Historical entries only cover scheduled voting ledgers.
+// The first bit above the units.
+const UNITS = 79228162514264337593543950336u128
 temporary sequences: [u32] key 'VOTE_SEQ'
 temporary supply_history: [u128] key 'SPLYCHECK'
 temporary unit_history[account: Address]: [u128] key ['VotesCheck', account]
-view fn seq(word: u128) -> u32 { return as_u32(as_i128(word/79228162514264337593543950336u128)) }
-view fn units(word: u128) -> i128 {
-    return as_i128(word-seq(word) as u128*79228162514264337593543950336u128)
-}
+view fn seq(word: u128) -> u32 { return as_u32(as_i128(word/UNITS)) }
+view fn units(word: u128) -> i128 { return as_i128(word%UNITS) }
 view fn pack(amount: i128) -> u128 {
     check amount >= 0i128 && amount < 79228162514264337593543950336i128 else InvalidCheckpointError
-    return ledger_sequence as u128*79228162514264337593543950336u128+as_u128(amount)
+    return ledger_sequence as u128*UNITS+as_u128(amount)
 }
-local struct Schedule { target: u32, added: bool, items: [u32] }
+local struct Schedule { target: u32, oldest: u32, added: bool, items: [u32] }
 view fn schedule(s: Schedule, n: u32, i: u32) -> Schedule {
-    let keep = ledger_sequence < 259200 || n >= ledger_sequence-259200
-    let insert = keep && !s.added && n > s.target
+    if n < s.oldest { return s }
+    let insert = !s.added && n > s.target
     let v = if insert { push(s.items,s.target) } else { s.items }
-    return Schedule(added: s.added || insert || (keep && n == s.target),items: if keep { push(v,n) } else { v }, ..s)
+    return Schedule(added: s.added || insert || n == s.target,items: push(v,n), ..s)
 }
 pub fn set_vote_sequence(sequence: u32) {
     let g = read gov else trap
     auth g
     bump()
-    let old = read sequences ?? [] as [u32]
-    let s = fold(old,Schedule(target: sequence,added: false,items: [] as [u32]),schedule)
+    let oldest = if ledger_sequence < 259200 { 0 } else { ledger_sequence-259200 }
+    let s = fold(read sequences ?? [],Schedule(target: sequence,oldest: oldest,added: false,items: []),schedule)
     write sequences = if s.added { s.items } else { push(s.items,sequence) }
     extend sequences to 535680 threshold 535680
 }
-local struct Window { target: u32, prev: u32?, next: u32? }
-view fn window(w: Window, n: u32, i: u32) -> Window {
-    return if n < w.target { Window(prev: some(n), ..w) } else {
-        if is_some(w.next) { w } else { Window(next: some(n), ..w) }
-    }
+local struct Search { target: u32, index: u32 }
+view fn earlier(s: Search, n: u32, i: u32) -> Search {
+    return if n < s.target { Search(index: i+1, ..s) } else { s }
 }
 local struct History { first: u128, items: [u128] }
 view fn prune(h: History, word: u128, i: u32) -> History {
     return History(items: if word <= h.first { [word] } else { push(h.items,word) }, ..h)
 }
-view fn checkpoint(dates: [u32], old: [u128], word: u128) -> [u128] {
-    let w = fold(dates,Window(target: seq(word),prev: none as u32?,next: none as u32?),window)
-    let n = len(old)
-    let add = (is_some(w.next) && (require w.next else trap) < ledger_sequence) || (!is_some(w.next) && w.target == 0 && ledger_sequence > 0)
-    // Pruning keeps at least one checkpoint, even before the oldest vote.
-    if n == 0 { return if add { [word] } else { old } }
-    if !add && n == 1 { return old }
-    let last = seq(get(old,n-1))
-    let replace = last == w.target || (is_some(w.prev) && last > (require w.prev else trap))
-    let items = if add { if replace { vec_set(old,n-1,word) } else { push(old,word) } } else { old }
-    let cutoff = get(dates,0) as u128*79228162514264337593543950336u128
-    return fold(items,History(first: cutoff,items: [] as [u128]),prune).items
+// The last checkpoint is obsolete if no vote started between it and `word`.
+view fn append(dates: [u32], next: u32, items: [u128], word: u128, at: u32) -> [u128] {
+    let n = len(items)
+    if n == 0 { return [word] }
+    let last = seq(get(items,n-1))
+    let replace = last == at || (next > 0 && last > get(dates,next-1))
+    return if replace { vec_set(items,n-1,word) } else { push(items,word) }
 }
-local struct Lookup { at: u32, result: i128 }
+// Save the old `word` if a vote started while it was current, then drop
+// all but one of the checkpoints from before the oldest vote.
+view fn checkpoint(dates: [u32], old: [u128], word: u128) -> [u128] {
+    let target = seq(word)
+    let next = fold(dates,Search(target: target,index: 0),earlier).index
+    let start = if next < len(dates) { get(dates,next) } else { 0 }
+    let items = if start >= target && start < ledger_sequence { append(dates,next,old,word,target) } else { old }
+    let first = get(dates,0) as u128*UNITS
+    // Checkpoints ascend, so there is nothing to drop until the second is old.
+    return if len(items) > 1 && get(items,1) <= first {
+        fold(items,History(first: first,items: []),prune).items
+    } else { items }
+}
+local struct Lookup { end: u128, word: u128 }
 view fn upper(r: Lookup, word: u128, i: u32) -> Lookup {
-    return if seq(word) <= r.at { Lookup(result: units(word), ..r) } else { r }
+    return if word < r.end { Lookup(word: word, ..r) } else { r }
 }
 view fn past(word: u128, sequence: u32, items: [u128]) -> i128 {
     check sequence < ledger_sequence else SequenceNotClosedError
-    return if seq(word) <= sequence { units(word) } else { fold(items,Lookup(at: sequence,result: 0i128),upper).result }
+    // Every checkpoint from `sequence` or earlier is below this word.
+    let end = (sequence+1) as u128*UNITS
+    return units(if word < end { word } else { fold(items,Lookup(end: end,word: 0u128),upper).word })
 }
 pub fn get_past_total_supply(sequence: u32) -> i128 {
     bump()
-    return past(supply_word(),sequence,read supply_history ?? [] as [u128])
+    return past(supply_word(),sequence,read supply_history ?? [])
 }
 pub fn get_past_votes(user: Address, sequence: u32) -> i128 {
     bump()
-    return past(vote_word(user),sequence,read unit_history[user] ?? [] as [u128])
+    return past(vote_word(user),sequence,read unit_history[user] ?? [])
 }

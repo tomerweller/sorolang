@@ -25,7 +25,7 @@ fixture checkpoints {
     expose seq
     expose checkpoint
     pub view fn lookup_at(items: [u128], n: u32) -> i128 {
-        return fold(items,Lookup(at: n,result: 0i128),upper).result
+        return units(fold(items,Lookup(end: (n+1) as u128*UNITS,word: 0u128),upper).word)
     }
     pub fn dates(items: [u32]) { write sequences = items }
     pub view fn scheduled() -> [u32] { return read sequences ?? [] as [u32] }
