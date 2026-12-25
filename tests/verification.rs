@@ -117,6 +117,95 @@ fn public_verification_validates_settings_before_opening_inputs() {
 }
 
 #[test]
+fn audit_and_verify_reject_unversioned_locks_even_when_the_body_matches() {
+    let reviewed = "contract Example {
+        instance sequence: u32
+        pub view fn value() -> u32 { return read sequence ?? ledger_sequence }
+    }";
+    let changed = reviewed.replace("ledger_sequence", "0");
+    // The original format collapsed both reads into read(sequence).
+    let legacy = r#"audit Example {
+    instance sequence[]: u32 key "sequence"
+
+    view value {
+        may { read(sequence) }
+        read sequence
+    }
+}
+"#;
+    let project = Project::new("legacy-audit", &changed);
+    let lock = project.0.join("main.audit.lock");
+    let source = project.0.join("main.soro");
+    let audit = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&project.0)
+            .arg("audit")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let header = "// soro-audit-lock v2\n";
+    let baseline = soro::Source::new(&changed, &project.0)
+        .audit_with_baseline()
+        .unwrap()
+        .1;
+    assert_eq!(baseline.strip_prefix(header), Some(legacy));
+    fs::write(&lock, legacy).unwrap();
+    let result = audit(&[]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("unsupported audit lock format"));
+    let report = project.check(&[], false);
+    assert_eq!(report["audit_lock"], "changed");
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("unsupported audit lock format")
+    );
+    assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+
+    fs::write(&source, reviewed).unwrap();
+    assert!(audit(&["--lock"]).status.success());
+    let regenerated = fs::read_to_string(&lock).unwrap();
+    assert!(regenerated.starts_with(header));
+    assert!(regenerated.contains("env(ledger_sequence), read(sequence)"));
+    assert!(audit(&[]).status.success());
+    assert_eq!(project.check(&[], true)["audit_lock"], "matched");
+
+    fs::write(&source, changed).unwrap();
+    let result = audit(&[]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("static effects changed"));
+    assert_eq!(project.check(&[], false)["audit_lock"], "changed");
+    assert_eq!(fs::read_to_string(lock).unwrap(), regenerated);
+}
+
+#[test]
+fn quick_verification_detects_a_change_of_ledger_read() {
+    let src = "contract Example { pub view fn value() -> u32 { return ledger_sequence } }";
+    let project = Project::new("ledger-read", src);
+    let lock = soro::Source::new(src, &project.0)
+        .audit_with_baseline()
+        .unwrap()
+        .1;
+    fs::write(project.0.join("main.audit.lock"), lock).unwrap();
+    assert_eq!(project.check(&[], true)["audit_lock"], "matched");
+    fs::write(
+        project.0.join("main.soro"),
+        src.replace("ledger_sequence", "max_live_until_ledger"),
+    )
+    .unwrap();
+    let changed = project.check(&[], false);
+    assert_eq!(changed["audit_lock"], "changed");
+    assert!(
+        changed["audit"]
+            .as_str()
+            .unwrap()
+            .contains("env(max_live_until_ledger)")
+    );
+}
+
+#[test]
 fn quick_mode_separates_runtime_evidence_from_proof_status() {
     let project = Project::new("channels", ID);
     let report = project.check(&[], true);
@@ -163,7 +252,7 @@ fn quick_mode_separates_runtime_evidence_from_proof_status() {
 #[test]
 fn failed_stages_preserve_evidence_and_skip_unearned_lock_checks() {
     let p = Project::new("stage-errors", ID);
-    fs::write(p.0.join("main.audit.lock"), "stale").unwrap();
+    fs::write(p.0.join("main.audit.lock"), "// soro-audit-lock v2\nstale").unwrap();
     fs::write(p.0.join("main.spec.lock"), "stale").unwrap();
     fs::write(p.0.join("bad.wasm"), "invalid").unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_soro"))

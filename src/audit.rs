@@ -1,7 +1,7 @@
 //! The checked call graph supplies the conservative effect set. A separate,
 //! bounded traversal explains individual sites; it never certifies authority.
 use crate::{
-    ir::{Kind, Op, Typed},
+    ir::{Effect, Kind, Op, Typed},
     syntax::*,
 };
 use std::{
@@ -27,15 +27,16 @@ fn site(c: &Contract, n: &str, keys: &[String]) -> String {
 }
 
 fn footprint(ir: &Typed, f: &Func) -> String {
-    let mut groups: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    for effect in &ir.effects[&f.name] {
-        let (kind, value) = effect.split_once(':').unwrap_or((effect, ""));
+    let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for effect in ir.sorted_effects(&f.name) {
+        let (kind, value) = effect.label();
         let values = groups.entry(kind).or_default();
-        if !value.is_empty() {
-            values.push(if matches!(kind, "read" | "write" | "delete" | "ttl") {
-                field(&ir.contract, value)
-            } else {
-                value.into()
+        if let Some(value) = value {
+            values.push(match effect {
+                Effect::Read(n) | Effect::Write(n) | Effect::Delete(n) | Effect::Extend(n) => {
+                    &ir.contract.storage[n].path
+                }
+                _ => value,
             });
         }
     }
@@ -345,7 +346,7 @@ impl Review<'_> {
                         "construction".into()
                     } else if !self.ir.effects[&self.entry.name]
                         .iter()
-                        .any(|effect| effect.starts_with("auth:"))
+                        .any(|effect| matches!(effect, Effect::Auth(_)))
                     {
                         "no local auth".into()
                     } else {
@@ -480,9 +481,9 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
     let fx = &ir.effects[&f.name];
     let writes = fx
         .iter()
-        .any(|x| x.starts_with("write:") || x.starts_with("delete:"));
+        .any(|x| matches!(x, Effect::Write(_) | Effect::Delete(_)));
     if writes && f.name != "__constructor" {
-        if !fx.contains("emit") {
+        if !fx.contains(&Effect::Emit) {
             review.review("storage-events", "no local event site")
         }
         if f.name.starts_with("init") {
@@ -492,7 +493,7 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
             )
         }
     }
-    if fx.contains("upgrade") {
+    if fx.contains(&Effect::Upgrade) {
         review.review(
             "Upgradeable",
             "review authority changes and migration compatibility",
@@ -532,8 +533,9 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
         "{} — static review, not proofs. Sites may be conditional; ? means unknown.\n",
         ir.contract.name
     );
-    // Snapshot facts, not source coordinates or advisory wording.
-    let mut baseline = format!("audit {} {{\n", ir.contract.name);
+    // Both lock checks compare the entire snapshot. Bump the header when
+    // effect semantics change: an old body can match after a read disappears.
+    let mut baseline = format!("// soro-audit-lock v2\naudit {} {{\n", ir.contract.name);
     for (key, chain) in &ir.contract.boundaries {
         for (path, rule) in chain {
             let status = if !ir.effects.contains_key(key) {
@@ -550,15 +552,19 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
     for (n, st) in &ir.contract.storage {
         let mut writers = vec![];
         let mut renewed = false;
+        let write = Effect::Write(n.clone());
+        let delete = Effect::Delete(n.clone());
+        let renewal = if st.class == 2 {
+            Effect::ExtendInstance
+        } else {
+            Effect::Extend(n.clone())
+        };
         for f in ir.contract.functions.iter().filter(|f| f.public) {
             let fx = &ir.effects[&f.name];
-            if fx.contains(&format!("write:{n}")) || fx.contains(&format!("delete:{n}")) {
+            if fx.contains(&write) || fx.contains(&delete) {
                 writers.push(f.name.as_str());
             }
-            renewed |= fx.contains(&format!(
-                "ttl:{}",
-                if st.class == 2 { "instance" } else { n }
-            ));
+            renewed |= fx.contains(&renewal);
         }
         let class = match st.class {
             0 => "temporary",

@@ -49,6 +49,14 @@ soro verify
 2. For a changed postcondition, inspect `soro verify --infer` alongside the old `.spec.lock`. Add an independent assertion if the new guarantee merely describes the implementation. Review skips and reachability before `soro verify --lock`. Both commands require the prover and skip host and audit checks. If the contract uses `i128` symbolic inputs or stored state, pass `--bounded-i128` to accept the bounded-domain assumption consistently across proof runs and locks.
 3. Rerun `soro verify` and review both lock diffs. Archive [reports and failing inputs](/testing/#read-the-report-and-retain-failures) before another run overwrites them. A missing baseline cannot detect drift.
 
+## Upgrade an audit lock
+
+Unversioned audit locks could record `read sequence ?? ledger_sequence` and `read sequence ?? 0` identically. Version 2 records the ledger dependency separately. Adding a version header by hand could hide the loss of that dependency.
+
+1. Restore the previously reviewed contract and its imports. Run `soro audit` with the current compiler. It prints the review and rejects the old lock.
+2. Inspect the environment reads and dynamic calls. Run `soro audit --lock` on those reviewed sources and save the regenerated `.audit.lock` separately from the proposed code changes.
+3. Apply the proposed changes with the regenerated lock in place. Run `soro audit` and `soro verify --quick` to check for drift. If the reviewed sources are unavailable, review the full contract and its imports before establishing a new baseline.
+
 ## What the repository checks
 
 | Evidence | Pull requests | Pushes to main | Reproduce locally |

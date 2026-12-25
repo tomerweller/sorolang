@@ -71,23 +71,25 @@ fn check_dir(dir: &std::path::Path) {
         let mut entries = 0;
         for entry in review.split("\n\n").skip(1) {
             entries += 1;
-            let effects = entry.lines().nth(1).unwrap();
+            let mut effects = entry.lines().nth(1).unwrap().to_owned();
             assert!(effects.starts_with("  may {"), "{entry}");
+            // A storage name inside read(a, invoke, z) is not a dynamic call.
+            while let Some(start) = effects.find('(') {
+                let end = effects.find(')').unwrap();
+                effects.replace_range(start..=end, "");
+            }
             for (effect, site) in [
-                ("write(", "write "),
-                ("delete(", "delete "),
-                ("auth(", "auth "),
-                ("call(", "call "),
-                ("try(", "call "),
-                ("ttl(", "renew "),
+                ("read", "read "),
+                ("write", "write "),
+                ("delete", "delete "),
+                ("auth", "auth "),
+                ("call", "call "),
+                ("try", "call "),
+                ("invoke", "call interop::invoke "),
+                ("ttl", "renew "),
                 ("upgrade", "upgrade "),
             ] {
-                let present = if effect == "upgrade" {
-                    effects.split([' ', ',']).any(|word| word == "upgrade")
-                } else {
-                    effects.contains(&format!(" {effect}"))
-                };
-                if present {
+                if effects.split([' ', ',']).any(|word| word == effect) {
                     assert!(
                         entry.contains(&format!("\n  {site}")),
                         "{}: {entry}",

@@ -1,6 +1,9 @@
 //! Source-located, structured contract IR. No WASM or host ABI details.
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
+mod effects;
+pub use effects::Effect;
+use effects::{Environment, Scope, Trap};
 mod expressions;
 mod native;
 pub(crate) use expressions::integer_literal;
@@ -80,16 +83,29 @@ impl Expr {
 pub struct Typed {
     pub contract: Contract,
     pub spec: crate::spec::Checked,
-    pub effects: Map<String, Set<String>>,
+    pub effects: Map<String, Set<Effect>>,
 }
 impl Typed {
+    // Stable report order, independent of enum declaration order. Sort on
+    // checked names before the audit substitutes module-qualified paths.
+    pub fn sorted_effects(&self, name: &str) -> Vec<&Effect> {
+        let mut effects: Vec<_> = self.effects[name].iter().collect();
+        effects.sort_unstable_by_key(|effect| effect.label());
+        effects
+    }
+
     pub fn report(&self) -> String {
         let mut out = String::new();
-        for (name, effects) in &self.effects {
-            out += &format!(
-                "{name}: {}\n",
-                effects.iter().cloned().collect::<Vec<_>>().join(", ")
-            );
+        for name in self.effects.keys() {
+            let labels = self
+                .sorted_effects(name)
+                .into_iter()
+                .map(|effect| match effect.label() {
+                    (kind, Some(value)) => format!("{kind}:{value}"),
+                    (kind, None) => kind.to_owned(),
+                })
+                .collect::<Vec<_>>();
+            out += &format!("{name}: {}\n", labels.join(", "));
         }
         out
     }
@@ -98,7 +114,7 @@ struct Checker<'a> {
     c: &'a Contract,
     imported: bool,
     locals: Map<String, Type>,
-    effects: Set<String>,
+    effects: Set<Effect>,
     calls: Set<String>,
 }
 fn expect(t: &str, want: &str, at: usize) -> Result<()> {
@@ -120,13 +136,13 @@ fn mark(e: &mut Expr, kind: Kind, ty: impl Into<Type>) {
 impl Checker<'_> {
     fn error(&mut self, n: &str, at: usize) -> Result<()> {
         if n == "trap" || n.starts_with('"') {
-            self.effects.insert("trap:explicit".into());
+            self.effects.insert(Effect::Trap(Trap::Explicit));
             return Ok(());
         }
         if self.c.errors.resolve(n).map_err(|msg| (at, msg))?.is_none() {
             return Err((at, format!("unknown error `{n}`")));
         }
-        self.effects.insert(format!("fail:{n}"));
+        self.effects.insert(Effect::Fail(n.into()));
         Ok(())
     }
     fn args(&mut self, args: &mut [Expr], params: &[(String, String)], at: usize) -> Result<()> {
@@ -275,25 +291,28 @@ impl Checker<'_> {
                 let (value, key) = a.split_last_mut().unwrap();
                 let t = self.key(n, key, at)?;
                 self.typed(value, &t)?;
-                self.effects.insert(format!("write:{n}"));
+                self.effects.insert(Effect::Write(n.clone()));
             }
             "delete" => {
                 self.key(n, a, at)?;
-                self.effects.insert(format!("delete:{n}"));
+                self.effects.insert(Effect::Delete(n.clone()));
             }
             "extend" => {
                 let count = a.len() - 2;
                 let (key, ttl) = a.split_at_mut(count);
-                if n != "instance" || !key.is_empty() {
+                let effect = if n == "instance" && key.is_empty() {
+                    Effect::ExtendInstance
+                } else {
                     self.key(n, key, at)?;
                     if self.c.storage[n].class == 2 {
                         return Err((at, "use extend instance".into()));
                     }
-                }
+                    Effect::Extend(n.clone())
+                };
                 for arg in ttl {
                     self.typed(arg, "u32")?
                 }
-                self.effects.insert(format!("ttl:{n}"));
+                self.effects.insert(effect);
             }
             "emit" => {
                 if n.is_empty() {
@@ -303,7 +322,7 @@ impl Checker<'_> {
                 } else {
                     self.event(n, a, at)?;
                 }
-                self.effects.insert("emit".into());
+                self.effects.insert(Effect::Emit);
             }
             "check" => {
                 self.typed(&mut a[0], "bool")?;
@@ -322,14 +341,11 @@ impl Checker<'_> {
                         return Err((arg.at, "scope requires parameters or literals".into()));
                     }
                 }
-                self.effects.insert(
-                    if n == "scoped" {
-                        "auth:scoped"
-                    } else {
-                        "auth:full"
-                    }
-                    .into(),
-                );
+                self.effects.insert(Effect::Auth(if n == "scoped" {
+                    Scope::Scoped
+                } else {
+                    Scope::Full
+                }));
             }
             _ => return Err((at, "unknown statement".into())),
         }
@@ -527,7 +543,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             pending.extend(graph[&name].1.iter().cloned());
         }
     }
-    let mut effects: Map<String, Set<String>> = Map::new();
+    let mut effects: Map<String, Set<Effect>> = Map::new();
     while !graph.is_empty() {
         let Some(name) = graph
             .iter()
@@ -559,10 +575,8 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 return Err((f.at, format!("unknown error group `{group}`")));
             }
             let mut extra = Map::new();
-            for case in effects[&f.name]
-                .iter()
-                .filter_map(|s| s.strip_prefix("fail:"))
-            {
+            for effect in &effects[&f.name] {
+                let Effect::Fail(case) = effect else { continue };
                 // Two SDK enums can share a case, but matching names alone
                 // do not guarantee the same contract error on the wire.
                 let short = case.rsplit('.').next().unwrap();
@@ -583,11 +597,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
                 return Err((f.at, format!("error `{case}` is not in `{group}`")));
             }
         }
-        if f.view
-            && effects[&f.name]
-                .iter()
-                .any(|s| !matches!(s.split(':').next(), Some("read" | "fail" | "trap")))
-        {
+        if f.view && !effects[&f.name].iter().all(Effect::allowed_in_view) {
             return Err((f.at, "effect forbidden in view".into()));
         }
         f.body = body;
