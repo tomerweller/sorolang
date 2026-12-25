@@ -735,17 +735,42 @@ impl Lock {
                     "{path}:{}: inferred guarantees changed; review before verify --lock\n",
                     common + 1
                 );
-                for (prefix, text) in [('-', old.as_str()), ('+', baseline)] {
-                    for line in text.lines().skip(common) {
-                        out.push(prefix);
-                        out.push_str(line);
-                        out.push('\n');
-                    }
-                }
+                append_spec_changes(&mut out, &old, baseline, common);
                 out
             }
         });
         LockStatus::Changed
+    }
+}
+
+fn append_spec_changes(out: &mut String, old: &str, new: &str, common: usize) {
+    // Remove the prefix first so a repeated guarantee can't count at both ends.
+    let [before, after] = [old, new].map(|text| text.lines().skip(common).collect::<Vec<_>>());
+    let suffix = before
+        .iter()
+        .rev()
+        .zip(after.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    for (prefix, lines) in [('-', before), ('+', after)] {
+        for line in &lines[..lines.len() - suffix] {
+            out.push(prefix);
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+}
+
+#[test]
+fn spec_changes_preserve_order_and_duplicate_lines() {
+    for (old, new, want) in [
+        ("a\na\nb", "a\nb", "-a\n"),
+        ("a\nb", "a\na\nb", "+a\n"),
+        ("a\nb\nc\nd", "a\nc\nb\nd", "-b\n-c\n+c\n+b\n"),
+    ] {
+        let mut out = String::new();
+        append_spec_changes(&mut out, old, new, 1);
+        assert_eq!(out, want);
     }
 }
 
