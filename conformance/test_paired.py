@@ -1022,6 +1022,13 @@ class PairedEvidence(unittest.TestCase):
                 self.read()
             obj[field] = old
 
+    def test_diagnostic_cannot_reference_the_scenario_snapshots(self):
+        diagnostic = self.deposit()["decision"]["observation"]
+        with patch.dict(diagnostic, before=0), self.assertRaisesRegex(ValueError, "invalid State fields"):
+            self.read()
+        with patch.dict(diagnostic["before"], storage=[0]), self.assertRaisesRegex(ValueError, "expected tuple"):
+            self.read()
+
     def test_approved_deposit_is_required_and_does_not_cover_the_first(self):
         self.deposit()
         with patch.dict(self.rows[2], method="get_merkle_root"):

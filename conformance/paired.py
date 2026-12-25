@@ -14,7 +14,7 @@ from measurements import RESOURCE_FIELDS
 from paired_artifacts import VOTES, check_artifacts, unique
 from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, Decision, Entry, Observation, State,
                                  check_callback, check_decision, check_pair, check_upgrade, digest, encoded,
-                                 require, vec)
+                                 instance_key, require, u32, vec, xdr)
 from upstream import ROOT
 
 
@@ -36,10 +36,13 @@ class Snapshots:
 
 def decode(cls, value, snapshots=None):
     """Exact JSON types and fields, including nested objects. bool isn't a counter."""
+    if cls is Decision:
+        # Diagnostic invocations are self-contained and never enter the scenario's tables.
+        snapshots = None
     if get_origin(cls) is UnionType:
         inner, null = get_args(cls)
         require(null is type(None), "expected nullable field")
-        return None if value is None else decode(inner, value)
+        return None if value is None else decode(inner, value, snapshots)
     if get_origin(cls) is list:
         require(type(value) is list, f"expected {cls}")
         item, = get_args(cls)
@@ -130,6 +133,17 @@ class Child:
     prior: int
     instance: int
     code: int
+
+    def check(self, obs, label):
+        address = xdr(obs.outcome)
+        require(len(address) == 40 and address[:8] == u32(18) + u32(1), f"wrong pair address: {label}")
+        key = instance_key(address[8:].hex())
+        require(all(k != key for k, _, _ in obs.before.storage), f"pre-existing pair: {label}")
+        executable = u32(19) + u32(0) + bytes.fromhex(digest(self.pair))
+        require(any(k == key and xdr(v).startswith(executable) and ttl == self.instance
+                    for k, v, ttl in obs.after.storage), f"wrong pair instance or expiry: {label}")
+        require(dict(obs.before.code).get(self.pair) == self.prior
+                and dict(obs.after.code).get(self.pair) == self.code, f"wrong pair code expiry: {label}")
 
 
 @dataclass
@@ -369,6 +383,11 @@ def check_roles(trace, calls, targets):
         upgrade = pairs[1] if len(pairs) == 2 and call.method == "upgrade" else None
         check_pair(call, call.identity, deployment=call.deployment, upgrade=upgrade,
                    approved=call.identity in APPROVALS, probe=call.probe)
+        created = call.case == "soroswap_factory" and call.method == "create_pair" and call.soro.success
+        require(created == (call.child is not None), f"wrong pair creation result: {call.identity}")
+        if call.child:
+            # Both hosts already agree. check_soroswap also binds this summary to the release pins.
+            call.child.check(call.soro, call.identity)
         if fixture := SHARED_UPGRADES.get(call.identity):
             require(fixture in targets and call.soro.upgrade == targets[fixture][0][0],
                     f"wrong fixture upgrade {call.identity}")
@@ -405,9 +424,6 @@ def check_run(run, expected, scenarios):
         require((call.probe is not None) == probe, f"wrong probe coverage {label}")
         if call.probe:
             call.probe.check(f"{label} protected")
-        if call.child:
-            require(call.case == "soroswap_factory" and call.method == "create_pair", f"unexpected child {label}")
-            digest(call.child.pair)
         require((call.decision is not None) == (label in required), f"wrong decision coverage {label}")
         if label in required:
             require(call.disposition == "APPROVED_DIFFERENCE" and call.implementations[1] == APPROVALS[label]

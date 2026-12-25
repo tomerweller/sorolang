@@ -11,8 +11,8 @@ import soroswap
 import soroswap_rustc
 from check_soroswap import CREATE, PAIR, PROFILES, TRADE_PAIR, check, compare, frozen_limits
 from paired_artifacts import revision, soro_hashes
-from paired_fixtures import linker, observations
-from paired_observations import POOL, VOID, encoded, vec
+from paired_fixtures import linker, observation, observations
+from paired_observations import POOL, VOID, addr, encoded, mock_instance, u32, vec
 
 
 class SoroswapCosts(unittest.TestCase):
@@ -44,10 +44,20 @@ class SoroswapCosts(unittest.TestCase):
                     continue
                 name, ordinal, method = fields
                 child = dict(pair=roots[PAIR], prior=4095, instance=518400, code=518400) if key == CREATE else None
+                seen = observations()
+                if case == "soroswap_factory" and method == "create_pair":
+                    for side in ("soro", "sdk"):
+                        if child:
+                            obs = seen[side] = observation(outcome=addr(7))
+                            obs["before"]["code"].append([roots[PAIR], 4095])
+                            obs["after"]["code"].append([roots[PAIR], 518400])
+                            obs["after"]["storage"].append(mock_instance(7, roots[PAIR], 518400))
+                        else:
+                            seen[side] = observation(success=False, outcome=u32(2) + u32(0) + u32(202))
                 traces.setdefault((case, name), []).append(dict(
                     kind="call", case=case, scenario=name, ordinal=int(ordinal[1:]), method=method,
                     deployment=tag == "CONSTRUCTOR", implementations=[roots[case], pins[case][i]],
-                    child=child, costs=costs, probe=None, disposition="EXACT", **observations()))
+                    child=child, costs=costs, probe=None, disposition="EXACT", **seen))
             rows.extend(row for trace in traces.values() for row in trace)
             rows.append(dict(kind="summary", calls=176, constructors=18, approved=0, regressions=0))
             for rust in (False, True):
@@ -74,6 +84,25 @@ class SoroswapCosts(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "observations differ by inventory"):
                     validate()
             child = creation["child"]
+            before, after = (creation["soro"][s] for s in ("before", "after"))
+            pair = roots[PAIR]
+
+            def replaced_child(code, ttl):
+                return dict(after, storage=before["storage"] + [mock_instance(7, code, ttl)])
+
+            for change, reason in [
+                (dict(outcome=encoded(VOID), expected=encoded(VOID)), "pair address"),
+                (dict(outcome=encoded(addr(8)), expected=encoded(addr(8))), "pair instance"),
+                (dict(before=dict(before, storage=after["storage"])), "pre-existing pair"),
+                (dict(after=dict(after, storage=before["storage"])), "pair instance"),
+                (dict(before=dict(before, code=[[pair, 4096]])), "pair code expiry"),
+                (dict(after=dict(after, code=[[pair, 518399]])), "pair code expiry"),
+                (dict(after=replaced_child("f" * 64, 518400)), "pair instance"),
+                (dict(after=replaced_child(pair, 518399)), "pair instance"),
+            ]:
+                with patch.dict(creation["soro"], change), patch.dict(creation["sdk"], change):
+                    with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                        validate()
             creation["child"] = None
             with self.assertRaisesRegex(ValueError, "wrong call.*create_pair"):
                 validate()
@@ -87,7 +116,9 @@ class SoroswapCosts(unittest.TestCase):
             # Change every profile, including calls and the factory child.
             for original in (roots[PAIR], pins[PAIR][1]):
                 saved = rows
-                rows = json.loads(json.dumps(rows).replace(original, "f" * 64))
+                old = mock_instance(7, original, 518400)[1]
+                new = mock_instance(7, "f" * 64, 518400)[1]
+                rows = json.loads(json.dumps(rows).replace(original, "f" * 64).replace(old, new))
                 with self.assertRaisesRegex(ValueError, "wrong module hashes"):
                     validate()
                 rows = saved
