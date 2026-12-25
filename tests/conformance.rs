@@ -12,6 +12,9 @@ use soroban_sdk::{
 };
 use std::string::String;
 
+#[path = "../conformance/benchmark.rs"]
+mod benchmark;
+
 fn auth_log(e: &Env) -> String {
     use soroban_sdk::testutils::{AuthorizedFunction, AuthorizedInvocation};
     fn node(e: &Env, inv: AuthorizedInvocation) -> String {
@@ -52,13 +55,8 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
         std::fs::read_to_string(format!("examples/soroban-examples/{folder}/{name}.soro")).unwrap();
     let bytes = soro::compile(&src).unwrap();
     if std::env::var_os("SORO_DIFFERENTIAL").is_some() {
-        use sha2::{Digest, Sha256};
         let reference = wasm(case, true);
-        println!(
-            "ARTIFACT {case} {:x} {:x}",
-            Sha256::digest(&bytes),
-            Sha256::digest(&reference)
-        );
+        benchmark::artifact(case, &bytes, &reference);
         let limit = reference.len();
         if matches!(case, "events" | "token") {
             let spec = |module: &[u8]| {
@@ -108,10 +106,11 @@ fn meter(e: &Env, case: &str, op: &str, rust: bool, size: usize) {
     let budget = e.host().budget_cloned();
     assert!(!budget.shadow_cpu_limit_exceeded().unwrap());
     assert!(!budget.shadow_mem_limit_exceeded().unwrap());
-    println!(
-        "MEASURE,{case},{op},{},{size},{}",
-        if rust { "rust" } else { "soro" },
-        values.map(|n| n.to_string()).join(",")
+    benchmark::record(
+        "measurement",
+        serde_json::json!({
+            "case": case, "operation": op, "rust": rust, "bytes": size, "costs": values,
+        }),
     );
 }
 

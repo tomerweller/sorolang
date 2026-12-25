@@ -147,17 +147,8 @@ pub(super) fn api(
     check_callable_types(&functions, &declarations).unwrap();
     (functions, declarations)
 }
-fn check_pair(rust: &[u8], soro: &[u8]) {
-    if std::env::var_os("SORO_TRACE_METER").is_some() {
-        use sha2::{Digest, Sha256};
-        println!(
-            "BLEND_SIZE,{},{},{:x},{:x}",
-            soro.len(),
-            rust.len(),
-            Sha256::digest(soro),
-            Sha256::digest(rust)
-        );
-    }
+fn check_pair(case: &str, rust: &[u8], soro: &[u8]) {
+    benchmark::artifact(case, soro, rust);
     assert!(soro.len() <= rust.len(), "{} > {}", soro.len(), rust.len());
     let (rf, rs) = api(rust);
     let (sf, ss) = api(soro);
@@ -305,7 +296,7 @@ fn factory_parity() {
     let pool = std::fs::read("target/reference/blend_pool.wasm").unwrap();
     let rust = std::fs::read("target/reference/blend_factory.wasm").unwrap();
     let soro = compile_blend("factory");
-    check_pair(&rust, &soro);
+    check_pair("factory", &rust, &soro);
     let a = factory(&rust, &pool);
     let b = factory(&soro, &pool);
     compare("factory", 13, a, b);
@@ -317,7 +308,7 @@ fn compare(case: &str, expected: usize, rust: Vec<Step>, soro: Vec<Step>) {
         let label = format!("{case} #{i} {}", r.method);
         assert_eq!((r.method, &r.args), (s.method, &s.args), "{label}");
         assert_eq!(r.trace, s.trace, "{label}");
-        if std::env::var_os("SORO_TRACE_METER").is_some() {
+        if std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
             use sha2::{Digest, Sha256};
             use xdr::{Limits, WriteXdr};
             let digest =
@@ -326,12 +317,12 @@ fn compare(case: &str, expected: usize, rust: Vec<Step>, soro: Vec<Step>) {
                 Ok(val) => format!("ok:{}", digest(val)),
                 Err(err) => format!("error:{err:?}"),
             };
-            println!(
-                "BLEND_COST {}",
+            benchmark::record(
+                "call",
                 serde_json::json!({
                     "scenario":case, "ordinal":i, "method":s.method, "input":digest(&s.args),
                     "outcome":outcome, "soro":s.costs, "sdk":r.costs,
-                })
+                }),
             );
         }
         for costs in [s.costs, r.costs] {
@@ -994,7 +985,7 @@ fn backstop(wasm: &[u8]) -> Vec<Step> {
 fn pool_setup() {
     let rust = std::fs::read("target/reference/blend_pool.wasm").unwrap();
     let soro = compile_blend("pool");
-    check_pair(&rust, &soro);
+    check_pair("pool", &rust, &soro);
     compare("pool", 107, pool(&rust, false), pool(&soro, false));
     compare("pool_caps", 46, pool(&rust, true), pool(&soro, true));
 }
@@ -1003,7 +994,7 @@ fn pool_setup() {
 fn backstop_lifecycle() {
     let rust = std::fs::read("target/reference/blend_backstop.wasm").unwrap();
     let soro = compile_blend("backstop");
-    check_pair(&rust, &soro);
+    check_pair("backstop", &rust, &soro);
     compare("backstop", 20, backstop(&rust), backstop(&soro));
     compare("rewards", 22, rewards(&rust), rewards(&soro));
 }

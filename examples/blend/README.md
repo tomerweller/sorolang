@@ -16,15 +16,16 @@ The downloader checks each release digest. Tests compare function signatures and
 To inspect the resources for every deployment and call, run:
 
 ```sh
-SORO_TRACE_METER=1 cargo test --locked --test correctness blend:: -- --ignored --nocapture --test-threads=1
+SORO_BENCHMARK_EVIDENCE=target/blend-benchmark.jsonl \
+  cargo test --locked --test correctness blend:: -- --ignored --test-threads=1
 ```
 
-`BLEND_SIZE` reports Soro and Rust bytes. `TRACE_METER` records the implementation
-hash, method, success flag, instructions and memory bytes. Within each test,
-group rows by hash (Rust first, then Soro) and pair calls in invocation order.
-Repeated invocations exercise different inputs and ledger states.
+Choose a fresh output path. In the version 1 JSONL file, `artifact` reports Soro
+and Rust bytes and hashes. `trace` records the implementation hash, method,
+success flag, instructions and memory bytes in invocation order, Rust first
+and then Soro for each scenario.
 
-`BLEND_COST` pairs the Soro and SDK vectors directly, in
+`call` pairs the Soro and SDK vectors directly, in
 [meter order](../../src/test_runner/meter/resources.rs). The
 [recorded invocations](../../conformance/blend-costs.jsonl) include the
 module hashes (Soro first), XDR input and successful result digests, or the

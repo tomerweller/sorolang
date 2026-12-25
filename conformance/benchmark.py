@@ -1,0 +1,151 @@
+"""Check the Stellar and Blend test journals against their independent inventories."""
+from dataclasses import asdict, dataclass
+import os
+import subprocess
+
+from paired import Costs, decode, digest, records, require
+from sizes import Artifact
+from upstream import ROOT
+
+
+def benchmark(suite, tests, *args, **env):
+    path = ROOT / f"target/{suite}-benchmark.jsonl"
+    path.unlink(missing_ok=True)
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--test", *args, "--test-threads=1"],
+        env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env),
+        stdout=subprocess.PIPE, text=True)
+    print(result.stdout)
+    result.check_returncode()
+    passed = [line.split()[1] for line in result.stdout.splitlines()
+              if line.startswith("test ") and line.endswith(" ... ok")]
+    require(sorted(passed) == sorted(tests), f"unexpected {suite} tests: {passed}")
+    return path
+
+
+class Journal:
+    def __init__(self, path):
+        self.rows = enumerate(records(path))
+
+    def take(self, test, kind, schema):
+        i, row = next(self.rows, (None, None))
+        require(row is not None and decode(int, row.pop("sequence", None)) == i
+                and row.pop("test", None) == test and row.pop("kind", None) == kind,
+                f"expected {test} {kind} at record {i}")
+        return decode(schema, row)
+
+    def finish(self):
+        require(next(self.rows, None) is None, "unexpected trailing benchmark evidence")
+
+
+def check_costs(label, costs):
+    costs.check(label)
+    for values in (costs.soro, costs.sdk):
+        require(values[0] and values[1] and values[12], f"{label}: missing CPU, memory or fee")
+
+
+@dataclass
+class Measurement:
+    case: str
+    operation: str
+    rust: bool
+    bytes: int
+    costs: list[int]
+
+
+# The swap trace loads its entry and market separately; multiswap also loads that market.
+DEPENDENCIES = {
+    "atomic_swap": "atomic_swap", "atomic_multiswap": "atomic_swap",
+    "contract_b": "contract_a", "deployer": "contract", "old_contract": "new_contract",
+}
+OPERATIONS = {
+    "account": [], "deployer": [], "old_contract": [],
+    "atomic_swap": ["swap"], "atomic_multiswap": ["multi_swap"], "timelock": ["deposit", "claim"],
+    "liquidity_pool": ["deposit", "swap", "withdraw"], "ttl": ["extend_temporary"],
+    "token": ["mint", "transfer", "approve", "burn", "balance"],
+}
+
+
+def stellar_measurements(path, scenarios):
+    journal = Journal(path)
+    artifacts, metrics = {}, {}
+    for case in sorted(scenarios):
+        for module in [case, DEPENDENCIES[case]] if case in DEPENDENCIES else [case]:
+            artifact = journal.take(case, "artifact", Artifact)
+            artifact.check(module)
+            require(artifacts.setdefault(module, artifact) == artifact, f"changed artifact: {module}")
+        for rust, lang in enumerate(("soro", "rust")):
+            for op in OPERATIONS.get(case, ["last"]):
+                label = f"{case}.{op}"
+                row = journal.take(case, "measurement", Measurement)
+                require((row.case, row.operation, row.rust) == (case, op, bool(rust)),
+                        f"unexpected measurement: {label} {lang}")
+                require(row.bytes == artifacts[case].full[rust], f"{label}: metered WASM size differs")
+                pair = metrics.setdefault((case, op), {})
+                pair[lang] = [row.bytes, *row.costs]
+                if rust:
+                    check_costs(label, Costs(pair["soro"][1:], row.costs))
+    journal.finish()
+    return artifacts, metrics
+
+
+@dataclass
+class Trace:
+    implementation: str
+    method: str
+    ok: bool
+    cpu: int
+    memory: int
+
+
+@dataclass
+class Call(Costs):
+    scenario: str
+    ordinal: int
+    method: str
+    input: str
+    outcome: str
+
+
+BLEND = {
+    "blend::factory_parity": ("factory", [("factory", 13)]),
+    "blend::pool_setup": ("pool", [("pool", 107), ("pool_caps", 46)]),
+    "blend::backstop_lifecycle": ("backstop", [("backstop", 20), ("rewards", 22)]),
+}
+
+
+def blend_measurements(path):
+    journal = Journal(path)
+    artifacts, calls = {}, {}
+    for test in sorted(BLEND):
+        name, scenarios = BLEND[test]
+        artifact = journal.take(test, "artifact", Artifact)
+        artifact.check(name)
+        soro, sdk = artifact.sha256
+        require(soro != sdk, f"identical Blend implementations: {name}")
+        artifacts[name] = artifact
+        calls[name] = []
+        for scenario, count in scenarios:
+            # trace() samples the active implementation and meter before capture().
+            rust, local = ([journal.take(test, "trace", Trace) for _ in range(count - 1)]
+                           for _ in range(2))
+            for i in range(count):
+                label = f"blend/{scenario} #{i}"
+                call = journal.take(test, "call", Call)
+                require((call.scenario, call.ordinal) == (scenario, i) and call.method
+                        and (call.method == "__constructor") == (i == 0), f"wrong call: {label}")
+                check_costs(label, call)
+                digest(call.input)
+                ok = call.outcome.startswith("ok:")
+                if ok:
+                    digest(call.outcome[3:])
+                else:
+                    require(i and call.outcome.startswith("error:") and call.outcome[6:],
+                            f"invalid outcome: {label}")
+                if i:
+                    require(local[i-1] == Trace(soro, call.method, ok, *call.soro[:2])
+                            and rust[i-1] == Trace(sdk, call.method, ok, *call.sdk[:2]),
+                            f"unpaired invocation: {label}")
+                calls[name].append(dict(contract=name, sha256=artifact.sha256, **asdict(call)))
+    journal.finish()
+    return artifacts, [row for name, _ in BLEND.values() for row in calls[name]]

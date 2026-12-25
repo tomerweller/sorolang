@@ -9,6 +9,6 @@ fn main() -> Result<(), String> {
     if results.is_empty() {
         return Err("expected WASM paths".into());
     }
-    println!("{}", serde_json::to_string(&results).unwrap());
+    println!("{}", serde_json::json!({"version": 1, "modules": results}));
     Ok(())
 }

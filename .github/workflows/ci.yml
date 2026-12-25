@@ -373,6 +373,11 @@ jobs:
           key: cargo-diff-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - run: python3 conformance/build.py
       - run: python3 conformance/report.py
+      - uses: *upload
+        if: always() && hashFiles('target/stellar-benchmark.jsonl') != ''
+        with:
+          name: stellar-benchmark
+          path: target/stellar-benchmark.jsonl
       - run: python3 conformance/blend.py
       - uses: *restore
         id: amm-cache
@@ -660,6 +665,7 @@ jobs:
           name: replay-${{ matrix.suite }}
           path: |
             target/replay-${{ matrix.suite }}.log
+            target/replay-${{ matrix.suite }}.jsonl
             target/reference/matched
           retention-days: 1
       - name: Prune test binaries before cache save
@@ -712,9 +718,14 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 conformance/blend.py
-          cat target/replay-stellar.log target/replay-oz.log > target/replay.log
-          python3 conformance/status.py target/replay.log
+          python3 conformance/status.py
           python3 -m unittest discover -s conformance -p test_sizes.py
+          python3 -m unittest discover -s conformance -p test_measurements.py
+      - uses: *upload
+        if: always() && hashFiles('target/blend-benchmark.jsonl') != ''
+        with:
+          name: blend-benchmark
+          path: target/blend-benchmark.jsonl
       - name: Check Stellar and OpenZeppelin interfaces including dependencies
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py matched
