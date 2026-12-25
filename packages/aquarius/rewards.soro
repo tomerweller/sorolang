@@ -108,7 +108,10 @@ pub fn set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
     emit(topics: ['set_rewards_config'],data: (expired_at,tps))
 }
 fn checkpoint(user: Address, shares: u128) -> UserRewardData {
-    let balance = working(user,shares)
+    return checkpoint_with(user,shares,boost_of(user))
+}
+fn checkpoint_with(user: Address, shares: u128, b: Boost) -> UserRewardData {
+    let balance = working(user,shares,b)
     let pool = accrue(config_now())
     let blank = UserRewardData(last_block: pool.block,pool_accumulated: pool.accumulated,to_claim: 0u128)
     let stored = read accounts[user]
@@ -131,17 +134,16 @@ fn locked_balance(token: Address, user: Address) -> u128 {
     return as_u128(try call Token(token).balance(user) ?? 0i128)
 }
 // The boost token balance and supply, or zero without a boost.
-fn boost_balance(user: Address) -> u128 {
-    return match read boost { Some(token) => locked_balance(token,user), None => 0u128 }
-}
-fn boost_supply() -> u128 {
-    return match read feed { Some(id) => call Locker(id).total_supply(), None => 0u128 }
+local struct Boost { locked: u128, total: u128 }
+fn boost_of(user: Address) -> Boost {
+    return Boost(
+        locked: match read boost { Some(token) => locked_balance(token,user), None => 0u128 },
+        total: match read feed { Some(id) => call Locker(id).total_supply(), None => 0u128 }
+    )
 }
 // Store and return the user's share count with its boost, capped at 2.5 times.
-fn working(user: Address, shares: u128) -> u128 {
-    let locked = boost_balance(user)
-    let total = boost_supply()
-    let extra = if total == 0u128 { 0u128 } else { 3u128*ratio(locked,get_total_shares(),total)/2u128 }
+fn working(user: Address, shares: u128, b: Boost) -> u128 {
+    let extra = if b.total == 0u128 { 0u128 } else { 3u128*ratio(b.locked,get_total_shares(),b.total)/2u128 }
     let cap = shares*5u128/2u128
     let next = if shares+extra > cap { cap } else { shares+extra }
     write weight = (read weight ?? get_total_shares())+next-(read weights[user] ?? shares)
@@ -157,7 +159,7 @@ pub fn checkpoint_reward(token_contract: Address, user: Address, user_shares: u1
 pub fn checkpoint_working_balance(token_contract: Address, user: Address, user_shares: u128) {
     auth token_contract
     check token_contract == share_id() else Unauthorized
-    _ = working(user,user_shares)
+    _ = working(user,user_shares,boost_of(user))
 }
 pub fn get_total_accumulated_reward() -> u128 { return accrue(config_now()).accumulated }
 pub fn get_total_configured_reward() -> u128 {
@@ -181,15 +183,14 @@ pub fn get_rewards_info(user: Address) -> [Symbol: i128] {
     // Settling the user below updates both of these.
     let old_balance = read weights[user] ?? 0u128
     let old_supply = read weight ?? 0u128
-    let locked = boost_balance(user)
-    let total = boost_supply()
-    let account = current(user)
+    let b = boost_of(user)
+    let account = checkpoint_with(user,as_u128(call Token(share_id()).balance(user)),b)
     let pool = pool_now()
     // A record is a map from its field names, built in one step.
     return interop::values(RewardsInfo(
         tps: as_i128(config.tps),exp_at: wide(config.expired_at),supply: as_i128(get_total_shares()),
         working_balance: as_i128(old_balance),working_supply: as_i128(old_supply),
-        boost_balance: as_i128(locked),boost_supply: as_i128(total),
+        boost_balance: as_i128(b.locked),boost_supply: as_i128(b.total),
         acc: as_i128(pool.accumulated),last_time: wide(pool.last_time),
         pool_acc: as_i128(account.pool_accumulated),block: wide(pool.block),usr_block: wide(account.last_block),
         new_working_balance: as_i128(read weights[user] ?? 0u128),new_working_supply: as_i128(read weight ?? 0u128),

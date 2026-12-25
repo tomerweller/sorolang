@@ -175,7 +175,7 @@ fn settle_requested(user: Address, amounts: [u128], n: u128, incoming: bool, req
     } else { store_reserves(result.next) }
     write supply = if incoming { s+n } else { s-n }
     if incoming { call Share(id).mint(user,as_i128(n)) }
-    _ = working(user,if incoming { balance+n } else { balance-n })
+    _ = working(user,if incoming { balance+n } else { balance-n },boost_of(user))
     backfill_plane_data()
     let tag = if incoming { 'deposit_liquidity' } else { 'withdraw_liquidity' }
     let data = fold(amounts,[as_i128(n)],signed_amount)
