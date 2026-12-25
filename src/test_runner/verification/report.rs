@@ -17,11 +17,11 @@ const HOST_SCOPE: &str = "Host observations use recording authorization to recor
 
 pub(super) struct Report<'a> {
     pub suite: &'a Suite<'a>,
-    pub source: &'a Path,
+    pub source: &'a str,
     pub suite_sha256: String,
-    pub mode: &'static str,
+    pub mode: Mode,
     pub audit: String,
-    pub audit_lock: Option<LockStatus>,
+    pub audit_lock: LockStatus,
     pub spec_lock: LockStatus,
     pub host: HostRun,
     pub proof: Proof,
@@ -328,11 +328,9 @@ impl Report<'_> {
             summary: &'a Summary<'a>,
             #[serde(flatten)]
             details: Value,
-            source: &'a Path,
+            source: &'a str,
             #[serde(skip_serializing_if = "Option::is_none")]
             artifacts: Option<&'a Artifacts>,
-            #[serde(skip_serializing_if = "Option::is_none")]
-            audit_lock: Option<LockStatus>,
             #[serde(skip_serializing_if = "Option::is_none")]
             reference_sha256: Option<&'a str>,
             #[serde(skip_serializing_if = "Option::is_none")]
@@ -357,7 +355,7 @@ impl Report<'_> {
             "contract": self.suite.program.schema.name, "protocol": self.suite.protocol,
             "seed": e.seed, "cases": e.cases, "mode": self.mode,
             "suite_sha256": self.suite_sha256, "compiled_sha256": compiled,
-            "audit": self.audit, "spec_lock": self.spec_lock, "errors": self.errors,
+            "audit": self.audit, "audit_lock": self.audit_lock, "spec_lock": self.spec_lock, "errors": self.errors,
             "host": self.host.status, "host_auth": "recording", "host_observation_scope": HOST_SCOPE,
             "reference": reference, "unsupported": e.unsupported,
             "exploration": {"reused_prefixes": e.feedback_rows, "sequences_with_adversaries": e.adversaries},
@@ -376,7 +374,6 @@ impl Report<'_> {
             details,
             source: self.source,
             artifacts: self.host.artifacts.as_ref(),
-            audit_lock: self.audit_lock,
             reference_sha256,
             counterexample,
         })

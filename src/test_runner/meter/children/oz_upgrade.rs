@@ -104,7 +104,7 @@ impl Audit {
     fn new(suite: &str) -> Self {
         let root = Path::new(".");
         let src = include_str!("../../../../examples/openzeppelin/confidential/verifier.soro");
-        let (schema, _) = syntax::parse_suite(src, root).unwrap();
+        let schema = syntax::parse(src, root).unwrap();
         let program = compile_contract(schema, 28).unwrap();
         let reference = Path::new("target/reference/matched/examples/confidential/verifier");
         let load = |version: &str, path: &str| {

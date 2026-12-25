@@ -236,7 +236,7 @@ fn replay_effects(text: &mut String, reference: &meter::Call, auth: bool) {
 
 pub(super) fn run(
     s: &Suite,
-    options: &Options,
+    mode: Mode,
     reference: Option<&Program>,
     e: &mut Evidence,
 ) -> Result<Vec<Sequence>> {
@@ -280,17 +280,10 @@ pub(super) fn run(
         }
     }
     let has_remote = !c.interfaces.is_empty();
-    let rows = if options.quick {
+    let rows = if mode == Mode::Quick {
         e.cases.min(BOUNDARIES)
     } else {
         e.cases
-    };
-    let length = if options.deep {
-        DEEP_STEPS
-    } else if options.quick {
-        1
-    } else {
-        DEFAULT_STEPS
     };
     // Cover each method and boundary before scheduling randomized sequences.
     for row in 0..rows {
@@ -302,7 +295,7 @@ pub(super) fn run(
         } else if methods.is_empty() {
             0
         } else {
-            length
+            mode.random_steps()
         };
         for j in 0..width {
             let random = values::bits(seed, row, j);
@@ -340,7 +333,7 @@ pub(super) fn run(
                 ledger,
             });
         }
-        let adversary = if has_remote && !options.quick {
+        let adversary = if has_remote && mode != Mode::Quick {
             [
                 None,
                 Some("noop"),

@@ -21,19 +21,49 @@ use report::{CHECKED, INCOMPLETE, NOT_RUN, PARTIAL};
 pub const MAX_CASES: usize = 10_000;
 const TEST_CASES: usize = 32;
 const BOUNDARIES: usize = 6;
-const DEFAULT_CASES: usize = 24;
-const DEEP_CASES: usize = 128;
-const DEFAULT_STEPS: usize = 5;
-const DEEP_STEPS: usize = 12;
+
+/// Select the host exploration budget and additional verification stages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    /// Run boundary sequences without invoking Certora Prover.
+    Quick,
+    /// Add randomized histories and Certora proofs.
+    #[default]
+    Default,
+    /// Explore longer histories and replay them on contract mutations.
+    Deep,
+}
+
+impl Mode {
+    /// Attempts per property and sequence budget before a `cases` override.
+    pub fn default_cases(self) -> usize {
+        match self {
+            Self::Quick => BOUNDARIES,
+            Self::Default => 24,
+            Self::Deep => 128,
+        }
+    }
+
+    fn random_steps(self) -> usize {
+        match self {
+            Self::Quick => 0,
+            Self::Default => 5,
+            Self::Deep => 12,
+        }
+    }
+}
 
 /// Profile defaults and evidence vocabulary for `soro --help verify`.
 pub fn help() -> String {
+    let default_cases = Mode::Default.default_cases();
+    let deep_cases = Mode::Deep.default_cases();
     format!(
         "Command\tAttempts\tSequences\tRandom steps\tMutations\tAudit\tProver
 soro test\t{TEST_CASES}\t0\t0\t0\tno\tno
 soro verify --quick\t{BOUNDARIES}\t{BOUNDARIES}\t0\t0\tyes\tno
-soro verify\t{DEFAULT_CASES}\t{DEFAULT_CASES}\t{DEFAULT_STEPS}\t0\tyes\tyes
-soro verify --deep\t{DEEP_CASES}\t{DEEP_CASES}\t{DEEP_STEPS}\t{}\tyes\tyes
+soro verify\t{default_cases}\t{default_cases}\t{}\t0\tyes\tyes
+soro verify --deep\t{deep_cases}\t{deep_cases}\t{}\t{}\tyes\tyes
 soro verify --infer\t0\t0\t0\t0\tno\tyes
 soro verify --lock\t0\t0\t0\t0\tno\tyes
 
@@ -50,6 +80,8 @@ See soro --help model for symbolic coverage limits.
 
 Host verdicts: {}, {}, {}
 Proof verdicts: {CHECKED}, {PARTIAL}, {}, {}, {NOT_RUN}, {INCOMPLETE}",
+        Mode::Default.random_steps(),
+        Mode::Deep.random_steps(),
         mutation::LIMIT,
         report::TESTED,
         report::REFUTED,
@@ -59,13 +91,45 @@ Proof verdicts: {CHECKED}, {PARTIAL}, {}, {}, {NOT_RUN}, {INCOMPLETE}",
     )
 }
 
+/// A binary XDR ledger entry and the Stellar contract it must describe.
+#[derive(Debug)]
+pub struct Deployment {
+    /// Path to the contract instance snapshot.
+    pub path: PathBuf,
+    /// Expected contract identity, independent of the snapshot.
+    pub contract_id: ContractId,
+}
+
+impl Deployment {
+    /// Parse the expected Stellar contract address without opening the snapshot.
+    pub fn new(path: impl Into<PathBuf>, contract_id: &str) -> Result<Self> {
+        Ok(Self {
+            path: path.into(),
+            contract_id: contract_id
+                .parse()
+                .map_err(|e| format!("invalid contract ID: {e:?}"))?,
+        })
+    }
+}
+
 /// Host exploration, proof and comparison settings for [`verify`].
+///
+/// ```
+/// use soro::verification::{Deployment, Mode, Options};
+/// let options = Options {
+///     mode: Mode::Quick,
+///     deployment: Some(Deployment::new(
+///         "instance.xdr",
+///         "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABSC4",
+///     )?),
+///     ..Options::default()
+/// };
+/// # Ok::<(), String>(())
+/// ```
 #[derive(Default)]
 pub struct Options {
-    /// Run boundary sequences without invoking Certora Prover.
-    pub quick: bool,
-    /// Explore longer histories and replay them on contract mutations.
-    pub deep: bool,
+    /// Verification profile, defaulting to [`Mode::Default`].
+    pub mode: Mode,
     /// Deterministic input stream identifier.
     pub seed: u64,
     /// Override attempts per property and the sequence budget.
@@ -74,10 +138,8 @@ pub struct Options {
     pub reference: Option<PathBuf>,
     /// WASM that must match the compiled bytes exactly.
     pub artifact: Option<PathBuf>,
-    /// Binary XDR ledger entry for the deployed contract instance.
-    pub deployment: Option<PathBuf>,
-    /// Expected Stellar contract address for the deployment snapshot.
-    pub contract_id: Option<String>,
+    /// Check the deployment's identity and executable hash.
+    pub deployment: Option<Deployment>,
     /// Compiler protocol override; defaults to the suite's target.
     pub protocol: Option<u32>,
     /// Explicitly accept Certora proofs bounded to small i128 inputs/state.
@@ -85,24 +147,14 @@ pub struct Options {
 }
 
 impl Options {
-    fn validate(&self) -> Result<Option<ContractId>> {
+    fn validate(&self) -> Result<()> {
         if let Some(protocol) = self.protocol {
             crate::validate_protocol(protocol)?;
-        }
-        if self.quick && self.deep {
-            return Err("quick and deep verification are mutually exclusive".into());
         }
         if self.cases.is_some_and(|n| !(1..=MAX_CASES).contains(&n)) {
             return Err(format!("cases must be 1..{MAX_CASES}"));
         }
-        if self.deployment.is_some() != self.contract_id.is_some() {
-            return Err("--deployment and --contract-id must be supplied together".into());
-        }
-        self.contract_id
-            .as_deref()
-            .map(str::parse)
-            .transpose()
-            .map_err(|e| format!("invalid contract ID: {e:?}"))
+        Ok(())
     }
 }
 #[derive(Clone, Default, Serialize)]
@@ -384,12 +436,12 @@ struct Artifacts {
     sha256: String,
     wasm: &'static str,
     artifact: &'static str,
-    deployment: Deployment,
+    deployment: DeploymentStatus,
     semantic_equivalence: &'static str,
 }
 
 #[derive(Serialize)]
-enum Deployment {
+enum DeploymentStatus {
     #[serde(rename = "not supplied")]
     NotSupplied,
     #[serde(untagged)]
@@ -400,12 +452,7 @@ enum Deployment {
     },
 }
 
-fn validate_artifacts(
-    p: &Program,
-    o: &Options,
-    hash: [u8; 32],
-    contract_id: Option<ContractId>,
-) -> Result<Artifacts> {
+fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifacts> {
     wasmparser::Validator::new()
         .validate_all(&p.wasm)
         .map_err(err)?;
@@ -414,10 +461,9 @@ fn validate_artifacts(
     {
         return Err(format!("{} differs from compiled WASM", file.display()));
     }
-    let deployment = if let (Some(file), Some(expected)) = (&o.deployment, contract_id) {
-        let contract = expected.to_string();
+    let deployment = if let Some(snapshot) = &o.deployment {
         let entry = LedgerEntry::from_xdr(
-            fs::read(file).map_err(err)?,
+            fs::read(&snapshot.path).map_err(err)?,
             Limits {
                 depth: 64,
                 len: 16 * 1024 * 1024,
@@ -427,7 +473,7 @@ fn validate_artifacts(
         let LedgerEntryData::ContractData(data) = entry.data else {
             return Err("expected contract data ledger entry".into());
         };
-        if data.contract != ScAddress::Contract(expected)
+        if data.contract != ScAddress::Contract(snapshot.contract_id.clone())
             || data.key != ScVal::LedgerKeyContractInstance
             || data.durability != ContractDataDurability::Persistent
         {
@@ -437,13 +483,13 @@ fn validate_artifacts(
         {
             return Err("deployment executable hash mismatch".into());
         }
-        Deployment::Matched {
-            contract,
+        DeploymentStatus::Matched {
+            contract: snapshot.contract_id.to_string(),
             status: "snapshot matches",
             last_modified: entry.last_modified_ledger_seq,
         }
     } else {
-        Deployment::NotSupplied
+        DeploymentStatus::NotSupplied
     };
     Ok(Artifacts {
         sha256: hex_hash(&hash),
@@ -456,30 +502,6 @@ fn validate_artifacts(
         deployment,
         semantic_equivalence: "not established",
     })
-}
-
-fn lock_diff(lock_path: &Path, old: &str, new: &str) -> String {
-    let old_lines: Vec<&str> = old.lines().collect();
-    let new_lines: Vec<&str> = new.lines().collect();
-    let mut out = format!(
-        "{}: inferred guarantees changed; review before verify --lock\n",
-        lock_path.display()
-    );
-    for line in &old_lines {
-        if !new_lines.contains(line) {
-            out.push('-');
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    for line in &new_lines {
-        if !old_lines.contains(line) {
-            out.push('+');
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out
 }
 
 /// Prove the contract's extracted guarantees with Certora Prover and return the
@@ -495,6 +517,7 @@ pub fn infer_lock(
     if let Some(protocol) = protocol {
         crate::validate_protocol(protocol)?;
     }
+    let path = &suite_path(path)?;
     let input = read_suite(path)?;
     let protocol = protocol.unwrap_or(input.protocol);
     let root = path.parent().unwrap_or(Path::new("."));
@@ -554,13 +577,6 @@ struct HostRun {
 
 impl HostRun {
     fn new(suite: &Suite, o: &Options) -> Self {
-        let cases = o.cases.unwrap_or(if o.quick {
-            BOUNDARIES
-        } else if o.deep {
-            DEEP_CASES
-        } else {
-            DEFAULT_CASES
-        });
         Self {
             reference: if o.reference.is_some() {
                 Reference::Incomplete
@@ -569,7 +585,7 @@ impl HostRun {
             },
             evidence: Evidence {
                 seed: o.seed,
-                cases,
+                cases: o.cases.unwrap_or_else(|| o.mode.default_cases()),
                 hash: digest(&suite.program.wasm),
                 ..Default::default()
             },
@@ -577,17 +593,11 @@ impl HostRun {
         }
     }
 
-    fn run(
-        &mut self,
-        suite: &Suite,
-        text: &str,
-        o: &Options,
-        contract_id: Option<ContractId>,
-    ) -> Result<()> {
+    fn run(&mut self, suite: &Suite, text: &str, o: &Options) -> Result<()> {
         let p = &suite.program;
-        let artifacts =
-            self.artifacts
-                .insert(validate_artifacts(p, o, self.evidence.hash, contract_id)?);
+        let artifacts = self
+            .artifacts
+            .insert(validate_artifacts(p, o, self.evidence.hash)?);
         if suite.protocol == 30
             && let Some(valid) = translation::validate(text, &p.wasm)
         {
@@ -609,9 +619,9 @@ impl HostRun {
         };
         self.status = HostStatus::Incomplete;
         suite.examples(&mut self.evidence, None)?;
-        let corpus = explore::run(suite, o, reference.as_ref(), &mut self.evidence)?;
+        let corpus = explore::run(suite, o.mode, reference.as_ref(), &mut self.evidence)?;
         self.status = HostStatus::Completed;
-        if o.deep {
+        if o.mode == Mode::Deep {
             self.mutations = Some(mutation::run(suite, &corpus, &self.evidence)?);
         }
         Ok(())
@@ -640,7 +650,7 @@ fn prove(
     o: &Options,
     errors: &mut Vec<String>,
 ) -> Proof {
-    if o.quick {
+    if o.mode == Mode::Quick {
         return Proof::NotRun;
     }
     let p = &suite.program;
@@ -676,23 +686,74 @@ enum LockStatus {
     Absent,
 }
 
-fn check_audit_lock(path: &Path, baseline: &str, errors: &mut Vec<String>) -> Option<LockStatus> {
-    match fs::read_to_string(path.with_extension("audit.lock")) {
-        Ok(old) if old == baseline => Some(LockStatus::Matched),
-        Ok(old) => {
-            if old.lines().next() != baseline.lines().next() {
-                errors.push("unsupported audit lock format; run soro audit --lock on the previously reviewed sources".into());
-            } else {
-                errors.push("static effects changed; review with soro audit".into());
-            }
-            Some(LockStatus::Changed)
-        }
-        Err(io) if io.kind() == std::io::ErrorKind::NotFound => Some(LockStatus::Absent),
-        Err(io) => {
-            errors.push(io.to_string());
-            None
-        }
+fn read_lock(path: &Path) -> Result<Option<String>> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+        Ok(m) if !m.is_file() => Err(format!("{}: expected a regular lock file", path.display())),
+        Ok(_) => fs::read_to_string(path)
+            .map(Some)
+            .map_err(|e| format!("{}: {e}", path.display())),
     }
+}
+
+enum Lock {
+    Audit,
+    Spec,
+}
+
+impl Lock {
+    fn check(self, path: &Path, baseline: &str, errors: &mut Vec<String>) -> LockStatus {
+        let old = match read_lock(path) {
+            Ok(None) => return LockStatus::Absent,
+            Ok(Some(old)) if old == baseline => return LockStatus::Matched,
+            Ok(Some(old)) => old,
+            Err(e) => {
+                errors.push(e);
+                return LockStatus::NotChecked;
+            }
+        };
+        let path = path.display();
+        let common = old
+            .lines()
+            .zip(baseline.lines())
+            .take_while(|(a, b)| a == b)
+            .count();
+        errors.push(match self {
+            _ if old.lines().eq(baseline.lines()) => format!("{path}: lock line endings changed"),
+            Lock::Audit if common == 0 => format!(
+                "{path}: unsupported audit lock format; run soro audit --lock on the previously reviewed sources"
+            ),
+            Lock::Audit => format!(
+                "{path}:{}: static effects changed; review before audit --lock\n- {}\n+ {}",
+                common + 1,
+                old.lines().nth(common).unwrap_or("<end>"),
+                baseline.lines().nth(common).unwrap_or("<end>")
+            ),
+            Lock::Spec => {
+                let mut out = format!(
+                    "{path}:{}: inferred guarantees changed; review before verify --lock\n",
+                    common + 1
+                );
+                for (prefix, text) in [('-', old.as_str()), ('+', baseline)] {
+                    for line in text.lines().skip(common) {
+                        out.push(prefix);
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                }
+                out
+            }
+        });
+        LockStatus::Changed
+    }
+}
+
+/// Compare a generated audit baseline against an optional `.audit.lock` file.
+pub fn check_audit_lock(path: &Path, baseline: &str) -> Result<()> {
+    let mut errors = Vec::new();
+    Lock::Audit.check(path, baseline, &mut errors);
+    errors.pop().map_or(Ok(()), Err)
 }
 
 fn check_spec_lock(
@@ -710,43 +771,42 @@ fn check_spec_lock(
         &report.checked_claims,
         &report.partial_claims,
     );
-    let lock = path.with_extension("spec.lock");
-    match fs::read_to_string(&lock) {
-        Ok(old) if old == locked_text => LockStatus::Matched,
-        Ok(old) => {
-            errors.push(lock_diff(&lock, &old, &locked_text));
-            LockStatus::Changed
-        }
-        Err(io) if io.kind() == std::io::ErrorKind::NotFound => LockStatus::Absent,
-        Err(io) => {
-            errors.push(format!("{}: {io}", lock.display()));
-            LockStatus::NotChecked
-        }
-    }
+    Lock::Spec.check(&path.with_extension("spec.lock"), &locked_text, errors)
 }
 
 /// Execute local host checks before invoking Certora Prover on the compiled WASM.
-/// Rejects conflicting modes, invalid budgets, unsupported protocol overrides
-/// and unpaired deployment inputs before opening the suite or changing reports.
+/// Rejects invalid budgets and unsupported protocol overrides before opening
+/// the suite or changing reports.
 pub fn verify(path: &Path, o: &Options) -> Result<()> {
-    let contract_id = o.validate()?;
-    let input = read_suite(path).map_err(|e| destination::input_error(path, e))?;
+    o.validate()?;
+    let path = &suite_path(path)?;
+    let source = path
+        .to_str()
+        .ok_or("verification reports require a UTF-8 source path")?;
+    let _source_lock = destination::lock_source(path)?;
+    // The companion can point at the previous replay. Capture it before
+    // cleanup, but invalidate stale evidence even if the read failed.
+    let input = read_suite(path);
+    destination::invalidate(path)
+        .map_err(|e| format!("cannot invalidate prior verification output: {e}"))?;
+    let input = input?;
     let root = path.parent().unwrap_or(Path::new("."));
-    let ast = input
-        .parse(root)
-        .map_err(|e| destination::input_error(path, e))?;
+    let ast = input.parse(root)?;
     let protocol = o.protocol.unwrap_or(input.protocol);
-    let output = destination::Destination::begin(&ast.contract.name)?;
+    let output = destination::Destination::for_contract(&ast.contract.name)?;
     let text = input.contract();
     let (suite, guarantees, (audit, baseline)) =
-        Suite::compile(root, &input, ast, protocol, o.deep, |ir| {
+        Suite::compile(root, &input, ast, protocol, o.mode == Mode::Deep, |ir| {
             crate::audit::report(ir, text)
         })?;
+    // A different source may have published this name. Only replace its
+    // evidence once the new contract compiles.
+    output.clear()?;
     let suite_hash = hex_hash(&digest(input.text.as_bytes()));
     let mut errors = vec![];
-    let audit_lock = check_audit_lock(path, &baseline, &mut errors);
+    let audit_lock = Lock::Audit.check(&path.with_extension("audit.lock"), &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);
-    if let Err(msg) = host.run(&suite, text, o, contract_id) {
+    if let Err(msg) = host.run(&suite, text, o) {
         errors.push(msg);
     }
     // Keep independent proof evidence even if local checks failed.
@@ -760,15 +820,9 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     }
     report::Report {
         suite: &suite,
-        source: path,
+        source,
         suite_sha256: suite_hash,
-        mode: if o.quick {
-            "quick"
-        } else if o.deep {
-            "deep"
-        } else {
-            "default"
-        },
+        mode: o.mode,
         audit,
         audit_lock,
         spec_lock,

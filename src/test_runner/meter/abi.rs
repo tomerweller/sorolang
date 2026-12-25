@@ -664,7 +664,7 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
     }";
 
     let compile = |src: &str| {
-        let (c, _) = syntax::parse_suite(src, &dir).unwrap();
+        let c = syntax::parse(src, &dir).unwrap();
         compile_contract(c, 22).unwrap()
     };
     let light = compile(light_src);
@@ -673,7 +673,8 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
 
     fn typed_setup(_case: &str, test: &mut Test) -> Result<ProbeSetup> {
         let dep_id = contract([9; 32]);
-        test.deploy_dependency(&dep_id, "dep.soro", &[])?;
+        let dep = test.dependency("dep.soro")?;
+        test.deploy_dependency(&dep_id, &dep, &[], CallMode::Normal)?;
         let dep_hash = test.upload_dependency("dep.soro")?;
         Ok(ProbeSetup {
             args: vec![address(&contract([1; 32])), ScVal::U32(100), dep_hash],

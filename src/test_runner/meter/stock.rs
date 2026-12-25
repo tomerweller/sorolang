@@ -103,17 +103,17 @@ fn run(wasm: &[u8], root: &Path, schema: &crate::ir::Contract, checks: &[Expr]) 
 #[ignore = "requires pinned Stellar account WASM; run via conformance/security.py"]
 fn account_security() {
     let root = Path::new("examples/soroban-examples/account");
-    let (src, protocol) = suite_source(&root.join("account.soro")).unwrap();
-    assert_eq!(protocol, 30);
-    let (mut contract, _) = syntax::parse_suite(&src, root).unwrap();
-    let tests = std::mem::take(&mut contract.tests);
-    let program = compile_contract(contract, 30).unwrap();
+    let input = read_suite(&root.join("account.soro")).unwrap();
+    assert_eq!(input.protocol, 30);
+    let suite = input.parse(root).unwrap();
+    let program = compile_contract(suite.contract, 30).unwrap();
     let sdk = std::fs::read("target/reference/matched/account/reference.wasm").unwrap();
     for wasm in [&program.wasm, &sdk] {
         assert_eq!(wasm_protocol(wasm), Ok(30));
     }
     abi::check("account", &program, &sdk, &abi::sha256(&sdk), root, 30).unwrap();
-    let cases = tests
+    let cases = suite
+        .tests
         .iter()
         .filter(|t| t.name.trim_matches('"').starts_with("local::"))
         .collect::<Vec<_>>();

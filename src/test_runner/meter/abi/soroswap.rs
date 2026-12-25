@@ -67,7 +67,7 @@ fn soroswap_unmarked_contracts_fail_raw_comparison() {
             let name = case.strip_prefix("soroswap_").unwrap();
             let source = std::fs::read_to_string(root.join(format!("{name}.soro"))).unwrap();
             let interface = |remove_marker| {
-                let (mut contract, _) = syntax::parse_suite(&source, root).unwrap();
+                let mut contract = syntax::parse(&source, root).unwrap();
                 if remove_marker {
                     contract.sdk_linker = false;
                 }

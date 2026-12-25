@@ -60,7 +60,7 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
         let file = Path::new("examples").join(fields.next().unwrap());
         let source = std::fs::read_to_string(&file).unwrap();
         let compile = |remove_marker| {
-            let (mut schema, _) = syntax::parse_suite(&source, root).unwrap();
+            let mut schema = syntax::parse(&source, root).unwrap();
             if remove_marker {
                 schema.sdk_linker = false;
             }
@@ -92,15 +92,14 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
             case,
             "aquarius_locker_feed" | "aquarius_provider" | "aquarius_provider_factory"
         ) {
-            let (suite, _) = suite_source(&file).unwrap();
-            let (contract, _) = syntax::parse_suite(&suite, root).unwrap();
+            let suite = read_suite(&file).unwrap().parse(root).unwrap();
             let deploy = measure(
                 &program.wasm,
                 root,
                 22,
                 case,
                 &program.schema,
-                &contract.tests[0].checks,
+                &suite.tests[0].checks,
             )
             .unwrap()
             .remove(0);

@@ -63,7 +63,7 @@ fn latest() -> (Program, Vec<u8>, [wasm_bytes::Sizes; 2]) {
     let src = include_str!("../../../examples/ultrahonk/ultrahonk.soro");
     let artifact = "target/nethermind-reference/rs_soroban_ultrahonk.wasm";
     let root = Path::new(".");
-    let (contract, _) = syntax::parse_suite(src, root).unwrap();
+    let contract = syntax::parse(src, root).unwrap();
     let p = compile_contract(contract, 28).unwrap();
     let reference = std::fs::read(artifact).unwrap();
     let a = wasm_bytes::measure(&p.wasm).unwrap();

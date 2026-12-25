@@ -33,7 +33,7 @@ impl Upgrade {
             .unwrap_or_else(|e| panic!("{role}: {e}"));
         let protocol = wasm_protocol(&sdk).unwrap();
         let src = std::fs::read_to_string(root.join(initial_path.unwrap_or(target_path))).unwrap();
-        let (contract, _) = syntax::parse_suite(&src, root).unwrap();
+        let contract = syntax::parse(&src, root).unwrap();
         let dependency = compile_contract(contract, protocol).unwrap();
         assert_eq!(wasm_protocol(&dependency.wasm), Ok(protocol));
         let hash = abi::sha256(&sdk);
@@ -155,10 +155,11 @@ fn check_chain(
 #[test]
 fn rejects_wrong_upgrade_roles_and_preserves_code_expiry() {
     let root = Path::new("examples/soroban-examples/upgrade");
-    let (src, protocol) = suite_source(&root.join("old_contract.soro")).unwrap();
-    let (mut contract, _) = syntax::parse_suite(&src, root).unwrap();
-    let test = contract.tests.remove(0);
-    let p = compile_contract(contract, protocol).unwrap();
+    let input = read_suite(&root.join("old_contract.soro")).unwrap();
+    let protocol = input.protocol;
+    let suite = input.parse(root).unwrap();
+    let test = &suite.tests[0];
+    let p = compile_contract(suite.contract, protocol).unwrap();
     let run = || measure(&p.wasm, root, protocol, "old", &p.schema, &test.checks).unwrap();
     let mut calls = run();
     let initial = calls[0].implementation.clone().unwrap();

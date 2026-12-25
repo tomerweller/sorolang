@@ -1,9 +1,9 @@
 //! Lower supported guarantees to rule bodies and reachability witnesses.
 use super::{
-    Bundle, HarnessImport, HarnessRule, RULE_DATA_BASE, RULE_SCRATCH, Rule, RuleKind,
-    SMALL_I128_BOUND, SkippedClaim,
+    Bundle, HarnessRule, RULE_DATA_BASE, RULE_SCRATCH, Rule, RuleKind, SMALL_I128_BOUND,
+    SkippedClaim,
     support::{WIDE_ABI, contains_auth, method_support, term_support},
-    wasm::{assemble, parse_module, verify_rule_memory_isolation},
+    wasm::{Linker, assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
     Result,
@@ -19,7 +19,6 @@ use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
 use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{BlockType, Function, Instruction as I, MemArg, MemArgTarget, ValType};
-use wasmparser::ExternalKind;
 #[path = "arithmetic.rs"]
 mod arithmetic;
 #[cfg(test)]
@@ -1359,46 +1358,14 @@ pub(crate) fn build_bundle(
             ));
         }
     }
+    let mut linker = Linker::new(&parsed)?;
     // Sunbeam 8.22.0 assumes the searched vector has at most one element.
     // A witness on another branch cannot detect the paths it drops.
-    let (module, name, _) = crate::abi::import(super::support::VECTOR_SEARCH.0);
-    if parsed
-        .imports
-        .iter()
-        .any(|(m, n, _)| m == module && n == name)
-    {
+    if linker.has_host(super::support::VECTOR_SEARCH.0) {
         return Err(super::support::VECTOR_SEARCH.1.into());
     }
-    let orig_import_count = parsed.imports.len() as u32;
 
-    // Collect existing Soroban host imports so we never duplicate an import.
-    let mut existing: BTreeMap<(String, String), u32> = BTreeMap::new();
-    for (i, (m, n, _)) in parsed.imports.iter().enumerate() {
-        existing.insert((m.clone(), n.clone()), i as u32);
-    }
-
-    let mut extra_imports: Vec<HarnessImport> = vec![];
-    let mut incompatible_import = None;
-    let mut ensure_import =
-        |m: &str, n: &str, params: Vec<ValType>, results: Vec<ValType>| -> u32 {
-            if let Some(&idx) = existing.get(&(m.into(), n.into())) {
-                if let Some((_, _, ty)) = parsed.imports.get(idx as usize) {
-                    let (p, r) = &parsed.types[*ty as usize];
-                    if *p != params || *r != results {
-                        incompatible_import = Some(format!("signature mismatch for {m}.{n}"));
-                    }
-                }
-                return idx;
-            }
-            let idx = orig_import_count + extra_imports.len() as u32;
-            extra_imports.push((m.into(), n.into(), params, results));
-            existing.insert((m.into(), n.into()), idx);
-            idx
-        };
-
-    let (u64_m, u64_n, _) = crate::abi::import("obj_to_u64");
-    let (i64_m, i64_n, _) = crate::abi::import("obj_to_i64");
-    let (map_m, map_n, _) = crate::abi::import("map_get");
+    use ValType::{I32, I64};
     let mut symbolic_objects = BTreeMap::new();
     for (ty, import) in symbolic_object_imports() {
         if guarantees
@@ -1407,79 +1374,42 @@ pub(crate) fn build_bundle(
             .flat_map(|r| &r.steps)
             .any(|s| matches!(s, RuleStep::Symbolic {ty: t, ..} if t == &ty))
         {
-            symbolic_objects.insert(ty, ensure_import("env", import, vec![], vec![ValType::I64]));
+            symbolic_objects.insert(ty, linker.resolve("env", import, &[], &[I64])?);
         }
     }
     let imp = Imports {
         symbolic_objects,
         map_get_fn: (!c.records.is_empty())
-            .then(|| ensure_import(map_m, map_n, vec![ValType::I64; 2], vec![ValType::I64])),
+            .then(|| linker.host("map_get"))
+            .transpose()?,
         satisfy_fn: (!guarantees.rules.is_empty())
-            .then(|| ensure_import("env", "CERTORA_satisfy_c", vec![ValType::I32], vec![])),
-        assert_fn: ensure_import("env", "CERTORA_assert_c", vec![ValType::I32], vec![]),
-        assume_fn: ensure_import("env", "CERTORA_assume_c", vec![ValType::I32], vec![]),
-        is_auth_fn: ensure_import(
-            "env",
-            "CERTORA_SOROBAN_is_auth",
-            vec![ValType::I64],
-            vec![ValType::I64],
-        ),
-        has_data_fn: ensure_import(
-            "l",
-            "0",
-            vec![ValType::I64, ValType::I64],
-            vec![ValType::I64],
-        ),
-        get_data_fn: ensure_import(
-            "l",
-            "1",
-            vec![ValType::I64, ValType::I64],
-            vec![ValType::I64],
-        ),
-        obj_cmp_fn: ensure_import(
-            "x",
-            "0",
-            vec![ValType::I64, ValType::I64],
-            vec![ValType::I64],
-        ),
-        vec_from_mem_fn: ensure_import(
-            "v",
-            "g",
-            vec![ValType::I64, ValType::I64],
-            vec![ValType::I64],
-        ),
-        sym_from_mem_fn: ensure_import(
-            "b",
-            "j",
-            vec![ValType::I64, ValType::I64],
-            vec![ValType::I64],
-        ),
-        u64_to_val_fn: ensure_import(u64_m, u64_n, vec![ValType::I64], vec![ValType::I64]),
-        i64_to_val_fn: ensure_import(i64_m, i64_n, vec![ValType::I64], vec![ValType::I64]),
-        i128_lo64_fn: ensure_import("i", "7", vec![ValType::I64], vec![ValType::I64]),
-        i128_hi64_fn: ensure_import("i", "8", vec![ValType::I64], vec![ValType::I64]),
+            .then(|| linker.resolve("env", "CERTORA_satisfy_c", &[I32], &[]))
+            .transpose()?,
+        assert_fn: linker.resolve("env", "CERTORA_assert_c", &[I32], &[])?,
+        assume_fn: linker.resolve("env", "CERTORA_assume_c", &[I32], &[])?,
+        is_auth_fn: linker.resolve("env", "CERTORA_SOROBAN_is_auth", &[I64], &[I64])?,
+        has_data_fn: linker.host("has_contract_data")?,
+        get_data_fn: linker.host("get_contract_data")?,
+        obj_cmp_fn: linker.host("obj_cmp")?,
+        vec_from_mem_fn: linker.host("vec_new_from_linear_memory")?,
+        sym_from_mem_fn: linker.host("symbol_new_from_linear_memory")?,
+        u64_to_val_fn: linker.host("obj_to_u64")?,
+        i64_to_val_fn: linker.host("obj_to_i64")?,
+        i128_lo64_fn: linker.host("obj_to_i128_lo64")?,
+        i128_hi64_fn: linker.host("obj_to_i128_hi64")?,
     };
-    if let Some(error) = incompatible_import {
-        return Err(error);
-    }
-    let shift = extra_imports.len() as u32;
 
-    // Map every Soro function name to its shifted WASM function index.
-    // Exports come from the module itself. Internal functions may have been
-    // merged or inlined, except those that policies name.
     let mut fn_index = BTreeMap::new();
+    // Only policy targets and predicates keep pinned internal definitions.
     for (i, f) in crate::backend::pinned(c).into_iter().enumerate() {
-        let index = orig_import_count + shift + i as u32;
-        fn_index.insert(c.functions[f].name.clone(), index);
+        fn_index.insert(c.functions[f].name.clone(), linker.defined(i as u32));
     }
+    let entries = linker.entries();
     for f in c.functions.iter().filter(|f| f.public) {
-        let index = parsed
-            .exports
-            .iter()
-            .find(|(name, kind, _)| name == &f.name && *kind == ExternalKind::Func)
-            .map(|(_, _, index)| index)
+        let index = entries
+            .get(&f.name)
             .ok_or_else(|| format!("missing export `{}`", f.name))?;
-        fn_index.insert(f.name.clone(), index + shift);
+        fn_index.insert(f.name.clone(), *index);
     }
 
     let mut rules = vec![];
@@ -1762,13 +1692,7 @@ pub(crate) fn build_bundle(
         verify_rule_memory_isolation(&parsed, &rule_data)?;
     }
 
-    let wasm = assemble(
-        &parsed,
-        &extra_imports,
-        rule_bodies,
-        rule_data,
-        needs_memory,
-    )?;
+    let wasm = assemble(linker, rule_bodies, rule_data, needs_memory)?;
     let mut hasher = Sha256::new();
     hasher.update(release_wasm);
     let release_sha256 = hasher

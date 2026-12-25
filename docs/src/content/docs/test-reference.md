@@ -150,7 +150,7 @@ test "rejects a Boolean response" {
 }
 ```
 
-`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments. A mock tests the caller, not the implementation of the other contract.
+`helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments, including calls from a deployed dependency's constructor. A mismatch fails the test at the invocation even if `fails`, `try_call` or the contract catches the error. To test how a caller handles rejection, queue a matching call that returns an error.
 
 - `helper:init_at` selects an address and installs the contract under test there. `helper:target` changes the current target without installing code.
 - `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `helper:invoke_at` calls a deployed contract without switching targets.

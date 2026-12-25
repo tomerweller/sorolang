@@ -119,13 +119,13 @@ impl Source<'_> {
                 }
             }
             Err(err) => {
-                if syntax::parse_suite(self.text, self.dir).is_ok() {
-                    check_tokens()?;
-                    syntax::parse_suite(&formatted, self.dir)
-                        .map_err(|(at, e)| format_error(&formatted, at, e))?;
-                } else {
+                let suite =
+                    |text: &str| syntax::SuiteSource::inline(text.to_owned()).parse(self.dir);
+                if suite(self.text).is_err() {
                     return Err(err);
                 }
+                check_tokens()?;
+                suite(&formatted)?;
             }
         }
         Ok(formatted)

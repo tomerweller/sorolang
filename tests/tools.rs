@@ -1,6 +1,15 @@
 #[test]
 fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
     for options in [
+        "--quick --deep",
+        "--deep --quick",
+        "--quick --quick",
+        "--deep --deep",
+        "--infer --quick",
+        "--deep --lock",
+        "--artifact --deep",
+        "--reference --quick",
+        "--deployment --quick",
         "--reference first.wasm --reference second.wasm",
         "--artifact first.wasm --artifact second.wasm",
         "--deployment a --contract-id id --deployment b",
@@ -19,6 +28,21 @@ fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("usage:"),
             "{options}"
+        );
+    }
+}
+
+#[test]
+fn wasm_outputs_reject_option_names_as_paths() {
+    for command in ["build", "emit-certora"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_soro"))
+            .args([command, "missing.soro", "--out", "--foo.wasm"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("usage:"),
+            "{command}"
         );
     }
 }
@@ -70,6 +94,54 @@ fn failed_expectations_cannot_pass_as_contract_errors() {
         let test = format!("{src}\ntest \"negative\" {{ {check} }}");
         assert!(soro::run_tests(&test).is_err(), "{check}");
     }
+}
+
+#[test]
+fn caught_mock_mismatches_fail_at_the_first_invocation() {
+    let source = r#"contract Caller {
+    interface Peer { fn bar() fn baz() }
+    pub fn run(peer: Address) {
+        _ = try call Peer(peer).bar()
+        _ = try call Peer(peer).baz()
+    }
+}
+test "caught" {
+    let peer = env::address(1)
+    env::mock(peer, 'foo', [], unit)
+    _ = env::try_call('run', peer)
+    assert false
+}"#;
+    let error = soro::run_tests(source).unwrap_err();
+    assert!(
+        error.starts_with("\"caught\" 11:9: unexpected mock call"),
+        "{error}"
+    );
+    assert!(error.contains("bar"), "{error}");
+}
+
+#[test]
+fn mock_failures_follow_call_order_across_addresses() {
+    let source = r#"contract Caller {
+    interface Peer { fn first() fn second() }
+    pub fn run(low: Address, high: Address) {
+        _ = try call Peer(high).first()
+        _ = try call Peer(low).second()
+    }
+}
+test "order" {
+    let low = address(1)
+    let high = address(2)
+    env::mock(low, 'expected', [], unit)
+    env::mock(high, 'expected', [], unit)
+    run(low, high)
+    assert true
+}"#;
+    let error = soro::run_tests(source).unwrap_err();
+    assert!(
+        error.contains("unexpected mock call") && error.contains("first"),
+        "{error}"
+    );
+    assert!(!error.contains("second"), "{error}");
 }
 
 #[test]

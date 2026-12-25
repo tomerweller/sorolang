@@ -792,7 +792,8 @@ impl Test<'_> {
                 if !self.mocks.contains_key(id) {
                     let mock = Rc::new(Mock {
                         registered_at: e.at,
-                        ..Default::default()
+                        calls: Default::default(),
+                        failure: self.mock_failure.clone(),
                     });
                     h.register_test_contract(object(h, id)?, mock.clone())
                         .map_err(err)?;
@@ -883,33 +884,15 @@ impl Test<'_> {
                 } else {
                     self.dependency(&path.to_utf8_string_lossy())?
                 };
-                if !self.paired_meter && wasm == self.wasm {
-                    let result = self.invoke(id, None, rest, mode)?;
-                    if *id == self.current && !catch {
-                        self.deployed = true;
-                    }
-                    return Ok(result);
+                let result = if !self.paired_meter && wasm == self.wasm {
+                    self.invoke(id, None, rest, mode)?
+                } else {
+                    self.deploy_dependency(id, &wasm, rest, mode)?
+                };
+                if *id == self.current && !catch {
+                    self.deployed = true;
                 }
-                let code = self.upload(&wasm)?;
-                let result = self.install(id, code, rest)?;
-                #[cfg(test)]
-                self.check_observation_budget("deploy", result.as_ref().err())?;
-                match result {
-                    Err(e) if catch => {
-                        ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
-                    }
-                    Err(e) => self.failed(ExpectationFailure::Rejected(op.into(), e.error), err(e)),
-                    Ok(()) if catch => self.failed(
-                        ExpectationFailure::Succeeded(op.into()),
-                        "deploy succeeded, expected failure",
-                    ),
-                    Ok(()) => {
-                        if *id == self.current {
-                            self.deployed = true;
-                        }
-                        Ok(Void)
-                    }
-                }
+                Ok(result)
             }
             (helper::init_at, [Address(ScAddress::Contract(id)), rest @ ..]) => {
                 self.current = id.clone();

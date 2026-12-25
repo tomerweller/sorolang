@@ -195,6 +195,21 @@ fn measure(
 }
 
 #[test]
+fn suite_parsing_checks_the_root_before_metering() {
+    let root = Path::new(".");
+    let contract = "contract Example { pub fn ping() {}";
+    let tests = "} test \"ping\" { assert ping() == unit }";
+    let inline = syntax::SuiteSource::inline(format!("{contract}\n{tests}"));
+    assert!(inline.parse(root).is_ok());
+    let input = syntax::SuiteSource::new(contract.into(), Some(tests)).unwrap();
+    let error = input.parse(root).err().unwrap();
+    assert!(
+        error.contains("incomplete contract before companion"),
+        "{error}"
+    );
+}
+
+#[test]
 fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let dir = std::env::temp_dir().join(format!("soro-code-ttl-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -207,7 +222,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         }
     }";
     std::fs::write(dir.join("child.soro"), src).unwrap();
-    let (parsed, _) = syntax::parse_suite(src, &dir).unwrap();
+    let parsed = syntax::parse(src, &dir).unwrap();
     let p = compile_contract(parsed, 30).unwrap();
     let mut t = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
     let id = t.current.clone();
@@ -238,7 +253,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
             check false else Bad
         }
     }";
-    let (fail_parsed, _) = syntax::parse_suite(fail_init_src, &dir).unwrap();
+    let fail_parsed = syntax::parse(fail_init_src, &dir).unwrap();
     let p_fail = compile_contract(fail_parsed, 30).unwrap();
     let mut t_fail = Test::new(&p_fail.wasm, &p_fail.schema, &dir, 30).unwrap();
     let fail_id = t_fail.current.clone();
@@ -255,8 +270,9 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     // dependency role (Some(root_hash)) with matching TTLs.
     let mut t_shared = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
     let child_id = contract([5; 32]);
+    let child = t_shared.dependency("child.soro").unwrap();
     t_shared
-        .deploy_dependency(&child_id, "child.soro", &[])
+        .deploy_dependency(&child_id, &child, &[], CallMode::Normal)
         .unwrap();
     let shared_id = t_shared.current.clone();
     t_shared
@@ -276,7 +292,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
             check ok else Denied
         }
     }";
-    let (alt_parsed, _) = syntax::parse_suite(alt_src, &dir).unwrap();
+    let alt_parsed = syntax::parse(alt_src, &dir).unwrap();
     let p_alt = compile_contract(alt_parsed, 30).unwrap();
     let mut t_alt = Test::new(&p_alt.wasm, &p_alt.schema, &dir, 30).unwrap();
     let alt_id = t_alt.current.clone();
@@ -381,7 +397,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
 fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let root = Path::new(".");
     let src = "contract Sample { instance n: u32 init() { write n = 7 } }";
-    let (parsed, _) = syntax::parse_suite(src, root).unwrap();
+    let parsed = syntax::parse(src, root).unwrap();
     let p = compile_contract(parsed, 30).unwrap();
     let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
     let id = t.current.clone();
@@ -416,10 +432,12 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     // Pre-22 implicit deployment runs through real CreateContractV2 metering.
     let legacy_src =
         "contract Legacy { pub fn ping() -> u32 { return 1 } } test \"t\" { assert ping() == 1 }";
-    let (mut legacy, _) = syntax::parse_suite(legacy_src, root).unwrap();
-    let legacy_checks = std::mem::take(&mut legacy.tests)[0].checks.clone();
-    let p20 = compile_contract(legacy, 20).unwrap();
-    let calls20 = measure(&p20.wasm, root, 20, "legacy", &p20.schema, &legacy_checks).unwrap();
+    let legacy = syntax::SuiteSource::inline(legacy_src.into())
+        .parse(root)
+        .unwrap();
+    let checks = &legacy.tests[0].checks;
+    let p20 = compile_contract(legacy.contract, 20).unwrap();
+    let calls20 = measure(&p20.wasm, root, 20, "legacy", &p20.schema, checks).unwrap();
     assert_eq!(calls20.len(), 2);
     let deploy20 = &calls20[0];
     let res20 = deploy20.resources.as_ref().unwrap();
@@ -489,7 +507,7 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
             auth caller
         }
     }";
-    let (parsed, _) = syntax::parse_suite(src, root).unwrap();
+    let parsed = syntax::parse(src, root).unwrap();
     let p = compile_contract(parsed, 30).unwrap();
     let admin = address(&contract([1; 32]));
 
@@ -570,7 +588,7 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
     let no_auth_ctor = "contract OpenInit {
         pub fn touch(caller: Address) { auth caller }
     }";
-    let (open, _) = syntax::parse_suite(no_auth_ctor, root).unwrap();
+    let open = syntax::parse(no_auth_ctor, root).unwrap();
     let p_open = compile_contract(open, 30).unwrap();
     let mut t = Test::new(&p_open.wasm, &p_open.schema, root, 30).unwrap();
     let id = t.current.clone();
@@ -598,18 +616,19 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         }
     }
     test \"t\" { assert ping() == 1 }";
-    let (mut light_c, _) = syntax::parse_suite(light_src, root).unwrap();
-    let checks = std::mem::take(&mut light_c.tests)[0].checks.clone();
-    let (mut heavy_c, _) = syntax::parse_suite(heavy_src, root).unwrap();
-    heavy_c.tests.clear();
-    let light = compile_contract(light_c, 20).unwrap();
+    let suite = syntax::SuiteSource::inline(light_src.into())
+        .parse(root)
+        .unwrap();
+    let checks = &suite.tests[0].checks;
+    let heavy_c = syntax::parse(heavy_src, root).unwrap();
+    let light = compile_contract(suite.contract, 20).unwrap();
     let heavy = compile_contract(heavy_c, 20).unwrap();
     assert_eq!(wasm_protocol(&light.wasm).unwrap(), 20);
     assert_eq!(wasm_protocol(&heavy.wasm).unwrap(), 20);
     assert!(wasm_protocol(&[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]).is_err());
 
-    let a_light = measure(&light.wasm, root, 20, "pair", &light.schema, &checks).unwrap();
-    let b_heavy = measure(&heavy.wasm, root, 20, "pair", &light.schema, &checks).unwrap();
+    let a_light = measure(&light.wasm, root, 20, "pair", &light.schema, checks).unwrap();
+    let b_heavy = measure(&heavy.wasm, root, 20, "pair", &light.schema, checks).unwrap();
     // Lighter Soro vs heavier reference passes strict deployment and method gates.
     let (rows, regressions, missing) = compare_trace("pair", "t", &a_light, &b_heavy, true);
     assert!(missing.is_empty(), "{missing:?}");
@@ -642,10 +661,12 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         env::target(env::address(9))
         assert ping() == 1
     }";
-    let (mut custom_c, _) = syntax::parse_suite(custom_src, root).unwrap();
-    let custom_checks = std::mem::take(&mut custom_c.tests)[0].checks.clone();
-    let a_custom = measure(&light.wasm, root, 20, "pair", &light.schema, &custom_checks).unwrap();
-    let b_custom = measure(&heavy.wasm, root, 20, "pair", &light.schema, &custom_checks).unwrap();
+    let custom = syntax::SuiteSource::inline(custom_src.into())
+        .parse(root)
+        .unwrap();
+    let custom_checks = &custom.tests[0].checks;
+    let a_custom = measure(&light.wasm, root, 20, "pair", &light.schema, custom_checks).unwrap();
+    let b_custom = measure(&heavy.wasm, root, 20, "pair", &light.schema, custom_checks).unwrap();
     let (_, _, unmetered) = compare_trace("pair", "t", &a_custom, &b_custom, true);
     assert!(
         unmetered
@@ -672,19 +693,21 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
             write owner = admin
         }
     }";
-    let (mut auth_c, _) = syntax::parse_suite(auth_src, root).unwrap();
-    let auth_checks = std::mem::take(&mut auth_c.tests)[0].checks.clone();
-    let (no_auth_c, _) = syntax::parse_suite(no_auth_src, root).unwrap();
-    let p_auth = compile_contract(auth_c, 30).unwrap();
+    let auth = syntax::SuiteSource::inline(auth_src.into())
+        .parse(root)
+        .unwrap();
+    let auth_checks = &auth.tests[0].checks;
+    let no_auth_c = syntax::parse(no_auth_src, root).unwrap();
+    let p_auth = compile_contract(auth.contract, 30).unwrap();
     let p_no_auth = compile_contract(no_auth_c, 30).unwrap();
-    let calls_auth = measure(&p_auth.wasm, root, 30, "auth", &p_auth.schema, &auth_checks).unwrap();
+    let calls_auth = measure(&p_auth.wasm, root, 30, "auth", &p_auth.schema, auth_checks).unwrap();
     let calls_no_auth = measure(
         &p_no_auth.wasm,
         root,
         30,
         "auth",
         &p_auth.schema,
-        &auth_checks,
+        auth_checks,
     )
     .unwrap();
     assert_ne!(calls_auth[0].auth, calls_no_auth[0].auth);
@@ -703,7 +726,7 @@ fn paired_observations_reject_shadow_exhaustion_but_keep_real_budget_errors() {
         view fn inc(n: u32, i: u32) -> u32 { return n + 1 }
         pub fn run(n: u32) -> u32 { return repeat(n, 0, inc) }
     }";
-    let (contract, _) = syntax::parse_suite(src, root).unwrap();
+    let contract = syntax::parse(src, root).unwrap();
     let p = compile_contract(contract, 30).unwrap();
     let deployed = || {
         let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
@@ -771,14 +794,16 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
             return a + b + c + d + a * 3 + b * 5 + c * 7 + d * 11
         }
     }";
-    let (mut light_c, _) = syntax::parse_suite(light_src, root).unwrap();
-    let checks = std::mem::take(&mut light_c.tests)[0].checks.clone();
-    let (heavy_c, _) = syntax::parse_suite(heavy_src, root).unwrap();
-    let light = compile_contract(light_c, 30).unwrap();
+    let suite = syntax::SuiteSource::inline(light_src.into())
+        .parse(root)
+        .unwrap();
+    let checks = &suite.tests[0].checks;
+    let heavy_c = syntax::parse(heavy_src, root).unwrap();
+    let light = compile_contract(suite.contract, 30).unwrap();
     let heavy = compile_contract(heavy_c, 30).unwrap();
 
-    let a = measure(&light.wasm, root, 30, "reserved", &light.schema, &checks).unwrap();
-    let b = measure(&heavy.wasm, root, 30, "reserved", &light.schema, &checks).unwrap();
+    let a = measure(&light.wasm, root, 30, "reserved", &light.schema, checks).unwrap();
+    let b = measure(&heavy.wasm, root, 30, "reserved", &light.schema, checks).unwrap();
     assert_eq!(a.len(), 4);
     assert!(a[0].deployment && a[0].success && a[0].name == "__constructor");
     assert!(!a[0].auth.is_empty());
@@ -843,7 +868,7 @@ fn protocol_invocations() {
 fn pagebook_replay_wasm() {
     let dir = Path::new("examples/pagebook");
     let src = std::fs::read_to_string(dir.join("pagebook.soro")).unwrap();
-    let (contract, _) = syntax::parse_suite(&src, dir).unwrap();
+    let contract = syntax::parse(&src, dir).unwrap();
     let program = compile_contract(contract, 27).unwrap();
     std::fs::write("target/pagebook-27.wasm", program.wasm).unwrap();
 }
@@ -894,7 +919,7 @@ fn protocol_replay_wasms() {
         let case = fields.next().unwrap();
         let path = Path::new("examples").join(fields.next().unwrap());
         let src = std::fs::read_to_string(&path).unwrap();
-        let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
+        let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
         let protocol = if case.starts_with("governor_") {
             20
         } else {
@@ -1080,25 +1105,27 @@ fn compare_inventory(
                 continue;
             }
             let path = Path::new("examples").join(file);
-            let (src, fallback_protocol) = suite_source(&path).unwrap();
-            let (mut contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
-            let tests = std::mem::take(&mut contract.tests);
+            let root = path.parent().unwrap();
+            let input = read_suite(&path).unwrap();
+            let syntax::SuiteAst {
+                contract, tests, ..
+            } = input.parse(root).unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/{profile}.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let reference_protocol = wasm_protocol(&rust)
                 .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
             let (protocol, soro) = match compile_contract(contract.clone(), reference_protocol) {
                 Ok(soro) => (reference_protocol, soro),
-                Err((at, msg)) => {
+                Err(error) => {
                     if strict {
-                        let compile_err = crate::format_error(&src, at, msg);
+                        let compile_err = input.diagnostic(error);
                         gaps.push(format!(
                             "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
                         ));
                     }
                     (
-                        fallback_protocol,
-                        compile_contract(contract, fallback_protocol).unwrap(),
+                        input.protocol,
+                        compile_contract(contract, input.protocol).unwrap(),
                     )
                 }
             };
@@ -1136,27 +1163,19 @@ fn compare_inventory(
                 if protocol == reference_protocol && wasm_protocol(&soro.wasm) != Ok(protocol) {
                     gaps.push(format!("{case}: protocol mismatch"));
                 }
-                match abi::check_inventory(
-                    case,
-                    &soro,
-                    &rust,
-                    &hash,
-                    path.parent().unwrap(),
-                    protocol,
-                    profile,
-                ) {
+                match abi::check_inventory(case, &soro, &rust, &hash, root, protocol, profile) {
                     Ok(linker) => module.linker = linker,
                     Err(message) => gaps.push(format!("{case}: {message}")),
                 }
             }
             let prefix = format!("{case}::");
             let package = if strict {
-                roles::Package::load(case, path.parent().unwrap(), protocol, &mut gaps)
+                roles::Package::load(case, root, protocol, &mut gaps)
             } else {
                 None
             };
             let upgrade = if strict {
-                upgrades::Upgrade::load(case, path.parent().unwrap(), &mut gaps)
+                upgrades::Upgrade::load(case, root, &mut gaps)
             } else {
                 None
             };
@@ -1169,7 +1188,7 @@ fn compare_inventory(
             modules.push(module);
             prepared.push((
                 (*case).to_string(),
-                path.parent().unwrap().to_path_buf(),
+                root.to_path_buf(),
                 protocol,
                 soro,
                 rust,

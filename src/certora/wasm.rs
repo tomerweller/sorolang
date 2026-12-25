@@ -13,12 +13,12 @@ type WasmBody<'a> = (Vec<(u32, ValType)>, Vec<Operator<'a>>);
 
 #[derive(Default)]
 pub(super) struct ParsedModule<'a> {
-    pub(super) types: Vec<(Vec<ValType>, Vec<ValType>)>,
+    types: Vec<(Vec<ValType>, Vec<ValType>)>,
     pub(super) imports: Vec<(String, String, u32)>,
     func_types: Vec<u32>,
     memories: Vec<(u64, Option<u64>)>,
     globals: Vec<(ValType, bool, i32)>,
-    pub(super) exports: Vec<(String, ExternalKind, u32)>,
+    exports: Vec<(String, ExternalKind, u32)>,
     bodies: Vec<WasmBody<'a>>,
     data: Vec<(u32, i32, Vec<u8>)>,
     custom: Vec<(String, Vec<u8>)>,
@@ -245,22 +245,116 @@ fn scalar_inputs(op: &Operator<'_>) -> Result<usize, String> {
     }
 }
 
-struct Relocate {
-    orig_imports: u32,
-    shift: u32,
+/// Imports keep their release indices. New names are appended in request order
+/// before any defined functions, including the rules themselves.
+pub(super) struct Linker<'a> {
+    release: &'a ParsedModule<'a>,
+    indices: BTreeMap<(&'a str, &'a str), u32>,
+    added: Vec<HarnessImport>,
 }
 
-impl Relocate {
-    fn index(&self, index: u32) -> u32 {
-        if index < self.orig_imports {
-            index
-        } else {
-            index + self.shift
+impl<'a> Linker<'a> {
+    pub(super) fn new(release: &'a ParsedModule<'a>) -> Result<Self, String> {
+        let mut indices = BTreeMap::new();
+        for (i, (module, name, ty)) in release.imports.iter().enumerate() {
+            let key = (module.as_str(), name.as_str());
+            if indices.insert(key, i as u32).is_some() {
+                return Err(format!("ambiguous release import {module}.{name}"));
+            }
+            let (params, results) = release
+                .types
+                .get(*ty as usize)
+                .ok_or_else(|| format!("invalid type for {module}.{name}"))?;
+            check_host_signature(module, name, params, results)?;
         }
+        Ok(Self {
+            release,
+            indices,
+            added: vec![],
+        })
+    }
+
+    pub(super) fn resolve(
+        &mut self,
+        module: &'a str,
+        name: &'a str,
+        params: &[ValType],
+        results: &[ValType],
+    ) -> Result<u32, String> {
+        if let Some(&id) = self.indices.get(&(module, name)) {
+            let i = id as usize;
+            let (p, r) = if let Some((_, _, ty)) = self.release.imports.get(i) {
+                let (p, r) = &self.release.types[*ty as usize];
+                (p, r)
+            } else {
+                let (_, _, p, r) = &self.added[i - self.release.imports.len()];
+                (p, r)
+            };
+            if p != params || r != results {
+                return Err(format!("signature mismatch for {module}.{name}"));
+            }
+            return Ok(id);
+        }
+        check_host_signature(module, name, params, results)?;
+        let id = self.indices.len() as u32;
+        self.indices.insert((module, name), id);
+        self.added.push((
+            module.into(),
+            name.into(),
+            params.to_vec(),
+            results.to_vec(),
+        ));
+        Ok(id)
+    }
+
+    pub(super) fn host(&mut self, host: &str) -> Result<u32, String> {
+        let (module, name, arity) = crate::abi::import(host);
+        self.resolve(module, name, &vec![ValType::I64; arity], &[ValType::I64])
+    }
+
+    pub(super) fn has_host(&self, host: &str) -> bool {
+        let (module, name, _) = crate::abi::import(host);
+        self.indices.contains_key(&(module, name))
+    }
+
+    pub(super) fn defined(&self, ordinal: u32) -> u32 {
+        self.indices.len() as u32 + ordinal
+    }
+
+    fn index(&self, index: u32) -> u32 {
+        match index.checked_sub(self.release.imports.len() as u32) {
+            Some(ordinal) => self.defined(ordinal),
+            None => index,
+        }
+    }
+
+    pub(super) fn entries(&self) -> BTreeMap<String, u32> {
+        self.release
+            .exports
+            .iter()
+            .filter(|(_, kind, _)| *kind == ExternalKind::Func)
+            .map(|(name, _, id)| (name.clone(), self.index(*id)))
+            .collect()
     }
 }
 
-impl Reencode for Relocate {
+fn check_host_signature(
+    module: &str,
+    name: &str,
+    params: &[ValType],
+    results: &[ValType],
+) -> Result<(), String> {
+    if let Some(host) = crate::abi::host_name(module, name)
+        && (params.len() != crate::abi::import(host).2
+            || params.iter().any(|ty| *ty != ValType::I64)
+            || results != [ValType::I64])
+    {
+        return Err(format!("signature mismatch for {module}.{name} ({host})"));
+    }
+    Ok(())
+}
+
+impl Reencode for Linker<'_> {
     type Error = std::convert::Infallible;
 
     fn function_index(&mut self, index: u32) -> Result<u32, reencode::Error<Self::Error>> {
@@ -278,6 +372,8 @@ pub type HarnessRule = (String, Vec<ValType>, Function);
 
 /// Attach hand-written Sunbeam harnesses to a Soro release module. The callback
 /// receives relocated public entry indices and requested imports in caller order.
+/// Release import names must be unique within each module. Known Soroban imports
+/// must match the host ABI, including imports requested by the harness.
 /// Use this for arbitrary WASM control flow, CVT nondeterminism and trace helpers.
 ///
 /// This API validates the resulting module and checks structural preservation.
@@ -292,61 +388,25 @@ pub fn instrument_sunbeam(
         .validate_all(release)
         .map_err(|e| e.to_string())?;
     let parsed = parse_module(release)?;
-    let mut functions = BTreeMap::new();
-    for (i, (module, name, ty)) in parsed.imports.iter().enumerate() {
-        functions.insert(
-            (module, name),
-            (
-                i as u32,
-                &parsed.types[*ty as usize].0,
-                &parsed.types[*ty as usize].1,
-            ),
-        );
-    }
-    let mut added = vec![];
-    let mut ids = vec![];
-    for import @ (module, name, params, results) in imports {
-        let key = (module, name);
-        let next = (parsed.imports.len() + added.len()) as u32;
-        let (id, p, r) = functions.entry(key).or_insert_with(|| {
-            added.push(import.clone());
-            (next, params, results)
-        });
-        if *p != params || *r != results {
-            return Err(format!("signature mismatch for {module}.{name}"));
-        }
-        ids.push(*id);
-    }
-    let relocate = Relocate {
-        orig_imports: parsed.imports.len() as u32,
-        shift: added.len() as u32,
-    };
-    let entries = parsed
-        .exports
+    let mut linker = Linker::new(&parsed)?;
+    let ids = imports
         .iter()
-        .filter(|(_, kind, _)| *kind == ExternalKind::Func)
-        .map(|(name, _, id)| (name.clone(), relocate.index(*id)))
-        .collect();
-    let rules = build(&entries, &ids);
+        .map(|(m, n, p, r)| linker.resolve(m, n, p, r))
+        .collect::<Result<Vec<_>, _>>()?;
+    let rules = build(&linker.entries(), &ids);
     if rules.is_empty() {
         return Err("expected at least one Sunbeam rule".into());
     }
-    assemble(&parsed, &added, rules, vec![], true)
+    assemble(linker, rules, vec![], true)
 }
 
 pub(super) fn assemble(
-    parsed: &ParsedModule<'_>,
-    extra_imports: &[HarnessImport],
+    mut linker: Linker<'_>,
     rule_bodies: Vec<HarnessRule>,
     rule_data: Vec<u8>,
     needs_memory: bool,
 ) -> std::result::Result<Vec<u8>, String> {
-    let orig_import_count = parsed.imports.len() as u32;
-    let shift = extra_imports.len() as u32;
-    let mut relocate = Relocate {
-        orig_imports: orig_import_count,
-        shift,
-    };
+    let parsed = linker.release;
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut type_map: BTreeMap<(Vec<ValType>, Vec<ValType>), u32> = BTreeMap::new();
@@ -371,7 +431,7 @@ pub(super) fn assemble(
     for (m, n, ty_idx) in &parsed.imports {
         imports.import(m, n, EntityType::Function(*ty_idx));
     }
-    for (m, n, params, results) in extra_imports {
+    for (m, n, params, results) in &linker.added {
         let ty_idx = intern_type(params.clone(), results.clone());
         imports.import(m, n, EntityType::Function(ty_idx));
     }
@@ -383,7 +443,7 @@ pub(super) fn assemble(
     let mut rule_export_indices = vec![];
     for (name, params, _) in &rule_bodies {
         let ty_idx = intern_type(params.clone(), vec![]);
-        let wasm_fn_idx = orig_import_count + shift + functions.len();
+        let wasm_fn_idx = linker.defined(functions.len());
         functions.function(ty_idx);
         rule_export_indices.push((name.clone(), wasm_fn_idx));
     }
@@ -433,7 +493,7 @@ pub(super) fn assemble(
     let mut exports = ExportSection::new();
     for (name, kind, idx) in &parsed.exports {
         let (ek, shifted) = match kind {
-            ExternalKind::Func => (ExportKind::Func, relocate.index(*idx)),
+            ExternalKind::Func => (ExportKind::Func, linker.index(*idx)),
             ExternalKind::Memory => (ExportKind::Memory, *idx),
             ExternalKind::Global => (ExportKind::Global, *idx),
             ExternalKind::Table => (ExportKind::Table, *idx),
@@ -453,11 +513,7 @@ pub(super) fn assemble(
     for (locals, ops) in &parsed.bodies {
         let mut body = Function::new(locals.iter().copied());
         for op in ops {
-            body.instruction(
-                &relocate
-                    .instruction(op.clone())
-                    .map_err(|e| e.to_string())?,
-            );
+            body.instruction(&linker.instruction(op.clone()).map_err(|e| e.to_string())?);
         }
         code.function(&body);
     }
@@ -488,7 +544,7 @@ pub(super) fn assemble(
     Validator::new()
         .validate_all(&wasm)
         .map_err(|e| format!("generated Certora WASM failed validation: {e}"))?;
-    verify_unmodified_preservation(parsed, &wasm, shift)?;
+    verify_unmodified_preservation(parsed, &wasm, linker.added.len() as u32)?;
 
     Ok(wasm)
 }
@@ -974,6 +1030,62 @@ mod tests {
     }
 
     #[test]
+    fn rejects_ambiguous_release_imports_even_with_identical_types() {
+        let mut types = TypeSection::new();
+        types.ty().function([], []);
+        types.ty().function([], [ValType::I64]);
+        for ty in [0, 1] {
+            let mut imports = ImportSection::new();
+            imports.import("env", "duplicate", EntityType::Function(0));
+            imports.import("env", "duplicate", EntityType::Function(ty));
+            let mut module = Module::new();
+            module.section(&types).section(&imports);
+            let err = instrument_sunbeam(&module.finish(), &[], |_, _| unreachable!()).unwrap_err();
+            assert_eq!(err, "ambiguous release import env.duplicate");
+        }
+    }
+
+    #[test]
+    fn checks_params_and_results_on_every_reuse_before_building_rules() {
+        let release = fixture(false, &[]);
+        for name in ["original", "new"] {
+            for (params, results) in [(vec![ValType::I32], vec![]), (vec![], vec![ValType::I64])] {
+                let mut imports = vec![];
+                if name == "new" {
+                    imports.push(("env".into(), name.into(), vec![], vec![]));
+                }
+                imports.push(("env".into(), name.into(), params, results));
+                let err =
+                    instrument_sunbeam(&release, &imports, |_, _| unreachable!()).unwrap_err();
+                assert_eq!(err, format!("signature mismatch for env.{name}"));
+            }
+        }
+    }
+
+    #[test]
+    fn checks_host_abi_on_first_registration() {
+        let (module, name, arity) = crate::abi::import("has_contract_data");
+        let mut types = TypeSection::new();
+        types
+            .ty()
+            .function(vec![ValType::I64; arity], [ValType::I32]);
+        let mut release = Module::new();
+        release.section(&types).section(ImportSection::new().import(
+            module,
+            name,
+            EntityType::Function(0),
+        ));
+        let bad = (module.into(), name.into(), vec![], vec![ValType::I64]);
+        for (wasm, requests) in [(release.finish(), vec![]), (fixture(false, &[]), vec![bad])] {
+            let err = instrument_sunbeam(&wasm, &requests, |_, _| unreachable!()).unwrap_err();
+            assert!(
+                err.contains("signature mismatch") && err.contains("has_contract_data"),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
     fn relocates_only_defined_calls_and_exports() {
         let release = fixture(false, &[I::Call(0), I::Call(1)]);
         let import = |name: &str| ("env".into(), name.into(), vec![], vec![]);
@@ -1024,9 +1136,10 @@ mod tests {
         };
         let release = fixture(false, &body(0, 1, ARG));
         let before = parse_module(&release).unwrap();
-        let imports = [("env".into(), "extra".into(), vec![], vec![])];
+        let mut linker = Linker::new(&before).unwrap();
+        linker.resolve("env", "extra", &[], &[]).unwrap();
         assert_eq!(
-            assemble(&before, &imports, vec![], vec![], false).unwrap(),
+            assemble(linker, vec![], vec![], false).unwrap(),
             fixture(true, &body(0, 2, ARG))
         );
         let verify =
