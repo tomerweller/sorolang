@@ -837,6 +837,73 @@ fn shrinking_preserves_assertions_over_call_errors_and_updates_the_message() {
 }
 
 #[test]
+fn shrinking_cannot_move_a_rejection_to_another_call_in_the_assertion() {
+    let source = "contract Example {
+        errors { Denied = 1 }
+        pub fn value(n: u32) -> u32 { check n != 4294967295 else Denied; return n }
+    }";
+    let p = Project::new("invocation-site", source);
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "property" (a: u32, b: u32) { assert value(a) == value(b) }"#,
+    )
+    .unwrap();
+    let report = p.check(&[], false);
+    let msg = report["errors"][0].as_str().unwrap();
+    assert!(
+        msg.contains("let a = 4294967295") && msg.contains("let b = 0"),
+        "{msg}"
+    );
+    assert!(p.replay(source).contains("value: Error(Contract"));
+}
+
+#[test]
+fn shrinking_preserves_mock_declarations_and_methods_at_reset_and_completion() {
+    let p = Project::new("mock-site", ID);
+    let queued = "env::mock(peer, 'foo', [], unit)
+                  env::mock(peer, 'foo', [], unit)
+                  assert a != 4294967295 || env::invoke_at(peer, 'foo') == unit";
+    for (setup, call, reason) in [
+        (queued, "", "unused mock"),
+        (
+            queued,
+            "_ = env::fails(env::invoke_at(peer, 'bar'))",
+            "unexpected mock",
+        ),
+        (queued, "_ = env::invoke_at(peer, 'bar')", "unexpected mock"),
+        ("env::mock(peer, method, [], unit)", "", "unused mock"),
+        (
+            "env::mock(peer, 'foo', [], unit)",
+            "_ = env::fails(env::invoke_at(peer, method))",
+            "unexpected mock",
+        ),
+    ] {
+        for reset in ["", "env::reset()"] {
+            let test = format!(
+                r#"test "property" (a: u32, b: u32) {{
+                assume b == 4294967295
+                let peer = env::address(1)
+                let method = if a == 4294967295 {{ 'bar' }} else {{ 'baz' }}
+                {setup}
+                {call}
+                {reset}
+                assert true
+            }}"#
+            );
+            fs::write(p.0.join("main.test.soro"), &test).unwrap();
+            let report = p.check(&[], false);
+            let msg = report["errors"][0].as_str().unwrap();
+            assert!(
+                msg.contains(reason) && msg.contains("let a = 4294967295"),
+                "{test}\n{msg}"
+            );
+            let replay = p.replay(ID);
+            assert!(replay.contains(reason), "{test}\n{replay}");
+        }
+    }
+}
+
+#[test]
 fn property_shrinking_preserves_the_claim_on_the_same_method() {
     let source = "contract Example {
         spec { value(n) { ensures result > 1; ensures result != 4294967295 } }
@@ -925,6 +992,53 @@ fn differential_shrinking_keeps_the_field_and_reports_the_replay_step() {
     );
     let replay = p.replay(source);
     assert!(replay.contains("expected U32(1)"), "{replay}");
+}
+
+#[test]
+fn differential_shrinking_cannot_reverse_which_contract_rejects() {
+    let source = "contract Example {
+        errors { Denied = 1 }
+        instance enabled: bool
+        pub fn enable() { write enabled = true }
+        pub fn value() -> u32 { check (read enabled ?? false) else Denied; return 7 }
+    }";
+    let reference = source.replace("check (", "check !(");
+    let p = Project::new("differential-direction", source);
+    fs::write(
+        p.0.join("reference.wasm"),
+        soro::compile(&reference).unwrap(),
+    )
+    .unwrap();
+    let report = p.check(&["--reference", "reference.wasm"], false);
+    let msg = report["errors"][0].as_str().unwrap();
+    assert!(
+        msg.contains("value at step 2: success U32(7) vs Error("),
+        "{msg}"
+    );
+    let replay = p.replay(source);
+    assert!(
+        replay.contains("returned U32(7), expected Error("),
+        "{replay}"
+    );
+}
+
+#[test]
+fn reference_upload_error_does_not_publish_a_candidate_only_replay() {
+    let p = Project::new("reference-upload", ID);
+    fs::write(p.0.join("reference.wasm"), b"\0asm\x01\0\0\0").unwrap();
+    let report = p.check(&["--reference", "reference.wasm"], false);
+    assert!(report["runs"]["generated_calls"].as_u64().unwrap() > 0);
+    assert_eq!(report["runs"]["differential_calls"], 0);
+    let msg = report["errors"][0].as_str().unwrap();
+    assert!(
+        msg.contains("reference execution") && msg.contains("missing metadata"),
+        "{msg}"
+    );
+    assert!(report.get("counterexample").is_none(), "{report}");
+    assert!(
+        !p.0.join("target/verification/Example/counterexample.test.soro")
+            .exists()
+    );
 }
 
 #[test]

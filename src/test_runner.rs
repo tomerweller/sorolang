@@ -316,6 +316,7 @@ fn auth_tree(inv: &SorobanAuthorizedInvocation) -> Result<ScVal> {
 }
 
 struct Expected {
+    at: usize,
     method: String,
     args: Vec<ScVal>,
     result: ScVal,
@@ -338,8 +339,9 @@ impl ContractFunctionSet for Adversary {
 
 #[derive(Default)]
 struct Mock {
+    registered_at: usize,
     calls: RefCell<VecDeque<Expected>>,
-    failure: RefCell<Option<String>>,
+    failure: RefCell<Option<(ExpectationFailure, String)>>,
 }
 impl ContractFunctionSet for Mock {
     fn call(&self, func: &Symbol, h: &Host, args: &[Val]) -> Option<Val> {
@@ -352,7 +354,8 @@ impl ContractFunctionSet for Mock {
             .map(|arg| ScVal::try_from_val(h, arg))
             .collect::<std::result::Result<Vec<_>, _>>()
             .ok()?;
-        if let Some(next) = self.calls.borrow_mut().pop_front()
+        let expected = self.calls.borrow_mut().pop_front();
+        if let Some(next) = &expected
             && method == symbol(&next.method).ok()?
             && got == next.args
         {
@@ -361,7 +364,16 @@ impl ContractFunctionSet for Mock {
             }
             return Val::try_from_val(h, &next.result).ok();
         }
-        *self.failure.borrow_mut() = Some(format!("unexpected mock call {method:?} {got:?}"));
+        let ScVal::Symbol(actual) = &method else {
+            return None;
+        };
+        let kind = ExpectationFailure::UnexpectedMock {
+            at: expected.as_ref().map_or(self.registered_at, |next| next.at),
+            expected: expected.map(|next| next.method),
+            actual: actual.to_utf8_string_lossy(),
+        };
+        *self.failure.borrow_mut() =
+            Some((kind, format!("unexpected mock call {method:?} {got:?}")));
         None
     }
 }
@@ -378,8 +390,15 @@ enum ExpectationFailure {
     Assertion,
     Rejected(String, soroban_env_common::Error),
     Succeeded(String),
-    UnexpectedMock,
-    UnusedMock,
+    UnexpectedMock {
+        at: usize,
+        expected: Option<String>,
+        actual: String,
+    },
+    UnusedMock {
+        at: usize,
+        method: String,
+    },
 }
 
 struct Test<'a> {
@@ -395,7 +414,7 @@ struct Test<'a> {
     #[cfg(test)]
     paired_children: Option<&'a BTreeMap<&'static str, &'a [u8]>>,
     discarded: bool,
-    step_at: usize,
+    site: usize,
     expectation_failed: Option<ExpectationFailure>,
     calls: Vec<meter::Call>,
     h: Host,
@@ -451,7 +470,7 @@ impl<'a> Test<'a> {
             #[cfg(test)]
             paired_children: None,
             discarded: false,
-            step_at: 0,
+            site: 0,
             expectation_failed: None,
             calls: vec![],
             h,
@@ -828,10 +847,13 @@ impl<'a> Test<'a> {
             (Err(e), CallMode::ExpectFail | CallMode::Try) => {
                 ScVal::try_from_val(h, &Val::from(e.error)).map_err(err)
             }
-            (Err(e), CallMode::Normal) => self.failed(
-                ExpectationFailure::Rejected(name.into(), e.error),
-                format!("{name}: {:?}", e.error),
-            ),
+            (Err(e), CallMode::Normal) => {
+                self.check_unexpected_mocks()?;
+                self.failed(
+                    ExpectationFailure::Rejected(name.into(), e.error),
+                    format!("{name}: {:?}", e.error),
+                )
+            }
             (Ok(_), CallMode::ExpectFail) => self.failed(
                 ExpectationFailure::Succeeded(name.into()),
                 format!("{name} succeeded, expected failure"),
@@ -841,7 +863,7 @@ impl<'a> Test<'a> {
     }
     fn step(&mut self, s: &Expr) -> Result<()> {
         // Recursive loop steps have their own source offsets, even on one line.
-        self.step_at = s.at;
+        self.site = s.at;
         if self.discarded {
             return Ok(());
         }
@@ -914,14 +936,23 @@ impl<'a> Test<'a> {
         }
         Ok(())
     }
-    fn verify_mocks(&mut self) -> Result<()> {
+    fn check_unexpected_mocks(&mut self) -> Result<()> {
         for m in self.mocks.values() {
-            if let Some(failure) = m.failure.borrow().as_ref() {
-                self.expectation_failed = Some(ExpectationFailure::UnexpectedMock);
-                return Err(failure.clone());
+            if let Some((kind, message)) = m.failure.take() {
+                return self.failed(kind, message);
             }
-            if !m.calls.borrow().is_empty() {
-                return self.failed(ExpectationFailure::UnusedMock, "unused mock expectations");
+        }
+        Ok(())
+    }
+    fn verify_mocks(&mut self) -> Result<()> {
+        self.check_unexpected_mocks()?;
+        for m in self.mocks.values() {
+            if let Some(next) = m.calls.borrow().front() {
+                self.expectation_failed = Some(ExpectationFailure::UnusedMock {
+                    at: next.at,
+                    method: next.method.clone(),
+                });
+                return Err(format!("unused mock expectations: {}", next.method));
             }
         }
         Ok(())

@@ -79,6 +79,18 @@ impl Test<'_> {
     }
 
     pub(super) fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
+        // On failure retain the innermost expression. Successful evaluations
+        // restore the caller's site, including the enclosing assertion.
+        let caller = self.site;
+        self.site = e.at;
+        let result = self.eval_expr(e, catch);
+        if result.is_ok() {
+            self.site = caller;
+        }
+        result
+    }
+
+    fn eval_expr(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
         use ScVal::*;
         let op = match e.op.as_str() {
             "events" | "auths" => e.op.as_str(),
@@ -780,12 +792,16 @@ impl Test<'_> {
                 ],
             ) => {
                 if !self.mocks.contains_key(id) {
-                    let mock = Rc::new(Mock::default());
+                    let mock = Rc::new(Mock {
+                        registered_at: e.at,
+                        ..Default::default()
+                    });
                     h.register_test_contract(object(h, id)?, mock.clone())
                         .map_err(err)?;
                     self.mocks.insert(id.clone(), mock);
                 }
                 self.mocks[id].calls.borrow_mut().push_back(Expected {
+                    at: e.at,
                     method: method.to_utf8_string_lossy(),
                     args: v.to_vec(),
                     result: result.clone(),

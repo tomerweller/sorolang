@@ -137,7 +137,9 @@ impl Sequence {
         e.generated += calls.len() - 1;
         observe(p, &calls, e)?;
         if let Some(other) = reference {
-            let trace = self.execute(s, other)?;
+            let trace = self
+                .execute(s, other)
+                .map_err(|msg| format!("reference execution: {msg}"))?;
             for (i, (a, b)) in calls.iter().zip(&trace).enumerate() {
                 if let Some(field) = mismatch(a, b) {
                     let mut message =
@@ -146,7 +148,12 @@ impl Sequence {
                         message += &format!(" {:?} vs {:?}", a.outcome, b.outcome);
                     }
                     return Err(Failure::new(
-                        FailureId::Differential(a.name.clone(), field),
+                        FailureId::Differential {
+                            method: a.name.clone(),
+                            field,
+                            candidate_success: a.success,
+                            reference_success: b.success,
+                        },
                         message,
                     ));
                 }
@@ -379,10 +386,15 @@ pub(super) fn run(
         };
         let prior = outcomes(e);
         if let Err(mut failure) = seq.check(s, &s.program, reference, e) {
+            // A setup error (including a failed reference upload) provides no
+            // failing observation for a generated test to reproduce.
+            if failure.id.is_none() {
+                return Err(failure.message);
+            }
             let minimal = seq.minimize(s, reference, &mut failure);
             // Reference assertions could mask a native claim violation during replay.
             let expected = match (&failure.id, reference) {
-                (Some(FailureId::Differential(..) | FailureId::TraceLength), Some(p)) => {
+                (Some(FailureId::Differential { .. } | FailureId::TraceLength), Some(p)) => {
                     minimal.execute(s, p)?
                 }
                 _ => vec![],

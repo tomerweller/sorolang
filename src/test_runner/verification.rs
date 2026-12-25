@@ -152,7 +152,12 @@ enum FailureId {
     Expectation(Option<usize>, ExpectationFailure),
     Claim(String, ClaimId),
     ViewEffects(String),
-    Differential(String, &'static str),
+    Differential {
+        method: String,
+        field: &'static str,
+        candidate_success: bool,
+        reference_success: bool,
+    },
     TraceLength,
 }
 
@@ -232,8 +237,8 @@ fn example(
                 return Err(Failure {
                     id: t
                         .expectation_failed
-                        .map(|kind| FailureId::Expectation(Some(t.step_at), kind)),
-                    message: input.diagnostic((t.step_at, msg)),
+                        .map(|kind| FailureId::Expectation(Some(t.site), kind)),
+                    message: input.diagnostic((t.site, msg)),
                 });
             }
         }
