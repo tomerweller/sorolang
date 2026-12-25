@@ -658,7 +658,7 @@ impl Lower<'_> {
             Kind::Match => {
                 // A nonescaping receipt needs neither a host vector nor symbol allocation.
                 let direct = matches!(a[0].kind, crate::ir::Kind::TryCall(_))
-                    && a[0].ty.name() == Some("Outcome");
+                    && a[0].ty.name() == Some(crate::ir::OUTCOME);
                 let t = &a[0].ty;
                 if direct {
                     self.invoke(&a[0], true)?

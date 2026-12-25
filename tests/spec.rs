@@ -39,10 +39,16 @@ fn guarantees_keep_nested_signatures_typed_until_rendering() {
     assert_eq!(guarantees.methods["empty"].output, Type::Void);
     assert_eq!(guarantees.methods["value"].output, Type::Unit);
     let lock = guarantees.render_lock();
-    let ty = "Map<Address,Option<Vec<Tuple<Bytes032,Bytes32,Val>>>>";
+    let ty = "[Address: [(Bytes032, Bytes32, Any)]?]";
     assert!(lock.contains(&format!("echo(rows: {ty}) -> {ty}")));
     assert!(lock.contains("empty() {"));
     assert!(lock.contains("value() -> Unit {"));
+    // The visible signature alone cannot distinguish a name from a primitive.
+    let mut changed = guarantees;
+    changed.methods.get_mut("value").unwrap().output = Type::Named("Unit".into());
+    let other = changed.render_lock();
+    assert!(other.contains("value() -> Unit {"));
+    assert_ne!(lock.lines().last(), other.lines().last());
 }
 
 #[test]

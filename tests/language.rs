@@ -590,6 +590,24 @@ fn local_records_cannot_escape_through_a_conditional_event() {
 }
 
 #[test]
+fn expanded_tuple_limit_counts_source_separators() {
+    let tuple = |field: &str, count| format!("({})", vec![field; count].join(", "));
+    // Each row takes 49 bytes, each group 510, and the outer tuple 4096.
+    let row = format!("(Address, {})", ["u32"; 8].join(", "));
+    let ty = tuple(&tuple(&row, 10), 8);
+    let check = |ty: &str| soro::compile(&format!("contract C {{ pub fn f(x: {ty}) {{}} }}"));
+    assert_eq!(ty.len(), 4096);
+    check(&ty).unwrap();
+    let larger = ty.replacen("Address", "Bytes128", 1);
+    assert_eq!(larger.len(), 4097);
+    assert!(
+        check(&larger)
+            .unwrap_err()
+            .contains("expanded type exceeds 4096 bytes")
+    );
+}
+
+#[test]
 fn inferred_collections_cannot_bypass_type_limits_across_bindings() {
     let infer = |levels: usize, width: usize| {
         let mut src = String::from("contract C { pub fn f() { let x0 = 1;");

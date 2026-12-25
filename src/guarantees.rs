@@ -362,7 +362,6 @@ impl Scenario {
             match step {
                 RuleStep::Assume(value) => write!(out, "assume {}; ", value.render()).unwrap(),
                 RuleStep::Symbolic { name, ty } => {
-                    let ty = crate::ir::source_name(ty);
                     write!(out, "let {name} = symbolic<{ty}>(); ").unwrap()
                 }
                 RuleStep::Let { name, ty, value } => {

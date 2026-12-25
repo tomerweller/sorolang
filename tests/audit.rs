@@ -62,6 +62,18 @@ fn audit(src: &str) -> String {
 }
 
 #[test]
+fn audit_lock_uses_source_syntax_for_storage_types() {
+    let src = "contract Batch {
+        instance rows: [Address: (Bytes32, Any)]?
+        pub fn empty() {}
+    }";
+    let (_, baseline) = Source::new(src, Path::new("."))
+        .audit_with_baseline()
+        .unwrap();
+    assert!(baseline.contains("instance rows[]: [Address: (Bytes32, Any)]? key"));
+}
+
+#[test]
 fn environment_reads_are_distinct_from_storage_through_helpers() {
     let src = "contract Reads {
         instance sequence: u32

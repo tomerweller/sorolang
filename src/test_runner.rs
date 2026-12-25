@@ -914,10 +914,7 @@ impl<'a> Test<'a> {
             if let Some(ty) = &s.annotation
                 && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
             {
-                return Err(format!(
-                    "expected {}, found {v:?}",
-                    crate::ir::source_name(ty)
-                ));
+                return Err(format!("expected {ty}, found {v:?}"));
             }
             if reserved_var(name)
                 || self.schema.constants.contains_key(name)

@@ -220,14 +220,7 @@ impl Checker<'_> {
                 (Type::I128, Type::I256) => Op::AsI256,
                 (Type::U128, Type::U256) => Op::AsU256,
                 _ => {
-                    return Err((
-                        at,
-                        format!(
-                            "unsupported conversion from {} to {}",
-                            source_name(from),
-                            source_name(&ty)
-                        ),
-                    ));
+                    return Err((at, format!("unsupported conversion from {from} to {ty}")));
                 }
             };
             if matches!(op, Op::Fixed | Op::Decode) {

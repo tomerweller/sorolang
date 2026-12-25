@@ -372,9 +372,10 @@ impl Parser<'_> {
         if c.has_type(n)
             || c.error_groups.contains_key(n)
             || Type::builtin(n).is_some()
+            || n == crate::ir::OUTCOME
             || matches!(
                 n,
-                "Map" | "Vec" | "Option" | "Tuple" | "Outcome" | "Error" | "Val" | "HostError"
+                "Map" | "Vec" | "Option" | "Tuple" | "Error" | "Val" | "HostError"
             )
         {
             return Err((at, "duplicate or reserved type".into()));

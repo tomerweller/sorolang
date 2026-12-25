@@ -60,7 +60,7 @@ impl Lower<'_> {
         ]);
         let variant = |lower: &mut Self, name: &str| {
             if immediate_match {
-                let index = lower.contract.enums["Outcome"]
+                let index = lower.contract.enums[crate::ir::OUTCOME]
                     .iter()
                     .position(|n| n == name)
                     .unwrap();

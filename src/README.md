@@ -73,7 +73,9 @@ on the same `Source`.
 as [`soro::Type`](ir/types.rs). Match `Type::Named(name)` for a declared type
 and `Type::Fixed(32)` for `Bytes32`. Use `children()` to walk nested collections
 and tuples. `Type::Void` means a method has no result; `Type::Unit` is a value.
-Formatting a type produces its lock spelling, such as `Vec<Val>` for `[Any]`.
+Formatting a type uses Soro syntax, such as `[Address: (Bytes32, Any)]?`,
+in diagnostics and lock files. Serde preserves the enum variants and their
+fields so obligation digests can distinguish types with identical spellings.
 
 ## Extending the language
 

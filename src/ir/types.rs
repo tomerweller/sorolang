@@ -1,7 +1,7 @@
 use super::*;
 
-/// A Soro type. `Display` and serialization use the canonical lock spelling.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+/// A Soro type. `Display` uses source syntax; Serde preserves the type structure.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum Type {
     /// No return value. Only valid as a function or operation result.
     Void,
@@ -89,33 +89,8 @@ impl Type {
         };
         first.into_iter().chain(rest)
     }
-    pub fn depth(&self) -> u8 {
+    pub(crate) fn depth(&self) -> usize {
         self.children().map(Type::depth).max().unwrap_or(0) + 1
-    }
-    // Keep the expanded-type limit independent of allocations. Include the
-    // delimiters and separators in the canonical form of each container.
-    pub(crate) fn expanded_len(&self) -> usize {
-        let own = match self {
-            Self::Named(name) => name.len(),
-            Self::Fixed(n) => 6 + n.checked_ilog10().unwrap_or(0) as usize,
-            Self::Vector(_) => "Vec<>".len(),
-            Self::Optional(_) => "Option<>".len(),
-            Self::Map(..) => "Map<,>".len(),
-            Self::Tuple(fields) => "Tuple<>".len() + fields.len().saturating_sub(1),
-            Self::Val | Self::U32 | Self::I32 | Self::U64 | Self::I64 => 3,
-            Self::Void
-            | Self::Unit
-            | Self::Bool
-            | Self::U128
-            | Self::I128
-            | Self::U256
-            | Self::I256 => 4,
-            Self::Bytes => 5,
-            Self::Symbol | Self::String => 6,
-            Self::Address => 7,
-            Self::MuxedAddress => 12,
-        };
-        own + self.children().map(Type::expanded_len).sum::<usize>()
     }
     pub(crate) fn tuple_fields<'a>(&'a self, c: &'a Contract) -> Option<&'a [Type]> {
         match self {
@@ -163,13 +138,13 @@ impl Type {
         !matches!(self, Self::Unit | Self::Val | Self::Optional(_)) && self.valid(c)
     }
 }
-// Canonical spelling for reports, proof fingerprints and lock serialization.
+
 impl std::fmt::Display for Type {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let text = match self {
             Self::Void => "void",
             Self::Unit => "Unit",
-            Self::Val => "Val",
+            Self::Val => "Any",
             Self::Bool => "bool",
             Self::U32 => "u32",
             Self::I32 => "i32",
@@ -186,31 +161,24 @@ impl std::fmt::Display for Type {
             Self::Bytes => "Bytes",
             Self::Named(name) => name,
             Self::Fixed(n) => return write!(f, "Bytes{n}"),
-            Self::Vector(t) => return write!(f, "Vec<{t}>"),
-            Self::Optional(t) => return write!(f, "Option<{t}>"),
-            Self::Map(k, v) => return write!(f, "Map<{k},{v}>"),
+            Self::Vector(t) => return write!(f, "[{t}]"),
+            Self::Optional(t) => return write!(f, "{t}?"),
+            Self::Map(k, v) => return write!(f, "[{k}: {v}]"),
             Self::Tuple(fields) => {
-                f.write_str("Tuple<")?;
+                f.write_str("(")?;
                 for (i, field) in fields.iter().enumerate() {
                     if i != 0 {
-                        f.write_str(",")?;
+                        f.write_str(", ")?;
                     }
                     write!(f, "{field}")?;
                 }
-                ">"
+                if fields.len() == 1 { ",)" } else { ")" }
             }
         };
         f.write_str(text)
     }
 }
-impl serde::Serialize for Type {
-    fn serialize<S: serde::Serializer>(
-        &self,
-        serializer: S,
-    ) -> std::result::Result<S::Ok, S::Error> {
-        serializer.collect_str(self)
-    }
-}
+
 fn byte_length(t: &str) -> Option<u32> {
     let raw = t.strip_prefix("Bytes")?;
     if raw.starts_with('+') || raw.starts_with('0') && raw.len() != 1 {
@@ -218,23 +186,7 @@ fn byte_length(t: &str) -> Option<u32> {
     }
     raw.parse().ok()
 }
-// Render the source spelling only at user-facing boundaries.
-pub(crate) fn source_name(t: &Type) -> String {
-    match t {
-        Type::Vector(item) => format!("[{}]", source_name(item)),
-        Type::Map(k, v) => format!("[{}: {}]", source_name(k), source_name(v)),
-        Type::Optional(item) => format!("{}?", source_name(item)),
-        Type::Tuple(items) => {
-            let fields = items.iter().map(source_name).collect::<Vec<_>>();
-            match fields.as_slice() {
-                [one] => format!("({one},)"),
-                _ => format!("({})", fields.join(", ")),
-            }
-        }
-        Type::Val => "Any".into(),
-        _ => t.to_string(),
-    }
-}
+
 pub(crate) fn reserved(n: &str) -> bool {
     matches!(
         n,
@@ -269,26 +221,31 @@ pub(crate) fn reserved(n: &str) -> bool {
     )
 }
 #[test]
-fn nested_types_have_distinct_source_and_lock_spellings() {
+fn source_display_and_structural_serialization() {
     let row = Type::Tuple(vec![
         Type::Named("Asset".into()),
         Type::Fixed(32),
         Type::Val,
     ]);
     let ty = Type::map(Type::Address, row.vector().optional());
-    assert_eq!(source_name(&ty), "[Address: [(Asset, Bytes32, Any)]?]");
+    assert_eq!(ty.to_string(), "[Address: [(Asset, Bytes32, Any)]?]");
+    assert_eq!(Type::Tuple(vec![Type::Val]).to_string(), "(Any,)");
     assert_eq!(
-        serde_json::to_string(&ty).unwrap(),
-        r#""Map<Address,Option<Vec<Tuple<Asset,Bytes32,Val>>>>""#
+        serde_json::to_value(&ty).unwrap(),
+        serde_json::json!({"Map": ["Address", {"Optional": {"Vector": {
+            "Tuple": [{"Named": "Asset"}, {"Fixed": 32}, "Val"]
+        }}}]})
     );
     assert_eq!(ty.depth(), 5);
-    assert_eq!(ty.expanded_len(), ty.to_string().len());
+    let named = Type::Named("Bytes32".into());
+    assert_eq!(named.to_string(), Type::Fixed(32).to_string());
+    assert_ne!(serde_json::json!(named), serde_json::json!(Type::Fixed(32)));
     assert_eq!(Type::builtin("Bytes32"), Some(Type::Fixed(32)));
     assert_eq!(Type::builtin("Bytes032"), None);
 }
 
 #[test]
-fn primitive_sizes_and_integer_properties_match_the_source_types() {
+fn primitive_spellings_and_integer_properties_match_the_source_types() {
     for name in [
         "void",
         "Unit",
@@ -311,8 +268,7 @@ fn primitive_sizes_and_integer_properties_match_the_source_types() {
         "i256",
     ] {
         let ty = Type::builtin(name).unwrap();
-        assert_eq!(source_name(&ty), name);
-        assert_eq!(ty.expanded_len(), ty.to_string().len());
+        assert_eq!(ty.to_string(), name);
         assert_eq!(ty.is_signed(), name.starts_with('i'));
         assert_eq!(ty.is_integer(), name.starts_with(['i', 'u']));
         if let Some(bits) = ty.integer_bits() {

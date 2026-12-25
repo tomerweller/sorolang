@@ -26,8 +26,8 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
         };
         Some(match signatures::signature(op) {
             Some((args, result, _)) => {
-                let args = args.iter().map(source_name).collect::<Vec<_>>();
-                format!("{name}({}) → {}", args.join(", "), source_name(&result))
+                let args = args.iter().map(Type::to_string).collect::<Vec<_>>();
+                format!("{name}({}) → {result}", args.join(", "))
             }
             None => name.to_owned(),
         })
@@ -37,7 +37,10 @@ mod local;
 pub(crate) use local::infer as infer_local;
 mod types;
 pub use types::Type;
-pub(crate) use types::{reserved, source_name};
+pub(crate) use types::reserved;
+
+// Recoverable calls to void methods expose this enum in the contract ABI.
+pub(crate) const OUTCOME: &str = "Outcome";
 
 mod body;
 pub use body::{Arithmetic, Comparison, Expr, FuncId, Kind, LocalId, Logic, Stmt, StorageRef};
@@ -212,10 +215,7 @@ fn expect(t: &Type, want: &Type, at: usize) -> Result<()> {
     if t == want {
         Ok(())
     } else {
-        Err((
-            at,
-            format!("expected {}, found {}", source_name(want), source_name(t)),
-        ))
+        Err((at, format!("expected {want}, found {t}")))
     }
 }
 impl Checker<'_> {
@@ -422,7 +422,7 @@ impl Checker<'_> {
             } => {
                 let value = if let Some(ty) = &annotation {
                     if !ty.valid(self.c) {
-                        return Err((at, format!("invalid binding type {}", source_name(ty))));
+                        return Err((at, format!("invalid binding type {ty}")));
                     }
                     self.typed(&mut value, ty)?
                 } else {
@@ -560,15 +560,15 @@ pub fn check(source: syntax::Contract) -> Result<Typed> {
         };
         checker.expr(&mut syntax::Expr::node(0, value, vec![]))?;
     }
-    if c.enums.contains_key("Outcome")
-        || c.records.contains_key("Outcome")
-        || c.schemas.contains_key("Outcome")
+    if c.enums.contains_key(OUTCOME)
+        || c.records.contains_key(OUTCOME)
+        || c.schemas.contains_key(OUTCOME)
     {
-        return Err((0, "reserved type Outcome".into()));
+        return Err((0, format!("reserved type {OUTCOME}")));
     }
     if !c.interfaces.is_empty() {
         c.enums.insert(
-            "Outcome".into(),
+            OUTCOME.into(),
             ["Ok", "ContractError", "InvokeError", "DecodeError"]
                 .map(String::from)
                 .into(),

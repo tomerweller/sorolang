@@ -706,12 +706,20 @@ fn parse_suite(src: &str, dir: &std::path::Path, contract_len: Option<usize>) ->
     })
 }
 
-const MAX_TYPE_DEPTH: u8 = 8;
+const MAX_TYPE_DEPTH: usize = 8;
 
 // The parser bounds recursion, but inferred types can also grow across
 // statements. In particular, (x, x) doubles the expanded type of x.
 pub fn check_type_limits(ty: &Type, at: usize) -> Result<()> {
-    if ty.expanded_len() > 4096 {
+    // Count the canonical source spelling without allocating an unbounded string.
+    struct Budget(usize);
+    impl std::fmt::Write for Budget {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 = self.0.checked_sub(s.len()).ok_or(std::fmt::Error)?;
+            Ok(())
+        }
+    }
+    if std::fmt::write(&mut Budget(4096), format_args!("{ty}")).is_err() {
         return Err((at, "expanded type exceeds 4096 bytes".into()));
     }
     if ty.depth() > MAX_TYPE_DEPTH {
@@ -818,7 +826,7 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         Ok(s.into())
     }
-    fn item_type(&mut self, depth: u8) -> Result<Type> {
+    fn item_type(&mut self, depth: usize) -> Result<Type> {
         if depth >= MAX_TYPE_DEPTH {
             return Err((self.at(), "collection type nested too deeply".into()));
         }

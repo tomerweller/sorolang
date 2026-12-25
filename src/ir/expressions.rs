@@ -589,7 +589,7 @@ impl Checker<'_> {
                 if mode == "try" {
                     self.effects.insert(Effect::TryCall(name.into()));
                     match &f.output {
-                        Type::Void => (TryCall(f.name.clone()), Type::Named("Outcome".into())),
+                        Type::Void => (TryCall(f.name.clone()), Type::Named(OUTCOME.into())),
                         t if t.is_integer() || matches!(t, Type::Address | Type::Bool) => {
                             (TryCall(f.name.clone()), f.output.clone().optional())
                         }
