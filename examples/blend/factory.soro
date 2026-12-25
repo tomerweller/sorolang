@@ -22,7 +22,8 @@ contract PoolFactory {
     /// ### Arguments
     /// * `pool_init_meta` - The pool initialization metadata
     init(pool_init_meta: PoolInitMeta) {
-        write metadata = pool_init_meta
+        // Validation accepts a map with extra fields. Copy the known ones.
+        write metadata = PoolInitMeta(pool_hash: pool_init_meta.pool_hash, backstop: pool_init_meta.backstop, blnd_id: pool_init_meta.blnd_id)
     }
     fn renew() { extend instance to 535680 threshold 518400 }
     pub fn is_pool(pool_address: Address) -> bool {

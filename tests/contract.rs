@@ -1325,3 +1325,30 @@ fn nested_record_validation_is_recursive_for_storage_and_casts() {
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
 }
+
+#[test]
+fn blend_factory_stores_only_the_known_metadata_fields() {
+    use soroban_sdk::{
+        Address, BytesN, Env, IntoVal, Map, Symbol, Val, symbol_short, testutils::Address as _,
+    };
+    let e = Env::default();
+    let wasm = soro::compile(include_str!("../examples/blend/factory.soro")).unwrap();
+    let mut meta: Map<Symbol, Val> = Map::new(&e);
+    meta.set(
+        Symbol::new(&e, "pool_hash"),
+        BytesN::from_array(&e, &[7; 32]).into_val(&e),
+    );
+    meta.set(
+        symbol_short!("backstop"),
+        Address::generate(&e).into_val(&e),
+    );
+    meta.set(symbol_short!("blnd_id"), Address::generate(&e).into_val(&e));
+    let known = meta.clone();
+    meta.set(symbol_short!("zextra"), 1u32.into_val(&e));
+    let id = e.register(wasm.as_slice(), (meta,));
+    let stored: Map<Symbol, Val> = e.as_contract(&id, || {
+        let key = Symbol::new(&e, "PoolMeta");
+        e.storage().instance().get(&key).unwrap()
+    });
+    assert_eq!(stored.keys(), known.keys());
+}
