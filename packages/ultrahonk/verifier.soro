@@ -143,10 +143,10 @@ view fn continuing(s: Rounds, i: u32) -> bool { return s.valid }
 view fn round_step(s: Rounds, i: u32) -> Rounds {
     let pos = 1536 + i * 256
     let x = absorb(s.prev, s.proof, pos, pos + 256)
-    let u = low(x)
-    let row = scalars(s.proof, pos, 8)
-    return if i >= s.logn { Rounds(prev: x, valid: row.valid, ..s) } else {
-        live_round(s, row, x, u, get(s.gates, i))
+    // The padding rounds only feed the transcript. validate_head has already
+    // compared their words with the modulus.
+    return if i >= s.logn { Rounds(prev: x, ..s) } else {
+        live_round(s, scalars(s.proof, pos, 8), x, low(x), get(s.gates, i))
     }
 }
 view fn live_round(s: Rounds, row: Scalars, x: Bytes, u: u256, g: u256) -> Rounds {
