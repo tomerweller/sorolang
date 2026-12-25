@@ -125,9 +125,6 @@ impl Parser<'_> {
 // Resolve test helpers only after the fixture's declarations are available.
 // A contract method wins a name collision. Explicit env:: remains unambiguous.
 pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
-    for arg in &mut e.args {
-        resolve_test(arg, c)
-    }
     let at = e.at;
     if e.op == "@inspect" && e.args.len() == 1 && e.args[0].args.is_empty() {
         e.op = format!("@inspect:{}", e.args.remove(0).op);
@@ -147,6 +144,8 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
     {
         e.op = helper.into();
     }
+    // Apply the outer type while `some` still identifies the optional layer.
+    // The test host receives just the wrapped value (or Void for `none`).
     match e.op.as_str() {
         op if op.starts_with("let:") => {
             if let Some(ty) = &e.annotation {
@@ -160,7 +159,13 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
                 }
             }
         }
-        "none" if e.args.is_empty() => e.op = "unit".into(),
+        _ => (),
+    }
+    for arg in &mut e.args {
+        resolve_test(arg, c)
+    }
+    match e.op.as_str() {
+        "none" | "none:" if e.args.is_empty() => *e = Expr::node(at, "unit", vec![]),
         "@some" if e.args.len() == 1 && !c.functions.iter().any(|f| f.name == "some") => {
             *e = e.args.remove(0)
         }

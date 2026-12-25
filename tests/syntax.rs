@@ -426,7 +426,7 @@ fn nested_declarations_propagate_context_and_keep_source_spelling() {
         }
     }
     test "nested literals" {
-        let expected: [(u64, bool): [i128?]] = [(1, true): [2i128, none], (3, false): []]
+        let expected: [(u64, bool): [i128?]] = [(1, true): [some(2), none], (3, false): []]
         assert save() == expected
     }"#;
     assert_eq!(run_tests(source).unwrap(), 1);
@@ -435,6 +435,27 @@ fn nested_declarations_propagate_context_and_keep_source_spelling() {
         compile(&bad)
             .unwrap_err()
             .contains("expected [(u64, bool): [i128?]], found [(u64, bool): [(Any,)]]")
+    );
+}
+
+#[test]
+fn test_options_apply_context_before_erasing_the_wrapper() {
+    let source = r#"contract Options {
+        persistent saved[k: u64?]: [i128?] key ['saved', k]
+        pub fn noop() {}
+    }
+    test "typed option literals" {
+        let values: [i128?] = [some(2), none]
+        assert values == [2i128, unit]
+        noop()
+        setup saved[some(3)] = [some(-4), none]
+        assert saved[some(3)] == [-4i128, unit]
+    }"#;
+    run_tests(source).unwrap();
+    assert!(
+        run_tests(&source.replace("some(2)", "some(2u32)"))
+            .unwrap_err()
+            .contains("expected [i128?]")
     );
 }
 
