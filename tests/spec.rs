@@ -181,6 +181,8 @@ fn a_getter_may_renew_the_entry_it_returns() {
     for body in [
         "return read b[a] ?? 0i128".to_string(),
         format!("if exists b[a] {{ {renew}; return read b[a] ?? 0i128"),
+        "if exists b[a] { extend b[a] to 100 + 100 threshold 50 }; return read b[a] ?? 0i128".into(),
+        "let v = read b[a]; if is_some(v) { extend b[a] to 200 threshold 5 * 20 }; return v ?? 0i128".into(),
         format!("let v = read b[a]; if is_some(v) {{ {renew}; return v ?? 0i128"),
     ] {
         let claims = claims(&source(&body));
@@ -239,6 +241,10 @@ fn renewal_cannot_hide_calls_in_guards_keys_or_lifetimes() {
         (
             ttl,
             "if exists b[a] { extend b[a] to ttl() threshold 50 }; return read b[a] ?? 0i128",
+        ),
+        (
+            ttl,
+            "if exists b[a] { extend b[a] to 100 + ttl() threshold 50 }; return read b[a] ?? 0i128",
         ),
         (
             ttl,

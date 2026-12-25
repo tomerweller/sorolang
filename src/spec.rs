@@ -14,8 +14,8 @@ use std::{borrow::Cow, collections::BTreeMap};
 pub(crate) fn without_renewal(f: &Func) -> Cow<'_, [Stmt]> {
     use StmtKind::*;
     // The guard, extension and returned read must all address the same entry.
-    // Only omit literal/local operands: even a well-typed key or TTL can call
-    // a helper that changes storage or requires authorization.
+    // A well-typed key or TTL can call a helper that changes storage or
+    // requires authorization. Check all discarded operands, including nested ones.
     fn same_entry(read: &CheckedExpr, target: &StorageRef, keys: &[CheckedExpr]) -> bool {
         matches!(&read.kind, Kind::Read {slot, ..} if std::sync::Arc::ptr_eq(slot, &target.slot))
             && read.args.len() == keys.len()
@@ -50,7 +50,7 @@ pub(crate) fn without_renewal(f: &Func) -> Cow<'_, [Stmt]> {
         else {
             return false;
         };
-        if !ttl.iter().all(CheckedExpr::is_atom) || !same_entry(read, target, keys) {
+        if !ttl.iter().all(crate::guarantees::skippable) || !same_entry(read, target, keys) {
             return false;
         }
         match (bound, &condition.kind, condition.args.as_slice()) {
