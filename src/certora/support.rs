@@ -2,9 +2,9 @@
 use super::compile::{RuleBuilder, literal, val_sort};
 use crate::{
     guarantees::{Claim, ClaimKind},
-    ir::integer,
+    ir::{Contract, integer},
     spec::Term,
-    syntax::{Contract, Storage, StorageClass, StorageKey},
+    syntax::{Storage, StorageClass, StorageKey},
 };
 
 // The CLI and the reference inventory use the same limitations as the

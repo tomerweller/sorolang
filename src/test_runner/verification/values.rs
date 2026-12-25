@@ -45,7 +45,7 @@ pub(super) fn addr(i: u8) -> ContractId {
 }
 
 pub(super) fn args(
-    c: &syntax::Contract,
+    c: &crate::ir::Contract,
     params: &[(String, Type)],
     seed: u64,
     row: usize,
@@ -58,7 +58,7 @@ pub(super) fn args(
         .collect()
 }
 fn sample(
-    c: &syntax::Contract,
+    c: &crate::ir::Contract,
     ty: &Type,
     seed: u64,
     row: usize,

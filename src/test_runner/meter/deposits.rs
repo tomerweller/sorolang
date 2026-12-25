@@ -16,7 +16,7 @@ fn start<'a>(
     wasm: &'a [u8],
     root: &'a Path,
     protocol: u32,
-    schema: &'a syntax::Contract,
+    schema: &'a crate::ir::Contract,
     checks: &[Expr],
 ) -> Test<'a> {
     let mut test = Test::new(wasm, schema, root, protocol).unwrap();

@@ -130,7 +130,7 @@ impl Lower<'_> {
             for (i, name) in variants.iter().enumerate() {
                 self.push(I::LocalGet(tag));
                 self.symbol(name);
-                self.compare(&"Symbol".into(), "==");
+                self.compare(&"Symbol".into(), Comparison::Eq);
                 self.push(I::If(BlockType::Empty));
                 let fields = cases
                     .get(i)

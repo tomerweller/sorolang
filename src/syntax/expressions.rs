@@ -48,7 +48,6 @@ impl Parser<'_> {
                         at,
                         args: vec![],
                         annotation: None,
-                        info: None,
                     });
                 } else if self
                     .token()
@@ -64,7 +63,6 @@ impl Parser<'_> {
                         at,
                         args: vec![self.expr(0)?],
                         annotation: None,
-                        info: None,
                     });
                 } else {
                     items.push(self.expression(0, error_helper)?);
@@ -107,7 +105,6 @@ impl Parser<'_> {
                     args,
                     at,
                     annotation: None,
-                    info: None,
                 }
             } else if self.eat("fail") {
                 Expr {
@@ -115,7 +112,6 @@ impl Parser<'_> {
                     args: vec![],
                     at,
                     annotation: None,
-                    info: None,
                 }
             } else if matches!(self.token(), "env" | "host" | "interop")
                 && self.tokens[self.pos + 1].0 == ":"
@@ -139,7 +135,6 @@ impl Parser<'_> {
                     args: self.call_args(ns == "env" && name == "error")?,
                     at,
                     annotation: None,
-                    info: None,
                 }
             } else if self.storage_verb() {
                 let verb = self.token();
@@ -185,7 +180,6 @@ impl Parser<'_> {
                                 at,
                                 args: vec![],
                                 annotation: None,
-                                info: None,
                             });
                         } else {
                             loop {
@@ -194,7 +188,6 @@ impl Parser<'_> {
                                     op: self.ident()?,
                                     args: vec![],
                                     annotation: None,
-                                    info: None,
                                 });
                                 if self.list_end(")")? {
                                     break;
@@ -209,7 +202,6 @@ impl Parser<'_> {
                         args: bindings,
                         at,
                         annotation: None,
-                        info: None,
                     });
                     if self.list_end("}")? {
                         break;
@@ -220,7 +212,6 @@ impl Parser<'_> {
                     args,
                     at,
                     annotation: None,
-                    info: None,
                 }
             } else if self.eat("-") {
                 let mut arg = self.expr(7)?;
@@ -232,7 +223,6 @@ impl Parser<'_> {
                         at,
                         args: vec![arg],
                         annotation: None,
-                        info: None,
                     }
                 }
             } else if self.eat("!") {
@@ -241,7 +231,6 @@ impl Parser<'_> {
                     args: vec![self.expr(7)?],
                     at,
                     annotation: None,
-                    info: None,
                 }
             } else if self.eat("[") {
                 self.collection(at)?
@@ -309,7 +298,6 @@ impl Parser<'_> {
                     args,
                     at,
                     annotation: None,
-                    info: None,
                 }
             };
         let mut chain = 0;
@@ -356,7 +344,6 @@ impl Parser<'_> {
                     args,
                     at,
                     annotation: None,
-                    info: None,
                 };
                 continue;
             }
@@ -464,7 +451,6 @@ impl Parser<'_> {
             args: vec![cond, yes, no],
             at,
             annotation: None,
-            info: None,
         })
     }
 }

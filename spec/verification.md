@@ -58,7 +58,9 @@ substitute for a prover reachability check.
      Constructor rules additionally assume empty initial storage for every
      unindexed field and every storage slot read or extended through
      `init` and its local helpers, failing closed when a read key cannot be
-     resolved to constructor parameters or supported literals.
+     resolved to constructor parameters or supported literals. This includes
+     reads in iteration callbacks. For example, a callback can read a fixed
+     key, but a key derived from its loop index leaves initialization uncovered.
    - `__certora_reach_<fn>`: companion reachability witness (`assert(0)` after a
      successful return) that must report `FAIL`, preventing vacuous method rules.
    - `__certora_inv_<idx>_<fn>`: preservation step for a supported entry point.
@@ -266,10 +268,17 @@ then commit `FILE.spec.lock` via `--lock` to lock reviewed behavior against drif
 The digest includes storage names, key encodings, durability, index types and value
 types, so changing a physical key invalidates the lock even if a getter keeps its name.
 The versioned digest also binds the protocol, prover profile, policy predicate
-bodies and numeric error mappings. `--lock` runs the prover, not the host;
+bodies and numeric error mappings. A predicate includes the helpers it calls,
+their parameter order, iteration callbacks and the discriminants of numeric
+enum variants it uses. Review changes to these bindings before replacing a
+lock. `--lock` runs the prover and skips host execution.
 The `guarantees` block records formal claims and coverage gaps. The
 `requirements` block records runtime and static obligations separately. The
 digest binds both blocks. Only a run report records observed host evidence.
+When Soro infers a comparison from a method body, the host can check both
+Boolean and address ordering. Certora checks Boolean ordering (`false` before
+`true`); address ordering remains an unsupported symbolic obligation.
+
 CI checks these locked baselines (`tests/verify_ci.py`):
 
 - `examples/soroban-examples/counter/counter.spec.lock`

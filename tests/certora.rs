@@ -594,6 +594,34 @@ const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
 #[test]
+fn policy_lock_tracks_numeric_variant_values() {
+    let (root, good, _) = named_policy_sources("numeric");
+    let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
+    let guard = good.replace(
+        "view fn blocked() -> bool { return read stop ?? false }",
+        "enum Mode: u32 { A = 1, B = 2, C = 3 }
+         view fn blocked() -> bool { return Mode.A < Mode.B }",
+    );
+    let original = lock(&guard);
+    assert_ne!(
+        original,
+        lock(&guard.replace("A = 1, B = 2", "A = 2, B = 1"))
+    );
+    assert_eq!(original, lock(&guard.replace("C = 3", "C = 4")));
+    let stored = guard
+        .replace("instance stop: bool", "instance stop: Mode")
+        .replace(
+            "Mode.A < Mode.B",
+            "match (read stop ?? Mode.A) { A => false, B => true, C => false }",
+        );
+    assert_ne!(
+        lock(&stored),
+        lock(&stored.replace("B = 2, C = 3", "B = 3, C = 2"))
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn policy_lock_tracks_iteration_callback_bodies() {
     let (root, good, _) = named_policy_sources("callbacks");
     let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
@@ -1968,6 +1996,34 @@ fn constructor_freshness_uses_only_in_scope_aliases() {
             bundle.rules().iter().any(|r| r.name == name),
             "{name}: {:?}",
             bundle.skipped()
+        );
+    }
+}
+
+#[test]
+fn constructor_freshness_follows_callbacks_after_pruning() {
+    let source = r#"contract InitLoop {
+        persistent gates[id: u32]: u32 key ['G', id]
+        instance n: u32 key 'N'
+        view fn unused() -> u32 { return 0 }
+        view fn step(acc: u32, i: u32) -> u32 {
+            let key = i
+            return read gates[key] ?? acc
+        }
+        init(k: u32) { write n = repeat(2, k, step) }
+        pub view fn value() -> u32 { return read n ?? 0 }
+        spec { invariant read n ?? 0 >= 0 }
+    }"#;
+    let dynamic = soro::emit_certora(source).unwrap();
+    assert!(dynamic.skipped().iter().any(|s| s.required
+        && s.reason == "partial invariant preservation only; uncovered entries: __constructor"));
+    let fixed = soro::emit_certora(&source.replace("key = i", "key = 7")).unwrap();
+    for name in ["__certora_inv_0_init", "__certora_inv_0_init_reach"] {
+        assert!(!dynamic.rules().iter().any(|r| r.name == name));
+        assert!(
+            fixed.rules().iter().any(|r| r.name == name),
+            "{name}: {:?}",
+            fixed.skipped()
         );
     }
 }

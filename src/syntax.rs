@@ -1,7 +1,4 @@
-use crate::{
-    Result,
-    ir::{Shape, Type},
-};
+use crate::{Result, ir::Type};
 pub use soroban_env_common::StorageType as StorageClass;
 use soroban_env_common::xdr::{SC_SPEC_DOC_LIMIT, StringM};
 use std::collections::BTreeMap;
@@ -52,56 +49,55 @@ pub struct Expr {
     pub at: usize,
     // Casts, contextual literals and test bindings carry a type before checking.
     pub annotation: Option<Box<Type>>,
-    pub info: Option<crate::ir::Info>,
 }
 
 #[derive(Clone, Debug)]
-pub struct Stmt {
+pub struct Stmt<E = Expr, S = String, T = S> {
     pub at: usize,
-    pub kind: StmtKind,
+    pub kind: StmtKind<E, S, T>,
 }
 
 #[derive(Clone, Debug)]
-pub enum StmtKind {
+pub enum StmtKind<E = Expr, S = String, T = S> {
     Let {
         name: String,
         annotation: Option<Type>,
-        value: Expr,
+        value: E,
     },
-    Discard(Expr),
-    Do(Expr),
-    Return(Expr),
+    Discard(E),
+    Do(E),
+    Return(E),
     If {
-        condition: Expr,
-        then_body: Vec<Stmt>,
+        condition: E,
+        then_body: Vec<Stmt<E, S, T>>,
         // An explicit empty else still has a WASM instruction and a policy lock entry.
-        else_body: Option<Vec<Stmt>>,
+        else_body: Option<Vec<Stmt<E, S, T>>>,
     },
     Check {
-        condition: Expr,
+        condition: E,
         error: String,
     },
     Auth {
-        principal: Expr,
-        scope: Option<Vec<Expr>>,
+        principal: E,
+        scope: Option<Vec<E>>,
     },
     Write {
-        name: String,
-        keys: Vec<Expr>,
-        value: Expr,
+        target: S,
+        keys: Vec<E>,
+        value: E,
     },
     Delete {
-        name: String,
-        keys: Vec<Expr>,
+        target: S,
+        keys: Vec<E>,
     },
     Extend {
-        name: String,
-        keys: Vec<Expr>,
-        ttl: [Expr; 2],
+        target: T,
+        keys: Vec<E>,
+        ttl: [E; 2],
     },
     Emit {
         event: Option<String>,
-        args: Vec<Expr>,
+        args: Vec<E>,
     },
 }
 
@@ -112,12 +108,12 @@ pub struct Guard {
     pub error: String,
 }
 
-impl Stmt {
+impl<E, S, T> Stmt<E, S, T> {
     /// Direct operands in source order. For an if this is just the condition.
-    pub fn expressions(&self) -> impl Iterator<Item = &Expr> {
+    pub fn expressions(&self) -> impl Iterator<Item = &E> {
         use StmtKind::*;
         use std::slice::from_ref;
-        let (first, rest): (&[Expr], &[Expr]) = match &self.kind {
+        let (first, rest): (&[E], &[E]) = match &self.kind {
             Let { value, .. } | Discard(value) | Do(value) | Return(value) => {
                 (from_ref(value), &[])
             }
@@ -133,10 +129,10 @@ impl Stmt {
         first.iter().chain(rest)
     }
 
-    pub fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+    pub fn expressions_mut(&mut self) -> impl Iterator<Item = &mut E> {
         use StmtKind::*;
         use std::slice::from_mut;
-        let (first, rest): (&mut [Expr], &mut [Expr]) = match &mut self.kind {
+        let (first, rest): (&mut [E], &mut [E]) = match &mut self.kind {
             Let { value, .. } | Discard(value) | Do(value) | Return(value) => {
                 (from_mut(value), &mut [])
             }
@@ -155,7 +151,7 @@ impl Stmt {
 }
 
 /// A body consisting solely of an unconditional return.
-pub fn single_return(body: &[Stmt]) -> Option<&Expr> {
+pub fn single_return<E, S, T>(body: &[Stmt<E, S, T>]) -> Option<&E> {
     let [stmt] = body else { return None };
     match &stmt.kind {
         StmtKind::Return(value) => Some(value),
@@ -164,7 +160,7 @@ pub fn single_return(body: &[Stmt]) -> Option<&Expr> {
 }
 
 /// Visit every statement in source order, including both arms of each if.
-pub fn statements(body: &[Stmt]) -> impl Iterator<Item = &Stmt> {
+pub fn statements<E, S, T>(body: &[Stmt<E, S, T>]) -> impl Iterator<Item = &Stmt<E, S, T>> {
     let mut blocks = vec![body.iter()];
     std::iter::from_fn(move || {
         loop {
@@ -208,10 +204,6 @@ pub struct Func {
 }
 
 impl Func {
-    pub fn expressions(&self) -> impl Iterator<Item = &Expr> {
-        statements(&self.body).flat_map(Stmt::expressions)
-    }
-
     pub fn same_signature(&self, other: &Self) -> bool {
         self.name == other.name && self.params == other.params && self.output == other.output
     }
@@ -408,21 +400,6 @@ impl Contract {
         }
         Ok(())
     }
-    pub fn doc(&self, key: &str) -> Doc {
-        self.docs.get(key).cloned().unwrap_or_default()
-    }
-    // Matching inspects the leading symbol without binding the payload.
-    pub fn variants(&self, ty: &Type) -> Option<Vec<String>> {
-        if matches!(ty.shape, Shape::Optional(_)) {
-            return Some(vec!["Some".into(), "None".into()]);
-        }
-        let name = ty.as_str();
-        match self.schemas.get(name) {
-            Some(Schema::Numeric(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
-            Some(Schema::Union(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
-            _ => self.enums.get(name).cloned(),
-        }
-    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -503,7 +480,7 @@ impl StorageKey {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Storage {
     pub path: String,
     pub key: StorageKey,
@@ -973,7 +950,6 @@ impl<'a> Parser<'a> {
                     args,
                     at,
                     annotation: None,
-                    info: None,
                 });
                 continue;
             }
@@ -1006,7 +982,6 @@ impl<'a> Parser<'a> {
                 at,
                 args: vec![value],
                 annotation,
-                info: None,
             };
             if expr.op == "do"
                 && !matches!(expr.args[0].op.as_str(), "mock auth" | "deny auth")
@@ -1133,14 +1108,13 @@ impl<'a> Parser<'a> {
                         args: vec![],
                         at,
                         annotation: Some(Box::new(Type::map("Symbol".into(), "Val".into()))),
-                        info: None,
                     });
                 }
                 self.need(")")?;
                 Emit { event: None, args }
             }
             "delete" => Delete {
-                name: self.ident()?,
+                target: self.ident()?,
                 keys: self.indices()?,
             },
             "extend" => {
@@ -1150,7 +1124,7 @@ impl<'a> Parser<'a> {
                 let target = self.expr(0)?;
                 self.need("threshold")?;
                 Extend {
-                    name,
+                    target: name,
                     keys,
                     ttl: [target, self.expr(0)?],
                 }
@@ -1183,7 +1157,7 @@ impl<'a> Parser<'a> {
                 let keys = self.indices()?;
                 self.need("=")?;
                 Write {
-                    name,
+                    target: name,
                     keys,
                     value: self.expr(0)?,
                 }

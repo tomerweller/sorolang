@@ -17,7 +17,9 @@ fn probe(field: &str, indices: &[&str]) -> Vec<u8> {
         }",
         std::path::Path::new("."),
     )
-    .unwrap();
+    .and_then(crate::ir::check)
+    .unwrap()
+    .contract;
     let mut types = TypeSection::new();
     let mut imports = ImportSection::new();
     let mut import = |name| {

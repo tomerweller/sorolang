@@ -1,6 +1,10 @@
 //! Source-located, structured contract IR. No WASM or host ABI details.
-use crate::{Result, syntax::*};
+use crate::{
+    Result,
+    syntax::{self, *},
+};
 use std::collections::{BTreeMap as Map, BTreeSet as Set};
+use std::sync::Arc;
 mod effects;
 pub use effects::Effect;
 use effects::{Environment, Scope, Trap};
@@ -37,37 +41,126 @@ pub use types::{Shape, Type};
 pub use types::{builtin_type, integer};
 pub(crate) use types::{reserved, source_name};
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Kind {
-    Builtin(Op),
-    Call,
-    TryCall,
-    Value,
-    Read,
-    Default,
-    Require,
-    Fail,
-    Checked,
-    LocalCall,
-    Construct,
-    Field,
-    Variant,
-    Match,
-    Branch,
-    Compare,
-    Logic,
+mod body;
+pub use body::{Arithmetic, Comparison, Expr, FuncId, Kind, LocalId, Logic, Stmt, StorageRef};
+
+#[derive(Clone)]
+pub struct Func {
+    pub name: String,
+    pub public: bool,
+    pub view: bool,
+    pub imported: bool,
+    pub params: Vec<(String, Type)>,
+    pub output: Type,
+    pub throws: Option<Throws>,
+    pub tuple_success: bool,
+    pub body: Vec<Stmt>,
+    pub at: usize,
 }
-#[derive(Debug, Clone)]
-pub struct Info {
-    pub ty: Type,
-    pub kind: Kind,
-}
-impl Expr {
-    pub fn kind(&self) -> Kind {
-        self.info.as_ref().expect("checked expression").kind
+impl Func {
+    pub fn expressions(&self) -> impl Iterator<Item = &Expr> {
+        statements(&self.body).flat_map(Stmt::expressions)
     }
-    pub fn ty(&self) -> &Type {
-        &self.info.as_ref().expect("checked expression").ty
+
+    fn signature(f: syntax::Func) -> Self {
+        Self {
+            name: f.name,
+            public: f.public,
+            view: f.view,
+            imported: f.imported,
+            params: f.params,
+            output: f.output,
+            throws: f.throws,
+            tuple_success: f.tuple_success,
+            at: f.at,
+            body: vec![],
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Contract {
+    pub sdk_linker: bool,
+    pub boundaries: Map<String, Vec<(String, Option<Guard>)>>,
+    pub spec: Option<Spec>,
+    pub exports_sep41: bool,
+    pub constants: Map<String, String>,
+    pub name: String,
+    pub docs: Map<String, Doc>,
+    pub public_types: Set<String>,
+    pub local_records: Set<String>,
+    pub error_groups: Map<String, Vec<String>>,
+    pub events: Map<String, Event>,
+    pub has_auth_context: bool,
+    pub functions: Vec<Func>,
+    pub interfaces: Map<String, Func>,
+    pub storage: Map<String, Arc<Storage>>,
+    pub records: Map<String, Vec<(String, Type)>>,
+    pub enums: Map<String, Vec<String>>,
+    pub schemas: Map<String, Schema>,
+    pub errors: Errors,
+}
+impl Contract {
+    // Move the declarations first so every body sees all the signatures,
+    // including forward references. Keep parser-only state out of the IR.
+    fn declarations(c: syntax::Contract) -> (Self, Vec<Vec<syntax::Stmt>>) {
+        let (functions, bodies) = c
+            .functions
+            .into_iter()
+            .map(|mut f| {
+                let body = std::mem::take(&mut f.body);
+                (Func::signature(f), body)
+            })
+            .unzip();
+        let interfaces = c
+            .interfaces
+            .into_iter()
+            .map(|(n, f)| (n, Func::signature(f)))
+            .collect();
+        let storage = c
+            .storage
+            .into_iter()
+            .map(|(n, slot)| (n, Arc::new(slot)))
+            .collect();
+        (
+            Self {
+                functions,
+                interfaces,
+                storage,
+                sdk_linker: c.sdk_linker,
+                boundaries: c.boundaries,
+                spec: c.spec,
+                exports_sep41: c.exports_sep41,
+                constants: c.constants,
+                name: c.name,
+                docs: c.docs,
+                public_types: c.public_types,
+                local_records: c.local_records,
+                error_groups: c.error_groups,
+                events: c.events,
+                has_auth_context: c.has_auth_context,
+                records: c.records,
+                enums: c.enums,
+                schemas: c.schemas,
+                errors: c.errors,
+            },
+            bodies,
+        )
+    }
+    pub fn doc(&self, key: &str) -> Doc {
+        self.docs.get(key).cloned().unwrap_or_default()
+    }
+    // Matching inspects the leading symbol without binding the payload.
+    pub fn variants(&self, ty: &Type) -> Option<Vec<String>> {
+        if matches!(ty.shape, Shape::Optional(_)) {
+            return Some(vec!["Some".into(), "None".into()]);
+        }
+        let name = ty.as_str();
+        match self.schemas.get(name) {
+            Some(Schema::Numeric(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
+            Some(Schema::Union(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
+            _ => self.enums.get(name).cloned(),
+        }
     }
 }
 pub struct Typed {
@@ -103,7 +196,7 @@ impl Typed {
 struct Checker<'a> {
     c: &'a Contract,
     imported: bool,
-    locals: Map<String, Type>,
+    locals: Map<String, (LocalId, Type)>,
     effects: Set<Effect>,
     calls: Set<String>,
 }
@@ -117,12 +210,6 @@ fn expect(t: &Type, want: &Type, at: usize) -> Result<()> {
         ))
     }
 }
-fn mark(e: &mut Expr, kind: Kind, ty: impl Into<Type>) {
-    e.info = Some(Info {
-        kind,
-        ty: ty.into(),
-    })
-}
 impl Checker<'_> {
     fn error(&mut self, n: &str, at: usize) -> Result<()> {
         if n == "trap" || n.starts_with('"') {
@@ -135,16 +222,26 @@ impl Checker<'_> {
         self.effects.insert(Effect::Fail(n.into()));
         Ok(())
     }
-    fn args(&mut self, args: &mut [Expr], params: &[(String, Type)], at: usize) -> Result<()> {
+    fn args(
+        &mut self,
+        args: &mut [syntax::Expr],
+        params: &[(String, Type)],
+        at: usize,
+    ) -> Result<Vec<Expr>> {
         if args.len() != params.len() {
             return Err((at, "wrong argument count".into()));
         }
-        for (arg, (_, t)) in args.iter_mut().zip(params) {
-            self.typed(arg, t)?
-        }
-        Ok(())
+        args.iter_mut()
+            .zip(params)
+            .map(|(arg, (_, t))| self.typed(arg, t))
+            .collect()
     }
-    fn key(&mut self, name: &str, args: &mut [Expr], at: usize) -> Result<Type> {
+    fn key(
+        &mut self,
+        name: &str,
+        args: &mut [syntax::Expr],
+        at: usize,
+    ) -> Result<(Arc<Storage>, Vec<Expr>)> {
         let st = self
             .c
             .storage
@@ -153,64 +250,85 @@ impl Checker<'_> {
         if st.indices.len() != args.len() {
             return Err((at, "storage key arity mismatch".into()));
         }
-        for (arg, t) in args.iter_mut().zip(&st.indices) {
-            self.typed(arg, t)?
-        }
-        Ok(st.ty.clone())
+        let keys = args
+            .iter_mut()
+            .zip(&st.indices)
+            .map(|(arg, t)| self.typed(arg, t))
+            .collect::<Result<_>>()?;
+        Ok((st.clone(), keys))
     }
-    fn value(&mut self, e: &mut Expr) -> Result<Type> {
-        let t = self.expr(e)?;
-        if t == "void" {
+    fn read(&mut self, target: &mut syntax::Expr, at: usize) -> Result<Expr> {
+        let name = target.op.trim_start_matches('#').to_owned();
+        let (slot, keys) = self.key(&name, &mut target.args, at)?;
+        self.effects.insert(Effect::Read(name.clone()));
+        let ty = slot.ty.clone().optional();
+        Ok(Expr::new(
+            target.at,
+            std::mem::take(&mut target.op),
+            Kind::Read { name, slot },
+            ty,
+            keys,
+        ))
+    }
+    fn value(&mut self, e: &mut syntax::Expr) -> Result<Expr> {
+        let value = self.expr(e)?;
+        if value.ty == "void" {
             return Err((e.at, "void is not a value".into()));
         }
-        Ok(t)
+        Ok(value)
+    }
+    fn bind(&mut self, name: &str, ty: Type, at: usize) -> Result<LocalId> {
+        let id = LocalId(self.locals.len());
+        if self.binding_conflicts(name) || self.locals.insert(name.into(), (id, ty)).is_some() {
+            return Err((at, "duplicate binding".into()));
+        }
+        Ok(id)
     }
     fn binding_conflicts(&self, n: &str) -> bool {
         reserved(n)
             || (!self.imported
                 && (self.c.constants.contains_key(n) || self.c.storage.contains_key(n)))
     }
-    fn typed(&mut self, e: &mut Expr, want: &Type) -> Result<()> {
+    fn typed(&mut self, e: &mut syntax::Expr, want: &Type) -> Result<Expr> {
         if want == "Val" && e.op == "unit" {
             e.op = "@interop::void_val".into()
         }
         native::context(e, want);
         if let Some(error) = e.op.strip_prefix("fail:") {
             self.error(error, e.at)?;
-            mark(e, Kind::Fail, want.clone());
-            return Ok(());
+            return Ok(Expr::new(
+                e.at,
+                std::mem::take(&mut e.op),
+                Kind::Fail,
+                want.clone(),
+                vec![],
+            ));
         }
-        let t = self.expr(e)?;
-        expect(&t, want, e.at)
+        let value = self.expr(e)?;
+        expect(&value.ty, want, e.at)?;
+        Ok(value)
     }
     // Lower a checked event to the same topics and payload as a raw emit.
     // The WASM backend and ABI encoder then share the exact same field order.
-    fn event(&mut self, name: &str, args: &mut Vec<Expr>, at: usize) -> Result<()> {
+    fn event(&mut self, name: &str, fields: &mut [syntax::Expr], at: usize) -> Result<Vec<Expr>> {
         let event = self
             .c
             .events
             .get(name)
             .ok_or_else(|| (at, format!("unknown event `{name}`")))?;
-        self.args(args, &event.fields, at)?;
+        let mut args = self.args(fields, &event.fields, at)?;
         let mut data = args.split_off(event.topics);
-        let mut prefix = Vec::new();
-        for symbol in &event.prefix {
-            let mut e = Expr {
-                op: format!("'{symbol}'"),
-                args: vec![],
-                at,
-                annotation: None,
-                info: None,
-            };
-            mark(&mut e, Kind::Value, "Symbol");
-            prefix.push(e);
-        }
-        args.splice(..0, prefix);
+        args.splice(
+            ..0,
+            event.prefix.iter().map(|symbol| {
+                Expr::new(at, format!("'{symbol}'"), Kind::Literal, "Symbol", vec![])
+            }),
+        );
         let (op, kind, ty) = match event.format {
             EventFormat::Single => {
                 if let Some(value) = data.pop() {
                     args.push(value);
-                    return Ok(());
+                    return Ok(args);
                 }
                 ("unit".into(), Kind::Builtin(Op::Unit), "Unit".into())
             }
@@ -237,145 +355,184 @@ impl Checker<'_> {
                 ("tuple:".into(), Kind::Construct, Type::tuple(fields))
             }
         };
-        let mut payload = Expr {
-            op,
-            args: data,
-            at,
-            annotation: None,
-            info: None,
-        };
-        mark(&mut payload, kind, ty);
-        args.push(payload);
-        Ok(())
+        args.push(Expr::new(at, op, kind, ty, data));
+        Ok(args)
     }
     /// Check both arms for effects and errors. Only a return on every path
     /// makes the next statement unreachable.
-    fn block(&mut self, body: &mut [Stmt], f: &Func) -> Result<bool> {
+    fn block(&mut self, body: Vec<syntax::Stmt>, f: &Func) -> Result<(Vec<Stmt>, bool)> {
+        let mut checked = Vec::with_capacity(body.len());
         let mut done = false;
         for stmt in body {
             if done {
                 return Err((stmt.at, "unreachable statement".into()));
             }
-            done = self.stmt(stmt, f)?;
+            let (stmt, returns) = self.stmt(stmt, f)?;
+            checked.push(stmt);
+            done = returns;
         }
-        Ok(done)
+        Ok((checked, done))
     }
-    fn stmt(&mut self, s: &mut Stmt, f: &Func) -> Result<bool> {
+    fn stmt(&mut self, s: syntax::Stmt, f: &Func) -> Result<(Stmt, bool)> {
         use StmtKind::*;
         let at = s.at;
-        match &mut s.kind {
+        let mut done = false;
+        let kind = match s.kind {
             If {
-                condition,
+                mut condition,
                 then_body,
                 else_body,
             } => {
-                self.typed(condition, &"bool".into())?;
+                let condition = self.typed(&mut condition, &"bool".into())?;
                 let locals = self.locals.clone();
-                let yes = self.block(then_body, f)?;
-                let no = if let Some(otherwise) = else_body {
+                let (then_body, yes) = self.block(then_body, f)?;
+                let else_body = if let Some(otherwise) = else_body {
                     self.locals.clone_from(&locals);
-                    self.block(otherwise, f)?
+                    let (other, no) = self.block(otherwise, f)?;
+                    done = yes && no;
+                    Some(other)
                 } else {
-                    false
+                    None
                 };
                 self.locals = locals;
-                return Ok(yes && no);
+                If {
+                    condition,
+                    then_body,
+                    else_body,
+                }
             }
             Let {
-                name: n,
+                name,
                 annotation,
-                value,
+                mut value,
             } => {
-                let t = if let Some(ty) = annotation {
+                let value = if let Some(ty) = &annotation {
                     if !ty.valid(self.c) {
                         return Err((at, format!("invalid binding type {}", source_name(ty))));
                     }
-                    self.typed(value, ty)?;
-                    ty.clone()
+                    self.typed(&mut value, ty)?
                 } else {
-                    self.expr(value)?
+                    self.expr(&mut value)?
                 };
-                if t.as_str() == "void" {
+                if value.ty == "void" {
                     return Err((at, "cannot bind void; use a statement".into()));
                 }
-                if self.binding_conflicts(n) || self.locals.insert(n.clone(), t).is_some() {
-                    return Err((at, "duplicate binding".into()));
+                self.bind(&name, value.ty.clone(), at)?;
+                Let {
+                    name,
+                    annotation,
+                    value,
                 }
             }
-            Discard(value) => {
-                self.expr(value)?;
-            }
-            Do(value) => self.typed(value, &"void".into())?,
-            Return(value) => {
+            Discard(mut value) => Discard(self.expr(&mut value)?),
+            Do(mut value) => Do(self.typed(&mut value, &"void".into())?),
+            Return(mut value) => {
                 if f.name == "__constructor" {
                     return Err((at, "constructors cannot return early".into()));
                 }
-                self.typed(value, &f.output)?;
-                return Ok(true);
+                done = true;
+                Return(self.typed(&mut value, &f.output)?)
             }
-            Write { name, keys, value } => {
-                let t = self.key(name, keys, at)?;
-                self.typed(value, &t)?;
+            Write {
+                target: name,
+                mut keys,
+                mut value,
+            } => {
+                let (slot, keys) = self.key(&name, &mut keys, at)?;
+                let value = self.typed(&mut value, &slot.ty)?;
                 self.effects.insert(Effect::Write(name.clone()));
+                Write {
+                    target: StorageRef { name, slot },
+                    keys,
+                    value,
+                }
             }
-            Delete { name, keys } => {
-                self.key(name, keys, at)?;
+            Delete {
+                target: name,
+                mut keys,
+            } => {
+                let (slot, keys) = self.key(&name, &mut keys, at)?;
                 self.effects.insert(Effect::Delete(name.clone()));
+                Delete {
+                    target: StorageRef { name, slot },
+                    keys,
+                }
             }
-            Extend { name, keys, ttl } => {
-                let effect = if name == "instance" && keys.is_empty() {
-                    Effect::ExtendInstance
+            Extend {
+                target: name,
+                mut keys,
+                mut ttl,
+            } => {
+                let (target, keys) = if name == "instance" && keys.is_empty() {
+                    self.effects.insert(Effect::ExtendInstance);
+                    (None, vec![])
                 } else {
-                    self.key(name, keys, at)?;
-                    if self.c.storage[name].class == StorageClass::Instance {
+                    let (slot, keys) = self.key(&name, &mut keys, at)?;
+                    if slot.class == StorageClass::Instance {
                         return Err((at, "use extend instance".into()));
                     }
-                    Effect::Extend(name.clone())
+                    self.effects.insert(Effect::Extend(name.clone()));
+                    (Some(StorageRef { name, slot }), keys)
                 };
-                for arg in ttl {
-                    self.typed(arg, &"u32".into())?
-                }
-                self.effects.insert(effect);
+                let ttl = [
+                    self.typed(&mut ttl[0], &"u32".into())?,
+                    self.typed(&mut ttl[1], &"u32".into())?,
+                ];
+                Extend { target, keys, ttl }
             }
-            Emit { event, args } => {
-                if let Some(name) = event {
-                    self.event(name, args, at)?;
+            Emit { event, mut args } => {
+                let args = if let Some(name) = &event {
+                    self.event(name, &mut args, at)?
                 } else {
-                    for arg in args {
-                        self.value(arg)?;
-                    }
-                }
+                    args.iter_mut()
+                        .map(|arg| self.value(arg))
+                        .collect::<Result<_>>()?
+                };
                 self.effects.insert(Effect::Emit);
+                Emit { event, args }
             }
-            Check { condition, error } => {
-                self.typed(condition, &"bool".into())?;
-                self.error(error, at)?;
+            Check {
+                mut condition,
+                error,
+            } => {
+                let condition = self.typed(&mut condition, &"bool".into())?;
+                self.error(&error, at)?;
+                Check { condition, error }
             }
-            Auth { principal, scope } => {
-                self.typed(principal, &"Address".into())?;
-                for arg in scope.iter_mut().flatten() {
-                    self.value(arg)?;
-                    let literal = expressions::signed_literal(&arg.op)
-                        || matches!(arg.op.as_str(), "true" | "false")
-                        || arg.op.starts_with(['\'', '"']);
-                    if arg.kind() != Kind::Value
-                        || !(f.params.iter().any(|(n, _)| n == &arg.op) || literal)
-                    {
-                        return Err((arg.at, "scope requires parameters or literals".into()));
+            Auth {
+                mut principal,
+                scope,
+            } => {
+                let principal = self.typed(&mut principal, &"Address".into())?;
+                let scope = if let Some(scope) = scope {
+                    let mut args = Vec::with_capacity(scope.len());
+                    for mut arg in scope {
+                        let arg = self.value(&mut arg)?;
+                        if arg.kind != Kind::Literal
+                            && !matches!(arg.kind, Kind::Local(id) if id.0 < f.params.len())
+                        {
+                            return Err((arg.at, "scope requires parameters or literals".into()));
+                        }
+                        args.push(arg);
                     }
-                }
+                    Some(args)
+                } else {
+                    None
+                };
                 self.effects.insert(Effect::Auth(if scope.is_some() {
                     Scope::Scoped
                 } else {
                     Scope::Full
                 }));
+                Auth { principal, scope }
             }
-        }
-        Ok(false)
+        };
+        Ok((Stmt { at, kind }, done))
     }
 }
 
-pub fn check(mut c: Contract) -> Result<Typed> {
+pub fn check(source: syntax::Contract) -> Result<Typed> {
+    let (mut c, source_bodies) = Contract::declarations(source);
     for (name, value) in &c.constants {
         if reserved(name) || c.storage.contains_key(name) {
             return Err((0, "invalid constant name".into()));
@@ -387,13 +544,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             effects: Set::new(),
             calls: Set::new(),
         };
-        checker.expr(&mut Expr {
-            op: value.clone(),
-            args: vec![],
-            at: 0,
-            annotation: None,
-            info: None,
-        })?;
+        checker.expr(&mut syntax::Expr::node(0, value, vec![]))?;
     }
     if c.enums.contains_key("Outcome")
         || c.records.contains_key("Outcome")
@@ -455,7 +606,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         }
     }
     let mut bodies = vec![];
-    for f in &c.functions {
+    for (f, source) in c.functions.iter().zip(source_bodies) {
         if c.sdk_linker && f.public && f.name == "_" {
             return Err((
                 f.at,
@@ -500,12 +651,17 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         let mut checker = Checker {
             c: &c,
             imported: f.imported,
-            locals: f.params.iter().cloned().collect(),
+            locals: f
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, (n, t))| (n.clone(), (LocalId(i), t.clone())))
+                .collect(),
             effects: Set::new(),
             calls: Set::new(),
         };
-        let mut body = f.body.clone();
-        if !checker.block(&mut body, f)? && f.output != "void" {
+        let (body, done) = checker.block(source, f)?;
+        if !done && f.output != "void" {
             return Err((f.at, "missing return".into()));
         }
         if f.view
@@ -592,7 +748,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         f.body = body;
     }
     local::check(&c)?;
-    c.functions.retain(|f| reachable.contains(&f.name));
+    c.retain_reachable(&reachable);
     effects.retain(|name, _| reachable.contains(name));
     Ok(Typed {
         spec: crate::spec::check(&c)?,

@@ -181,6 +181,8 @@ fn a_getter_may_renew_the_entry_it_returns() {
     for body in [
         "return read b[a] ?? 0i128".to_string(),
         format!("if exists b[a] {{ {renew}; return read b[a] ?? 0i128"),
+        "if exists b[a] { extend b[a] to 100 + 100 threshold 50 }; return read b[a] ?? 0i128".into(),
+        "let v = read b[a]; if is_some(v) { extend b[a] to 200 threshold 5 * 20 }; return v ?? 0i128".into(),
         format!("let v = read b[a]; if is_some(v) {{ {renew}; return v ?? 0i128"),
     ] {
         let claims = claims(&source(&body));
@@ -190,6 +192,10 @@ fn a_getter_may_renew_the_entry_it_returns() {
     // Anything else could return a different value than the entry.
     for body in [
         format!("if exists b[a] {{ {renew} else {{}}; return read b[a] ?? 0i128"),
+        format!("if exists c[a] {{ {renew}; return read b[a] ?? 0i128"),
+        format!("if exists b[a] {{ {renew}; return read c[a] ?? 0i128"),
+        "let v = read b[a]; if is_some(v) { extend c[a] to 200 threshold 100 }; return v ?? 0i128".into(),
+        "let v = read b[a]; if is_some(v) { extend instance to 200 threshold 100 }; return v ?? 0i128".into(),
         format!(
             "if exists b[a] {{ {renew} else {{ write b[a] = 1i128 }}; return read b[a] ?? 0i128"
         ),
@@ -204,6 +210,72 @@ fn a_getter_may_renew_the_entry_it_returns() {
         "let v = read b[a]; if is_some(v) { write b[a] = 1i128 }; return v ?? 0i128".to_string(),
     ] {
         let error = soro::compile(&source(&body)).unwrap_err();
+        assert!(
+            error.contains("expected a public getter"),
+            "{body}: {error}"
+        );
+    }
+}
+
+#[test]
+fn renewal_cannot_hide_calls_in_guards_keys_or_lifetimes() {
+    let key = "fn key(a: Address) -> Address { write changed = true; return a }";
+    let ttl = "fn ttl() -> u32 { write changed = true; return 100 }";
+    let cases = [
+        (
+            "fn is_some(v: i128?, n: u32) -> bool { write changed = true; return true }",
+            "let v = read b[a]; if is_some(v, 0) { extend b[a] to 200 threshold 100 }; return v ?? 0i128",
+        ),
+        (
+            "fn is_some() -> bool { return true }",
+            "let v = read b[a]; if is_some() { extend b[a] to 200 threshold 100 }; return v ?? 0i128",
+        ),
+        (
+            key,
+            "if exists b[key(a)] { extend b[a] to 200 threshold 100 }; return read b[a] ?? 0i128",
+        ),
+        (
+            key,
+            "let v = read b[a]; if is_some(v) { extend b[key(a)] to 200 threshold 100 }; return v ?? 0i128",
+        ),
+        (
+            ttl,
+            "if exists b[a] { extend b[a] to ttl() threshold 50 }; return read b[a] ?? 0i128",
+        ),
+        (
+            ttl,
+            "if exists b[a] { extend b[a] to 100 + ttl() threshold 50 }; return read b[a] ?? 0i128",
+        ),
+        (
+            ttl,
+            "let v = read b[a]; if is_some(v) { extend b[a] to 200 threshold ttl() }; return v ?? 0i128",
+        ),
+    ];
+    for (helper, body) in cases {
+        let source = format!(
+            "contract Example {{
+                persistent b[a: Address]: i128 key ['B', a]
+                instance changed: bool
+                {helper}
+                pub fn get(a: Address) -> i128 {{ {body} }}
+                pub fn set(a: Address, n: i128) {{ write b[a] = n }}
+            }}"
+        );
+        let guarantees = soro::Source::new(&source, Path::new("."))
+            .guarantees()
+            .unwrap();
+        assert!(
+            !guarantees.methods["get"]
+                .claims
+                .iter()
+                .any(|c| c.text.starts_with("result == old(")),
+            "{body}"
+        );
+        let with_spec = source.replace(
+            "pub fn get",
+            "spec { set(a, n) { ensures get(a) == n } }\n pub fn get",
+        );
+        let error = soro::compile(&with_spec).unwrap_err();
         assert!(
             error.contains("expected a public getter"),
             "{body}: {error}"

@@ -16,13 +16,14 @@ fn omits_void(name: &str, fields: &[(String, Type)]) -> bool {
 /// A condition on local values: at most one comparison, no host call, no trap.
 fn cheap(e: &Expr) -> bool {
     use crate::ir::Kind;
-    match e.kind() {
-        Kind::Value => true,
-        Kind::Compare => {
-            matches!(e.args[0].ty().as_str(), "u32" | "i32" | "bool")
-                && e.args.iter().all(|a| a.kind() == Kind::Value)
+    match e.kind {
+        Kind::Literal | Kind::Local(_) => true,
+        Kind::Compare(_) => {
+            matches!(e.args[0].ty.as_str(), "u32" | "i32" | "bool")
+                && e.args.iter().all(Expr::is_atom)
         }
-        _ => e.op == "!" && cheap(&e.args[0]),
+        Kind::Logic(Logic::Not) => cheap(&e.args[0]),
+        _ => false,
     }
 }
 
@@ -147,7 +148,7 @@ impl Lower<'_> {
         }
         Ok(())
     }
-    fn variant(&mut self, name: &str, payload: &[Expr]) -> Result<bool> {
+    fn variant(&mut self, name: &str, payload: &[Expr]) -> Result<()> {
         self.vector(1 + payload.len(), |lower, i| {
             if i > 0 {
                 return lower.expr(&payload[i - 1]);
@@ -155,7 +156,7 @@ impl Lower<'_> {
             lower.symbol(name);
             Ok(())
         })?;
-        Ok(true)
+        Ok(())
     }
     pub(super) fn vector_of(&mut self, items: &[Expr]) -> Result<()> {
         self.vector(items.len(), |lower, i| lower.expr(&items[i]))
@@ -295,15 +296,15 @@ impl Lower<'_> {
         }
     }
     // obj_cmp requires at least one host object. Small values compare inline.
-    pub(super) fn compare(&mut self, ty: &Type, op: &str) {
+    pub(super) fn compare(&mut self, ty: &Type, op: Comparison) {
         let t = ty.as_str();
         let signed = match op {
-            "==" => I::I64Eq,
-            "!=" => I::I64Ne,
-            "<" => I::I64LtS,
-            ">" => I::I64GtS,
-            "<=" => I::I64LeS,
-            _ => I::I64GeS,
+            Comparison::Eq => I::I64Eq,
+            Comparison::Ne => I::I64Ne,
+            Comparison::Lt => I::I64LtS,
+            Comparison::Gt => I::I64GtS,
+            Comparison::Le => I::I64LeS,
+            Comparison::Ge => I::I64GeS,
         };
         if t == "i32" {
             self.push(signed);
@@ -313,10 +314,10 @@ impl Lower<'_> {
             || matches!(self.contract.schemas.get(t), Some(Schema::Numeric(_)))
         {
             self.push(match op {
-                "<" => I::I64LtU,
-                ">" => I::I64GtU,
-                "<=" => I::I64LeU,
-                ">=" => I::I64GeU,
+                Comparison::Lt => I::I64LtU,
+                Comparison::Gt => I::I64GtU,
+                Comparison::Le => I::I64LeU,
+                Comparison::Ge => I::I64GeU,
                 _ => signed,
             });
             return;
@@ -329,7 +330,7 @@ impl Lower<'_> {
         // `obj_cmp` returns -1, 0 or 1. Adding it to the right operand gives a
         // word that relates to it as the values do, so one comparison serves
         // both cases without a join. No Val is close enough to wrap.
-        let ordered = !matches!(op, "==" | "!=");
+        let ordered = !matches!(op, Comparison::Eq | Comparison::Ne);
         let numeric = matches!(t, "i128" | "i64" | "u128" | "u64" | "u256" | "i256");
         if mixed && (numeric || !ordered) {
             let l = self.slot();
@@ -366,10 +367,10 @@ impl Lower<'_> {
                 I::LocalGet(l),
                 rhs,
                 match (t, op) {
-                    ("u64" | "u128" | "u256", "<") => I::I64LtU,
-                    ("u64" | "u128" | "u256", ">") => I::I64GtU,
-                    ("u64" | "u128" | "u256", "<=") => I::I64LeU,
-                    ("u64" | "u128" | "u256", ">=") => I::I64GeU,
+                    ("u64" | "u128" | "u256", Comparison::Lt) => I::I64LtU,
+                    ("u64" | "u128" | "u256", Comparison::Gt) => I::I64GtU,
+                    ("u64" | "u128" | "u256", Comparison::Le) => I::I64LeU,
+                    ("u64" | "u128" | "u256", Comparison::Ge) => I::I64GeU,
                     _ => signed,
                 },
             ]);
@@ -573,32 +574,30 @@ impl Lower<'_> {
     }
     pub(super) fn extend(
         &mut self,
-        name: &str,
+        storage: Option<&Storage>,
         args: &[Expr],
         [target, threshold]: &[Expr; 2],
         key: Option<u32>,
     ) -> Result<()> {
         use crate::ir::Kind;
-        let host = if name == "instance" && args.is_empty() {
-            "extend_current_contract_instance_and_code_ttl"
-        } else {
+        let host = if let Some(st) = storage {
             if let Some(slot) = key {
                 self.push(I::LocalGet(slot));
             } else {
-                self.key(name, args)?;
+                self.key(st, args)?;
             }
-            let st = &self.contract.storage[name];
             self.push(I::I64Const(st.class as i64));
             "extend_contract_data_ttl"
+        } else {
+            "extend_current_contract_instance_and_code_ttl"
         };
         // The host takes threshold first. A literal or local can be
         // loaded out of order; otherwise preserve source evaluation.
-        let same_field = target.kind() == Kind::Field
-            && threshold.kind() == Kind::Field
-            && target.op == threshold.op
+        let same_field = matches!(target.kind, Kind::Field(_))
+            && target.kind == threshold.kind
             && matches!((&target.args[..], &threshold.args[..]), ([a], [b])
-                        if a.kind() == Kind::Value && b.kind() == Kind::Value && a.op == b.op);
-        if target.kind() == Kind::Value || threshold.kind() == Kind::Value || same_field {
+                        if matches!(a.kind, Kind::Local(_)) && a.kind == b.kind);
+        if target.is_atom() || threshold.is_atom() || same_field {
             self.expr(threshold)?;
             self.expr(target)?;
         } else {
@@ -612,61 +611,66 @@ impl Lower<'_> {
         self.push(I::Drop);
         Ok(())
     }
-    pub(super) fn data_expr(&mut self, e: &Expr) -> Result<bool> {
+    pub(super) fn data_expr(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
         let op = e.op.as_str();
-        match op {
-            _ if op.starts_with('\'') => {
+        use crate::ir::Kind;
+        match e.kind {
+            Kind::Literal if e.ty == "Symbol" => {
                 self.symbol(&op[1..op.len() - 1]);
             }
-            _ if op.starts_with('"') => {
+            Kind::Literal if e.ty == "String" => {
                 self.literal(&op[1..op.len() - 1], "string_new_from_linear_memory");
             }
-            "!" => {
+            Kind::Logic(Logic::Not) => {
                 self.expr(&a[0])?;
                 self.seq([I::I64Eqz, I::I64ExtendI32U]);
             }
             // Both operands are 0 or 1. Evaluating a cheap second one costs
             // less than branching around it, and nothing can observe it.
-            "&&" | "||" if cheap(&a[1]) => {
+            Kind::Logic(Logic::And | Logic::Or) if cheap(&a[1]) => {
                 self.expr(&a[0])?;
                 self.expr(&a[1])?;
-                self.push(if op == "&&" { I::I64And } else { I::I64Or });
+                self.push(if e.kind == Kind::Logic(Logic::And) {
+                    I::I64And
+                } else {
+                    I::I64Or
+                });
             }
-            "if:" | "&&" | "||" => {
+            Kind::Branch | Kind::Logic(_) => {
                 self.expr(&a[0])?;
                 self.seq([I::I32WrapI64, I::If(BlockType::Result(I64))]);
-                if op == "||" {
+                if e.kind == Kind::Logic(Logic::Or) {
                     self.push(I::I64Const(1));
                 } else {
                     self.expr(&a[1])?
                 };
                 self.push(I::Else);
-                if op == "&&" {
+                if e.kind == Kind::Logic(Logic::And) {
                     self.push(I::I64Const(0))
                 } else {
                     self.expr(a.last().unwrap())?
                 }
                 self.push(I::End);
-                return Ok(true);
+                return Ok(());
             }
-            "==" | "!=" | "<" | ">" | "<=" | ">=" => {
+            Kind::Compare(op) => {
                 self.expr(&a[0])?;
                 self.expr(&a[1])?;
-                self.compare(a[0].ty(), op);
+                self.compare(&a[0].ty, op);
                 self.push(I::I64ExtendI32U);
             }
-            "match:" => {
+            Kind::Match => {
                 // A nonescaping receipt needs neither a host vector nor symbol allocation.
-                let direct =
-                    a[0].kind() == crate::ir::Kind::TryCall && a[0].ty().as_str() == "Outcome";
-                let t = a[0].ty().as_str();
+                let direct = matches!(a[0].kind, crate::ir::Kind::TryCall(_))
+                    && a[0].ty.as_str() == "Outcome";
+                let t = a[0].ty.as_str();
                 if direct {
                     self.invoke(&a[0], true)?
                 } else {
                     self.expr(&a[0])?
                 };
-                let variants = self.contract.variants(a[0].ty()).unwrap();
+                let variants = self.contract.variants(&a[0].ty).unwrap();
                 let tag = self.slot();
                 let union = if let Some(Schema::Union(cases)) = self.contract.schemas.get(t) {
                     let value = self.slot();
@@ -675,13 +679,9 @@ impl Lower<'_> {
                 } else {
                     None
                 };
-                let optional = matches!(a[0].ty().shape, Shape::Optional(_));
-                let numeric = if let Some(Schema::Numeric(cases)) = self.contract.schemas.get(t) {
-                    Some(cases)
-                } else {
-                    None
-                };
-                if !direct && !optional && numeric.is_none() {
+                let optional = matches!(a[0].ty.shape, Shape::Optional(_));
+                let numeric = matches!(self.contract.schemas.get(t), Some(Schema::Numeric(_)));
+                if !direct && !optional && !numeric {
                     if union.is_none() {
                         let value = self.slot();
                         self.push(I::LocalTee(value));
@@ -701,18 +701,20 @@ impl Lower<'_> {
                             I::I64Const(2),
                             if arm.op == "Some" { I::I64Ne } else { I::I64Eq },
                         ]);
-                        if let Some(binding) = arm.args.get(1) {
-                            self.locals.insert(binding.op.clone(), tag);
+                        if let Some(Kind::Binding(id)) = arm.args.get(1).map(|b| &b.kind) {
+                            self.locals.insert(*id, tag);
                         }
-                    } else if let Some(cases) = numeric {
-                        let number = cases.iter().find(|(name, _)| *name == arm.op).unwrap().1;
+                    } else if let Kind::Arm {
+                        discriminant: Some(number),
+                    } = arm.kind
+                    {
                         self.seq([I::I64Const(((number as i64) << 32) | 4), I::I64Eq]);
                     } else if direct {
                         let index = variants.iter().position(|name| name == &arm.op).unwrap();
                         self.seq([I::I64Const(index as i64), I::I64Eq]);
                     } else {
                         self.symbol(&arm.op);
-                        self.compare(&"Symbol".into(), "==");
+                        self.compare(&"Symbol".into(), Comparison::Eq);
                     }
                     self.push(I::If(BlockType::Result(I64)));
                     // A matching symbol alone must not select a privileged
@@ -726,17 +728,20 @@ impl Lower<'_> {
                         for (i, field) in fields.iter().enumerate() {
                             self.seq([I::LocalGet(value), I::I64Const(((1 + i as i64) << 32) | 4)]);
                             self.host("vec_get");
-                            if let Some(binding) = arm.args.get(i + 1) {
+                            if let Some(Kind::Binding(id)) = arm.args.get(i + 1).map(|b| &b.kind) {
                                 let slot = self.slot();
                                 self.push(I::LocalTee(slot));
-                                self.locals.insert(binding.op.clone(), slot);
+                                self.locals.insert(*id, slot);
                             }
                             self.validate_argument(field);
                         }
                     }
                     self.expr(&arm.args[0])?;
                     for binding in &arm.args[1..] {
-                        self.locals.remove(&binding.op);
+                        let Kind::Binding(id) = binding.kind else {
+                            unreachable!()
+                        };
+                        self.locals.remove(&id);
                     }
                     self.push(I::Else);
                 }
@@ -744,29 +749,26 @@ impl Lower<'_> {
                 for _ in &a[1..] {
                     self.push(I::End)
                 }
-                return Ok(true);
+                return Ok(());
             }
-            _ if op.starts_with('.') => {
+            Kind::NumericVariant(value) => {
+                self.push(I::I64Const((i64::from(value) << 32) | 4));
+                return Ok(());
+            }
+            Kind::Variant => {
                 let field = &op[1..];
                 let base = &a[0];
-                if e.kind() == crate::ir::Kind::Variant {
-                    if let Some(Schema::Union(_)) = self.contract.schemas.get(&base.op) {
-                        return self.variant(field, &a[1..]);
-                    }
-                    if let Some(Schema::Numeric(variants)) = self.contract.schemas.get(&base.op) {
-                        let (_, value) = variants.iter().find(|(n, _)| n == field).unwrap();
-                        self.push(I::I64Const((i64::from(*value) << 32) | 4));
-                        return Ok(true);
-                    }
-                    return self.variant(field, &[]);
+                if let Some(Schema::Union(_)) = self.contract.schemas.get(base.ty.as_str()) {
+                    return self.variant(field, &a[1..]);
                 }
+                return self.variant(field, &[]);
+            }
+            Kind::Field(index) => {
+                let base = &a[0];
                 self.expr(base)?;
-                let record = base.ty().as_str();
+                let record = base.ty.as_str();
+                let field = self.contract.records[record][index].0.as_str();
                 if self.contract.local_records.contains(record) {
-                    let index = self.contract.records[record]
-                        .iter()
-                        .position(|(n, _)| n == field)
-                        .unwrap();
                     self.seq([
                         I::I32WrapI64,
                         I::I64Load(MemArg {
@@ -776,7 +778,7 @@ impl Lower<'_> {
                             ordering: None,
                         }),
                     ]);
-                    return Ok(true);
+                    return Ok(());
                 }
                 let source = match self.ops.last() {
                     Some(Op::Wasm(I::LocalGet(index)))
@@ -792,7 +794,7 @@ impl Lower<'_> {
                 {
                     self.ops.pop();
                     self.push(I::LocalGet(cached));
-                    return Ok(true);
+                    return Ok(());
                 }
                 let cache = self.records.get(record).copied();
                 if let Some(pos) = cache {
@@ -829,25 +831,35 @@ impl Lower<'_> {
                 if let Some(key) = source {
                     self.fields.insert(key, (slot, self.depth));
                 }
-                return Ok(true);
+                return Ok(());
             }
-            _ if op.starts_with('@') && self.contract.records.contains_key(&op[1..]) => {
-                let fields = &self.contract.records[&op[1..]];
+            Kind::Construct
+                if matches!(e.ty.shape, crate::ir::Shape::Tuple(_))
+                    || matches!(
+                        self.contract.schemas.get(e.ty.as_str()),
+                        Some(Schema::Tuple(_))
+                    ) =>
+            {
+                self.vector_of(a)?
+            }
+            Kind::Construct => {
+                let record = e.ty.as_str();
+                let fields = &self.contract.records[record];
                 let sparse = "sparse_map_new_from_linear_memory";
-                if self.contract.local_records.contains(&op[1..])
+                if self.contract.local_records.contains(record)
                     || self.bulk
                         && (1..=32).contains(&fields.len())
-                        && (!omits_void(&op[1..], fields)
+                        && (!omits_void(record, fields)
                             || crate::abi::available(sparse, self.protocol))
                 {
                     let index = self
                         .contract
                         .records
                         .keys()
-                        .position(|name| name == &op[1..])
+                        .position(|name| name == record)
                         .unwrap();
                     let kind = Conversion::Record(index);
-                    if self.contract.local_records.contains(&op[1..]) {
+                    if self.contract.local_records.contains(record) {
                         for arg in a {
                             self.expr(arg)?;
                         }
@@ -855,13 +867,13 @@ impl Lower<'_> {
                     } else {
                         self.aggregate(kind, |lower, i| lower.expr(&a[i]))?;
                     }
-                    return Ok(true);
+                    return Ok(());
                 }
                 self.host("map_new");
                 for ((field, t), arg) in fields.iter().zip(a) {
                     // SDK event maps omit void values. Evaluate the expression
                     // exactly once, even when the field is omitted.
-                    if op.starts_with("@$event_") && voidable(t) {
+                    if record.starts_with("$event_") && voidable(t) {
                         let map = self.slot();
                         let value = self.slot();
                         self.push(I::LocalSet(map));
@@ -884,8 +896,8 @@ impl Lower<'_> {
                     self.host("map_put");
                 }
             }
-            _ => return Ok(false),
+            _ => unreachable!("unexpected checked expression: {:?}", e.kind),
         };
-        Ok(true)
+        Ok(())
     }
 }

@@ -274,7 +274,6 @@ impl Parser<'_> {
                 op: "!".into(),
                 args: vec![cond],
                 annotation: None,
-                info: None,
             }));
             self.need("{")?;
             self.proof_path(format!("{id}__then"), yes, spec, depth + 1)?;

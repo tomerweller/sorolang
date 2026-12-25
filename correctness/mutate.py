@@ -16,13 +16,15 @@ sqrt_bit = """I::LocalGet(root),
             I::I64Add,
             I::I64GeU,"""
 
+branch = "Comparison::Ge => I::I64GeU"
+
 mutants = [
     ("backend.rs", "(I::I64Add, I::I64LtU)", "(I::I64Add, I::I64GtU)", "critical", "critical overflow"),
     ("backend.rs", "I::I64Const(u32::MAX as i64)", "I::I64Const(-1)", "critical", "critical product overflow"),
     ("backend/calls.rs", sign, sign.replace("ShrS", "ShrU"), "critical", "critical sign"),
     ("backend/native.rs", limb_sign, limb_sign.replace("ShrS", "ShrU"), "critical", "critical limb sign"),
     ("backend/native.rs", sqrt_bit, sqrt_bit.replace("GeU", "GtU"), "square_root_covers_small_and_object_boundaries", "sqrt("),
-    ("backend/data.rs", '">=" => I::I64GeU', '">=" => I::I64GtU', "critical", "critical branch"),
+    ("backend/data.rs", branch, branch.replace("GeU", "GtU"), "critical", "critical branch"),
     ("backend.rs", 'self.host("require_auth")', '', "authorization_is_scoped_and_state_is_per_address", 'call("increment"'),
     ("backend.rs", "self.vector_of(args)?", "self.vector_of(&args.iter().rev().cloned().collect::<Vec<_>>())?", "signed_swaps", "left == right"),
     ("backend.rs", "self.vector_of(topics)?", "self.vector_of(&topics.iter().rev().cloned().collect::<Vec<_>>())?", "trace_examples", "events events"),
@@ -64,6 +66,9 @@ def mutated(source, old, new):
 
 
 def detection(site):
+    # Preserve the published detection label across compiler refactors.
+    if site == branch:
+        site = '">=" => I::I64GeU'
     return "detected " + " ".join(site.split())
 
 

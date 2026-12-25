@@ -20,7 +20,7 @@ pub(super) fn applies(case: &str, name: &str) -> bool {
 fn run(
     wasm: &[u8],
     root: &Path,
-    schema: &syntax::Contract,
+    schema: &crate::ir::Contract,
     checks: &[Expr],
     cpu: u64,
 ) -> Vec<Call> {

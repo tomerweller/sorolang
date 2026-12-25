@@ -697,6 +697,44 @@ fn repeated_obligations_count_each_invocation_once() {
 }
 
 #[test]
+fn inferred_ordering_is_observable_even_when_symbolic_support_is_partial() {
+    for op in ["<", "<=", ">", ">="] {
+        let src = format!(
+            "contract Example {{
+            pub fn flags(a: bool, b: bool) -> bool {{ return a {op} b }}
+            pub fn accounts(a: Address, b: Address) -> bool {{ return a {op} b }}
+        }}"
+        );
+        let report = Project::new("ordering", &src).check(&[], true);
+        let claim = format!("ensures result == (a {op} b)");
+        for method in ["flags", "accounts"] {
+            let successes = report["coverage"][method]["success"].as_u64().unwrap();
+            assert!(successes > 0);
+            assert!(
+                report["claims"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["method"] == method
+                        && r["claim"] == claim
+                        && r["observations"] == successes),
+                "{report}"
+            );
+        }
+        let bundle = soro::emit_certora(&src).unwrap();
+        assert!(
+            bundle
+                .rules()
+                .iter()
+                .any(|r| r.name == "__certora_method_flags")
+        );
+        assert!(bundle.skipped().iter().any(|s| s.id.method == "accounts"
+            && s.id.statement() == claim
+            && s.reason.contains("not supported")));
+    }
+}
+
+#[test]
 fn writing_a_singleton_does_not_change_indexed_entries_with_the_same_tag() {
     let src = "contract Example {
         persistent singleton: u32 key ['K']

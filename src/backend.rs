@@ -1,6 +1,6 @@
 use crate::{
     Result,
-    ir::{Shape, Type},
+    ir::{Arithmetic, Comparison, Contract, Expr, Func, FuncId, LocalId, Logic, Shape, Stmt, Type},
     syntax::*,
 };
 use soroban_env_common::{meta, xdr::*};
@@ -46,7 +46,7 @@ enum Conversion {
     ToUnsigned,
     /// A u128 as i128, or trap.
     ToSigned,
-    Word64(char, bool),
+    Word64(Arithmetic, bool),
     NativeSigned,
     /// One checked operation, signed or not, on 128-bit values.
     Native(u8, bool),
@@ -82,7 +82,7 @@ struct Lower<'a> {
     bulk: bool,
     bulk_records: bool,
     func: &'a Func,
-    locals: BTreeMap<String, u32>,
+    locals: BTreeMap<LocalId, u32>,
     slots: u32,
     ops: Vec<Op>,
     literals: &'a mut Vec<u8>,
@@ -110,8 +110,7 @@ impl Lower<'_> {
             self.literal(s, "symbol_new_from_linear_memory");
         }
     }
-    fn key(&mut self, name: &str, args: &[Expr]) -> Result<()> {
-        let st = &self.contract.storage[name];
+    fn key(&mut self, st: &Storage, args: &[Expr]) -> Result<()> {
         let tag = match &st.key {
             StorageKey::Bare(_) => return self.expr(&args[0]),
             StorageKey::WrappedAddress => {
@@ -241,32 +240,28 @@ impl Lower<'_> {
     // Only a whole let initializer dominates the next statement. With no
     // scope boundary or intervening statement, these local loads still refer
     // to the same slots after binding the result.
-    fn extends_read(&self, binding: &str, read: &Expr, name: &str, indices: &[Expr]) -> bool {
+    fn extends_read(&self, read: &Expr, name: &str, indices: &[Expr]) -> bool {
         use crate::ir::{Kind, Op};
-        if !matches!(read.kind(), Kind::Require | Kind::Builtin(Op::Optional)) {
+        if !matches!(read.kind, Kind::Require | Kind::Builtin(Op::Optional)) {
             return false;
         }
         let target = &read.args[0];
+        let (read_name, st) = target.storage();
         !indices.is_empty()
-            && target.op.trim_start_matches('#') == name
-            && !matches!(self.contract.storage[name].key, StorageKey::Bare(_))
+            && read_name == name
+            && !matches!(st.key, StorageKey::Bare(_))
             && target.args.len() == indices.len()
-            && target.args.iter().zip(indices).all(|(a, b)| {
-                a.kind() == Kind::Value
-                    && b.kind() == Kind::Value
-                    && a.args.is_empty()
-                    && b.args.is_empty()
-                    && a.op == b.op
-                    && a.op != binding
-                    && self.locals.contains_key(&a.op)
-            })
+            && target
+                .args
+                .iter()
+                .zip(indices)
+                .all(|(a, b)| matches!(a.kind, Kind::Local(_)) && a.kind == b.kind)
     }
     fn read_data(&mut self, e: &Expr, keep_key: bool) -> Result<u32> {
         use crate::ir::Kind;
         let target = &e.args[0];
-        let name = target.op.trim_start_matches('#');
-        self.key(name, &target.args)?;
-        let st = &self.contract.storage[name];
+        let (_, st) = target.storage();
+        self.key(st, &target.args)?;
         let key = self.slot();
         self.seq([I::LocalTee(key), I::I64Const(st.class as i64)]);
         self.host("has_contract_data");
@@ -278,7 +273,7 @@ impl Lower<'_> {
         ]);
         self.host("get_contract_data");
         // Optional reads normally recycle the key slot for the value.
-        let value = if !keep_key && e.kind() == Kind::Builtin(crate::ir::Op::Optional) {
+        let value = if !keep_key && e.kind == Kind::Builtin(crate::ir::Op::Optional) {
             key
         } else {
             self.slot()
@@ -286,7 +281,7 @@ impl Lower<'_> {
         self.push(I::LocalTee(value));
         self.validate_argument(&st.ty);
         self.seq([I::LocalGet(value), I::Else]);
-        match e.kind() {
+        match e.kind {
             Kind::Default => self.expr(&e.args[1])?,
             Kind::Require => self.fail(&e.op, e.at)?,
             Kind::Builtin(crate::ir::Op::Optional) => self.push(I::I64Const(2)),
@@ -297,22 +292,15 @@ impl Lower<'_> {
     }
     fn expr(&mut self, e: &Expr) -> Result<()> {
         use crate::ir::Kind;
-        let info = e.info.as_ref().unwrap();
-        match info.kind {
-            Kind::Value
-                if info.ty == "i32"
-                    && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
-            {
+        match e.kind {
+            Kind::Literal if e.ty == "i32" => {
                 let v = e.op[..e.op.len() - 3].parse::<i32>().unwrap();
                 self.push(I::I64Const(((v as i64) << 32) | 5));
                 return Ok(());
             }
-            Kind::Value
-                if matches!(info.ty.as_str(), "u64" | "i64")
-                    && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
-            {
+            Kind::Literal if matches!(e.ty.as_str(), "u64" | "i64") => {
                 let digits = &e.op[..e.op.len() - 3];
-                if info.ty == "u64" {
+                if e.ty == "u64" {
                     let n = digits.parse::<u64>().unwrap();
                     if n < (1u64 << 56) {
                         self.push(I::I64Const(((n as i64) << 8) | 6));
@@ -336,53 +324,65 @@ impl Lower<'_> {
                 self.builtin(op, e)?;
                 return Ok(());
             }
-            Kind::Call | Kind::TryCall => return self.invoke(e, false),
-            Kind::Value
-                if matches!(info.ty.as_str(), "u256" | "i256")
-                    && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
-            {
-                self.literal256(&e.op, info.ty == "i256");
+            Kind::Call(_) | Kind::TryCall(_) => return self.invoke(e, false),
+            Kind::Local(id) => {
+                self.push(I::LocalGet(self.locals[&id]));
                 return Ok(());
             }
-            Kind::Checked if matches!(info.ty.as_str(), "u64" | "i64") => {
+            Kind::LocalCall(id) => {
+                for arg in &e.args {
+                    self.expr(arg)?;
+                }
+                self.ops.push(Op::LocalCall(id.0 as u32));
+                return Ok(());
+            }
+            Kind::Callback(_)
+            | Kind::Arm { .. }
+            | Kind::Binding(_)
+            | Kind::TypeName
+            | Kind::Read { .. } => {
+                unreachable!("non-value operand")
+            }
+            Kind::Literal if matches!(e.ty.as_str(), "u256" | "i256") => {
+                self.literal256(&e.op, e.ty == "i256");
+                return Ok(());
+            }
+            Kind::Checked(op) if matches!(e.ty.as_str(), "u64" | "i64") => {
                 self.expr(&e.args[0])?;
                 self.expr(&e.args[1])?;
-                self.ops.push(Op::Convert(Conversion::Word64(
-                    e.op.as_bytes()[0] as char,
-                    info.ty == "i64",
-                )));
+                self.ops
+                    .push(Op::Convert(Conversion::Word64(op, e.ty == "i64")));
                 return Ok(());
             }
-            Kind::Checked if info.ty == "i256" => {
+            Kind::Checked(op) if e.ty == "i256" => {
                 self.expr(&e.args[0])?;
                 self.expr(&e.args[1])?;
-                self.signed256(&e.op);
+                self.signed256(op);
                 return Ok(());
             }
-            Kind::Checked if matches!(info.ty.as_str(), "u128" | "u256") => {
-                if info.ty == "u128" && self.pack_unsigned(e)? {
+            Kind::Checked(op) if matches!(e.ty.as_str(), "u128" | "u256") => {
+                if e.ty == "u128" && self.pack_unsigned(e)? {
                     return Ok(());
                 }
-                if info.ty == "u128" {
-                    return self.wide_op(e, false);
+                if e.ty == "u128" {
+                    return self.wide_op(e, op, false);
                 }
                 for arg in &e.args {
                     self.expr(arg)?;
                 }
-                self.host(match e.op.as_str() {
-                    "+" => "u256_add",
-                    "-" => "u256_sub",
-                    "*" => "u256_mul",
-                    "/" => "u256_div",
-                    "%" => "u256_rem_euclid",
-                    _ => unreachable!(),
+                self.host(match op {
+                    Arithmetic::Add => "u256_add",
+                    Arithmetic::Sub => "u256_sub",
+                    Arithmetic::Mul => "u256_mul",
+                    Arithmetic::Div => "u256_div",
+                    Arithmetic::Rem => "u256_rem_euclid",
                 });
                 return Ok(());
             }
-            Kind::Checked if info.ty == "i128" => {
-                return self.wide_op(e, true);
+            Kind::Checked(op) if e.ty == "i128" => {
+                return self.wide_op(e, op, true);
             }
-            Kind::Checked if info.ty == "i32" => {
+            Kind::Checked(op) if e.ty == "i32" => {
                 // Sign-extend before arithmetic so MIN / -1 is checked just
                 // like other results outside the representable i32 range.
                 for arg in &e.args {
@@ -391,13 +391,12 @@ impl Lower<'_> {
                 }
                 let result = self.slot();
                 self.seq([
-                    match e.op.as_str() {
-                        "+" => I::I64Add,
-                        "-" => I::I64Sub,
-                        "*" => I::I64Mul,
-                        "/" => I::I64DivS,
-                        "%" => I::I64RemS,
-                        _ => unreachable!(),
+                    match op {
+                        Arithmetic::Add => I::I64Add,
+                        Arithmetic::Sub => I::I64Sub,
+                        Arithmetic::Mul => I::I64Mul,
+                        Arithmetic::Div => I::I64DivS,
+                        Arithmetic::Rem => I::I64RemS,
                     },
                     I::LocalTee(result),
                     I::I32WrapI64,
@@ -415,13 +414,10 @@ impl Lower<'_> {
                 ]);
                 return Ok(());
             }
-            Kind::Value
-                if matches!(info.ty.as_str(), "i128" | "u128")
-                    && e.op.ends_with(info.ty.as_str())
-                    && (e.op.starts_with('-') || e.op.as_bytes()[0].is_ascii_digit()) =>
-            {
+            Kind::Checked(op) => return self.tagged32(op, &e.args),
+            Kind::Literal if matches!(e.ty.as_str(), "i128" | "u128") => {
                 let digits = &e.op[..e.op.len() - 4];
-                if info.ty == "i128" {
+                if e.ty == "i128" {
                     let v = digits.parse::<i128>().unwrap();
                     if (-(1i128 << 55)..(1i128 << 55)).contains(&v) {
                         self.push(I::I64Const(((v as i64) << 8) | 11));
@@ -441,77 +437,39 @@ impl Lower<'_> {
                 }
                 return Ok(());
             }
-            _ => {}
-        }
-        if e.op == "tuple:"
-            || (matches!(info.kind, Kind::Construct)
-                && matches!(
-                    self.contract.schemas.get(info.ty.as_str()),
-                    Some(Schema::Tuple(_))
-                ))
-        {
-            return self.vector_of(&e.args);
-        }
-        let op = e.op.as_str();
-        let a = &e.args;
-        // A required read carries its failure target in `op`. A quoted
-        // diagnostic is not a string literal at the read site.
-        if matches!(info.kind, Kind::Default | Kind::Require) {
-            self.read_data(e, false)?;
-            return Ok(());
-        }
-        if self.data_expr(e)? {
-            return Ok(());
-        }
-        if info.kind == Kind::LocalCall {
-            let idx = self
-                .contract
-                .functions
-                .iter()
-                .position(|f| f.name == op[1..])
-                .unwrap();
-            for arg in a {
-                self.expr(arg)?;
-            }
-            self.ops.push(Op::LocalCall(idx as u32));
-            return Ok(());
-        }
-        if a.is_empty() {
-            if op == "true" || op == "false" {
-                self.push(I::I64Const((op == "true") as i64));
-                return Ok(());
-            }
-            if op.as_bytes()[0].is_ascii_digit() {
-                let v = op.parse::<u32>().unwrap();
+            Kind::Literal if e.ty == "bool" => self.push(I::I64Const((e.op == "true") as i64)),
+            Kind::Literal if e.ty == "u32" => {
+                let v = e.op.parse::<u32>().unwrap();
                 self.push(I::I64Const(((v as i64) << 32) | 4));
-                return Ok(());
             }
-            self.push(I::LocalGet(self.locals[op]));
-            return Ok(());
+            Kind::Default | Kind::Require => {
+                self.read_data(e, false)?;
+            }
+            _ => return self.data_expr(e),
         }
-        self.tagged32(op, a)
+        Ok(())
     }
     /// Checked u32 arithmetic on Vals: the value is in the high word and the
     /// low word is the tag 4, so most operations need no unpacking.
-    fn tagged32(&mut self, op: &str, a: &[Expr]) -> Result<()> {
+    fn tagged32(&mut self, op: Arithmetic, a: &[Expr]) -> Result<()> {
         let literal = |e: &Expr| {
-            (e.kind() == crate::ir::Kind::Value)
+            (e.kind == crate::ir::Kind::Literal)
                 .then(|| e.op.parse::<u32>().ok())
                 .flatten()
         };
         self.expr(&a[0])?;
         match (op, literal(&a[1])) {
             // A zero divisor must trap; the checked path does.
-            ("%", Some(n)) if n.is_power_of_two() => {
+            (Arithmetic::Rem, Some(n)) if n.is_power_of_two() => {
                 self.seq([I::I64Const((i64::from(n) - 1) << 32 | 4), I::I64And]);
                 return Ok(());
             }
-            ("/", Some(n)) if n.is_power_of_two() => {
+            (Arithmetic::Div, Some(n)) if n.is_power_of_two() => {
                 self.seq([I::I64Const(32 + i64::from(n.trailing_zeros())), I::I64ShrU]);
                 self.seq([I::I64Const(32), I::I64Shl, I::I64Const(4), I::I64Or]);
                 return Ok(());
             }
-            ("*", _) => {
+            (Arithmetic::Mul, _) => {
                 self.seq([I::I64Const(32), I::I64ShrU]);
                 self.expr(&a[1])?;
                 self.seq([I::I64Const(32), I::I64ShrU]);
@@ -520,7 +478,7 @@ impl Lower<'_> {
             }
             _ => {}
         }
-        let left = matches!(op, "+" | "-").then(|| {
+        let left = matches!(op, Arithmetic::Add | Arithmetic::Sub).then(|| {
             let slot = self.slot();
             self.push(I::LocalTee(slot));
             slot
@@ -535,17 +493,17 @@ impl Lower<'_> {
         }
         match op {
             // x = u * 2^32 + 4 keeps its tag modulo a multiple of 2^32.
-            "%" => self.push(I::I64RemU),
-            "/" => self.seq([
+            Arithmetic::Rem => self.push(I::I64RemU),
+            Arithmetic::Div => self.seq([
                 I::I64DivU,
                 I::I64Const(32),
                 I::I64Shl,
                 I::I64Const(4),
                 I::I64Or,
             ]),
-            "+" | "-" => {
+            Arithmetic::Add | Arithmetic::Sub => {
                 let result = self.slot();
-                let (operate, wrapped) = if op == "+" {
+                let (operate, wrapped) = if op == Arithmetic::Add {
                     (I::I64Add, I::I64LtU)
                 } else {
                     (I::I64Sub, I::I64GtU)
@@ -559,15 +517,15 @@ impl Lower<'_> {
                 self.trap_if();
                 self.push(I::LocalGet(result));
             }
-            _ => return Err((self.func.at, format!("unsupported operator `{op}`"))),
+            Arithmetic::Mul => unreachable!("handled above"),
         }
         Ok(())
     }
 
     /// A checked 128-bit operation. In code that a loop can reach, try the
     /// immediate case before paying for a call.
-    fn wide_op(&mut self, e: &Expr, signed: bool) -> Result<()> {
-        let op = e.op.as_bytes()[0];
+    fn wide_op(&mut self, e: &Expr, operation: Arithmetic, signed: bool) -> Result<()> {
+        let op = operation as u8;
         for arg in &e.args {
             self.expr(arg)?;
         }
@@ -668,13 +626,15 @@ impl Lower<'_> {
                     self.host("contract_event");
                     self.push(I::Drop);
                 }
-                Delete { name, keys } => {
-                    self.key(name, keys)?;
-                    self.push(I::I64Const(self.contract.storage[name].class as i64));
+                Delete { target, keys } => {
+                    self.key(&target.slot, keys)?;
+                    self.push(I::I64Const(target.slot.class as i64));
                     self.host("del_contract_data");
                     self.push(I::Drop);
                 }
-                Extend { name, keys, ttl } => self.extend(name, keys, ttl, None)?,
+                Extend { target, keys, ttl } => {
+                    self.extend(target.as_ref().map(|t| t.slot.as_ref()), keys, ttl, None)?
+                }
                 Auth { principal, scope } => {
                     self.expr(principal)?;
                     if let Some(args) = scope {
@@ -685,21 +645,25 @@ impl Lower<'_> {
                     }
                     self.push(I::Drop);
                 }
-                Write { name, keys, value } => {
-                    self.key(name, keys)?;
-                    let st = &self.contract.storage[name];
+                Write {
+                    target,
+                    keys,
+                    value,
+                } => {
+                    let st = &target.slot;
+                    self.key(st, keys)?;
                     self.expr(value)?;
                     self.push(I::I64Const(st.class as i64));
                     self.host("put_contract_data");
                     self.push(I::Drop);
                 }
-                Let { name, value, .. } => {
+                Let { value, .. } => {
                     let renewal = match body.peek().map(|next| &next.kind) {
                         Some(Extend {
-                            name: slot,
+                            target: Some(slot),
                             keys,
                             ttl,
-                        }) if self.extends_read(name, value, slot, keys) => {
+                        }) if self.extends_read(value, &slot.name, keys) => {
                             Some((slot, keys, ttl, self.read_data(value, true)?))
                         }
                         _ => {
@@ -708,10 +672,10 @@ impl Lower<'_> {
                         }
                     };
                     let i = self.slot();
-                    self.locals.insert(name.clone(), i);
+                    self.locals.insert(LocalId(self.locals.len()), i);
                     self.push(I::LocalSet(i));
                     if let Some((slot, keys, ttl, key)) = renewal {
-                        self.extend(slot, keys, ttl, Some(key))?;
+                        self.extend(Some(&slot.slot), keys, ttl, Some(key))?;
                         body.next();
                     }
                 }
@@ -728,9 +692,9 @@ impl Lower<'_> {
     fn lower(mut self) -> Result<(u32, Vec<Op>)> {
         let f = self.func;
         self.slots = f.params.len() as u32;
-        for (idx, (n, t)) in f.params.iter().enumerate() {
+        for (idx, (_, t)) in f.params.iter().enumerate() {
             let i = idx as u32;
-            self.locals.insert(n.clone(), i);
+            self.locals.insert(LocalId(idx), i);
             if f.public {
                 self.push(I::LocalGet(i));
                 if self.bulk_records
@@ -764,40 +728,30 @@ impl Lower<'_> {
 
 /// Functions that a loop can execute, directly or through calls. A shared
 /// helper costs 67 fuel per use, which only pays outside them.
-fn hot_functions(c: &Contract) -> std::collections::BTreeSet<&str> {
-    fn visit<'a>(e: &'a Expr, looped: &mut Vec<&'a str>, called: &mut Vec<&'a str>) {
-        use crate::ir::{Kind, Op as B};
-        match e.kind() {
-            Kind::Builtin(B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange) => {
-                looped.extend(e.args[2..].iter().map(|a| a.op.as_str()));
-                e.args[..2].iter().for_each(|a| visit(a, looped, called));
-                return;
-            }
-            Kind::LocalCall => called.push(&e.op[1..]),
+fn hot_functions(c: &Contract) -> std::collections::BTreeSet<FuncId> {
+    fn visit(e: &Expr, looped: &mut Vec<FuncId>, called: &mut Vec<FuncId>) {
+        match e.kind {
+            crate::ir::Kind::Callback(id) => looped.push(id),
+            crate::ir::Kind::LocalCall(id) => called.push(id),
             _ => {}
         }
         for a in &e.args {
-            if a.info.is_some() {
-                visit(a, looped, called);
-            }
+            visit(a, looped, called);
         }
     }
     let mut hot = std::collections::BTreeSet::new();
-    let mut calls = BTreeMap::new();
+    let mut calls = vec![];
     let mut pending = vec![];
     for f in &c.functions {
         let mut called = vec![];
         for e in f.expressions() {
-            if e.info.is_some() {
-                visit(e, &mut pending, &mut called);
-            }
+            visit(e, &mut pending, &mut called);
         }
-        calls.insert(f.name.as_str(), called);
+        calls.push(called);
     }
-    while let Some(name) = pending.pop() {
-        let name = name.trim_start_matches('@');
-        if hot.insert(name) {
-            pending.extend(calls.get(name).into_iter().flatten());
+    while let Some(id) = pending.pop() {
+        if hot.insert(id) {
+            pending.extend(&calls[id.0]);
         }
     }
     hot
@@ -824,14 +778,11 @@ pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
 }
 
 /// Whether a loop can reach signed 128-bit arithmetic.
-fn hot_arithmetic(c: &Contract, hot: &std::collections::BTreeSet<&str>) -> bool {
+fn hot_arithmetic(c: &Contract, hot: &std::collections::BTreeSet<FuncId>) -> bool {
     fn wide(e: &Expr) -> bool {
-        e.info
-            .as_ref()
-            .is_some_and(|i| i.kind == crate::ir::Kind::Checked && i.ty == "i128")
-            || e.args.iter().any(wide)
+        (matches!(e.kind, crate::ir::Kind::Checked(_)) && e.ty == "i128") || e.args.iter().any(wide)
     }
-    let looped = c.functions.iter().filter(|f| hot.contains(f.name.as_str()));
+    let looped = hot.iter().map(|id| &c.functions[id.0]);
     looped.flat_map(Func::expressions).any(wide)
 }
 
@@ -1003,25 +954,21 @@ fn emit_module(
         records: &mut BTreeMap<String, usize>,
     ) {
         use crate::ir::Kind;
-        if let Some(info) = &e.info {
-            let key = match info.kind {
-                Kind::Construct => Some(e.op.clone()),
-                Kind::Builtin(crate::ir::Op::BufferedRange) => Some("range:buffer".into()),
-                Kind::Checked if matches!(info.ty.as_str(), "i128" | "u128") => {
-                    Some(format!("{}{}", info.ty, e.op))
-                }
-                Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => {
-                    Some("product".into())
-                }
-                Kind::Builtin(crate::ir::Op::Fold) if e.args[0].ty().as_str() == "Bytes" => {
-                    records.insert(info.ty.to_string(), 0);
-                    None
-                }
-                _ => None,
-            };
-            if let Some(key) = key {
-                *counts.entry(key).or_default() += 1;
+        let key = match e.kind {
+            Kind::Construct => Some(format!("@{}", e.ty)),
+            Kind::Builtin(crate::ir::Op::BufferedRange) => Some("range:buffer".into()),
+            Kind::Checked(op) if matches!(e.ty.as_str(), "i128" | "u128") => {
+                Some(format!("{}{}", e.ty, op as u8 as char))
             }
+            Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => Some("product".into()),
+            Kind::Builtin(crate::ir::Op::Fold) if e.args[0].ty.as_str() == "Bytes" => {
+                records.insert(e.ty.to_string(), 0);
+                None
+            }
+            _ => None,
+        };
+        if let Some(key) = key {
+            *counts.entry(key).or_default() += 1;
         }
         for arg in &e.args {
             count_ops(arg, counts, records);
@@ -1089,7 +1036,7 @@ fn emit_module(
         })
     };
     let mut validators = Vec::new();
-    for f in &c.functions {
+    for (index, f) in c.functions.iter().enumerate() {
         if f.public {
             specs.extend(spec::function(c, f)?);
         }
@@ -1099,7 +1046,7 @@ fn emit_module(
             fields: BTreeMap::new(),
             depth: 0,
             arithmetic: &arithmetic,
-            hot: hot.contains(f.name.as_str()),
+            hot: hot.contains(&FuncId(index)),
             choices,
             contract: c,
             validators: &mut validators,
@@ -1289,10 +1236,7 @@ fn emit_module(
                     ops: vec![],
                     // Validators run on entry and storage reads, so their
                     // checks stay inline instead of paying a shared call.
-                    cold: match c.functions.get(i) {
-                        Some(f) => !hot.contains(f.name.as_str()),
-                        None => false,
-                    },
+                    cold: i < c.functions.len() && !hot.contains(&FuncId(i)),
                 };
                 for op in ops {
                     match op {

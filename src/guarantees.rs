@@ -1,12 +1,9 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Kind, Op as B, Type, Typed, integer},
+    ir::{Arithmetic, Contract, Expr, Func, Kind, Logic, Op as B, Stmt, Type, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{
-        Contract, Expr, Func, RuleGoal, RuleStep, Stmt, StmtKind, Storage, StorageClass,
-        StorageKey, single_return, statements,
-    },
+    syntax::{RuleGoal, RuleStep, StmtKind, Storage, StorageClass, StorageKey, single_return},
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -298,7 +295,7 @@ pub struct Guarantees {
     /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
     // Include the physical ledger schema even when the displayed term uses a getter.
-    storage_schema: BTreeMap<String, Storage>,
+    storage_schema: BTreeMap<String, std::sync::Arc<Storage>>,
     /// Module-boundary policy guard guarantees.
     pub policies: Vec<PolicyGuarantee>,
     /// Contract-wide invariants (explicit, standard, and inferred).
@@ -1123,10 +1120,10 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                 principal,
                 scope: None,
             } = &f.body.first()?.kind
-                && principal.kind() == Kind::Value
-                && f.params.iter().any(|(n, _)| n == &principal.op)
+                && let Kind::Local(id) = principal.kind
+                && id.0 < f.params.len()
             {
-                Some(principal.op.clone())
+                Some(f.params[id.0].0.clone())
             } else {
                 None
             }
@@ -1213,27 +1210,42 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
 // Fingerprint the resolved predicate and its helper bodies without source
 // positions. A guard can change semantics without changing its public name.
 fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
-    fn expr(e: &Expr, pending: &mut BTreeSet<String>) -> serde_json::Value {
-        let kind = e.info.as_ref().map(|info| info.kind);
-        // Iteration callbacks are local calls with bare names.
-        if kind == Some(Kind::LocalCall) {
-            pending.insert(e.op.trim_start_matches('@').into());
+    fn expr(c: &Contract, e: &Expr, pending: &mut BTreeSet<String>) -> serde_json::Value {
+        if let Kind::LocalCall(id) | Kind::Callback(id) = e.kind {
+            pending.insert(c.functions[id.0].name.clone());
         }
         // Preserve the v2 storage tags independently of source spellings.
-        let op = match kind {
-            Some(Kind::Default) => "@read_or",
-            Some(Kind::Builtin(crate::ir::Op::Optional)) => "@optional",
-            Some(Kind::Builtin(crate::ir::Op::Present)) => "@present",
+        let op = match e.kind {
+            Kind::NumericVariant(value) => {
+                return serde_json::json!(["$numeric", e.ty, e.op, value]);
+            }
+            Kind::Default => "@read_or",
+            Kind::Builtin(crate::ir::Op::Optional) => "@optional",
+            Kind::Builtin(crate::ir::Op::Present) => "@present",
             _ => &e.op,
         };
-        serde_json::json!([
-            op,
-            e.args.iter().map(|a| expr(a, pending)).collect::<Vec<_>>()
-        ])
+        let args = e
+            .args
+            .iter()
+            .map(|a| expr(c, a, pending))
+            .collect::<Vec<_>>();
+        if let Kind::Arm {
+            discriminant: Some(value),
+        } = e.kind
+        {
+            serde_json::json!(["$numeric_arm", op, value, args])
+        } else {
+            serde_json::json!([op, args])
+        }
     }
     // The v2 lock format uses one entry per branch boundary. Keep those
     // wire tags here, including the distinction between absent and empty else.
-    fn block(body: &[Stmt], pending: &mut BTreeSet<String>, out: &mut Vec<serde_json::Value>) {
+    fn block(
+        c: &Contract,
+        body: &[Stmt],
+        pending: &mut BTreeSet<String>,
+        out: &mut Vec<serde_json::Value>,
+    ) {
         use StmtKind::*;
         for stmt in body {
             let (tag, name): (&str, &str) = match &stmt.kind {
@@ -1244,14 +1256,17 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
                 If { .. } => ("$if", ""),
                 Check { error, .. } => ("check", error),
                 Auth { scope, .. } => ("auth", if scope.is_some() { "scoped" } else { "" }),
-                Write { name, .. } => ("write", name),
-                Delete { name, .. } => ("delete", name),
-                Extend { name, .. } => ("extend", name),
+                Write { target, .. } => ("write", &target.name),
+                Delete { target, .. } => ("delete", &target.name),
+                Extend { target, .. } => (
+                    "extend",
+                    target.as_ref().map_or("instance", |t| t.name.as_str()),
+                ),
                 Emit { event, .. } => ("emit", event.as_deref().unwrap_or_default()),
             };
             let args = stmt
                 .expressions()
-                .map(|e| expr(e, pending))
+                .map(|e| expr(c, e, pending))
                 .collect::<Vec<_>>();
             out.push(serde_json::json!([tag, name, args]));
             if let If {
@@ -1260,10 +1275,10 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
                 ..
             } = &stmt.kind
             {
-                block(then_body, pending, out);
+                block(c, then_body, pending, out);
                 if let Some(otherwise) = else_body {
                     out.push(serde_json::json!(["$else", "", []]));
-                    block(otherwise, pending, out);
+                    block(c, otherwise, pending, out);
                 }
                 out.push(serde_json::json!(["$end", "", []]));
             }
@@ -1282,7 +1297,7 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
             if !f.params.is_empty() {
                 body.push(serde_json::json!(["$params", f.params]));
             }
-            block(&f.body, &mut pending, &mut body);
+            block(c, &f.body, &mut pending, &mut body);
             bodies.insert(name, body);
         }
     }
@@ -1433,7 +1448,7 @@ impl Value {
     }
 }
 
-type Env = BTreeMap<String, Value>;
+type Env = Vec<Value>;
 
 #[derive(Default)]
 struct Summary {
@@ -1449,26 +1464,27 @@ struct Summary {
 }
 
 fn typ(e: &Expr) -> &str {
-    e.ty().as_str()
+    e.ty.as_str()
 }
 
 pub(crate) fn skippable(e: &Expr) -> bool {
-    e.info.as_ref().is_some_and(|info| {
-        matches!(
-            info.kind,
-            Kind::Value
-                | Kind::Builtin(B::SelfAddress | B::EmptyMap | B::EmptyVec)
-                | Kind::Read
-                | Kind::Construct
-                | Kind::Field
-                | Kind::Variant
-                | Kind::Checked
-                | Kind::Compare
-                | Kind::Logic
-                | Kind::Default
-                | Kind::Require
-        )
-    }) && e.args.iter().all(skippable)
+    matches!(
+        e.kind,
+        Kind::Literal
+            | Kind::Local(_)
+            | Kind::Builtin(B::SelfAddress | B::EmptyMap | B::EmptyVec)
+            | Kind::Read { .. }
+            | Kind::TypeName
+            | Kind::Construct
+            | Kind::Field(_)
+            | Kind::Variant
+            | Kind::NumericVariant(_)
+            | Kind::Checked(_)
+            | Kind::Compare(_)
+            | Kind::Logic(_)
+            | Kind::Default
+            | Kind::Require
+    ) && e.args.iter().all(skippable)
 }
 
 impl Summary {
@@ -1485,9 +1501,9 @@ impl Summary {
         self.budget = self.budget.checked_sub(1)?;
         let op = e.op.as_str();
         let args = &e.args;
-        let value = match e.kind() {
-            Kind::Value if env.contains_key(op) => env[op].clone(),
-            Kind::Value if integer(typ(e)) => {
+        let value = match e.kind {
+            Kind::Local(id) => env.get(id.0)?.clone(),
+            Kind::Literal if integer(typ(e)) => {
                 let n = op.trim_end_matches(typ(e));
                 Value {
                     term: Term::Literal(n.into()),
@@ -1499,10 +1515,10 @@ impl Summary {
                     },
                 }
             }
-            Kind::Value if matches!(op, "true" | "false") => {
+            Kind::Literal if matches!(op, "true" | "false") => {
                 Value::new(Term::Literal(op.into()), op.into())
             }
-            Kind::Logic if op == "!" => {
+            Kind::Logic(Logic::Not) => {
                 let x = self.expr(c, env, &args[0])?;
                 Value::new(
                     Term::Unary("!".into(), Box::new(x.term)),
@@ -1511,8 +1527,8 @@ impl Summary {
             }
             Kind::Require if self.write.is_none() && typ(e) == "Address" => {
                 let key = &args[0];
-                let field = key.op.trim_start_matches('#');
-                if c.storage.get(field)?.class == StorageClass::Temporary {
+                let (field, slot) = key.storage();
+                if slot.class == StorageClass::Temporary {
                     return None;
                 }
                 let (loc, label) = self.location(c, env, field, &key.args)?;
@@ -1533,12 +1549,12 @@ impl Summary {
                 Value::new(term, format!("old({label})"))
             }
             Kind::Default if self.write.is_none() => {
-                if args[1].kind() != Kind::Value {
+                if !args[1].is_atom() {
                     return None;
                 }
                 let key = &args[0];
-                let field = key.op.trim_start_matches('#');
-                if c.storage.get(field)?.class == StorageClass::Temporary {
+                let (field, slot) = key.storage();
+                if slot.class == StorageClass::Temporary {
                     return None;
                 }
                 let (loc, label) = self.location(c, env, field, &key.args)?;
@@ -1559,14 +1575,13 @@ impl Summary {
                     },
                 }
             }
-            Kind::Checked | Kind::Compare
-                if matches!(op, "+" | "-" | "*" | "<" | ">" | "<=" | ">=" | "==" | "!=") =>
-            {
+            Kind::Checked(Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul)
+            | Kind::Compare(_) => {
                 let x = self.expr(c, env, &args[0])?;
                 let y = self.expr(c, env, &args[1])?;
                 let text = format!("({} {op} {})", x.text, y.text);
                 let term = Term::Binary(op.into(), Box::new(x.term), Box::new(y.term.clone()));
-                if e.kind() == Kind::Checked {
+                if matches!(e.kind, Kind::Checked(_)) {
                     let t = typ(e);
                     self.add(
                         format!("fits({t}, {text})"),
@@ -1576,30 +1591,36 @@ impl Summary {
                         },
                     );
                 }
-                let origin = match (op, x.origin, y.origin) {
-                    ("+", Origin::ZeroDefault(loc), Origin::Nonnegative) => Origin::Increment {
+                let origin = match (&e.kind, x.origin, y.origin) {
+                    (
+                        Kind::Checked(Arithmetic::Add),
+                        Origin::ZeroDefault(loc),
+                        Origin::Nonnegative,
+                    ) => Origin::Increment {
                         loc,
                         delta: y.term,
                         amount_text: y.text,
                         constant: None,
                     },
-                    ("+", Origin::ZeroDefault(loc), Origin::Constant(positive)) => {
-                        Origin::Increment {
-                            loc,
-                            delta: y.term,
-                            amount_text: y.text,
-                            constant: Some(positive),
-                        }
-                    }
+                    (
+                        Kind::Checked(Arithmetic::Add),
+                        Origin::ZeroDefault(loc),
+                        Origin::Constant(positive),
+                    ) => Origin::Increment {
+                        loc,
+                        delta: y.term,
+                        amount_text: y.text,
+                        constant: Some(positive),
+                    },
                     _ => Origin::Other,
                 };
                 Value { text, origin, term }
             }
-            Kind::LocalCall => {
-                let f = c.functions.iter().find(|f| f.name == op[1..])?;
+            Kind::LocalCall(id) => {
+                let f = &c.functions[id.0];
                 let mut locals = Env::new();
-                for ((p, _), a) in f.params.iter().zip(args) {
-                    locals.insert(p.clone(), self.expr(c, env, a)?);
+                for a in args {
+                    locals.push(self.expr(c, env, a)?);
                 }
                 self.body(c, f, locals)?
             }
@@ -1639,24 +1660,14 @@ impl Summary {
     }
 
     fn body(&mut self, c: &Contract, f: &Func, mut env: Env) -> Option<Value> {
-        let mut body = crate::spec::without_renewal(&f.body);
-        // Only drop a renewal whose key and lifetime have no effects.
-        let dropped = &f.body[..f.body.len() - body.len()];
+        let body = crate::spec::without_renewal(f);
         use StmtKind::*;
-        if !statements(dropped).all(|s| match &s.kind {
-            Extend { .. } => s.expressions().all(skippable),
-            If { condition, .. } => condition.args.iter().all(skippable),
-            Let { value, .. } => value.args.iter().all(skippable),
-            _ => false,
-        }) {
-            body = f.body.as_slice().into();
-        }
         for stmt in body.iter() {
             self.budget = self.budget.checked_sub(1)?;
             match &stmt.kind {
-                Let { name, value, .. } => {
+                Let { value, .. } => {
                     let x = self.expr(c, &env, value)?;
-                    env.insert(name.clone(), x);
+                    env.push(x);
                 }
                 Return(value) => return self.expr(c, &env, value),
                 Check { condition, .. } => {
@@ -1692,10 +1703,11 @@ impl Summary {
                     self.auth_count += 1;
                 }
                 Write {
-                    name: n,
+                    target,
                     keys,
                     value: rhs,
-                } if self.write.is_none() && c.storage[n].class != StorageClass::Temporary => {
+                } if self.write.is_none() && target.slot.class != StorageClass::Temporary => {
+                    let n = &target.name;
                     let (loc, label) = self.location(c, &env, n, keys)?;
                     let x = self.expr(c, &env, rhs)?;
                     if self.write.is_some() {
@@ -1791,14 +1803,12 @@ impl Summary {
                         self.event_topics.push(topic.op.clone());
                     }
                 }
-                Extend { name, .. }
-                    if name == "instance"
-                        && stmt.expressions().all(|x| x.kind() == Kind::Value) => {}
-                Do(value) | Discard(value) if value.kind() == Kind::LocalCall => {
+                Extend { target: None, .. } if stmt.expressions().all(Expr::is_atom) => {}
+                Do(value) | Discard(value) if matches!(value.kind, Kind::LocalCall(_)) => {
                     self.expr(c, &env, value)?;
                 }
                 Do(value) | Discard(value)
-                    if value.kind() == Kind::Call && value.args.iter().all(skippable) =>
+                    if matches!(value.kind, Kind::Call(_)) && value.args.iter().all(skippable) =>
                 {
                     self.external = true
                 }
@@ -1815,18 +1825,15 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         if !integer(t) && !matches!(t.as_str(), "Address" | "bool") {
             return None;
         }
-        env.insert(
-            p.clone(),
-            Value {
-                term: Term::Param(p.clone()),
-                text: requirement(&Term::Param(p.clone()), false),
-                origin: if t.starts_with('u') {
-                    Origin::Nonnegative
-                } else {
-                    Origin::Other
-                },
+        env.push(Value {
+            term: Term::Param(p.clone()),
+            text: requirement(&Term::Param(p.clone()), false),
+            origin: if t.starts_with('u') {
+                Origin::Nonnegative
+            } else {
+                Origin::Other
             },
-        );
+        });
     }
     let mut summary = Summary {
         budget: 128,
@@ -1977,12 +1984,11 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 g.public && g.name == "paused" && g.params.is_empty() && g.output == "bool"
             })?;
             let result = single_return(&getter.body)?;
-            if result.op != "read-default:" {
+            if result.kind != Kind::Default {
                 return None;
             }
             let read = &result.args;
-            let n = read[0].op.trim_start_matches('#');
-            let storage = c.storage.get(n)?;
+            let (n, storage) = read[0].storage();
             if !storage.indices.is_empty()
                 || storage.class == StorageClass::Temporary
                 || read[1].op != "false"

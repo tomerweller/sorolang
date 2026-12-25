@@ -2,7 +2,7 @@
 //! host calls or effects survive this boundary.
 use crate::{
     Result,
-    ir::{Type, integer},
+    ir::{Contract, Expr as CheckedExpr, Func, Kind, LocalId, Op, Stmt, StorageRef, Type, integer},
     syntax::*,
 };
 use std::{borrow::Cow, collections::BTreeMap};
@@ -11,40 +11,82 @@ use std::{borrow::Cow, collections::BTreeMap};
 /// `if exists k { extend k ... }` before reading it, or
 /// `let v = read k; if is_some(v) { extend k ... }; return v ?? default`.
 /// Show either body as if it only read the entry.
-pub(crate) fn without_renewal(body: &[Stmt]) -> Cow<'_, [Stmt]> {
+pub(crate) fn without_renewal(f: &Func) -> Cow<'_, [Stmt]> {
     use StmtKind::*;
-    fn renewal(stmt: &Stmt) -> Option<&Expr> {
-        if let If {
+    // The guard, extension and returned read must all address the same entry.
+    // A well-typed key or TTL can call a helper that changes storage or
+    // requires authorization. Check all discarded operands, including nested ones.
+    fn same_entry(read: &CheckedExpr, target: &StorageRef, keys: &[CheckedExpr]) -> bool {
+        matches!(&read.kind, Kind::Read {slot, ..} if std::sync::Arc::ptr_eq(slot, &target.slot))
+            && read.args.len() == keys.len()
+            && read.args.iter().zip(keys).all(|(a, b)| {
+                a.args.is_empty()
+                    && b.args.is_empty()
+                    && a.kind == b.kind
+                    && match a.kind {
+                        Kind::Local(_) => true,
+                        Kind::Literal => a.op == b.op,
+                        _ => false,
+                    }
+            })
+    }
+    fn renewal(stmt: &Stmt, read: &CheckedExpr, bound: Option<&CheckedExpr>) -> bool {
+        let If {
             condition,
             then_body,
             else_body: None,
         } = &stmt.kind
-            && let [renew] = then_body.as_slice()
-            && matches!(renew.kind, Extend { .. })
-        {
-            Some(condition)
-        } else {
-            None
+        else {
+            return false;
+        };
+        let [extend] = then_body.as_slice() else {
+            return false;
+        };
+        let Extend {
+            target: Some(target),
+            keys,
+            ttl,
+        } = &extend.kind
+        else {
+            return false;
+        };
+        if !ttl.iter().all(crate::guarantees::skippable) || !same_entry(read, target, keys) {
+            return false;
+        }
+        match (bound, &condition.kind, condition.args.as_slice()) {
+            (None, Kind::Builtin(Op::Present), [key]) => same_entry(key, target, keys),
+            (Some(source), Kind::Builtin(Op::IsSome), [arg]) => {
+                arg.kind == source.kind && arg.args.is_empty()
+            }
+            _ => false,
         }
     }
+    let body = f.body.as_slice();
     match body {
-        [guard, rest @ ..] if renewal(guard).is_some_and(|e| e.op == "exists:") => rest.into(),
+        [guard, ret]
+            if let Return(result) = &ret.kind
+                && result.kind == Kind::Default
+                && let [read, _] = result.args.as_slice()
+                && renewal(guard, read, None) =>
+        {
+            body[1..].into()
+        }
         [bind, guard, ret]
-            if let Let { name, value, .. } = &bind.kind
-                && value.op == "read:"
-                && let Some(test) = renewal(guard)
-                && test.op == "@is_some"
-                && test.args[0].op == *name
+            if let Let { value, .. } = &bind.kind
+                && value.kind == Kind::Builtin(Op::Optional)
+                && let [read] = value.args.as_slice()
                 && let Return(result) = &ret.kind
-                && result.op == "default:"
-                && result.args[0].op == *name =>
+                && result.kind == Kind::Builtin(Op::OrElse)
+                && let [source, fallback] = result.args.as_slice()
+                && source.kind == Kind::Local(LocalId(f.params.len()))
+                && source.args.is_empty()
+                && fallback.is_atom()
+                && renewal(guard, read, Some(source)) =>
         {
             let mut result = result.clone();
             result.op = "read-default:".into();
-            result.args[0] = value.args[0].clone();
-            if let Some(info) = &mut result.info {
-                info.kind = crate::ir::Kind::Default;
-            }
+            result.args[0] = read.clone();
+            result.kind = Kind::Default;
             vec![Stmt {
                 at: ret.at,
                 kind: Return(result),
@@ -432,35 +474,42 @@ impl Context<'_> {
             .iter()
             .find(|f| f.public && f.name == name)
             .ok_or_else(bad)?;
-        let body = without_renewal(&f.body);
+        let body = without_renewal(f);
         let result = single_return(&body).ok_or_else(bad)?;
-        if result.op != "read-default:" || f.params.len() != e.args.len() {
+        let [target, fallback] = result.args.as_slice() else {
             return Err(bad());
-        }
-        let target = &result.args[0];
-        let fallback = &result.args[1];
-        if target.args.len() != f.params.len()
+        };
+        if result.kind != Kind::Default
+            || !matches!(target.kind, Kind::Read { .. })
+            || f.params.len() != e.args.len()
+            || target.args.len() != f.params.len()
             || !target
                 .args
                 .iter()
-                .zip(&f.params)
-                .all(|(k, (p, _))| k.op == *p && k.args.is_empty())
+                .enumerate()
+                .all(|(i, k)| k.kind == Kind::Local(LocalId(i)) && k.args.is_empty())
+            || fallback.kind != Kind::Literal
+            || !fallback.args.is_empty()
             || !matches!(fallback.op.as_str(), "true" | "false")
                 && !fallback.op.starts_with(|c: char| c.is_ascii_digit())
         {
             return Err(bad());
         }
-        let (ty, mut read) = self.read(
-            e.at,
-            old,
-            target.op.trim_start_matches('#'),
-            &e.args,
-            Some(fallback),
-        )?;
-        if let Term::Read { getter, .. } = &mut read {
-            *getter = Some(name.into());
-        }
-        Ok((ty, read))
+        let (field, slot) = target.storage();
+        let keys = self.storage_keys(e.at, old, field, &e.args)?;
+        // The getter's literal has already been checked against the slot.
+        // Specification integers use mathematical digits without a suffix.
+        let literal = fallback.op.trim_end_matches(fallback.ty.as_str());
+        Ok((
+            sort(&slot.ty, e.at)?,
+            Term::Read {
+                old,
+                name: field.into(),
+                getter: Some(name.into()),
+                keys,
+                default: Some(Box::new(Term::Literal(literal.into()))),
+            },
+        ))
     }
 
     fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
@@ -651,7 +700,6 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         args: vec![],
         at: transfer.at,
         annotation: None,
-        info: None,
     };
     let supply = |old| ctx.expect(&getter, old, Sort::Int).ok().map(Box::new);
     let (Some(before), Some(after), Some(now)) = (supply(true), supply(false), supply(false))
@@ -713,11 +761,9 @@ fn fungible(c: &Contract, checked: &mut Checked) {
             args: vec![],
             at: mint.at,
             annotation: None,
-            info: None,
         }],
         at: mint.at,
         annotation: None,
-        info: None,
     };
     let credit = |view: &Expr| {
         let before = ctx.expect(view, true, Sort::Int).ok()?;
