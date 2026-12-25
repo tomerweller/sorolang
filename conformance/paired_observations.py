@@ -217,8 +217,6 @@ def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False, p
     # The host reports budget flags for the top-level invocation. The
     # protected wrapper itself consumes CPU and memory on each host.
     costs = probe or pair.costs
-    a.check(label, costs.soro, limits, deployment)
-    b.check(label, costs.sdk, limits, deployment)
     if probe:
         for child, outer in ((pair.costs.soro, probe.soro), (pair.costs.sdk, probe.sdk)):
             # Probe.protected only authorizes the account. Its footprint
@@ -226,6 +224,8 @@ def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False, p
             require(child[0] < outer[0] and child[1] < outer[1]
                     and all(c <= p for c, p in zip(child[2:], outer[2:], strict=True)),
                     f"callback outside probe: {label}")
+    a.check(label, costs.soro, limits, deployment)
+    b.check(label, costs.sdk, limits, deployment)
     if upgrade:
         # check_chain paired only the first Bytes32 argument in this position.
         def rest(side, digest):

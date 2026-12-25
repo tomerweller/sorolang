@@ -521,6 +521,10 @@ class PairedEvidence(unittest.TestCase):
         obs = observation(args=vec(pairs(b"a", b"b")))
         inputs, before = obs["inputs"], obs["before"]
         obs["events"] = [encoded(vec(POOL, vec(opaque(15, b"transfer")), VOID))]
+        obs["after"] = before
+        for values in self.rows[2]["costs"].values():
+            values[7] = 72
+            values[12] += 352
         self.rows[2].update(soro=obs, sdk=obs)
         self.read()
 
@@ -783,6 +787,14 @@ class PairedEvidence(unittest.TestCase):
             call["inputs"].update(target=probe, auth_mode="enforcing", auth_entries=[entry])
             call.update(before=deepcopy(deploy["after"]), after=deepcopy(deploy["after"]))
             if i == 0:
+                # Use the measured vectors: the outer invocation writes a
+                # temporary nonce in addition to the callback's own work.
+                row["costs"] = dict(
+                    soro=[277686, 301515, 0, 5, 1, 0, 352, 0, 1015560, 1, 0, 0, 16897, 12338, 0, 1028],
+                    sdk=[422463, 1353980, 0, 5, 1, 0, 352, 0, 1015560, 1, 0, 0, 16998, 12338, 0, 1028])
+                row["probe"] = dict(
+                    soro=[383669, 383110, 0, 8, 2, 0, 424, 0, 1015560, 1, 7200, 1, 23673, 12338, 2577, 1028],
+                    sdk=[528446, 1435575, 0, 8, 2, 0, 424, 0, 1015560, 1, 7200, 1, 23774, 12338, 2577, 1028])
                 call["auth"] = [[encoded(account), encoded(xdr(entry)[-104:])]]
                 key = u32(6) + account + u32(21) + (1).to_bytes(8, "big") + u32(0)
                 call["after"]["storage"].append([encoded(key), encoded(VOID), 100])
@@ -794,7 +806,9 @@ class PairedEvidence(unittest.TestCase):
 
     def test_callback_must_fit_inside_the_metered_probe_on_each_host(self):
         self.callbacks()
-        with patch.dict(self.rows[2]["probe"], sdk=self.rows[2]["probe"]["sdk"][:12] + [148, 0, 0, 0]):
+        invalid = self.rows[2]["probe"]["sdk"].copy()
+        invalid[12] += 1
+        with patch.dict(self.rows[2]["probe"], sdk=invalid):
             with self.assertRaisesRegex(ValueError, "probe sdk Costs.*wrong fees"):
                 self.read()
         for row in self.rows[2:-1:2]:
@@ -828,7 +842,7 @@ class PairedEvidence(unittest.TestCase):
         row["probe"]["soro"][3] = 5
         for metric in range(2, 12):
             child = row["costs"]["sdk"].copy()
-            child[metric] += 1
+            child[metric] = row["probe"]["sdk"][metric] + 1
             with self.subTest(metric=metric), patch.dict(row["costs"], sdk=child):
                 with self.assertRaisesRegex(ValueError, "callback outside probe"):
                     self.read()
@@ -1192,7 +1206,9 @@ class PairedEvidence(unittest.TestCase):
         for bad in [[], [[wrong_key, value, ttl]], [[key, value, 1]], [[key, encoded(addr(1)), ttl]]]:
             with patch.dict(call["after"], storage=rest + bad), self.assertRaisesRegex(ValueError, "nonce"):
                 self.read()
-        for state in (call["before"], self.rows[1]["soro"]["after"], self.rows[1]["sdk"]["after"]):
-            state["storage"].append(nonce)
+        call["before"]["storage"].append(nonce)
+        for side in ("soro", "sdk"):
+            for state in ("before", "after"):
+                self.rows[1][side][state]["storage"].append(nonce)
         with self.assertRaisesRegex(ValueError, "nonce"):
             self.read()

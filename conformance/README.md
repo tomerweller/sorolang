@@ -218,12 +218,17 @@ protocols independently: 30 for Stellar, 28 for its Groth16 and Privacy
 Pools contracts and OpenZeppelin, and 26 for the v1 upgrade companion.
 Reading a journal requires Cargo. The reader runs the locked
 [Rust helper](paired_evidence.rs) once on the distinct typed values from
-the decoded observations. It uses the pinned host to decode XDR and
-recompute all four fee and rent fields from the resource counters,
+the decoded observations. It uses the pinned host to convert XDR values,
+check symbol syntax and map ordering, and recompute all four fee and rent fields,
 including for probes, diagnostics, failed calls and CPU-only comparisons.
 Each side must report positive memory, at least the CPU charge for one
 VM invocation and ledger reads for both instance and code. Restored
 entries count as disk reads. Zero is valid for unused resources such as rent.
+The reader also derives minimum event bytes, reads, writes and rent from
+committed effects. A deleted entry needs a write slot but no final bytes;
+a TTL extension alone can incur rent without a write. These lower bounds
+check consistency. Only a successful paired execution measures work that
+leaves no visible change, including reads and rolled-back writes.
 
 [Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites,
 the Votes facade and the protocol-26 v1 companion. The v1 entry in
@@ -275,8 +280,9 @@ upgrade destinations use the Soro role. Both actual upgrade arguments are
 retained. On failure the reader requires `rollback`, unchanged snapshots,
 no upgrade and no committed events. The modular account observation
 describes the `protected` envelope. The reader checks its budget flags
-against `probe` and requires the callback CPU and memory in `costs` to be
-strictly lower on each host. It checks the probe target, deployed account,
+against `probe`. Each host's callback must use strictly less CPU and memory
+than its enclosing invocation and fit within every other counter. Shared
+ledger accesses count once. The reader checks the probe target, deployed account,
 delegated credentials and authenticated invocation for the success and
 both rejections.
 
