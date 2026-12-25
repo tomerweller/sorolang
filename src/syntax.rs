@@ -51,11 +51,134 @@ pub struct Expr {
 
 #[derive(Clone, Debug)]
 pub struct Stmt {
-    pub annotation: Option<String>,
-    pub op: String,
-    pub name: String,
-    pub args: Vec<Expr>,
     pub at: usize,
+    pub kind: StmtKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    Let {
+        name: String,
+        annotation: Option<String>,
+        value: Expr,
+    },
+    Discard(Expr),
+    Do(Expr),
+    Return(Expr),
+    If {
+        condition: Expr,
+        then_body: Vec<Stmt>,
+        // An explicit empty else still has a WASM instruction and a policy lock entry.
+        else_body: Option<Vec<Stmt>>,
+    },
+    Check {
+        condition: Expr,
+        error: String,
+    },
+    Auth {
+        principal: Expr,
+        scope: Option<Vec<Expr>>,
+    },
+    Write {
+        name: String,
+        keys: Vec<Expr>,
+        value: Expr,
+    },
+    Delete {
+        name: String,
+        keys: Vec<Expr>,
+    },
+    Extend {
+        name: String,
+        keys: Vec<Expr>,
+        ttl: [Expr; 2],
+    },
+    Emit {
+        event: Option<String>,
+        args: Vec<Expr>,
+    },
+}
+
+#[derive(Clone)]
+pub struct Guard {
+    pub at: usize,
+    pub condition: Expr,
+    pub error: String,
+}
+
+impl Stmt {
+    /// Direct operands in source order. For an if this is just the condition.
+    pub fn expressions(&self) -> impl Iterator<Item = &Expr> {
+        use StmtKind::*;
+        use std::slice::from_ref;
+        let (first, rest): (&[Expr], &[Expr]) = match &self.kind {
+            Let { value, .. } | Discard(value) | Do(value) | Return(value) => {
+                (from_ref(value), &[])
+            }
+            If { condition, .. } | Check { condition, .. } => (from_ref(condition), &[]),
+            Auth { principal, scope } => {
+                (from_ref(principal), scope.as_deref().unwrap_or_default())
+            }
+            Write { keys, value, .. } => (keys, from_ref(value)),
+            Delete { keys, .. } => (keys, &[]),
+            Extend { keys, ttl, .. } => (keys, ttl),
+            Emit { args, .. } => (args, &[]),
+        };
+        first.iter().chain(rest)
+    }
+
+    pub fn expressions_mut(&mut self) -> impl Iterator<Item = &mut Expr> {
+        use StmtKind::*;
+        use std::slice::from_mut;
+        let (first, rest): (&mut [Expr], &mut [Expr]) = match &mut self.kind {
+            Let { value, .. } | Discard(value) | Do(value) | Return(value) => {
+                (from_mut(value), &mut [])
+            }
+            If { condition, .. } | Check { condition, .. } => (from_mut(condition), &mut []),
+            Auth { principal, scope } => (
+                from_mut(principal),
+                scope.as_deref_mut().unwrap_or_default(),
+            ),
+            Write { keys, value, .. } => (keys, from_mut(value)),
+            Delete { keys, .. } => (keys, &mut []),
+            Extend { keys, ttl, .. } => (keys, ttl),
+            Emit { args, .. } => (args, &mut []),
+        };
+        first.iter_mut().chain(rest)
+    }
+}
+
+/// A body consisting solely of an unconditional return.
+pub fn single_return(body: &[Stmt]) -> Option<&Expr> {
+    let [stmt] = body else { return None };
+    match &stmt.kind {
+        StmtKind::Return(value) => Some(value),
+        _ => None,
+    }
+}
+
+/// Visit every statement in source order, including both arms of each if.
+pub fn statements(body: &[Stmt]) -> impl Iterator<Item = &Stmt> {
+    let mut blocks = vec![body.iter()];
+    std::iter::from_fn(move || {
+        loop {
+            if let Some(stmt) = blocks.last_mut()?.next() {
+                if let StmtKind::If {
+                    then_body,
+                    else_body,
+                    ..
+                } = &stmt.kind
+                {
+                    if let Some(otherwise) = else_body {
+                        blocks.push(otherwise.iter());
+                    }
+                    blocks.push(then_body.iter());
+                }
+                return Some(stmt);
+            }
+            blocks.pop();
+        }
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -79,6 +202,10 @@ pub struct Func {
 }
 
 impl Func {
+    pub fn expressions(&self) -> impl Iterator<Item = &Expr> {
+        statements(&self.body).flat_map(Stmt::expressions)
+    }
+
     pub fn same_signature(&self, other: &Self) -> bool {
         self.name == other.name && self.params == other.params && self.output == other.output
     }
@@ -163,7 +290,7 @@ pub struct Export {
 #[derive(Default, Clone)]
 pub struct Contract {
     pub sdk_linker: bool,
-    pub boundaries: BTreeMap<String, Vec<(String, Option<Stmt>)>>,
+    pub boundaries: BTreeMap<String, Vec<(String, Option<Guard>)>>,
     pub spec: Option<Spec>,
     pub exports_sep41: bool,
     pub constants: BTreeMap<String, String>,
@@ -181,7 +308,7 @@ pub struct Contract {
     pub exports: Vec<Export>,
     pub error_docs: Vec<Export>,
     pub policies:
-        std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<Stmt>>>,
+        std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<Guard>>>,
     pub functions: Vec<Func>,
     pub interfaces: std::collections::BTreeMap<String, Func>,
     pub storage: std::collections::BTreeMap<String, Storage>,
@@ -848,44 +975,45 @@ impl<'a> Parser<'a> {
         }
         Ok(checks)
     }
-    // Balanced markers keep every branch visible to module expansion and
-    // effect analysis, including branches never taken at runtime.
-    fn block(&mut self, body: &mut Vec<Stmt>, depth: usize) -> Result<()> {
+    fn block(&mut self, depth: usize) -> Result<Vec<Stmt>> {
         if depth > 32 {
             return Err((self.at(), "statement nesting too deep".into()));
         }
         self.need("{")?;
+        let mut body = vec![];
         while !self.eat("}") {
-            if self.eat("if") {
-                self.conditional(body, depth)?;
+            body.push(if self.eat("if") {
+                self.conditional(depth)?
             } else {
-                body.push(self.statement()?);
-            }
+                let at = self.at();
+                Stmt {
+                    at,
+                    kind: self.statement(at)?,
+                }
+            });
             self.terminate()?;
         }
-        Ok(())
+        Ok(body)
     }
-    fn conditional(&mut self, body: &mut Vec<Stmt>, depth: usize) -> Result<()> {
+    fn conditional(&mut self, depth: usize) -> Result<Stmt> {
         let at = self.at();
-        let marker = |op: &str, args| Stmt {
-            annotation: None,
-            op: op.into(),
-            args,
-            at,
-            name: String::new(),
+        let condition = self.expr(0)?;
+        let then_body = self.block(depth + 1)?;
+        let else_body = if !self.eat("else") {
+            None
+        } else if self.eat("if") {
+            Some(vec![self.conditional(depth + 1)?])
+        } else {
+            Some(self.block(depth + 1)?)
         };
-        body.push(marker("$if", vec![self.expr(0)?]));
-        self.block(body, depth + 1)?;
-        if self.eat("else") {
-            body.push(marker("$else", vec![]));
-            if self.eat("if") {
-                self.conditional(body, depth + 1)?;
-            } else {
-                self.block(body, depth + 1)?;
-            }
-        }
-        body.push(marker("$end", vec![]));
-        Ok(())
+        Ok(Stmt {
+            at,
+            kind: StmtKind::If {
+                condition,
+                then_body,
+                else_body,
+            },
+        })
     }
     fn failure_target(&mut self) -> Result<String> {
         if self.token().starts_with('"') {
@@ -900,85 +1028,42 @@ impl<'a> Parser<'a> {
             self.error_case()
         }
     }
-    fn statement(&mut self) -> Result<Stmt> {
-        let at = self.at();
+    fn statement(&mut self, at: usize) -> Result<StmtKind> {
+        use StmtKind::*;
         if self.token() == "authorize" && self.tokens[self.pos + 1].0 == "call" {
             self.pos += 1;
             let call = self.expr(0)?;
             if !call.op.starts_with("call:") {
                 return Err((at, "expected a typed subcall".into()));
             }
-            return Ok(Stmt {
-                annotation: None,
-                op: "do".into(),
-                name: String::new(),
-                args: vec![Expr::node(at, "authorize:", vec![call])],
-                at,
-            });
+            return Ok(Do(Expr::node(at, "authorize:", vec![call])));
         }
         if self.token() == "upgrade" && self.tokens[self.pos + 1].0 != "(" {
             self.pos += 1;
-            return Ok(Stmt {
-                annotation: None,
-                op: "do".into(),
-                name: String::new(),
-                args: vec![Expr::node(at, "upgrade:", vec![self.expr(0)?])],
-                at,
-            });
+            return Ok(Do(Expr::node(at, "upgrade:", vec![self.expr(0)?])));
         }
         if matches!(self.token(), "call" | "host" | "interop") {
-            return Ok(Stmt {
-                annotation: None,
-                op: "do".into(),
-                name: String::new(),
-                args: vec![self.expr(0)?],
-                at,
-            });
+            return Ok(Do(self.expr(0)?));
         }
         let op = self.ident()?;
         if self.eat(".") {
             let method = self.ident()?;
-            let call = Expr {
-                op: format!("@{op}.{method}"),
-                args: self.args()?,
-                at,
-                info: None,
-            };
-            return Ok(Stmt {
-                annotation: None,
-                op: "do".into(),
-                name: String::new(),
-                args: vec![call],
-                at,
-            });
+            return Ok(Do(Expr::node(at, format!("@{op}.{method}"), self.args()?)));
         }
-        let mut name = String::new();
-        let mut annotation = None;
-        match op.as_str() {
+        Ok(match op.as_str() {
             "check" => {
-                let args = vec![self.expr(0)?];
+                let condition = self.expr(0)?;
                 self.need("else")?;
-                let name = self.failure_target()?;
-                return Ok(Stmt {
-                    annotation: None,
-                    op,
-                    name,
-                    args,
-                    at,
-                });
-            }
-            "emit" => {
-                if self.token() != "(" {
-                    name = self.ident()?;
-                    let args = self.args()?;
-                    return Ok(Stmt {
-                        annotation: None,
-                        op,
-                        name,
-                        args,
-                        at,
-                    });
+                Check {
+                    condition,
+                    error: self.failure_target()?,
                 }
+            }
+            "emit" if self.token() != "(" => Emit {
+                event: Some(self.ident()?),
+                args: self.args()?,
+            },
+            "emit" => {
                 self.need("(")?;
                 self.need("topics")?;
                 self.need(":")?;
@@ -1006,88 +1091,56 @@ impl<'a> Parser<'a> {
                     });
                 }
                 self.need(")")?;
-                return Ok(Stmt {
-                    annotation: None,
-                    op,
-                    name,
-                    args,
-                    at,
-                });
+                Emit { event: None, args }
             }
-            "delete" | "extend" => {
-                name = self.ident()?;
-                let mut args = self.indices()?;
-                if op == "extend" {
-                    self.need("to")?;
-                    args.push(self.expr(0)?);
-                    self.need("threshold")?;
-                    args.push(self.expr(0)?);
-                }
-                return Ok(Stmt {
-                    annotation: None,
-                    op,
+            "delete" => Delete {
+                name: self.ident()?,
+                keys: self.indices()?,
+            },
+            "extend" => {
+                let name = self.ident()?;
+                let keys = self.indices()?;
+                self.need("to")?;
+                let target = self.expr(0)?;
+                self.need("threshold")?;
+                Extend {
                     name,
-                    args,
-                    at,
-                });
+                    keys,
+                    ttl: [target, self.expr(0)?],
+                }
             }
             _ if self.token() == "(" && !matches!(op.as_str(), "return" | "auth" | "let") => {
-                let call = Expr {
-                    op: format!("@{op}"),
-                    args: self.args()?,
-                    at,
-                    info: None,
-                };
-                return Ok(Stmt {
-                    annotation: None,
-                    op: "do".into(),
-                    name,
-                    args: vec![call],
-                    at,
-                });
+                Do(Expr::node(at, format!("@{op}"), self.args()?))
             }
             "auth" => {
-                let mut args = vec![self.expr(0)?];
-                if self.eat("for") {
-                    name = "scoped".into();
-                    args.extend(self.args()?);
-                }
-                return Ok(Stmt {
-                    annotation: None,
-                    op,
-                    name,
-                    args,
-                    at,
-                });
+                let principal = self.expr(0)?;
+                let scope = self.eat("for").then(|| self.args()).transpose()?;
+                Auth { principal, scope }
             }
             "let" => {
-                name = self.ident()?;
-                annotation = self.binding_type()?;
+                let name = self.ident()?;
+                let annotation = self.binding_type()?;
                 self.need("=")?;
+                Let {
+                    name,
+                    annotation,
+                    value: self.expr(0)?,
+                }
             }
-            "return" => {}
+            "return" => Return(self.expr(0)?),
             "_" => {
                 self.need("=")?;
-                return Ok(Stmt {
-                    annotation: None,
-                    op: "discard".into(),
-                    name,
-                    args: vec![self.expr(0)?],
-                    at,
-                });
+                Discard(self.expr(0)?)
             }
             "write" => {
-                let slot = self.ident()?;
-                let mut args = self.indices()?;
+                let name = self.ident()?;
+                let keys = self.indices()?;
                 self.need("=")?;
-                args.push(self.expr(0)?);
-                return Ok(Stmt {
-                    annotation: None,
-                    op: "write".into(),
-                    name: slot,
-                    args,
-                    at,
-                });
+                Write {
+                    name,
+                    keys,
+                    value: self.expr(0)?,
+                }
             }
             _ => {
                 return Err((
@@ -1095,13 +1148,6 @@ impl<'a> Parser<'a> {
                     "expected statement; use `write slot = value` for storage".into(),
                 ));
             }
-        }
-        Ok(Stmt {
-            annotation,
-            op,
-            name,
-            args: vec![self.expr(0)?],
-            at,
         })
     }
 }

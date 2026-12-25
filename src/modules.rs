@@ -70,9 +70,31 @@ fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
 
 type Methods = BTreeMap<String, BTreeMap<String, String>>;
 
+fn visit_mut(
+    body: &mut [Stmt],
+    nested: bool,
+    visit: &mut impl FnMut(&mut Stmt, bool) -> Result<()>,
+) -> Result<()> {
+    for stmt in body {
+        visit(stmt, nested)?;
+        if let StmtKind::If {
+            then_body,
+            else_body,
+            ..
+        } = &mut stmt.kind
+        {
+            visit_mut(then_body, true, visit)?;
+            if let Some(otherwise) = else_body {
+                visit_mut(otherwise, true, visit)?;
+            }
+        }
+    }
+    Ok(())
+}
+
 // Resolve before merging the parent's declarations. Keep policy metadata
 // and the inserted runtime check bound to the same defining enum.
-fn bind_module_errors(c: &mut Contract) {
+fn bind_module_errors(c: &mut Contract) -> Result<()> {
     fn bind(errors: &Errors, name: &mut String) {
         if !name.contains('.')
             && let Ok(Some((id, _))) = errors.resolve(name)
@@ -92,20 +114,22 @@ fn bind_module_errors(c: &mut Contract) {
         }
     }
     for f in &mut c.functions {
-        for stmt in &mut f.body {
-            if stmt.op == "check" {
-                bind(&c.errors, &mut stmt.name);
+        visit_mut(&mut f.body, false, &mut |stmt, _| {
+            if let StmtKind::Check { error, .. } = &mut stmt.kind {
+                bind(&c.errors, error);
             }
-            for arg in &mut stmt.args {
+            for arg in stmt.expressions_mut() {
                 expression(&c.errors, arg);
             }
-        }
+            Ok(())
+        })?;
     }
     for (_, rule) in c.boundaries.values_mut().flatten() {
         if let Some(guard) = rule {
-            bind(&c.errors, &mut guard.name);
+            bind(&c.errors, &mut guard.error);
         }
     }
+    Ok(())
 }
 
 fn resolve_calls(e: &mut Expr, modules: &Methods) -> Result<()> {
@@ -182,7 +206,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         // Check in the defining scope before merging names. Parent declarations
         // must never supply an undeclared dependency or mask a bad binding.
         crate::ir::check(m.clone()).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
-        bind_module_errors(&mut m);
+        bind_module_errors(&mut m)?;
         for (id, (export, found)) in &mut overrides {
             if m.errors.get(id).is_some() {
                 if *found || export.module != alias {
@@ -293,22 +317,20 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             ));
         }
         let mut initialized = existing || !m.functions.iter().any(|f| f.name == "__constructor");
+        let init = format!("@{alias}.init");
         for f in &mut c.functions[..parent_count] {
-            let mut depth = 0;
-            for s in &mut f.body {
-                match s.op.as_str() {
-                    "$if" => depth += 1,
-                    "$end" => depth -= 1,
-                    _ => {}
-                }
-                if s.op == "do" && s.args[0].op == format!("@{alias}.init") {
-                    if f.name != "__constructor" || initialized || depth != 0 {
+            visit_mut(&mut f.body, false, &mut |s, nested| {
+                if let StmtKind::Do(call) = &mut s.kind
+                    && call.op == init
+                {
+                    if f.name != "__constructor" || initialized || nested {
                         return Err((s.at, "module initialization only once in init".into()));
                     }
-                    s.args[0].op = format!("@{}", names.functions["__constructor"].0);
+                    call.op = format!("@{}", names.functions["__constructor"].0);
                     initialized = true;
                 }
-            }
+                Ok(())
+            })?;
         }
         if !initialized {
             return Err((at, format!("missing {alias}.init in constructor")));
@@ -321,17 +343,19 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             if f.public && original != "__constructor" {
                 calls.insert(original.clone(), format!("@{}", f.name));
             }
-            for s in &mut f.body {
+            visit_mut(&mut f.body, false, &mut |s, _| {
+                use StmtKind::*;
                 s.at = at;
-                if matches!(s.op.as_str(), "write" | "delete" | "extend")
-                    && let Some(n) = names.values.get(&s.name)
+                if let Write { name, .. } | Delete { name, .. } | Extend { name, .. } = &mut s.kind
+                    && let Some(n) = names.values.get(name)
                 {
-                    s.name = n.clone()
+                    name.clone_from(n);
                 }
-                for e in &mut s.args {
+                for e in s.expressions_mut() {
                     rename(e, &names, at, f.imported)
                 }
-            }
+                Ok(())
+            })?;
             if f.public && !f.view && original != "__constructor" {
                 let rule = rules
                     .remove(&original)
@@ -341,13 +365,22 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                     .or_default()
                     .push((format!("{alias}.{original}"), rule.clone()));
                 if let Some(guard) = rule {
-                    let expr = &guard.args[0];
+                    let expr = &guard.condition;
                     let predicate = if expr.op == "!" { &expr.args[0] } else { expr };
                     if !predicate.args.is_empty() {
                         return Err((at, "guard needs a zero-argument view predicate".into()));
                     }
                     predicates.push((at, predicate.op.clone()));
-                    f.body.insert(0, guard);
+                    f.body.insert(
+                        0,
+                        Stmt {
+                            at: guard.at,
+                            kind: StmtKind::Check {
+                                condition: guard.condition,
+                                error: guard.error,
+                            },
+                        },
+                    );
                 }
             }
             // The outer guard runs first. Retain the inner declarations too,
@@ -355,7 +388,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             if let Some(inner) = m.boundaries.remove(&original) {
                 for (path, mut rule) in inner {
                     if let Some(guard) = &mut rule {
-                        rename(&mut guard.args[0], &names, at, f.imported);
+                        rename(&mut guard.condition, &names, at, f.imported);
                     }
                     c.boundaries
                         .entry(f.name.clone())
@@ -404,11 +437,12 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         return Err((0, "unknown policy or export module".into()));
     }
     for f in &mut c.functions[..parent_count] {
-        for s in &mut f.body {
-            for arg in &mut s.args {
+        visit_mut(&mut f.body, false, &mut |s, _| {
+            for arg in s.expressions_mut() {
                 resolve_calls(arg, &methods)?;
             }
-        }
+            Ok(())
+        })?;
     }
     Ok(())
 }

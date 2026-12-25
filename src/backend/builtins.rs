@@ -765,9 +765,7 @@ impl Lower<'_> {
                         .find(|f| f.name == a[2].op)
                         .unwrap();
                     if step.output == "u32"
-                        && let [ret] = step.body.as_slice()
-                        && ret.op == "return"
-                        && let [sum] = ret.args.as_slice()
+                        && let Some(sum) = single_return(&step.body)
                         && sum.kind() == Kind::Checked
                         && sum.op == "+"
                         && sum

@@ -13,7 +13,7 @@ use crate::{
     },
     ir::{Kind, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{Contract, Expr, RuleGoal, RuleStep, Storage},
+    syntax::{Contract, Expr, RuleGoal, RuleStep, StmtKind, Storage, statements},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
@@ -632,7 +632,7 @@ impl<'a> RuleBuilder<'a> {
                 .zip(actual)
                 .map(|((name, _), val)| (name.as_str(), val))
                 .collect();
-            for stmt in &f.body {
+            for stmt in statements(&f.body) {
                 let resolve = |e: &Expr| -> Option<SlotArg> {
                     if e.info.as_ref()?.kind != Kind::Value {
                         return None;
@@ -648,7 +648,7 @@ impl<'a> RuleBuilder<'a> {
                     }
                     None
                 };
-                let mut exprs: Vec<_> = stmt.args.iter().collect();
+                let mut exprs: Vec<_> = stmt.expressions().collect();
                 while let Some(e) = exprs.pop() {
                     exprs.extend(&e.args);
                     match e.info.as_ref().map(|i| i.kind) {
@@ -666,17 +666,16 @@ impl<'a> RuleBuilder<'a> {
                         _ => {}
                     }
                 }
-                if stmt.op == "extend" && stmt.name != "instance" {
+                if let StmtKind::Extend { name, keys, .. } = &stmt.kind
+                    && name != "instance"
+                {
                     slots.insert((
-                        stmt.name.as_str(),
-                        stmt.args[..stmt.args.len() - 2]
-                            .iter()
-                            .map(resolve)
-                            .collect::<Option<Vec<_>>>()?,
+                        name.as_str(),
+                        keys.iter().map(resolve).collect::<Option<Vec<_>>>()?,
                     ));
                 }
-                if stmt.op == "let" {
-                    env.insert(&stmt.name, resolve(&stmt.args[0]));
+                if let StmtKind::Let { name, value, .. } = &stmt.kind {
+                    env.insert(name, resolve(value));
                 }
             }
         }

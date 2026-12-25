@@ -260,20 +260,52 @@ impl Checker<'_> {
         args.push(payload);
         Ok(())
     }
-    fn stmt(&mut self, s: &mut Stmt, f: &Func) -> Result<()> {
-        let n = &s.name;
-        let a = &mut s.args;
+    /// Check both arms for effects and errors. Only a return on every path
+    /// makes the next statement unreachable.
+    fn block(&mut self, body: &mut [Stmt], f: &Func) -> Result<bool> {
+        let mut done = false;
+        for stmt in body {
+            if done {
+                return Err((stmt.at, "unreachable statement".into()));
+            }
+            done = self.stmt(stmt, f)?;
+        }
+        Ok(done)
+    }
+    fn stmt(&mut self, s: &mut Stmt, f: &Func) -> Result<bool> {
+        use StmtKind::*;
         let at = s.at;
-        match s.op.as_str() {
-            "let" => {
-                let t = if let Some(ty) = &s.annotation {
+        match &mut s.kind {
+            If {
+                condition,
+                then_body,
+                else_body,
+            } => {
+                self.typed(condition, "bool")?;
+                let locals = self.locals.clone();
+                let yes = self.block(then_body, f)?;
+                let no = if let Some(otherwise) = else_body {
+                    self.locals.clone_from(&locals);
+                    self.block(otherwise, f)?
+                } else {
+                    false
+                };
+                self.locals = locals;
+                return Ok(yes && no);
+            }
+            Let {
+                name: n,
+                annotation,
+                value,
+            } => {
+                let t = if let Some(ty) = annotation {
                     if !valid_type(self.c, ty) {
                         return Err((at, format!("invalid binding type {}", source_name(ty))));
                     }
-                    self.typed(&mut a[0], ty)?;
+                    self.typed(value, ty)?;
                     Type::from(ty.as_str())
                 } else {
-                    self.expr(&mut a[0])?
+                    self.expr(value)?
                 };
                 if t.as_str() == "void" {
                     return Err((at, "cannot bind void; use a statement".into()));
@@ -282,55 +314,58 @@ impl Checker<'_> {
                     return Err((at, "duplicate binding".into()));
                 }
             }
-            "discard" => {
-                self.expr(&mut a[0])?;
+            Discard(value) => {
+                self.expr(value)?;
             }
-            "do" => self.typed(&mut a[0], "void")?,
-            "return" => self.typed(&mut a[0], &f.output)?,
-            "write" => {
-                let (value, key) = a.split_last_mut().unwrap();
-                let t = self.key(n, key, at)?;
+            Do(value) => self.typed(value, "void")?,
+            Return(value) => {
+                if f.name == "__constructor" {
+                    return Err((at, "constructors cannot return early".into()));
+                }
+                self.typed(value, &f.output)?;
+                return Ok(true);
+            }
+            Write { name, keys, value } => {
+                let t = self.key(name, keys, at)?;
                 self.typed(value, &t)?;
-                self.effects.insert(Effect::Write(n.clone()));
+                self.effects.insert(Effect::Write(name.clone()));
             }
-            "delete" => {
-                self.key(n, a, at)?;
-                self.effects.insert(Effect::Delete(n.clone()));
+            Delete { name, keys } => {
+                self.key(name, keys, at)?;
+                self.effects.insert(Effect::Delete(name.clone()));
             }
-            "extend" => {
-                let count = a.len() - 2;
-                let (key, ttl) = a.split_at_mut(count);
-                let effect = if n == "instance" && key.is_empty() {
+            Extend { name, keys, ttl } => {
+                let effect = if name == "instance" && keys.is_empty() {
                     Effect::ExtendInstance
                 } else {
-                    self.key(n, key, at)?;
-                    if self.c.storage[n].class == 2 {
+                    self.key(name, keys, at)?;
+                    if self.c.storage[name].class == 2 {
                         return Err((at, "use extend instance".into()));
                     }
-                    Effect::Extend(n.clone())
+                    Effect::Extend(name.clone())
                 };
                 for arg in ttl {
                     self.typed(arg, "u32")?
                 }
                 self.effects.insert(effect);
             }
-            "emit" => {
-                if n.is_empty() {
-                    for arg in a {
+            Emit { event, args } => {
+                if let Some(name) = event {
+                    self.event(name, args, at)?;
+                } else {
+                    for arg in args {
                         self.value(arg)?;
                     }
-                } else {
-                    self.event(n, a, at)?;
                 }
                 self.effects.insert(Effect::Emit);
             }
-            "check" => {
-                self.typed(&mut a[0], "bool")?;
-                self.error(n, at)?;
+            Check { condition, error } => {
+                self.typed(condition, "bool")?;
+                self.error(error, at)?;
             }
-            "auth" => {
-                self.typed(&mut a[0], "Address")?;
-                for arg in &mut a[1..] {
+            Auth { principal, scope } => {
+                self.typed(principal, "Address")?;
+                for arg in scope.iter_mut().flatten() {
                     self.value(arg)?;
                     let literal = expressions::signed_literal(&arg.op)
                         || matches!(arg.op.as_str(), "true" | "false")
@@ -341,15 +376,14 @@ impl Checker<'_> {
                         return Err((arg.at, "scope requires parameters or literals".into()));
                     }
                 }
-                self.effects.insert(Effect::Auth(if n == "scoped" {
+                self.effects.insert(Effect::Auth(if scope.is_some() {
                     Scope::Scoped
                 } else {
                     Scope::Full
                 }));
             }
-            _ => return Err((at, "unknown statement".into())),
         }
-        Ok(())
+        Ok(false)
     }
 }
 
@@ -487,36 +521,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             calls: Set::new(),
         };
         let mut body = f.body.clone();
-        let mut scopes = Vec::new();
-        let mut done = false;
-        for s in &mut body {
-            if done && !matches!(s.op.as_str(), "$else" | "$end") {
-                return Err((s.at, "unreachable statement".into()));
-            }
-            match s.op.as_str() {
-                "$if" => {
-                    checker.typed(&mut s.args[0], "bool")?;
-                    scopes.push((checker.locals.clone(), false));
-                }
-                "$else" => {
-                    let (locals, yes) = scopes.last_mut().unwrap();
-                    *yes = done;
-                    checker.locals = locals.clone();
-                }
-                "$end" => {
-                    let (locals, yes) = scopes.pop().unwrap();
-                    checker.locals = locals;
-                    done &= yes;
-                    continue;
-                }
-                "return" if f.name == "__constructor" => {
-                    return Err((s.at, "constructors cannot return early".into()));
-                }
-                _ => checker.stmt(s, f)?,
-            }
-            done = s.op == "return";
-        }
-        if !done && f.output != "void" {
+        if !checker.block(&mut body, f)? && f.output != "void" {
             return Err((f.at, "missing return".into()));
         }
         if f.view

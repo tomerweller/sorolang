@@ -88,9 +88,13 @@ pub(super) fn check(c: &Contract) -> Result<()> {
                 "local record in an external signature or container".into(),
             ));
         }
-        for s in &f.body {
-            for e in &s.args {
-                expression(c, e, matches!(s.op.as_str(), "let" | "discard" | "return"))?;
+        for s in statements(&f.body) {
+            let allowed = matches!(
+                s.kind,
+                StmtKind::Let { .. } | StmtKind::Discard(_) | StmtKind::Return(_)
+            );
+            for e in s.expressions() {
+                expression(c, e, allowed)?;
             }
         }
     }

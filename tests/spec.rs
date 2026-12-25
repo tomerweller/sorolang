@@ -189,6 +189,11 @@ fn a_getter_may_renew_the_entry_it_returns() {
     }
     // Anything else could return a different value than the entry.
     for body in [
+        format!("if exists b[a] {{ {renew} else {{}}; return read b[a] ?? 0i128"),
+        format!(
+            "if exists b[a] {{ {renew} else {{ write b[a] = 1i128 }}; return read b[a] ?? 0i128"
+        ),
+        format!("let v = read b[a]; if is_some(v) {{ {renew} else {{}}; return v ?? 0i128"),
         format!("let v = read b[a]; if is_some(v) {{ {renew}; return (v ?? 0i128) + 1i128"),
         format!(
             "let v = read b[a]; if is_some(v) {{ {renew}; write b[a] = 1i128; return v ?? 0i128"

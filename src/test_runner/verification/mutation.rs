@@ -1,18 +1,31 @@
 //! Single-site mutations of the expanded contract, before type checking.
 use super::*;
+use syntax::{Stmt, StmtKind};
 
 pub(super) const LIMIT: usize = 24;
 const SCOPES: [&str; 3] = ["root", "imported", "policy_guard"];
 
 enum Edit {
-    Remove,
+    Remove(&'static str),
     Replace(&'static str),
 }
 
-fn edit(stmt: &syntax::Stmt) -> Option<Edit> {
-    match stmt.op.as_str() {
-        "auth" | "emit" | "check" | "write" | "delete" | "extend" => Some(Edit::Remove),
-        _ => Some(Edit::Replace(match stmt.args.first()?.op.as_str() {
+fn edit(stmt: &Stmt) -> Option<Edit> {
+    use StmtKind::*;
+    Some(match &stmt.kind {
+        Auth { .. } => Edit::Remove("auth"),
+        Emit { .. } => Edit::Remove("emit"),
+        Check { .. } => Edit::Remove("check"),
+        Write { .. } => Edit::Remove("write"),
+        Delete { .. } => Edit::Remove("delete"),
+        Extend { .. } => Edit::Remove("extend"),
+        Let { value, .. }
+        | Do(value)
+        | Discard(value)
+        | Return(value)
+        | If {
+            condition: value, ..
+        } => Edit::Replace(match value.op.as_str() {
             "+" => "-",
             "-" => "+",
             "<" => "<=",
@@ -20,7 +33,90 @@ fn edit(stmt: &syntax::Stmt) -> Option<Edit> {
             "==" => "!=",
             "!=" => "==",
             _ => return None,
-        })),
+        }),
+    })
+}
+
+#[derive(Clone, Copy)]
+enum Arm {
+    Then(usize),
+    Else(usize),
+}
+
+struct Site {
+    function: usize,
+    statement: usize,
+    path: Vec<Arm>,
+    index: usize,
+    edit: Edit,
+}
+
+impl Site {
+    fn apply(&self, mut body: &mut Vec<Stmt>) -> String {
+        for arm in &self.path {
+            body = match *arm {
+                Arm::Then(i) => {
+                    let StmtKind::If { then_body, .. } = &mut body[i].kind else {
+                        unreachable!()
+                    };
+                    then_body
+                }
+                Arm::Else(i) => {
+                    let StmtKind::If {
+                        else_body: Some(otherwise),
+                        ..
+                    } = &mut body[i].kind
+                    else {
+                        unreachable!()
+                    };
+                    otherwise
+                }
+            };
+        }
+        match self.edit {
+            Edit::Remove(name) => {
+                body.remove(self.index);
+                format!("remove {name}")
+            }
+            Edit::Replace(op) => {
+                let mut args = body[self.index].expressions_mut();
+                let old = std::mem::replace(&mut args.next().unwrap().op, op.into());
+                format!("{old} to {op}")
+            }
+        }
+    }
+}
+
+// Reports count the if condition, each explicit else and each join. Only
+// real statements are eligible; use a structural path to edit the clone.
+fn collect(
+    body: &[Stmt],
+    path: &mut Vec<Arm>,
+    ordinal: &mut usize,
+    add: &mut impl FnMut(usize, &[Arm], usize, Edit),
+) {
+    for (index, stmt) in body.iter().enumerate() {
+        *ordinal += 1;
+        if let Some(edit) = edit(stmt) {
+            add(*ordinal, path, index, edit);
+        }
+        if let StmtKind::If {
+            then_body,
+            else_body,
+            ..
+        } = &stmt.kind
+        {
+            path.push(Arm::Then(index));
+            collect(then_body, path, ordinal, add);
+            path.pop();
+            if let Some(otherwise) = else_body {
+                *ordinal += 1;
+                path.push(Arm::Else(index));
+                collect(otherwise, path, ordinal, add);
+                path.pop();
+            }
+            *ordinal += 1;
+        }
     }
 }
 
@@ -90,16 +186,25 @@ pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) 
             .flatten()
             .filter(|(_, rule)| rule.is_some())
             .count();
-        for (j, stmt) in f.body.iter().enumerate() {
-            if let Some(change) = edit(stmt) {
-                let scope = if j < guards {
+        collect(
+            &f.body,
+            &mut vec![],
+            &mut 0,
+            &mut |statement, path, index, edit| {
+                let scope = if statement <= guards {
                     2
                 } else {
                     usize::from(f.imported)
                 };
-                sites[scope].push((i, j, change));
-            }
-        }
+                sites[scope].push(Site {
+                    function: i,
+                    statement,
+                    path: path.to_vec(),
+                    index,
+                    edit,
+                });
+            },
+        );
     }
 
     // Share the budget so a large wrapper cannot crowd out its dependencies.
@@ -110,24 +215,18 @@ pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) 
     });
     'sample: for index in 0..LIMIT {
         for ((scope, group), count) in SCOPES.into_iter().zip(&sites).zip(&mut counts) {
-            let Some(&(i, j, ref change)) = group.get(index) else {
+            let Some(site) = group.get(index) else {
                 continue;
             };
+            let i = site.function;
             let mut changed = source.clone();
-            let body = &mut changed.functions[i].body;
-            let kind = match change {
-                Edit::Remove => format!("remove {}", body.remove(j).op),
-                Edit::Replace(op) => {
-                    let old = std::mem::replace(&mut body[j].args[0].op, (*op).into());
-                    format!("{old} to {op}")
-                }
-            };
+            let kind = site.apply(&mut changed.functions[i].body);
             let (outcome, reason) = evaluate(s, corpus, baseline, changed)
                 .unwrap_or_else(|msg| (Outcome::Inconclusive, msg));
             count.attempted += 1;
             rows.push(Row {
                 method: source.functions[i].name.clone(),
-                statement: j + 1,
+                statement: site.statement,
                 scope,
                 mutation: kind,
                 outcome,

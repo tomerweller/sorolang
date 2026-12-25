@@ -571,64 +571,44 @@ impl Lower<'_> {
         self.push(I::Unreachable);
         Ok(())
     }
-    pub(super) fn data_stmt(&mut self, s: &Stmt, key: Option<u32>) -> Result<()> {
-        let a = &s.args;
-        if s.op == "check" {
-            self.expr(&a[0])?;
-            self.seq([I::I64Eqz, I::If(BlockType::Empty)]);
-            self.fail(&s.name, s.at)?;
-            self.push(I::End);
-            return Ok(());
-        }
-        match s.op.as_str() {
-            "emit" => {
-                let (payload, topics) = a.split_last().unwrap();
-                self.vector_of(topics)?;
-                self.expr(payload)?;
-                self.host("contract_event");
+    pub(super) fn extend(
+        &mut self,
+        name: &str,
+        args: &[Expr],
+        [target, threshold]: &[Expr; 2],
+        key: Option<u32>,
+    ) -> Result<()> {
+        use crate::ir::Kind;
+        let host = if name == "instance" && args.is_empty() {
+            "extend_current_contract_instance_and_code_ttl"
+        } else {
+            if let Some(slot) = key {
+                self.push(I::LocalGet(slot));
+            } else {
+                self.key(name, args)?;
             }
-            "delete" => {
-                self.key(&s.name, a)?;
-                self.push(I::I64Const(self.contract.storage[&s.name].class));
-                self.host("del_contract_data");
-            }
-            "extend" => {
-                use crate::ir::Kind;
-                let (args, ttl) = a.split_at(a.len() - 2);
-                let host = if s.name == "instance" && args.is_empty() {
-                    "extend_current_contract_instance_and_code_ttl"
-                } else {
-                    if let Some(slot) = key {
-                        self.push(I::LocalGet(slot));
-                    } else {
-                        self.key(&s.name, args)?;
-                    }
-                    let st = &self.contract.storage[&s.name];
-                    self.push(I::I64Const(st.class));
-                    "extend_contract_data_ttl"
-                };
-                // The host takes threshold first. A literal or local can be
-                // loaded out of order; otherwise preserve source evaluation.
-                let (target, threshold) = (&ttl[0], &ttl[1]);
-                let same_field = target.kind() == Kind::Field
-                    && threshold.kind() == Kind::Field
-                    && target.op == threshold.op
-                    && matches!((&target.args[..], &threshold.args[..]), ([a], [b])
+            let st = &self.contract.storage[name];
+            self.push(I::I64Const(st.class));
+            "extend_contract_data_ttl"
+        };
+        // The host takes threshold first. A literal or local can be
+        // loaded out of order; otherwise preserve source evaluation.
+        let same_field = target.kind() == Kind::Field
+            && threshold.kind() == Kind::Field
+            && target.op == threshold.op
+            && matches!((&target.args[..], &threshold.args[..]), ([a], [b])
                         if a.kind() == Kind::Value && b.kind() == Kind::Value && a.op == b.op);
-                if target.kind() == Kind::Value || threshold.kind() == Kind::Value || same_field {
-                    self.expr(threshold)?;
-                    self.expr(target)?;
-                } else {
-                    let slot = self.slot();
-                    self.expr(target)?;
-                    self.push(I::LocalSet(slot));
-                    self.expr(threshold)?;
-                    self.push(I::LocalGet(slot));
-                }
-                self.host(host);
-            }
-            _ => unreachable!(),
+        if target.kind() == Kind::Value || threshold.kind() == Kind::Value || same_field {
+            self.expr(threshold)?;
+            self.expr(target)?;
+        } else {
+            let slot = self.slot();
+            self.expr(target)?;
+            self.push(I::LocalSet(slot));
+            self.expr(threshold)?;
+            self.push(I::LocalGet(slot));
         }
+        self.host(host);
         self.push(I::Drop);
         Ok(())
     }

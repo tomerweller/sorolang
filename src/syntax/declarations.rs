@@ -570,11 +570,9 @@ impl Parser<'_> {
                         self.need("when")?;
                         let condition = self.expr(0)?;
                         self.need("else")?;
-                        Some(Stmt {
-                            annotation: None,
-                            op: "check".into(),
-                            name: self.failure_target()?,
-                            args: vec![condition],
+                        Some(Guard {
+                            error: self.failure_target()?,
+                            condition,
                             at,
                         })
                     };
@@ -938,8 +936,7 @@ impl Parser<'_> {
                     ));
                 }
             }
-            let mut body = vec![];
-            self.block(&mut body, 0)?;
+            let body = self.block(0)?;
             let f = Func {
                 name,
                 public,

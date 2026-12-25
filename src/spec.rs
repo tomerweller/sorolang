@@ -8,27 +8,44 @@ use std::{borrow::Cow, collections::BTreeMap};
 /// `let v = read k; if is_some(v) { extend k ... }; return v ?? default`.
 /// Show either body as if it only read the entry.
 pub(crate) fn without_renewal(body: &[Stmt]) -> Cow<'_, [Stmt]> {
-    let renews = |guard: &Stmt, test: &str, renew: &Stmt, end: &Stmt| {
-        guard.op == "$if" && guard.args[0].op == test && renew.op == "extend" && end.op == "$end"
-    };
-    match body {
-        [guard, renew, end, rest @ ..] if renews(guard, "exists:", renew, end) => rest.into(),
-        [bind, guard, renew, end, ret]
-            if bind.op == "let"
-                && bind.args[0].op == "read:"
-                && renews(guard, "@is_some", renew, end)
-                && guard.args[0].args[0].op == bind.name
-                && ret.op == "return"
-                && ret.args[0].op == "default:"
-                && ret.args[0].args[0].op == bind.name =>
+    use StmtKind::*;
+    fn renewal(stmt: &Stmt) -> Option<&Expr> {
+        if let If {
+            condition,
+            then_body,
+            else_body: None,
+        } = &stmt.kind
+            && let [renew] = then_body.as_slice()
+            && matches!(renew.kind, Extend { .. })
         {
-            let mut ret = ret.clone();
-            ret.args[0].op = "read-default:".into();
-            ret.args[0].args[0] = bind.args[0].args[0].clone();
-            if let Some(info) = &mut ret.args[0].info {
+            Some(condition)
+        } else {
+            None
+        }
+    }
+    match body {
+        [guard, rest @ ..] if renewal(guard).is_some_and(|e| e.op == "exists:") => rest.into(),
+        [bind, guard, ret]
+            if let Let { name, value, .. } = &bind.kind
+                && value.op == "read:"
+                && let Some(test) = renewal(guard)
+                && test.op == "@is_some"
+                && test.args[0].op == *name
+                && let Return(result) = &ret.kind
+                && result.op == "default:"
+                && result.args[0].op == *name =>
+        {
+            let mut result = result.clone();
+            result.op = "read-default:".into();
+            result.args[0] = value.args[0].clone();
+            if let Some(info) = &mut result.info {
                 info.kind = crate::ir::Kind::Default;
             }
-            vec![ret].into()
+            vec![Stmt {
+                at: ret.at,
+                kind: Return(result),
+            }]
+            .into()
         }
         _ => body.into(),
     }
@@ -412,15 +429,12 @@ impl Context<'_> {
             .find(|f| f.public && f.name == name)
             .ok_or_else(bad)?;
         let body = without_renewal(&f.body);
-        let [ret] = &*body else {
-            return Err(bad());
-        };
-        if ret.op != "return" || ret.args[0].op != "read-default:" || f.params.len() != e.args.len()
-        {
+        let result = single_return(&body).ok_or_else(bad)?;
+        if result.op != "read-default:" || f.params.len() != e.args.len() {
             return Err(bad());
         }
-        let target = &ret.args[0].args[0];
-        let fallback = &ret.args[0].args[1];
+        let target = &result.args[0];
+        let fallback = &result.args[1];
         if target.args.len() != f.params.len()
             || !target
                 .args

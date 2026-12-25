@@ -1786,6 +1786,15 @@ fn constructor_computed_storage_reads_fail_closed() {
     assert!(b.skipped().iter().any(|s| s.required));
     assert!(prove_bundle(&b, &ProveOptions::default()).is_err());
 
+    // The constructor witness must account for reads on every path.
+    let nested = computed.replace(
+        "let v = read gates[k + 1] else trap; write n = v",
+        "if k == 0 { write n = 0 } else { if k > 1 { write n = read gates[k + 1] else trap } }",
+    );
+    let b = soro::emit_certora(&nested).unwrap();
+    assert!(!b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
+    assert!(b.skipped().iter().any(|s| s.required));
+
     let resolvable = r#"contract ResolvableInit {
         persistent gates[account: Address]: u32 key ['G', account]
         instance n: u32 key 'N'
