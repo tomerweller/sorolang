@@ -2,7 +2,7 @@
 //! lowering so the backend sees the same operations as for named built-ins.
 use super::*;
 
-pub(crate) fn context(e: &mut syntax::Expr, want: &Type) {
+pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
     if want.is_integer() && *want != Type::U32 {
         if e.op == "neg:" && want.is_signed() && e.args[0].op.bytes().all(|b| b.is_ascii_digit()) {
             e.op = format!("-{}{want}", e.args.remove(0).op);
@@ -22,28 +22,30 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type) {
         }
         "test-map:" if let Some((key, value)) = want.entries() => {
             for [k, v] in e.args.as_chunks_mut::<2>().0 {
-                context(k, key);
-                context(v, value);
+                context(k, key, some_is_method);
+                context(v, value, some_is_method);
             }
         }
         "vec:" if let Some(t) = want.item() => {
             for a in &mut e.args {
-                context(a, t)
+                context(a, t, some_is_method)
             }
         }
         "tuple:" if let Type::Tuple(fields) = want => {
             for (a, t) in e.args.iter_mut().zip(fields) {
-                context(a, t)
+                context(a, t, some_is_method)
             }
         }
-        "@some" if let Type::Optional(t) = want => {
-            for a in &mut e.args {
-                context(a, t)
-            }
+        "@some"
+            if !some_is_method
+                && e.args.len() == 1
+                && let Type::Optional(t) = want =>
+        {
+            context(&mut e.args[0], t, some_is_method)
         }
         "if:" => {
             for a in e.args.iter_mut().skip(1) {
-                context(a, want)
+                context(a, want, some_is_method)
             }
         }
         _ => (),

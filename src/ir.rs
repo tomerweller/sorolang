@@ -325,7 +325,7 @@ impl Checker<'_> {
         if *want == Type::Val && e.op == "unit" {
             e.op = "@interop::void_val".into()
         }
-        native::context(e, want);
+        native::context(e, want, false);
         if let Some(error) = e.op.strip_prefix("fail:") {
             return Ok(Expr::new(
                 e.at,

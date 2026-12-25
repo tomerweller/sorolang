@@ -23,9 +23,12 @@ fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
         }
         return;
     }
-    // A differently sized call can be a built-in even if this module
-    // declares a function of the same name.
-    if let Some((mapped, arity)) = e.op.strip_prefix('@').and_then(|n| names.functions.get(n))
+    // `@@` identifies a qualified call, even if the exported name also
+    // denotes a built-in. Only unqualified calls can select by arity.
+    if let Some(name) = e.op.strip_prefix("@@") {
+        e.op = format!("@@{}", names.functions[name].0);
+    } else if let Some((mapped, arity)) =
+        e.op.strip_prefix('@').and_then(|n| names.functions.get(n))
         && *arity == e.args.len()
     {
         e.op = format!("@{mapped}");
@@ -48,7 +51,7 @@ fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
             }
         }
         return;
-    } else if (!imported || e.op.starts_with(['$', '#']))
+    } else if (!imported || e.op.trim_start_matches('#').starts_with('$'))
         && let Some(n) = names.values.get(&e.op)
     {
         // Imported storage and constants have already been prefixed. A
@@ -60,7 +63,11 @@ fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
     // local record, never an integer constant or a storage location.
     // Constructor payloads and computed bases still need expansion.
     for (i, child) in e.args.iter_mut().enumerate() {
-        if i == 0 && e.op.starts_with('.') && names.values.contains_key(&child.op) {
+        if i == 0
+            && e.op.starts_with('.')
+            && child.args.is_empty()
+            && names.values.contains_key(&child.op)
+        {
             child.at = at;
         } else {
             rename(child, names, at, imported);
@@ -327,7 +334,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             f.at = at;
             f.name.clone_from(&names.functions[&original].0);
             if f.public && original != "__constructor" {
-                calls.insert(original.clone(), format!("@{}", f.name));
+                calls.insert(original.clone(), format!("@@{}", f.name));
             }
             visit_mut(&mut f.body, false, &mut |s, _| {
                 use StmtKind::*;

@@ -85,7 +85,8 @@ impl Checker<'_> {
         // Only explicit calls can be ambiguous. Indexing and `.append`
         // acquire their built-in names during native expression checking.
         let named_call = e.op.starts_with('@');
-        if e.op.starts_with("$@") {
+        let module_call = e.op.starts_with("@@");
+        if module_call || e.op.starts_with("$@") {
             e.op.remove(0);
         }
         if let Some(expr) = self.native(e)? {
@@ -125,7 +126,8 @@ impl Checker<'_> {
         let mut args = Vec::with_capacity(e.args.len());
         let at = e.at;
         let op = e.op.as_str();
-        let (kind, t) = if let Some(operation) = Op::parse(op)
+        let (kind, t) = if !module_call
+            && let Some(operation) = Op::parse(op)
             && let Some(result) =
                 self.builtin(at, operation, e.annotation.take(), &mut e.args, &mut args)?
         {
@@ -446,8 +448,8 @@ impl Checker<'_> {
             && let Some(step) = self.c.functions.iter().find(|f| f.name == a[2].op)
             && let [(.., acc), (.., item), _] = step.params.as_slice()
         {
-            context(&mut a[0], &item.clone().vector());
-            context(&mut a[1], acc);
+            context(&mut a[0], &item.clone().vector(), false);
+            context(&mut a[1], acc, false);
         }
         let vec = self.operand(&mut a[0], args)?;
         let index = Type::U32;

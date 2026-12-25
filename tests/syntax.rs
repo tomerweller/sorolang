@@ -475,6 +475,18 @@ fn test_options_apply_context_before_erasing_the_wrapper() {
 }
 
 #[test]
+fn option_context_does_not_retype_arguments_to_a_public_some_method() {
+    let source = r#"contract Options {
+        pub view fn some(n: u32) -> u64? { return none }
+    }
+    test "typed method call" {
+        let values: [u64?] = [some(1)]
+        assert values == [unit]
+    }"#;
+    run_tests(source).unwrap();
+}
+
+#[test]
 fn optional_suffixes_count_toward_depth_on_both_sides_of_a_map() {
     let ty = "[[[[[u32]]]]]";
     for map in [format!("[{ty}: bool]"), format!("[bool: {ty}]")] {

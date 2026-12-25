@@ -158,16 +158,17 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
     }
     // Apply the outer type while `some` still identifies the optional layer.
     // The test host receives just the wrapped value (or Void for `none`).
+    let context = |arg: &mut Expr, ty: &Type| crate::ir::context(arg, ty, public_method("some"));
     match e.op.as_str() {
         op if op.starts_with("let:") => {
             if let Some(ty) = &e.annotation {
-                crate::ir::context(&mut e.args[0], ty);
+                context(&mut e.args[0], ty);
             }
         }
         op if op.starts_with("@setup:") || op.starts_with("@inspect:") => {
             if let Some(st) = c.storage.get(op.split_once(':').unwrap().1) {
                 for (arg, ty) in e.args.iter_mut().zip(st.indices.iter().chain([&st.ty])) {
-                    crate::ir::context(arg, ty);
+                    context(arg, ty);
                 }
             }
         }
@@ -185,7 +186,7 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
             for arg in &mut e.args {
                 *arg = arg.args.remove(0)
             }
-            crate::ir::context(&mut e.args[1], &Type::U64);
+            context(&mut e.args[1], &Type::U64);
         }
         _ => (),
     }

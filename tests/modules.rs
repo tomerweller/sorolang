@@ -723,12 +723,14 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
     fs::write(
         dir.join("child.soro"),
         r#"contract Child {
+            const K = 0
+            view fn width(v: [[u32]]) -> u32 { return v[K].length }
             view fn len() -> u32 { return 2 }
             view fn contains(m: [u32:u32], i: u32) -> bool { return false }
             pub view fn ok() -> bool {
                 let v = [1] ++ [len()]
                 let m = [2: 3]
-                return v[1] in m && len(v.append(3)) == 3
+                return v[1] in m && len(v.append(3)) == 3 && width([v]) == 2
             }
         }"#,
     )
@@ -737,8 +739,9 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
     fs::write(
         &main,
         r#"contract Parent {
-            view fn push(v: [u32], n: u32) -> [u32] { return v }
-            view fn get(v: [u32], i: u32) -> u32 { return 0 }
+            instance v: u32
+            view fn push(items: [u32], n: u32) -> [u32] { return items }
+            view fn get(items: [u32], i: u32) -> u32 { return 0 }
             module child = "./child"()
             export ok from child
         }
@@ -746,6 +749,53 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
     )
     .unwrap();
     assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    let wrapper = dir.join("wrapper.soro");
+    fs::write(
+        &wrapper,
+        r#"contract Wrapper { module mid = "./main"() export ok from mid }
+        test "nested indexing" { assert ok() }"#,
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&wrapper).unwrap(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn qualified_calls_use_the_exported_signature_even_for_builtin_names() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("soro-qualified-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let child = dir.join("child.soro");
+    let src = r#"contract Child {
+        group API { len, some }
+        pub view fn len(items: [u32]) -> u32 { return 7 }
+        pub view fn some(n: u32) -> u64? { return none }
+    }"#;
+    let parent = r#"contract Parent {
+        module c = "./child"()
+        export API from c
+        pub view fn count() -> u32 { return c.len([1, 2]) }
+    }
+    test "exported methods" {
+        assert count() == 7
+        let a: u64? = some(1)
+        assert a == unit
+    }"#;
+    fs::write(&child, src).unwrap();
+    let main = dir.join("main.soro");
+    fs::write(&main, parent).unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    let wrapper = dir.join("wrapper.soro");
+    fs::write(
+        &wrapper,
+        r#"contract Wrapper { module mid = "./main"() export len, count from mid }
+        test "re-export" { assert count() == 7 }"#,
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&wrapper).unwrap(), 1);
+    fs::write(&child, src.replace("items: [u32]", "")).unwrap();
+    let error = soro::Source::new(parent, &dir).compile(30).unwrap_err();
+    assert!(error.contains("wrong argument count"), "{error}");
     fs::remove_dir_all(dir).unwrap();
 }
 
