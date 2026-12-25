@@ -11,7 +11,7 @@ use crate::{
         self, Claim, ClaimId, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
         PolicyGuarantee,
     },
-    ir::{Kind, Typed, integer},
+    ir::{Kind, Type, Typed, integer},
     spec::{RuleValue, Scenario, Term},
     syntax::{Contract, Expr, RuleGoal, RuleStep, Stmt, StmtKind, Storage, StorageKey},
 };
@@ -27,7 +27,7 @@ pub(super) use arithmetic::literal;
 type OldReadKey = (String, Vec<String>, Option<String>);
 type OldReadSlot = (u32, Option<u32>, ValSort);
 struct Imports {
-    symbolic_objects: BTreeMap<&'static str, u32>,
+    symbolic_objects: BTreeMap<Type, u32>,
     satisfy_fn: Option<u32>,
     assert_fn: u32,
     assume_fn: u32,
@@ -75,6 +75,15 @@ pub(super) fn param_wasm_type(ty: &str) -> Option<ValType> {
         | "Symbol" => Some(ValType::I64),
         _ => None,
     }
+}
+
+// These symbolic bindings are allocated by Sunbeam instead of being passed
+// as raw WASM parameters. Keep the import order stable.
+pub(super) fn symbolic_object_imports() -> [(Type, &'static str); 2] {
+    [
+        (Type::fixed(32), "CVT_nondet_bytes_n_32"),
+        (Type::map("Val".into(), "Val".into()), "CVT_nondet_map"),
+    ]
 }
 
 fn symbol_small(s: &str) -> Option<i64> {
@@ -1384,15 +1393,12 @@ pub(crate) fn build_bundle(
     let (i64_m, i64_n, _) = crate::abi::import("obj_to_i64");
     let (map_m, map_n, _) = crate::abi::import("map_get");
     let mut symbolic_objects = BTreeMap::new();
-    for (ty, import) in [
-        ("Bytes32", "CVT_nondet_bytes_n_32"),
-        ("Map<Val,Val>", "CVT_nondet_map"),
-    ] {
+    for (ty, import) in symbolic_object_imports() {
         if guarantees
             .rules
             .values()
             .flat_map(|r| &r.steps)
-            .any(|s| matches!(s, RuleStep::Symbolic {ty: t, ..} if t == ty))
+            .any(|s| matches!(s, RuleStep::Symbolic {ty: t, ..} if t == &ty))
         {
             symbolic_objects.insert(ty, ensure_import("env", import, vec![], vec![ValType::I64]));
         }
@@ -1778,7 +1784,7 @@ pub(crate) fn build_bundle(
     })
 }
 
-fn type_uses_i128(ty: &crate::ir::Type) -> bool {
+fn type_uses_i128(ty: &Type) -> bool {
     ty == "i128" || ty.children().any(type_uses_i128)
 }
 
@@ -1994,9 +2000,7 @@ fn build_scenario(
         .steps
         .iter()
         .filter_map(|step| match step {
-            RuleStep::Symbolic { name, ty } if !objects.contains_key(ty.as_str()) => {
-                Some((name, ty))
-            }
+            RuleStep::Symbolic { name, ty } if !objects.contains_key(ty) => Some((name, ty)),
             _ => None,
         })
         .map(|(name, ty)| Some((name, rb.add_param(param_wasm_type(ty)?))))
@@ -2057,7 +2061,7 @@ fn build_scenario(
     for (idx, step) in rule.steps.iter().enumerate() {
         let (method, args, binding) = match step {
             RuleStep::Symbolic { name, ty } => {
-                if let Some(&import) = rb.imp.symbolic_objects.get(ty.as_str()) {
+                if let Some(&import) = rb.imp.symbolic_objects.get(ty) {
                     let local = rb.local(ValType::I64);
                     rb.seq(&[I::Call(import), I::LocalSet(local)]);
                     rb.param_vals.insert(name.clone(), (local, ty.to_string()));

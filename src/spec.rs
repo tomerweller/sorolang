@@ -826,7 +826,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
                     continue;
                 }
                 RuleStep::Symbolic { name, ty } => {
-                    if ty != "Map<Val,Val>" && !crate::certora::supports_input(ty) {
+                    if !crate::certora::supports_input(ty) {
                         return Err((
                             at,
                             format!("unsupported symbolic input type {ty}; use a host test"),

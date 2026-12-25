@@ -1619,6 +1619,30 @@ const OBJECTS: &str = r#"contract Objects {
 }"#;
 
 #[test]
+fn symbolic_object_types_match_host_imports_and_lock_spelling() {
+    let source = Source::new(OBJECTS, Path::new("."));
+    let bundle = source.emit_certora(30).unwrap();
+    let lock = source.guarantees().unwrap().render_lock();
+    assert!(lock.contains("let b = symbolic<Bytes32>(); let m = symbolic<[Any: Any]>();"));
+    let imports = wasmparser::Parser::new(0)
+        .parse_all(bundle.wasm())
+        .find_map(|payload| match payload.unwrap() {
+            wasmparser::Payload::ImportSection(section) => Some(section),
+            _ => None,
+        })
+        .unwrap()
+        .into_imports()
+        .map(|import| import.unwrap().name)
+        .filter(|name| name.starts_with("CVT_nondet_"))
+        .collect::<Vec<_>>();
+    assert_eq!(imports, ["CVT_nondet_bytes_n_32", "CVT_nondet_map"]);
+    for other in ["[Any: u32]", "[u32: Any]", "[Any: [Any: Any]]"] {
+        let err = soro::compile(&OBJECTS.replace("[Any: Any]", other)).unwrap_err();
+        assert!(err.contains("unsupported symbolic input type"), "{err}");
+    }
+}
+
+#[test]
 #[ignore = "requires Certora Prover"]
 fn symbolic_objects_use_sunbeam_allocations() {
     let b = soro::emit_certora(OBJECTS).unwrap();

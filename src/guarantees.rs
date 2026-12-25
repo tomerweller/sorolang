@@ -1,7 +1,7 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Kind, Op as B, Typed, integer},
+    ir::{Kind, Op as B, Type, Typed, integer},
     spec::{RuleValue, Scenario, Term},
     syntax::{
         Contract, Expr, Func, RuleGoal, RuleStep, Stmt, StmtKind, Storage, StorageClass,
@@ -363,11 +363,7 @@ impl Scenario {
             match step {
                 RuleStep::Assume(value) => write!(out, "assume {}; ", value.render()).unwrap(),
                 RuleStep::Symbolic { name, ty } => {
-                    let ty = if ty == "Map<Val,Val>" {
-                        "[Any: Any]"
-                    } else {
-                        ty
-                    };
+                    let ty = crate::ir::source_name(ty);
                     write!(out, "let {name} = symbolic<{ty}>(); ").unwrap()
                 }
                 RuleStep::Let { name, ty, value } => {
@@ -2094,14 +2090,19 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 });
             }
             let payload_label = match method {
-                "mint" | "burn" | "burn_from" if schema(c, "Amount", &[("amount", "i128")]) => {
+                "mint" | "burn" | "burn_from"
+                    if schema(c, "Amount", &[("amount", "i128".into())]) =>
+                {
                     Some(format!("Amount({})", arg(i)))
                 }
                 "approve"
                     if schema(
                         c,
                         "AllowanceData",
-                        &[("amount", "i128"), ("live_until_ledger", "u32")],
+                        &[
+                            ("amount", "i128".into()),
+                            ("live_until_ledger", "u32".into()),
+                        ],
                     ) =>
                 {
                     Some(format!("AllowanceData({}, {})", arg(i), arg(3)))
@@ -2111,13 +2112,16 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                         && schema(
                             c,
                             "Payment",
-                            &[("amount", "i128"), ("to_muxed_id", "Option<u64>")],
+                            &[
+                                ("amount", "i128".into()),
+                                ("to_muxed_id", Type::from("u64").optional()),
+                            ],
                         )
-                        && schema(c, "Amount", &[("amount", "i128")]) =>
+                        && schema(c, "Amount", &[("amount", "i128".into())]) =>
                 {
                     Some(format!("payment({}, muxed_id({}))", arg(i), arg(1)))
                 }
-                "transfer_from" if schema(c, "Amount", &[("amount", "i128")]) => {
+                "transfer_from" if schema(c, "Amount", &[("amount", "i128".into())]) => {
                     Some(arg(i).into())
                 }
                 _ => None,
@@ -2148,12 +2152,15 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 && schema(
                     c,
                     "AllowanceKey",
-                    &[("owner", "Address"), ("spender", "Address")],
+                    &[("owner", "Address".into()), ("spender", "Address".into())],
                 )
                 && schema(
                     c,
                     "AllowanceData",
-                    &[("amount", "i128"), ("live_until_ledger", "u32")],
+                    &[
+                        ("amount", "i128".into()),
+                        ("live_until_ledger", "u32".into()),
+                    ],
                 )
             {
                 claims.push(Claim {
@@ -2174,10 +2181,10 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
     Some(Profile { claims })
 }
 
-fn schema(c: &Contract, name: &str, types: &[(&str, &str)]) -> bool {
+fn schema(c: &Contract, name: &str, types: &[(&str, Type)]) -> bool {
     c.records.get(name).is_some_and(|xs| {
         xs.iter()
-            .map(|(n, t)| (n.as_str(), t.as_str()))
-            .eq(types.iter().copied())
+            .map(|(n, t)| (n.as_str(), t))
+            .eq(types.iter().map(|(n, t)| (*n, t)))
     })
 }

@@ -27,7 +27,15 @@ impl From<&str> for Type {
 }
 impl Type {
     pub fn named(name: String) -> Self {
-        debug_assert!(!name.contains('<'), "use a collection constructor");
+        // Source identifiers and compiler-generated names such as $event_Foo
+        // cannot encode a collection. Enforce this in release builds too.
+        assert!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$')),
+            "expected a type identifier, got {name:?}"
+        );
         Self {
             shape: byte_length(&name).map_or(Shape::Atom, Shape::Fixed),
             name,
@@ -215,4 +223,10 @@ fn builtin_atom(t: &str) -> bool {
             t,
             "bool" | "Address" | "Symbol" | "String" | "MuxedAddress" | "Unit" | "Bytes" | "Val"
         )
+}
+
+#[test]
+#[should_panic(expected = "expected a type identifier")]
+fn a_collection_spelling_cannot_be_an_atom() {
+    let _ = Type::from("Vec<u32>");
 }
