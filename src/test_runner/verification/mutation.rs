@@ -171,12 +171,14 @@ impl From<Outcome> for Verdict {
     }
 }
 
-pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) -> Result<Run> {
-    let source = s
-        .expanded
-        .as_ref()
-        .ok_or("missing expanded mutation source")?;
-    let mut sites = SCOPES.map(|_| vec![]);
+#[derive(Default)]
+struct Candidates {
+    eligible: usize,
+    sites: Vec<Site>,
+}
+
+fn candidates(source: &syntax::Contract) -> [Candidates; SCOPES.len()] {
+    let mut groups = SCOPES.map(|_| Candidates::default());
     for (i, f) in source.functions.iter().enumerate() {
         // Expansion prepends one check per guarded boundary, outermost first.
         let guards = source
@@ -196,7 +198,13 @@ pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) 
                 } else {
                     usize::from(f.imported)
                 };
-                sites[scope].push(Site {
+                let group = &mut groups[scope];
+                group.eligible += 1;
+                // No scope can consume more than the entire shared budget.
+                if group.sites.len() == LIMIT {
+                    return;
+                }
+                group.sites.push(Site {
                     function: i,
                     statement,
                     path: path.to_vec(),
@@ -206,16 +214,51 @@ pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) 
             },
         );
     }
+    groups
+}
+
+#[test]
+fn count_all_sites_but_keep_only_the_first_budget_per_scope() {
+    let writes = "write n = 1; ".repeat(LIMIT + 5);
+    let src = format!(
+        "contract C {{
+        instance n: u32
+        pub fn first() {{ if true {{ {writes} }} }}
+        pub fn second() {{ write n = 2 }}
+        pub fn imported() {{ if false {{}} else {{ {writes} }} }}
+    }}"
+    );
+    let mut source = syntax::parse(&src, std::path::Path::new(".")).unwrap();
+    source.functions[2].imported = true;
+    let [root, imported, guards] = candidates(&source);
+    assert_eq!(root.eligible, LIMIT + 6);
+    assert_eq!(imported.eligible, LIMIT + 5);
+    assert_eq!(guards.eligible, 0);
+    for (group, first) in [(root, 2), (imported, 3)] {
+        assert_eq!(group.sites.len(), LIMIT);
+        for (i, site) in group.sites.iter().enumerate() {
+            assert_eq!(site.statement, first + i);
+            assert_eq!(site.path.len(), 1);
+        }
+    }
+}
+
+pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) -> Result<Run> {
+    let source = s
+        .expanded
+        .as_ref()
+        .ok_or("missing expanded mutation source")?;
+    let groups = candidates(source);
 
     // Share the budget so a large wrapper cannot crowd out its dependencies.
     let mut rows = vec![];
-    let mut counts = sites.each_ref().map(|group| Counts {
-        eligible: group.len(),
+    let mut counts = groups.each_ref().map(|group| Counts {
+        eligible: group.eligible,
         attempted: 0,
     });
     'sample: for index in 0..LIMIT {
-        for ((scope, group), count) in SCOPES.into_iter().zip(&sites).zip(&mut counts) {
-            let Some(site) = group.get(index) else {
+        for ((scope, group), count) in SCOPES.into_iter().zip(&groups).zip(&mut counts) {
+            let Some(site) = group.sites.get(index) else {
                 continue;
             };
             let i = site.function;
