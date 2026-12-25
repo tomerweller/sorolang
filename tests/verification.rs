@@ -1013,6 +1013,12 @@ fn compare_compiled_artifacts_and_snapshot_identity() {
     .unwrap();
     let report = p.check(&["--artifact", "code.wasm"], false);
     assert!(report.get("artifacts").is_none());
+    let report = p.check(
+        &["--artifact", "code.wasm", "--reference", "code.wasm"],
+        false,
+    );
+    assert_eq!(report["reference"], "incomplete");
+    assert!(report.get("reference_sha256").is_none());
     assert_eq!(report["host"], "not run");
     let report = p.check(&["--reference", "code.wasm"], false);
     assert_eq!(report["host"], "incomplete");

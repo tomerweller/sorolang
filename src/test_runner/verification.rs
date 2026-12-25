@@ -557,6 +557,11 @@ impl HostRun {
             DEFAULT_CASES
         });
         Self {
+            reference: if o.reference.is_some() {
+                Reference::Incomplete
+            } else {
+                Reference::NotSupplied
+            },
             evidence: Evidence {
                 seed: o.seed,
                 cases,
@@ -587,7 +592,6 @@ impl HostRun {
             artifacts.semantic_equivalence = "exact arithmetic template checked";
         }
         let reference = if let Some(file) = &o.reference {
-            self.reference = Reference::Incomplete;
             let wasm = read_reference(file)?;
             self.reference = Reference::Validated(hex_hash(&digest(&wasm)));
             Some(Program {
