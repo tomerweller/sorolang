@@ -13,6 +13,39 @@ const TALLIES: &str = "contract Counts {
 }";
 
 #[test]
+fn guarantees_keep_nested_signatures_typed_until_rendering() {
+    use soro::Type;
+    let source = soro::Source::new(
+        "contract Batch {
+            record Bytes032 { index: u32 }
+            pub fn echo(rows: [Address: [(Bytes032, Bytes32, Any)]?]) -> [Address: [(Bytes032, Bytes32, Any)]?] {
+                return rows
+            }
+            pub fn empty() {}
+            pub fn value() -> Unit { return unit }
+        }",
+        Path::new("."),
+    );
+    let guarantees = source.guarantees().unwrap();
+    let echo = &guarantees.methods["echo"];
+    let row = Type::Tuple(vec![
+        Type::Named("Bytes032".into()),
+        Type::Fixed(32),
+        Type::Val,
+    ]);
+    let rows = Type::map(Type::Address, row.vector().optional());
+    assert_eq!(echo.params[0].1, rows);
+    assert_eq!(echo.output, rows);
+    assert_eq!(guarantees.methods["empty"].output, Type::Void);
+    assert_eq!(guarantees.methods["value"].output, Type::Unit);
+    let lock = guarantees.render_lock();
+    let ty = "Map<Address,Option<Vec<Tuple<Bytes032,Bytes32,Val>>>>";
+    assert!(lock.contains(&format!("echo(rows: {ty}) -> {ty}")));
+    assert!(lock.contains("empty() {"));
+    assert!(lock.contains("value() -> Unit {"));
+}
+
+#[test]
 fn specifications_are_erased() {
     for text in [
         TALLIES,
