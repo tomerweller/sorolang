@@ -19,6 +19,10 @@ from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, REVIEWED_COS
                                  opaque, u32, vec, xdr)
 
 
+# One ledger of rent on a 104-byte entry, no write.
+TTL_BUMP = [100000, 150000, 0, 2, 0, 0, 0, 0, 104, 1, 0, 0, 2614, 2544, 0, 212]
+
+
 class CallInventory(unittest.TestCase):
     def test_strict_inventory_matches_source_scenarios(self):
         _, traces = expected_inventory((*NATIVE, "amm", "protocol"), "", ROOT, True, None)
@@ -630,11 +634,9 @@ class PairedEvidence(unittest.TestCase):
         obs = observation()
         row.update(soro=obs, sdk=obs)
         obs["after"]["storage"][0][2] += 1
-        # One ledger of rent on a 104-byte instance, no write.
-        bump = [100000, 150000, 0, 2, 0, 0, 0, 0, 104, 1, 0, 0, 2614, 2544, 0, 212]
         with self.assertRaisesRegex(ValueError, "persistent rent"):
             self.read()
-        with patch.dict(row["costs"], soro=bump, sdk=bump):
+        with patch.dict(row["costs"], soro=TTL_BUMP, sdk=TTL_BUMP):
             self.read()
             obs["after"]["code"][0][1] += 1
             with self.assertRaisesRegex(ValueError, "persistent rent"):
@@ -683,6 +685,7 @@ class PairedEvidence(unittest.TestCase):
 
     def test_snapshot_references_preserve_both_sides_and_check_rollback(self):
         init, failed = self.rows[1:3]
+        init["costs"] = dict(soro=TTL_BUMP, sdk=TTL_BUMP)
         init["soro"]["after"].update(storage=[0], code=[[None, 4096]])
         init["sdk"].update(before=0, after=1)
         for side in ("soro", "sdk"):
@@ -1203,8 +1206,12 @@ class PairedEvidence(unittest.TestCase):
         key, value, ttl = nonce = next(e for e in storage if e[2] == 100)
         rest = [e for e in storage if e != nonce]
         wrong_key = encoded(xdr(key)[:-12] + (2).to_bytes(8, "big") + u32(0))
-        for bad in [[], [[wrong_key, value, ttl]], [[key, value, 1]], [[key, encoded(addr(1)), ttl]]]:
+        # A different four-byte value leaves the rent bound unchanged.
+        for bad in [[], [[wrong_key, value, ttl]], [[key, value, 1]], [[key, encoded(u32(20)), ttl]]]:
             with patch.dict(call["after"], storage=rest + bad), self.assertRaisesRegex(ValueError, "nonce"):
+                self.read()
+        with patch.dict(call["after"], storage=rest + [[key, encoded(addr(1)), ttl]]):
+            with self.assertRaisesRegex(ValueError, "temporary rent"):
                 self.read()
         call["before"]["storage"].append(nonce)
         for side in ("soro", "sdk"):
