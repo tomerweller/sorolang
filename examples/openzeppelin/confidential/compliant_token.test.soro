@@ -2047,3 +2047,11 @@ test "local::deposits commit to every byte of the amount" {
     assert deposit(address(20), address(12), 83736130633843457186888888167362456358i128) == unit
     assert confidential_balance(address(12)) == ['auditor_id': 0, 'receiving_commitment': hex("10097bfde7906f93d41259f25b5138d0636fe5541dc135d1717d79c789c9a911162207e499fc496a9298d855bd30366749d7a1f221ef6fe10de703c1bee45606"), 'spendable_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"), 'viewing_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")]
 }
+
+test "local::unknown configuration keys are dropped" {
+    mock auth
+    assert init(address(1), address(2), address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
+    assert grant_role(address(5), 'config_manager', address(1)) == unit
+    assert set_compliance_config(['extra': 1, 'policy': address(7), 'sac_passthrough': true], address(5)) == unit
+    assert compliance_config() == ['policy': address(7), 'sac_passthrough': true]
+}

@@ -264,7 +264,8 @@
     /// Event emitted when the compliance configuration is set or rotated.
     event ComplianceConfigChanged('compliance_config_changed') { policy: Address?, sac_passthrough: bool }
     fn configure(config: ComplianceConfig) {
-        write settings = config
+        // Copy the fields, which leaves out any unknown keys in the argument.
+        write settings = ComplianceConfig(policy: config.policy, sac_passthrough: config.sac_passthrough)
         emit ComplianceConfigChanged(config.policy, config.sac_passthrough)
     }
     /// Returns the active [`ComplianceConfig`], or `None` when compliance
