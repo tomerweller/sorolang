@@ -215,8 +215,16 @@ its callback and the surrounding probe costs.
 ### Reading a paired invocation
 
 `soro` and `sdk` each contain `inputs` with the target contract ID, ledger
-number, timestamp, ledger protocol, CPU and memory limits, argument vector
-and queued mocks. Limits are `null` for the unlimited Arkworks and fuzzing
+number, timestamp, ledger protocol, CPU and memory limits, argument vector,
+queued mocks, `auth_mode` and `auth_entries`. `enforcing` carries the ordered
+list of supplied `SorobanAuthorizationEntry` values as base64 XDR, which
+can be empty. `recording` allows mock authorization and `recording_root`
+records only root authorization during source-account deployment. Both
+recording modes have empty entry lists. Completing a top-level frame clears
+entries and retains the mode. Source-account deployment restores the caller's
+authorization manager afterward.
+
+Limits are `null` for the unlimited Arkworks and fuzzing
 fixtures only. `exceeded` records CPU, memory, shadow CPU and shadow memory
 before budget reset. `expected` holds the right-hand side of a direct test
 assertion or the invocation requirement (`success`, `failure`, or `test`
@@ -234,8 +242,11 @@ in the instance and deployment authorization is zeroed, and validated
 upgrade destinations use the Soro role. Both actual upgrade arguments are
 retained. On failure the reader requires `rollback`, unchanged snapshots,
 no upgrade and no committed events. The modular account observation
-describes the `protected` envelope; `costs` measures its validated callback
-and `probe` measures the envelope.
+describes the `protected` envelope. The reader checks its budget flags
+against `probe` and requires the callback CPU and memory in `costs` to be
+strictly lower on each host. It checks the probe target, deployed account,
+delegated credentials and authenticated invocation for the success and
+both rejections.
 
 The [observation checker](paired_observations.py) independently constructs
 the arguments, mock responses, ledger settings and outcomes for the two
@@ -577,7 +588,9 @@ and all 16 resource fields for every operation in each inventory. The
 and protocol-20 pair fixture SHA-256
 `2416a0dd9033fdeef41356386ad07b69a26b7ac4d1583ec433a7291315adfd35`.
 The [CI verifier](check_soroswap.py) checks the limits file's SHA-256
-before reading any ceilings. The baseline uses host 30.0.1 and source-account
+before reading any ceilings. The three inventories must agree on the full
+host observations for every deployment, method and linker probe.
+The baseline uses host 30.0.1 and source-account
 deployments. Each field must meet both its live and frozen minimum. In particular,
 `create_pair` extends the same fixture on both hosts. Increasing the
 fixture's charged size would raise both live rent measurements together.

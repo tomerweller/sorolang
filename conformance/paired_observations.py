@@ -61,6 +61,8 @@ class Inputs:
     limits: list[int] | None
     args: str
     mocks: list[str]
+    auth_mode: str
+    auth_entries: list[str]
 
 
 Entry = tuple[str, str, int | None]
@@ -111,6 +113,11 @@ class Observation:
         require(len(args) >= 12 and args.startswith(vec()[:8]), f"missing argument vector: {label}")
         for mock in i.mocks:
             xdr(mock)
+        require(i.auth_mode in ("enforcing", "recording") or deployment and i.auth_mode == "recording_root",
+                f"invalid auth mode: {label}")
+        require(i.auth_mode == "enforcing" or not i.auth_entries, f"entries in recording mode: {label}")
+        for entry in i.auth_entries:
+            xdr(entry)
         result = xdr(self.outcome)
         require(self.success != result.startswith(u32(2)), f"wrong outcome flags: {label}")
         require(self.expected in ("success" if self.success else "failure", self.outcome)
@@ -144,11 +151,17 @@ class Decision:
     recording_nonce: Entry | None
 
 
-def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False):
+def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False, probe=None):
     limits = None if label[0] in ("import_ark_bn254", "fuzzing") else STOCK
     a, b = pair.soro, pair.sdk
-    a.check(label, pair.costs.soro, limits, deployment)
-    b.check(label, pair.costs.sdk, limits, deployment)
+    # The host reports budget flags for the top-level invocation. The
+    # protected wrapper itself consumes CPU and memory on each host.
+    costs = probe or pair.costs
+    a.check(label, costs.soro, limits, deployment)
+    b.check(label, costs.sdk, limits, deployment)
+    if probe:
+        for child, outer in ((pair.costs.soro, probe.soro), (pair.costs.sdk, probe.sdk)):
+            require(child[0] < outer[0] and child[1] < outer[1], f"callback outside probe: {label}")
     if upgrade:
         # check_chain paired only the first Bytes32 argument in this position.
         def rest(side, digest):
@@ -161,6 +174,39 @@ def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False):
     require(a.inputs == b.inputs and a.before == b.before, f"different inputs or initial state: {label}")
     if not approved:
         require(a == b, f"different outcomes or effects: {label}")
+
+
+# Deployed account, protected probe and authorized delegate in each reviewed test.
+ACCOUNT = "628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"
+CALLBACKS = {
+    "modular_account::test::test": (ACCOUNT, 3, 1),
+    "modular_account::test::test_empty_delegates_is_rejected": (ACCOUNT, 3, None),
+    "modular_account::test::test_unknown_delegate_is_rejected":
+        ("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f", 4, 2),
+}
+
+
+def check_callback(deployment, callback):
+    label = callback.identity
+    target, probe, delegate = CALLBACKS[callback.scenario]
+    init, call = deployment.soro, callback.soro  # check_pair already compared both observations.
+    require(init.inputs == Inputs(target, 0, 0, 30, STOCK, encoded(vec(vec(addr(1)))), [], "recording", [])
+            and init.outcome == init.expected == encoded(VOID) and not init.auth and init.after == call.before,
+            f"wrong account deployment: {label}")
+    account = addr(int(target, 16))
+    args = vec(account)
+    invocation = u32(0) + addr(probe)[4:] + opaque(15, b"protected")[4:] + args[8:] + u32(0)
+    # AddressWithDelegates credentials: nonce 1, expiration 100, void signatures,
+    # and zero or one delegate without any nested delegates.
+    delegates = u32(0) if delegate is None else u32(1) + addr(delegate)[4:] + VOID + u32(0)
+    entry = u32(3) + account[4:] + (1).to_bytes(8, "big") + u32(100) + VOID + delegates + invocation
+    require(call.inputs == replace(init.inputs, target=addr(probe)[8:].hex(), args=encoded(args),
+                                   auth_mode="enforcing", auth_entries=[encoded(entry)]),
+            f"wrong protected inputs or credentials: {label}")
+    auth = [(encoded(account[4:]), encoded(invocation))] if delegate == 1 else []
+    result = VOID if delegate == 1 else u32(2) + u32(9) + u32(6)
+    require(call.auth == auth and call.outcome == call.expected == encoded(result)
+            and not call.events and call.upgrade is None, f"wrong protected authorization or result: {label}")
 
 
 # Construct the reviewed ScVals independently of the Soro tests and runner.
@@ -330,7 +376,7 @@ def check_decision(key, trace):
     for i, call in enumerate(trace):
         args, mocks, result = TRACES[key][i]
         reference = EXHAUSTED if i == key[2] else result
-        inputs = Inputs(TARGET, ledger, time, 30, STOCK, encoded(args), list(map(encoded, mocks)))
+        inputs = Inputs(TARGET, ledger, time, 30, STOCK, encoded(args), list(map(encoded, mocks)), "recording", [])
         require(call.soro.inputs == call.sdk.inputs == inputs, f"wrong approved inputs: {call.identity}")
         require((call.soro.outcome, call.sdk.outcome) == (encoded(result), encoded(reference)),
                 f"wrong approved results: {call.identity}")

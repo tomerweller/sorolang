@@ -249,13 +249,13 @@ pub(super) fn run() {
             let unsigned = *result == "!auth";
             if unsigned {
                 for h in &t.hosts {
-                    h.h.set_authorization_entries(vec![]).unwrap();
+                    h.enforce_auth(vec![]).unwrap();
                 }
             }
             let calls = t.invoke_registry(if i == 0 { "" } else { method }, &args);
             for (host, c) in t.hosts.iter().zip(&calls) {
                 if unsigned {
-                    host.h.switch_to_recording_auth(false).unwrap();
+                    host.mock_auth().unwrap();
                 }
                 assert_eq!(c.ledger, ledger);
                 assert_eq!(c.name, *method);

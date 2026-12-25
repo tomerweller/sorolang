@@ -381,6 +381,15 @@ enum ExpectationFailure {
     },
 }
 
+#[derive(Default)]
+struct InvocationTracker {
+    finished: Cell<bool>,
+    #[cfg(test)]
+    recording: Cell<bool>,
+    #[cfg(test)]
+    entries: RefCell<Vec<String>>,
+}
+
 struct Test<'a> {
     paired_meter: bool,
     #[cfg(test)]
@@ -398,7 +407,7 @@ struct Test<'a> {
     expectation_failed: Option<ExpectationFailure>,
     calls: Vec<meter::Call>,
     h: Host,
-    frame_finished: Rc<Cell<bool>>,
+    tracker: Rc<InvocationTracker>,
     protocol: u32,
     root: &'a Path,
     wasm: &'a [u8],
@@ -434,11 +443,11 @@ impl<'a> Test<'a> {
         root: &'a Path,
         protocol: u32,
     ) -> Result<Self> {
-        let frame_finished = Rc::new(Cell::new(false));
-        let h = Self::observed_host(&frame_finished)?;
+        let tracker = Rc::default();
+        let h = Self::observed_host(&tracker)?;
         let current = default_contract_id(&h)?;
         Ok(Self {
-            frame_finished,
+            tracker,
             paired_meter: false,
             #[cfg(test)]
             raw: None,
@@ -470,20 +479,43 @@ impl<'a> Test<'a> {
             resources: None,
         })
     }
-    fn observed_host(frame_finished: &Rc<Cell<bool>>) -> Result<Host> {
+    fn observed_host(tracker: &Rc<InvocationTracker>) -> Result<Host> {
         let h = fresh()?;
         // The host replaces its previous authorization snapshot only when a
         // top-level frame finishes. Reserved symbols are metered before that
         // frame is entered, so a rejection can leave the last call's auth.
-        frame_finished.set(false);
-        let finished = frame_finished.clone();
+        let tracker = tracker.clone();
         h.set_invocation_hook(Some(Rc::new(move |_, event| {
             if matches!(event, soroban_env_host::InvocationEvent::Finish) {
-                finished.set(true);
+                tracker.finished.set(true);
+                // Host testutils resets entries at this boundary, retaining
+                // the mode even on rollback. A rejected symbol has no frame.
+                #[cfg(test)]
+                tracker.entries.borrow_mut().clear();
             }
         })))
         .map_err(err)?;
         Ok(h)
+    }
+    fn mock_auth(&self) -> Result<()> {
+        self.h.switch_to_recording_auth(false).map_err(err)?;
+        #[cfg(test)]
+        {
+            self.tracker.recording.set(true);
+            self.tracker.entries.borrow_mut().clear();
+        }
+        Ok(())
+    }
+    fn enforce_auth(&self, entries: Vec<SorobanAuthorizationEntry>) -> Result<()> {
+        #[cfg(test)]
+        let supplied = entries.iter().map(meter::evidence::xdr).collect();
+        self.h.set_authorization_entries(entries).map_err(err)?;
+        #[cfg(test)]
+        {
+            self.tracker.recording.set(false);
+            self.tracker.entries.replace(supplied);
+        }
+        Ok(())
     }
     fn has_instance(&self, id: &ContractId) -> Result<bool> {
         Ok(self
@@ -509,6 +541,7 @@ impl<'a> Test<'a> {
         id: &ContractId,
         code: Hash,
         args: &[ScVal],
+        #[cfg(test)] inputs: Option<&mut meter::evidence::Inputs>,
     ) -> Result<std::result::Result<(), HostError>> {
         let h = &self.h;
         if *id == default_contract_id(h)? {
@@ -525,9 +558,18 @@ impl<'a> Test<'a> {
             let prev_auth = h.snapshot_auth_manager().map_err(err)?;
             h.switch_to_recording_auth_inherited_from_snapshot(&prev_auth)
                 .map_err(err)?;
+            #[cfg(test)]
+            let pending = {
+                if let Some(inputs) = inputs {
+                    inputs.source_deployment();
+                }
+                self.tracker.entries.take()
+            };
             let upload = h.get_detailed_last_invocation_resources();
             let outcome = h.invoke_function(create);
             h.set_auth_manager(prev_auth).map_err(err)?;
+            #[cfg(test)]
+            self.tracker.entries.replace(pending);
             h.remove_source_account().map_err(err)?;
             self.resources = match (upload, h.get_detailed_last_invocation_resources()) {
                 (Some(previous), Some(last))
@@ -630,7 +672,13 @@ impl<'a> Test<'a> {
         mode: CallMode,
     ) -> Result<ScVal> {
         let code = self.upload(wasm)?;
-        let result = self.install(id, code, args)?;
+        let result = self.install(
+            id,
+            code,
+            args,
+            #[cfg(test)]
+            None,
+        )?;
         #[cfg(test)]
         self.check_observation_budget("deploy", result.as_ref().err())?;
         self.finish_invocation("deploy", result.map(|_| Val::VOID.into()), mode)
@@ -698,12 +746,18 @@ impl<'a> Test<'a> {
         } else {
             None
         };
-        self.frame_finished.set(false);
+        self.tracker.finished.set(false);
         #[cfg(test)]
-        let inputs = meter::evidence::Inputs::capture(self, id, args);
+        let mut inputs = meter::evidence::Inputs::capture(self, id, args);
         let (deployed_code, result) = if let Some(code) = uploaded {
             let res = self
-                .install(id, code.clone(), args)?
+                .install(
+                    id,
+                    code.clone(),
+                    args,
+                    #[cfg(test)]
+                    Some(&mut inputs),
+                )?
                 .map(|_| Val::VOID.into());
             (Some(code), res)
         } else {
@@ -749,7 +803,7 @@ impl<'a> Test<'a> {
                 body.data,
             ])?);
         }
-        let auth = if self.frame_finished.get() {
+        let auth = if self.tracker.finished.get() {
             h.get_authenticated_authorizations().map_err(err)?
         } else {
             vec![]

@@ -167,7 +167,7 @@ impl Audit {
             t.paired_meter = true;
             t.raw = Some(Default::default());
             t.h.enable_debug().unwrap();
-            t.h.switch_to_recording_auth(false).unwrap();
+            t.mock_auth().unwrap();
             t
         });
         Trio { audit: self, hosts }
@@ -489,7 +489,7 @@ fn registry_lifecycle() {
             Some(error(2000)),
         );
         for h in &t.hosts {
-            h.h.set_authorization_entries(vec![]).unwrap();
+            h.enforce_auth(vec![]).unwrap();
         }
         t.call(
             "unsigned",
@@ -498,7 +498,7 @@ fn registry_lifecycle() {
             Some(ScVal::Error(ScError::Auth(ScErrorCode::InvalidAction))),
         );
         for h in &t.hosts {
-            h.h.switch_to_recording_auth(false).unwrap();
+            h.mock_auth().unwrap();
         }
         t.key(
             "manager",

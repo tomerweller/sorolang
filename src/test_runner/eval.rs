@@ -711,7 +711,8 @@ impl Test<'_> {
             }
             (helper::reset, []) => {
                 self.verify_mocks()?;
-                self.h = Self::observed_host(&self.frame_finished)?;
+                self.tracker = Rc::default();
+                self.h = Self::observed_host(&self.tracker)?;
                 self.root_hash = None;
                 self.current = default_contract_id(&self.h)?;
                 self.deployed = false;
@@ -734,11 +735,11 @@ impl Test<'_> {
                 Ok(Void)
             }
             ("mock auth", []) => {
-                h.switch_to_recording_auth(false).map_err(err)?;
+                self.mock_auth()?;
                 Ok(Void)
             }
             ("deny auth", []) => {
-                h.set_authorization_entries(vec![]).map_err(err)?;
+                self.enforce_auth(vec![])?;
                 Ok(Void)
             }
             (helper::adversary, [Address(ScAddress::Contract(id)), Symbol(mode)]) => {
@@ -754,7 +755,7 @@ impl Test<'_> {
                         _ => Err("expected encoded authorization entry".into()),
                     })
                     .collect::<Result<_>>()?;
-                h.set_authorization_entries(entries).map_err(err)?;
+                self.enforce_auth(entries)?;
                 Ok(Void)
             }
             (helper::store, [Symbol(kind), key, value]) => {

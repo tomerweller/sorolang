@@ -64,6 +64,13 @@ class SoroswapCosts(unittest.TestCase):
 
             self.assertEqual(len(validate()["operations"]), 181)
             creation = next(row for row in rows if row.get("child"))
+            for obj in (creation, rows[179], modules[PAIR]["linker"]):
+                with patch.dict(obj["soro"]["inputs"], timestamp=1), patch.dict(obj["sdk"]["inputs"], timestamp=1):
+                    with self.assertRaisesRegex(ValueError, "observations differ by inventory"):
+                        validate()
+            with patch.dict(creation["soro"], events=["AAAAAQ=="]), patch.dict(creation["sdk"], events=["AAAAAQ=="]):
+                with self.assertRaisesRegex(ValueError, "observations differ by inventory"):
+                    validate()
             child = creation["child"]
             creation["child"] = None
             with self.assertRaisesRegex(ValueError, "wrong call.*create_pair"):

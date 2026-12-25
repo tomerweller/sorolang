@@ -533,10 +533,11 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
         ScVal::Error(ScError::Context(ScErrorCode::InvalidAction))
     );
     assert!(!enforcing.has_instance(&id).unwrap());
+    assert_eq!(enforcing.calls[0].inputs.auth_mode, "recording_root");
 
     // With mock_auth, constructor auth succeeds and keeps the admin signer entry.
     let mut recorded = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
-    recorded.h.switch_to_recording_auth(false).unwrap();
+    recorded.mock_auth().unwrap();
     let id = recorded.current.clone();
     recorded
         .invoke(&id, None, std::slice::from_ref(&admin), CallMode::Normal)
@@ -585,6 +586,10 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
         ScVal::Error(ScError::Storage(ScErrorCode::ExistingValue))
     );
     let failed = recorded.calls.last().unwrap();
+    for call in &recorded.calls {
+        assert_eq!(call.inputs.auth_mode, "recording");
+        assert!(call.inputs.auth_entries.is_empty());
+    }
     assert!(failed.deployment && !failed.success && failed.cpu > 0);
     assert_eq!(failed.before, failed.storage);
     assert_eq!(failed.before_code, failed.code);
@@ -602,6 +607,8 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
     let method_denied = t
         .invoke(&id, Some("touch"), &[admin], CallMode::ExpectFail)
         .unwrap();
+    assert_eq!(t.calls[0].inputs.auth_mode, "recording_root");
+    assert_eq!(t.calls[1].inputs.auth_mode, "enforcing");
     assert_eq!(
         method_denied,
         ScVal::Error(ScError::Auth(ScErrorCode::InvalidAction))
@@ -951,6 +958,14 @@ fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
 fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
     assert_eq!(x.id, y.id, "{case} {name} #{i} target");
+    assert_eq!(
+        x.inputs.auth_mode, y.inputs.auth_mode,
+        "{case} {name} #{i} auth mode"
+    );
+    assert_eq!(
+        x.inputs.auth_entries, y.inputs.auth_entries,
+        "{case} {name} #{i} auth entries"
+    );
     assert_eq!(x.success, y.success);
     assert_eq!(x.before, y.before);
     assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");

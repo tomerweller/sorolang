@@ -10,8 +10,8 @@ from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
 from paired_artifacts import VOTES, check_artifacts, unique
-from paired_observations import (DEPOSIT, LIQUIDITY, LINKER_ERROR, Decision, Observation,
-                                 check_decision, check_pair, digest, encoded, require, vec)
+from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, Decision, Observation,
+                                 check_callback, check_decision, check_pair, digest, encoded, require, vec)
 from upstream import ROOT
 
 
@@ -159,11 +159,6 @@ APPROVALS = {
     DEPOSIT: "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3",
     LIQUIDITY: "01972d66068825157dd553a14efefee157c560437e829f41b8ae3c8af31dcef6",
 }
-CALLBACKS = (
-    "modular_account::test::test",
-    "modular_account::test::test_empty_delegates_is_rejected",
-    "modular_account::test::test_unknown_delegate_is_rejected",
-)
 # A matching edit to the journal and paired-calls.txt must not drop an
 # approval's setup or recovery, a callback, or any post-upgrade operation.
 REQUIRED_TRACES = {
@@ -321,6 +316,7 @@ def check_modules(inventory, expected):
             check_pair(m.linker, (m.case, "_"))
             probe = m.linker.soro
             require(probe.inputs.args == encoded(vec()) and not probe.auth
+                    and probe.inputs.auth_mode == "enforcing" and not probe.inputs.auth_entries
                     and probe.outcome == encoded(LINKER_ERROR), f"wrong linker observation: {m.case}")
     return targets
 
@@ -337,7 +333,8 @@ def check_roles(trace, calls, pairs):
         pair = pairs[0] if i < switch else pairs[1]
         require(pair[0] != pair[1] and call.implementations == pair, f"wrong implementation {call.identity}")
         upgrade = pairs[1] if len(pairs) == 2 and call.method == "upgrade" else None
-        check_pair(call, call.identity, deployment=call.deployment, upgrade=upgrade, approved=call.identity in APPROVALS)
+        check_pair(call, call.identity, deployment=call.deployment, upgrade=upgrade,
+                   approved=call.identity in APPROVALS, probe=call.probe)
         if len(pairs) == 2:
             # check_chain normalizes the installed code hash to the Soro role
             # on both hosts. Only the first upgrade changes that role.
@@ -351,6 +348,8 @@ def check_roles(trace, calls, pairs):
             if upgrade:
                 rejected = trace[0] == STELLAR["stellar-upgrade"] and i == 5
                 require(observation.success != rejected, f"wrong upgrade result {call.identity}")
+    if trace[0] == STELLAR["modular-account"]:
+        check_callback(*calls)
 
 
 def check_run(run, expected, scenarios):

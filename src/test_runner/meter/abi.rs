@@ -272,7 +272,7 @@ fn probe(
     t.paired_meter = true;
     let cfg = setup(case, &mut t)?;
     if cfg.mock_auth {
-        t.h.switch_to_recording_auth(false).map_err(err)?;
+        t.mock_auth()?;
     }
     let id = t.current.clone();
     t.invoke(&id, None, &cfg.args, CallMode::Normal)?;
@@ -282,7 +282,7 @@ fn probe(
     }
     // Always restore strict enforcing auth before probing `_` so the probe
     // cannot silently satisfy or mask any authorization requirement.
-    t.h.set_authorization_entries(vec![]).map_err(err)?;
+    t.enforce_auth(vec![])?;
     let before = t.h.get_stored_entries().map_err(err)?;
     t.invoke(&id, Some("_"), &[], CallMode::Try)?;
     let mut call = t.calls.pop().ok_or("missing linker probe")?;
@@ -322,6 +322,7 @@ fn probe_pair(
     let a = probe(&soro.wasm, &soro.schema, root, protocol, case, policy.setup)?;
     let b = probe(rust, &soro.schema, root, protocol, case, policy.setup)?;
     if a.before != b.before
+        || a.inputs != b.inputs
         || a.storage != b.storage
         || a.before_code != b.before_code
         || a.code != b.code

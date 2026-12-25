@@ -4,6 +4,7 @@ from dataclasses import asdict
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -14,7 +15,7 @@ from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
 from paired_fixtures import linker as probe, observation, observations
 from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
                                  SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, check_decision,
-                                 deposit_effects, encoded, liquidity_effects, opaque, u32, vec, xdr)
+                                 deposit_effects, encoded, instance_key, liquidity_effects, opaque, u32, vec, xdr)
 
 
 class CallInventory(unittest.TestCase):
@@ -484,27 +485,114 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "failed rollback"):
             self.read()
 
-    def test_each_callback_and_envelope_including_both_rejections(self):
+    def test_auth_inputs_are_required_and_compared_before_effects(self):
+        a, b = (self.rows[2][side]["inputs"] for side in ("soro", "sdk"))
+        for key in ("auth_mode", "auth_entries"):
+            with patch.dict(a), self.assertRaisesRegex(ValueError, "invalid Inputs fields"):
+                del a[key]
+                self.read()
+        for bad in ("unknown", "recording_root"):
+            with patch.dict(a, auth_mode=bad), self.assertRaisesRegex(ValueError, "invalid auth mode"):
+                self.read()
+        with patch.dict(a, auth_entries=[encoded(VOID)]), self.assertRaisesRegex(ValueError, "entries in recording"):
+            self.read()
+        a["auth_mode"] = "enforcing"
+        with self.assertRaisesRegex(ValueError, "different inputs"):
+            self.read()
+        b["auth_mode"] = "enforcing"
+        a["auth_entries"] = b["auth_entries"] = [encoded(b"bad")]
+        with self.assertRaisesRegex(ValueError, "invalid XDR"):
+            self.read()
+        a["auth_entries"] = b["auth_entries"] = self.credentials()[:2]
+        self.read()
+        b["auth_entries"] = a["auth_entries"][::-1]
+        with self.assertRaisesRegex(ValueError, "different inputs"):
+            self.read()
+
+    def credentials(self):
+        source = ROOT / "examples/soroban-examples/modular_account/modular_account.test.soro"
+        entries = re.findall(r'auth_entries\(hex\("(\w+)"', source.read_text())
+        return [encoded(bytes.fromhex(entry)) for entry in entries]
+
+    def callbacks(self):
         self.case = self.rows[0]["filter"] = self.module["case"] = STELLAR["modular-account"]
         names = [self.case + "::test::test" + suffix for suffix in
                  ("", "_empty_delegates_is_rejected", "_unknown_delegate_is_rejected")]
         self.suite(self.case, *names)
         self.rows[1:-1] = [
-            dict(self.call(i, op), scenario=name, probe=dict(soro=[2] * 16, sdk=[2] * 16) if i else None)
+            dict(self.call(i, op), scenario=name, probe=dict(soro=[3] * 16, sdk=[4] * 16) if i else None)
             for name in names for i, op in enumerate(("__constructor", "__check_auth"))
         ]
-        for row in self.rows[4:-1:2]:
-            for side in ("soro", "sdk"):
-                row[side] = observation(success=False, outcome=u32(2) + u32(9) + u32(6))
+        for i, entry in enumerate(self.credentials()):
+            init, row = self.rows[1 + 2 * i:3 + 2 * i]
+            account = xdr(entry)[4:40]
+            target = account[4:].hex()
+            probe = (4 if i == 2 else 3).to_bytes(32, "big").hex()
+            deploy = observation(args=vec(vec(addr(1))))
+            deploy["inputs"]["target"] = target
+            deploy["before"]["storage"] = [[instance_key(probe), encoded(u32(19) + bytes(40)), 4095]]
+            deploy["after"]["storage"] = deploy["before"]["storage"] + [
+                [instance_key(target), encoded(u32(19) + bytes(40)), 4095]]
+            call = observation(args=vec(u32(18) + account), success=i == 0,
+                               outcome=VOID if i == 0 else u32(2) + u32(9) + u32(6))
+            call["inputs"].update(target=probe, auth_mode="enforcing", auth_entries=[entry])
+            call.update(before=deepcopy(deploy["after"]), after=deepcopy(deploy["after"]))
+            if i == 0:
+                call["auth"] = [[encoded(account), encoded(xdr(entry)[-104:])]]
+            init.update(soro=deploy, sdk=deepcopy(deploy))
+            row.update(soro=call, sdk=deepcopy(call))
         self.rows[-1].update(calls=6, constructors=3)
         self.read()
+        return names
+
+    def test_callback_must_fit_inside_the_metered_probe_on_each_host(self):
+        self.callbacks()
+        for row in self.rows[2:-1:2]:
+            with patch.dict(row, costs=row["probe"], probe=row["costs"]):
+                with self.assertRaisesRegex(ValueError, "callback outside probe"):
+                    self.read()
+            for metric in (0, 1):
+                # Keep both Soro <= SDK inequalities intact while removing
+                # the wrapper overhead from just one host and one metric.
+                for side, field, other in (("soro", "probe", "costs"), ("sdk", "costs", "probe")):
+                    values = row[field][side].copy()
+                    values[metric] = row[other][side][metric]
+                    with self.subTest(side=side, metric=metric), patch.dict(row[field], {side: values}):
+                        with self.assertRaisesRegex(ValueError, "callback outside probe"):
+                            self.read()
+                with patch.dict(row["probe"], sdk=row["probe"]["sdk"].copy()):
+                    row["probe"]["sdk"][metric] = STOCK[metric] + 1
+                    with self.assertRaisesRegex(ValueError, "wrong budget evidence"):
+                        self.read()
+
+    def test_matching_hosts_cannot_substitute_probe_or_credentials(self):
+        self.callbacks()
+        for i, row in enumerate(self.rows[2:-1:2]):
+            init = self.rows[1 + 2 * i]
+            other = self.rows[4 if not i else 2]["soro"]
+            for change in [dict(target=init["soro"]["inputs"]["target"]), dict(args=encoded(vec(addr(9)))),
+                           dict(auth_mode="recording", auth_entries=[]), dict(auth_entries=[]),
+                           dict(auth_entries=other["inputs"]["auth_entries"])]:
+                with patch.dict(row["soro"]["inputs"], change), patch.dict(row["sdk"]["inputs"], change):
+                    with self.subTest(i=i, change=change), self.assertRaisesRegex(ValueError, "wrong protected inputs"):
+                        self.read()
+            with patch.dict(row["soro"], auth=other["auth"]), patch.dict(row["sdk"], auth=other["auth"]):
+                with self.assertRaisesRegex(ValueError, "wrong protected authorization"):
+                    self.read()
+            with patch.dict(init["soro"]["inputs"], args=encoded(vec(vec(addr(2))))), \
+                    patch.dict(init["sdk"]["inputs"], args=encoded(vec(vec(addr(2))))):
+                with self.assertRaisesRegex(ValueError, "wrong account deployment"):
+                    self.read()
+
+    def test_each_callback_and_envelope_including_both_rejections(self):
+        names = self.callbacks()
         with patch.dict(self.module, protocol=28, sdk_protocol=28), self.assertRaisesRegex(ValueError, "protocol"):
             self.read()
         for row in self.rows[2:-1:2]:
             with self.subTest(scenario=row["scenario"]):
                 for field in ("costs", "probe"):
                     counters = row[field]["soro"]
-                    previous, counters[15] = counters[15], 3
+                    previous, counters[15] = counters[15], row[field]["sdk"][15] + 1
                     with self.assertRaisesRegex(ValueError, "exceeds"):
                         self.read()
                     counters[15] = previous

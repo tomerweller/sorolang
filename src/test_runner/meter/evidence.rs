@@ -38,6 +38,8 @@ pub(in crate::test_runner) struct Inputs {
     pub limits: Option<[u64; 2]>,
     pub args: String,
     pub mocks: Vec<String>,
+    pub auth_mode: &'static str,
+    pub auth_entries: Vec<String>,
 }
 
 impl Inputs {
@@ -72,6 +74,21 @@ impl Inputs {
             limits: None,
             args: xdr(&vector(args.to_vec()).unwrap()),
             mocks,
+            auth_mode: if test.tracker.recording.get() {
+                "recording"
+            } else {
+                "enforcing"
+            },
+            auth_entries: test.tracker.entries.borrow().clone(),
+        }
+    }
+
+    // CreateContractV2 temporarily records source-account authorization.
+    // Enforcing callers allow only root auth; mock auth also records children.
+    pub(in crate::test_runner) fn source_deployment(&mut self) {
+        if self.auth_mode == "enforcing" {
+            self.auth_mode = "recording_root";
+            self.auth_entries.clear();
         }
     }
 
