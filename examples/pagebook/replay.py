@@ -163,6 +163,16 @@ def traces(path):
     return rows
 
 
+# Per-test method order from the pinned upstream replay at Soro 3f957aeb,
+# before the observer switched to JSONL. Thread scheduling can interleave tests.
+INVENTORY = "3f821b49af0f01974d2ca8cc5542d8066e16b21d6dece1be38ecffe1b81aeca2"
+
+
+def inventory(rows):
+    methods = {case: [method for method, _, _ in calls] for case, calls in rows.items()}
+    return hashlib.sha256(json.dumps(methods, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def compare():
     rust, soro = (traces(TARGET / f"pagebook-{side}.jsonl") for side in ("rust", "soro"))
     failures = 0
@@ -186,8 +196,8 @@ def compare():
                     print(case, i, method, *bad, a, b)
     print(f"{total} paired upstream calls, {failures} mismatches")
     methods = {method for calls in rust.values() for method, _, _ in calls}
-    # The seed, proptest version and upstream revision are pinned. Fail if
-    # instrumentation ever drops the same invocation on both sides.
+    for side, rows in [("rust", rust), ("soro", soro)]:
+        require(inventory(rows) == INVENTORY, f"{side}: upstream method inventory changed")
     return total == 10611 and len(methods) == 17 and failures == 0
 
 
@@ -203,7 +213,8 @@ def replay(exe):
                                          "PROPTEST_RNG_SEED": "557"})
         print(side, log, result.returncode)
         passed &= result.returncode == 0
-        passed &= "137 passed; 0 failed; 0 ignored" in log.read_text()
+        passed &= bool(re.search(r"^test result: ok\. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;",
+                                 log.read_text(), re.M))
     return compare() and passed
 
 

@@ -86,6 +86,9 @@ regardless of the local Cargo directory.
 `target/pagebook-rust.jsonl` and `target/pagebook-soro.jsonl` record each
 upstream invocation's test name, ordinal, method, trace digest and 16 costs.
 `target/pagebook.csv` pairs these measurements by test and ordinal.
+Both journals must also match the pinned order of method calls within each
+test. The inventory digest covers a compact, key-sorted JSON object mapping
+each of the 124 tests that call the contract to its list of method names.
 
 `target/pagebook-local.jsonl` retains every companion and sparse-history
 deployment and method call in the [paired meter format](../../conformance/README.md).
