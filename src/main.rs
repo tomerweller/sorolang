@@ -1,4 +1,5 @@
 use soro::publish;
+use soro::verification::{self, Deployment, Mode, Options};
 use std::{env, fs, path::PathBuf, process::ExitCode};
 
 const COMMANDS: &[(&str, &str)] = &[
@@ -59,7 +60,7 @@ fn run() -> Result<(), String> {
                     println!("{signature}");
                 }
             }
-            Some("verify") => println!("{}", soro::verification::help()),
+            Some("verify") => println!("{}", verification::help()),
             Some("model") => {
                 for (area, coverage) in soro::certora::MODEL_LIMITS {
                     println!("{area}\t{coverage}");
@@ -89,42 +90,25 @@ fn run() -> Result<(), String> {
     let mut output = None;
     let mut protocol = None;
     let mut seed = None;
-    let mut verify = soro::verification::Options::default();
+    let mut deployment = None;
+    let mut contract_id = None;
+    let mut bounded = false;
+    let mut host = None::<Options>;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--quick" | "--deep" if cmd == "verify" && !verify.quick && !verify.deep => {
-                verify.quick = arg == "--quick";
-                verify.deep = arg == "--deep";
-            }
-            "--seed" if cmd == "verify" && seed.is_none() => {
-                seed = Some(args.next().ok_or(usage)?.parse().map_err(|_| usage)?)
-            }
-            "--cases" if cmd == "verify" && verify.cases.is_none() => {
-                verify.cases = Some(args.next().ok_or(usage)?.parse().map_err(|_| usage)?);
-            }
-            "--reference" if cmd == "verify" && verify.reference.is_none() => {
-                verify.reference = Some(args.next().ok_or(usage)?.into())
-            }
-            "--artifact" if cmd == "verify" && verify.artifact.is_none() => {
-                verify.artifact = Some(args.next().ok_or(usage)?.into())
-            }
-            "--deployment" if cmd == "verify" && verify.deployment.is_none() => {
-                verify.deployment = Some(args.next().ok_or(usage)?.into())
-            }
-            "--contract-id" if cmd == "verify" && verify.contract_id.is_none() => {
-                verify.contract_id = Some(args.next().ok_or(usage)?)
-            }
-            "--bounded-i128" if cmd == "verify" && !verify.accept_bounded_i128 => {
-                verify.accept_bounded_i128 = true;
-            }
+            "--bounded-i128" if cmd == "verify" && !bounded => bounded = true,
             "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
-            "--infer" | "--lock" if cmd == "verify" && mode.is_none() => mode = Some(arg),
+            "--infer" | "--lock" if cmd == "verify" && mode.is_none() && host.is_none() => {
+                mode = Some(arg)
+            }
             "--protocol"
                 if matches!(cmd.as_str(), "build" | "verify" | "emit-certora")
                     && protocol.is_none() =>
             {
                 let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
-                soro::validate_protocol(p)?;
+                if cmd != "verify" {
+                    soro::validate_protocol(p)?;
+                }
                 protocol = Some(p);
             }
             "--out" if matches!(cmd.as_str(), "build" | "emit-certora") && output.is_none() => {
@@ -136,6 +120,27 @@ fn run() -> Result<(), String> {
             }
             other if !other.starts_with("--") && path.is_none() => {
                 path = Some(PathBuf::from(other));
+            }
+            flag if cmd == "verify" && mode.is_none() => {
+                let options = host.get_or_insert_default();
+                let mut value = || args.next().ok_or(usage);
+                match flag {
+                    "--quick" if options.mode == Mode::Default => options.mode = Mode::Quick,
+                    "--deep" if options.mode == Mode::Default => options.mode = Mode::Deep,
+                    "--seed" if seed.is_none() => seed = Some(value()?.parse().map_err(|_| usage)?),
+                    "--cases" if options.cases.is_none() => {
+                        options.cases = Some(value()?.parse().map_err(|_| usage)?)
+                    }
+                    "--reference" if options.reference.is_none() => {
+                        options.reference = Some(value()?.into())
+                    }
+                    "--artifact" if options.artifact.is_none() => {
+                        options.artifact = Some(value()?.into())
+                    }
+                    "--deployment" if deployment.is_none() => deployment = Some(value()?),
+                    "--contract-id" if contract_id.is_none() => contract_id = Some(value()?),
+                    _ => return Err(usage.into()),
+                }
             }
             _ => return Err(usage.into()),
         }
@@ -149,33 +154,23 @@ fn run() -> Result<(), String> {
         return Err(usage.into());
     }
     if cmd == "verify" {
-        verify.protocol = protocol;
-        if mode.is_some()
-            && (verify.quick
-                || verify.deep
-                || seed.is_some()
-                || verify.cases.is_some()
-                || verify.deployment.is_some()
-                || verify.contract_id.is_some()
-                || verify.reference.is_some()
-                || verify.artifact.is_some())
-        {
-            return Err(usage.into());
-        }
         if let Some(flag) = mode.as_deref() {
-            let lock = soro::verification::infer_lock(
-                &path,
-                protocol,
-                flag == "--lock",
-                verify.accept_bounded_i128,
-            )?;
+            let lock = verification::infer_lock(&path, protocol, flag == "--lock", bounded)?;
             print!("{lock}");
             return Ok(());
         }
+        let mut verify = host.unwrap_or_default();
+        verify.protocol = protocol;
+        verify.accept_bounded_i128 = bounded;
+        verify.deployment = match (deployment, contract_id) {
+            (None, None) => None,
+            (Some(path), Some(id)) => Some(Deployment::new(path, &id)?),
+            _ => return Err("--deployment and --contract-id must be supplied together".into()),
+        };
         if let Some(seed) = seed {
             verify.seed = seed;
         }
-        return soro::verification::verify(&path, &verify);
+        return verification::verify(&path, &verify);
     }
     if cmd == "test" {
         let count = soro::run_test_file(&path)?;
@@ -203,7 +198,7 @@ fn run() -> Result<(), String> {
             publish(&lock, baseline.as_bytes())?;
             println!("Saved {}", lock.display());
         } else {
-            soro::verification::check_audit_lock(&lock, &baseline)?;
+            verification::check_audit_lock(&lock, &baseline)?;
         }
         return Ok(());
     }

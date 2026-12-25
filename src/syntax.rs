@@ -577,20 +577,7 @@ impl SuiteSource {
     }
 
     pub fn parse(&self, dir: &std::path::Path) -> std::result::Result<SuiteAst, String> {
-        let (ast, standalone) = self.parse_deferred(dir)?;
-        standalone?;
-        Ok(ast)
-    }
-
-    // Verification needs the contract name to invalidate an old report even
-    // when the companion completes an otherwise incomplete root.
-    pub fn parse_deferred(
-        &self,
-        dir: &std::path::Path,
-    ) -> std::result::Result<(SuiteAst, std::result::Result<(), String>), String> {
-        let (ast, standalone) = parse_suite_inner(&self.text, dir, self.contract_len)
-            .map_err(|e| self.diagnostic(e))?;
-        Ok((ast, standalone.map_err(|e| self.diagnostic(e))))
+        parse_suite_inner(&self.text, dir, self.contract_len).map_err(|e| self.diagnostic(e))
     }
 }
 
@@ -609,8 +596,7 @@ pub fn parse_suite(
     src: &str,
     dir: &std::path::Path,
 ) -> Result<(Contract, BTreeMap<String, Fixture>)> {
-    let (mut suite, standalone) = parse_suite_inner(src, dir, None)?;
-    standalone?;
+    let mut suite = parse_suite_inner(src, dir, None)?;
     suite.contract.tests = suite.tests;
     Ok((suite.contract, suite.fixtures))
 }
@@ -619,7 +605,7 @@ fn parse_suite_inner(
     src: &str,
     dir: &std::path::Path,
     contract_len: Option<usize>,
-) -> Result<(SuiteAst, Result<()>)> {
+) -> Result<SuiteAst> {
     let mut parser = Parser::new(src, None)?;
     let mut imports = Imports::new(dir);
     let root_error = |(at, msg)| match contract_len {
@@ -630,24 +616,22 @@ fn parse_suite_inner(
         .contract_body(&mut imports, dir)
         .map_err(root_error)?;
     let mut tests = Vec::new();
-    let standalone = if let Some(end) = contract_len {
+    if let Some(end) = contract_len {
         while parser.at() < end && parser.eat("test") {
             tests.push(parser.test_case().map_err(root_error)?);
         }
         if parser.tokens[parser.pos - 1].1 >= end {
-            Err((end, "incomplete contract before companion".into()))
-        } else if parser.at() < end && !parser.token().is_empty() {
-            Err((parser.at(), "unexpected tokens after contract".into()))
-        } else if end < src.len() && src[..end].contains("/*") {
+            return Err((end, "incomplete contract before companion".into()));
+        }
+        if parser.at() < end && !parser.token().is_empty() {
+            return Err((parser.at(), "unexpected tokens after contract".into()));
+        }
+        if end < src.len() && src[..end].contains("/*") {
             // Block comments can cross a newline without producing a token.
             // A trailing one must close in the root file too.
-            lex(&src[..end]).map(|_| ())
-        } else {
-            Ok(())
+            lex(&src[..end])?;
         }
-    } else {
-        Ok(())
-    };
+    }
     let mut profiles = BTreeMap::new();
     while !parser.token().is_empty() {
         if parser.eat("test") {
@@ -719,14 +703,11 @@ fn parse_suite_inner(
             native::resolve_test(step, schema)
         }
     }
-    Ok((
-        SuiteAst {
-            contract: base,
-            fixtures: profiles,
-            tests,
-        },
-        standalone,
-    ))
+    Ok(SuiteAst {
+        contract: base,
+        fixtures: profiles,
+        tests,
+    })
 }
 
 const MAX_TYPE_DEPTH: u8 = 8;

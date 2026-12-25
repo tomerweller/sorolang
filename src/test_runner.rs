@@ -1024,14 +1024,14 @@ impl<'a> Suite<'a> {
         input: &'a syntax::SuiteSource,
         ast: syntax::SuiteAst,
         protocol: u32,
-        deep: bool,
+        retain_for_mutation: bool,
         inspect: impl FnOnce(&crate::ir::Typed) -> T,
     ) -> Result<(Self, crate::guarantees::Guarantees, T)> {
         let diagnostic = |e| input.diagnostic(e);
         let source = crate::modules::expand(ast.contract).map_err(diagnostic)?;
         // Type checking rewrites the contract. Mutations need exactly the
         // imports and expanded policy guards used for this release.
-        let expanded = deep.then(|| source.clone());
+        let expanded = retain_for_mutation.then(|| source.clone());
         let ir = crate::ir::check(source).map_err(diagnostic)?;
         let inspected = inspect(&ir);
         let (program, guarantees) = release(ir, protocol).map_err(diagnostic)?;

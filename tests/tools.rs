@@ -1,6 +1,12 @@
 #[test]
 fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
     for options in [
+        "--quick --deep",
+        "--deep --quick",
+        "--quick --quick",
+        "--deep --deep",
+        "--infer --quick",
+        "--deep --lock",
         "--reference first.wasm --reference second.wasm",
         "--artifact first.wasm --artifact second.wasm",
         "--deployment a --contract-id id --deployment b",

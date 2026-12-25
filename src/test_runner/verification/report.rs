@@ -19,7 +19,7 @@ pub(super) struct Report<'a> {
     pub suite: &'a Suite<'a>,
     pub source: &'a Path,
     pub suite_sha256: String,
-    pub mode: &'static str,
+    pub mode: Mode,
     pub audit: String,
     pub audit_lock: LockStatus,
     pub spec_lock: LockStatus,
