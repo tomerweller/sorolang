@@ -3,9 +3,15 @@
 macro_rules! operations {
     ($($variant:ident => $name:literal),* $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-        pub enum Builtin { $($variant,)* Project(usize), Bind(super::LocalId) }
+        pub enum Builtin { $($variant,)* Bind(super::LocalId) }
         impl Builtin {
             pub(super) const ALL: &'static [(&'static str, Self)] = &[$(($name, Self::$variant),)*];
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)*
+                    Self::Bind(_) => "bind:",
+                }
+            }
             pub fn parse(name: &str) -> Option<Self> {
                 Some(match name {
                     $($name => Self::$variant,)*

@@ -1,6 +1,9 @@
 use crate::{
     Result,
-    ir::{Arithmetic, Comparison, Contract, Expr, Func, FuncId, LocalId, Logic, Stmt, Type},
+    ir::{
+        Arithmetic, Comparison, Contract, Expr, Failure, Func, FuncId, Label, Literal, LocalId,
+        Logic, Stmt, Type,
+    },
     syntax::*,
 };
 use soroban_env_common::{meta, xdr::*};
@@ -15,6 +18,7 @@ mod entry;
 mod facts;
 mod fixed;
 mod integers;
+pub(crate) use integers::immediate;
 mod native;
 mod optimize;
 mod outline;
@@ -265,7 +269,7 @@ impl Lower<'_> {
     // to the same slots after binding the result.
     fn extends_read(&self, read: &Expr, name: &str, indices: &[Expr]) -> bool {
         use crate::ir::{Kind, Op};
-        if !matches!(read.kind, Kind::Require | Kind::Builtin(Op::Optional)) {
+        if !matches!(read.kind, Kind::Require(_) | Kind::Builtin(Op::Optional)) {
             return false;
         }
         let target = &read.args[0];
@@ -306,7 +310,7 @@ impl Lower<'_> {
         self.seq([I::LocalGet(value), I::Else]);
         match e.kind {
             Kind::Default => self.expr(&e.args[1])?,
-            Kind::Require => self.fail(&e.op, e.at)?,
+            Kind::Require(ref failure) => self.fail(failure)?,
             Kind::Builtin(crate::ir::Op::Optional) => self.push(I::I64Const(2)),
             _ => unreachable!(),
         }
@@ -316,33 +320,8 @@ impl Lower<'_> {
     fn expr(&mut self, e: &Expr) -> Result<()> {
         use crate::ir::Kind;
         match e.kind {
-            Kind::Literal if e.ty == Type::I32 => {
-                let v = e.op[..e.op.len() - 3].parse::<i32>().unwrap();
-                self.push(I::I64Const(((v as i64) << 32) | 5));
-                return Ok(());
-            }
-            Kind::Literal if matches!(e.ty, Type::U64 | Type::I64) => {
-                let digits = &e.op[..e.op.len() - 3];
-                if e.ty == Type::U64 {
-                    let n = digits.parse::<u64>().unwrap();
-                    if n < (1u64 << 56) {
-                        self.push(I::I64Const(((n as i64) << 8) | 6));
-                    } else {
-                        self.push(I::I64Const(n as i64));
-                        self.host("obj_from_u64");
-                    }
-                } else {
-                    let n = digits.parse::<i64>().unwrap();
-                    if (-(1i64 << 55)..(1i64 << 55)).contains(&n) {
-                        self.push(I::I64Const((n << 8) | 7));
-                    } else {
-                        self.push(I::I64Const(n));
-                        self.host("obj_from_i64");
-                    }
-                }
-                return Ok(());
-            }
-            Kind::Fail => return self.fail(&e.op[5..], e.at),
+            Kind::Literal(ref value) => self.constant(value),
+            Kind::Fail(ref failure) => return self.fail(failure),
             Kind::Builtin(op) => {
                 self.builtin(op, e)?;
                 return Ok(());
@@ -359,16 +338,8 @@ impl Lower<'_> {
                 self.ops.push(Op::LocalCall(id.0 as u32));
                 return Ok(());
             }
-            Kind::Callback(_)
-            | Kind::Arm { .. }
-            | Kind::Binding(_)
-            | Kind::TypeName
-            | Kind::Read { .. } => {
+            Kind::Callback(_) | Kind::Arm { .. } | Kind::Bytes(_) | Kind::Read { .. } => {
                 unreachable!("non-value operand")
-            }
-            Kind::Literal if matches!(e.ty, Type::U256 | Type::I256) => {
-                self.literal256(&e.op, e.ty == Type::I256);
-                return Ok(());
             }
             Kind::Checked(op) if matches!(e.ty, Type::U64 | Type::I64) => {
                 self.expr(&e.args[0])?;
@@ -438,34 +409,7 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Checked(op) => return self.tagged32(op, &e.args),
-            Kind::Literal if matches!(e.ty, Type::I128 | Type::U128) => {
-                let digits = &e.op[..e.op.len() - 4];
-                if e.ty == Type::I128 {
-                    let v = digits.parse::<i128>().unwrap();
-                    if (-(1i128 << 55)..(1i128 << 55)).contains(&v) {
-                        self.push(I::I64Const(((v as i64) << 8) | 11));
-                    } else {
-                        let n = v as u128;
-                        self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
-                        self.host("obj_from_i128_pieces");
-                    }
-                } else {
-                    let n = digits.parse::<u128>().unwrap();
-                    if n < (1u128 << 56) {
-                        self.push(I::I64Const(((n as i64) << 8) | 10));
-                    } else {
-                        self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
-                        self.host("obj_from_u128_pieces");
-                    }
-                }
-                return Ok(());
-            }
-            Kind::Literal if e.ty == Type::Bool => self.push(I::I64Const((e.op == "true") as i64)),
-            Kind::Literal if e.ty == Type::U32 => {
-                let v = e.op.parse::<u32>().unwrap();
-                self.push(I::I64Const(((v as i64) << 32) | 4));
-            }
-            Kind::Default | Kind::Require => {
+            Kind::Default | Kind::Require(_) => {
                 self.read_data(e, false)?;
             }
             _ => return self.data_expr(e),
@@ -475,13 +419,8 @@ impl Lower<'_> {
     /// Checked u32 arithmetic on Vals: the value is in the high word and the
     /// low word is the tag 4, so most operations need no unpacking.
     fn tagged32(&mut self, op: Arithmetic, a: &[Expr]) -> Result<()> {
-        let literal = |e: &Expr| {
-            (e.kind == crate::ir::Kind::Literal)
-                .then(|| e.op.parse::<u32>().ok())
-                .flatten()
-        };
         self.expr(&a[0])?;
-        match (op, literal(&a[1])) {
+        match (op, a[1].u32_literal()) {
             // A zero divisor must trap; the checked path does.
             (Arithmetic::Rem, Some(n)) if n.is_power_of_two() => {
                 self.seq([I::I64Const((i64::from(n) - 1) << 32 | 4), I::I64And]);
@@ -507,7 +446,7 @@ impl Lower<'_> {
             slot
         });
         // Clear the right operand's tag: y ^ 4 is exactly its value << 32.
-        match literal(&a[1]) {
+        match a[1].u32_literal() {
             Some(n) => self.push(I::I64Const(i64::from(n) << 32)),
             None => {
                 self.expr(&a[1])?;
@@ -640,7 +579,7 @@ impl Lower<'_> {
                 Check { condition, error } => {
                     self.expr(condition)?;
                     self.seq([I::I64Eqz, I::If(BlockType::Empty)]);
-                    self.fail(error, s.at)?;
+                    self.fail(error)?;
                     self.push(I::End);
                 }
                 Emit { args, .. } => {
@@ -785,19 +724,17 @@ fn hot_functions(c: &Contract) -> std::collections::BTreeSet<FuncId> {
 /// the methods they guard. Each keeps a function of its own, first in the
 /// module and in this order.
 pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
-    let mut names = std::collections::BTreeSet::new();
-    for (method, chain) in &c.boundaries {
-        for guard in chain.iter().filter_map(|(_, rule)| rule.as_ref()) {
-            let e = &guard.condition;
-            let predicate = if e.op == "!" { &e.args[0] } else { e };
-            names.insert(method.as_str());
-            names.insert(predicate.op.trim_start_matches('@'));
-        }
+    let mut ids = std::collections::BTreeSet::new();
+    for guard in c
+        .boundaries
+        .values()
+        .flatten()
+        .filter_map(|(_, rule)| rule.as_ref())
+    {
+        ids.extend([guard.method.0, guard.predicate.0]);
     }
-    let functions = c.functions.iter().enumerate();
-    functions
-        .filter(|(_, f)| !f.public && names.contains(f.name.as_str()))
-        .map(|(i, _)| i)
+    ids.into_iter()
+        .filter(|&i| !c.functions[i].public)
         .collect()
 }
 

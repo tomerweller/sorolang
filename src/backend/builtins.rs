@@ -121,12 +121,10 @@ impl Lower<'_> {
                 }
             }
             B::Hex => {
-                let digits = &a[0].op[1..a[0].op.len() - 1];
-                self.byte_literal(
-                    (0..digits.len())
-                        .step_by(2)
-                        .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap()),
-                );
+                let Kind::Bytes(bytes) = &a[0].kind else {
+                    unreachable!()
+                };
+                self.byte_literal(bytes.iter().copied());
             }
             B::Shl256 | B::Shr256 => {
                 self.expr(&a[0])?;
@@ -163,7 +161,12 @@ impl Lower<'_> {
                 self.host("u256_sub");
                 self.seq([I::Else, I::LocalGet(sum), I::End]);
             }
-            B::Log => self.diagnostic(&a[0].op[1..a[0].op.len() - 1], Some(&a[1]))?,
+            B::Log => {
+                let Kind::Literal(Literal::Text(text)) = &a[0].kind else {
+                    unreachable!()
+                };
+                self.diagnostic(text, Some(&a[1]))?
+            }
             B::LeadingZeros => {
                 self.expr(&a[0])?;
                 self.seq([
@@ -452,29 +455,6 @@ impl Lower<'_> {
                 self.host("map_new_from_linear_memory");
             }
             B::EmptyMap => self.host("map_new"),
-            B::Project(index) => {
-                // A host tuple is a vector. Check its arity and all fields,
-                // including those the caller does not project.
-                let fields = a[0].ty.tuple_fields(self.contract).unwrap();
-                let v = self.slot();
-                self.expr(&a[0])?;
-                self.push(I::LocalTee(v));
-                self.host("vec_len");
-                self.seq([val(fields.len()), I::I64Ne]);
-                self.trap_if();
-                for (i, ty) in fields.iter().enumerate() {
-                    self.seq([I::LocalGet(v), val(i)]);
-                    self.host("vec_get");
-                    if i == index {
-                        let field = self.slot();
-                        self.push(I::LocalTee(field));
-                        self.validate_argument(ty);
-                        self.push(I::LocalGet(field));
-                    } else {
-                        self.validate_argument(ty);
-                    }
-                }
-            }
             B::PlusSeconds => {
                 let (time, sum) = (self.slot(), self.slot());
                 self.expr(&a[0])?;
@@ -560,24 +540,12 @@ impl Lower<'_> {
                 // map_has. Never hoist a conversion, allocation or host call.
                 let immediate = match a[2].kind {
                     crate::ir::Kind::Builtin(B::None | B::Unit | B::VoidVal) => true,
-                    Kind::Literal => {
-                        matches!(a[2].op.as_str(), "true" | "false")
-                            || (matches!(
-                                a[2].ty,
-                                Type::U32
-                                    | Type::I32
-                                    | Type::U64
-                                    | Type::I64
-                                    | Type::I128
-                                    | Type::U128
-                            ) && a[2]
-                                .op
-                                .split(['i', 'u'])
-                                .next()
-                                .unwrap()
-                                .parse::<i32>()
-                                .is_ok())
-                    }
+                    Kind::Literal(Literal::Bool(_) | Literal::I32(_)) => true,
+                    Kind::Literal(Literal::U32(n)) => i32::try_from(n).is_ok(),
+                    Kind::Literal(Literal::I64(n)) => i32::try_from(n).is_ok(),
+                    Kind::Literal(Literal::U64(n)) => i32::try_from(n).is_ok(),
+                    Kind::Literal(Literal::I128(n)) => i32::try_from(n).is_ok(),
+                    Kind::Literal(Literal::U128(n)) => i32::try_from(n).is_ok(),
                     _ => false,
                 };
                 let lazy = bound.is_none() && !immediate;

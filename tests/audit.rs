@@ -74,6 +74,22 @@ fn audit_lock_uses_source_syntax_for_storage_types() {
 }
 
 #[test]
+fn audit_tracks_ttl_literals_through_helpers_and_bindings() {
+    let report = audit(
+        r#"contract Renewal {
+        fn limit(n:u32) -> u32 { return n }
+        pub fn renew() {
+            let target = limit(50u32)
+            extend instance to target threshold 51
+        }
+    }"#,
+    );
+    assert!(report.contains("renew instance threshold 51 target 50"));
+    assert!(report.contains("ineffective-ttl"));
+    assert!(!report.contains("dynamic-ttl"));
+}
+
+#[test]
 fn environment_reads_are_distinct_from_storage_through_helpers() {
     let src = "contract Reads {
         instance sequence: u32

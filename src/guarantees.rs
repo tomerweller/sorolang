@@ -1,7 +1,7 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, Logic, Op as B, Type, Typed},
+    ir::{Arithmetic, Contract, Expr, Failure, Func, Kind, Literal, Logic, Op as B, Type, Typed},
     spec::{RuleValue, Scenario, Term},
     syntax::{RuleGoal, RuleStep, StmtKind, StorageClass, StorageKey, single_return},
 };
@@ -670,20 +670,6 @@ impl Guarantees {
     }
 }
 
-// Only these operands still carry data outside the checked kind and type.
-// In particular, operator spellings and local names are not instructions.
-impl Serialize for Expr {
-    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let operand = match self.kind {
-            Kind::Literal | Kind::Variant | Kind::Arm { .. } | Kind::Require | Kind::Fail => {
-                Some(&self.op)
-            }
-            _ => None,
-        };
-        (&self.kind, &self.ty, operand, &self.args).serialize(s)
-    }
-}
-
 // Keep one copy of each reachable predicate/helper, regardless of how many
 // policies share it. Maps use checked names; vectors preserve semantic order.
 fn dependencies(ir: &Typed, policies: &[PolicyGuarantee]) -> [u8; 32] {
@@ -703,17 +689,10 @@ fn dependencies(ir: &Typed, policies: &[PolicyGuarantee]) -> [u8; 32] {
         types.push(&f.output);
     }
 
-    let mut errors = BTreeMap::new();
     let mut pending = vec![];
     for policy in policies {
         let pred = &policy.predicate;
         pending.push(c.functions.iter().find(|f| &f.name == pred).unwrap());
-        // Checked effects include failures in nested expressions and callees.
-        for effect in &ir.effects[pred] {
-            if let Effect::Fail(name) = effect {
-                errors.insert(name, c.errors.get(name).unwrap());
-            }
-        }
     }
     let mut functions = BTreeMap::new();
     while let Some(f) = pending.pop() {
@@ -775,7 +754,7 @@ fn dependencies(ir: &Typed, policies: &[PolicyGuarantee]) -> [u8; 32] {
             );
         }
     }
-    let bytes = serde_json::to_vec(&(storage, layouts, functions, errors))
+    let bytes = serde_json::to_vec(&(storage, layouts, functions))
         .expect("serializable checked dependencies");
     Sha256::digest(bytes).into()
 }
@@ -1093,31 +1072,24 @@ fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
     let mut out = vec![];
     for (key, chain) in &c.boundaries {
         for (i, (path, rule)) in chain.iter().enumerate() {
-            if !c.functions.iter().any(|f| &f.name == key) {
-                continue;
-            }
             let Some(check) = rule else {
                 continue;
             };
-            let e = &check.condition;
-            let negated = e.op == "!";
-            let predicate = if negated { &e.args[0] } else { e };
-            let pred = predicate.op.trim_start_matches('@');
+            let pred = &c.functions[check.predicate.0].name;
             let display_pred = pred.trim_start_matches('$').replace('$', ".");
-            let error_label = if check.error == "trap" || check.error.is_empty() {
-                "trap".into()
-            } else {
-                check.error.clone()
-            };
+            let error_label = check.error.to_string();
             out.push(PolicyGuarantee {
                 function: key.clone(),
                 path: path.clone(),
                 predicate: pred.into(),
                 display_pred,
-                negated,
+                negated: check.negated,
                 error_label,
                 index: i,
-                error_code: c.errors.get(&check.error).copied(),
+                error_code: match check.error {
+                    Failure::Contract { code, .. } => Some(code),
+                    _ => None,
+                },
             });
         }
     }
@@ -1180,20 +1152,18 @@ struct Summary {
 pub(crate) fn skippable(e: &Expr) -> bool {
     matches!(
         e.kind,
-        Kind::Literal
+        Kind::Literal(_)
             | Kind::Local(_)
             | Kind::Builtin(B::SelfAddress | B::EmptyMap | B::EmptyVec)
             | Kind::Read { .. }
-            | Kind::TypeName
             | Kind::Construct
             | Kind::Field(_)
-            | Kind::Variant
-            | Kind::NumericVariant(_)
+            | Kind::Variant(_)
             | Kind::Checked(_)
             | Kind::Compare(_)
             | Kind::Logic(_)
             | Kind::Default
-            | Kind::Require
+            | Kind::Require(_)
     ) && e.args.iter().all(skippable)
 }
 
@@ -1209,24 +1179,23 @@ impl Summary {
 
     fn expr(&mut self, c: &Contract, env: &Env, e: &Expr) -> Option<Value> {
         self.budget = self.budget.checked_sub(1)?;
-        let op = e.op.as_str();
         let args = &e.args;
         let value = match e.kind {
             Kind::Local(id) => env.get(id.0)?.clone(),
-            Kind::Literal if e.ty.is_integer() => {
-                let n = op.split(['u', 'i']).next().unwrap();
-                Value {
-                    term: Term::Literal(n.into()),
-                    text: n.into(),
-                    origin: if n.starts_with('-') {
-                        Origin::Other
-                    } else {
-                        Origin::Constant(n != "0")
+            Kind::Literal(ref lit) => {
+                let origin = match lit {
+                    Literal::Bool(_) => Origin::Other,
+                    _ => match lit.sign()? {
+                        std::cmp::Ordering::Less => Origin::Other,
+                        sign => Origin::Constant(sign.is_gt()),
                     },
+                };
+                let text = lit.to_string();
+                Value {
+                    term: Term::Literal(text.clone()),
+                    text,
+                    origin,
                 }
-            }
-            Kind::Literal if matches!(op, "true" | "false") => {
-                Value::new(Term::Literal(op.into()), op.into())
             }
             Kind::Logic(Logic::Not) => {
                 let x = self.expr(c, env, &args[0])?;
@@ -1235,7 +1204,7 @@ impl Summary {
                     format!("!{}", x.text),
                 )
             }
-            Kind::Require if self.write.is_none() && e.ty == Type::Address => {
+            Kind::Require(_) if self.write.is_none() && e.ty == Type::Address => {
                 let key = &args[0];
                 let (field, slot) = key.storage();
                 if slot.class == StorageClass::Temporary {
@@ -1278,7 +1247,7 @@ impl Summary {
                         default: Some(Box::new(d.term)),
                     },
                     text: format!("old(read_or({label}, {}))", d.text),
-                    origin: if d.text == "0" {
+                    origin: if matches!(d.origin, Origin::Constant(false)) {
                         Origin::ZeroDefault(loc)
                     } else {
                         Origin::Other
@@ -1289,6 +1258,11 @@ impl Summary {
             | Kind::Compare(_) => {
                 let x = self.expr(c, env, &args[0])?;
                 let y = self.expr(c, env, &args[1])?;
+                let op = match e.kind {
+                    Kind::Checked(op) => op.token(),
+                    Kind::Compare(op) => op.token(),
+                    _ => unreachable!(),
+                };
                 let text = format!("({} {op} {})", x.text, y.text);
                 let term = Term::Binary(op.into(), Box::new(x.term), Box::new(y.term.clone()));
                 if matches!(e.kind, Kind::Checked(_)) {
@@ -1507,10 +1481,9 @@ impl Summary {
                 Emit { args: a, .. } if a.iter().all(skippable) => {
                     self.events += 1;
                     if let [topic, _] = a.as_slice()
-                        && topic.ty == Type::Symbol
-                        && topic.op.starts_with('\'')
+                        && let Kind::Literal(lit @ Literal::Symbol(_)) = &topic.kind
                     {
-                        self.event_topics.push(topic.op.clone());
+                        self.event_topics.push(lit.to_string());
                     }
                 }
                 Extend { target: None, .. } if stmt.expressions().all(Expr::is_atom) => {}
@@ -1701,7 +1674,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let (n, storage) = read[0].storage();
             if !storage.indices.is_empty()
                 || storage.class == StorageClass::Temporary
-                || read[1].op != "false"
+                || read[1].kind != Kind::Literal(Literal::Bool(false))
             {
                 return None;
             }

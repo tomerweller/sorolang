@@ -1,5 +1,21 @@
 use super::*;
-use soroban_env_common::{I256, U256, num};
+use soroban_env_common::num;
+
+pub(crate) fn immediate(value: &Literal) -> Option<i64> {
+    use Literal::*;
+    Some(match *value {
+        Bool(v) => v as i64,
+        U32(n) => ((n as i64) << 32) | 4,
+        I32(n) => ((n as i64) << 32) | 5,
+        U64(n) if n < 1 << 56 => ((n as i64) << 8) | 6,
+        I64(n) if (-(1i64 << 55)..1i64 << 55).contains(&n) => (n << 8) | 7,
+        U128(n) if n < 1 << 56 => ((n as i64) << 8) | 10,
+        I128(n) if (-(1i128 << 55)..1i128 << 55).contains(&n) => ((n as i64) << 8) | 11,
+        U256(n) if num::is_small_u256(&n) => (n.as_i64() << 8) | 12,
+        I256(n) if num::is_small_i256(&n) => (n.as_i64() << 8) | 13,
+        _ => return None,
+    })
+}
 
 impl Lower<'_> {
     // hi * 2^64 + lo cannot overflow when both limbs come from unsigned
@@ -17,7 +33,7 @@ impl Lower<'_> {
         let product = &e.args[0];
         if e.kind != Kind::Checked(Arithmetic::Add)
             || product.kind != Kind::Checked(Arithmetic::Mul)
-            || product.args[1].op != "18446744073709551616u128"
+            || product.args[1].kind != Kind::Literal(Literal::U128(1 << 64))
         {
             return Ok(false);
         }
@@ -38,30 +54,44 @@ impl Lower<'_> {
         Ok(true)
     }
 
-    pub(super) fn literal256(&mut self, literal: &str, signed: bool) {
-        let digits = &literal[..literal.len() - 4];
-        let (hi, mid, low, tail) = if signed {
-            let n = digits.parse::<I256>().unwrap();
-            if num::is_small_i256(&n) {
-                self.push(I::I64Const((n.as_i64() << 8) | 13));
-                return;
+    pub(super) fn constant(&mut self, value: &Literal) {
+        use Literal::*;
+        if let Some(word) = immediate(value) {
+            self.push(I::I64Const(word));
+            return;
+        }
+        let host = match *value {
+            Bool(_) | U32(_) | I32(_) => unreachable!("always immediate"),
+            Symbol(ref s) => return self.symbol(s),
+            Text(ref s) => return self.literal(s, "string_new_from_linear_memory"),
+            U64(n) => {
+                self.push(I::I64Const(n as i64));
+                "obj_from_u64"
             }
-            let (a, b, c, d) = num::i256_into_pieces(n);
-            (a as u64, b, c, d)
-        } else {
-            let n = digits.parse::<U256>().unwrap();
-            if num::is_small_u256(&n) {
-                self.push(I::I64Const((n.as_i64() << 8) | 12));
-                return;
+            I64(n) => {
+                self.push(I::I64Const(n));
+                "obj_from_i64"
             }
-            num::u256_into_pieces(n)
+            U128(n) => {
+                self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
+                "obj_from_u128_pieces"
+            }
+            I128(n) => {
+                self.seq([I::I64Const((n >> 64) as i64), I::I64Const(n as i64)]);
+                "obj_from_i128_pieces"
+            }
+            U256(n) => {
+                let (a, b, c, d) = num::u256_into_pieces(n);
+                self.seq([a, b, c, d].map(|limb| I::I64Const(limb as i64)));
+                "obj_from_u256_pieces"
+            }
+            I256(n) => {
+                let (a, b, c, d) = num::i256_into_pieces(n);
+                self.seq([a as u64, b, c, d].map(|limb| I::I64Const(limb as i64)));
+                "obj_from_i256_pieces"
+            }
         };
-        self.seq([hi, mid, low, tail].map(|limb| I::I64Const(limb as i64)));
-        self.host(if signed {
-            "obj_from_i256_pieces"
-        } else {
-            "obj_from_u256_pieces"
-        });
+        self.host(host);
     }
 
     pub(super) fn signed256(&mut self, op: Arithmetic) {

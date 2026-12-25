@@ -11,7 +11,7 @@ use crate::{
         self, Claim, ClaimId, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
         PolicyGuarantee,
     },
-    ir::{Contract, Expr, Kind, Stmt, Type, Typed},
+    ir::{Contract, Expr, Kind, Literal, Stmt, Type, Typed},
     spec::{RuleValue, Scenario, Term},
     syntax::{RuleGoal, RuleStep, StmtKind, Storage, StorageKey},
 };
@@ -547,34 +547,26 @@ impl<'a> RuleBuilder<'a> {
     }
 
     pub(super) fn encode_literal_val(lit: &str, sort: ValSort) -> Option<i64> {
-        match sort {
-            ValSort::Bool => match lit {
-                "true" => Some(1),
-                "false" => Some(0),
-                _ => None,
-            },
-            ValSort::U32 => {
-                let n: u32 = lit.parse().ok()?;
-                Some(((n as i64) << 32) | 4)
-            }
-            ValSort::I32 => {
-                let n: i32 = lit.parse().ok()?;
-                Some((((n as u32) as i64) << 32) | 5)
-            }
-            ValSort::U64 => {
-                let n: u64 = lit.parse().ok()?;
-                (n < (1u64 << 56)).then_some(((n as i64) << 8) | 6)
-            }
-            ValSort::I64 => {
-                let n: i64 = lit.parse().ok()?;
-                ((-SMALL_I128_BOUND..=SMALL_I128_BOUND).contains(&n)).then_some((n << 8) | 7)
-            }
-            ValSort::I128 => {
-                let n: i64 = lit.parse().ok()?;
-                ((-SMALL_I128_BOUND..=SMALL_I128_BOUND).contains(&n)).then_some((n << 8) | 11)
-            }
-            ValSort::Address => None,
+        Self::literal_word(&match sort {
+            ValSort::Bool => Literal::Bool(lit.parse().ok()?),
+            ValSort::U32 => Literal::U32(lit.parse().ok()?),
+            ValSort::I32 => Literal::I32(lit.parse().ok()?),
+            ValSort::U64 => Literal::U64(lit.parse().ok()?),
+            ValSort::I64 => Literal::I64(lit.parse().ok()?),
+            ValSort::I128 => Literal::I128(lit.parse().ok()?),
+            ValSort::Address => return None,
+        })
+    }
+
+    fn literal_word(lit: &Literal) -> Option<i64> {
+        let domain = -SMALL_I128_BOUND..=SMALL_I128_BOUND;
+        match *lit {
+            Literal::Bool(_) | Literal::U32(_) | Literal::I32(_) | Literal::U64(_) => (),
+            Literal::I64(n) if domain.contains(&n) => (),
+            Literal::I128(n) if domain.contains(&i64::try_from(n).ok()?) => (),
+            _ => return None,
         }
+        crate::backend::immediate(lit)
     }
 
     fn storage_indices(&mut self, st: &Storage, keys: &[Term]) -> Option<Vec<u32>> {
@@ -606,7 +598,7 @@ impl<'a> RuleBuilder<'a> {
         #[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
         enum SlotArg {
             Local(u32),
-            Literal(String),
+            Literal(i64),
         }
 
         type Actuals = Vec<Option<SlotArg>>;
@@ -622,12 +614,8 @@ impl<'a> RuleBuilder<'a> {
                 let resolve = |e: &Expr| -> Option<SlotArg> {
                     match e.kind {
                         Kind::Local(id) => env.get(id.0)?.clone(),
-                        Kind::Literal
-                            if matches!(e.op.as_str(), "true" | "false")
-                                || e.op
-                                    .starts_with(|ch: char| ch.is_ascii_digit() || ch == '-') =>
-                        {
-                            Some(SlotArg::Literal(e.op.clone()))
+                        Kind::Literal(ref lit) => {
+                            RuleBuilder::literal_word(lit).map(SlotArg::Literal)
                         }
                         _ => None,
                     }
@@ -707,16 +695,9 @@ impl<'a> RuleBuilder<'a> {
             }
             let key_locals = key_args
                 .iter()
-                .zip(&st.indices)
-                .map(|(arg, ty)| match arg {
-                    SlotArg::Local(local) => Some(*local),
-                    SlotArg::Literal(lit) => {
-                        let raw = if ty.is_integer() {
-                            lit.split(['u', 'i']).next().unwrap()
-                        } else {
-                            lit
-                        };
-                        let word = Self::encode_literal_val(raw, val_sort(ty)?)?;
+                .map(|arg| match *arg {
+                    SlotArg::Local(local) => Some(local),
+                    SlotArg::Literal(word) => {
                         let local = self.local(ValType::I64);
                         self.seq(&[I::I64Const(word), I::LocalSet(local)]);
                         Some(local)

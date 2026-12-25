@@ -42,8 +42,12 @@ pub(crate) use types::reserved;
 // Recoverable calls to void methods expose this enum in the contract ABI.
 pub(crate) const OUTCOME: &str = "Outcome";
 
+pub const OUTCOMES: [&str; 4] = ["Ok", "ContractError", "InvokeError", "DecodeError"];
 mod body;
-pub use body::{Arithmetic, Comparison, Expr, FuncId, Kind, LocalId, Logic, Stmt, StorageRef};
+pub use body::{
+    Arithmetic, Comparison, Expr, Failure, FuncId, Kind, Label, Literal, LocalId, Logic, Method,
+    Stmt, StorageRef,
+};
 
 #[derive(Clone)]
 pub struct Func {
@@ -77,6 +81,14 @@ impl Func {
             body: vec![],
         }
     }
+}
+
+#[derive(Clone)]
+pub struct Guard {
+    pub method: FuncId,
+    pub predicate: FuncId,
+    pub negated: bool,
+    pub error: Failure,
 }
 
 #[derive(Clone)]
@@ -129,7 +141,7 @@ impl Contract {
                 interfaces,
                 storage,
                 sdk_linker: c.sdk_linker,
-                boundaries: c.boundaries,
+                boundaries: Map::new(),
                 spec: c.spec,
                 exports_sep41: c.exports_sep41,
                 constants: c.constants,
@@ -161,17 +173,28 @@ impl Contract {
         ty.name()
             .is_some_and(|name| self.local_records.contains(name))
     }
-    // Matching inspects the leading symbol without binding the payload.
-    pub fn variants(&self, ty: &Type) -> Option<Vec<String>> {
+    pub fn variants(&self, ty: &Type) -> Option<Vec<Label>> {
         if matches!(ty, Type::Optional(_)) {
-            return Some(vec!["Some".into(), "None".into()]);
+            return Some(vec![Label::Some, Label::None]);
         }
         let name = ty.name()?;
-        match self.schemas.get(name) {
-            Some(Schema::Numeric(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
-            Some(Schema::Union(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
-            _ => self.enums.get(name).cloned(),
-        }
+        Some(match self.schemas.get(name) {
+            Some(Schema::Numeric(cases)) => cases
+                .iter()
+                .map(|(n, v)| Label::Numeric(n.clone(), *v))
+                .collect(),
+            Some(Schema::Union(cases)) => cases
+                .iter()
+                .map(|(n, fields)| Label::Union(n.clone(), fields.clone()))
+                .collect(),
+            _ => self
+                .enums
+                .get(name)?
+                .iter()
+                .enumerate()
+                .map(|(i, n)| Label::Enum(n.clone(), i))
+                .collect(),
+        })
     }
 }
 pub struct Typed {
@@ -219,16 +242,23 @@ fn expect(t: &Type, want: &Type, at: usize) -> Result<()> {
     }
 }
 impl Checker<'_> {
-    fn error(&mut self, n: &str, at: usize) -> Result<()> {
+    fn error(&mut self, n: &str, at: usize) -> Result<Failure> {
         if n == "trap" || n.starts_with('"') {
             self.effects.insert(Effect::Trap(Trap::Explicit));
-            return Ok(());
+            return Ok(if n == "trap" {
+                Failure::Trap
+            } else {
+                Failure::Message(n[1..n.len() - 1].into())
+            });
         }
-        if self.c.errors.resolve(n).map_err(|msg| (at, msg))?.is_none() {
+        let Some((_, &code)) = self.c.errors.resolve(n).map_err(|msg| (at, msg))? else {
             return Err((at, format!("unknown error `{n}`")));
-        }
+        };
         self.effects.insert(Effect::Fail(n.into()));
-        Ok(())
+        Ok(Failure::Contract {
+            name: n.into(),
+            code,
+        })
     }
     fn args(
         &mut self,
@@ -270,13 +300,7 @@ impl Checker<'_> {
         let (slot, keys) = self.key(&name, &mut target.args, at)?;
         self.effects.insert(Effect::Read(name.clone()));
         let ty = slot.ty.clone().optional();
-        Ok(Expr::new(
-            target.at,
-            std::mem::take(&mut target.op),
-            Kind::Read { name, slot },
-            ty,
-            keys,
-        ))
+        Ok(Expr::new(target.at, Kind::Read { name, slot }, ty, keys))
     }
     fn value(&mut self, e: &mut syntax::Expr) -> Result<Expr> {
         let value = self.expr(e)?;
@@ -303,11 +327,9 @@ impl Checker<'_> {
         }
         native::context(e, want);
         if let Some(error) = e.op.strip_prefix("fail:") {
-            self.error(error, e.at)?;
             return Ok(Expr::new(
                 e.at,
-                std::mem::take(&mut e.op),
-                Kind::Fail,
+                Kind::Fail(self.error(error, e.at)?),
                 want.clone(),
                 vec![],
             ));
@@ -331,45 +353,37 @@ impl Checker<'_> {
             event.prefix.iter().map(|symbol| {
                 Expr::new(
                     at,
-                    format!("'{symbol}'"),
-                    Kind::Literal,
+                    Kind::Literal(Literal::Symbol(symbol.clone())),
                     Type::Symbol,
                     vec![],
                 )
             }),
         );
-        let (op, kind, ty) = match event.format {
+        let (kind, ty) = match event.format {
             EventFormat::Single => {
                 if let Some(value) = data.pop() {
                     args.push(value);
                     return Ok(args);
                 }
-                ("unit".into(), Kind::Builtin(Op::Unit), Type::Unit)
+                (Kind::Builtin(Op::Unit), Type::Unit)
             }
             EventFormat::Map if data.is_empty() => (
-                "empty-map:".into(),
                 Kind::Builtin(Op::EmptyMap),
                 Type::map(Type::Symbol, Type::Val),
             ),
-            EventFormat::Map => (
-                format!("@$event_{name}"),
-                Kind::Construct,
-                Type::Named(format!("$event_{name}")),
-            ),
-            EventFormat::Vec if data.is_empty() => (
-                "empty-vec:".into(),
-                Kind::Builtin(Op::EmptyVec),
-                Type::Val.vector(),
-            ),
+            EventFormat::Map => (Kind::Construct, Type::Named(format!("$event_{name}"))),
+            EventFormat::Vec if data.is_empty() => {
+                (Kind::Builtin(Op::EmptyVec), Type::Val.vector())
+            }
             EventFormat::Vec => {
                 let fields = event.fields[event.topics..]
                     .iter()
                     .map(|(_, t)| t.clone())
                     .collect::<Vec<_>>();
-                ("tuple:".into(), Kind::Construct, Type::Tuple(fields))
+                (Kind::Construct, Type::Tuple(fields))
             }
         };
-        args.push(Expr::new(at, op, kind, ty, data));
+        args.push(Expr::new(at, kind, ty, data));
         Ok(args)
     }
     /// Check both arms for effects and errors. Only a return on every path
@@ -510,7 +524,7 @@ impl Checker<'_> {
                 error,
             } => {
                 let condition = self.typed(&mut condition, &Type::Bool)?;
-                self.error(&error, at)?;
+                let error = self.error(&error, at)?;
                 Check { condition, error }
             }
             Auth {
@@ -522,7 +536,7 @@ impl Checker<'_> {
                     let mut args = Vec::with_capacity(scope.len());
                     for mut arg in scope {
                         let arg = self.value(&mut arg)?;
-                        if arg.kind != Kind::Literal
+                        if !matches!(arg.kind, Kind::Literal(_))
                             && !matches!(arg.kind, Kind::Local(id) if id.0 < f.params.len())
                         {
                             return Err((arg.at, "scope requires parameters or literals".into()));
@@ -545,7 +559,8 @@ impl Checker<'_> {
     }
 }
 
-pub fn check(source: syntax::Contract) -> Result<Typed> {
+pub fn check(mut source: syntax::Contract) -> Result<Typed> {
+    let mut boundaries = std::mem::take(&mut source.boundaries);
     let (mut c, source_bodies) = Contract::declarations(source);
     for (name, value) in &c.constants {
         if reserved(name) || c.storage.contains_key(name) {
@@ -567,12 +582,8 @@ pub fn check(source: syntax::Contract) -> Result<Typed> {
         return Err((0, format!("reserved type {OUTCOME}")));
     }
     if !c.interfaces.is_empty() {
-        c.enums.insert(
-            OUTCOME.into(),
-            ["Ok", "ContractError", "InvokeError", "DecodeError"]
-                .map(String::from)
-                .into(),
-        );
+        c.enums
+            .insert(OUTCOME.into(), OUTCOMES.map(String::from).into());
     }
     for (name, event) in &c.events {
         if c.records.contains_key(name)
@@ -762,6 +773,52 @@ pub fn check(source: syntax::Contract) -> Result<Typed> {
     }
     local::check(&c)?;
     c.retain_reachable(&reachable);
+    // Expansion prepends checks in boundary order. Read the final, remapped
+    // operands so proofs and execution always refer to the same predicate.
+    for (i, f) in c.functions.iter().enumerate() {
+        let Some(chain) = boundaries.remove(&f.name) else {
+            continue;
+        };
+        let mut checks = f.body.iter();
+        let mut rules = Vec::new();
+        for (path, guarded) in chain {
+            let guard = if guarded {
+                let Some(Stmt {
+                    kind: StmtKind::Check { condition, error },
+                    ..
+                }) = checks.next()
+                else {
+                    return Err((f.at, "missing policy check".into()));
+                };
+                let negated = condition.kind == Kind::Logic(Logic::Not);
+                let pred = if negated {
+                    &condition.args[0]
+                } else {
+                    condition
+                };
+                let Kind::LocalCall(predicate) = pred.kind else {
+                    return Err((pred.at, "guard needs a zero-argument view predicate".into()));
+                };
+                Some(Guard {
+                    method: FuncId(i),
+                    predicate,
+                    negated,
+                    error: error.clone(),
+                })
+            } else {
+                None
+            };
+            rules.push((path, guard));
+        }
+        c.boundaries.insert(f.name.clone(), rules);
+    }
+    // The audit also lists unreachable paths.
+    for (name, chain) in boundaries {
+        c.boundaries.insert(
+            name,
+            chain.into_iter().map(|(path, _)| (path, None)).collect(),
+        );
+    }
     effects.retain(|name, _| reachable.contains(name));
     Ok(Typed {
         spec: crate::spec::check(&c)?,

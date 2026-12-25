@@ -2,7 +2,7 @@
 //! host calls or effects survive this boundary.
 use crate::{
     Result,
-    ir::{Contract, Expr as CheckedExpr, Func, Kind, LocalId, Op, Stmt, StorageRef, Type},
+    ir::{Contract, Expr as CheckedExpr, Func, Kind, Literal, LocalId, Op, Stmt, StorageRef, Type},
     syntax::*,
 };
 use std::{borrow::Cow, collections::BTreeMap};
@@ -19,16 +19,11 @@ pub(crate) fn without_renewal(f: &Func) -> Cow<'_, [Stmt]> {
     fn same_entry(read: &CheckedExpr, target: &StorageRef, keys: &[CheckedExpr]) -> bool {
         matches!(&read.kind, Kind::Read {slot, ..} if std::sync::Arc::ptr_eq(slot, &target.slot))
             && read.args.len() == keys.len()
-            && read.args.iter().zip(keys).all(|(a, b)| {
-                a.args.is_empty()
-                    && b.args.is_empty()
-                    && a.kind == b.kind
-                    && match a.kind {
-                        Kind::Local(_) => true,
-                        Kind::Literal => a.op == b.op,
-                        _ => false,
-                    }
-            })
+            && read
+                .args
+                .iter()
+                .zip(keys)
+                .all(|(a, b)| a.is_atom() && a.kind == b.kind)
     }
     fn renewal(stmt: &Stmt, read: &CheckedExpr, bound: Option<&CheckedExpr>) -> bool {
         let If {
@@ -84,7 +79,6 @@ pub(crate) fn without_renewal(f: &Func) -> Cow<'_, [Stmt]> {
                 && renewal(guard, read, Some(source)) =>
         {
             let mut result = result.clone();
-            result.op = "read-default:".into();
             result.args[0] = read.clone();
             result.kind = Kind::Default;
             vec![Stmt {
@@ -255,7 +249,9 @@ impl Context<'_> {
                     .trim_start_matches('-')
                     .starts_with(|c: char| c.is_ascii_digit()) =>
             {
-                crate::ir::integer_literal(op, e.at)?.ok_or_else(ambiguous)
+                crate::ir::integer_literal(op, e.at)?
+                    .map(|(_, ty)| ty)
+                    .ok_or_else(ambiguous)
             }
             _ => self
                 .contract
@@ -488,22 +484,17 @@ impl Context<'_> {
                 .iter()
                 .enumerate()
                 .all(|(i, k)| k.kind == Kind::Local(LocalId(i)) && k.args.is_empty())
-            || fallback.kind != Kind::Literal
-            || !fallback.args.is_empty()
-            || !matches!(fallback.op.as_str(), "true" | "false")
-                && !fallback.op.starts_with(|c: char| c.is_ascii_digit())
         {
+            return Err(bad());
+        }
+        let Kind::Literal(literal) = &fallback.kind else {
+            return Err(bad());
+        };
+        if !matches!(literal, Literal::Bool(_)) && literal.sign().is_none_or(|s| s.is_lt()) {
             return Err(bad());
         }
         let (field, slot) = target.storage();
         let keys = self.storage_keys(e.at, old, field, &e.args)?;
-        // The getter's literal has already been checked against the slot.
-        // Specification integers use mathematical digits without a suffix.
-        let literal = if fallback.ty.is_integer() {
-            fallback.op.split(['u', 'i']).next().unwrap()
-        } else {
-            &fallback.op
-        };
         Ok((
             sort(&slot.ty, e.at)?,
             Term::Read {
@@ -511,7 +502,7 @@ impl Context<'_> {
                 name: field.into(),
                 getter: Some(name.into()),
                 keys,
-                default: Some(Box::new(Term::Literal(literal.into()))),
+                default: Some(Box::new(Term::Literal(literal.to_string()))),
             },
         ))
     }

@@ -186,7 +186,7 @@ fn candidates(source: &syntax::Contract) -> [Candidates; SCOPES.len()] {
             .get(&f.name)
             .into_iter()
             .flatten()
-            .filter(|(_, rule)| rule.is_some())
+            .filter(|(_, guarded)| *guarded)
             .count();
         collect(
             &f.body,
@@ -264,6 +264,20 @@ pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) 
             let i = site.function;
             let mut changed = source.clone();
             let kind = site.apply(&mut changed.functions[i].body);
+            // Removing a leading guard also removes its boundary marker.
+            // The original obligations still come from the unmutated program.
+            if scope == "policy_guard" {
+                let chain = changed
+                    .boundaries
+                    .get_mut(&source.functions[i].name)
+                    .unwrap();
+                chain
+                    .iter_mut()
+                    .filter(|(_, guarded)| *guarded)
+                    .nth(site.index)
+                    .unwrap()
+                    .1 = false;
+            }
             let (outcome, reason) = evaluate(s, corpus, baseline, changed)
                 .unwrap_or_else(|msg| (Outcome::Inconclusive, msg));
             count.attempted += 1;

@@ -7,7 +7,7 @@ impl Lower<'_> {
             unreachable!("expected an interface call")
         };
         self.expr(&e.args[0])?;
-        self.symbol(method);
+        self.symbol(&method.wire);
         self.vector_of(&e.args[1..])?;
         let result = self.slot();
         if matches!(e.kind, Kind::Call(_)) {

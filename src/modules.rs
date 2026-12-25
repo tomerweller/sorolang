@@ -92,8 +92,7 @@ fn visit_mut(
     Ok(())
 }
 
-// Resolve before merging the parent's declarations. Keep policy metadata
-// and the inserted runtime check bound to the same defining enum.
+// Resolve before merging the parent's declarations, including policy checks.
 fn bind_module_errors(c: &mut Contract) -> Result<()> {
     fn bind(errors: &Errors, name: &mut String) {
         if !name.contains('.')
@@ -123,11 +122,6 @@ fn bind_module_errors(c: &mut Contract) -> Result<()> {
             }
             Ok(())
         })?;
-    }
-    for (_, rule) in c.boundaries.values_mut().flatten() {
-        if let Some(guard) = rule {
-            bind(&c.errors, &mut guard.error);
-        }
     }
     Ok(())
 }
@@ -357,7 +351,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 c.boundaries
                     .entry(f.name.clone())
                     .or_default()
-                    .push((format!("{alias}.{original}"), rule.clone()));
+                    .push((format!("{alias}.{original}"), rule.is_some()));
                 if let Some(guard) = rule {
                     let expr = &guard.condition;
                     let predicate = if expr.op == "!" { &expr.args[0] } else { expr };
@@ -377,13 +371,9 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                     );
                 }
             }
-            // The outer guard runs first. Retain the inner declarations too,
-            // with their predicates specialized exactly like the body.
+            // The outer guard runs before the inner guards.
             if let Some(inner) = m.boundaries.remove(&original) {
-                for (path, mut rule) in inner {
-                    if let Some(guard) = &mut rule {
-                        rename(&mut guard.condition, &names, at, f.imported);
-                    }
+                for (path, rule) in inner {
                     c.boundaries
                         .entry(f.name.clone())
                         .or_default()

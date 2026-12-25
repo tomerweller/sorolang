@@ -52,14 +52,14 @@ pub struct Expr {
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub struct Stmt<E = Expr, S = String, T = S> {
+pub struct Stmt<E = Expr, S = String, T = S, F = String> {
     #[serde(skip)]
     pub at: usize,
-    pub kind: StmtKind<E, S, T>,
+    pub kind: StmtKind<E, S, T, F>,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub enum StmtKind<E = Expr, S = String, T = S> {
+pub enum StmtKind<E = Expr, S = String, T = S, F = String> {
     Let {
         name: String,
         #[serde(skip)] // The checked value carries the resolved type.
@@ -71,13 +71,13 @@ pub enum StmtKind<E = Expr, S = String, T = S> {
     Return(E),
     If {
         condition: E,
-        then_body: Vec<Stmt<E, S, T>>,
+        then_body: Vec<Stmt<E, S, T, F>>,
         // An explicit empty else still has a WASM instruction and a policy lock entry.
-        else_body: Option<Vec<Stmt<E, S, T>>>,
+        else_body: Option<Vec<Stmt<E, S, T, F>>>,
     },
     Check {
         condition: E,
-        error: String,
+        error: F,
     },
     Auth {
         principal: E,
@@ -110,7 +110,7 @@ pub struct Guard {
     pub error: String,
 }
 
-impl<E, S, T> Stmt<E, S, T> {
+impl<E, S, T, F> Stmt<E, S, T, F> {
     /// Direct operands in source order. For an if this is just the condition.
     pub fn expressions(&self) -> impl Iterator<Item = &E> {
         use StmtKind::*;
@@ -153,7 +153,7 @@ impl<E, S, T> Stmt<E, S, T> {
 }
 
 /// A body consisting solely of an unconditional return.
-pub fn single_return<E, S, T>(body: &[Stmt<E, S, T>]) -> Option<&E> {
+pub fn single_return<E, S, T, F>(body: &[Stmt<E, S, T, F>]) -> Option<&E> {
     let [stmt] = body else { return None };
     match &stmt.kind {
         StmtKind::Return(value) => Some(value),
@@ -162,7 +162,9 @@ pub fn single_return<E, S, T>(body: &[Stmt<E, S, T>]) -> Option<&E> {
 }
 
 /// Visit every statement in source order, including both arms of each if.
-pub fn statements<E, S, T>(body: &[Stmt<E, S, T>]) -> impl Iterator<Item = &Stmt<E, S, T>> {
+pub fn statements<E, S, T, F>(
+    body: &[Stmt<E, S, T, F>],
+) -> impl Iterator<Item = &Stmt<E, S, T, F>> {
     let mut blocks = vec![body.iter()];
     std::iter::from_fn(move || {
         loop {
@@ -290,7 +292,8 @@ impl Export {
 #[derive(Default, Clone)]
 pub struct Contract {
     pub sdk_linker: bool,
-    pub boundaries: BTreeMap<String, Vec<(String, Option<Guard>)>>,
+    // One leading check in the expanded method per guarded path, in order.
+    pub boundaries: BTreeMap<String, Vec<(String, bool)>>,
     pub spec: Option<Spec>,
     pub exports_sep41: bool,
     pub constants: BTreeMap<String, String>,

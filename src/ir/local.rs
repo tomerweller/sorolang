@@ -15,12 +15,10 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
             | Kind::LocalCall(_)
             | Kind::Callback(_)
             | Kind::Arm { .. }
-            | Kind::Binding(_)
-            | Kind::TypeName
             | Kind::Field(_)
             | Kind::Branch
             | Kind::Local(_)
-            | Kind::Fail
+            | Kind::Fail(_)
             | Kind::Builtin(
                 Op::Bind(_) | Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange
             )

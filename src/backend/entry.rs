@@ -116,10 +116,6 @@ impl Lower<'_> {
             self.check_fields(0, fields);
         } else {
             let variants = self.contract.variants(ty).unwrap();
-            let cases = match self.contract.schema(ty) {
-                Some(Schema::Union(cases)) => cases.as_slice(),
-                _ => &[],
-            };
             let len = self.slot();
             self.push(I::LocalGet(0));
             self.host("vec_len");
@@ -128,14 +124,15 @@ impl Lower<'_> {
             self.seq([I::LocalGet(0), val(0)]);
             self.host("vec_get");
             self.push(I::LocalSet(tag));
-            for (i, name) in variants.iter().enumerate() {
+            for label in &variants {
                 self.push(I::LocalGet(tag));
-                self.symbol(name);
+                self.symbol(label.name());
                 self.compare(&Type::Symbol, Comparison::Eq);
                 self.push(I::If(BlockType::Empty));
-                let fields = cases
-                    .get(i)
-                    .map_or(&[][..], |(_, fields)| fields.as_slice());
+                let fields: &[Type] = match label {
+                    Label::Union(_, fields) => fields,
+                    _ => &[],
+                };
                 self.seq([I::LocalGet(len), val(1 + fields.len()), I::I64Ne]);
                 self.trap_if();
                 for (i, field) in fields.iter().enumerate() {

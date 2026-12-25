@@ -100,7 +100,6 @@ impl Checker<'_> {
             self.locals.remove(name);
             return Ok(Some(Expr::new(
                 at,
-                &e.op,
                 Kind::Builtin(Op::Bind(id)),
                 body.ty.clone(),
                 vec![value, body],
@@ -113,7 +112,6 @@ impl Checker<'_> {
             let args = self.args(&mut e.args, &self.c.interfaces[name].params, at)?;
             return Ok(Some(Expr::new(
                 at,
-                "@interop::values",
                 Kind::Builtin(Op::Values),
                 Type::Val.vector(),
                 args,
@@ -150,23 +148,11 @@ impl Checker<'_> {
                 return Err((at, "invalid map entry type".into()));
             }
             let (key, value) = map.entries().unwrap();
-            let mut m = Expr::new(
-                at,
-                "empty-map:",
-                Kind::Builtin(Op::EmptyMap),
-                map.clone(),
-                vec![],
-            );
+            let mut m = Expr::new(at, Kind::Builtin(Op::EmptyMap), map.clone(), vec![]);
             let rest = entries.map(|[k, v]| Ok([self.typed(k, key)?, self.typed(v, value)?]));
             for pair in first.into_iter().map(Ok).chain(rest) {
                 let [k, v] = pair?;
-                m = Expr::new(
-                    at,
-                    "@put",
-                    Kind::Builtin(Op::Put),
-                    map.clone(),
-                    vec![m, k, v],
-                );
+                m = Expr::new(at, Kind::Builtin(Op::Put), map.clone(), vec![m, k, v]);
             }
             return Ok(Some(m));
         }
@@ -186,21 +172,9 @@ impl Checker<'_> {
                 && operand.ty != ty
                 && ty != Type::I128
             {
-                operand = Expr::new(
-                    at,
-                    "@wide",
-                    Kind::Builtin(Op::Wide),
-                    Type::I128,
-                    vec![operand],
-                );
+                operand = Expr::new(at, Kind::Builtin(Op::Wide), Type::I128, vec![operand]);
                 if ty == Type::U256 {
-                    operand = Expr::new(
-                        at,
-                        "@as_u128",
-                        Kind::Builtin(Op::AsU128),
-                        Type::U128,
-                        vec![operand],
-                    );
+                    operand = Expr::new(at, Kind::Builtin(Op::AsU128), Type::U128, vec![operand]);
                     self.effects.insert(Effect::Trap(Trap::Arithmetic));
                 }
             }
@@ -228,14 +202,7 @@ impl Checker<'_> {
             } else if let Some((_, _, Some(effect))) = signatures::signature(op) {
                 self.effects.insert(effect);
             }
-            let name = Op::ALL.iter().find(|(_, v)| *v == op).unwrap().0;
-            return Ok(Some(Expr::new(
-                at,
-                name,
-                Kind::Builtin(op),
-                ty,
-                vec![operand],
-            )));
+            return Ok(Some(Expr::new(at, Kind::Builtin(op), ty, vec![operand])));
         }
         if e.op == ".with" && e.args.len() == 3 && !self.c.schemas.contains_key(&e.args[0].op) {
             let base = self.value(&mut e.args[0])?;
@@ -254,14 +221,13 @@ impl Checker<'_> {
             }
             return Ok(Some(Expr::new(
                 at,
-                &e.op,
                 Kind::Builtin(op),
                 t.clone(),
                 vec![base, key, value],
             )));
         }
         if e.op == "default:" || e.op.starts_with("demand:") {
-            let failure = e.op.strip_prefix("demand:").map(str::to_owned);
+            let failure = e.op.strip_prefix("demand:");
             let mut source = e.args.remove(0);
             let (op, t, mut args) = if source.op.starts_with('#')
                 || matches!(source.op.as_str(), "@get" | "$@get") && source.args.len() == 2
@@ -285,17 +251,12 @@ impl Checker<'_> {
                     (Op::LookupOr, v.clone(), vec![map, key])
                 } else {
                     let key = self.typed(&mut key, &Type::U32)?;
-                    let (projection, item) = self.projection(&map.ty, &key, at)?;
+                    let mut operands = vec![map, key];
+                    let (projection, item) = self.projection(&mut operands, at)?;
                     let Type::Optional(v) = &item else {
                         return Err((at, "expected an optional element".into()));
                     };
-                    let get = Expr::new(
-                        at,
-                        "@get",
-                        Kind::Builtin(projection),
-                        item.clone(),
-                        vec![map, key],
-                    );
+                    let get = Expr::new(at, projection, item.clone(), operands);
                     (Op::OrElse, (**v).clone(), vec![get])
                 }
             } else {
@@ -308,19 +269,18 @@ impl Checker<'_> {
             if let Some(error) = failure {
                 if op == Op::OrElse && error == "trap" {
                     self.effects.insert(Effect::Trap(Trap::Unwrap));
-                    return Ok(Some(Expr::new(
-                        at,
-                        &e.op,
-                        Kind::Builtin(Op::Unwrap),
-                        t,
-                        args,
-                    )));
+                    return Ok(Some(Expr::new(at, Kind::Builtin(Op::Unwrap), t, args)));
                 }
-                e.args
-                    .push(syntax::Expr::node(at, format!("fail:{error}"), vec![]));
+                args.push(Expr::new(
+                    at,
+                    Kind::Fail(self.error(error, at)?),
+                    t.clone(),
+                    vec![],
+                ));
+            } else {
+                args.push(self.typed(&mut e.args[0], &t)?);
             }
-            args.push(self.typed(e.args.last_mut().unwrap(), &t)?);
-            return Ok(Some(Expr::new(at, &e.op, Kind::Builtin(op), t, args)));
+            return Ok(Some(Expr::new(at, Kind::Builtin(op), t, args)));
         }
         Ok(None)
     }
