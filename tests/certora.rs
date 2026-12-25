@@ -594,6 +594,29 @@ const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
 #[test]
+fn unreachable_guard_does_not_pin_a_live_predicate() {
+    let (root, good, _) = named_policy_sources("unused-guard");
+    let source = good.replace(
+        "pub fn via() { inner.enable() }",
+        "pub view fn via() -> bool { return blocked() }",
+    );
+    let always = source.replace("when !blocked() else Disabled:", "always:");
+    let guarded = Source::new(&source, &root);
+    assert!(guarded.guarantees().unwrap().policies.is_empty());
+    assert!(
+        guarded
+            .audit()
+            .unwrap()
+            .contains("policy inner.enable unreachable")
+    );
+    assert_eq!(
+        guarded.compile(30).unwrap(),
+        Source::new(&always, &root).compile(30).unwrap()
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn policy_lock_tracks_private_target_argument_types_and_layouts() {
     let (root, good, _) = named_policy_sources("target");
     let lock = |declarations: &str, params: &str, args: &str| {
@@ -794,6 +817,17 @@ fn policy_lock_tracks_numeric_variant_values() {
         lock(&guard.replace("A = 1, B = 2", "A = 2, B = 1"))
     );
     assert_eq!(original, lock(&guard.replace("C = 3", "C = 4")));
+    for body in [
+        "return match some(Mode.A) { Some(x) => x == Mode.B, None => false }",
+        "let x = [[Mode.A]]; return x[0].length == 1",
+    ] {
+        let local = guard.replace("return Mode.A < Mode.B", body);
+        assert_eq!(lock(&local), lock(&local.replace("C = 3", "C = 4")));
+    }
+    let symbolic = guard
+        .replace("Mode: u32 { A = 1, B = 2, C = 3 }", "Mode { A, B }")
+        .replace("Mode.A < Mode.B", "Mode.A == Mode.B");
+    assert_eq!(lock(&symbolic), lock(&symbolic.replace("A, B", "C, A, B")));
     let repeated = guard
         .replace(
             "view fn blocked",
@@ -953,7 +987,10 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let message_policy = Source::new(&message, &root).guarantees().unwrap();
     let trap_policy = Source::new(&trap, &root).guarantees().unwrap();
     assert!(!message_policy.policies[0].names_error());
-    assert_eq!(message_policy.policies[0].id(), trap_policy.policies[0].id());
+    assert_eq!(
+        message_policy.policies[0].id(),
+        trap_policy.policies[0].id()
+    );
     assert_ne!(message_policy.render_lock(), trap_policy.render_lock());
     let trap_bundle = Source::new(&trap, &root).emit_certora(30).unwrap();
     assert!(

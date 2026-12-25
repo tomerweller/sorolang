@@ -116,7 +116,9 @@ impl fmt::Display for Failure {
 /// Payload types are needed even for a union arm that discards its fields.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub enum Label {
-    Enum(String, usize),
+    // Ordinary enums encode the symbol. Only the fixed Outcome fast path
+    // uses the declaration index to lower a direct match.
+    Enum(String, #[serde(skip)] usize),
     Union(String, Vec<Type>),
     Numeric(String, u32),
     Some,

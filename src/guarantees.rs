@@ -1,7 +1,10 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Arithmetic, Contract, Expr, Failure, Func, Kind, Literal, Logic, Op as B, Type, Typed},
+    ir::{
+        Arithmetic, Contract, Expr, Failure, Func, Kind, Label, Literal, Logic, Op as B, Type,
+        Typed,
+    },
     spec::{RuleValue, Scenario, Term},
     syntax::{RuleGoal, RuleStep, StmtKind, StorageClass, StorageKey, single_return},
 };
@@ -700,6 +703,7 @@ fn dependencies(c: &Contract) -> [u8; 32] {
         guarded.insert(&target.name, params);
         pending.push(&c.functions[guard.predicate.0]);
     }
+    let mut validated = vec![];
     let mut functions = BTreeMap::new();
     while let Some(f) = pending.pop() {
         if functions.contains_key(&f.name) {
@@ -720,16 +724,19 @@ fn dependencies(c: &Contract) -> [u8; 32] {
                     // Follow the layouts constructed, inspected or validated
                     // by lowering. A loop passes its accumulator through, but
                     // fold validates elements read from its first operand.
-                    Kind::Construct
-                    | Kind::Call(_)
+                    Kind::Construct if e.ty.name().is_some() => validated.push(&e.ty),
+                    Kind::Call(_)
                     | Kind::TryCall(_)
                     | Kind::Builtin(B::Decode | B::Fixed | B::Get | B::LookupOr) => {
-                        types.push(&e.ty)
+                        validated.push(&e.ty)
                     }
-                    Kind::Field(_)
-                    | Kind::Match
-                    | Kind::Project { .. }
-                    | Kind::Builtin(B::Unpack | B::Fold) => types.push(&e.args[0].ty),
+                    Kind::Field(_) | Kind::Builtin(B::Unpack) => validated.push(&e.args[0].ty),
+                    Kind::Builtin(B::Fold) => validated.extend(e.args[0].ty.item()),
+                    Kind::Project { ref fields, .. }
+                    | Kind::Arm {
+                        label: Label::Union(_, ref fields),
+                        ..
+                    } => validated.extend(fields),
                     _ => {}
                 }
                 work.extend(e.args.iter().rev());
@@ -739,32 +746,37 @@ fn dependencies(c: &Contract) -> [u8; 32] {
         functions.insert(&f.name, (params, &f.output, &f.body, targets));
     }
 
-    // A type name alone doesn't say which field occupies each position.
-    // Follow nested types once, including discarded union payloads.
+    // Bind complete storage and ABI layouts first. For private validation
+    // the host checks a vector or map tag, leaving element checks to lookup.
     let mut layouts = BTreeMap::new();
     let mut seen = BTreeSet::new();
-    while let Some(ty) = types.pop() {
-        types.extend(ty.children());
-        let Some(name) = ty.name() else {
-            continue;
-        };
-        if !seen.insert(name) {
-            continue;
-        }
-        let record = c.records.get(name);
-        let schema = c.schemas.get(name);
-        let variants = c.enums.get(name);
-        if let Some(fields) = record {
-            types.extend(fields.iter().map(|(_, t)| t));
-        }
-        if let Some(schema) = schema {
-            types.extend(schema.types());
-        }
-        if record.is_some() || schema.is_some() || variants.is_some() {
-            layouts.insert(
-                name,
-                (record, schema, variants, c.local_records.contains(name)),
-            );
+    for (full, mut work) in [(true, types), (false, validated)] {
+        while let Some(ty) = work.pop() {
+            if !full && matches!(ty, Type::Map(..) | Type::Vector(_)) {
+                continue;
+            }
+            work.extend(ty.children());
+            let Some(name) = ty.name() else {
+                continue;
+            };
+            if !seen.insert(name) {
+                continue;
+            }
+            let record = c.records.get(name);
+            let schema = c.schemas.get(name);
+            let variants = c.enums.get(name);
+            if let Some(fields) = record {
+                work.extend(fields.iter().map(|(_, t)| t));
+            }
+            if let Some(schema) = schema {
+                work.extend(schema.types());
+            }
+            if record.is_some() || schema.is_some() || variants.is_some() {
+                layouts.insert(
+                    name,
+                    (record, schema, variants, c.local_records.contains(name)),
+                );
+            }
         }
     }
     let bytes = serde_json::to_vec(&(storage, layouts, guarded, functions))
