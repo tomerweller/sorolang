@@ -281,9 +281,10 @@
         delete frozen[account]
         emit Unfrozen(account)
     }
-    fn touch(account: Address) -> bool {
-        extend frozen[account] to 518400 threshold 501120
-        return true
+    fn blocked(account: Address) -> bool {
+        let found = exists frozen[account]
+        if found { extend frozen[account] to 518400 threshold 501120 }
+        return found
     }
     /// Returns whether `account` is frozen, or `false` when compliance has not
     /// been configured.
@@ -292,40 +293,44 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check.
-    pub fn is_frozen(account: Address) -> bool { return exists settings && exists frozen[account] && touch(account) }
-    fn policy_check(account: Address, c: ComplianceConfig) {
-        check !is_some(c.policy) || call Policy((require c.policy else trap)).is_authorized(account, self) else NotAuthorizedByPolicy
-    }
-    fn eligibility(account: Address, c: ComplianceConfig) {
-        policy_check(account, c)
-        check !c.sac_passthrough || call SacAdmin(read asset else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
-    }
-    fn gate(account: Address, c: ComplianceConfig) {
-        check !is_frozen(account) else AccountFrozen
-        eligibility(account, c)
-    }
+    pub fn is_frozen(account: Address) -> bool { return exists settings && blocked(account) }
+    // The gates of an operation share one read of the configuration, and let
+    // every account through without one.
     // Registration skips the freeze check. Delegates need policy approval
     // only; revoking an allowance must remain possible after a policy change.
-    fn on_register(account: Address) {
-        if exists settings { eligibility(account, read settings else NotConfigured) }
+    fn policy_check(account: Address, config: ComplianceConfig?) {
+        let policy = match config { Some(c) => c.policy, None => none }
+        if is_some(policy) {
+            check call Policy(require policy else trap).is_authorized(account, self) else NotAuthorizedByPolicy
+        }
     }
-    fn on_owner(account: Address) {
-        if exists settings { gate(account, read settings else NotConfigured) }
+    fn eligibility(account: Address, config: ComplianceConfig?) {
+        policy_check(account, config)
+        if match config { Some(c) => c.sac_passthrough, None => false } {
+            check call SacAdmin(read asset else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
+        }
     }
+    fn gate(account: Address, config: ComplianceConfig?) {
+        check !(is_some(config) && blocked(account)) else AccountFrozen
+        eligibility(account, config)
+    }
+    fn on_register(account: Address) { eligibility(account, read settings) }
+    fn on_owner(account: Address) { gate(account, read settings) }
     fn on_move(from: Address, to: Address) {
-        on_owner(from)
-        on_owner(to)
-    }
-    fn on_delegate(spender: Address) {
-        if exists settings { policy_check(spender, read settings else NotConfigured) }
+        let config = read settings
+        gate(from, config)
+        gate(to, config)
     }
     fn on_set_spender(account: Address, spender: Address) {
-        on_owner(account)
-        on_delegate(spender)
+        let config = read settings
+        gate(account, config)
+        policy_check(spender, config)
     }
     fn on_spender_transfer(spender: Address, from: Address, to: Address) {
-        on_move(from, to)
-        on_delegate(spender)
+        let config = read settings
+        gate(from, config)
+        gate(to, config)
+        policy_check(spender, config)
     }
     /// Returns the [`ConfidentialAccount`] stored under `account`.
     ///
