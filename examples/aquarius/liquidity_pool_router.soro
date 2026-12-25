@@ -118,7 +118,10 @@ contract LiquidityPoolRouter {
         write counter = n+1u128
         return n
     }
-    view fn frame(b: Bytes) -> Bytes { return concat(concat(interop::to_xdr('0x00'),b),interop::to_xdr('0x00')) }
+    view fn frame(b: Bytes) -> Bytes {
+        let mark = interop::to_xdr('0x00')
+        return concat(concat(mark,b),mark)
+    }
     view fn merge(a: Bytes32, b: Bytes32) -> Bytes32 { return sha256(concat(interop::to_xdr(a),interop::to_xdr(b))) }
     fn deploy_pool(user: Address, tokens: [Address], fee: u32, stable: bool, index: Bytes32, key: Bytes32, pools: [Bytes32: LiquidityPoolData]) -> Address {
         let n = len(keys(pools))
@@ -135,10 +138,9 @@ contract LiquidityPoolRouter {
         let lp = read lp_code else ValueNotInitialized
         if stable {
             check survey(pools).stable < 3 else StableswapPoolsOverMax
-            let coins = tokens.length as u128
-            let amp = repeat(len(tokens)-1,(750u128,coins),power)
-            call Stable(pool).initialize_all(a,privileged,self,lp,tokens,get(amp,0),fee,config,get_plane())
-            emit(topics: ['add_pool',tokens],data: (pool,'stable',index,interop::values(fee,get(amp,0))))
+            let amp = repeat(len(tokens)-1,Power(value: 750u128,base: len(tokens) as u128),raise).value
+            call Stable(pool).initialize_all(a,privileged,self,lp,tokens,amp,fee,config,get_plane())
+            emit(topics: ['add_pool',tokens],data: (pool,'stable',index,interop::values(fee,amp)))
         } else {
             call Standard(pool).initialize_all(a,privileged,self,lp,tokens,fee,config,get_plane())
             emit(topics: ['add_pool',tokens],data: (pool,'constant',index,interop::values(fee)))
@@ -153,7 +155,8 @@ contract LiquidityPoolRouter {
         extend registry[key] to 3110400 threshold 2592000
         return pool
     }
-    view fn power(v: (u128,u128), i: u32) -> (u128,u128) { return (get(v,0)*get(v,1),get(v,1)) }
+    local struct Power { value: u128, base: u128 }
+    view fn raise(p: Power, i: u32) -> Power { return Power(value: p.value*p.base, ..p) }
     pub fn init_standard_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
         auth user
         _ = fold(tokens,unit,validate)
