@@ -7,6 +7,9 @@ fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
         "--deep --deep",
         "--infer --quick",
         "--deep --lock",
+        "--artifact --deep",
+        "--reference --quick",
+        "--deployment --quick",
         "--reference first.wasm --reference second.wasm",
         "--artifact first.wasm --artifact second.wasm",
         "--deployment a --contract-id id --deployment b",
@@ -25,6 +28,21 @@ fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("usage:"),
             "{options}"
+        );
+    }
+}
+
+#[test]
+fn wasm_outputs_reject_option_names_as_paths() {
+    for command in ["build", "emit-certora"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_soro"))
+            .args([command, "missing.soro", "--out", "--foo.wasm"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("usage:"),
+            "{command}"
         );
     }
 }

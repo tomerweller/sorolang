@@ -459,6 +459,117 @@ fn renamed_contract_invalidates_old_name_even_when_compilation_fails() {
 
 #[cfg(unix)]
 #[test]
+fn read_replay_companion_before_cleanup_and_reject_dangling_link() {
+    let project = Project::new("replay-link", ID);
+    let companion = project.0.join("main.test.soro");
+    fs::write(
+        &companion,
+        r#"test "wrong" (n: u32) { assert value(n) != n }"#,
+    )
+    .unwrap();
+    project.check(&[], false);
+    let output = project.0.join("target/verification/Example");
+    let replay = output.join("counterexample.test.soro");
+    assert!(replay.is_file());
+    fs::remove_file(&companion).unwrap();
+    std::os::unix::fs::symlink(&replay, &companion).unwrap();
+
+    let report = project.check(&[], false);
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("regression: wrong")
+    );
+    assert!(!replay.exists());
+    assert!(project.verify_error().contains("main.test.soro"));
+    assert!(!output.join("report.json").exists());
+    assert!(!output.join("report.html").exists());
+    let path = project.0.join("main.soro");
+    assert!(
+        soro::run_test_file(&path)
+            .unwrap_err()
+            .contains("main.test.soro")
+    );
+    assert!(
+        infer_lock(&path, None, false, false)
+            .unwrap_err()
+            .contains("main.test.soro")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn verification_locks_the_resolved_source_before_reading_its_contract_name() {
+    use std::{io::Write, os::unix::fs::symlink, process::Stdio, sync::mpsc, time::Duration};
+
+    let project = Project::new("verify-source-lock", ID);
+    let source = project.0.join("main.soro");
+    let alias = project.0.join("current");
+    symlink(".", &alias).unwrap();
+    fs::create_dir(project.0.join("other")).unwrap();
+    fs::write(project.0.join("child.soro"), ID.replace("Example", "Child")).unwrap();
+    fs::write(
+        project.0.join("main.test.soro"),
+        "protocol 28\ntest \"ok\" { assert value(1) == 1 }",
+    )
+    .unwrap();
+    fs::write(project.0.join("other/main.audit.lock"), "stale").unwrap();
+
+    // Opening the FIFO for writing synchronizes with the verifier's read.
+    // No report or contract writer exists yet.
+    fs::remove_file(&source).unwrap();
+    assert!(
+        Command::new("mkfifo")
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let first = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&project.0)
+        .args(["verify", "--quick", "current/main.soro"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Bound the wait if the child exits before opening its input.
+    let (tx, rx) = mpsc::channel();
+    let fifo = source.clone();
+    std::thread::spawn(move || {
+        let _ = tx.send(fs::File::options().write(true).open(fifo));
+    });
+    let mut writer = rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink("other", &alias).unwrap();
+    fs::remove_file(&source).unwrap();
+    fs::write(&source, ID.replace("Example", "Renamed")).unwrap();
+    let competing = project.quick(&[]);
+    let original = br#"contract Example {
+        module child = "./child"()
+        policy child { always: value }
+        export value from child
+    }"#;
+    writer.write_all(original).unwrap();
+    drop(writer);
+    let finished = first.wait_with_output().unwrap();
+    assert!(finished.status.success(), "{finished:?}");
+    assert!(!competing.status.success(), "{competing:?}");
+    assert!(String::from_utf8_lossy(&competing.stderr).contains("cannot lock verification source"));
+    let reports = project.0.join("target/verification");
+    assert!(!reports.join("Renamed").exists());
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(reports.join("Example/report.json")).unwrap()).unwrap();
+    assert_eq!(report["protocol"], 28);
+    assert_eq!(report["runs"]["examples"], 1);
+    assert_eq!(report["audit_lock"], "absent");
+    assert!(project.quick(&[]).status.success());
+    assert!(!reports.join("Example/report.json").exists());
+    assert!(reports.join("Renamed/report.json").exists());
+}
+
+#[cfg(unix)]
+#[test]
 fn report_owner_resolves_directory_symlinks_once_and_keeps_the_filename() {
     use std::os::unix::fs::symlink;
     let project = Project::new("owner-links", ID);
@@ -560,6 +671,10 @@ fn parse_errors_respect_writer_locks_and_unknown_owners() {
     assert!(run(&[]).contains("cannot lock verification output"));
     assert!(report.exists());
     drop(lock);
+    let legacy = r#"{"source":"main.soro","contract":"Example"}"#;
+    fs::write(&report, legacy).unwrap();
+    run(&[]);
+    assert_eq!(fs::read_to_string(&report).unwrap(), legacy);
     fs::write(&report, "{").unwrap();
     run(&[]);
     assert_eq!(fs::read_to_string(report).unwrap(), "{");

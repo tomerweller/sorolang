@@ -973,17 +973,33 @@ pub fn run_test_file(path: &Path) -> Result<usize> {
 /// the contract file. Returns test names in execution order on success.
 /// Missing tests, compilation errors and failed cases return an error.
 pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
+    let path = &suite_path(path)?;
     run(read_suite(path)?, path.parent().unwrap_or(Path::new(".")))
 }
+
+// Pin the directory for all reads and adjacent locks. Two links to the same
+// contract may have different companions, so retain the final filename.
+fn suite_path(path: &Path) -> Result<std::path::PathBuf> {
+    let path = std::path::absolute(path).map_err(err)?;
+    if let (Some(name), Some(parent)) = (path.file_name(), path.parent())
+        && let Ok(dir) = parent.canonicalize()
+    {
+        return Ok(dir.join(name));
+    }
+    // A missing directory may still have a prior report to invalidate.
+    Ok(path)
+}
+
 fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
     let src = std::fs::read_to_string(path).map_err(err)?;
     let tests = path.with_extension("test.soro");
-    let sidecar = tests
-        .try_exists()
-        .map_err(err)?
-        .then(|| std::fs::read_to_string(tests))
-        .transpose()
-        .map_err(err)?;
+    let sidecar = match std::fs::symlink_metadata(&tests) {
+        Ok(_) => {
+            Some(std::fs::read_to_string(&tests).map_err(|e| format!("{}: {e}", tests.display()))?)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(err(e)),
+    };
     syntax::SuiteSource::new(src, sidecar.as_deref())
 }
 struct Program {

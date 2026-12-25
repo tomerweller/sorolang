@@ -77,7 +77,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     if cmd == "new" {
-        let root = PathBuf::from(args.next().ok_or(usage)?);
+        let root = PathBuf::from(args.next().filter(|v| !v.starts_with("--")).ok_or(usage)?);
         if args.next().is_some() {
             return Err(usage.into());
         }
@@ -95,6 +95,7 @@ fn run() -> Result<(), String> {
     let mut bounded = false;
     let mut host = None::<Options>;
     while let Some(arg) = args.next() {
+        let mut value = || args.next().filter(|v| !v.starts_with("--")).ok_or(usage);
         match arg.as_str() {
             "--bounded-i128" if cmd == "verify" && !bounded => bounded = true,
             "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
@@ -105,14 +106,14 @@ fn run() -> Result<(), String> {
                 if matches!(cmd.as_str(), "build" | "verify" | "emit-certora")
                     && protocol.is_none() =>
             {
-                let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
+                let p: u32 = value()?.parse().map_err(|_| usage)?;
                 if cmd != "verify" {
                     soro::validate_protocol(p)?;
                 }
                 protocol = Some(p);
             }
             "--out" if matches!(cmd.as_str(), "build" | "emit-certora") && output.is_none() => {
-                let out = PathBuf::from(args.next().ok_or(usage)?);
+                let out = PathBuf::from(value()?);
                 if out.extension().is_none_or(|ext| ext != "wasm") {
                     return Err(usage.into());
                 }
@@ -123,7 +124,6 @@ fn run() -> Result<(), String> {
             }
             flag if cmd == "verify" && mode.is_none() => {
                 let options = host.get_or_insert_default();
-                let mut value = || args.next().ok_or(usage);
                 match flag {
                     "--quick" if options.mode == Mode::Default => options.mode = Mode::Quick,
                     "--deep" if options.mode == Mode::Default => options.mode = Mode::Deep,

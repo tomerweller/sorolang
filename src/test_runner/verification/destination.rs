@@ -1,9 +1,19 @@
-//! Reports are published by contract name. Invalidate by source first, since
-//! the contract may have changed names or no longer parse.
+//! Lock the source before any contract output. A source can change names,
+//! and different sources can publish under the same contract name.
 use super::*;
 use crate::output::{ensure_dir, open_lock, remove_regular};
 
 const ROOT: &str = "target/verification";
+
+pub(super) fn lock_source(source: &Path) -> Result<fs::File> {
+    let root = Path::new(ROOT);
+    ensure_dir(root)?;
+    let key = hex_hash(&digest(source.as_os_str().as_encoded_bytes()));
+    let lock = open_lock(&root.join(format!(".source-{key}")))?;
+    lock.try_lock()
+        .map_err(|e| format!("cannot lock verification source {}: {e}", source.display()))?;
+    Ok(lock)
+}
 
 pub(super) struct Destination {
     pub dir: PathBuf,
@@ -62,26 +72,10 @@ fn belongs_to(dir: &Path, source: &Path) -> bool {
     dir.file_name() == Some(owner.contract.as_ref()) && owner.source == source
 }
 
-// Resolve the parent once for both lookup and publication. Two source
-// symlinks can have different companions, so retain the final component.
-pub(super) fn prepare(path: &Path) -> Result<PathBuf> {
-    let mut source = std::path::absolute(path).map_err(err)?;
-    if let (Some(name), Some(parent)) = (source.file_name(), source.parent())
-        && let Ok(dir) = parent.canonicalize()
-    {
-        source = dir.join(name);
-    }
-    invalidate(&source).map_err(|e| format!("cannot invalidate prior verification output: {e}"))?;
-    Ok(source)
-}
-
 // Only visit real, immediate children. Never construct an output path from
 // report contents, and recheck ownership under the same lock used by writers.
-fn invalidate(source: &Path) -> Result<()> {
+pub(super) fn invalidate(source: &Path) -> Result<()> {
     let root = Path::new(ROOT);
-    if !root.try_exists().map_err(err)? {
-        return Ok(());
-    }
     ensure_dir(root)?;
     collect_errors(fs::read_dir(root).map_err(err)?.map(|entry| {
         let entry = entry.map_err(err)?;

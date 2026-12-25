@@ -517,6 +517,7 @@ pub fn infer_lock(
     if let Some(protocol) = protocol {
         crate::validate_protocol(protocol)?;
     }
+    let path = &suite_path(path)?;
     let input = read_suite(path)?;
     let protocol = protocol.unwrap_or(input.protocol);
     let root = path.parent().unwrap_or(Path::new("."));
@@ -778,8 +779,14 @@ fn check_spec_lock(
 /// the suite or changing reports.
 pub fn verify(path: &Path, o: &Options) -> Result<()> {
     o.validate()?;
-    let source = destination::prepare(path)?;
-    let input = read_suite(path)?;
+    let path = &suite_path(path)?;
+    let _source_lock = destination::lock_source(path)?;
+    // The companion can point at the previous replay. Capture it before
+    // cleanup, but invalidate stale evidence even if the read failed.
+    let input = read_suite(path);
+    destination::invalidate(path)
+        .map_err(|e| format!("cannot invalidate prior verification output: {e}"))?;
+    let input = input?;
     let root = path.parent().unwrap_or(Path::new("."));
     let ast = input.parse(root)?;
     let protocol = o.protocol.unwrap_or(input.protocol);
@@ -810,7 +817,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     }
     report::Report {
         suite: &suite,
-        source: &source,
+        source: path,
         suite_sha256: suite_hash,
         mode: o.mode,
         audit,

@@ -125,7 +125,9 @@ For contracts with interfaces, longer profiles also put alternative contracts at
 
 Open `target/verification/CONTRACT/report.html` from the working directory. `report.json` contains the same evidence for CI. Its `source` field records the absolute path with the parent directory resolved at verification time. Soro keeps the final filename because two links to one contract can have different companion tests.
 
-After validating options, Soro clears earlier reports and replays for that source, even if the contract changed names or the new suite fails to read, parse or compile. If another source used the same contract name, its report stays in place until the new suite compiles. Check the command status first: invalid options, a busy writer lock or an unreadable report can leave earlier files in place.
+Soro locks the source through publication. It reads the contract and companion before clearing earlier reports and replays for that source, even if the contract changed names or the read failed. A broken companion symlink fails the run. If another source used the same contract name, its report stays in place until the new suite compiles. Check the command status first: invalid options, a busy lock or an unreadable report can leave earlier files in place.
+
+When upgrading from reports with relative `source` paths, archive any evidence you need and clear `target/verification/` once while no verifier is running. Soro cannot identify the owner of those older reports.
 
 `suite_sha256` identifies the combined source and test companion text after removing the companion's protocol directive. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
 
