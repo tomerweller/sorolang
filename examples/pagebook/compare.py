@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
-from paired import read_runs, report, require
+from paired import cargo_executable, read_runs, report, require
 
 RUST_SHA256 = "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b"
 
@@ -67,14 +67,7 @@ def main():
     parser.add_argument("wasm", type=Path)
     reference = parser.parse_args().wasm.resolve(strict=True)
     root = Path(__file__).resolve().parents[2]
-    build = subprocess.check_output(
-        ["cargo", "test", "--locked", "--lib", "--no-run", "--message-format=json-render-diagnostics"],
-        cwd=root, text=True,
-    )
-    (runner,) = [
-        row["executable"] for row in map(json.loads, build.splitlines())
-        if row.get("executable") and row["target"]["name"] == "soro"
-    ]
+    runner = cargo_executable("test", "--lib", "--no-run")
     # The meter resolves both its inventory and its artifacts from cwd.
     # Keep this optional comparison independent of the protocol benchmarks.
     (root / "target").mkdir(exist_ok=True)

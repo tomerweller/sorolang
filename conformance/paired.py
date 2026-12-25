@@ -1,55 +1,78 @@
-"""Read and check version 1 of the paired meter's ordered JSONL journal."""
+"""Read and check version 2 of the paired meter's ordered JSONL journal."""
 import argparse
 from dataclasses import dataclass, fields, is_dataclass
 from functools import cache
 from itertools import zip_longest
 import json
 from pathlib import Path
+import subprocess
+from tempfile import TemporaryFile
 from types import UnionType
 from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
 from paired_artifacts import VOTES, check_artifacts, unique
+from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, UPGRADES, Decision, Entry, Observation, State,
+                                 check_callback, check_decision, check_pair, check_upgrade, digest, encoded,
+                                 instance_key, require, u32, vec, xdr)
 from upstream import ROOT
 
 
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
+class Snapshots:
+    """Scenario-local definitions, in Soro then SDK, before then after order."""
+    def __init__(self):
+        self.entries = []
+        self.states = []
+
+    def resolve(self, cls, value):
+        table = self.states if cls is State else self.entries
+        if type(value) is int:
+            require(0 <= value < len(table), f"unknown snapshot reference {value}")
+            return table[value]
+        result = decode(cls, value, self if cls is State else None)
+        table.append(result)
+        return result
 
 
-def decode(cls, value):
+def decode(cls, value, snapshots=None):
     """Exact JSON types and fields, including nested objects. bool isn't a counter."""
+    if cls is Decision:
+        # Diagnostic invocations are self-contained and never enter the scenario's tables.
+        snapshots = None
     if get_origin(cls) is UnionType:
         inner, null = get_args(cls)
         require(null is type(None), "expected nullable field")
-        return None if value is None else decode(inner, value)
+        return None if value is None else decode(inner, value, snapshots)
     if get_origin(cls) is list:
         require(type(value) is list, f"expected {cls}")
-        return [decode(get_args(cls)[0], v) for v in value]
+        item, = get_args(cls)
+        if snapshots is not None and item == Entry:
+            return [snapshots.resolve(Entry, v) for v in value]
+        return [decode(item, v) for v in value]
+    if get_origin(cls) is tuple:
+        types = get_args(cls)
+        require(type(value) is list and len(value) == len(types), f"expected {cls}")
+        return tuple(decode(t, v) for t, v in zip(types, value, strict=True))
     if is_dataclass(cls):
         schema = {f.name: f.type for f in fields(cls)}
         require(type(value) is dict and value.keys() == schema.keys(), f"invalid {cls.__name__} fields")
-        return cls(**{k: decode(t, value[k]) for k, t in schema.items()})
-    require(type(value) is cls, f"expected {cls.__name__}, got {value!r}")
+        return cls(**{k: snapshots.resolve(t, value[k]) if snapshots is not None and t is State
+                      else decode(t, value[k], snapshots) for k, t in schema.items()})
+    if type(value) is not cls:
+        raise ValueError(f"expected {cls.__name__}, got {value!r}")
     if cls is int:
         require(0 <= value < 2**63, f"invalid counter {value}")
     return value
 
 
-def records(path):
+def records(path, version=1):
     with path.open(encoding="utf-8") as file:
         for i, line in enumerate(file):
             require(line.endswith("\n"), f"{path}: truncated line {i + 1}")
             row = json.loads(line, object_pairs_hook=unique)
-            require(type(row) is dict and decode(int, row.pop("version", None)) == 1,
+            require(type(row) is dict and decode(int, row.pop("version", None)) == version,
                     f"{path}: invalid version at line {i + 1}")
             yield row
-
-
-def digest(value):
-    require(len(value) == 64 and set(value) <= set("0123456789abcdef"), f"invalid SHA-256: {value}")
-    return value
 
 
 @dataclass
@@ -59,6 +82,8 @@ class Costs:
 
     def check(self, label, dimensions=16):
         require(len(self.soro) == len(self.sdk) == len(RESOURCE_FIELDS), f"incomplete costs: {label}")
+        for values in (self.soro, self.sdk):
+            require(values[0] and values[1] and values[12], f"{label}: missing CPU, memory or fee")
         for i, (metric, a, b) in enumerate(zip(RESOURCE_FIELDS, self.soro, self.sdk, strict=True)):
             if i < dimensions:
                 require(a <= b, f"{label}: {metric} {a} exceeds {b}")
@@ -69,6 +94,8 @@ class Linker:
     method: str
     outcome: str
     costs: Costs
+    soro: Observation
+    sdk: Observation
 
 
 @dataclass
@@ -82,6 +109,7 @@ class Companion:
 @dataclass
 class Module(Companion):
     suite: str
+    revision: str
     sdk_protocol: int
     full: list[int] | None
     core: list[int] | None
@@ -91,6 +119,7 @@ class Module(Companion):
 
 @dataclass
 class Inventory:
+    host: str
     profile: str
     strict: bool
     filter: str
@@ -105,6 +134,20 @@ class Child:
     instance: int
     code: int
 
+    def check(self, obs, label):
+        ledger = obs.inputs.ledger
+        require(self.prior == ledger + 4095 and self.instance == self.code == ledger + 518400,
+                f"pair expiry inconsistent with creation ledger: {label}")
+        address = xdr(obs.outcome)
+        require(len(address) == 40 and address[:8] == u32(18) + u32(1), f"wrong pair address: {label}")
+        key = instance_key(address[8:].hex())
+        require(all(k != key for k, _, _ in obs.before.storage), f"pre-existing pair: {label}")
+        executable = u32(19) + u32(0) + bytes.fromhex(digest(self.pair))
+        require(any(k == key and xdr(v).startswith(executable) and ttl == self.instance
+                    for k, v, ttl in obs.after.storage), f"wrong pair instance or expiry: {label}")
+        require(dict(obs.before.code).get(self.pair) == self.prior
+                and dict(obs.after.code).get(self.pair) == self.code, f"wrong pair code expiry: {label}")
+
 
 @dataclass
 class Call:
@@ -114,6 +157,9 @@ class Call:
     method: str
     deployment: bool
     implementations: list[str]
+    soro: Observation
+    sdk: Observation
+    decision: Decision | None
     costs: Costs
     probe: Costs | None
     child: Child | None
@@ -139,35 +185,28 @@ class Run:
     summary: Summary
 
 
-COMPANIONS = {
-    "examples/fungible-votes": VOTES,
-    "upgradeable_contract/old_contract": "upgradeable_contract/new_contract",
+STELLAR = {
+    "modular-account": "modular_account",
+    "stellar-upgrade": "upgradeable_contract/old_contract",
+}
+UPGRADE_COMPANIONS = {
+    STELLAR["stellar-upgrade"]: "upgradeable_contract/new_contract",
     "examples/upgradeable/lazy-v1": "examples/upgradeable/lazy-v2",
     "examples/upgradeable/v2": "examples/upgradeable/v1",
 }
-# Each scenario's first upgrade installs its second implementation. The
-# Stellar case also exercises rejection and a later same-version upgrade.
-UPGRADES = {
-    "upgradeable_contract/old_contract::test::test":
-        "__constructor version upgrade version new_v2_fn upgrade handle_upgrade upgrade",
-    "examples/upgradeable/lazy-v1::test::test_lazy_migration":
-        "__constructor set_score set_score get_score grant_role upgrade get_score get_score "
-        "set_score get_score get_score",
-    "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate":
-        "__constructor grant_role grant_role grant_role upgrade mint total_supply migrate total_supply",
-    "examples/upgradeable/v2::test::test_upgrade_and_migrate":
-        "__constructor grant_role grant_role grant_role mint burn total_supply upgrade total_supply "
-        "burn balance balance migrate total_supply mint burn total_supply migrate",
-}
-DEPOSIT = ("privacy-pools/contract", "local::later deposits fit the stock budget", 2, "deposit")
-LIQUIDITY = ("aquarius_calculator", "test_out_of_fuel", 3, "get_liquidity")
+COMPANIONS = {"examples/fungible-votes": VOTES, **UPGRADE_COMPANIONS}
 APPROVALS = {
     DEPOSIT: "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3",
     LIQUIDITY: "01972d66068825157dd553a14efefee157c560437e829f41b8ae3c8af31dcef6",
 }
-APPROVED_TRACES = {
-    DEPOSIT: ["__constructor", "deposit", "deposit"],
-    LIQUIDITY: ["__constructor", "init_admin", "set_pools_plane", "get_liquidity", "get_pools_plane"],
+# A matching edit to the journal and paired-calls.txt must not drop an
+# approval's setup or recovery, a callback, or any post-upgrade operation.
+REQUIRED_TRACES = {
+    DEPOSIT[:2]: "@ deposit deposit",
+    LIQUIDITY[:2]: "@ init_admin set_pools_plane get_liquidity get_pools_plane",
+    **{(STELLAR["modular-account"], name): "@ __check_auth" for name in CALLBACKS},
+    **{(name.partition("::")[0], name): " ".join("@" if s.method == "__constructor" else s.method for s in steps)
+       for name, steps in UPGRADES.items()},
 }
 
 
@@ -183,9 +222,7 @@ DEPLOYMENT_ONLY = {
 }
 SHARED_FIXTURES = {
     # The account callback is measured inside the probe only in strict mode.
-    "modular_account::test::test",
-    "modular_account::test::test_empty_delegates_is_rejected",
-    "modular_account::test::test_unknown_delegate_is_rejected",
+    *CALLBACKS,
     # Both hosts use the same v1 deployment and v2 upgrade fixtures in CPU mode.
     "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate",
     "examples/upgradeable/v2::test::test_upgrade_and_migrate",
@@ -261,6 +298,10 @@ def call_inventory():
 def expected_calls(trace, strict):
     pins = call_inventory()
     require(trace in pins, f"missing call inventory: {trace}")
+    if trace[0] in UPGRADE_COMPANIONS or trace[0] == STELLAR["modular-account"]:
+        require(trace in REQUIRED_TRACES, f"unreviewed upgrade or callback: {trace}")
+    if trace in REQUIRED_TRACES:
+        require(pins[trace] == REQUIRED_TRACES[trace].split(), f"call inventory differs from required trace: {trace}")
     for i, op in enumerate(pins[trace]):
         if op == "@":
             if strict:
@@ -268,16 +309,17 @@ def expected_calls(trace, strict):
         else:
             yield i, op.removeprefix("+"), False, op.startswith("+")
             # Both CPU-only hosts run the same fixture after the first upgrade.
-            if not strict and trace[1] in UPGRADES and op == "upgrade":
+            if not strict and trace[0] in UPGRADE_COMPANIONS and op == "upgrade":
                 break
 
 
 def check_modules(inventory, expected):
+    require(inventory.host == "30.0.1", "wrong meter host")
     require([(m.suite, m.case) for m in inventory.modules] == expected, "wrong module inventory")
     targets = {}
     for m in inventory.modules:
         require(m.case not in targets and m.protocol and m.sdk_protocol, f"invalid module {m.case}")
-        require(not inventory.strict or m.protocol == m.sdk_protocol, f"protocol mismatch: {m.case}")
+        require(m.protocol == m.sdk_protocol, f"protocol mismatch: {m.case}")
         targets[m.case] = [[digest(m.soro), digest(m.sdk)]]
         companion = COMPANIONS.get(m.case) if inventory.strict else None
         if companion:
@@ -304,28 +346,53 @@ def check_modules(inventory, expected):
             require((m.linker.method, m.linker.outcome) == ("_", "WasmVm(UnexpectedSize)"),
                     f"wrong linker result: {m.case}")
             m.linker.costs.check(m.case + " linker")
+            check_pair(m.linker, (m.case, "_"))
+            probe = m.linker.soro
+            require(probe.inputs.args == encoded(vec()) and not probe.auth
+                    and probe.inputs.auth_mode == "enforcing" and not probe.inputs.auth_entries
+                    and probe.outcome == encoded(LINKER_ERROR), f"wrong linker observation: {m.case}")
     return targets
 
 
-def check_roles(calls, targets):
-    first = calls[0]
-    pairs = targets[first.case]
+# Other suites install an existing fixture at the end of a scenario.
+SHARED_UPGRADES = {
+    ("aquarius_fees_collector", "upgrade cancellation and completion", 8, "apply_upgrade"): "aquarius_plane",
+    ("aquarius_locker_feed", "emergency upgrade", 7, "apply_upgrade"): "aquarius_plane",
+    ("governor_core", "council cancellation, snapshot expiry and upgrade", 15, "execute"): "governor_subcall",
+    ("reflector_pulse", "history crosses a 128-bit limb and expires after 256 periods", 13, "update_contract"):
+        "reflector_beam",
+}
+
+
+def check_roles(trace, calls, targets):
+    pairs = targets[trace[0]]
+    switch = len(calls)
     if len(pairs) == 2:
-        require(first.scenario in UPGRADES, f"unknown upgrade scenario {first.scenario}")
-        methods = UPGRADES[first.scenario].split()
-        require([c.method for c in calls] == methods and not any(c.deployment for c in calls[1:]),
-                f"wrong upgrade sequence {first.scenario}")
-        switch = methods.index("upgrade") + 1
-    else:
-        switch = len(calls)
-    if first.case == "modular_account":
-        require([c.method for c in calls] == ["__constructor", "__check_auth"],
-                f"wrong callback sequence {first.scenario}")
-    if first.scenario not in DEPLOYMENT_ONLY:
-        require(any(not c.deployment for c in calls), f"missing methods: {first.scenario}")
+        # The first upgrade installs the second implementation. A rejected
+        # retry or same-version upgrade must keep using the installed pair.
+        switch = REQUIRED_TRACES[trace].split().index("upgrade") + 1
+    if trace[1] not in DEPLOYMENT_ONLY:
+        require(any(not c.deployment for c in calls), f"missing methods: {trace}")
     for i, call in enumerate(calls):
         pair = pairs[0] if i < switch else pairs[1]
         require(pair[0] != pair[1] and call.implementations == pair, f"wrong implementation {call.identity}")
+        upgrade = pairs[1] if len(pairs) == 2 and call.method == "upgrade" else None
+        check_pair(call, call.identity, deployment=call.deployment, upgrade=upgrade,
+                   approved=call.identity in APPROVALS, probe=call.probe)
+        created = call.case == "soroswap_factory" and call.method == "create_pair" and call.soro.success
+        require(created == (call.child is not None), f"wrong pair creation result: {call.identity}")
+        if call.child:
+            # Both hosts already agree. check_soroswap also binds this summary to the release pins.
+            call.child.check(call.soro, call.identity)
+        if fixture := SHARED_UPGRADES.get(call.identity):
+            require(fixture in targets and call.soro.upgrade == targets[fixture][0][0],
+                    f"wrong fixture upgrade {call.identity}")
+        elif trace[0] not in UPGRADE_COMPANIONS:
+            require(call.soro.upgrade is None, f"unexpected upgrade {call.identity}")
+    if trace[0] == STELLAR["modular-account"]:
+        check_callback(*calls)
+    if trace[0] in UPGRADE_COMPANIONS:
+        check_upgrade(calls, pairs[1][0] if len(pairs) == 2 else None)
 
 
 def check_run(run, expected, scenarios):
@@ -349,13 +416,11 @@ def check_run(run, expected, scenarios):
         calls.append(call)
         require(not call.deployment or inv.strict and call.method == "__constructor", f"bad deployment {label}")
         require(len(call.implementations) == 2, f"incomplete implementations {label}")
-        probe = inv.strict and call.case == "modular_account" and call.method == "__check_auth"
+        probe = inv.strict and call.case == STELLAR["modular-account"] and call.method == "__check_auth"
         require((call.probe is not None) == probe, f"wrong probe coverage {label}")
         if call.probe:
             call.probe.check(f"{label} protected")
-        if call.child:
-            require(call.case == "soroswap_factory" and call.method == "create_pair", f"unexpected child {label}")
-            digest(call.child.pair)
+        require((call.decision is not None) == (label in required), f"wrong decision coverage {label}")
         if label in required:
             require(call.disposition == "APPROVED_DIFFERENCE" and call.implementations[1] == APPROVALS[label]
                     and not call.deployment, f"wrong approved difference {label}")
@@ -370,17 +435,15 @@ def check_run(run, expected, scenarios):
             f"wrong scenario inventory or order: missing {set(scenarios) - traces.keys()}, "
             f"extra {traces.keys() - set(scenarios)}")
     for trace, calls in traces.items():
-        check_roles(calls, targets)
         actual = ((c.ordinal, c.method, c.deployment, c.child is not None) for c in calls)
         for want, got in zip_longest(expected_calls(trace, inv.strict), actual):
             if want != got:
                 raise ValueError(f"{inv.profile} {trace}: wrong call (ordinal, method, deployment, child): "
                                  f"expected {want}, got {got}")
+        check_roles(trace, calls, targets)
     require(required == approved, f"missing approved differences: {required - approved}")
     for key in required:
-        trace = [(c.deployment, c.method) for c in traces[key[:2]]]
-        expected_trace = [(i == 0, op) for i, op in enumerate(APPROVED_TRACES[key]) if i or inv.strict]
-        require(trace == expected_trace, f"wrong approved trace: {key}")
+        check_decision(key, traces[key[:2]])
     if inv.local:
         require((inv.filter, inv.local) in traces, "missing local comparison")
     constructors = sum(c.deployment for c in run.calls)
@@ -389,10 +452,86 @@ def check_run(run, expected, scenarios):
             f"incomplete meter run: {run.summary}")
 
 
+@cache
+def cargo_executable(*args):
+    """Build once per process. Ask Cargo for the path, including custom target directories."""
+    output = subprocess.check_output(
+        ["cargo", *args, "--locked", "-j2", "--quiet", "--message-format=json-render-diagnostics"],
+        cwd=ROOT, text=True)
+    path, = [m["executable"] for m in map(json.loads, output.splitlines()) if m.get("executable")]
+    return Path(path)
+
+
+def host_checks(runs):
+    """Send each distinct typed field from the decoded observations to the pinned host once."""
+    seen = set()
+
+    def add(label, kind, value):
+        key = kind, value
+        if key not in seen:
+            seen.add(key)
+            batch.write(json.dumps([f"{label} {kind}", {kind: value}]) + "\n")
+
+    def observation(label, obs, costs):
+        add(label, "Costs", tuple(costs))
+        add(label, "Args", obs.inputs.args)
+        for mock in obs.inputs.mocks:
+            add(label, "Mock", mock)
+        for entry in obs.inputs.auth_entries:
+            add(label, "Entry", entry)
+        add(label, "Outcome", obs.outcome)
+        if obs.expected not in ("success", "failure", "test"):
+            add(label, "Outcome", obs.expected)
+        for auth in obs.auth:
+            add(label, "Auth", auth)
+        if obs.inputs.auth_mode == "enforcing" and obs.auth:
+            # A rollback restores the enforcing trackers' unverified state.
+            require(obs.success, f"authenticated entries after rollback: {label}")
+            add(label, "EnforcedAuth", (tuple(obs.inputs.auth_entries), tuple(obs.auth)))
+        for event in obs.events:
+            add(label, "Event", event)
+        for state in (obs.before, obs.after):
+            for key, value, _ in state.storage:
+                add(label, "Storage", (key, value))
+
+    def pair(label, row):
+        add(label, "Method", row.method)
+        observation(f"{label} soro", row.soro, row.costs.soro)
+        observation(f"{label} sdk", row.sdk, row.costs.sdk)
+
+    # Some journals are hundreds of MB. Stream the deduplicated batch to a
+    # private file descriptor; never reopen the caller's journal by name.
+    with TemporaryFile(mode="w+", encoding="ascii") as batch:
+        for run in runs:
+            for module in run.inventory.modules:
+                if module.linker:
+                    pair(f"{module.case} linker", module.linker)
+            for call in run.calls:
+                label = call.identity
+                pair(label, call)
+                if call.probe:
+                    add(f"{label} probe soro", "Costs", tuple(call.probe.soro))
+                    add(f"{label} probe sdk", "Costs", tuple(call.probe.sdk))
+                if d := call.decision:
+                    add(label, "Method", d.method)
+                    observation(f"{label} diagnostic", d.observation, d.costs)
+                    if d.recording_nonce:
+                        add(label, "Storage", d.recording_nonce[:2])
+        batch.seek(0)
+        result = subprocess.run([cargo_executable("build", "--example", "paired_evidence")],
+                                cwd=ROOT, stdin=batch, stderr=subprocess.PIPE, text=True)
+        require(result.returncode == 0, f"invalid paired evidence: {result.stderr.strip()}")
+
+
 def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, local=None, root=ROOT,
               native_artifacts=None):
     expected, scenarios = expected_inventory(suites, selection, root, strict, local)
-    rows = iter(enumerate(records(path)))
+    if strict and selection in STELLAR.values():
+        pinned = [trace for trace in call_inventory() if trace[0] == selection]
+        required = [trace for trace in REQUIRED_TRACES if trace[0] == selection]
+        require(expected == [("stellar", selection)] and scenarios == pinned == required,
+                f"incomplete Stellar scenario inventory: {selection}")
+    rows = iter(enumerate(records(path, version=2)))
 
     def next_record():
         i, row = next(rows, (None, None))
@@ -408,9 +547,13 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
         require((inv.profile, inv.filter, inv.strict, inv.local) == (profile, selection, strict, local),
                 f"wrong inventory: {profile}")
         calls = []
+        trace = None
         kind, row = next_record()
         while kind == "call":
-            calls.append(decode(Call, row))
+            current = row.get("case"), row.get("scenario")
+            if current != trace:
+                trace, snapshots = current, Snapshots()
+            calls.append(decode(Call, row, snapshots))
             kind, row = next_record()
         require(kind == "summary", f"missing summary: {profile}")
         run = Run(inv, calls, decode(Summary, row))
@@ -419,9 +562,12 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
             coverage = len(scenarios), len(calls), len({(c.case, c.method) for c in calls})
             require(coverage == (528, 3652, 395),
                     f"incomplete paired native test measurements (scenarios, calls, entry points): {coverage}")
-        check_artifacts(inv, root, None if strict else native_artifacts)
+        fixtures = ((UPGRADE_COMPANIONS[c.case], c.soro.upgrade) for c in calls
+                    if c.case in UPGRADE_COMPANIONS and c.method == "upgrade")
+        check_artifacts(inv, root, None if strict else native_artifacts, () if strict else fixtures)
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
+    host_checks(result)
     return result
 
 
@@ -437,6 +583,8 @@ def report(run, details=False):
         for c in run.calls:
             print(f"{c.costs.soro[0]:9,} / {c.costs.sdk[0]:9,}   {c.case} · {c.scenario} "
                   f"#{c.ordinal} {c.method} ({c.disposition})")
+            if c.probe:
+                print(f"{c.probe.soro[0]:9,} / {c.probe.sdk[0]:9,}     Probe.protected (includes callback)")
 
 
 def reflector(run):
@@ -468,7 +616,8 @@ SUPPLEMENTAL = {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["reflector", "oz", "deposits", "aquarius", "native", "supplemental"])
+    parser.add_argument("suite", choices=["reflector", "oz", *STELLAR, "deposits", "aquarius",
+                                         "native", "supplemental"])
     parser.add_argument("path", type=Path)
     parser.add_argument("--details", action="store_true")
     args = parser.parse_args()
@@ -485,6 +634,8 @@ def main():
         verifier = [c for c in run.calls if c.case == "examples/confidential/verifier"]
         require(len(verifier) == 62 and sum(c.deployment for c in verifier) == 15,
                 "expected 15 verifier deployments and 47 methods")
+    elif args.suite in STELLAR:
+        run, = read_runs(args.path, NATIVE, STELLAR[args.suite])
     elif args.suite == "deposits":
         run, = read_runs(args.path, NATIVE, DEPOSIT[0], local=DEPOSIT[1])
     elif args.suite == "aquarius":

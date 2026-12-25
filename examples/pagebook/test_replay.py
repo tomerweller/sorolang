@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import replay
 from compare import RUST_SHA256, local_run
+from paired_fixtures import costs, observations
 
 SORO = "a" * 64
 
@@ -95,17 +96,19 @@ class LocalObservations(unittest.TestCase):
 
         def check(soro, sdk):
             module = dict(suite="protocol", case="pagebook", protocol=27, sdk_protocol=27,
+                          revision=replay.REV,
                           soro=soro, sdk=sdk, full=[1, 2], core=[1, 2], companion=None, linker=None)
             call = dict(kind="call", case="pagebook", scenario=scenario, implementations=[soro, sdk],
-                        costs=dict(soro=[1] * 16, sdk=[2] * 16), probe=None, child=None, disposition="EXACT")
+                        costs=costs(), probe=None, child=None, disposition="EXACT",
+                        **observations())
             rows = [
-                dict(kind="inventory", profile="reference", strict=True, filter="", local=None, modules=[module]),
+                dict(kind="inventory", host="30.0.1", profile="reference", strict=True, filter="", local=None, modules=[module]),
                 dict(call, ordinal=0, method="__constructor", deployment=True),
                 dict(call, ordinal=1, method="create_market", deployment=False),
                 *(dict(call, ordinal=i, method="place", deployment=False) for i in range(2, 5)),
                 dict(kind="summary", calls=5, constructors=1, approved=0, regressions=0),
             ]
-            write(path, [dict(row, version=1, sequence=i) for i, row in enumerate(rows)])
+            write(path, [dict(row, version=2, sequence=i) for i, row in enumerate(rows)])
             return local_run(path, root, SORO)
 
         self.assertEqual(check(SORO, sdk).summary.calls, 5)

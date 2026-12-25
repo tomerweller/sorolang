@@ -381,6 +381,15 @@ enum ExpectationFailure {
     },
 }
 
+#[derive(Default)]
+struct InvocationTracker {
+    finished: Cell<bool>,
+    #[cfg(test)]
+    recording: Cell<bool>,
+    #[cfg(test)]
+    entries: RefCell<Vec<String>>,
+}
+
 struct Test<'a> {
     paired_meter: bool,
     #[cfg(test)]
@@ -397,8 +406,10 @@ struct Test<'a> {
     site: usize,
     expectation_failed: Option<ExpectationFailure>,
     calls: Vec<meter::Call>,
+    #[cfg(test)]
+    entries: Option<meter::evidence::Entries>,
     h: Host,
-    frame_finished: Rc<Cell<bool>>,
+    tracker: Rc<InvocationTracker>,
     protocol: u32,
     root: &'a Path,
     wasm: &'a [u8],
@@ -434,11 +445,11 @@ impl<'a> Test<'a> {
         root: &'a Path,
         protocol: u32,
     ) -> Result<Self> {
-        let frame_finished = Rc::new(Cell::new(false));
-        let h = Self::observed_host(&frame_finished)?;
+        let tracker = Rc::default();
+        let h = Self::observed_host(&tracker)?;
         let current = default_contract_id(&h)?;
         Ok(Self {
-            frame_finished,
+            tracker,
             paired_meter: false,
             #[cfg(test)]
             raw: None,
@@ -454,6 +465,8 @@ impl<'a> Test<'a> {
             site: 0,
             expectation_failed: None,
             calls: vec![],
+            #[cfg(test)]
+            entries: None,
             h,
             protocol,
             root,
@@ -470,20 +483,43 @@ impl<'a> Test<'a> {
             resources: None,
         })
     }
-    fn observed_host(frame_finished: &Rc<Cell<bool>>) -> Result<Host> {
+    fn observed_host(tracker: &Rc<InvocationTracker>) -> Result<Host> {
         let h = fresh()?;
         // The host replaces its previous authorization snapshot only when a
         // top-level frame finishes. Reserved symbols are metered before that
         // frame is entered, so a rejection can leave the last call's auth.
-        frame_finished.set(false);
-        let finished = frame_finished.clone();
+        let tracker = tracker.clone();
         h.set_invocation_hook(Some(Rc::new(move |_, event| {
             if matches!(event, soroban_env_host::InvocationEvent::Finish) {
-                finished.set(true);
+                tracker.finished.set(true);
+                // Host testutils resets entries at this boundary, retaining
+                // the mode even on rollback. A rejected symbol has no frame.
+                #[cfg(test)]
+                tracker.entries.borrow_mut().clear();
             }
         })))
         .map_err(err)?;
         Ok(h)
+    }
+    fn mock_auth(&self) -> Result<()> {
+        self.h.switch_to_recording_auth(false).map_err(err)?;
+        #[cfg(test)]
+        {
+            self.tracker.recording.set(true);
+            self.tracker.entries.borrow_mut().clear();
+        }
+        Ok(())
+    }
+    fn enforce_auth(&self, entries: Vec<SorobanAuthorizationEntry>) -> Result<()> {
+        #[cfg(test)]
+        let supplied = entries.iter().map(meter::evidence::xdr).collect();
+        self.h.set_authorization_entries(entries).map_err(err)?;
+        #[cfg(test)]
+        {
+            self.tracker.recording.set(false);
+            self.tracker.entries.replace(supplied);
+        }
+        Ok(())
     }
     fn has_instance(&self, id: &ContractId) -> Result<bool> {
         Ok(self
@@ -509,6 +545,7 @@ impl<'a> Test<'a> {
         id: &ContractId,
         code: Hash,
         args: &[ScVal],
+        #[cfg(test)] inputs: Option<&mut meter::evidence::Inputs>,
     ) -> Result<std::result::Result<(), HostError>> {
         let h = &self.h;
         if *id == default_contract_id(h)? {
@@ -525,9 +562,18 @@ impl<'a> Test<'a> {
             let prev_auth = h.snapshot_auth_manager().map_err(err)?;
             h.switch_to_recording_auth_inherited_from_snapshot(&prev_auth)
                 .map_err(err)?;
+            #[cfg(test)]
+            let pending = {
+                if let Some(inputs) = inputs {
+                    inputs.source_deployment();
+                }
+                self.tracker.entries.take()
+            };
             let upload = h.get_detailed_last_invocation_resources();
             let outcome = h.invoke_function(create);
             h.set_auth_manager(prev_auth).map_err(err)?;
+            #[cfg(test)]
+            self.tracker.entries.replace(pending);
             h.remove_source_account().map_err(err)?;
             self.resources = match (upload, h.get_detailed_last_invocation_resources()) {
                 (Some(previous), Some(last))
@@ -630,7 +676,13 @@ impl<'a> Test<'a> {
         mode: CallMode,
     ) -> Result<ScVal> {
         let code = self.upload(wasm)?;
-        let result = self.install(id, code, args)?;
+        let result = self.install(
+            id,
+            code,
+            args,
+            #[cfg(test)]
+            None,
+        )?;
         #[cfg(test)]
         self.check_observation_budget("deploy", result.as_ref().err())?;
         self.finish_invocation("deploy", result.map(|_| Val::VOID.into()), mode)
@@ -698,10 +750,18 @@ impl<'a> Test<'a> {
         } else {
             None
         };
-        self.frame_finished.set(false);
+        self.tracker.finished.set(false);
+        #[cfg(test)]
+        let mut inputs = meter::evidence::Inputs::capture(self, id, args);
         let (deployed_code, result) = if let Some(code) = uploaded {
             let res = self
-                .install(id, code.clone(), args)?
+                .install(
+                    id,
+                    code.clone(),
+                    args,
+                    #[cfg(test)]
+                    Some(&mut inputs),
+                )?
                 .map(|_| Val::VOID.into());
             (Some(code), res)
         } else {
@@ -722,18 +782,19 @@ impl<'a> Test<'a> {
         // reset() clears both real and shadow counters. Check before
         // interpreting Try/ExpectFail or decoding any nested observations.
         #[cfg(test)]
-        {
-            let flags = self.check_observation_budget(name, result.as_ref().err())?;
-            if let Some(raw) = &mut self.raw {
-                raw.exceeded = Some(flags);
-                raw.diagnostics.clear();
-            }
+        let exceeded = self.check_observation_budget(name, result.as_ref().err())?;
+        #[cfg(test)]
+        if let Some(raw) = &mut self.raw {
+            raw.exceeded = Some(exceeded);
+            raw.diagnostics.clear();
         }
         self.events.clear();
         // The host has finalized the invocation meter. Charge trace inspection
         // separately so an exhausted call can still be observed and checked
         // for rollback. reset() clears consumption, preserving both limits.
         h.with_budget(|budget| budget.reset()).map_err(err)?;
+        #[cfg(test)]
+        let inputs = inputs.with_limits(h);
         for e in h.get_contract_events().map_err(err)?.0 {
             if e.failed_call || e.event.type_ != ContractEventType::Contract {
                 continue;
@@ -746,7 +807,7 @@ impl<'a> Test<'a> {
                 body.data,
             ])?);
         }
-        let auth = if self.frame_finished.get() {
+        let auth = if self.tracker.finished.get() {
             h.get_authenticated_authorizations().map_err(err)?
         } else {
             vec![]
@@ -785,6 +846,20 @@ impl<'a> Test<'a> {
                 return Err(format!("{name}: failed invocation changed storage"));
             }
             self.calls.push(meter::Call {
+                #[cfg(test)]
+                expectation: (
+                    self.site,
+                    match mode {
+                        CallMode::Normal => "success",
+                        CallMode::ExpectFail => "failure",
+                        CallMode::Try => "test",
+                    }
+                    .into(),
+                ),
+                #[cfg(test)]
+                inputs,
+                #[cfg(test)]
+                exceeded,
                 #[cfg(test)]
                 nested: if self.paired_children.is_some() {
                     meter::children::nested(h)?
@@ -829,6 +904,12 @@ impl<'a> Test<'a> {
                 .map_err(err)?,
                 cpu,
             });
+            #[cfg(test)]
+            if let Some(entries) = &mut self.entries {
+                let call = self.calls.last_mut().unwrap();
+                entries.capture(&mut call.before);
+                entries.capture(&mut call.storage);
+            }
         }
         self.finish_invocation(name, result, mode)
     }
@@ -889,7 +970,11 @@ impl<'a> Test<'a> {
             return Ok(());
         }
         if s.op == "assert" && e.op == "==" {
+            #[cfg(test)]
+            let start = self.calls.len();
             let actual = self.eval(&e.args[0], false)?;
+            #[cfg(test)]
+            let end = self.calls.len();
             let expected = self.eval(&e.args[1], false)?;
             if !equal(&actual, &expected)? {
                 return self.failed(
@@ -899,6 +984,20 @@ impl<'a> Test<'a> {
                         e.args[0].op
                     ),
                 );
+            }
+            // A direct assertion gives a stronger oracle than the call mode.
+            // Do not credit an enclosing expression's result to a nested call.
+            #[cfg(test)]
+            if let Some(call) = self.calls[start..end].last_mut() {
+                let lhs = &e.args[0];
+                let expr = if lhs.op == helper::fails {
+                    &lhs.args[0]
+                } else {
+                    lhs
+                };
+                if expr.at == call.expectation.0 {
+                    call.expectation.1 = meter::evidence::xdr(&expected);
+                }
             }
             return Ok(());
         }

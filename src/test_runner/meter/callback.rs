@@ -54,6 +54,9 @@ pub(in crate::test_runner) fn callback_resources(
     .into_iter()
     .any(|v| v < 0)
         || r.instructions <= 0
+        || r.mem_bytes <= 0
+        || r.instructions >= tree.resources.instructions
+        || r.mem_bytes >= tree.resources.mem_bytes
     {
         return Err("invalid callback meter".into());
     }
@@ -114,6 +117,9 @@ fn a_shared_probe_is_not_evidence_of_a_specific_callback() {
     }
     let call = test.calls.last().unwrap();
     assert!(call.callback.is_some());
+    assert_eq!(call.inputs.auth_mode, "enforcing");
+    assert_eq!(call.inputs.auth_entries.len(), 1);
+    assert!(test.tracker.entries.borrow().is_empty());
     let wrong = ContractId(Hash([99; 32]));
     assert!(callback_resources(&test.h, &wrong, &call.id, &[address(&wrong)]).is_err());
     assert!(callback_resources(&test.h, &test.current, &wrong, &call.args).is_err());
@@ -122,11 +128,16 @@ fn a_shared_probe_is_not_evidence_of_a_specific_callback() {
     let probe = call.id.clone();
     let args = call.args.clone();
     let account = test.current.clone();
+    let supplied = call.inputs.auth_entries.clone();
+    let entry = SorobanAuthorizationEntry::from_xdr_base64(&supplied[0], XDR_LIMITS).unwrap();
+    test.enforce_auth(vec![entry]).unwrap();
     test.invoke(&account, Some("__constructor"), &[], CallMode::ExpectFail)
         .unwrap();
     let rejected = test.calls.last().unwrap();
     assert!(!rejected.deployment && rejected.callback.is_none());
     assert!(rejected.auth.is_empty());
+    assert_eq!(rejected.inputs.auth_entries, supplied);
+    assert_eq!(*test.tracker.entries.borrow(), supplied);
     assert_eq!(
         rejected.outcome,
         ScVal::Error(ScError::Context(ScErrorCode::InvalidAction))

@@ -10,7 +10,7 @@ pub(super) mod children;
 #[cfg(test)]
 mod deposits;
 #[cfg(test)]
-mod evidence;
+pub(super) mod evidence;
 #[cfg(test)]
 use evidence::{Comparison, Costs, Disposition, Journal, Record, Row};
 #[cfg(test)]
@@ -35,6 +35,10 @@ const NUMBERED_SWAP: &str = "examples/swap/swap.soro";
 const SDK_SWAP: &str = "examples/soroban-examples/atomic_swap/sdk_swap.soro";
 
 pub(super) type Storage = BTreeMap<LedgerKey, (ScVal, Option<u32>)>;
+#[cfg(test)]
+use evidence::Stored;
+#[cfg(not(test))]
+type Stored = Storage;
 pub(super) type Code = BTreeMap<Option<Hash>, Option<u32>>;
 
 // Optional evidence at the same two snapshot boundaries as the paired meter.
@@ -54,11 +58,17 @@ pub(super) struct RawInvocation {
 
 pub(super) struct Snapshot {
     pub implementation: Option<Hash>,
-    pub storage: Storage,
+    pub storage: Stored,
     pub code: Code,
 }
 
 pub(super) struct Call {
+    #[cfg(test)]
+    pub expectation: (usize, String),
+    #[cfg(test)]
+    pub inputs: evidence::Inputs,
+    #[cfg(test)]
+    pub exceeded: [bool; 4],
     #[cfg(test)]
     pub nested: Vec<children::Nested>,
     #[cfg(test)]
@@ -67,7 +77,7 @@ pub(super) struct Call {
     pub resources: Option<soroban_env_host::InvocationResources>,
     pub id: ContractId,
     pub deployment: bool,
-    pub before: Storage,
+    pub before: Stored,
     pub before_code: Code,
     pub code: Code,
     pub success: bool,
@@ -78,7 +88,7 @@ pub(super) struct Call {
     pub name: String,
     pub args: Vec<ScVal>,
     pub events: Vec<ScVal>,
-    pub storage: Storage,
+    pub storage: Stored,
     pub auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
     pub outcome: ScVal,
     pub cpu: i64,
@@ -146,6 +156,8 @@ pub(super) fn snapshot(
     }) {
         code.insert(Some(root.clone()), ttl);
     }
+    #[cfg(test)]
+    let data = Stored::Raw(data);
     Ok(Snapshot {
         implementation,
         storage: data,
@@ -164,6 +176,7 @@ fn measure(
 ) -> Result<Vec<Call>> {
     let mut test = Test::new(wasm, schema, root, protocol)?;
     test.paired_meter = true;
+    test.entries = Some(Default::default());
     test.paired_deployment = roles::deployment(case);
     if case == "import_ark_bn254" {
         // The SDK fixture exceeds the default per-invocation budget.
@@ -527,10 +540,11 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
         ScVal::Error(ScError::Context(ScErrorCode::InvalidAction))
     );
     assert!(!enforcing.has_instance(&id).unwrap());
+    assert_eq!(enforcing.calls[0].inputs.auth_mode, "recording_root");
 
     // With mock_auth, constructor auth succeeds and keeps the admin signer entry.
     let mut recorded = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
-    recorded.h.switch_to_recording_auth(false).unwrap();
+    recorded.mock_auth().unwrap();
     let id = recorded.current.clone();
     recorded
         .invoke(&id, None, std::slice::from_ref(&admin), CallMode::Normal)
@@ -579,6 +593,10 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
         ScVal::Error(ScError::Storage(ScErrorCode::ExistingValue))
     );
     let failed = recorded.calls.last().unwrap();
+    for call in &recorded.calls {
+        assert_eq!(call.inputs.auth_mode, "recording");
+        assert!(call.inputs.auth_entries.is_empty());
+    }
     assert!(failed.deployment && !failed.success && failed.cpu > 0);
     assert_eq!(failed.before, failed.storage);
     assert_eq!(failed.before_code, failed.code);
@@ -596,6 +614,8 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
     let method_denied = t
         .invoke(&id, Some("touch"), &[admin], CallMode::ExpectFail)
         .unwrap();
+    assert_eq!(t.calls[0].inputs.auth_mode, "recording_root");
+    assert_eq!(t.calls[1].inputs.auth_mode, "enforcing");
     assert_eq!(
         method_denied,
         ScVal::Error(ScError::Auth(ScErrorCode::InvalidAction))
@@ -945,6 +965,14 @@ fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
 fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
     assert_eq!(x.id, y.id, "{case} {name} #{i} target");
+    assert_eq!(
+        x.inputs.auth_mode, y.inputs.auth_mode,
+        "{case} {name} #{i} auth mode"
+    );
+    assert_eq!(
+        x.inputs.auth_entries, y.inputs.auth_entries,
+        "{case} {name} #{i} auth entries"
+    );
     assert_eq!(x.success, y.success);
     assert_eq!(x.before, y.before);
     assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
@@ -1004,18 +1032,11 @@ fn compare_trace_at(
             continue;
         }
         let measured = Costs {
-            soro: costs(x.resources.as_ref().expect("missing Soro meter")),
-            sdk: costs(y.resources.as_ref().expect("missing SDK meter")),
+            soro: evidence::measured(x.resources.as_ref().expect("missing Soro meter")),
+            sdk: evidence::measured(y.resources.as_ref().expect("missing SDK meter")),
         };
         assert_eq!([x.cpu, y.cpu], [measured.soro[0], measured.sdk[0]]);
-        let mut row = Row::new(
-            case,
-            name,
-            i,
-            x,
-            y.implementation.as_ref().expect("SDK code"),
-            measured,
-        );
+        let mut row = Row::new(case, name, i, x, y, measured);
         if x.callback.is_some() || y.callback.is_some() {
             let (Some(left), Some(right)) = (&x.callback, &y.callback) else {
                 panic!("asymmetric callback trace");
@@ -1024,8 +1045,8 @@ fn compare_trace_at(
             row.method = "__check_auth".into();
             row.probe = Some(row.costs);
             row.costs = Costs {
-                soro: costs(left),
-                sdk: costs(right),
+                soro: evidence::measured(left),
+                sdk: evidence::measured(right),
             };
         }
         if !strict {
@@ -1070,6 +1091,61 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
 }
 
 #[cfg(test)]
+fn ordered<T: Send>(
+    count: usize,
+    workers: usize,
+    run: impl Fn(usize) -> T + Sync + std::panic::RefUnwindSafe,
+    mut emit: impl FnMut(T),
+) {
+    // One rendezvous per worker bounds outstanding scenarios even when an
+    // early one is slow. Drain successful siblings before failing the run.
+    std::thread::scope(|scope| {
+        let mut queues = vec![];
+        for first in 0..workers {
+            let (send, recv) = std::sync::mpsc::sync_channel(0);
+            queues.push(recv);
+            let run = &run;
+            scope.spawn(move || {
+                for i in (first..count).step_by(workers) {
+                    if send.send(std::panic::catch_unwind(|| run(i))).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        let mut failure = None;
+        for i in 0..count {
+            match queues[i % workers].recv().unwrap() {
+                Ok(result) => emit(result),
+                Err(payload) => failure = Some(payload),
+            }
+        }
+        if let Some(payload) = failure {
+            std::panic::resume_unwind(payload);
+        }
+    });
+}
+
+#[test]
+fn failed_scenarios_preserve_ordered_siblings_and_prevent_completion() {
+    let mut written = vec![];
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ordered(
+            7,
+            2,
+            |i| {
+                assert!(i != 1 && i != 4);
+                i
+            },
+            |i| written.push(i),
+        );
+        written.push(7); // completion record
+    }));
+    assert!(failed.is_err());
+    assert_eq!(written, [0, 2, 3, 5, 6]);
+}
+
+#[cfg(test)]
 fn compare_inventory(
     inventories: &[&str],
     enforce_cost: bool,
@@ -1078,10 +1154,6 @@ fn compare_inventory(
     profile: &str,
     journal: &mut Journal,
 ) {
-    use std::sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    };
     let extra = std::env::var("SORO_METER_LOCAL").ok();
     if let Some(label) = &extra {
         assert!(
@@ -1114,27 +1186,29 @@ fn compare_inventory(
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let reference_protocol = wasm_protocol(&rust)
                 .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
-            let (protocol, soro) = match compile_contract(contract.clone(), reference_protocol) {
-                Ok(soro) => (reference_protocol, soro),
+            let soro = match compile_contract(contract, reference_protocol) {
+                Ok(soro) => soro,
                 Err(error) => {
-                    if strict {
-                        let compile_err = input.diagnostic(error);
-                        gaps.push(format!(
-                            "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
-                        ));
-                    }
-                    (
-                        input.protocol,
-                        compile_contract(contract, input.protocol).unwrap(),
-                    )
+                    let compile_err = input.diagnostic(error);
+                    gaps.push(format!(
+                        "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
+                    ));
+                    continue;
                 }
             };
+            let protocol = wasm_protocol(&soro.wasm)
+                .unwrap_or_else(|e| panic!("{case}: invalid Soro protocol: {e}"));
+            if protocol != reference_protocol {
+                gaps.push(format!("{case}: protocol mismatch"));
+                continue;
+            }
             let case_idx = prepared.len();
             let hash = abi::sha256(&rust);
             children::oz_upgrade::check_pair(case, &hash, &soro.wasm);
             let mut module = evidence::Module {
                 suite: (*inventory).into(),
                 case: (*case).into(),
+                revision: evidence::revision(inventory, case),
                 protocol,
                 sdk_protocol: reference_protocol,
                 soro: abi::sha256(&soro.wasm),
@@ -1160,9 +1234,6 @@ fn compare_inventory(
                 }
             }
             if strict {
-                if protocol == reference_protocol && wasm_protocol(&soro.wasm) != Ok(protocol) {
-                    gaps.push(format!("{case}: protocol mismatch"));
-                }
                 match abi::check_inventory(case, &soro, &rust, &hash, root, protocol, profile) {
                     Ok(linker) => module.linker = linker,
                     Err(message) => gaps.push(format!("{case}: {message}")),
@@ -1228,6 +1299,7 @@ fn compare_inventory(
         "no matching local comparison"
     );
     journal.write(Record::Inventory {
+        host: soroban_env_host::VERSION.pkg,
         profile,
         strict,
         filter,
@@ -1244,83 +1316,62 @@ fn compare_inventory(
                 .clamp(1, 16),
         )
         .min(work.len().max(1));
-    let next = AtomicUsize::new(0);
-    let results = Mutex::new(vec![None; work.len()]);
-    std::thread::scope(|s| {
-        for _ in 0..workers {
-            let prepared = &prepared;
-            let work = &work;
-            let next = &next;
-            let results = &results;
-            s.spawn(move || {
-                loop {
-                    let idx = next.fetch_add(1, Ordering::Relaxed);
-                    let Some((case_idx, name, checks)) = work.get(idx) else {
-                        break;
-                    };
-                    let (case, root, protocol, soro, rust, package, upgrade) = &prepared[*case_idx];
-                    let package = package.as_ref().filter(|p| p.applies(name));
-                    let (case, soro, rust) = match package {
-                        Some(p) => (roles::VOTES, &p.soro, &p.sdk),
-                        None => (case.as_str(), soro, rust),
-                    };
-                    if liquidity::applies(case, name) {
-                        results.lock().unwrap()[idx] =
-                            Some(liquidity::compare(soro, rust, root, checks, strict));
-                        continue;
-                    }
-                    if deposits::applies(case, name) {
-                        results.lock().unwrap()[idx] = Some(deposits::compare(
-                            soro, rust, root, *protocol, checks, strict,
-                        ));
-                        continue;
-                    }
-                    let run = |wasm: &[u8]| {
-                        if strict && case == "modular_account" {
-                            callback::measure_account(wasm, root, *protocol, &soro.schema, checks)
-                        } else {
-                            measure(wasm, root, *protocol, case, &soro.schema, checks)
-                        }
-                    };
-                    let (a, b) = if case == "deep_contract_auth" {
-                        children::deep_auth(root, checks, &soro.wasm, rust)
-                            .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
-                    } else if let Some(upgrade) = upgrade {
-                        upgrade
-                            .run(case, root, checks, soro, rust)
-                            .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
-                    } else {
-                        let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
-                        let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
-                        (a, b)
-                    };
-                    if let Some(p) = package {
-                        p.check(&a, &b);
-                    }
-                    let mut comparison = compare_trace(case, name, &a, &b, strict);
-                    if strict && case == "soroswap_factory" {
-                        factory::check(root, *protocol, name, &a, &b, &mut comparison.0);
-                    }
-                    results.lock().unwrap()[idx] = Some(comparison);
-                }
-            });
+    let run = |idx: usize| {
+        let (case_idx, name, checks) = &work[idx];
+        let (case, root, protocol, soro, rust, package, upgrade) = &prepared[*case_idx];
+        let package = package.as_ref().filter(|p| p.applies(name));
+        let (case, soro, rust) = match package {
+            Some(p) => (roles::VOTES, &p.soro, &p.sdk),
+            None => (case.as_str(), soro, rust),
+        };
+        if liquidity::applies(case, name) {
+            return liquidity::compare(soro, rust, root, checks, strict);
         }
-    });
+        if deposits::applies(case, name) {
+            return deposits::compare(soro, rust, root, *protocol, checks, strict);
+        }
+        let run = |wasm: &[u8]| {
+            if strict && case == "modular_account" {
+                callback::measure_account(wasm, root, *protocol, &soro.schema, checks)
+            } else {
+                measure(wasm, root, *protocol, case, &soro.schema, checks)
+            }
+        };
+        let (a, b) = if case == "deep_contract_auth" {
+            children::deep_auth(root, checks, &soro.wasm, rust)
+                .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
+        } else if let Some(upgrade) = upgrade {
+            upgrade
+                .run(case, root, checks, soro, rust)
+                .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
+        } else {
+            let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
+            let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
+            (a, b)
+        };
+        if let Some(p) = package {
+            p.check(&a, &b);
+        }
+        let mut comparison = compare_trace(case, name, &a, &b, strict);
+        if strict && case == "soroswap_factory" {
+            factory::check(root, *protocol, name, &a, &b, &mut comparison.0);
+        }
+        comparison
+    };
     let mut regressions = vec![];
     let mut total = 0;
     let mut constructors = 0;
     let mut approved = 0;
-    for slot in results.into_inner().unwrap() {
-        let (rows, bad, missing) = slot.unwrap();
+    ordered(work.len(), workers, run, |(rows, bad, missing)| {
         gaps.extend(missing);
-        for row in rows {
-            journal.write(Record::Call(&row));
+        total += rows.len();
+        for row in &rows {
             constructors += usize::from(row.deployment);
             approved += usize::from(row.disposition == Disposition::ApprovedDifference);
-            total += 1;
         }
+        journal.scenario(rows);
         regressions.extend(bad);
-    }
+    });
     let failures = regressions.len();
     println!(
         "{filter} [{profile}]: {constructors} deployments, {} methods, {approved} approved differences, {failures} regressions",

@@ -1,4 +1,5 @@
 """Checks for Soroswap release inventories and crate disambiguators."""
+from contextlib import ExitStack
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,7 +11,9 @@ from unittest.mock import patch
 import soroswap
 import soroswap_rustc
 from check_soroswap import CREATE, PAIR, PROFILES, TRADE_PAIR, check, compare, frozen_limits
-from paired_artifacts import soro_hashes
+from paired_artifacts import revision, soro_hashes
+from paired_fixtures import linker, observation, observations
+from paired_observations import POOL, VOID, addr, encoded, mock_instance, u32, vec
 
 
 class SoroswapCosts(unittest.TestCase):
@@ -28,23 +31,34 @@ class SoroswapCosts(unittest.TestCase):
             for case, hashes in pins.items():
                 protocol = 22 if case == "soroswap_library" else 20
                 modules[case] = dict(case=case, suite="amm", protocol=protocol, sdk_protocol=protocol,
+                                     revision=revision("amm", case),
                                      soro=roots[case], sdk=hashes[i], full=[10, 12], core=[8, 9],
                                      companion=None)
-            rows.append(dict(kind="inventory", profile=profile, strict=True, filter="soroswap_",
+            rows.append(dict(kind="inventory", host="30.0.1", profile=profile, strict=True, filter="soroswap_",
                              local=None, modules=list(modules.values())))
             traces = {}
             for key, vector in ceilings.items():
                 tag, case, *fields = shlex.split(key)
                 costs = dict(soro=vector, sdk=vector)
                 if tag == "LINKER_COST":
-                    modules[case]["linker"] = dict(method=fields[0], outcome=fields[1], costs=costs)
+                    modules[case]["linker"] = linker(costs)
                     continue
                 name, ordinal, method = fields
                 child = dict(pair=roots[PAIR], prior=4095, instance=518400, code=518400) if key == CREATE else None
+                seen = observations()
+                if case == "soroswap_factory" and method == "create_pair":
+                    for side in ("soro", "sdk"):
+                        if child:
+                            obs = seen[side] = observation(outcome=addr(7))
+                            obs["before"]["code"].append([roots[PAIR], 4095])
+                            obs["after"]["code"].append([roots[PAIR], 518400])
+                            obs["after"]["storage"].append(mock_instance(7, roots[PAIR], 518400))
+                        else:
+                            seen[side] = observation(success=False, outcome=u32(2) + u32(0) + u32(202))
                 traces.setdefault((case, name), []).append(dict(
                     kind="call", case=case, scenario=name, ordinal=int(ordinal[1:]), method=method,
                     deployment=tag == "CONSTRUCTOR", implementations=[roots[case], pins[case][i]],
-                    child=child, costs=costs, probe=None, disposition="EXACT"))
+                    child=child, costs=costs, probe=None, disposition="EXACT", **seen))
             rows.extend(row for trace in traces.values() for row in trace)
             rows.append(dict(kind="summary", calls=176, constructors=18, approved=0, regressions=0))
             for rust in (False, True):
@@ -55,14 +69,49 @@ class SoroswapCosts(unittest.TestCase):
             path, trade = Path(tmp) / "costs", Path(tmp) / "trades"
 
             def validate():
-                path.write_text("".join(json.dumps(dict(version=1, sequence=j, **row)) + "\n"
+                path.write_text("".join(json.dumps(dict(version=2, sequence=j, **row)) + "\n"
                                         for j, row in enumerate(rows)))
                 trade.write_text("".join(json.dumps(row) + "\n" for row in trades))
                 return check(path, trade)
 
             self.assertEqual(len(validate()["operations"]), 181)
             creation = next(row for row in rows if row.get("child"))
+            for ledger in (1, 518401):
+                with self.subTest(ledger=ledger), ExitStack() as changes:
+                    for row in rows:
+                        if row.get("child"):
+                            for side in ("soro", "sdk"):
+                                changes.enter_context(patch.dict(row[side]["inputs"], ledger=ledger))
+                    with self.assertRaisesRegex(ValueError, "creation ledger"):
+                        validate()
+            for obj in (creation, rows[179], modules[PAIR]["linker"]):
+                with patch.dict(obj["soro"]["inputs"], timestamp=1), patch.dict(obj["sdk"]["inputs"], timestamp=1):
+                    with self.assertRaisesRegex(ValueError, "observations differ by inventory"):
+                        validate()
+            events = [encoded(vec(POOL, vec(), VOID))]
+            with patch.dict(creation["soro"], events=events), patch.dict(creation["sdk"], events=events):
+                with self.assertRaisesRegex(ValueError, "observations differ by inventory"):
+                    validate()
             child = creation["child"]
+            before, after = (creation["soro"][s] for s in ("before", "after"))
+            pair = roots[PAIR]
+
+            def replaced_child(code, ttl):
+                return dict(after, storage=before["storage"] + [mock_instance(7, code, ttl)])
+
+            for change, reason in [
+                (dict(outcome=encoded(VOID), expected=encoded(VOID)), "pair address"),
+                (dict(outcome=encoded(addr(8)), expected=encoded(addr(8))), "pair instance"),
+                (dict(before=dict(before, storage=after["storage"])), "pre-existing pair"),
+                (dict(after=dict(after, storage=before["storage"])), "pair instance"),
+                (dict(before=dict(before, code=[[pair, 4096]])), "pair code expiry"),
+                (dict(after=dict(after, code=[[pair, 518399]])), "pair code expiry"),
+                (dict(after=replaced_child("f" * 64, 518400)), "pair instance"),
+                (dict(after=replaced_child(pair, 518399)), "pair instance"),
+            ]:
+                with patch.dict(creation["soro"], change), patch.dict(creation["sdk"], change):
+                    with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                        validate()
             creation["child"] = None
             with self.assertRaisesRegex(ValueError, "wrong call.*create_pair"):
                 validate()
@@ -76,7 +125,9 @@ class SoroswapCosts(unittest.TestCase):
             # Change every profile, including calls and the factory child.
             for original in (roots[PAIR], pins[PAIR][1]):
                 saved = rows
-                rows = json.loads(json.dumps(rows).replace(original, "f" * 64))
+                old = mock_instance(7, original, 518400)[1]
+                new = mock_instance(7, "f" * 64, 518400)[1]
+                rows = json.loads(json.dumps(rows).replace(original, "f" * 64).replace(old, new))
                 with self.assertRaisesRegex(ValueError, "wrong module hashes"):
                     validate()
                 rows = saved

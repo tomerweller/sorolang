@@ -759,6 +759,32 @@ jobs:
         with:
           name: oz-paired-costs
           path: target/oz-paired.jsonl
+      - name: Compare Stellar modular account callbacks and their enclosing calls
+        if: ${{ !cancelled() }}
+        env:
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: modular_account
+          SORO_METER_EVIDENCE: target/modular-account.jsonl
+        run: |
+          cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture
+          python3 conformance/paired.py modular-account "$SORO_METER_EVIDENCE"
+      - name: Compare Stellar upgrades on both contract versions
+        if: ${{ !cancelled() }}
+        env:
+          SORO_STRICT_PARITY: "1"
+          SORO_METER_CASE: upgradeable_contract/old_contract
+          SORO_METER_EVIDENCE: target/stellar-upgrade.jsonl
+        run: |
+          cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture
+          python3 conformance/paired.py stellar-upgrade "$SORO_METER_EVIDENCE"
+      - uses: *upload
+        if: ${{ !cancelled() }}
+        with:
+          name: stellar-paired-costs
+          path: |
+            target/modular-account.jsonl
+            target/stellar-upgrade.jsonl
+          if-no-files-found: error
       - name: Check benchmark snapshots
         if: ${{ !cancelled() }}
         run: |

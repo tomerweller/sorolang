@@ -88,6 +88,14 @@ def check(journal, trades):
     runs = [inventory(run, pins, i, limits) for i, run in enumerate(evidence)]
     roots = runs[0][0]
     require(all(r == roots for r, _, _ in runs), "Soro build changed between inventories")
+    # read_runs has already required exact agreement within each pair.
+    # Check the same ordered operations across all three SDK builds, too.
+    reference = evidence[0]
+    for run in evidence[1:]:
+        for a, b in zip(reference.inventory.modules, run.inventory.modules, strict=True):
+            require(a.linker.soro == b.linker.soro, f"linker observations differ by inventory: {a.case}")
+        for a, b in zip(reference.calls, run.calls, strict=True):
+            require(a.soro == b.soro, f"observations differ by inventory: {a.identity}")
     operations = {key: compare(key, [rows[key] for _, rows, _ in runs], limit)
                   for key, limit in limits.items()}
     children = [decode(Trade, row) for row in records(trades)]

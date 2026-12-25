@@ -164,21 +164,39 @@ SORO_METER_EVIDENCE="$dir/native-costs.jsonl" \
 ```
 
 `SORO_METER_EVIDENCE` selects a fresh output file per test command. The
-[paired meter](../src/test_runner/meter/evidence.rs) writes version 1 JSONL
+[paired meter](../src/test_runner/meter/evidence.rs) writes version 2 JSONL
 in suite and scenario order, independent of worker scheduling. Each line
 has a `version`, zero-based `sequence` and `kind`:
 
-- `inventory` identifies the profile, strict mode, filters and ordered
-  modules. It records both protocols and SHA-256 hashes, companion
+- `inventory` identifies the host version, reference profile, strict mode,
+  filters and ordered modules. It records the upstream revision, both
+  module protocols and SHA-256 hashes, companion
   implementations, AMM and protocol sizes and any isolated linker probes.
 - `call` identifies the case, scenario, ordinal, deployment flag, method
-  and both active implementations. It includes `costs.soro`, `costs.sdk`,
+  and both active implementations. It includes both host observations,
+  `costs.soro`, `costs.sdk`,
   any callback envelope or factory child, and the disposition. `CPU_ONLY`
   identifies the default comparison. Strict comparisons count `EXACT` and
   `APPROVED_DIFFERENCE` separately. The latter retain their real ordinals.
 - `summary` closes each profile after the Rust checks. A failed run may
-  leave a partial journal. Require both a successful test process and
-  validation with the appropriate inventory checker.
+  leave a partial journal. If a scenario panics, the writer still flushes
+  completed scenarios in inventory order and the profile has no summary.
+  Require both a successful test process and validation with the appropriate
+  inventory checker.
+
+Each `call` records four snapshots: `soro.before`, `soro.after`, `sdk.before`
+and `sdk.after`, in that order. A snapshot is either an object containing
+`storage` and `code` or a zero-based index into earlier snapshot objects in
+the same scenario. Each `storage` item is either a `[key, value, TTL]` triple
+with base64 XDR key and value, or a zero-based index into earlier triples.
+`code` lists the code identities and TTLs. Only inline definitions advance
+their respective indices. Both tables restart for each scenario and profile.
+Linker probes and decision observations are self-contained.
+
+The reader resolves references before checking the observations. It compares
+the two sides and verifies each failed call against its own pre-state. A
+call's pre-state can differ from the preceding post-state, for example when
+the test advances the ledger or seeds storage between calls.
 
 The [reader](paired.py) checks framing, types, inventories, ordinals,
 implementations, individual costs and totals before reporting. It checks
@@ -195,6 +213,22 @@ for standalone native, strict and supplemental Stellar and OpenZeppelin runs.
 It checks the Votes SDK facade against `votes.sha256`, the AMM and Governor
 SDKs against their marker manifests by profile, and Pulse and Beam against
 their pinned release hashes. PageBook uses the supplied SDK file.
+Rust reads `contractenvmetav0` from both WASMs. The reader checks native
+protocols independently: 30 for Stellar, 28 for its Groth16 and Privacy
+Pools contracts and OpenZeppelin, and 26 for the v1 upgrade companion.
+Reading a journal requires Cargo. The reader runs the locked
+[Rust helper](paired_evidence.rs) once on the distinct typed values from
+the decoded observations. It uses the pinned host to convert XDR values,
+check symbol syntax and map ordering, and recompute all four fee and rent fields,
+including for probes, diagnostics, failed calls and CPU-only comparisons.
+Each side must report positive memory, at least the CPU charge for one
+VM invocation and ledger reads for both instance and code. Restored
+entries count as disk reads. Zero is valid for unused resources such as rent.
+The reader also derives minimum event bytes, reads, writes and rent from
+committed effects. A deleted entry needs a write slot but no final bytes;
+a TTL extension alone can incur rent without a write. These lower bounds
+check consistency. Only a successful paired execution measures work that
+leaves no visible change, including reads and rolled-back writes.
 
 [Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites,
 the Votes facade and the protocol-26 v1 companion. The v1 entry in
@@ -204,9 +238,70 @@ Verify changes to these hashes against the production sources at the listed
 protocols. Strict upgrade scenarios must use the expected implementation
 on each side of the upgrade, and every modular account trace must include
 its callback and the surrounding probe costs.
-Console output is for people. These journals cover costs and inventory; the host
-comparisons and dedicated [decision checks](PARITY.md) remain required for
-inputs, outcomes, effects and rollback.
+The reader checks the first installation and subsequent code entries.
+[Upgrade scenarios](paired_observations.py) specify the arguments,
+authorization, ordered events and result for every operation, including
+setup, role grants, rejected calls and reads after migration.
+For Soroswap pair creation, the returned address must identify a new
+instance with the pinned executable. Its expiry and both code expiries
+must agree with the ledger snapshots and the independent release pins.
+The Governor, Reflector and Aquarius scenarios that install a shared fixture
+must name the corresponding module in the pinned inventory.
+
+### Reading a paired invocation
+
+`soro` and `sdk` each contain `inputs` with the target contract ID, ledger
+number, timestamp, ledger protocol, CPU and memory limits, argument vector,
+queued mocks, `auth_mode` and `auth_entries`. `enforcing` carries the ordered
+list of supplied `SorobanAuthorizationEntry` values as base64 XDR, which
+can be empty. `recording` allows mock authorization and `recording_root`
+records only root authorization during source-account deployment. Both
+recording modes have empty entry lists. Completing a top-level frame clears
+entries and retains the mode. Source-account deployment restores the caller's
+authorization manager afterward.
+
+In enforcing mode, each authenticated signer and invocation must match a
+distinct supplied entry in order. The host omits unused entries and
+unconsumed children at every depth. A rejected invocation rolls back
+verification. The successful modular account call must also add the
+account's temporary nonce with the expiry specified by its credential.
+
+Limits are `null` for the unlimited Arkworks and fuzzing
+fixtures only. `exceeded` records CPU, memory, shadow CPU and shadow memory
+before budget reset. `expected` holds the right-hand side of a direct test
+assertion or the invocation requirement (`success`, `failure`, or `test`
+for a try-call whose result the scenario handles). `outcome` and `success`
+record the host result. Both hosts must satisfy the scenario assertions.
+
+Binary values use base64 XDR. Arguments are a vector `ScVal`; each mock
+is a vector of target, method, arguments and result. `auth` contains ordered
+`[ScAddress, SorobanAuthorizedInvocation]` pairs and `events` contains
+ordered vectors of emitter, topics and data. Each `before` and `after`
+snapshot contains `[LedgerKey, ScVal, live-until]` storage entries and
+`[SHA-256, live-until]` code entries. These are the logical snapshots used
+by the differential test: the root code key is `null`, the root executable
+in the instance and deployment authorization is zeroed, and validated
+upgrade destinations use the Soro role. Both actual upgrade arguments are
+retained. On failure the reader requires `rollback`, unchanged snapshots,
+no upgrade and no committed events. The modular account observation
+describes the `protected` envelope. The reader checks its budget flags
+against `probe`. Each host's callback must use strictly less CPU and memory
+than its enclosing invocation and fit within every other counter. Shared
+ledger accesses count once. The reader checks the probe target, deployed account,
+delegated credentials and authenticated invocation for the success and
+both rejections. The successful callback must pay for the delegate's
+`ApprovedContexts` write. The enclosing invocation also pays for the nonce.
+
+The [observation checker](paired_observations.py) independently constructs
+the arguments, mock responses, ledger settings, authorizations, initial and
+final states and outcomes for every call in the two
+[approved scenarios](PARITY.md). Their `decision` also retains a separate
+observation and cost vector for the Soro root read or the Rust run with
+400 million CPU. All 16 counters for each side and diagnostic must match
+the reviewed measurements. Diagnostics do not count as paired calls. The
+exhausted deposit's mock authorization leaves one temporary nonce. The
+journal records it separately and checks it against the successful side
+while requiring rollback of all contract data and code.
 
 The call inventory uses the earlier approved version 1 journals from the
 paired meter work at `b5934b17`. Strict and native runs share one sequence
@@ -215,11 +310,18 @@ operations starting at ordinal zero. `@` means deployment of `__constructor`,
 `+create_pair` requires child evidence, and `a,b*4` repeats `a b` four times.
 Native comparisons skip deployments and calls after the first upgrade in
 the pinned upgrade scenarios, preserving the original ordinals.
+For upgrades, modular account callbacks and the two budget decisions,
+the reader first checks the full inventory row against `REQUIRED_TRACES`
+in [paired.py](paired.py). Changing both the inventory and the journal
+cannot remove a rejection, setup call or recovery read. Strict comparisons
+require the second pair of implementations after the first upgrade.
+The reader checks approved differences separately by case, scenario,
+ordinal, method and SDK hash. The [decision checks](PARITY.md) enforce
+the expected outcomes.
 
 For Stellar cases with only native measurements, the test sources supply
 the deployments (including three for `deep_contract_auth` and 100 resets
-for `fuzzing`), callback and deployment-only cases. The upgrade sequences
-are also specified in `paired.py`. The optional PageBook sequences come
+for `fuzzing`) and deployment-only cases. The optional PageBook sequences come
 from [its tests](../examples/pagebook/pagebook.test.soro) and the
 [24 generated histories](../examples/pagebook/compare.py).
 
@@ -249,6 +351,29 @@ Both costs are gated independently; they overlap and must not be added.
 The host's detailed invocation tree must show exactly one direct callback
 at the account address. The approving delegate's `contexts` getter is an
 assertion helper, not an account operation.
+
+CI retains two strict protocol 30 journals in `stellar-paired-costs`,
+including partial output on failure. To reproduce them after Stellar replay:
+
+```sh
+dir=$(mktemp -d target/stellar.XXXXXXXX)
+SORO_STRICT_PARITY=1 SORO_METER_CASE=modular_account \
+  SORO_METER_EVIDENCE="$dir/modular-account.jsonl" \
+  cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored &&
+  python3 conformance/paired.py modular-account "$dir/modular-account.jsonl" --details
+SORO_STRICT_PARITY=1 SORO_METER_CASE=upgradeable_contract/old_contract \
+  SORO_METER_EVIDENCE="$dir/stellar-upgrade.jsonl" \
+  cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored &&
+  python3 conformance/paired.py stellar-upgrade "$dir/stellar-upgrade.jsonl" --details
+```
+
+The [account tests](../examples/soroban-examples/modular_account/modular_account.test.soro)
+require three deployments and three callbacks: approval, rejection of an
+empty delegate list and rejection of an unknown delegate. The
+[upgrade test](../examples/soroban-examples/upgrade/old_contract.test.soro)
+deploys v1, reads its version and upgrades to v2. Both hosts must then run
+their own v2 for the version read, `new_v2_fn`, a rejected upgrade,
+`handle_upgrade` and the successful retry. All 14 observations must be exact.
 
 After preparing both inventories, run the production dependency comparisons
 in addition to the fixed-child root checks:
@@ -509,7 +634,9 @@ and all 16 resource fields for every operation in each inventory. The
 and protocol-20 pair fixture SHA-256
 `2416a0dd9033fdeef41356386ad07b69a26b7ac4d1583ec433a7291315adfd35`.
 The [CI verifier](check_soroswap.py) checks the limits file's SHA-256
-before reading any ceilings. The baseline uses host 30.0.1 and source-account
+before reading any ceilings. The three inventories must agree on the full
+host observations for every deployment, method and linker probe.
+The baseline uses host 30.0.1 and source-account
 deployments. Each field must meet both its live and frozen minimum. In particular,
 `create_pair` extends the same fixture on both hosts. Increasing the
 fixture's charged size would raise both live rent measurements together.

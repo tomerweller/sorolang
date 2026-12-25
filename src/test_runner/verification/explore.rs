@@ -96,7 +96,7 @@ impl Sequence {
     fn execute(&self, s: &Suite, p: &Program) -> Result<Vec<meter::Call>> {
         let mut t = Test::new(&p.wasm, &p.schema, s.root, s.protocol)?;
         let id = t.current.clone();
-        t.h.switch_to_recording_auth(false).map_err(err)?;
+        t.mock_auth()?;
         if let Some(mode) = self.adversary {
             for i in 1..=4 {
                 t.adversary(&values::addr(i), mode)?
@@ -108,11 +108,10 @@ impl Sequence {
         }
         for step in &self.steps {
             if step.auth {
-                t.h.switch_to_recording_auth(false)
+                t.mock_auth()?;
             } else {
-                t.h.set_authorization_entries(vec![])
+                t.enforce_auth(vec![])?;
             }
-            .map_err(err)?;
             t.h.with_mut_ledger_info(|li| {
                 li.sequence_number = step.ledger;
                 li.timestamp = step.ledger as u64 * 5;

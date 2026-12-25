@@ -746,6 +746,9 @@ fn dependencies(c: &Contract) -> [u8; 32] {
                             );
                         }
                     }
+                    // Keep these sites in sync with backend value validation.
+                    // A new validator can change which inputs a guard accepts;
+                    // cover its layout dependencies in tests/certora.rs.
                     Kind::Call(_)
                     | Kind::TryCall(_)
                     | Kind::Builtin(B::Decode | B::Fixed | B::Get | B::LookupOr) => {
