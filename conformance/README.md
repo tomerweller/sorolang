@@ -250,6 +250,12 @@ recording modes have empty entry lists. Completing a top-level frame clears
 entries and retains the mode. Source-account deployment restores the caller's
 authorization manager afterward.
 
+In enforcing mode, each authenticated signer and invocation must match a
+distinct supplied entry in order. The host omits unused entries and
+unconsumed children at every depth. A rejected invocation rolls back
+verification. The successful modular account call must also add the
+account's temporary nonce with the expiry specified by its credential.
+
 Limits are `null` for the unlimited Arkworks and fuzzing
 fixtures only. `exceeded` records CPU, memory, shadow CPU and shadow memory
 before budget reset. `expected` holds the right-hand side of a direct test

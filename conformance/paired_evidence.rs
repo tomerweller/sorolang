@@ -27,6 +27,7 @@ enum Check {
     Entry(String),
     Storage(String, String),
     Costs([i64; 16]),
+    EnforcedAuth(Vec<String>, Vec<(String, String)>),
 }
 
 fn decode<T: ReadXdr>(s: &str) -> Result<T> {
@@ -174,11 +175,58 @@ fn check_costs(c: [i64; 16], min_cpu: i64) -> Result<()> {
     Ok(())
 }
 
+// The host emits exhausted children in their original order, recursively.
+// Advancing the iterator prevents using one grant for multiple invocations.
+fn covers(grant: &SorobanAuthorizedInvocation, used: &SorobanAuthorizedInvocation) -> bool {
+    use SorobanAuthorizedFunction::{CreateContractHostFn, CreateContractV2HostFn};
+    let same_function = match (&grant.function, &used.function) {
+        // The host converts legacy creates to V2 with no constructor arguments.
+        (CreateContractHostFn(a), CreateContractV2HostFn(b)) => {
+            a.contract_id_preimage == b.contract_id_preimage
+                && a.executable == b.executable
+                && b.constructor_args.is_empty()
+        }
+        (a, b) => a == b,
+    };
+    let mut children = grant.sub_invocations.iter();
+    same_function
+        && used
+            .sub_invocations
+            .iter()
+            .all(|child| children.any(|candidate| covers(candidate, child)))
+}
+
+fn check_enforced_auth(entries: Vec<String>, auth: Vec<(String, String)>) -> Result<()> {
+    // get_authenticated_authorizations filters the supplied trackers to the
+    // verified ones. Unused entries may occur anywhere in the list.
+    let mut entries = entries.into_iter();
+    for (signer, invocation) in auth {
+        let signer: ScAddress = decode(&signer)?;
+        let invocation = decode(&invocation)?;
+        loop {
+            let supplied = entries.next().ok_or("no matching authorization entry")?;
+            let entry: SorobanAuthorizationEntry = decode(&supplied)?;
+            let address = match entry.credentials {
+                SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => c.address,
+                SorobanCredentials::AddressWithDelegates(c) => c.address_credentials.address,
+                // Only source-account deployment sets a source in this runner,
+                // and it switches the host to recording mode for that call.
+                SorobanCredentials::SourceAccount => continue,
+            };
+            if address == signer && covers(&entry.root_invocation, &invocation) {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
 fn check(item: Check, min_cpu: i64) -> Result<()> {
     use ScVal::{Address, Vec};
     // Drop the object table and its budget after each distinct field.
     let host = Host::default();
     let valid = match item {
+        Check::EnforcedAuth(entries, auth) => return check_enforced_auth(entries, auth),
         Check::Costs(c) => return check_costs(c, min_cpu),
         Check::Method(s) => Symbol::try_from_val(&host, &s.as_str()).is_ok(),
         Check::Entry(s) => valid_entry(&host, decode(&s)?),

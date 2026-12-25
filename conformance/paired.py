@@ -462,6 +462,10 @@ def host_checks(runs):
             add(label, "Outcome", obs.expected)
         for auth in obs.auth:
             add(label, "Auth", auth)
+        if obs.inputs.auth_mode == "enforcing" and obs.auth:
+            # A rollback restores the enforcing trackers' unverified state.
+            require(obs.success, f"authenticated entries after rollback: {label}")
+            add(label, "EnforcedAuth", (tuple(obs.inputs.auth_entries), tuple(obs.auth)))
         for event in obs.events:
             add(label, "Event", event)
         for state in (obs.before, obs.after):

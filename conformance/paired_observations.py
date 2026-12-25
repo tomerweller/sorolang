@@ -202,7 +202,8 @@ def check_callback(deployment, callback):
     # AddressWithDelegates credentials: nonce 1, expiration 100, void signatures,
     # and zero or one delegate without any nested delegates.
     delegates = u32(0) if delegate is None else u32(1) + addr(delegate)[4:] + VOID + u32(0)
-    entry = u32(3) + account[4:] + (1).to_bytes(8, "big") + u32(100) + VOID + delegates + invocation
+    nonce, expiration = 1, 100
+    entry = u32(3) + account[4:] + nonce.to_bytes(8, "big") + u32(expiration) + VOID + delegates + invocation
     require(call.inputs == replace(init.inputs, target=addr(probe)[8:].hex(), args=encoded(args),
                                    auth_mode="enforcing", auth_entries=[encoded(entry)]),
             f"wrong protected inputs or credentials: {label}")
@@ -210,6 +211,13 @@ def check_callback(deployment, callback):
     result = VOID if delegate == 1 else u32(2) + u32(9) + u32(6)
     require(call.auth == auth and call.outcome == call.expected == encoded(result)
             and not call.events and call.upgrade is None, f"wrong protected authorization or result: {label}")
+    # Only a verified credential consumes its nonce. The temporary entry
+    # must be new, and live through the signature expiration ledger.
+    prefix = u32(6) + account[4:] + u32(21)
+    expected = [recording_nonce(int(target, 16), nonce, expiration)] if call.success else []
+    require(not any(xdr(key).startswith(prefix) for key, _, _ in call.before.storage)
+            and [e for e in call.after.storage if xdr(e[0]).startswith(prefix)] == expected,
+            f"wrong protected nonce or expiry: {label}")
 
 
 # Construct the reviewed ScVals independently of the Soro tests and runner.

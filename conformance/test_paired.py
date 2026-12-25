@@ -15,7 +15,8 @@ from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
 from paired_fixtures import costs, linker as probe, observation, observations
 from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
                                  SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, call_auth, check_decision,
-                                 deposit_effects, encoded, instance_key, liquidity_effects, opaque, u32, vec, xdr)
+                                 deployment_auth, deposit_effects, encoded, instance_key, liquidity_effects,
+                                 opaque, u32, vec, xdr)
 
 
 class CallInventory(unittest.TestCase):
@@ -721,6 +722,8 @@ class PairedEvidence(unittest.TestCase):
             call.update(before=deepcopy(deploy["after"]), after=deepcopy(deploy["after"]))
             if i == 0:
                 call["auth"] = [[encoded(account), encoded(xdr(entry)[-104:])]]
+                key = u32(6) + account + u32(21) + (1).to_bytes(8, "big") + u32(0)
+                call["after"]["storage"].append([encoded(key), encoded(VOID), 100])
             init.update(soro=deploy, sdk=deepcopy(deploy))
             row.update(soro=call, sdk=deepcopy(call))
         self.rows[-1].update(calls=6, constructors=3)
@@ -1029,3 +1032,79 @@ class PairedEvidence(unittest.TestCase):
     def test_liquidity_review_covers_setup_effects_ttls_and_all_meters(self):
         self.liquidity()
         self.check_reviewed_trace(LIQUIDITY, ("amm",))
+
+    def test_enforced_auth_is_an_ordered_subset_at_every_level(self):
+        def invoke(name, *children, args=vec()):
+            return (u32(0) + POOL[4:] + opaque(15, name)[4:] + args[8:]
+                    + u32(len(children)) + b"".join(children))
+
+        def grant(signer, root, kind=1):
+            return encoded(u32(kind) + addr(signer)[4:] + (1).to_bytes(8, "big") + u32(100) + VOID + root)
+
+        def auth(signer, root):
+            return [encoded(addr(signer)[4:]), encoded(root)]
+
+        def root(*children):
+            return invoke(b"sum", invoke(b"transfer", *children))
+
+        unused, a, b = invoke(b"unused"), invoke(b"a"), invoke(b"b")
+        entries = [grant(3, unused), grant(1, root(unused, a, unused, b), 2), grant(2, a)]
+        used = [auth(1, root(a, b)), auth(2, a)]
+        obs = observation()
+        self.rows[2].update(soro=obs, sdk=obs)
+        obs["auth"] = used
+        self.read()  # Recording mode needs no supplied entries.
+        obs["inputs"].update(auth_mode="enforcing", auth_entries=entries)
+        self.read()
+        for bad in [[], entries[::-1], [encoded(u32(0) + root(a, b)), entries[2]]]:
+            with patch.dict(obs["inputs"], auth_entries=bad), self.assertRaisesRegex(ValueError, "EnforcedAuth"):
+                self.read()
+        for bad in [used[::-1], used * 2, [auth(2, root(a, b))], [auth(1, invoke(b"other"))],
+                    [auth(1, root(a, a))], [auth(1, root(b, a))], [auth(1, invoke(b"sum", a))],
+                    [auth(1, root(invoke(b"a", args=vec(VOID))))]]:
+            with patch.dict(obs, auth=bad), self.assertRaisesRegex(ValueError, "EnforcedAuth"):
+                self.read()
+
+    def test_deployment_auth_and_rejected_enforcing_call(self):
+        deploy = observation()
+        self.rows[1].update(soro=deploy, sdk=deploy)
+        deploy["auth"] = deployment_auth(vec())
+        deploy["inputs"]["auth_mode"] = "recording_root"
+        self.read()
+        with patch.dict(deploy["inputs"], auth_mode="enforcing"), self.assertRaisesRegex(ValueError, "EnforcedAuth"):
+            self.read()
+
+        # The host converts a legacy create to V2 with empty constructor args.
+        signer, create = deploy["auth"][0]
+        legacy = u32(1) + xdr(create)[4:-8] + u32(0)
+        entry = encoded(u32(1) + xdr(signer) + (1).to_bytes(8, "big") + u32(100) + VOID + legacy)
+        obs = observation()
+        self.rows[2].update(soro=obs, sdk=obs)
+        obs["inputs"].update(auth_mode="enforcing", auth_entries=[entry])
+        obs["auth"] = deploy["auth"]
+        self.read()
+        with patch.dict(obs, auth=deployment_auth(vec(VOID))), self.assertRaisesRegex(ValueError, "EnforcedAuth"):
+            self.read()
+        denied = observation(success=False, outcome=u32(2) + u32(9) + u32(6))
+        denied["inputs"].update(auth_mode="enforcing", auth_entries=[entry])
+        self.rows[2].update(soro=denied, sdk=denied)
+        self.read()  # The rejected call supplied an entry but committed no authorization.
+        denied["auth"] = deploy["auth"]
+        with self.assertRaisesRegex(ValueError, "authenticated entries after rollback"):
+            self.read()
+
+    def test_protected_nonce_must_be_new_and_match_the_credentials(self):
+        self.callbacks()
+        call = self.rows[2]["soro"]
+        self.rows[2]["sdk"] = call
+        storage = call["after"]["storage"]
+        key, value, ttl = nonce = next(e for e in storage if e[2] == 100)
+        rest = [e for e in storage if e != nonce]
+        wrong_key = encoded(xdr(key)[:-12] + (2).to_bytes(8, "big") + u32(0))
+        for bad in [[], [[wrong_key, value, ttl]], [[key, value, 1]], [[key, encoded(addr(1)), ttl]]]:
+            with patch.dict(call["after"], storage=rest + bad), self.assertRaisesRegex(ValueError, "nonce"):
+                self.read()
+        for state in (call["before"], self.rows[1]["soro"]["after"], self.rows[1]["sdk"]["after"]):
+            state["storage"].append(nonce)
+        with self.assertRaisesRegex(ValueError, "nonce"):
+            self.read()
