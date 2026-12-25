@@ -1,9 +1,12 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Kind, Op as B, Type, Typed, integer},
+    ir::{Kind, Op as B, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{Contract, Expr, Func, RuleGoal, RuleStep, Stmt, StmtKind, single_return, statements},
+    syntax::{
+        Contract, Expr, Func, RuleGoal, RuleStep, Stmt, StmtKind, Storage, StorageClass,
+        StorageKey, single_return, statements,
+    },
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -295,7 +298,7 @@ pub struct Guarantees {
     /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
     // Include the physical ledger schema even when the displayed term uses a getter.
-    storage_schema: Vec<(String, String, i64, Vec<Type>, Type)>,
+    storage_schema: BTreeMap<String, Storage>,
     /// Module-boundary policy guard guarantees.
     pub policies: Vec<PolicyGuarantee>,
     /// Contract-wide invariants (explicit, standard, and inferred).
@@ -673,7 +676,21 @@ impl Guarantees {
         h.update(b"\0");
         h.update(self.contract.as_bytes());
         h.update([u8::from(self.checked), u8::from(self.fungible)]);
-        h.update(serde_json::to_vec(&self.storage_schema).expect("serializable ledger schema"));
+        // Preserve the v2 tuple layout and omit source positions and paths.
+        let schema: Vec<_> = self
+            .storage_schema
+            .iter()
+            .map(|(name, st)| {
+                (
+                    name,
+                    st.key.lock_name(),
+                    st.class as u64,
+                    &st.indices,
+                    &st.ty,
+                )
+            })
+            .collect();
+        h.update(serde_json::to_vec(&schema).expect("serializable ledger schema"));
         for p in &self.policies {
             h.update(b"P:");
             h.update(p.function.as_bytes());
@@ -1190,19 +1207,7 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         checked,
         rules: ir.spec.rules.clone(),
         fungible: ir.spec.fungible,
-        storage_schema: c
-            .storage
-            .iter()
-            .map(|(name, st)| {
-                (
-                    name.clone(),
-                    st.key.clone(),
-                    st.class,
-                    st.indices.clone(),
-                    st.ty.clone(),
-                )
-            })
-            .collect(),
+        storage_schema: c.storage.clone(),
         policies,
         invariants,
         methods,
@@ -1511,7 +1516,7 @@ impl Summary {
             Kind::Require if self.write.is_none() && typ(e) == "Address" => {
                 let key = &args[0];
                 let field = key.op.trim_start_matches('#');
-                if c.storage.get(field)?.class == 0 {
+                if c.storage.get(field)?.class == StorageClass::Temporary {
                     return None;
                 }
                 let (loc, label) = self.location(c, env, field, &key.args)?;
@@ -1537,7 +1542,7 @@ impl Summary {
                 }
                 let key = &args[0];
                 let field = key.op.trim_start_matches('#');
-                if c.storage.get(field)?.class == 0 {
+                if c.storage.get(field)?.class == StorageClass::Temporary {
                     return None;
                 }
                 let (loc, label) = self.location(c, env, field, &key.args)?;
@@ -1694,7 +1699,7 @@ impl Summary {
                     name: n,
                     keys,
                     value: rhs,
-                } if self.write.is_none() && c.storage[n].class != 0 => {
+                } if self.write.is_none() && c.storage[n].class != StorageClass::Temporary => {
                     let (loc, label) = self.location(c, &env, n, keys)?;
                     let x = self.expr(c, &env, rhs)?;
                     if self.write.is_some() {
@@ -1906,7 +1911,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
         let mut candidates = c.storage.iter().filter(|(n, s)| {
             matches!(n.as_str(), "admin" | "owner" | "next_owner")
                 && s.ty == "Address"
-                && s.class != 0
+                && s.class != StorageClass::Temporary
                 && s.indices.is_empty()
         });
         let (n, _) = candidates.next()?;
@@ -1982,7 +1987,10 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let read = &result.args;
             let n = read[0].op.trim_start_matches('#');
             let storage = c.storage.get(n)?;
-            if !storage.indices.is_empty() || storage.class == 0 || read[1].op != "false" {
+            if !storage.indices.is_empty()
+                || storage.class == StorageClass::Temporary
+                || read[1].op != "false"
+            {
                 return None;
             }
             let next = f.name == "pause";
@@ -2132,8 +2140,8 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             });
             if delegated
                 && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
-                    s.class == 0
-                        && s.key == "Allowance"
+                    s.class == StorageClass::Temporary
+                        && matches!(&s.key, StorageKey::Tagged(tag) if tag == "Allowance")
                         && s.indices == ["AllowanceKey"]
                         && s.ty == "AllowanceData"
                 })

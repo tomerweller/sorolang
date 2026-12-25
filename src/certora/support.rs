@@ -4,7 +4,7 @@ use crate::{
     guarantees::{Claim, ClaimKind},
     ir::integer,
     spec::Term,
-    syntax::Contract,
+    syntax::{Contract, StorageClass, StorageKey},
 };
 
 // The CLI and the reference inventory use the same limitations as the
@@ -86,12 +86,7 @@ pub(crate) fn method_support(
         } => Err(SCOPED.1),
         ClaimKind::Unchanged { field, except } => {
             let st = c.storage.get(field).ok_or("unknown storage field")?;
-            if st.key.starts_with('"')
-                || (!st.key.starts_with(['!', ':', '@'])
-                    && st.key.trim_start_matches('#').len() > 32)
-            {
-                return Err("storage key shape not supported in Certora rule");
-            }
+            key_shape_support(&st.key)?;
             if st.indices.len() > 1 || (st.indices.len() == 1 && st.indices[0] != "Address") {
                 return Err("only unindexed or Address-indexed unchanged checks supported");
             }
@@ -119,20 +114,23 @@ pub(crate) fn method_support(
     }
 }
 
+fn key_shape_support(key: &StorageKey) -> std::result::Result<(), &'static str> {
+    if matches!(key, StorageKey::String(_)) || !key.valid() {
+        return Err("storage key shape not supported in Certora rule");
+    }
+    Ok(())
+}
+
 fn storage_key_support(
     c: &Contract,
     field: &str,
     keys: &[Term],
 ) -> std::result::Result<(), &'static str> {
     let st = c.storage.get(field).ok_or("unknown storage field")?;
-    if st.class == 0 {
+    if st.class == StorageClass::Temporary {
         return Err("temporary storage expiry is not modeled in Certora 8.22.0");
     }
-    if st.key.starts_with('"')
-        || (!st.key.starts_with(['!', ':', '@']) && st.key.trim_start_matches('#').len() > 32)
-    {
-        return Err("storage key shape not supported in Certora rule");
-    }
+    key_shape_support(&st.key)?;
     if keys.len() != st.indices.len() {
         return Err("wrong number of storage indices");
     }

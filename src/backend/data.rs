@@ -588,7 +588,7 @@ impl Lower<'_> {
                 self.key(name, args)?;
             }
             let st = &self.contract.storage[name];
-            self.push(I::I64Const(st.class));
+            self.push(I::I64Const(st.class as i64));
             "extend_contract_data_ttl"
         };
         // The host takes threshold first. A literal or local can be

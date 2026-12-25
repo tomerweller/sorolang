@@ -112,23 +112,26 @@ impl Lower<'_> {
     }
     fn key(&mut self, name: &str, args: &[Expr]) -> Result<()> {
         let st = &self.contract.storage[name];
-        if st.key.starts_with('!') {
-            return self.expr(&args[0]);
-        }
-        if st.key == "@" {
-            return self.aggregate(Conversion::Key(1), |lower, _| lower.expr(&args[0]));
-        }
-        if let Some(text) = st.key.strip_prefix('"') {
-            self.literal(text, "string_new_from_linear_memory");
-            return Ok(());
-        }
-        if let Some(number) = st.key.strip_prefix(':') {
-            let value = number.parse::<u32>().unwrap();
-            self.push(I::I64Const(((value as i64) << 32) | 4));
-            return Ok(());
-        }
+        let tag = match &st.key {
+            StorageKey::Bare(_) => return self.expr(&args[0]),
+            StorageKey::WrappedAddress => {
+                return self.aggregate(Conversion::Key(1), |lower, _| lower.expr(&args[0]));
+            }
+            StorageKey::String(text) => {
+                self.literal(text, "string_new_from_linear_memory");
+                return Ok(());
+            }
+            StorageKey::U32(value) => {
+                self.push(I::I64Const((i64::from(*value) << 32) | 4));
+                return Ok(());
+            }
+            StorageKey::ImplicitSymbol(s) | StorageKey::Symbol(s) => {
+                self.symbol(s);
+                return Ok(());
+            }
+            StorageKey::Singleton(tag) | StorageKey::Tagged(tag) => tag,
+        };
         let arity = args.len() + 1;
-        let tuple = st.key.starts_with('#') || !args.is_empty();
         // One host allocation builds vector keys in a single call and gives
         // verifiers the complete key value. Incremental vec_push_back leaves
         // the key's digest unconstrained in Certora's Soroban model, even
@@ -137,11 +140,10 @@ impl Lower<'_> {
             if i > 0 {
                 return lower.expr(&args[i - 1]);
             }
-            lower.symbol(st.key.trim_start_matches('#'));
+            lower.symbol(tag);
             Ok(())
         };
         match arity {
-            _ if !tuple => item(self, 0),
             1..=32 => self.aggregate(Conversion::Key(arity as u32), item),
             _ => self.vector(arity, item),
         }
@@ -247,7 +249,7 @@ impl Lower<'_> {
         let target = &read.args[0];
         !indices.is_empty()
             && target.op.trim_start_matches('#') == name
-            && !self.contract.storage[name].key.starts_with('!')
+            && !matches!(self.contract.storage[name].key, StorageKey::Bare(_))
             && target.args.len() == indices.len()
             && target.args.iter().zip(indices).all(|(a, b)| {
                 a.kind() == Kind::Value
@@ -266,13 +268,13 @@ impl Lower<'_> {
         self.key(name, &target.args)?;
         let st = &self.contract.storage[name];
         let key = self.slot();
-        self.seq([I::LocalTee(key), I::I64Const(st.class)]);
+        self.seq([I::LocalTee(key), I::I64Const(st.class as i64)]);
         self.host("has_contract_data");
         self.seq([
             I::I32WrapI64,
             I::If(BlockType::Result(I64)),
             I::LocalGet(key),
-            I::I64Const(st.class),
+            I::I64Const(st.class as i64),
         ]);
         self.host("get_contract_data");
         // Optional reads normally recycle the key slot for the value.
@@ -668,7 +670,7 @@ impl Lower<'_> {
                 }
                 Delete { name, keys } => {
                     self.key(name, keys)?;
-                    self.push(I::I64Const(self.contract.storage[name].class));
+                    self.push(I::I64Const(self.contract.storage[name].class as i64));
                     self.host("del_contract_data");
                     self.push(I::Drop);
                 }
@@ -687,7 +689,7 @@ impl Lower<'_> {
                     self.key(name, keys)?;
                     let st = &self.contract.storage[name];
                     self.expr(value)?;
-                    self.push(I::I64Const(st.class));
+                    self.push(I::I64Const(st.class as i64));
                     self.host("put_contract_data");
                     self.push(I::Drop);
                 }

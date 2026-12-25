@@ -1,4 +1,5 @@
 use super::*;
+use crate::syntax::StorageClass;
 use soroban_env_common::{I256 as Signed256, U256 as Unsigned256, num};
 
 fn int256(x: &Int256Parts) -> Signed256 {
@@ -57,13 +58,50 @@ macro_rules! calc {
         .ok_or("overflow or division by zero")
     }};
 }
+// Only the raw storage helpers take a class symbol. Declared slots already
+// carry the host's StorageType.
+fn storage_class(kind: &ScSymbol) -> Result<StorageClass> {
+    match kind.to_utf8_string_lossy().as_str() {
+        "Instance" => Ok(StorageClass::Instance),
+        "Persistent" => Ok(StorageClass::Persistent),
+        "Temporary" => Ok(StorageClass::Temporary),
+        _ => Err("unknown storage kind".into()),
+    }
+}
+
 impl Test<'_> {
-    fn storage_result(
+    fn storage_op(
         &mut self,
         op: &str,
+        class: StorageClass,
+        key: &ScVal,
+        value: Option<&ScVal>,
         catch: bool,
-        result: std::result::Result<Val, HostError>,
     ) -> Result<ScVal> {
+        let h = &self.h;
+        let key = Val::try_from_val(h, key).map_err(err)?;
+        let value = value
+            .map(|v| Val::try_from_val(h, v))
+            .transpose()
+            .map_err(err)?;
+        let result = h.with_test_contract_frame(
+            self.current.clone(),
+            Symbol::try_from_val(h, &"fixture").map_err(err)?,
+            || match (op, value) {
+                (helper::store, Some(v)) => h.put_contract_data(key, v, class).map(Into::into),
+                (helper::erase, _) => h.del_contract_data(key, class).map(Into::into),
+                (helper::has, _) => h.has_contract_data(key, class).map(Into::into),
+                (helper::ttl, _) => Ok(h
+                    .get_contract_data_live_until_ledger(key, class)?
+                    .saturating_sub(h.get_ledger_sequence()?.into())
+                    .into()),
+                (helper::read, _) if h.has_contract_data(key, class)?.into() => {
+                    h.get_contract_data(key, class)
+                }
+                (helper::read, _) => Ok(Val::VOID.into()),
+                _ => unreachable!(),
+            },
+        );
         let value = match result {
             Err(e) if catch => e.error.into(),
             Ok(_) if catch => {
@@ -359,11 +397,6 @@ impl Test<'_> {
                 return Err(format!("invalid indices for {name}"));
             }
             let key = verification::observe::storage_key(slot, args)?;
-            args = vec![
-                symbol(["Temporary", "Persistent", "Instance"][slot.class as usize])?,
-                key,
-            ];
-            op = helper::read;
             if let Some(value) = value {
                 if !matches_type(self.schema, &value, &slot.ty) {
                     return Err(format!(
@@ -371,9 +404,9 @@ impl Test<'_> {
                         crate::ir::source_name(&slot.ty)
                     ));
                 }
-                args.push(value);
-                op = helper::store;
+                return self.storage_op(helper::store, slot.class, &key, Some(&value), catch);
             }
+            return self.storage_op(helper::read, slot.class, &key, None, catch);
         }
         let mut result_type = None;
         let unit;
@@ -734,47 +767,10 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::store, [Symbol(kind), key, value]) => {
-                let ty = match kind.to_utf8_string_lossy().as_str() {
-                    "Instance" => soroban_env_host::StorageType::Instance,
-                    "Persistent" => soroban_env_host::StorageType::Persistent,
-                    "Temporary" => soroban_env_host::StorageType::Temporary,
-                    _ => return Err("unknown storage kind".into()),
-                };
-                let key = Val::try_from_val(h, key).map_err(err)?;
-                let value = Val::try_from_val(h, value).map_err(err)?;
-                let result = h.with_test_contract_frame(
-                    self.current.clone(),
-                    soroban_env_host::Symbol::try_from_val(h, &"fixture").map_err(err)?,
-                    || h.put_contract_data(key, value, ty).map(Into::into),
-                );
-                self.storage_result(op, catch, result)
+                self.storage_op(op, storage_class(kind)?, key, Some(value), catch)
             }
             (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
-                let ty = match kind.to_utf8_string_lossy().as_str() {
-                    "Instance" => soroban_env_host::StorageType::Instance,
-                    "Persistent" => soroban_env_host::StorageType::Persistent,
-                    "Temporary" => soroban_env_host::StorageType::Temporary,
-                    _ => return Err("unknown storage kind".into()),
-                };
-                let key = Val::try_from_val(h, key).map_err(err)?;
-                let result = h.with_test_contract_frame(
-                    self.current.clone(),
-                    soroban_env_host::Symbol::try_from_val(h, &"fixture").map_err(err)?,
-                    || match op {
-                        helper::erase => h.del_contract_data(key, ty).map(Into::into),
-                        helper::has => h.has_contract_data(key, ty).map(Into::into),
-                        helper::ttl => Ok(h
-                            .get_contract_data_live_until_ledger(key, ty)?
-                            .saturating_sub(h.get_ledger_sequence()?.into())
-                            .into()),
-                        helper::read if h.has_contract_data(key, ty)?.into() => {
-                            h.get_contract_data(key, ty)
-                        }
-                        helper::read => Ok(Val::VOID.into()),
-                        _ => unreachable!(),
-                    },
-                );
-                self.storage_result(op, catch, result)
+                self.storage_op(op, storage_class(kind)?, key, None, catch)
             }
             (helper::target, [Address(ScAddress::Contract(id))]) => {
                 self.current = id.clone();

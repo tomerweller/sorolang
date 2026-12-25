@@ -44,6 +44,41 @@ fn unsupported_indices_fail_at_the_source_clause() {
 }
 
 #[test]
+fn rule_keys_distinguish_ledger_shapes_without_changing_release_code() {
+    let rule = |declaration: &str, field: &str| {
+        let src = format!(
+            "contract Keys {{
+                persistent {declaration}
+                pub fn get(user: Address) -> u32 {{ return 0 }}
+                spec {{ get(user) {{ ensures read {field} ?? 0 == 0 }} }}
+            }}"
+        );
+        soro::emit_certora(&src)
+    };
+    let numeric = rule("n: u32 key 007", "n").unwrap();
+    assert_eq!(numeric.wasm(), rule("n: u32 key 7", "n").unwrap().wasm());
+    let mut seen = std::collections::BTreeSet::new();
+    for (declaration, field) in [
+        ("n: u32 key 7", "n"),
+        ("n: u32 key '7'", "n"),
+        ("n: u32 key ['7']", "n"),
+        ("n[a: Address]: u32 key a", "n[user]"),
+        ("n[a: Address]: u32 key [a]", "n[user]"),
+        ("n[a: Address]: u32 key ['7', a]", "n[user]"),
+    ] {
+        let bundle = rule(declaration, field).unwrap();
+        assert_eq!(bundle.release_sha256(), numeric.release_sha256());
+        assert!(bundle.skipped().is_empty());
+        assert!(seen.insert(bundle.wasm().to_vec()), "{declaration}");
+    }
+    assert!(
+        rule(r#"n: u32 key "7""#, "n")
+            .unwrap_err()
+            .contains("storage key shape not supported in Certora rule")
+    );
+}
+
+#[test]
 #[ignore = "requires Certora Prover"]
 fn literal_indices_detect_mutations_at_the_declared_tag() {
     let src = r#"contract Key {

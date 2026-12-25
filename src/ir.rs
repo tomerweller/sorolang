@@ -327,7 +327,7 @@ impl Checker<'_> {
                     Effect::ExtendInstance
                 } else {
                     self.key(name, keys, at)?;
-                    if self.c.storage[name].class == 2 {
+                    if self.c.storage[name].class == StorageClass::Instance {
                         return Err((at, "use extend instance".into()));
                     }
                     Effect::Extend(name.clone())
@@ -436,10 +436,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     let mut graph = Map::new();
     for (n, st) in &c.storage {
-        if reserved(n)
-            || !valid(&st.ty)
-            || st.indices.iter().any(|t| !valid(t))
-            || !valid_storage_key(&st.key)
+        if reserved(n) || !valid(&st.ty) || st.indices.iter().any(|t| !valid(t)) || !st.key.valid()
         {
             return Err((st.at, "invalid storage declaration".into()));
         }

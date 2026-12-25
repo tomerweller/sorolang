@@ -276,15 +276,11 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             let id = format!("${alias}_{n}");
             st.path = format!("{alias}.{}", st.path);
             // Packages implementing an existing ledger schema can retain its keys.
-            if !st.explicit_key {
-                st.key = format!("{alias}_{}", st.key);
+            if let StorageKey::ImplicitSymbol(symbol) = &mut st.key {
+                *symbol = format!("{alias}_{symbol}");
             }
             st.at = at;
-            if !valid_storage_key(&st.key)
-                || c.storage
-                    .values()
-                    .any(|s| s.class == st.class && s.key == st.key)
-            {
+            if !st.key.valid() || c.storage.values().any(|s| s.conflicts(&st)) {
                 return Err((at, "aliased or oversized module key".into()));
             }
             names.values.insert(n.clone(), id.clone());

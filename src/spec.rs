@@ -274,7 +274,7 @@ impl Context<'_> {
                 .storage
                 .get(name)
                 .ok_or_else(|| (key.at, format!("unknown storage {name}")))?;
-            if field.class == 0 || key.args.len() != field.indices.len() {
+            if field.class == StorageClass::Temporary || key.args.len() != field.indices.len() {
                 return Err((
                     key.at,
                     "expected non-temporary storage with matching indices".into(),
@@ -351,7 +351,7 @@ impl Context<'_> {
         let Some(field) = self.contract.storage.get(name) else {
             return Err((at, format!("unknown storage {name}")));
         };
-        if field.class == 0 {
+        if field.class == StorageClass::Temporary {
             return Err((
                 at,
                 "temporary storage observations require expiry reasoning and are not supported in specifications"
@@ -514,7 +514,7 @@ impl Context<'_> {
                 let storage = &base.op;
                 let field = &op[1..];
                 let slot = self.contract.storage.get(storage).ok_or_else(invalid)?;
-                if slot.class == 0
+                if slot.class == StorageClass::Temporary
                     || !slot.indices.is_empty()
                     || self
                         .method

@@ -724,7 +724,7 @@ impl Lower<'_> {
                 self.key(name, &a[0].args)?;
                 let k = self.slot();
                 self.push(I::LocalTee(k));
-                self.push(I::I64Const(self.contract.storage[name].class));
+                self.push(I::I64Const(self.contract.storage[name].class as i64));
                 self.host("has_contract_data");
             }
             B::Sqrt => {

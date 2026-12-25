@@ -149,13 +149,30 @@ fn arity(op: &I<'static>) -> Option<(usize, usize)> {
     })
 }
 
+/// After lowering, both operands of a ledger lookup are WASM terms. Only
+/// carry facts across calls when the class operand is a known constant.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Entry {
+    key: Rc<Term>,
+    class: Rc<Term>,
+}
+
+impl Entry {
+    fn known(key: &Rc<Term>, class: &Rc<Term>) -> Option<Self> {
+        matches!(**class, Term::Const(_)).then(|| Self {
+            key: key.clone(),
+            class: class.clone(),
+        })
+    }
+}
+
 #[derive(Clone, Default)]
 struct Facts {
     /// The instruction that first computed each term.
     known: BTreeMap<Rc<Term>, usize>,
-    present: BTreeSet<(Rc<Term>, i64)>,
+    present: BTreeSet<Entry>,
     /// The instruction that left each entry's value, on the stack.
-    values: BTreeMap<(Rc<Term>, i64), usize>,
+    values: BTreeMap<Entry, usize>,
 }
 
 struct Scope {
@@ -216,7 +233,7 @@ fn rewrite(
     let mut slots: BTreeMap<usize, u32> = BTreeMap::new();
     let mut next = body.slots;
     let mut dead = false;
-    let mut guard: Option<(Rc<Term>, i64)> = None;
+    let mut guard = None;
     let opaque = |start| Operand { start, term: None };
     for (i, op) in ops.iter().enumerate() {
         if dead
@@ -363,9 +380,8 @@ fn rewrite(
                     I::I32WrapI64 => {
                         if let Some(Term::Host("has_contract_data", args)) =
                             taken[0].term.as_deref()
-                            && let Term::Const(class) = &*args[1]
                         {
-                            guard = Some((args[0].clone(), *class));
+                            guard = Entry::known(&args[0], &args[1]);
                         }
                         stack.push(opaque(taken[0].start));
                     }
@@ -430,9 +446,8 @@ fn rewrite(
                 match n {
                     "has_contract_data" | "get_contract_data" => {
                         if let Some([key, class]) = terms.as_deref()
-                            && let Term::Const(c) = &**class
+                            && let Some(k) = Entry::known(key, class)
                         {
-                            let k = (key.clone(), *c);
                             if n == "has_contract_data" {
                                 if facts.present.contains(&k) {
                                     edits.insert(
@@ -460,10 +475,10 @@ fn rewrite(
                     }
                     "put_contract_data" => {
                         facts.values.clear();
-                        if let (Some(key), Some(Term::Const(c))) =
-                            (&taken[0].term, taken[2].term.as_deref())
+                        if let (Some(key), Some(class)) = (&taken[0].term, &taken[2].term)
+                            && let Some(k) = Entry::known(key, class)
                         {
-                            facts.present.insert((key.clone(), *c));
+                            facts.present.insert(k);
                         }
                     }
                     "del_contract_data" => {

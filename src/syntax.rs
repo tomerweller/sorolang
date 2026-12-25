@@ -2,6 +2,7 @@ use crate::{
     Result,
     ir::{Shape, Type},
 };
+pub use soroban_env_common::StorageType as StorageClass;
 use soroban_env_common::xdr::{SC_SPEC_DOC_LIMIT, StringM};
 use std::collections::BTreeMap;
 mod declarations;
@@ -223,14 +224,6 @@ pub fn valid_symbol(s: &str) -> bool {
     s.len() <= 32 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-pub fn valid_storage_key(key: &str) -> bool {
-    if key.starts_with('"') {
-        return true;
-    }
-    let raw = key.strip_prefix(['#', ':', '!', '@']).unwrap_or(key);
-    valid_symbol(raw)
-}
-
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum RuleStep<V, Binding> {
     Assume(V),
@@ -449,15 +442,81 @@ impl Schema {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BareIndex {
+    Address,
+    U64,
+    U128,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StorageKey {
+    /// Only implicit symbols are prefixed during module expansion.
+    ImplicitSymbol(String),
+    Symbol(String),
+    String(String),
+    U32(u32),
+    /// A one-element vector containing a symbol, e.g. `['Admin']`.
+    Singleton(String),
+    /// A symbol followed by all indices in declaration order.
+    Tagged(String),
+    Bare(BareIndex),
+    WrappedAddress,
+}
+
+impl StorageKey {
+    pub fn valid(&self) -> bool {
+        match self {
+            Self::ImplicitSymbol(s) | Self::Symbol(s) | Self::Singleton(s) | Self::Tagged(s) => {
+                valid_symbol(s)
+            }
+            Self::String(_) | Self::U32(_) | Self::Bare(_) | Self::WrappedAddress => true,
+        }
+    }
+
+    // A bare symbol and an indexed tag reserve the same name, even for
+    // different index lists. A singleton symbol vector is a separate key.
+    fn conflicts(&self, other: &Self) -> bool {
+        use StorageKey::*;
+        match (self, other) {
+            (
+                ImplicitSymbol(a) | Symbol(a) | Tagged(a),
+                ImplicitSymbol(b) | Symbol(b) | Tagged(b),
+            ) => a == b,
+            _ => self == other,
+        }
+    }
+
+    /// Published audit and v2 spec locks use these spellings. They are
+    /// output only; ledger operations use the key variants directly.
+    pub fn lock_name(&self) -> String {
+        match self {
+            Self::ImplicitSymbol(s) | Self::Symbol(s) | Self::Tagged(s) => s.clone(),
+            Self::Singleton(s) => format!("#{s}"),
+            Self::String(s) => format!("\"{s}"),
+            Self::U32(n) => format!(":{n}"),
+            Self::Bare(BareIndex::Address) => "!Address".into(),
+            Self::Bare(BareIndex::U64) => "!u64".into(),
+            Self::Bare(BareIndex::U128) => "!u128".into(),
+            Self::WrappedAddress => "@".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct Storage {
     pub path: String,
-    pub explicit_key: bool,
-    pub key: String,
-    pub class: i64,
+    pub key: StorageKey,
+    pub class: StorageClass,
     pub indices: Vec<Type>,
     pub ty: Type,
     pub at: usize,
+}
+
+impl Storage {
+    pub fn conflicts(&self, other: &Self) -> bool {
+        self.class == other.class && self.key.conflicts(&other.key)
+    }
 }
 
 struct Parser<'a> {
@@ -628,10 +687,7 @@ fn parse_suite_inner(
         }
         for (n, st) in fixture.storage {
             if profile.storage.contains_key(&n)
-                || profile
-                    .storage
-                    .values()
-                    .any(|v| v.key == st.key && v.class == st.class)
+                || profile.storage.values().any(|v| v.conflicts(&st))
             {
                 return Err((st.at, "duplicate storage name or key in fixture".into()));
             }

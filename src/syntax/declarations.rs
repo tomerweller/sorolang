@@ -406,7 +406,7 @@ impl Parser<'_> {
 
     // Index names are local to the declaration. Validate the exact wire
     // shape here; storage operations already supply the indices in order.
-    fn indexed_key(&mut self, names: &[String], types: &[Type]) -> Result<String> {
+    fn indexed_key(&mut self, names: &[String], types: &[Type]) -> Result<StorageKey> {
         let at = self.at();
         let vector = self.eat("[");
         let tag = if vector && self.token().starts_with('\'') {
@@ -431,11 +431,11 @@ impl Parser<'_> {
             self.need("]")?;
         }
         match (tag, vector, types) {
-            (Some(tag), _, _) => Ok(tag),
-            (None, true, [ty]) if ty == "Address" => Ok("@".into()),
-            (None, false, [ty]) if matches!(ty.as_str(), "Address" | "u64" | "u128") => {
-                Ok(format!("!{ty}"))
-            }
+            (Some(tag), _, _) => Ok(StorageKey::Tagged(tag)),
+            (None, true, [ty]) if ty == "Address" => Ok(StorageKey::WrappedAddress),
+            (None, false, [ty]) if ty == "Address" => Ok(StorageKey::Bare(BareIndex::Address)),
+            (None, false, [ty]) if ty == "u64" => Ok(StorageKey::Bare(BareIndex::U64)),
+            (None, false, [ty]) if ty == "u128" => Ok(StorageKey::Bare(BareIndex::U128)),
             _ => Err((at, "expected a symbol-prefixed vector, a single Address in brackets, or a bare Address, u64 or u128 index".into())),
         }
     }
@@ -773,10 +773,14 @@ impl Parser<'_> {
                 }
                 continue;
             }
-            if let Some(class) = ["temporary", "persistent", "instance"]
-                .iter()
-                .position(|&s| self.eat(s))
-            {
+            let class = match self.token() {
+                "temporary" => Some(StorageClass::Temporary),
+                "persistent" => Some(StorageClass::Persistent),
+                "instance" => Some(StorageClass::Instance),
+                _ => None,
+            };
+            if let Some(class) = class {
+                self.pos += 1;
                 let name = self.ident()?;
                 let mut indices = vec![];
                 let mut names = vec![];
@@ -810,11 +814,11 @@ impl Parser<'_> {
                     }
                     self.indexed_key(&names, &indices)?
                 } else if !explicit_key {
-                    name.clone()
+                    StorageKey::ImplicitSymbol(name.clone())
                 } else if self.token().starts_with('"') {
                     let lit = expressions::literal(self.token(), self.at())?;
                     self.pos += 1;
-                    lit[..lit.len() - 1].to_owned()
+                    StorageKey::String(lit[1..lit.len() - 1].to_owned())
                 } else if self
                     .token()
                     .as_bytes()
@@ -826,33 +830,26 @@ impl Parser<'_> {
                         .parse::<u32>()
                         .map_err(|_| (self.at(), "expected u32 storage key".to_string()))?;
                     self.pos += 1;
-                    format!(":{value}")
+                    StorageKey::U32(value)
                 } else if self.eat("[") {
                     let key = self.key_symbol()?;
                     self.need("]")?;
-                    format!("#{key}")
+                    StorageKey::Singleton(key)
                 } else {
-                    self.key_symbol()?
+                    StorageKey::Symbol(self.key_symbol()?)
                 };
-                if c.storage.contains_key(&name)
-                    || c.storage
-                        .values()
-                        .any(|v| v.key == key && v.class == class as i64)
-                {
+                let st = Storage {
+                    path: name.clone(),
+                    class,
+                    key,
+                    indices,
+                    ty,
+                    at,
+                };
+                if c.storage.contains_key(&name) || c.storage.values().any(|v| v.conflicts(&st)) {
                     return Err((at, "duplicate storage name or key".into()));
                 }
-                c.storage.insert(
-                    name.clone(),
-                    Storage {
-                        path: name,
-                        explicit_key,
-                        class: class as i64,
-                        key,
-                        indices,
-                        ty,
-                        at,
-                    },
-                );
+                c.storage.insert(name, st);
                 self.eat(";");
                 continue;
             }
