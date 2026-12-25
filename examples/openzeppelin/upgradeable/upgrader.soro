@@ -14,8 +14,7 @@ contract Upgrader {
         call Target(contract_address).upgrade(wasm_hash, operator)
     }
     pub fn upgrade_and_migrate(contract_address: Address, operator: Address, wasm_hash: Bytes32, migration_data: [Any]) {
-        auth read admin else OwnerNotSet
-        call Target(contract_address).upgrade(wasm_hash, operator)
+        upgrade(contract_address, operator, wasm_hash)
         let result = interop::invoke(contract_address, 'migrate', migration_data)
         check result == unit else trap
     }

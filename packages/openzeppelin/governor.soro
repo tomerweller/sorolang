@@ -147,7 +147,6 @@ contract OzGovernor {
     persistent votes[proposal: Bytes32]: Counts key ['ProposalVote', proposal]
     persistent voted[proposal: Bytes32, voter: Address]: bool key ['HasVoted', proposal, voter]
     persistent operations[hash: Bytes32]: Bytes32 key ['OperationID', hash]
-    fn bind(address: Address) { write lock = address }
     init(label: String, voting_token: Address, controller: Address?, wait: u32, duration: u32, minimum: u128, participation: u128) {
         write title = label
         write release = "1.0.0"
@@ -159,7 +158,7 @@ contract OzGovernor {
         write required[0] = QuorumCheckpoint(ledger: ledger_sequence, quorum: participation)
         write checkpoints = 1
         emit QuorumChanged(0u128, participation)
-        if is_some(controller) { bind((require controller else trap)) }
+        if is_some(controller) { write lock = require controller else trap }
     }
     /// Returns the name of the governor.
     ///
@@ -356,13 +355,14 @@ contract OzGovernor {
     /// * [`GovernorError::QuorumNotSet`] - If no quorum checkpoint exists at or
     /// before the proposal's `vote_snapshot` ledger.
     pub fn proposal_state(proposal_id: Bytes32) -> ProposalState {
-        let p = core(proposal_id)
+        return derive_state(proposal_id, core(proposal_id))
+    }
+    fn derive_state(id: Bytes32, p: ProposalCore) -> ProposalState {
         let minimum = quorum(p.vote_snapshot)
-        return if p.state != ProposalState.Pending { p.state } else {
-            if ledger_sequence <= p.vote_snapshot { ProposalState.Pending } else {
-                if ledger_sequence <= p.vote_end { ProposalState.Active } else { tally(counts(proposal_id), minimum) }
-            }
-        }
+        return if p.state != ProposalState.Pending { p.state }
+        else if ledger_sequence <= p.vote_snapshot { ProposalState.Pending }
+        else if ledger_sequence <= p.vote_end { ProposalState.Active }
+        else { tally(counts(id), minimum) }
     }
     /// Returns the proposal ID computed from the proposal details.
     ///
@@ -466,20 +466,20 @@ contract OzGovernor {
     /// (e.g., for vote delegation or relaying).
     pub fn cast_vote(proposal_id: Bytes32, vote_type: u32, reason: String, voter: Address) -> u128 {
         auth voter
-        check proposal_state(proposal_id) == ProposalState.Active else ProposalNotActive
-        let weight = call Votes(get_token_contract()).get_votes_at_checkpoint(voter, proposal_snapshot(proposal_id))
+        let p = core(proposal_id)
+        check derive_state(proposal_id, p) == ProposalState.Active else ProposalNotActive
+        let weight = call Votes(get_token_contract()).get_votes_at_checkpoint(voter, p.vote_snapshot)
         check !exists voted[proposal_id, voter] else AlreadyVoted
         let c = counts(proposal_id)
         check vote_type <= 2 else InvalidVoteType
-        write votes[proposal_id] = Counts(against_votes: if vote_type == 0 { add(c.against_votes, weight) } else { c.against_votes },
-            for_votes: if vote_type == 1 { add(c.for_votes, weight) } else { c.for_votes },
-            abstain_votes: if vote_type == 2 { add(c.abstain_votes, weight) } else { c.abstain_votes })
+        write votes[proposal_id] = if vote_type == 0 { Counts(against_votes: add(c.against_votes, weight), ..c) }
+        else if vote_type == 1 { Counts(for_votes: add(c.for_votes, weight), ..c) }
+        else { Counts(abstain_votes: add(c.abstain_votes, weight), ..c) }
         write voted[proposal_id, voter] = true
         emit VoteCast(voter, proposal_id, vote_type, weight, reason)
         return weight
     }
-    fn transition(id: Bytes32, state: ProposalState) {
-        let p = core(id)
+    fn transition(id: Bytes32, p: ProposalCore, state: ProposalState) {
         write proposals[id] = ProposalCore(state: state, ..p)
     }
     /// Queues a succeeded proposal: transitions governor state to `Queued`
@@ -494,19 +494,20 @@ contract OzGovernor {
     /// The `description_hash` is reused as the timelock operation salt,
     /// ensuring a unique timelock operation ID per proposal.
     pub fn queue(targets: [Address], functions: [Symbol], args: [[Any]], description_hash: Bytes32, eta: u32, operator: Address) -> Bytes32 {
-        check proposals_need_queuing() else QueueNotEnabled
+        let controller = read lock else QueueNotEnabled
         let id = get_proposal_id(targets, functions, args, description_hash)
-        check proposal_state(id) == ProposalState.Succeeded else ProposalNotSuccessful
-        transition(id, ProposalState.Queued)
+        let p = core(id)
+        check derive_state(id, p) == ProposalState.Succeeded else ProposalNotSuccessful
+        transition(id, p, ProposalState.Queued)
         emit(topics: ['proposal_queued', id], data: Queued(eta: eta))
         let wait = if eta > ledger_sequence { eta - ledger_sequence } else { 0 }
-        let payload = interop::values(targets, functions, args, description_hash, timelock())
+        let payload = interop::values(targets, functions, args, description_hash, controller)
         let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
-        write operations[id] = call Lock(timelock()).schedule(self, 'execute', payload, zero, description_hash, wait, self)
+        write operations[id] = call Lock(controller).schedule(self, 'execute', payload, zero, description_hash, wait, self)
         return id
     }
     fn dispatch(batch: Calls, target: Address, i: u32) -> Calls {
-        let result = interop::invoke(target, get(batch.functions, i), get(batch.args, i))
+        _ = interop::invoke(target, get(batch.functions, i), get(batch.args, i))
         return batch
     }
     /// Executes a queued proposal by invoking the real target contracts.
@@ -514,16 +515,19 @@ contract OzGovernor {
     /// In the timelock integration, this function is called by the timelock
     /// after the delay has elapsed. Only the timelock can trigger execution.
     pub fn execute(targets: [Address], functions: [Symbol], args: [[Any]], description_hash: Bytes32, executor: Address) -> Bytes32 {
-        let delayed = proposals_need_queuing()
-        check !delayed || executor == timelock() else trap
+        // With a timelock, only it may execute; without one, anyone may.
+        let controller = read lock
+        let delayed = is_some(controller)
+        check executor == (controller ?? executor) else trap
         auth executor
         let id = get_proposal_id(targets, functions, args, description_hash)
-        let state = proposal_state(id)
+        let p = core(id)
+        let state = derive_state(id, p)
         check state != ProposalState.Executed else ProposalAlreadyExecuted
         check !delayed || state == ProposalState.Queued else ProposalNotQueued
         check delayed || state == ProposalState.Succeeded else ProposalNotSuccessful
         _ = fold(targets, Calls(functions: functions, args: args), dispatch)
-        transition(id, ProposalState.Executed)
+        transition(id, p, ProposalState.Executed)
         emit ProposalExecuted(id)
         return id
     }
@@ -543,7 +547,7 @@ contract OzGovernor {
             if is_some(operation) { call Lock(timelock()).cancel(require operation else trap, self) }
         }
         check p.state != ProposalState.Canceled && p.state != ProposalState.Expired && p.state != ProposalState.Executed else ProposalNotCancellable
-        transition(id, ProposalState.Canceled)
+        transition(id, p, ProposalState.Canceled)
         emit ProposalCancelled(id)
         return id
     }

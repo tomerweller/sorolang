@@ -1,0 +1,14 @@
+test "local::a v1 score migrates once and keeps its points" {
+    mock auth
+    let user = address(3)
+    init()
+    assert fails(get_score(user)) != unit
+    store('Persistent', ['Score', user], ['points': 100])
+    assert get_score(user) == Score(points: 100, level: 0)
+    assert read('Persistent', ['ScoreVersion', user]) == 2
+    assert read('Persistent', ['Score', user]) == ['level': 0, 'points': 100]
+    assert get_score(user) == Score(points: 100, level: 0)
+    set_score(user, 300, 5)
+    assert read('Persistent', ['Score', user]) == ['level': 5, 'points': 300]
+    assert get_score(user) == Score(points: 300, level: 5)
+}

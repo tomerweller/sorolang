@@ -42,9 +42,12 @@ contract TokenV1 {
         write legacy = before + amount
         token.issue_untracked(to, amount)
     }
-    pub fn mint(to: Address, amount: i128, caller: Address) {
-        check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
+    fn only_role(caller: Address, role: Symbol) {
+        check is_some(has_role(caller, role)) else AccessControlError.Unauthorized
         auth caller
+    }
+    pub fn mint(to: Address, amount: i128, caller: Address) {
+        only_role(caller, 'minter')
         issue_legacy(to, amount)
     }
     pub fn burn(from: Address, amount: i128) {
@@ -56,8 +59,7 @@ contract TokenV1 {
         write legacy = total_supply() - amount
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
-        auth operator
+        only_role(operator, 'manager')
         upgrade new_wasm_hash
     }
 }

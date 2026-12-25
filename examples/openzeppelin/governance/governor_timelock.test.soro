@@ -14,3 +14,54 @@ test "local::queued cancellation reports the timelock failure first" {
     mock(lock, 'cancel', [hash, self], error(4002))
     assert cancel(targets, functions, args, hash, proposer) fails 4002
 }
+
+test "local::only the timelock executes a queued proposal" {
+    mock auth
+    let proposer = address(1)
+    let lock = address(2)
+    let token = address(3)
+    let voter = address(5)
+    let targets = [address(4)]
+    let functions = ['run']
+    let args = [[42]]
+    let hash = hex("58e4df5aab6849eb00312d960890fb1710e028c74e5311c740b2362ff3de5353")
+    let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
+    ledger(100, 0u64)
+    init(token, lock, 10, 100, 100u128, 500u128)
+    mock call Votes(token).get_votes_at_checkpoint(proposer, 99) => 100u128
+    let id = propose(targets, functions, args, "Set value proposal", proposer)
+    ledger(111, 0u64)
+    mock call Votes(token).get_votes_at_checkpoint(voter, 110) => 600u128
+    assert cast_vote(id, 1, "", voter) == 600u128
+    assert queue(targets, functions, args, hash, 300, voter) fails ProposalNotSuccessful
+    ledger(211, 0u64)
+    assert execute(targets, functions, args, hash, lock) fails ProposalNotQueued
+    mock(lock, 'schedule', [self, 'execute', (targets, functions, args, hash, lock), zero, hash, 89, self], zero)
+    assert queue(targets, functions, args, hash, 300, voter) == id
+    assert events == [ProposalQueued(id, 300)]
+    assert proposal_state(id) == ProposalState.Queued
+    assert fails(execute(targets, functions, args, hash, voter)) != unit
+    mock(address(4), 'run', [42], 7)
+    assert execute(targets, functions, args, hash, lock) == id
+    assert events == [ProposalExecuted(id)]
+    assert proposal_state(id) == ProposalState.Executed
+}
+
+test "local::cancelling a queued proposal cancels its timelock operation" {
+    mock auth
+    let proposer = address(1)
+    let lock = address(2)
+    let hash = hex("0000000000000000000000000000000000000000000000000000000000000000")
+    init(address(3), lock, 1, 10, 0u128, 1u128)
+    let targets = [address(4)]
+    let functions = ['run']
+    let args = [[]]
+    let id = get_proposal_id(targets, functions, args, hash)
+    store('Persistent', ['Proposal', id], ProposalCore(proposer: proposer, vote_snapshot: 1, vote_end: 11, state: ProposalState.Queued))
+    store('Persistent', ['OperationID', id], hash)
+    assert fails(cancel(targets, functions, args, hash, address(9))) != unit
+    mock call Lock(lock).cancel(hash, self) => unit
+    assert cancel(targets, functions, args, hash, proposer) == id
+    assert events == [ProposalCancelled(id)]
+    assert proposal_state(id) == ProposalState.Canceled
+}

@@ -4,31 +4,17 @@ contract Airdrop {
     use "openzeppelin/merkle_distribution"
     use "stellar/token"
     struct Receiver { index: u32, address: Address, amount: i128 }
-    instance root: Bytes32 key ['Root']
-    persistent claimed[id: u32]: bool key ['Claimed', id]
     instance asset: Address key ['TokenAddress']
     init(root_hash: Bytes32, token: Address, funding_amount: i128, funding_source: Address) {
-        write root = root_hash
-        emit SetRoot(bytes(root_hash))
+        set_root(root_hash)
         write asset = token
         call Token(token).transfer(funding_source, self, funding_amount)
     }
-    pub fn is_claimed(index: u32) -> bool {
-        let stored = read claimed[index]
-        if is_some(stored) { extend claimed[index] to 518400 threshold 501120 }
-        return stored ?? false
-    }
-    view fn branch(hash: Bytes32, sibling: Bytes32, i: u32) -> Bytes32 {
-        return sha256(if hash < sibling { concat(bytes(hash), bytes(sibling)) }
-            else { concat(bytes(sibling), bytes(hash)) })
-    }
+    pub fn is_claimed(index: u32) -> bool { return claimed(index) }
     pub fn claim(index: u32, receiver: Address, amount: i128, proof: [Bytes32]) {
-        let expected = read root else RootNotSet
-        check !is_claimed(index) else IndexAlreadyClaimed
-        let leaf = sha256(interop::to_xdr(Receiver(index: index, address: receiver, amount: amount)))
-        check fold(proof, leaf, branch) == expected else InvalidProof
-        write claimed[index] = true
-        emit SetClaimed(index)
+        let expected = unclaimed_root(index)
+        let leaf = Receiver(index: index, address: receiver, amount: amount)
+        claim_leaf(expected, index, interop::to_xdr(leaf), proof)
         call Token(read asset else trap).transfer(self, receiver, amount)
     }
 }
