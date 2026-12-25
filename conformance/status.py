@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from statistics import median
 import subprocess
+import sys
 
 from benchmark import BLEND, benchmark, blend_measurements
 from build_times import SNAPSHOT, summarize
@@ -73,6 +74,9 @@ def native_calls():
     print("Native calls", len(calls), "entry points", len(worst))
     return calls, worst
 
+
+if len(sys.argv) != 1:
+    raise SystemExit("Usage: python3 conformance/status.py (reads target/replay-{stellar,oz}.jsonl)")
 
 modules, counts, cpu, memory = {}, {}, {}, {}
 artifacts, core = {}, {}

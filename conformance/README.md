@@ -57,7 +57,8 @@ subset of `custom`. `sha256` pairs an ordered list of Soro module hashes
 with the Rust file hash. Replay measures production modules before test adaptations
 and writes `target/replay-{stellar,oz}.jsonl` after each suite passes. Each
 version 1 record contains a zero-based `sequence`, `case`, `full` and `sha256`
-(both pairs Soro first).
+(both pairs Soro first). Replay clears every selected journal before building.
+`status.py` takes no arguments and requires both files.
 The `wasm_sizes` helper returns one version 1 JSON object with a `modules`
 array in argument order. Status rebuilds production modules, verifies the
 hashes against replay and Blend execution, and checks the overlapping Stellar

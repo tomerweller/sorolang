@@ -3,15 +3,38 @@ from hashlib import sha256
 import json
 from pathlib import Path
 from statistics import median
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+import replay
 from sizes import build_tools, compile_module, measure, replay_sizes
 from upstream import ROOT, REPOS, STELLAR_MODULES
 
 
 class Sizes(unittest.TestCase):
+    def test_replay_invalidates_selected_suites_before_build(self):
+        with TemporaryDirectory() as folder, patch.object(replay, "ROOT", Path(folder)), \
+                patch.object(replay, "OUT", Path(folder) / "target/reference"), \
+                patch.object(replay, "run", side_effect=RuntimeError("build failed")):
+            paths = {key: Path(folder) / f"target/replay-{key}.jsonl" for key in REPOS}
+            (Path(folder) / "target").mkdir()
+            for args in ([], ["oz", "stellar"], ["stellar", "--rebuild-reference"]):
+                for path in paths.values():
+                    path.write_text("stale\n")
+                with self.assertRaisesRegex(RuntimeError, "build failed"):
+                    replay.main(args)
+                for key, path in paths.items():
+                    self.assertEqual(path.exists(), key not in (args or REPOS))
+
+    def test_status_rejects_legacy_log(self):
+        result = subprocess.run([sys.executable, ROOT / "conformance/status.py", "target/replay.log"],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Usage: python3 conformance/status.py", result.stderr)
+
     def test_replay_records(self):
         record = dict(version=1, sequence=0, case="increment", full=[81, 82], sha256=["a"*64, "b"*64])
         line = json.dumps(record) + "\n"

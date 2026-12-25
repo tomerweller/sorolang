@@ -557,18 +557,25 @@ def inventory(tree, key, results):
     return "\n".join(lines) + "\n"
 
 
-if __name__ == "__main__":
-    os.chdir(ROOT)
-    OUT.mkdir(parents=True, exist_ok=True)
-    run("cargo", "build", "--locked")
+def main(args):
     flags = {"--update", "--rebuild-reference"}
-    update = "--update" in sys.argv[1:]
-    rebuild_reference = "--rebuild-reference" in sys.argv[1:]
-    for key in [arg for arg in sys.argv[1:] if arg not in flags] or REPOS:
+    update = "--update" in args
+    rebuild_reference = "--rebuild-reference" in args
+    suites = [arg for arg in args if arg not in flags] or REPOS
+    outputs = {}
+    for key in suites:
         if key not in REPOS:
             raise SystemExit(f"Unknown replay suite: {key}")
-        evidence = ROOT / f"target/replay-{key}.jsonl"
+        if key in outputs:
+            raise SystemExit(f"Duplicate replay suite: {key}")
+        outputs[key] = ROOT / f"target/replay-{key}.jsonl"
+    # A failed build or interrupted first suite must not leave stale evidence
+    # for any other suite requested by this command.
+    for evidence in outputs.values():
         evidence.unlink(missing_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    run("cargo", "build", "--locked")
+    for key, evidence in outputs.items():
         if key == "oz":
             oz_upgrade.prepare(rebuild_reference)
         with tempfile.TemporaryDirectory(dir=OUT) as tmp:
@@ -589,3 +596,8 @@ if __name__ == "__main__":
             elif report != path.read_text():
                 raise SystemExit(f"{key}: upstream coverage changed; review before --update")
             evidence.write_text("".join(json.dumps(row) + "\n" for row in sizes))
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    main(sys.argv[1:])
