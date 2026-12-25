@@ -164,15 +164,17 @@ SORO_METER_EVIDENCE="$dir/native-costs.jsonl" \
 ```
 
 `SORO_METER_EVIDENCE` selects a fresh output file per test command. The
-[paired meter](../src/test_runner/meter/evidence.rs) writes version 1 JSONL
+[paired meter](../src/test_runner/meter/evidence.rs) writes version 2 JSONL
 in suite and scenario order, independent of worker scheduling. Each line
 has a `version`, zero-based `sequence` and `kind`:
 
-- `inventory` identifies the profile, strict mode, filters and ordered
-  modules. It records both protocols and SHA-256 hashes, companion
+- `inventory` identifies the host version, reference profile, strict mode,
+  filters and ordered modules. It records the upstream revision, both
+  module protocols and SHA-256 hashes, companion
   implementations, AMM and protocol sizes and any isolated linker probes.
 - `call` identifies the case, scenario, ordinal, deployment flag, method
-  and both active implementations. It includes `costs.soro`, `costs.sdk`,
+  and both active implementations. It includes both host observations,
+  `costs.soro`, `costs.sdk`,
   any callback envelope or factory child, and the disposition. `CPU_ONLY`
   identifies the default comparison. Strict comparisons count `EXACT` and
   `APPROVED_DIFFERENCE` separately. The latter retain their real ordinals.
@@ -195,6 +197,11 @@ for standalone native, strict and supplemental Stellar and OpenZeppelin runs.
 It checks the Votes SDK facade against `votes.sha256`, the AMM and Governor
 SDKs against their marker manifests by profile, and Pulse and Beam against
 their pinned release hashes. PageBook uses the supplied SDK file.
+Rust reads `contractenvmetav0` from both WASMs. The reader checks native
+protocols independently: 30 for Stellar, 28 for its Groth16 and Privacy
+Pools contracts and OpenZeppelin, and 26 for the v1 upgrade companion.
+Each side must report positive CPU, memory and total fee, including for
+probes and failed calls. Zero is valid for unused resources such as rent.
 
 [Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites,
 the Votes facade and the protocol-26 v1 companion. The v1 entry in
@@ -204,9 +211,40 @@ Verify changes to these hashes against the production sources at the listed
 protocols. Strict upgrade scenarios must use the expected implementation
 on each side of the upgrade, and every modular account trace must include
 its callback and the surrounding probe costs.
-Console output is for people. These journals cover costs and inventory; the host
-comparisons and dedicated [decision checks](PARITY.md) remain required for
-inputs, outcomes, effects and rollback.
+
+### Reading a paired invocation
+
+`soro` and `sdk` each contain `inputs` with the target contract ID, ledger
+number, timestamp, ledger protocol, CPU and memory limits, argument vector
+and queued mocks. Limits are `null` for the unlimited Arkworks and fuzzing
+fixtures only. `exceeded` records CPU, memory, shadow CPU and shadow memory
+before budget reset. `expected` holds the right-hand side of a direct test
+assertion or the invocation requirement (`success`, `failure`, or `test`
+for a try-call whose result the scenario handles). `outcome` and `success`
+record the host result. Both hosts must satisfy the scenario assertions.
+
+Binary values use base64 XDR. Arguments are a vector `ScVal`; each mock
+is a vector of target, method, arguments and result. `auth` contains ordered
+`[ScAddress, SorobanAuthorizedInvocation]` pairs and `events` contains
+ordered vectors of emitter, topics and data. Each `before` and `after`
+snapshot contains `[LedgerKey, ScVal, live-until]` storage entries and
+`[SHA-256, live-until]` code entries. These are the logical snapshots used
+by the differential test: the root code key is `null`, the root executable
+in the instance and deployment authorization is zeroed, and validated
+upgrade destinations use the Soro role. Both actual upgrade arguments are
+retained. On failure the reader requires `rollback`, unchanged snapshots,
+no upgrade and no committed events. The modular account observation
+describes the `protected` envelope; `costs` measures its validated callback
+and `probe` measures the envelope.
+
+The [observation checker](paired_observations.py) independently constructs
+the arguments, mock responses, ledger settings and outcomes for the two
+[approved scenarios](PARITY.md). Their `decision` also retains a separate
+observation and cost vector for the Soro root read or the Rust run with
+400 million CPU. These diagnostics do not count as paired calls. The
+exhausted deposit's mock authorization leaves one temporary nonce. The
+journal records it separately and checks it against the successful side
+while requiring rollback of all contract data and code.
 
 The call inventory uses the earlier approved version 1 journals from the
 paired meter work at `b5934b17`. Strict and native runs share one sequence

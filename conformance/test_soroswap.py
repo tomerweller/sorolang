@@ -10,7 +10,8 @@ from unittest.mock import patch
 import soroswap
 import soroswap_rustc
 from check_soroswap import CREATE, PAIR, PROFILES, TRADE_PAIR, check, compare, frozen_limits
-from paired_artifacts import soro_hashes
+from paired_artifacts import revision, soro_hashes
+from paired_fixtures import linker, observations
 
 
 class SoroswapCosts(unittest.TestCase):
@@ -28,23 +29,24 @@ class SoroswapCosts(unittest.TestCase):
             for case, hashes in pins.items():
                 protocol = 22 if case == "soroswap_library" else 20
                 modules[case] = dict(case=case, suite="amm", protocol=protocol, sdk_protocol=protocol,
+                                     revision=revision("amm", case),
                                      soro=roots[case], sdk=hashes[i], full=[10, 12], core=[8, 9],
                                      companion=None)
-            rows.append(dict(kind="inventory", profile=profile, strict=True, filter="soroswap_",
+            rows.append(dict(kind="inventory", host="30.0.1", profile=profile, strict=True, filter="soroswap_",
                              local=None, modules=list(modules.values())))
             traces = {}
             for key, vector in ceilings.items():
                 tag, case, *fields = shlex.split(key)
                 costs = dict(soro=vector, sdk=vector)
                 if tag == "LINKER_COST":
-                    modules[case]["linker"] = dict(method=fields[0], outcome=fields[1], costs=costs)
+                    modules[case]["linker"] = linker(costs)
                     continue
                 name, ordinal, method = fields
                 child = dict(pair=roots[PAIR], prior=4095, instance=518400, code=518400) if key == CREATE else None
                 traces.setdefault((case, name), []).append(dict(
                     kind="call", case=case, scenario=name, ordinal=int(ordinal[1:]), method=method,
                     deployment=tag == "CONSTRUCTOR", implementations=[roots[case], pins[case][i]],
-                    child=child, costs=costs, probe=None, disposition="EXACT"))
+                    child=child, costs=costs, probe=None, disposition="EXACT", **observations()))
             rows.extend(row for trace in traces.values() for row in trace)
             rows.append(dict(kind="summary", calls=176, constructors=18, approved=0, regressions=0))
             for rust in (False, True):
@@ -55,7 +57,7 @@ class SoroswapCosts(unittest.TestCase):
             path, trade = Path(tmp) / "costs", Path(tmp) / "trades"
 
             def validate():
-                path.write_text("".join(json.dumps(dict(version=1, sequence=j, **row)) + "\n"
+                path.write_text("".join(json.dumps(dict(version=2, sequence=j, **row)) + "\n"
                                         for j, row in enumerate(rows)))
                 trade.write_text("".join(json.dumps(row) + "\n" for row in trades))
                 return check(path, trade)

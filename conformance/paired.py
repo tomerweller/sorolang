@@ -1,4 +1,4 @@
-"""Read and check version 1 of the paired meter's ordered JSONL journal."""
+"""Read and check version 2 of the paired meter's ordered JSONL journal."""
 import argparse
 from dataclasses import dataclass, fields, is_dataclass
 from functools import cache
@@ -10,12 +10,9 @@ from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
 from paired_artifacts import VOTES, check_artifacts, unique
+from paired_observations import (DEPOSIT, LIQUIDITY, LINKER_ERROR, Decision, Observation,
+                                 check_decision, check_pair, digest, encoded, require, vec)
 from upstream import ROOT
-
-
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
 
 
 def decode(cls, value):
@@ -27,29 +24,29 @@ def decode(cls, value):
     if get_origin(cls) is list:
         require(type(value) is list, f"expected {cls}")
         return [decode(get_args(cls)[0], v) for v in value]
+    if get_origin(cls) is tuple:
+        types = get_args(cls)
+        require(type(value) is list and len(value) == len(types), f"expected {cls}")
+        return tuple(decode(t, v) for t, v in zip(types, value, strict=True))
     if is_dataclass(cls):
         schema = {f.name: f.type for f in fields(cls)}
         require(type(value) is dict and value.keys() == schema.keys(), f"invalid {cls.__name__} fields")
         return cls(**{k: decode(t, value[k]) for k, t in schema.items()})
-    require(type(value) is cls, f"expected {cls.__name__}, got {value!r}")
+    if type(value) is not cls:
+        raise ValueError(f"expected {cls.__name__}, got {value!r}")
     if cls is int:
         require(0 <= value < 2**63, f"invalid counter {value}")
     return value
 
 
-def records(path):
+def records(path, version=1):
     with path.open(encoding="utf-8") as file:
         for i, line in enumerate(file):
             require(line.endswith("\n"), f"{path}: truncated line {i + 1}")
             row = json.loads(line, object_pairs_hook=unique)
-            require(type(row) is dict and decode(int, row.pop("version", None)) == 1,
+            require(type(row) is dict and decode(int, row.pop("version", None)) == version,
                     f"{path}: invalid version at line {i + 1}")
             yield row
-
-
-def digest(value):
-    require(len(value) == 64 and set(value) <= set("0123456789abcdef"), f"invalid SHA-256: {value}")
-    return value
 
 
 @dataclass
@@ -59,6 +56,8 @@ class Costs:
 
     def check(self, label, dimensions=16):
         require(len(self.soro) == len(self.sdk) == len(RESOURCE_FIELDS), f"incomplete costs: {label}")
+        for values in (self.soro, self.sdk):
+            require(values[0] and values[1] and values[12], f"{label}: missing CPU, memory or fee")
         for i, (metric, a, b) in enumerate(zip(RESOURCE_FIELDS, self.soro, self.sdk, strict=True)):
             if i < dimensions:
                 require(a <= b, f"{label}: {metric} {a} exceeds {b}")
@@ -69,6 +68,8 @@ class Linker:
     method: str
     outcome: str
     costs: Costs
+    soro: Observation
+    sdk: Observation
 
 
 @dataclass
@@ -82,6 +83,7 @@ class Companion:
 @dataclass
 class Module(Companion):
     suite: str
+    revision: str
     sdk_protocol: int
     full: list[int] | None
     core: list[int] | None
@@ -91,6 +93,7 @@ class Module(Companion):
 
 @dataclass
 class Inventory:
+    host: str
     profile: str
     strict: bool
     filter: str
@@ -114,6 +117,9 @@ class Call:
     method: str
     deployment: bool
     implementations: list[str]
+    soro: Observation
+    sdk: Observation
+    decision: Decision | None
     costs: Costs
     probe: Costs | None
     child: Child | None
@@ -159,8 +165,6 @@ UPGRADES = {
         "__constructor grant_role grant_role grant_role mint burn total_supply upgrade total_supply "
         "burn balance balance migrate total_supply mint burn total_supply migrate",
 }
-DEPOSIT = ("privacy-pools/contract", "local::later deposits fit the stock budget", 2, "deposit")
-LIQUIDITY = ("aquarius_calculator", "test_out_of_fuel", 3, "get_liquidity")
 APPROVALS = {
     DEPOSIT: "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3",
     LIQUIDITY: "01972d66068825157dd553a14efefee157c560437e829f41b8ae3c8af31dcef6",
@@ -273,11 +277,12 @@ def expected_calls(trace, strict):
 
 
 def check_modules(inventory, expected):
+    require(inventory.host == "30.0.1", "wrong meter host")
     require([(m.suite, m.case) for m in inventory.modules] == expected, "wrong module inventory")
     targets = {}
     for m in inventory.modules:
         require(m.case not in targets and m.protocol and m.sdk_protocol, f"invalid module {m.case}")
-        require(not inventory.strict or m.protocol == m.sdk_protocol, f"protocol mismatch: {m.case}")
+        require(m.protocol == m.sdk_protocol, f"protocol mismatch: {m.case}")
         targets[m.case] = [[digest(m.soro), digest(m.sdk)]]
         companion = COMPANIONS.get(m.case) if inventory.strict else None
         if companion:
@@ -304,6 +309,10 @@ def check_modules(inventory, expected):
             require((m.linker.method, m.linker.outcome) == ("_", "WasmVm(UnexpectedSize)"),
                     f"wrong linker result: {m.case}")
             m.linker.costs.check(m.case + " linker")
+            check_pair(m.linker, (m.case, "_"))
+            probe = m.linker.soro
+            require(probe.inputs.args == encoded(vec()) and not probe.auth
+                    and probe.outcome == encoded(LINKER_ERROR), f"wrong linker observation: {m.case}")
     return targets
 
 
@@ -326,6 +335,8 @@ def check_roles(calls, targets):
     for i, call in enumerate(calls):
         pair = pairs[0] if i < switch else pairs[1]
         require(pair[0] != pair[1] and call.implementations == pair, f"wrong implementation {call.identity}")
+        upgrade = pairs[1] if len(pairs) == 2 and call.method == "upgrade" else None
+        check_pair(call, call.identity, deployment=call.deployment, upgrade=upgrade, approved=call.identity in APPROVALS)
 
 
 def check_run(run, expected, scenarios):
@@ -356,6 +367,7 @@ def check_run(run, expected, scenarios):
         if call.child:
             require(call.case == "soroswap_factory" and call.method == "create_pair", f"unexpected child {label}")
             digest(call.child.pair)
+        require((call.decision is not None) == (label in required), f"wrong decision coverage {label}")
         if label in required:
             require(call.disposition == "APPROVED_DIFFERENCE" and call.implementations[1] == APPROVALS[label]
                     and not call.deployment, f"wrong approved difference {label}")
@@ -381,6 +393,7 @@ def check_run(run, expected, scenarios):
         trace = [(c.deployment, c.method) for c in traces[key[:2]]]
         expected_trace = [(i == 0, op) for i, op in enumerate(APPROVED_TRACES[key]) if i or inv.strict]
         require(trace == expected_trace, f"wrong approved trace: {key}")
+        check_decision(key, traces[key[:2]])
     if inv.local:
         require((inv.filter, inv.local) in traces, "missing local comparison")
     constructors = sum(c.deployment for c in run.calls)
@@ -392,7 +405,7 @@ def check_run(run, expected, scenarios):
 def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, local=None, root=ROOT,
               native_artifacts=None):
     expected, scenarios = expected_inventory(suites, selection, root, strict, local)
-    rows = iter(enumerate(records(path)))
+    rows = iter(enumerate(records(path, version=2)))
 
     def next_record():
         i, row = next(rows, (None, None))

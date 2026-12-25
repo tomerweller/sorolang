@@ -10,7 +10,7 @@ pub(super) mod children;
 #[cfg(test)]
 mod deposits;
 #[cfg(test)]
-mod evidence;
+pub(super) mod evidence;
 #[cfg(test)]
 use evidence::{Comparison, Costs, Disposition, Journal, Record, Row};
 #[cfg(test)]
@@ -59,6 +59,12 @@ pub(super) struct Snapshot {
 }
 
 pub(super) struct Call {
+    #[cfg(test)]
+    pub expectation: (usize, String),
+    #[cfg(test)]
+    pub inputs: evidence::Inputs,
+    #[cfg(test)]
+    pub exceeded: [bool; 4],
     #[cfg(test)]
     pub nested: Vec<children::Nested>,
     #[cfg(test)]
@@ -1004,18 +1010,11 @@ fn compare_trace_at(
             continue;
         }
         let measured = Costs {
-            soro: costs(x.resources.as_ref().expect("missing Soro meter")),
-            sdk: costs(y.resources.as_ref().expect("missing SDK meter")),
+            soro: evidence::measured(x.resources.as_ref().expect("missing Soro meter")),
+            sdk: evidence::measured(y.resources.as_ref().expect("missing SDK meter")),
         };
         assert_eq!([x.cpu, y.cpu], [measured.soro[0], measured.sdk[0]]);
-        let mut row = Row::new(
-            case,
-            name,
-            i,
-            x,
-            y.implementation.as_ref().expect("SDK code"),
-            measured,
-        );
+        let mut row = Row::new(case, name, i, x, y, measured);
         if x.callback.is_some() || y.callback.is_some() {
             let (Some(left), Some(right)) = (&x.callback, &y.callback) else {
                 panic!("asymmetric callback trace");
@@ -1024,8 +1023,8 @@ fn compare_trace_at(
             row.method = "__check_auth".into();
             row.probe = Some(row.costs);
             row.costs = Costs {
-                soro: costs(left),
-                sdk: costs(right),
+                soro: evidence::measured(left),
+                sdk: evidence::measured(right),
             };
         }
         if !strict {
@@ -1114,27 +1113,29 @@ fn compare_inventory(
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let reference_protocol = wasm_protocol(&rust)
                 .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
-            let (protocol, soro) = match compile_contract(contract.clone(), reference_protocol) {
-                Ok(soro) => (reference_protocol, soro),
+            let soro = match compile_contract(contract, reference_protocol) {
+                Ok(soro) => soro,
                 Err(error) => {
-                    if strict {
-                        let compile_err = input.diagnostic(error);
-                        gaps.push(format!(
-                            "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
-                        ));
-                    }
-                    (
-                        input.protocol,
-                        compile_contract(contract, input.protocol).unwrap(),
-                    )
+                    let compile_err = input.diagnostic(error);
+                    gaps.push(format!(
+                        "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
+                    ));
+                    continue;
                 }
             };
+            let protocol = wasm_protocol(&soro.wasm)
+                .unwrap_or_else(|e| panic!("{case}: invalid Soro protocol: {e}"));
+            if protocol != reference_protocol {
+                gaps.push(format!("{case}: protocol mismatch"));
+                continue;
+            }
             let case_idx = prepared.len();
             let hash = abi::sha256(&rust);
             children::oz_upgrade::check_pair(case, &hash, &soro.wasm);
             let mut module = evidence::Module {
                 suite: (*inventory).into(),
                 case: (*case).into(),
+                revision: evidence::revision(inventory, case),
                 protocol,
                 sdk_protocol: reference_protocol,
                 soro: abi::sha256(&soro.wasm),
@@ -1160,9 +1161,6 @@ fn compare_inventory(
                 }
             }
             if strict {
-                if protocol == reference_protocol && wasm_protocol(&soro.wasm) != Ok(protocol) {
-                    gaps.push(format!("{case}: protocol mismatch"));
-                }
                 match abi::check_inventory(case, &soro, &rust, &hash, root, protocol, profile) {
                     Ok(linker) => module.linker = linker,
                     Err(message) => gaps.push(format!("{case}: {message}")),
@@ -1228,6 +1226,7 @@ fn compare_inventory(
         "no matching local comparison"
     );
     journal.write(Record::Inventory {
+        host: soroban_env_host::VERSION.pkg,
         profile,
         strict,
         filter,

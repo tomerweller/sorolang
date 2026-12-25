@@ -7,9 +7,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from paired import (APPROVALS, DEPOSIT, NATIVE, ROOT, VOTES, call_inventory, expected_calls,
+from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, VOTES, call_inventory, expected_calls,
                     expected_inventory, read_runs)
-from paired_artifacts import REFLECTOR, marker_hashes, soro_hashes
+from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
+from paired_fixtures import linker as probe, observation, observations
+from paired_observations import (EXHAUSTED, POOL, ROOT as MERKLE_ROOT, STOCK, TRACES, VOID,
+                                 addr, deposit_instance, encoded, opaque, u32, vec)
 
 
 class CallInventory(unittest.TestCase):
@@ -45,9 +48,10 @@ class PairedEvidence(unittest.TestCase):
             ("counter", "counter::one"): ["@", "sum"],
         }))
         self.module = dict(suite="stellar", case=self.case, protocol=30, sdk_protocol=30,
+                           revision=revision("stellar", self.case),
                            soro="a" * 64, sdk="b" * 64, full=None, core=None, companion=None, linker=None)
         self.rows = [
-            dict(kind="inventory", profile="reference", strict=True, filter=self.case,
+            dict(kind="inventory", host="30.0.1", profile="reference", strict=True, filter=self.case,
                  local=None, modules=[self.module]),
             self.call(0, "__constructor"), self.call(1, "sum"), self.call(2, "sum"),
             dict(kind="summary", calls=3, constructors=1, approved=0, regressions=0),
@@ -63,10 +67,11 @@ class PairedEvidence(unittest.TestCase):
         return dict(kind="call", case=self.case, scenario="alloc::test::space # · and punctuation",
                     ordinal=index, method=method, deployment=index == 0,
                     implementations=[self.module["soro"], self.module["sdk"]],
-                    costs=dict(soro=[1] * 16, sdk=[2] * 16), probe=None, child=None, disposition="EXACT")
+                    costs=dict(soro=[1] * 16, sdk=[2] * 16), probe=None, child=None, disposition="EXACT",
+                    **observations())
 
     def lines(self):
-        return [json.dumps(dict(version=1, sequence=i, **row)) + "\n"
+        return [json.dumps(dict(version=2, sequence=i, **row)) + "\n"
                 for i, row in enumerate(self.rows)]
 
     def read(self, lines=None, suites=NATIVE):
@@ -100,6 +105,7 @@ class PairedEvidence(unittest.TestCase):
         scenario = self.case + "::package_votes::checkpoint"
         self.enterContext(patch.dict(call_inventory(), {(VOTES, scenario): ["@", "sum", "sum"]}))
         self.suite(self.case, scenario)
+        self.module.update(protocol=28, sdk_protocol=28)
         self.module["companion"] = dict(case=VOTES, protocol=28, soro="c" * 64, sdk="d" * 64)
         for row in self.rows[1:-1]:
             row.update(case=VOTES, scenario=scenario, implementations=["c" * 64, "d" * 64])
@@ -120,15 +126,16 @@ class PairedEvidence(unittest.TestCase):
                 wasm = self.root / "target/reference/matched/pagebook/reference.wasm"
                 wasm.parent.mkdir(parents=True)
                 wasm.write_bytes(b"local SDK")
-                protocol, left, sdk = 30, "a" * 64, sha256(wasm.read_bytes()).hexdigest()
+                protocol, left, sdk = 27, "a" * 64, sha256(wasm.read_bytes()).hexdigest()
             else:
                 protocol, left = soro[case]
                 if case in REFLECTOR:
                     sdk = REFLECTOR[case]
                 else:
                     sdk, = marker_hashes(directory, case.partition("_")[0])[case]
-                    linker = dict(method="_", outcome="WasmVm(UnexpectedSize)", costs=self.rows[1]["costs"])
+                    linker = probe(self.rows[1]["costs"])
             self.module.update(case=case, suite=suite, protocol=protocol, sdk_protocol=protocol, soro=left,
+                               revision=revision(suite, case),
                                sdk=sdk, full=[10, 20], core=[8, 9], linker=linker)
             for row in self.rows[1:-1]:
                 row.update(case=case, implementations=[left, sdk])
@@ -265,6 +272,7 @@ class PairedEvidence(unittest.TestCase):
         scenario = self.case + "::test::test_mint_between_upgrade_and_migrate"
         self.suite(self.case, scenario)
         self.module["case"] = self.rows[0]["filter"] = self.case
+        self.module.update(protocol=28, sdk_protocol=28)
         self.module["companion"] = dict(case="examples/upgradeable/v1", protocol=26,
                                         soro="c" * 64, sdk="d" * 64)
         methods = ["__constructor", "grant_role", "grant_role", "grant_role", "upgrade",
@@ -272,6 +280,8 @@ class PairedEvidence(unittest.TestCase):
         v1, v2 = ["c" * 64, "d" * 64], ["a" * 64, "b" * 64]
         self.rows[1:-1] = [dict(self.call(i, method), scenario=scenario, implementations=v1 if i < 5 else v2)
                            for i, method in enumerate(methods)]
+        for side, code in zip(("soro", "sdk"), v2):
+            self.rows[5][side]["inputs"]["args"] = encoded(vec(opaque(13, bytes.fromhex(code))))
         self.rows[-1]["calls"] = len(methods)
         self.reject_substitutions(self.module)
         self.reject_substitutions(self.module["companion"])
@@ -289,7 +299,7 @@ class PairedEvidence(unittest.TestCase):
         a, b, c, d, e = self.lines()
         for lines in ([], [a, b, c, d], [a, b, d, c, e], [a, b, c, c, d, e],
                       [a, b, c, d, e, e], [a, b, c, d, e.rstrip()],
-                      [a.replace('"version": 1', '"version": 2'), b, c, d, e],
+                      [a.replace('"version": 2', '"version": 1'), b, c, d, e],
                       [a, b, c.replace('"ordinal": 1', '"ordinal": 1, "ordinal": 1'), d, e]):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 self.read(lines)
@@ -323,6 +333,41 @@ class PairedEvidence(unittest.TestCase):
                         self.read()
                 values[counter] = 1
 
+    def test_missing_measurements_and_false_provenance(self):
+        for side in ("soro", "sdk"):
+            for counter in (0, 1, 12):
+                values = self.rows[2]["costs"][side]
+                original = values[counter]
+                values[counter] = 0
+                with self.subTest(side=side, counter=counter), self.assertRaisesRegex(ValueError, "missing"):
+                    self.read()
+                values[counter] = original
+        for obj, key, bad in [(self.rows[0], "host", "31"), (self.module, "revision", "0" * 40),
+                              (self.rows[2]["sdk"], "rollback", True),
+                              (self.rows[2]["sdk"], "outcome", encoded(addr(2))),
+                              (self.rows[2]["soro"]["inputs"], "args", encoded(vec(addr(1)))),
+                              (self.rows[2]["soro"]["inputs"], "limits", None),
+                              (self.rows[2]["soro"]["after"], "storage", []),
+                              (self.rows[2]["soro"]["after"], "code", [[None, 4094]])]:
+            old = obj[key]
+            obj[key] = bad
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                self.read()
+            obj[key] = old
+        for protocol in (1, 28, 31):
+            self.module.update(protocol=protocol, sdk_protocol=protocol)
+            with self.assertRaisesRegex(ValueError, "wrong native protocol"):
+                self.read()
+
+    def test_agreement_on_failed_rollback_is_still_a_failure(self):
+        for side in ("soro", "sdk"):
+            self.rows[2][side] = observation(success=False, outcome=u32(2) + u32(0) + u32(1))
+        self.read()
+        for side in ("soro", "sdk"):
+            self.rows[2][side]["after"]["code"][0][1] += 1
+        with self.assertRaisesRegex(ValueError, "failed rollback"):
+            self.read()
+
     def test_envelope_is_required_and_gated_separately(self):
         self.case = "modular_account"
         self.suite(self.case, "modular_account::test::test")
@@ -347,25 +392,112 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "callback sequence"):
             self.read()
 
-    def test_approved_deposit_is_required_and_does_not_cover_the_first(self):
+    def deposit(self):
         self.case, scenario, _, method = DEPOSIT
         self.suite(self.case, scenario)
-        self.module.update(case=self.case, sdk=APPROVALS[DEPOSIT])
+        self.module.update(case=self.case, sdk=APPROVALS[DEPOSIT], protocol=28, sdk_protocol=28)
         self.rows[0].update(filter=self.case, local=scenario)
         self.rows[1:4] = [dict(self.call(i, op), scenario=scenario)
                           for i, op in enumerate(("__constructor", method, method))]
-        self.rows[3]["disposition"] = "APPROVED_DIFFERENCE"
+        for row, (args, mocks, result) in zip(self.rows[1:4], TRACES[DEPOSIT], strict=True):
+            for side in ("soro", "sdk"):
+                row[side] = observation(args=args, outcome=result)
+                row[side]["inputs"]["mocks"] = list(map(encoded, mocks))
+                if mocks:
+                    inv = u32(0) + POOL[4:] + opaque(15, b"deposit")[4:] + args[8:] + u32(0)
+                    row[side]["auth"] = [[encoded(addr(6)[4:]), encoded(inv)]]
+        last = self.rows[3]
+        nonce = [encoded(u32(6) + addr(6)[4:] + u32(21) + bytes(12)), encoded(VOID), 6_311_999]
+        instance = list(deposit_instance())
+        before = [[encoded(addr(i)), encoded(VOID), 4095] for i in (3, 6)] + observation()["before"]["storage"]
+        for side in ("soro", "sdk"):
+            self.rows[2][side]["after"]["storage"] = deepcopy(before)
+            last[side]["before"]["storage"] = deepcopy(before)
+        last["soro"]["after"]["storage"] = before[:2] + [nonce, instance]
+        last["sdk"].update(expected=encoded(EXHAUSTED), outcome=encoded(EXHAUSTED), success=False, rollback=True,
+                           exceeded=[True, False, False, False], after=deepcopy(last["sdk"]["before"]))
+        root = observation(outcome=MERKLE_ROOT)
+        root.update(before=deepcopy(last["soro"]["after"]), after=deepcopy(last["soro"]["after"]))
+        last.update(disposition="APPROVED_DIFFERENCE", decision=dict(
+            method="get_merkle_root",
+            implementation=self.module["soro"], observation=root, costs=[1] * 16, recording_nonce=nonce))
+        last["costs"]["sdk"][0] = STOCK[0] + 1
         self.rows[-1]["approved"] = 1
+        self.read()
+        return last
+
+    def test_deposit_checks_both_actual_arguments_even_when_they_agree(self):
+        self.deposit()
+        for depositor, commitment in ((7, b"\1" + bytes(30) + b"\7"), (6, bytes(32))):
+            for row in self.rows[2:4]:
+                for side in ("sdk", "soro"):
+                    row[side]["inputs"]["args"] = encoded(vec(addr(depositor), opaque(13, commitment)))
+            with self.assertRaisesRegex(ValueError, "approved inputs"):
+                self.read()
+
+    def test_deposit_requires_rollback_auth_storage_root_and_budget(self):
+        row = self.deposit()
+        d = row["decision"]
+        for obj, field, bad in [
+            (d, "recording_nonce", None), (d["observation"], "outcome", encoded(VOID)),
+            (row["soro"], "expected", encoded(VOID)), (row["soro"], "auth", []),
+            (row["soro"]["after"], "storage", []), (row["sdk"], "success", True),
+            (row["sdk"], "rollback", False), (row["sdk"]["after"], "code", [[None, 4096]]),
+            (row["sdk"], "exceeded", [False] * 4), (row["sdk"], "outcome", encoded(u32(2) + bytes(8))),
+        ]:
+            old = obj[field]
+            obj[field] = bad
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.read()
+            obj[field] = old
+
+    def test_approved_deposit_is_required_and_does_not_cover_the_first(self):
+        self.deposit()
         self.rows[3]["costs"]["soro"][4] = 3  # Successful write after SDK budget exhaustion.
         self.read()
         self.rows[2]["costs"]["soro"][4] = 3
         with self.assertRaises(ValueError):
             self.read()
         self.rows[2]["costs"]["soro"][4] = 1
-        self.rows[3]["costs"]["soro"][0] = 2
+        self.rows[3]["costs"]["soro"][0] = self.rows[3]["costs"]["sdk"][0]
         with self.assertRaises(ValueError):
             self.read()
         self.rows.pop(3)
         self.rows[-1].update(calls=2, approved=0)
         with self.assertRaises(ValueError):
             self.read()
+
+    def test_approved_liquidity_requires_the_exact_pool_and_raised_reference(self):
+        self.case, scenario, _, _ = LIQUIDITY
+        self.suite(self.case, scenario, suite="amm")
+        for name in ("paired-soro.txt", "aquarius-markers.txt"):
+            (self.root / "conformance" / name).write_bytes((ROOT / "conformance" / name).read_bytes())
+        protocol, soro = soro_hashes(self.root / "conformance")[self.case]
+        self.module.update(case=self.case, suite="amm", revision=revision("amm", self.case),
+                           sdk=APPROVALS[LIQUIDITY], soro=soro, protocol=protocol, sdk_protocol=protocol,
+                           full=[10, 20], core=[8, 9], linker=probe(self.rows[1]["costs"]))
+        self.rows[0]["filter"] = self.case
+        methods = ["__constructor", "init_admin", "set_pools_plane", "get_liquidity", "get_pools_plane"]
+        self.rows[1:-1] = [dict(self.call(i, op), scenario=scenario) for i, op in enumerate(methods)]
+        for row, (args, mocks, result) in zip(self.rows[1:-1], TRACES[LIQUIDITY], strict=True):
+            for side in ("soro", "sdk"):
+                row[side] = observation(args=args, outcome=result)
+                row[side]["inputs"].update(mocks=list(map(encoded, mocks)), ledger=1, timestamp=1918465537)
+        row = self.rows[4]
+        raised = deepcopy(row["soro"])
+        raised["inputs"]["limits"][0] *= 4
+        row["sdk"].update(expected=encoded(EXHAUSTED), outcome=encoded(EXHAUSTED), success=False, rollback=True)
+        row.update(disposition="APPROVED_DIFFERENCE", decision=dict(
+            method="get_liquidity",
+            implementation=self.module["sdk"], observation=raised,
+            costs=[STOCK[0] + 1] + [1] * 15, recording_nonce=None))
+        self.rows[-1].update(calls=5, approved=1)
+        self.read(suites=("amm",))
+        raised["inputs"]["limits"][0] = STOCK[0]
+        with self.assertRaisesRegex(ValueError, "limits"):
+            self.read(suites=("amm",))
+        raised["inputs"]["limits"][0] *= 4
+        for obs in (row["soro"], row["sdk"], raised):
+            obs["inputs"]["mocks"] = []
+        with self.assertRaisesRegex(ValueError, "approved inputs"):
+            self.read(suites=("amm",))

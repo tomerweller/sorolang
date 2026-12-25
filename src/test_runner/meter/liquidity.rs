@@ -2,6 +2,7 @@
 //! pinned Rust contract exhausts its CPU budget on one upstream input. Soro
 //! finishes within it. See conformance/PARITY.md.
 use super::*;
+use evidence::{addr, xdr};
 
 const TEST: &str = "\"test_out_of_fuel\"";
 const METHOD: &str = "get_liquidity";
@@ -40,9 +41,18 @@ fn run(
             .with_budget(|b| b.reset_limits(cpu, LIMITS[1]))
             .unwrap();
         let id = test.current.clone();
-        let pools = test.vars["pools"].clone();
+        let [arg] = step.args[0].args[0].args.as_slice() else {
+            panic!("expected one pool vector");
+        };
+        let pools = test.eval(arg, false).unwrap();
         test.invoke(&id, Some(METHOD), &[pools], CallMode::Try)
             .unwrap();
+        let expected = if cpu == LIMITS[0] && abi::sha256(wasm) == SDK {
+            EXHAUSTED
+        } else {
+            vector(vec![u256(LIQUIDITY)]).unwrap()
+        };
+        test.calls.last_mut().unwrap().expectation.1 = xdr(&expected);
         test.h
             .with_budget(|b| b.reset_limits(LIMITS[0], LIMITS[1]))
             .unwrap();
@@ -54,6 +64,51 @@ fn run(
         test.calls
             .iter()
             .all(|c| c.implementation.as_ref() == Some(&expected))
+    );
+    let id = default_contract_id(&test.h).unwrap();
+    let pools = vector(vec![addr(3)]).unwrap();
+    let amounts = |values: &[u64]| {
+        vector(
+            values
+                .iter()
+                .map(|&lo| ScVal::U128(UInt128Parts { hi: 0, lo }))
+                .collect(),
+        )
+        .unwrap()
+    };
+    let row = vector(vec![
+        symbol("stable").unwrap(),
+        amounts(&[10, 5000, 1718230749, 5000, 1718230749]),
+        amounts(&[5157363573, 61817519211, 11875744570237, 5866985200]),
+    ])
+    .unwrap();
+    let get = xdr(&vector(vec![
+        addr(2),
+        symbol("get").unwrap(),
+        vector(vec![pools.clone()]).unwrap(),
+        vector(vec![row]).unwrap(),
+    ])
+    .unwrap());
+    assert_eq!(test.calls.len(), 5);
+    for (i, call) in test.calls.iter().enumerate() {
+        assert_eq!(call.id, id);
+        assert_eq!(
+            call.inputs.limits,
+            Some([if i == 3 { cpu } else { LIMITS[0] }, LIMITS[1]])
+        );
+        if i == 3 {
+            assert_eq!(call.args, std::slice::from_ref(&pools));
+            assert_eq!(call.inputs.mocks, std::slice::from_ref(&get));
+        } else {
+            assert!(call.success && call.inputs.mocks.is_empty());
+            assert_eq!(call.outcome, if i == 4 { addr(2) } else { ScVal::Void });
+        }
+    }
+    assert_eq!(test.calls[1].args, [addr(1)]);
+    assert_eq!(test.calls[2].args, [addr(1), addr(2)]);
+    assert_eq!(
+        (test.calls[3].ledger, test.calls[3].inputs.timestamp),
+        (1, 1918465537)
     );
     test.calls
 }
@@ -92,6 +147,10 @@ pub(super) fn compare(
     let answer = vector(vec![u256(LIQUIDITY)]).unwrap();
     assert_eq!((x.success, &x.outcome), (true, &answer));
     assert_eq!((y.success, &y.outcome), (false, &EXHAUSTED));
+    assert_eq!(x.inputs, y.inputs);
+    assert_eq!((&x.before, &x.before_code), (&y.before, &y.before_code));
+    assert_eq!(x.exceeded, [false; 4]);
+    assert_eq!(y.exceeded[1..], [false; 3]);
     // WASM stops before a charge it cannot pay, so the reference ends just
     // below its limit. The host's error identifies the exhausted budget.
     assert!(x.cpu < y.cpu && x.cpu <= LIMITS[0] as i64);
@@ -103,8 +162,8 @@ pub(super) fn compare(
         );
     }
     let (left, right) = (
-        costs(x.resources.as_ref().unwrap()),
-        costs(y.resources.as_ref().unwrap()),
+        evidence::measured(x.resources.as_ref().unwrap()),
+        evidence::measured(y.resources.as_ref().unwrap()),
     );
     assert!(
         left.iter().zip(right).all(|(&s, r)| s <= r),
@@ -113,18 +172,20 @@ pub(super) fn compare(
     // The answer itself comes from the reference, not from Soro.
     let raised = run(sdk, root, &soro.schema, checks, 4 * LIMITS[0]);
     assert_eq!((raised[3].success, &raised[3].outcome), (true, &answer));
+    assert_effects("aquarius_calculator", TEST, 3, x, &raised[3]);
     let mut approved = Row::new(
         "aquarius_calculator",
         TEST,
         3,
         x,
-        y.implementation.as_ref().unwrap(),
+        y,
         Costs {
             soro: left,
             sdk: right,
         },
     );
     approved.disposition = Disposition::ApprovedDifference;
+    approved.decision = Some(evidence::Decision::new(&raised[3]));
     let (mut rows, mut regressions, mut gaps) =
         compare_trace("aquarius_calculator", TEST, &a[..3], &b[..3], strict);
     rows.push(approved);

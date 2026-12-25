@@ -285,7 +285,8 @@ fn probe(
     t.h.set_authorization_entries(vec![]).map_err(err)?;
     let before = t.h.get_stored_entries().map_err(err)?;
     t.invoke(&id, Some("_"), &[], CallMode::Try)?;
-    let call = t.calls.pop().ok_or("missing linker probe")?;
+    let mut call = t.calls.pop().ok_or("missing linker probe")?;
+    call.expectation.1 = evidence::xdr(&ScVal::Error(ScError::WasmVm(ScErrorCode::UnexpectedSize)));
     let expected = Hash(Sha256::digest(wasm).into());
     if deploy.implementation.as_ref() != Some(&expected)
         || call.implementation.as_ref() != Some(&expected)
@@ -332,8 +333,8 @@ fn probe_pair(
     if a.implementation == b.implementation {
         return Err("linker probe expected distinct WASMs".into());
     }
-    let x = costs(a.resources.as_ref().ok_or("missing Soro linker meter")?);
-    let y = costs(
+    let x = evidence::measured(a.resources.as_ref().ok_or("missing Soro linker meter")?);
+    let y = evidence::measured(
         b.resources
             .as_ref()
             .ok_or("missing reference linker meter")?,
@@ -345,6 +346,8 @@ fn probe_pair(
         method: "_",
         outcome: "WasmVm(UnexpectedSize)",
         costs: Costs { soro: x, sdk: y },
+        soro: evidence::Observation::new(&a),
+        sdk: evidence::Observation::new(&b),
     })
 }
 

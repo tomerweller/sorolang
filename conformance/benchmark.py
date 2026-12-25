@@ -66,12 +66,6 @@ class Journal:
         require(next(self.rows, None) is None, "unexpected trailing benchmark evidence")
 
 
-def check_costs(label, costs):
-    costs.check(label)
-    for values in (costs.soro, costs.sdk):
-        require(values[0] and values[1] and values[12], f"{label}: missing CPU, memory or fee")
-
-
 @dataclass
 class Measurement:
     case: str
@@ -117,7 +111,7 @@ def stellar_measurements(path, scenarios):
                 pair = metrics.setdefault((case, op), {})
                 pair[lang] = [row.bytes, *row.costs]
                 if rust:
-                    check_costs(label, Costs(pair["soro"][1:], row.costs))
+                    Costs(pair["soro"][1:], row.costs).check(label)
     journal.finish()
     return artifacts, metrics
 
@@ -136,7 +130,7 @@ def stellar_cpu(snapshot):
         for op, row in stats.items():
             label = f"{case}.{op}"
             soro, sdk = decode(list[list[int]], resources[case][op])
-            check_costs(label, Costs(soro, sdk))
+            Costs(soro, sdk).check(label)
             pair = [soro[0], sdk[0]]
             require(decode(list[int], row.get("cpu")) == pair, f"{label}: CPU differs from resources")
             result[label] = pair
@@ -200,7 +194,7 @@ def blend_measurements(path):
                 call = journal.take(test, "call", Call)
                 require((call.scenario, call.ordinal) == (scenario, i) and call.method
                         and (call.method == "__constructor") == (i == 0), f"wrong call: {label}")
-                check_costs(label, call)
+                call.check(label)
                 digest(call.input)
                 ok = call.outcome.startswith("ok:")
                 if ok:

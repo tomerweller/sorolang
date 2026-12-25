@@ -4,6 +4,203 @@ use super::*;
 use serde::Serialize;
 use std::io::{BufWriter, Write};
 
+pub(super) fn revision(suite: &str, case: &str) -> &'static str {
+    match suite {
+        "stellar" => "53536cff84f45f2a436f00afd3a9e7eb208cc783",
+        "oz" => "ddc327eb92d63709436da3a8455f641c2d5476c5",
+        _ => match case.split('_').next().unwrap() {
+            "aquarius" => "bd6edf6a5015f392d5d43d65b78b32af5f7583d8",
+            "soroswap" => "2adfed2e30cdc37a9d783509be3f89c84b7a1186",
+            "governor" => "a2ac6de81055be5bd13e31f922c9546309bfdb8a",
+            "reflector" => "b006d297ac1a11dbf97de5f74b9e45dac1acb14a",
+            "pagebook" => "557bdd1e2fb4ba24f40bae23e083f2c5acf53da0",
+            _ => panic!("unknown reference {suite}/{case}"),
+        },
+    }
+}
+
+pub(in crate::test_runner) fn xdr(value: &impl WriteXdr) -> String {
+    value.to_xdr_base64(Limits::none()).unwrap()
+}
+
+pub(super) fn addr(n: u8) -> ScVal {
+    let mut bytes = [0; 32];
+    bytes[31] = n;
+    address(&contract(bytes))
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(in crate::test_runner) struct Inputs {
+    pub target: String,
+    pub ledger: u32,
+    pub timestamp: u64,
+    pub protocol: u32,
+    pub limits: Option<[u64; 2]>,
+    pub args: String,
+    pub mocks: Vec<String>,
+}
+
+impl Inputs {
+    // Preserve the arguments before any executable-role normalization,
+    // including each side's own upgrade hash and queued mock responses.
+    pub(in crate::test_runner) fn capture(test: &Test, id: &ContractId, args: &[ScVal]) -> Self {
+        let (ledger, timestamp, protocol) = test
+            .h
+            .with_ledger_info(|info| {
+                Ok((info.sequence_number, info.timestamp, info.protocol_version))
+            })
+            .unwrap();
+        let mut mocks = Vec::new();
+        if test.paired_meter {
+            for (target, mock) in &test.mocks {
+                for call in mock.calls.borrow().iter() {
+                    mocks.push(xdr(&vector(vec![
+                        address(target),
+                        symbol(&call.method).unwrap(),
+                        vector(call.args.clone()).unwrap(),
+                        call.result.clone(),
+                    ])
+                    .unwrap()));
+                }
+            }
+        }
+        Self {
+            target: id.0.to_string(),
+            ledger,
+            timestamp,
+            protocol,
+            limits: None,
+            args: xdr(&vector(args.to_vec()).unwrap()),
+            mocks,
+        }
+    }
+
+    // Immediately after reset(), consumption is zero and limits are unchanged.
+    pub(in crate::test_runner) fn with_limits(mut self, h: &Host) -> Self {
+        let b = h.budget_cloned();
+        let limits = [
+            b.get_cpu_insns_remaining().unwrap(),
+            b.get_mem_bytes_remaining().unwrap(),
+        ];
+        self.limits = (limits != [u64::MAX; 2]).then_some(limits);
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct State {
+    storage: Vec<(String, String, Option<u32>)>,
+    code: Vec<(Option<String>, Option<u32>)>,
+}
+
+impl State {
+    fn new(storage: &Storage, code: &Code) -> Self {
+        Self {
+            storage: storage
+                .iter()
+                .map(|(k, (v, ttl))| (xdr(k), xdr(v), *ttl))
+                .collect(),
+            code: code
+                .iter()
+                .map(|(k, ttl)| (k.as_ref().map(ToString::to_string), *ttl))
+                .collect(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(super) struct Observation {
+    inputs: Inputs,
+    expected: String,
+    success: bool,
+    outcome: String,
+    exceeded: [bool; 4],
+    auth: Vec<[String; 2]>,
+    events: Vec<String>,
+    upgrade: Option<String>,
+    before: State,
+    after: State,
+    rollback: bool,
+}
+
+impl Observation {
+    pub fn new(call: &Call) -> Self {
+        let rollback = !call.success
+            && call.before == call.storage
+            && call.before_code == call.code
+            && call.events.is_empty()
+            && call.upgrade.is_none();
+        assert!(
+            call.success || rollback,
+            "failed {} changed state",
+            call.name
+        );
+        assert_eq!(call.ledger, call.inputs.ledger);
+        let outcome = xdr(&call.outcome);
+        match call.expectation.1.as_str() {
+            "success" => assert!(call.success),
+            "failure" => assert!(!call.success),
+            "test" => {}
+            expected => assert_eq!(expected, outcome, "unexpected {}", call.name),
+        }
+        Self {
+            inputs: call.inputs.clone(),
+            expected: call.expectation.1.clone(),
+            success: call.success,
+            outcome,
+            exceeded: call.exceeded,
+            auth: call
+                .auth
+                .iter()
+                .map(|(a, inv)| [xdr(a), xdr(inv)])
+                .collect(),
+            events: call.events.iter().map(xdr).collect(),
+            upgrade: call.upgrade.as_ref().map(ToString::to_string),
+            before: State::new(&call.before, &call.before_code),
+            after: State::new(&call.storage, &call.code),
+            rollback,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub(super) struct Decision {
+    method: String,
+    implementation: String,
+    observation: Observation,
+    costs: [i64; 16],
+    pub recording_nonce: Option<(String, String, Option<u32>)>,
+}
+
+impl Decision {
+    pub fn new(diagnostic: &Call) -> Self {
+        Self {
+            method: diagnostic.name.clone(),
+            implementation: diagnostic.implementation.as_ref().unwrap().to_string(),
+            observation: Observation::new(diagnostic),
+            costs: measured(diagnostic.resources.as_ref().unwrap()),
+            recording_nonce: None,
+        }
+    }
+
+    pub fn nonce(&mut self, key: &LedgerKey, value: &ScVal, ttl: Option<u32>) {
+        assert!(
+            self.recording_nonce
+                .replace((xdr(key), xdr(value), ttl))
+                .is_none()
+        );
+    }
+}
+
+pub(super) fn measured(resources: &soroban_env_host::InvocationResources) -> [i64; 16] {
+    let values = costs(resources);
+    assert!(
+        values.iter().all(|v| *v >= 0) && [0, 1, 12].iter().all(|&i| values[i] > 0),
+        "incomplete invocation meter: {values:?}"
+    );
+    values
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Costs {
     pub soro: [i64; 16],
@@ -25,11 +222,14 @@ pub(super) struct Linker {
     pub method: &'static str,
     pub outcome: &'static str,
     pub costs: Costs,
+    pub soro: Observation,
+    pub sdk: Observation,
 }
 
 #[derive(Serialize)]
 pub(super) struct Module {
     pub suite: String,
+    pub revision: &'static str,
     pub case: String,
     pub protocol: u32,
     pub sdk_protocol: u32,
@@ -51,9 +251,11 @@ pub(super) struct Companion {
 
 impl Companion {
     pub fn new(case: &'static str, soro: &Program, sdk: &[u8]) -> Self {
+        let protocol = wasm_protocol(&soro.wasm).unwrap();
+        assert_eq!(protocol, wasm_protocol(sdk).unwrap());
         Self {
             case,
-            protocol: wasm_protocol(sdk).unwrap(),
+            protocol,
             soro: abi::sha256(&soro.wasm),
             sdk: abi::sha256(sdk),
         }
@@ -85,6 +287,9 @@ pub(super) struct Row {
     pub deployment: bool,
     pub method: String,
     pub implementations: [String; 2],
+    pub soro: Observation,
+    pub sdk: Observation,
+    pub decision: Option<Decision>,
     pub costs: Costs,
     // For __check_auth the envelope overlaps the callback; gate both.
     pub probe: Option<Costs>,
@@ -93,7 +298,7 @@ pub(super) struct Row {
 }
 
 impl Row {
-    pub fn new(case: &str, name: &str, ordinal: usize, x: &Call, sdk: &Hash, costs: Costs) -> Self {
+    pub fn new(case: &str, name: &str, ordinal: usize, x: &Call, y: &Call, costs: Costs) -> Self {
         Self {
             case: case.into(),
             scenario: name
@@ -106,8 +311,11 @@ impl Row {
             method: x.name.clone(),
             implementations: [
                 x.implementation.as_ref().expect("Soro code").to_string(),
-                sdk.to_string(),
+                y.implementation.as_ref().expect("SDK code").to_string(),
             ],
+            soro: Observation::new(x),
+            sdk: Observation::new(y),
+            decision: None,
             costs,
             probe: None,
             child: None,
@@ -122,6 +330,7 @@ pub(super) type Comparison = (Vec<Row>, Vec<String>, Vec<String>);
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum Record<'a> {
     Inventory {
+        host: &'static str,
         profile: &'a str,
         strict: bool,
         filter: &'a str,
@@ -162,7 +371,7 @@ impl Journal {
             serde_json::to_writer(
                 &mut *file,
                 &Line {
-                    version: 1,
+                    version: 2,
                     sequence: self.sequence,
                     record,
                 },
@@ -193,6 +402,13 @@ impl Journal {
 
 #[test]
 fn call_schema_keeps_names_and_counters_separate() {
+    let root = Path::new(".");
+    let (contract, _) = syntax::parse_suite("contract Sample { init() {} }", root).unwrap();
+    let p = compile_contract(contract, 30).unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    t.invoke(&t.current.clone(), None, &[], CallMode::Normal)
+        .unwrap();
+    let seen = Observation::new(&t.calls[0]);
     let row = Row {
         case: "example".into(),
         scenario: "name with #7 and \"quotes\"\n".into(),
@@ -200,6 +416,9 @@ fn call_schema_keeps_names_and_counters_separate() {
         deployment: false,
         method: "__constructor".into(),
         implementations: ["a".repeat(64), "b".repeat(64)],
+        soro: seen.clone(),
+        sdk: seen.clone(),
+        decision: None,
         costs: Costs {
             soro: [1; 16],
             sdk: [2; 16],
@@ -209,7 +428,7 @@ fn call_schema_keeps_names_and_counters_separate() {
         disposition: Disposition::Exact,
     };
     let encoded = serde_json::to_string(&Line {
-        version: 1,
+        version: 2,
         sequence: 2,
         record: Record::Call(&row),
     })
@@ -218,9 +437,10 @@ fn call_schema_keeps_names_and_counters_separate() {
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&encoded).unwrap(),
         serde_json::json!({
-            "version": 1, "sequence": 2, "kind": "call", "case": "example",
+            "version": 2, "sequence": 2, "kind": "call", "case": "example",
             "scenario": row.scenario, "ordinal": 1, "deployment": false,
             "method": "__constructor", "implementations": row.implementations,
+            "soro": seen, "sdk": seen, "decision": null,
             "costs": {"soro": vec![1;16], "sdk": vec![2;16]},
             "probe": null, "child": null, "disposition": "EXACT",
         })

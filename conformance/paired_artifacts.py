@@ -8,6 +8,7 @@ from upstream import PINS, REPOS
 
 VOTES = "packages/governance/votes"
 V1 = "examples/upgradeable/v1"
+PAGEBOOK_REVISION = "557bdd1e2fb4ba24f40bae23e083f2c5acf53da0"
 PROFILES = ("reference", "first", "second")
 MARKERS = {"aquarius": "aquarius", "governor": "sdk20", "soroswap": "soroswap"}
 # Release builds at the pinned Reflector revision, without a linker marker.
@@ -50,6 +51,25 @@ def soro_hashes(directory):
                   for case, protocol, digest in rows(directory / "paired-soro.txt"))
 
 
+def revision(suite, case):
+    if case == "pagebook":
+        return PAGEBOOK_REVISION
+    project = suite if suite in REPOS else case.partition("_")[0]
+    if project not in PINS:
+        raise ValueError(f"unknown reference: {case}")
+    return PINS[project][1]
+
+
+def native_protocol(case):
+    # Interface versions of the hash-pinned production artifacts. The
+    # protocol-26 v1 SDK only runs as a companion, with its own Soro pin.
+    if case == V1:
+        return 26
+    if case.startswith(("examples/", "groth16_verifier/", "privacy-pools/")) or case == VOTES:
+        return 28
+    return 30
+
+
 def check_artifacts(inventory, root, native_artifacts):
     directory = root / "conformance"
     profile = PROFILES.index(inventory.profile)
@@ -68,6 +88,10 @@ def check_artifacts(inventory, root, native_artifacts):
     for module, role in roles:
         case = role.case
         project = case.partition("_")[0]
+        if module.revision != revision(module.suite, module.case):
+            raise ValueError(f"wrong reference revision: {case}")
+        if module.suite in REPOS and role.protocol != native_protocol(case):
+            raise ValueError(f"wrong native protocol: {case}")
         if profile and project != "soroswap":
             raise ValueError(f"unexpected profile: {case}")
         if module.suite in REPOS and case != VOTES:
@@ -82,6 +106,8 @@ def check_artifacts(inventory, root, native_artifacts):
             sdk = pair[1]
         elif case == "pagebook":
             wasm = root / "target/reference/matched/pagebook/reference.wasm"
+            if role.protocol != 27:
+                raise ValueError("wrong PageBook protocol")
             if role.sdk != sha256(wasm.read_bytes()).hexdigest():
                 raise ValueError("wrong PageBook reference hash")
             continue

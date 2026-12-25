@@ -699,6 +699,8 @@ impl<'a> Test<'a> {
             None
         };
         self.frame_finished.set(false);
+        #[cfg(test)]
+        let inputs = meter::evidence::Inputs::capture(self, id, args);
         let (deployed_code, result) = if let Some(code) = uploaded {
             let res = self
                 .install(id, code.clone(), args)?
@@ -722,18 +724,19 @@ impl<'a> Test<'a> {
         // reset() clears both real and shadow counters. Check before
         // interpreting Try/ExpectFail or decoding any nested observations.
         #[cfg(test)]
-        {
-            let flags = self.check_observation_budget(name, result.as_ref().err())?;
-            if let Some(raw) = &mut self.raw {
-                raw.exceeded = Some(flags);
-                raw.diagnostics.clear();
-            }
+        let exceeded = self.check_observation_budget(name, result.as_ref().err())?;
+        #[cfg(test)]
+        if let Some(raw) = &mut self.raw {
+            raw.exceeded = Some(exceeded);
+            raw.diagnostics.clear();
         }
         self.events.clear();
         // The host has finalized the invocation meter. Charge trace inspection
         // separately so an exhausted call can still be observed and checked
         // for rollback. reset() clears consumption, preserving both limits.
         h.with_budget(|budget| budget.reset()).map_err(err)?;
+        #[cfg(test)]
+        let inputs = inputs.with_limits(h);
         for e in h.get_contract_events().map_err(err)?.0 {
             if e.failed_call || e.event.type_ != ContractEventType::Contract {
                 continue;
@@ -785,6 +788,20 @@ impl<'a> Test<'a> {
                 return Err(format!("{name}: failed invocation changed storage"));
             }
             self.calls.push(meter::Call {
+                #[cfg(test)]
+                expectation: (
+                    self.site,
+                    match mode {
+                        CallMode::Normal => "success",
+                        CallMode::ExpectFail => "failure",
+                        CallMode::Try => "test",
+                    }
+                    .into(),
+                ),
+                #[cfg(test)]
+                inputs,
+                #[cfg(test)]
+                exceeded,
                 #[cfg(test)]
                 nested: if self.paired_children.is_some() {
                     meter::children::nested(h)?
@@ -889,7 +906,11 @@ impl<'a> Test<'a> {
             return Ok(());
         }
         if s.op == "assert" && e.op == "==" {
+            #[cfg(test)]
+            let start = self.calls.len();
             let actual = self.eval(&e.args[0], false)?;
+            #[cfg(test)]
+            let end = self.calls.len();
             let expected = self.eval(&e.args[1], false)?;
             if !equal(&actual, &expected)? {
                 return self.failed(
@@ -899,6 +920,20 @@ impl<'a> Test<'a> {
                         e.args[0].op
                     ),
                 );
+            }
+            // A direct assertion gives a stronger oracle than the call mode.
+            // Do not credit an enclosing expression's result to a nested call.
+            #[cfg(test)]
+            if let Some(call) = self.calls[start..end].last_mut() {
+                let lhs = &e.args[0];
+                let expr = if lhs.op == helper::fails {
+                    &lhs.args[0]
+                } else {
+                    lhs
+                };
+                if expr.at == call.expectation.0 {
+                    call.expectation.1 = meter::evidence::xdr(&expected);
+                }
             }
             return Ok(());
         }
