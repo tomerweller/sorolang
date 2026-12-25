@@ -13,7 +13,7 @@ use crate::{
     },
     ir::{Kind, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{Contract, Expr, RuleGoal, RuleStep, StmtKind, Storage, statements},
+    syntax::{Contract, Expr, RuleGoal, RuleStep, Stmt, StmtKind, Storage},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
@@ -608,31 +608,17 @@ impl<'a> RuleBuilder<'a> {
             Literal(String),
         }
 
-        let c = self.contract;
-        let mut pending = vec![(
-            "__constructor",
-            args.iter()
-                .copied()
-                .map(|a| Some(SlotArg::Local(a)))
-                .collect::<Vec<_>>(),
-        )];
-        let mut seen = BTreeSet::new();
-        let mut slots: BTreeSet<(&str, Vec<SlotArg>)> = BTreeSet::new();
-        while let Some((name, actual)) = pending.pop() {
-            if !seen.insert((name, actual.clone())) {
-                continue;
-            }
-            if seen.len() > 1024 {
-                return None;
-            }
-            let f = c.functions.iter().find(|f| f.name == name)?;
-            let mut env: BTreeMap<&str, Option<SlotArg>> = f
-                .params
-                .iter()
-                .zip(actual)
-                .map(|((name, _), val)| (name.as_str(), val))
-                .collect();
-            for stmt in statements(&f.body) {
+        type Actuals = Vec<Option<SlotArg>>;
+        fn block<'a>(
+            body: &'a [Stmt],
+            mut env: BTreeMap<&'a str, Option<SlotArg>>,
+            pending: &mut Vec<(&'a str, Actuals)>,
+            slots: &mut BTreeSet<(&'a str, Vec<SlotArg>)>,
+        ) -> Option<()> {
+            for stmt in body {
+                // The checker forbids shadowing visible names. Only parameters
+                // and statement lets in this lexical scope can supply aliases;
+                // expression lets and match payloads remain unresolved.
                 let resolve = |e: &Expr| -> Option<SlotArg> {
                     if e.info.as_ref()?.kind != Kind::Value {
                         return None;
@@ -677,7 +663,46 @@ impl<'a> RuleBuilder<'a> {
                 if let StmtKind::Let { name, value, .. } = &stmt.kind {
                     env.insert(name, resolve(value));
                 }
+                if let StmtKind::If {
+                    then_body,
+                    else_body,
+                    ..
+                } = &stmt.kind
+                {
+                    block(then_body, env.clone(), pending, slots)?;
+                    if let Some(otherwise) = else_body {
+                        block(otherwise, env.clone(), pending, slots)?;
+                    }
+                }
             }
+            Some(())
+        }
+
+        let c = self.contract;
+        let mut pending = vec![(
+            "__constructor",
+            args.iter()
+                .copied()
+                .map(|a| Some(SlotArg::Local(a)))
+                .collect::<Vec<_>>(),
+        )];
+        let mut seen = BTreeSet::new();
+        let mut slots: BTreeSet<(&str, Vec<SlotArg>)> = BTreeSet::new();
+        while let Some((name, actual)) = pending.pop() {
+            if !seen.insert((name, actual.clone())) {
+                continue;
+            }
+            if seen.len() > 1024 {
+                return None;
+            }
+            let f = c.functions.iter().find(|f| f.name == name)?;
+            let env = f
+                .params
+                .iter()
+                .zip(actual)
+                .map(|((name, _), val)| (name.as_str(), val))
+                .collect();
+            block(&f.body, env, &mut pending, &mut slots)?;
         }
         for (field, key_args) in &slots {
             let st = c.storage.get(*field)?;

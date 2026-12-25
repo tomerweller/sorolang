@@ -1773,6 +1773,62 @@ fn unused_permission_is_not_an_auth_request() {
 }
 
 #[test]
+fn constructor_freshness_uses_only_in_scope_aliases() {
+    let source = |body: &str| {
+        format!(
+            r#"contract ScopedInit {{
+        persistent gates[id: u32]: u32 key ['G', id]
+        instance n: u32 key 'N'
+        view fn load(slot: u32) -> u32 {{ return read gates[slot] else trap }}
+        init(k: u32) {{ {body} }}
+        pub view fn value() -> u32 {{ return read n ?? 0 }}
+        spec {{ invariant read n ?? 0 >= 0 }}
+    }}"#
+        )
+    };
+    for body in [
+        "if false { let x = k }; write n = (let x = k + 1; read gates[x] else trap)",
+        "if k == 0 { let x = k } else { write n = (let x = k + 1; load(x)) }",
+        "if false {} else { let x = k }; write n = (let x = k + 1; load(x))",
+    ] {
+        let bundle = soro::emit_certora(&source(body)).unwrap();
+        assert!(
+            !bundle
+                .rules()
+                .iter()
+                .any(|r| r.name.starts_with("__certora_inv_0_init")),
+            "{body}"
+        );
+        assert!(
+            bundle.skipped().iter().any(|s| s.required
+                && s.id.method == "*"
+                && s.reason
+                    == "partial invariant preservation only; uncovered entries: __constructor"),
+            "{body}: {:?}",
+            bundle.skipped()
+        );
+    }
+    let nested = source(
+        "let outer = k
+         if k > 0 {
+             let x = outer
+             if k == 1 { write n = load(x) }
+         } else {
+             let x = outer
+             write n = read gates[x] else trap
+         }",
+    );
+    let bundle = soro::emit_certora(&nested).unwrap();
+    for name in ["__certora_inv_0_init", "__certora_inv_0_init_reach"] {
+        assert!(
+            bundle.rules().iter().any(|r| r.name == name),
+            "{name}: {:?}",
+            bundle.skipped()
+        );
+    }
+}
+
+#[test]
 fn constructor_computed_storage_reads_fail_closed() {
     let computed = r#"contract ComputedInit {
         persistent gates[id: u32]: u32 key ['G', id]
