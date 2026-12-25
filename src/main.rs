@@ -100,14 +100,7 @@ fn run() -> Result<(), String> {
                 seed = Some(args.next().ok_or(usage)?.parse().map_err(|_| usage)?)
             }
             "--cases" if cmd == "verify" && verify.cases.is_none() => {
-                let n = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
-                if !(1..=soro::verification::MAX_CASES).contains(&n) {
-                    return Err(format!(
-                        "cases must be 1..{}",
-                        soro::verification::MAX_CASES
-                    ));
-                }
-                verify.cases = Some(n);
+                verify.cases = Some(args.next().ok_or(usage)?.parse().map_err(|_| usage)?);
             }
             "--reference" if cmd == "verify" && verify.reference.is_none() => {
                 verify.reference = Some(args.next().ok_or(usage)?.into())
@@ -131,9 +124,7 @@ fn run() -> Result<(), String> {
                     && protocol.is_none() =>
             {
                 let p: u32 = args.next().ok_or(usage)?.parse().map_err(|_| usage)?;
-                if !matches!(p, 28 | 30) {
-                    return Err("supported target protocols: 28, 30".into());
-                }
+                soro::validate_protocol(p)?;
                 protocol = Some(p);
             }
             "--out" if matches!(cmd.as_str(), "build" | "emit-certora") && output.is_none() => {
@@ -159,15 +150,15 @@ fn run() -> Result<(), String> {
     }
     if cmd == "verify" {
         verify.protocol = protocol;
-        if verify.deployment.is_some() != verify.contract_id.is_some()
-            || mode.is_some()
-                && (verify.quick
-                    || verify.deep
-                    || seed.is_some()
-                    || verify.cases.is_some()
-                    || verify.deployment.is_some()
-                    || verify.reference.is_some()
-                    || verify.artifact.is_some())
+        if mode.is_some()
+            && (verify.quick
+                || verify.deep
+                || seed.is_some()
+                || verify.cases.is_some()
+                || verify.deployment.is_some()
+                || verify.contract_id.is_some()
+                || verify.reference.is_some()
+                || verify.artifact.is_some())
         {
             return Err(usage.into());
         }
@@ -244,7 +235,7 @@ fn run() -> Result<(), String> {
     }
     if cmd == "emit-certora" {
         let bundle = source
-            .emit_certora(protocol.unwrap_or(30))
+            .emit_certora(protocol.unwrap_or(soro::DEFAULT_PROTOCOL))
             .map_err(|msg| format!("{}:{msg}", path.display()))?;
         let out = output.unwrap_or_else(|| path.with_extension("certora.wasm"));
         output::publish(&out, bundle.wasm())?;
@@ -259,7 +250,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let wasm = source
-        .compile(protocol.unwrap_or(30))
+        .compile(protocol.unwrap_or(soro::DEFAULT_PROTOCOL))
         .map_err(|msg| format!("{}:{msg}", path.display()))?;
     if cmd == "build" {
         let out = output.unwrap_or_else(|| path.with_extension("wasm"));

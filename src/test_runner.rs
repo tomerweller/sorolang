@@ -906,7 +906,7 @@ impl<'a> Test<'a> {
 /// Dependency paths are relative to the working directory. Returns the number
 /// of tests on success, or an error if none were supplied or any failed.
 pub fn run_tests(src: &str) -> Result<usize> {
-    run(src, Path::new("."), 30).map(|tests| tests.len())
+    run(src, Path::new("."), crate::DEFAULT_PROTOCOL).map(|tests| tests.len())
 }
 /// Run a contract's tests as `soro test` does and return the passing count.
 /// Pass the contract path, not its optional `.test.soro` companion. See
