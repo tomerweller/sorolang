@@ -74,9 +74,9 @@ view fn tally(r: Interval, level: u32) -> Interval {
     let right = if a == b || hi == 0i128 { 0u128 } else { subtotal(level,b,0i128,hi) }
     return Interval(first: if lo == 0i128 { a } else { a+1i128 },end: b,sum: r.sum+left+right)
 }
-fn advance(old: PoolRewardData, now: u64, delta: u128) -> PoolRewardData {
+// Close a block that pays delta to the total working balance.
+fn advance(old: PoolRewardData, now: u64, delta: u128, total: u128) -> PoolRewardData {
     let n = old.block + 1u64
-    let total = read weight ?? 0u128
     let reward_per_share = if total == 0u128 { 0u128 } else { ratio(delta,10000000000000000000000u128,total) }
     let next = PoolRewardData(block: n,accumulated: old.accumulated+delta,last_time: now, ..old)
     write pool_data = next
@@ -84,41 +84,42 @@ fn advance(old: PoolRewardData, now: u64, delta: u128) -> PoolRewardData {
     _ = repeat_while(11,start,more_levels,add_cell)
     return next
 }
-fn accrue() -> PoolRewardData {
-    if !exists weight { write weight = get_total_shares() }
-    let config = config_now()
+fn accrue(config: PoolRewardConfig) -> PoolRewardData {
+    let stored = read weight
+    let total = stored ?? get_total_shares()
+    if !is_some(stored) { write weight = total }
     let end = config.expired_at
     let now = if end < ledger_timestamp { end } else { ledger_timestamp }
     let pool = pool_now()
     let prev = pool.last_time
-    return if ledger_timestamp <= end || now > prev { advance(pool,now,(now-prev) as u128*config.tps) } else { pool }
+    return if ledger_timestamp <= end || now > prev { advance(pool,now,(now-prev) as u128*config.tps,total) } else { pool }
 }
 pub fn set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
     if admin != (read parent else Unauthorized) { reward_access(admin) } else { auth admin }
-    let end = config_now().expired_at
+    let config = config_now()
+    let end = config.expired_at
     check tps == 0u128 || expired_at != end else SameRewardsConfig
     check tps == 0u128 || expired_at >= ledger_timestamp else PastTimeNotAllowed
     if tps > 0u128 || end >= ledger_timestamp {
-        let pool = accrue()
-        if pool.last_time != ledger_timestamp { _ = advance(pool,ledger_timestamp,0u128) }
+        let pool = accrue(config)
+        if pool.last_time != ledger_timestamp { _ = advance(pool,ledger_timestamp,0u128,0u128) }
         write config_data = PoolRewardConfig(tps: tps,expired_at: if tps == 0u128 { ledger_timestamp } else { expired_at })
     }
     emit(topics: ['set_rewards_config'],data: (expired_at,tps))
 }
 fn checkpoint(user: Address, shares: u128) -> UserRewardData {
-    working(user,shares)
-    let pool = accrue()
+    let balance = working(user,shares)
+    let pool = accrue(config_now())
     let blank = UserRewardData(last_block: pool.block,pool_accumulated: pool.accumulated,to_claim: 0u128)
     let stored = read accounts[user]
     let old = stored ?? blank
     let current = if is_some(stored) && old.pool_accumulated == pool.accumulated { old } else {
-        settled(user,shares,old,blank)
+        settled(user,balance,old,blank)
     }
     extend accounts[user] to 3110400 threshold 2592000
     return current
 }
-fn settled(user: Address, shares: u128, old: UserRewardData, blank: UserRewardData) -> UserRewardData {
-    let balance = read weights[user] ?? shares
+fn settled(user: Address, balance: u128, old: UserRewardData, blank: UserRewardData) -> UserRewardData {
     let interval = Interval(first: wide(old.last_block)+1i128,end: wide(blank.last_block)+1i128,sum: 0u128)
     let delta = if balance == 0u128 { 0u128 } else { repeat_while(10,interval,nonempty,tally).sum }
     let earned = ratio(delta,balance,10000000000000000000000u128)
@@ -136,7 +137,8 @@ fn boost_balance(user: Address) -> u128 {
 fn boost_supply() -> u128 {
     return match read feed { Some(id) => call Locker(id).total_supply(), None => 0u128 }
 }
-fn working(user: Address, shares: u128) {
+// Store and return the user's share count with its boost, capped at 2.5 times.
+fn working(user: Address, shares: u128) -> u128 {
     let locked = boost_balance(user)
     let total = boost_supply()
     let extra = if total == 0u128 { 0u128 } else { 3u128*ratio(locked,get_total_shares(),total)/2u128 }
@@ -145,6 +147,7 @@ fn working(user: Address, shares: u128) {
     write weight = (read weight ?? get_total_shares())+next-(read weights[user] ?? shares)
     write weights[user] = next
     extend weights[user] to 3110400 threshold 2592000
+    return next
 }
 pub fn checkpoint_reward(token_contract: Address, user: Address, user_shares: u128) {
     auth token_contract
@@ -154,16 +157,16 @@ pub fn checkpoint_reward(token_contract: Address, user: Address, user_shares: u1
 pub fn checkpoint_working_balance(token_contract: Address, user: Address, user_shares: u128) {
     auth token_contract
     check token_contract == share_id() else Unauthorized
-    working(user,user_shares)
+    _ = working(user,user_shares)
 }
-pub fn get_total_accumulated_reward() -> u128 { return accrue().accumulated }
+pub fn get_total_accumulated_reward() -> u128 { return accrue(config_now()).accumulated }
 pub fn get_total_configured_reward() -> u128 {
-    let total = get_total_accumulated_reward()
     let config = config_now()
+    let total = accrue(config).accumulated
     let end = config.expired_at
     return if end <= ledger_timestamp { total } else { total + (end-ledger_timestamp) as u128*config.tps }
 }
-pub fn get_total_claimed_reward() -> u128 { return accrue().claimed }
+pub fn get_total_claimed_reward() -> u128 { return accrue(config_now()).claimed }
 fn current(user: Address) -> UserRewardData {
     return checkpoint(user,as_u128(call Token(share_id()).balance(user)))
 }
