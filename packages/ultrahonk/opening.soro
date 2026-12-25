@@ -63,7 +63,7 @@ view fn reduce_claims(keys: [Bytes64], ps: [Bytes64], ev: [u256], gem: [u256], u
     let c = repeat(len(u), Claims(powers: powers, gem: gem, positive: g.positive, nu: nu, z: z, power: 1u256, weights: batch.weights, total: 0u256, valid: g.valid), claim)
     return if c.valid { kzg(keys, ps, c) } else { false }
 }
-view fn opening(keys: [Bytes64], ps: [Bytes64], ev: [u256], gem: [u256], u: [u256], proof: Bytes, prev: u256) -> bool {
+view fn opening(keys: [Bytes64], ps: [Bytes64], ev: [u256], gem: [u256], u: [u256], proof: Bytes, prev: Bytes) -> bool {
     let rho = absorb(prev, proof, 8704, 9984)
     let challenge = absorb(rho, proof, 9984, 13440)
     let r = low(challenge)

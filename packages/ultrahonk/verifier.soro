@@ -4,11 +4,12 @@ use "./relations"
 use "./constants"
 use "./opening"
 
-view fn fr(n: u32) -> u256 { return n as u256 }
 view fn word(b: Bytes, pos: u32) -> u256 { return from_be(slice(b, pos, pos + 32)) }
 view fn header(b: Bytes, pos: u32) -> u256 {
-    return from_be(concat(slice(to_be(0u256), 0, 24), slice(b, pos, pos + 8)))
+    return from_be(bytes(hex("000000000000000000000000000000000000000000000000")) ++ slice(b, pos, pos + 8))
 }
+view fn append_byte(n: u32, byte: u32, i: u32) -> u32 { return n * 256 + byte }
+view fn number(b: Bytes, pos: u32) -> u32 { return fold(slice(b, pos, pos + 4), 0, append_byte) }
 view fn canonical(x: u256) -> bool {
     return x < 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001u256
 }
@@ -38,12 +39,14 @@ view fn key_point(s: Points, i: u32) -> Points {
 view fn key_error(vk: Bytes) -> u32 {
     return if len(vk) != 1760 { 1 } else { key_parameters(vk) }
 }
+// The header holds four u64 values: the circuit size and its logarithm, then
+// the number of public inputs and their offset. Compare them as 32-bit halves.
 view fn key_parameters(vk: Bytes) -> u32 {
-    let n = header(vk, 0)
-    let logn = header(vk, 8)
-    return if logn == 0u256 || logn > 28u256 || header(vk, 16) < 16u256 || header(vk, 24) > n { 2 } else {
-        if n != shl256(1u256, as_u32(as_i128(narrow_u128(logn)))) { 2 } else { 0 }
-    }
+    let n = number(vk, 4)
+    let logn = number(vk, 12)
+    let sized = number(vk, 0) == 0 && number(vk, 8) == 0 && logn > 0 && logn <= 28 && n == shift_left(1, logn)
+    let few = number(vk, 16) == 0 && number(vk, 20) < 16
+    return if sized && !few && number(vk, 24) == 0 && number(vk, 28) <= n { 0 } else { 2 }
 }
 view fn key_points(vk: Bytes) -> Points {
     return repeat_while(27, new_points(vk), more_points, key_point)
@@ -72,8 +75,8 @@ view fn scalars(data: Bytes, start: u32, count: u32) -> Scalars {
     return repeat_while(count, Scalars(data: data, start: start, values: [] as [u256], valid: true), more_scalars, scalar)
 }
 view fn honk(vk: Bytes, keys: [Bytes64], inputs: Bytes, proof: Bytes) -> bool {
-    return if len(proof) != 14592 || len(inputs) % 32 != 0 || header(vk, 16) != fr(len(inputs) / 32 + 16) { false } else {
-        parse_proof(vk, keys, inputs, proof, as_u32(as_i128(narrow_u128(header(vk, 8)))))
+    return if len(proof) != 14592 || len(inputs) % 32 != 0 || number(vk, 16) != 0 || number(vk, 20) != len(inputs) / 32 + 16 { false } else {
+        parse_proof(vk, keys, inputs, proof, number(vk, 12))
     }
 }
 view fn parse_proof(vk: Bytes, keys: [Bytes64], inputs: Bytes, proof: Bytes, logn: u32) -> bool {
@@ -110,18 +113,24 @@ view fn validate_proof(vk: Bytes, keys: [Bytes64], inputs: Bytes, proof: Bytes, 
 
 // Fiat-Shamir absorbs canonical encodings directly from the proof. Reduce
 // each Keccak digest before splitting or feeding it into the next round.
-view fn digest(data: Bytes) -> u256 { return bn_fr_add(from_be(bytes(keccak256(data))), 0u256) }
-view fn low(x: u256) -> u256 { return x - shl256(shr256(x, 128), 128) }
-view fn absorb(prev: u256, proof: Bytes, start: u32, end: u32) -> u256 {
-    return digest(concat(to_be(prev), slice(proof, start, end)))
+// A reduced digest stays in its 32-byte encoding, which the next round
+// hashes and which splits into halves without 256-bit shifts.
+view fn digest(data: Bytes) -> Bytes { return to_be(bn_fr_add(from_be(bytes(keccak256(data))), 0u256)) }
+view fn half(x: Bytes, start: u32) -> u256 {
+    return from_be(bytes(hex("00000000000000000000000000000000")) ++ slice(x, start, start + 16))
 }
-local struct Chain { prev: u256, values: [u256] }
+view fn low(x: Bytes) -> u256 { return half(x, 16) }
+view fn high(x: Bytes) -> u256 { return half(x, 0) }
+view fn absorb(prev: Bytes, proof: Bytes, start: u32, end: u32) -> Bytes {
+    return digest(prev ++ slice(proof, start, end))
+}
+local struct Chain { prev: Bytes, values: [u256] }
 view fn alpha(s: Chain, i: u32) -> Chain {
-    let x = digest(to_be(s.prev))
-    return Chain(prev: x, values: push(push(s.values, low(x)), shr256(x, 128)))
+    let x = digest(s.prev)
+    return Chain(prev: x, values: push(push(s.values, low(x)), high(x)))
 }
 view fn gate(s: Chain, i: u32) -> Chain {
-    let x = digest(to_be(s.prev))
+    let x = digest(s.prev)
     return Chain(prev: x, values: push(s.values, low(x)))
 }
 local struct Product { num: u256, den: u256, top: u256, bottom: u256, beta: u256 }
@@ -129,7 +138,7 @@ view fn factor(s: Product, x: u256, i: u32) -> Product {
     return Product(num: bn_fr_mul(s.num, bn_fr_add(s.top, x)), den: bn_fr_mul(s.den, bn_fr_add(s.bottom, x)),
         top: bn_fr_add(s.top, s.beta), bottom: bn_fr_sub(s.bottom, s.beta), ..s)
 }
-local struct Rounds { proof: Bytes, gates: [u256], logn: u32, prev: u256, challenges: [u256], domain: u256, target: u256, valid: bool }
+local struct Rounds { proof: Bytes, gates: [u256], logn: u32, prev: Bytes, challenges: [u256], domain: u256, target: u256, valid: bool }
 view fn continuing(s: Rounds, i: u32) -> bool { return s.valid }
 view fn round_step(s: Rounds, i: u32) -> Rounds {
     let pos = 1536 + i * 256
@@ -140,7 +149,7 @@ view fn round_step(s: Rounds, i: u32) -> Rounds {
         live_round(s, row, x, u, get(s.gates, i))
     }
 }
-view fn live_round(s: Rounds, row: Scalars, x: u256, u: u256, g: u256) -> Rounds {
+view fn live_round(s: Rounds, row: Scalars, x: Bytes, u: u256, g: u256) -> Rounds {
     return if !row.valid { Rounds(valid: false, ..s) } else {
         Rounds(prev: x, challenges: push(s.challenges, u),
             domain: bn_fr_mul(s.domain, bn_fr_add(1u256, bn_fr_mul(u, bn_fr_sub(g, 1u256)))),
@@ -152,19 +161,19 @@ view fn transcript(vk: Bytes, keys: [Bytes64], inputs: Bytes, proof: Bytes, logn
     let off = header(vk, 24)
     let pre = concat(concat(to_be(n), to_be(header(vk, 16))), to_be(off))
     let first = digest(concat(concat(pre, inputs), slice(proof, 0, 896)))
-    let second = digest(to_be(first))
+    let second = digest(first)
     let bg = absorb(second, proof, 896, 1280)
     let beta = low(bg)
-    let gamma = shr256(bg, 128)
-    let top = bn_fr_add(gamma, bn_fr_mul(beta, n + off))
-    let bottom = bn_fr_sub(gamma, bn_fr_mul(beta, off + 1u256))
+    let gamma = high(bg)
+    let top = bn_fr_add(gamma, bn_fr_mul(beta, bn_fr_add(n, off)))
+    let bottom = bn_fr_sub(gamma, bn_fr_mul(beta, bn_fr_add(off, 1u256)))
     let d = fold(pi, Product(num: 1u256, den: 1u256, top: top, bottom: bottom, beta: beta), factor)
     let a = absorb(bg, proof, 1280, 1536)
-    let alphas = repeat(12, Chain(prev: a, values: [low(a), shr256(a, 128)]), alpha)
+    let alphas = repeat(12, Chain(prev: a, values: [low(a), high(a)]), alpha)
     let gates = repeat(28, Chain(prev: alphas.prev, values: [] as [u256]), gate)
     let s = repeat_while(28, Rounds(proof: proof, gates: gates.values, logn: logn, prev: gates.prev, challenges: [] as [u256], domain: 1u256, target: 0u256, valid: true), continuing, round_step)
     return if !s.valid || d.den == 0u256 { false } else {
-        if s.target != relations(ev, alphas.values, low(first), shr256(first, 128), low(second), beta, gamma, bn_fr_mul(d.num, bn_fr_inv(d.den)), s.domain) { false } else {
+        if s.target != relations(ev, alphas.values, low(first), high(first), low(second), beta, gamma, bn_fr_mul(d.num, bn_fr_inv(d.den)), s.domain) { false } else {
             opening(keys, ps, ev, gem, s.challenges, proof, s.prev)
         }
     }
