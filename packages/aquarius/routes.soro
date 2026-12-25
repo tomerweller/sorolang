@@ -12,6 +12,7 @@ interface Pool {
     fn swap(user: Address, i: u32, j: u32, amount: u128, min: u128) -> u128
     fn swap_strict_receive(user: Address, i: u32, j: u32, amount: u128, max: u128) -> u128
 }
+view fn position(tokens: [Address], token: Address) -> u32 { return require index_of(tokens,token) else trap }
 pub fn pool_type(tokens: [Address], pool_index: Bytes32) -> Symbol { return call Pool(get_pool(tokens,pool_index)).pool_type() }
 pub fn share_id(tokens: [Address], pool_index: Bytes32) -> Address { return call Pool(get_pool(tokens,pool_index)).share_id() }
 pub fn get_info(tokens: [Address], pool_index: Bytes32) -> [Symbol: Any] { return call Pool(get_pool(tokens,pool_index)).get_info() }
@@ -33,12 +34,12 @@ pub fn withdraw(user: Address, tokens: [Address], pool_index: Bytes32, share_amo
 }
 pub fn estimate_swap(tokens: [Address], token_in: Address, token_out: Address, pool_index: Bytes32, in_amount: u128) -> u128 {
     let pool = get_pool(tokens,pool_index)
-    return call Pool(pool).estimate_swap((require index_of(tokens,token_in) else trap),(require index_of(tokens,token_out) else trap),in_amount)
+    return call Pool(pool).estimate_swap(position(tokens,token_in),position(tokens,token_out),in_amount)
 }
 pub fn swap(user: Address, tokens: [Address], token_in: Address, token_out: Address, pool_index: Bytes32, in_amount: u128, out_min: u128) -> u128 {
     auth user
     let pool = get_pool(tokens,pool_index)
-    let out = call Pool(pool).swap(user,(require index_of(tokens,token_in) else trap),(require index_of(tokens,token_out) else trap),in_amount,out_min)
+    let out = call Pool(pool).swap(user,position(tokens,token_in),position(tokens,token_out),in_amount,out_min)
     emit(topics: ['swap',tokens,user],data: (pool,token_in,token_out,in_amount,out))
     return out
 }
@@ -49,8 +50,8 @@ fn hop(r: Route, step: ([Address],Bytes32,Address), i: u32) -> Route {
     let pool = get_pool(tokens,get(step,1))
     let out = get(step,2)
     authorize call Token(r.token).transfer(self,pool,as_i128(r.amount))
-    let x = (require index_of(tokens,r.token) else trap)
-    let y = (require index_of(tokens,out) else trap)
+    let x = position(tokens,r.token)
+    let y = position(tokens,out)
     let strict = len(r.required) > 0
     let target = if strict { get(r.required,r.length-i-1) } else { if i+1 == r.length { r.limit } else { 0u128 } }
     let n = if strict { call Pool(pool).swap_strict_receive(self,x,y,target,r.amount) } else { call Pool(pool).swap(self,x,y,r.amount,target) }
@@ -65,7 +66,7 @@ fn estimate(r: Reverse, i: u32) -> Reverse {
     let tokens = get(step,0)
     let pool = get_pool(tokens,get(step,1))
     let input = if j == 0 { r.first } else { get(get(r.chain,j-1),2) }
-    let n = call Pool(pool).estimate_swap_strict_receive((require index_of(tokens,input) else trap),(require index_of(tokens,get(step,2)) else trap),get(r.required,i))
+    let n = call Pool(pool).estimate_swap_strict_receive(position(tokens,input),position(tokens,get(step,2)),get(r.required,i))
     return Reverse(required: push(r.required,n), ..r)
 }
 pub fn swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, in_amount: u128, out_min: u128) -> u128 {
