@@ -4,8 +4,9 @@ contract Pulse {
     view fn initial_expiration() -> u64 { return as_u64(now()+15552000000i128) }
     pub fn set_fee_config(fee_config: FeeConfig) { set_fees(fee_config) }
     pub view fn estimate_retention_cost(period: u64) -> (Address,i128) {
+        let ms = period*1000u64
         let f = cost()
-        let v = wide(period)*1000i128*get(f,1)
+        let v = wide(ms)*get(f,1)
         return (get(f,0),v/86400000i128+if v%86400000i128 == 0i128 { 0i128 } else { 1i128 })
     }
     pub fn extend_asset_ttl(sponsor: Address, asset: Asset, amount: i128) -> u64 {

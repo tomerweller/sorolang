@@ -310,9 +310,11 @@ view fn position(asset: Asset) -> u32 {
 fn at(id: u32, timestamp: u64) -> PriceData? {
     let newest = read last ?? 0u64
     if id == BASE_ASSET { return some(PriceData(price: base_price(),timestamp: newest/1000u64)) }
+    // Too large a timestamp fails, even for an unknown asset.
+    let ms = timestamp*1000u64
     if id == UNKNOWN_ASSET { return none }
     let interval = step()
-    let ts = floor_time(wide(timestamp)*1000i128,interval)
+    let ts = floor_time(wide(ms),interval)
     if !current_format() { return old_price(id,as_u64(ts)) }
     if interval == 0i128 || wide(newest) < ts { return none }
     let back = (wide(newest)-ts)/interval
