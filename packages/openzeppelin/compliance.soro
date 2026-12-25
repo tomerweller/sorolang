@@ -151,10 +151,9 @@
     pub fn remove_module_from(hook: ComplianceHook, module: Address, operator: Address) {
         authorize(operator)
         let old = get_modules_for_hook(hook)
-        let index = index_of(old, module)
-        check is_some(index) else ModuleNotRegistered
+        let index = require index_of(old, module) else ModuleNotRegistered
         // Policy execution order matters, so don't swap in the tail here.
-        write hooks[hook] = remove(old, (require index else trap))
+        write hooks[hook] = remove(old, index)
         emit ModuleRemoved(hook, module)
     }
     fn verify(token: Address) {

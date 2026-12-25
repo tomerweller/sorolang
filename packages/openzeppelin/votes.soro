@@ -56,12 +56,12 @@ contract OzVotes {
     pub fn get_voting_units(account: Address) -> u128 {
         let value = read units[account]
         if is_some(value) { extend units[account] to 518400 threshold 501120 }
-        return if is_some(value) { (require value else trap) } else { 0u128 }
+        return value ?? 0u128
     }
     pub fn num_checkpoints(account: Address) -> u32 {
         let count = read counts[account]
         if is_some(count) { extend counts[account] to 518400 threshold 501120 }
-        return if is_some(count) { (require count else trap) } else { 0 }
+        return count ?? 0
     }
     // None denotes total supply. Delegate and supply histories use separate
     // SDK keys but share the same search and same-ledger replacement rules.
@@ -89,8 +89,8 @@ contract OzVotes {
     fn bisect(s: Search, i: u32) -> Search {
         let mid = s.high - (s.high - s.low) / 2
         return if get_checkpoint(s.account, mid).ledger <= s.ledger {
-            Search(account: s.account, ledger: s.ledger, low: mid, high: s.high)
-        } else { Search(account: s.account, ledger: s.ledger, low: s.low, high: mid - 1) }
+            Search(low: mid, ..s)
+        } else { Search(high: mid - 1, ..s) }
     }
     view fn searching(s: Search, i: u32) -> bool { return s.low < s.high }
     fn find(account: Address?, ledger: u32, n: u32) -> u128 {
@@ -149,7 +149,7 @@ contract OzVotes {
     pub fn delegate(account: Address, delegatee: Address) {
         auth account
         let old = get_delegate(account)
-        check !is_some(old) || (require old else trap) != delegatee else SameDelegate
+        check old != some(delegatee) else SameDelegate
         write delegates[account] = delegatee
         emit DelegateChanged(account, old, delegatee)
         move_votes(old, some(delegatee), get_voting_units(account))

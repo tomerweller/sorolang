@@ -24,9 +24,7 @@
     persistent finalized[account: Address]: Unit key ['PresetCompleted', account]
     pub view fn name() -> String { return "InitialLockupPeriodModule" }
     pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
+        auth require get_admin() else AdminNotSet
         write controllers[token] = compliance
     }
     /// Returns the dispatcher address authorized to drive hooks for `token`.
@@ -157,10 +155,10 @@
         let take = d.needed > 0i128 && (d.forced || lock.release_ledger <= ledger_sequence)
         let used = if !take { 0i128 } else { if lock.amount <= d.needed { lock.amount } else { d.needed } }
         let kept = if !take { push(d.kept, lock) } else {
-            if used == lock.amount { d.kept } else { push(d.kept, LockedTokens(amount: lock.amount - used, release_ledger: lock.release_ledger)) }
+            if used == lock.amount { d.kept } else { push(d.kept, LockedTokens(amount: lock.amount - used, ..lock)) }
         }
-        let moved = if take && d.forced { push(d.moved, LockedTokens(amount: used, release_ledger: lock.release_ledger)) } else { d.moved }
-        return Debit(needed: d.needed - used, forced: d.forced, kept: kept, moved: moved)
+        let moved = if take && d.forced { push(d.moved, LockedTokens(amount: used, ..lock)) } else { d.moved }
+        return Debit(needed: d.needed - used, kept: kept, moved: moved, ..d)
     }
     fn restore(token: Address, wallet: Address, moved: [LockedTokens]) {
         write schedules[token, wallet] = fold(moved, get_locked_details(token, wallet), append)

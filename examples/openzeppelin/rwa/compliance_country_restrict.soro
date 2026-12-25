@@ -23,9 +23,7 @@ contract CountryRestrict {
         auth operator
     }
     pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
+        auth require get_admin() else AdminNotSet
         countries.set_controller(token, compliance)
     }
     pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {

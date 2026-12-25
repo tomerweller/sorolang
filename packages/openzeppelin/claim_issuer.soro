@@ -42,10 +42,10 @@
         return contains(stored ?? [] as [SigningKey], key)
     }
     view fn by_registry(s: RegistrySearch, pair: Registration, i: u32) -> RegistrySearch {
-        return RegistrySearch(registry: s.registry, found: s.found || get(pair, 1) == s.registry)
+        return RegistrySearch(found: s.found || get(pair, 1) == s.registry, ..s)
     }
     view fn by_topic(s: TopicSearch, pair: Registration, i: u32) -> TopicSearch {
-        return TopicSearch(topic: s.topic, found: s.found || get(pair, 0) == s.topic)
+        return TopicSearch(found: s.found || get(pair, 0) == s.topic, ..s)
     }
     fn has_registry(key: SigningKey, registry: Address) -> bool {
         let stored = read pairs[key]
@@ -88,9 +88,7 @@
         owner_role.only_owner()
         let key = SigningKey(public_key: public_key, scheme: 101)
         let old = read pairs[key] else KeyNotFound
-        let index = index_of(old, Registration(claim_topic, registry))
-        check is_some(index) else KeyNotFound
-        let updated = remove(old, (require index else trap))
+        let updated = remove(old, require index_of(old, Registration(claim_topic, registry)) else KeyNotFound)
         _ = if len(updated) == 0 { drop_pairs(key) } else { store_pairs(key, updated) }
         let linked = fold(updated, TopicSearch(topic: claim_topic, found: false), by_topic)
         if !(linked.found) { remove_topic(key, claim_topic) }

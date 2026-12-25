@@ -6,7 +6,7 @@ contract Groth16Verifier {
     struct Acc { points: [Bytes96], sum: Bytes96 }
     view fn term(acc: Acc, signal: u256, i: u32) -> Acc {
         let point = get(acc.points, i + 1)
-        return Acc(points: acc.points, sum: g1_add(acc.sum, g1_mul(point, signal)))
+        return Acc(sum: g1_add(acc.sum, g1_mul(point, signal)), ..acc)
     }
     pub view fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: [u256]) -> bool throws Groth16Error {
         let vk = verification_key

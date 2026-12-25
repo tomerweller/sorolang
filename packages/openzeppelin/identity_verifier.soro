@@ -86,13 +86,13 @@
     fn candidate(s: Candidates, issuer: Address) -> Candidates {
         let id = keccak256(concat(interop::to_xdr(issuer), slice(interop::to_xdr(s.topic), 4, 8)))
         let valid = contains(s.ids, id) && validate(s.identity, s.topic, issuer, id)
-        return Candidates(identity: s.identity, topic: s.topic, ids: s.ids, valid: valid)
+        return Candidates(valid: valid, ..s)
     }
     fn check_issuer(s: Candidates, issuer: Address, i: u32) -> Candidates {
         return if s.valid { s } else { candidate(s, issuer) }
     }
     fn check_topic(r: Requirements, topic: u32, i: u32) -> Requirements {
-        let issuers = (let table = r.issuers; let fallback = [] as [Address]; table[topic] ?? fallback)
+        let issuers = r.issuers[topic] ?? []
         let ids = call Claims(r.identity).get_claim_ids_by_topic(topic)
         // The upstream verifier fails on the last rejected issuer. An empty
         // issuer list has no such rejection, and a later issuer may succeed.

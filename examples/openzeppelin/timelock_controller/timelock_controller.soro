@@ -66,8 +66,7 @@ contract TimelockController {
     /// role after initial configuration to ensure all admin actions go
     /// through the timelock.
     init(min_delay: u32, proposers: [Address], executors: [Address], admin: Address?) {
-        let chief = if is_some(admin) { (require admin else trap) } else { self }
-        roles.init(chief, proposers, ['proposer', 'canceller'], executors)
+        roles.init(admin ?? self, proposers, ['proposer', 'canceller'], executors)
         set_delay(min_delay)
     }
     fn set_delay(delay: u32) {
@@ -87,9 +86,7 @@ contract TimelockController {
     /// initialized.
     pub view fn get_min_delay() -> u32 { return read minimum else MinDelayNotSet }
     pub fn update_delay(new_delay: u32, operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
+        auth require get_admin() else AdminNotSet
         set_delay(new_delay)
     }
     /// Computes the unique identifier for an operation from its parameters.

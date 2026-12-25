@@ -2,8 +2,7 @@
 contract Token {
     group SEP41 { allowance, approve, balance, transfer, transfer_from, burn, burn_from, decimals, name, symbol }
     struct Grant { amount: i128, expires: u32 }
-    struct Payment { amount: i128, to_muxed_id: u64? }
-    struct PlainPayment { amount: i128 }
+    event Transfer('transfer') { topic from: Address, topic to: Address, amount: i128, to_muxed_id: u64? }
     errors { Expired = 3, Insufficient = 2, Negative = 1, Unauthorized = 4 }
 
     instance owner: Address
@@ -60,22 +59,13 @@ contract Token {
         auth from
         let recipient = address(to)
         move(from, recipient, amount)
-        let id = muxed_id(to)
-        if !is_some(id) { plain(from, recipient, amount) } else { muxed(from, recipient, amount, id) }
-    }
-
-    fn plain(from: Address, to: Address, amount: i128) {
-        emit(topics: ['transfer', from, to], data: PlainPayment(amount: amount))
-    }
-
-    fn muxed(from: Address, to: Address, amount: i128, id: u64?) {
-        emit(topics: ['transfer', from, to], data: Payment(amount: amount, to_muxed_id: id))
+        emit Transfer(from, recipient, amount, muxed_id(to))
     }
 
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(spender, from, amount)
         move(from, to, amount)
-        plain(from, to, amount)
+        emit Transfer(from, to, amount, none)
     }
 
     fn destroy(from: Address, amount: i128) {

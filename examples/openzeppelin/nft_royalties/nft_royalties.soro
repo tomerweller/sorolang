@@ -20,9 +20,7 @@ contract NftRoyalties {
         auth operator
     }
     pub fn mint(to: Address) -> u32 {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
+        auth require get_admin() else AdminNotSet
         let id = read next ?? 0
         check id < 4294967295 else TokenIDsAreDepleted
         write next = id + 1

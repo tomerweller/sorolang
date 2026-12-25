@@ -480,7 +480,7 @@ contract OzGovernor {
     }
     fn transition(id: Bytes32, state: ProposalState) {
         let p = core(id)
-        write proposals[id] = ProposalCore(proposer: p.proposer, vote_snapshot: p.vote_snapshot, vote_end: p.vote_end, state: state)
+        write proposals[id] = ProposalCore(state: state, ..p)
     }
     /// Queues a succeeded proposal: transitions governor state to `Queued`
     /// and schedules a timelock operation that will call back into

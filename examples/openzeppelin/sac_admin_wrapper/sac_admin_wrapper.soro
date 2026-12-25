@@ -14,9 +14,7 @@ contract SacAdminWrapper {
         auth operator
     }
     pub fn set_admin(new_admin: Address, operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
+        auth require get_admin() else AdminNotSet
         call SacAdmin(read asset else SACNotSet).set_admin(new_admin)
     }
     pub fn set_authorized(id: Address, authorize: bool, operator: Address) {

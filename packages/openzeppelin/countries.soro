@@ -98,9 +98,9 @@ contract OzCountries {
         if is_country_restricted(token, country) { unblock(token, country) }
         return token
     }
-    pub fn allow(token: Address, countries: [u32]) { let done = fold(countries, token, allow_one) }
-    pub fn disallow(token: Address, countries: [u32]) { let done = fold(countries, token, disallow_one) }
-    pub fn restrict(token: Address, countries: [u32]) { let done = fold(countries, token, restrict_one) }
+    pub fn allow(token: Address, countries: [u32]) { _ = fold(countries, token, allow_one) }
+    pub fn disallow(token: Address, countries: [u32]) { _ = fold(countries, token, disallow_one) }
+    pub fn restrict(token: Address, countries: [u32]) { _ = fold(countries, token, restrict_one) }
     pub fn unrestrict(token: Address, countries: [u32]) { _ = fold(countries, token, unrestrict_one) }
     view fn code(relation: CountryRelation) -> u32 {
         return match relation {
@@ -119,7 +119,7 @@ contract OzCountries {
         let found = state.found || if state.restrict {
             is_country_restricted(state.token, country)
         } else { is_country_allowed(state.token, country) }
-        return Lookup(token: state.token, restrict: state.restrict, found: found)
+        return Lookup(found: found, ..state)
     }
     pub fn receive(token: Address, recipient: Address, restrict: bool) {
         let irs = read registries[token] else IdentityRegistryNotSet

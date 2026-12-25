@@ -110,7 +110,7 @@ contract PrivacyPools {
         let r = i * 2 + 1
         let right = if r < len(level.nodes) { get(level.nodes, r) } else { level.pad }
         let digest = hash(level.params, get(level.nodes, i * 2), right)
-        return Parents(level: level, nodes: push(acc.nodes, digest))
+        return Parents(nodes: push(acc.nodes, digest), ..acc)
     }
     view fn reduce(level: Level, i: u32) -> Level {
         let start = Parents(level: level, nodes: [] as [Bytes32])
@@ -155,9 +155,10 @@ contract PrivacyPools {
     pub fn deposit(from: Address, commitment: Bytes32) -> u32 throws HostError {
         auth from
         call Token(read asset else trap).transfer(from, self, 1000000000i128)
-        let index = get_commitment_count()
+        let commitments = get_commitments()
+        let index = len(commitments)
         check index < 1048576 else TreeAtCapacity
-        let next = push(get_commitments(), commitment)
+        let next = push(commitments, commitment)
         write leaves = next
         write root = tree(next)
         return index
@@ -173,7 +174,7 @@ contract PrivacyPools {
     }
     view fn point(acc: Points, i: u32) -> Points {
         let start = 676 + i * 96
-        return Points(data: acc.data, points: push(acc.points, slice(acc.data, start, start + 96) as Bytes96))
+        return Points(points: push(acc.points, slice(acc.data, start, start + 96) as Bytes96), ..acc)
     }
     view fn key(data: Bytes) -> VerificationKey {
         let ic = repeat(count(data, 672), Points(data: data, points: [] as [Bytes96]), point)
@@ -186,7 +187,7 @@ contract PrivacyPools {
     }
     view fn signal(acc: Signals, i: u32) -> Signals {
         let start = 4 + i * 32
-        return Signals(data: acc.data, inputs: push(acc.inputs, from_be(slice(acc.data, start, start + 32))))
+        return Signals(inputs: push(acc.inputs, from_be(slice(acc.data, start, start + 32))), ..acc)
     }
     fn release(to: Address, nullifier: Bytes32) -> [String] {
         write spent = push(get_nullifiers(), nullifier)

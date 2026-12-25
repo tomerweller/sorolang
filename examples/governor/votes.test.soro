@@ -64,14 +64,11 @@ test "checkpoints::replace and prune while retaining the oldest snapshot" with c
     ledger(369220,3000u64)
     let e = pack(42i128)
     ledger(400000,4000u64)
-    assert dates([300000,351840,386400]) == unit
-    assert checkpoint([a,b],e) == [a,b,e]
-    assert dates([351840,386400]) == unit
-    assert checkpoint([a,b],e) == [b,e]
-    assert checkpoint([b,c],e) == [b,e]
-    assert checkpoint([b,c],d) == [b,d]
-    assert dates([400000]) == unit
-    assert checkpoint([a],b) == [a]
+    assert checkpoint([300000,351840,386400],[a,b],e) == [a,b,e]
+    assert checkpoint([351840,386400],[a,b],e) == [b,e]
+    assert checkpoint([351840,386400],[b,c],e) == [b,e]
+    assert checkpoint([351840,386400],[b,c],d) == [b,d]
+    assert checkpoint([400000],[a],b) == [a]
 }
 test "checkpoints::scheduled ledgers from empty, duplicate, out of order and aged" with checkpoints {
     mock auth

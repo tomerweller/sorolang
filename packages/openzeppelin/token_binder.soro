@@ -58,10 +58,9 @@ contract OzTokenBinder {
     }
     pub fn unbind_token(token: Address) {
         let old = linked_tokens()
-        let index = index_of(old, token)
-        check is_some(index) else TokenNotFound
+        let index = require index_of(old, token) else TokenNotFound
         let last = len(old) - 1
-        let swapped = if (require index else trap) == last { old } else { vec_set(old, (require index else trap), get(old, last)) }
+        let swapped = if index == last { old } else { vec_set(old, index, get(old, last)) }
         write bound = remove(swapped, last)
         emit TokenUnbound(token)
     }

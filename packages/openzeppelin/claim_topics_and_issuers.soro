@@ -138,9 +138,7 @@
     pub fn remove_claim_topic(claim_topic: u32, operator: Address) {
         authorize(operator)
         let old = get_claim_topics()
-        let index = index_of(old, claim_topic)
-        check is_some(index) else ClaimTopicDoesNotExist
-        write topics = remove(old, (require index else trap))
+        write topics = remove(old, require index_of(old, claim_topic) else ClaimTopicDoesNotExist)
         _ = fold(get_trusted_issuers(), claim_topic, forget)
         delete by_topic[claim_topic]
         emit ClaimTopicRemoved(claim_topic)
@@ -191,10 +189,9 @@
     pub fn remove_trusted_issuer(trusted_issuer: Address, operator: Address) {
         authorize(operator)
         let old = get_trusted_issuers()
-        let index = index_of(old, trusted_issuer)
-        check is_some(index) else IssuerDoesNotExist
+        let index = require index_of(old, trusted_issuer) else IssuerDoesNotExist
         let selected = get_trusted_issuer_claim_topics(trusted_issuer)
-        write trusted = remove(old, (require index else trap))
+        write trusted = remove(old, index)
         delete by_issuer[trusted_issuer]
         _ = fold(selected, Diff(issuer: trusted_issuer, exclude: [] as [u32]), unlink)
         emit TrustedIssuerRemoved(trusted_issuer)

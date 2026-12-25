@@ -13,9 +13,7 @@
     persistent finalized[account: Address]: Unit key ['PresetCompleted', account]
     pub view fn name() -> String { return "SupplyLimitModule" }
     pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
+        auth require get_admin() else AdminNotSet
         write controllers[token] = compliance
     }
     /// Returns the dispatcher address authorized to drive hooks for `token`.

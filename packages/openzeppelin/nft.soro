@@ -93,7 +93,7 @@ contract OzNft {
     /// exist.
     pub fn get_approved(token_id: u32) -> Address? {
         let owner = owner_of(token_id)
-        return if exists approvals[token_id] { active(read approvals[token_id] else trap) } else { none as Address? }
+        return match read approvals[token_id] { Some(entry) => active(entry), None => none }
     }
     /// Returns whether the `operator` is allowed to manage all the assets of
     /// `owner`.
@@ -104,7 +104,7 @@ contract OzNft {
     /// * `owner` - Account of the token's owner.
     /// * `operator` - Account to be checked.
     pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
-        return exists operators[owner, operator] && (read operators[owner, operator] else trap) >= ledger_sequence
+        return match read operators[owner, operator] { Some(expiry) => expiry >= ledger_sequence, None => false }
     }
     view fn lifetime(expiry: u32) -> u32 {
         check expiry >= ledger_sequence && expiry <= max_live_until_ledger else InvalidLiveUntilLedger

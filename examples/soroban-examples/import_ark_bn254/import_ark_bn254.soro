@@ -13,7 +13,7 @@ contract Bn254Contract {
         let y = reverse(slice(raw, width, width + width))
         let flag = byte_at(y, 0)
         check flag < 192 else trap
-        let clean = set_byte(y, 0, flag - (flag / 64) * 64)
+        let clean = set_byte(y, 0, flag % 64)
         check canonical(x, width) && canonical(clean, width) else trap
         let zero = bytes(hex("0000000000000000000000000000000000000000000000000000000000000000"))
         let infinity = if width == 32 { concat(zero, zero) } else { concat(concat(zero, zero), concat(zero, zero)) }

@@ -28,7 +28,7 @@ contract SingleOffer {
         check buy_price != 0 && sell_price != 0 else "zero price is not allowed"
         let offer = get_offer()
         auth offer.seller
-        write current = Offer(seller: offer.seller, sell_token: offer.sell_token, buy_token: offer.buy_token, sell_price: sell_price, buy_price: buy_price)
+        write current = Offer(sell_price: sell_price, buy_price: buy_price, ..offer)
     }
 
     spec {

@@ -13,10 +13,7 @@ contract Harbor {
         control.init(admin)
         token.init(admin, initial)
     }
-    export paused from control
-    export pause from control
-    export unpause from control
-    export SEP41 from token
-    export total_supply from token
+    export paused, pause, unpause from control
+    export SEP41, total_supply from token
     export mint from token
 }

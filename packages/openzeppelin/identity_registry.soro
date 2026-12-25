@@ -84,7 +84,9 @@
     /// * `e` - The Soroban environment.
     /// * `account` - The account address to query.
     pub fn get_country_data_entries(account: Address) -> [Any] {
-        return if exists records[account] { profile_for(account).countries } else { [] as [Any] }
+        let stored = read records[account]
+        if is_some(stored) { extend records[account] to 518400 threshold 501120 }
+        return match stored { Some(profile) => profile.countries, None => [] }
     }
     /// Retrieves a specific country data entry by its index.
     ///
@@ -99,7 +101,7 @@
         return get(entries, index)
     }
     view fn validate_entry(metadata: [Symbol: String], key: Symbol, i: u32) -> [Symbol: String] {
-        check len(bytes((let fallback = ""; metadata[key] ?? fallback))) <= 100 else MetadataStringTooLong
+        check len(bytes(metadata[key] ?? "")) <= 100 else MetadataStringTooLong
         return metadata
     }
     view fn validate_map(metadata: [Symbol: String]) -> bool {
@@ -163,15 +165,17 @@
         return account
     }
     fn clear_source(account: Address) {
-        let old = read sources[account] else trap
-        _ = fold(linked_tokens(), old, check_balance)
-        delete sources[account]
+        let old = read sources[account]
+        if is_some(old) {
+            _ = fold(linked_tokens(), require old else trap, check_balance)
+            delete sources[account]
+        }
     }
     pub fn remove_identity(account: Address, operator: Address) {
         authorize(operator)
         let id = read owners[account] else IdentityNotFound
         _ = fold(linked_tokens(), account, check_balance)
-        if exists sources[account] { clear_source(account) }
+        clear_source(account)
         delete owners[account]
         emit IdentityUnstored(account, id)
         let old = read records[account] else trap
@@ -185,7 +189,7 @@
         check !is_some(get_recovered_to(new_account)) else AccountRecovered
         let id = stored_identity(old_account)
         check !exists owners[new_account] else IdentityOverwrite
-        if exists sources[old_account] { clear_source(old_account) }
+        clear_source(old_account)
         write owners[new_account] = id
         delete owners[old_account]
         write records[new_account] = read records[old_account] else trap
@@ -201,15 +205,15 @@
         _ = fold(profiles, true, validate)
         let old = profile_for(account)
         check len(old.countries) + len(profiles) <= 15 else MaxCountryEntriesReached
-        write records[account] = IdentityProfile(identity_type: old.identity_type, countries: fold(profiles, old.countries, append))
+        write records[account] = IdentityProfile(countries: fold(profiles, old.countries, append), ..old)
         _ = fold(profiles, account, added)
     }
     pub fn modify_country_data(account: Address, index: u32, profile: Any, operator: Address) {
         authorize(operator)
-        let checked = validate(true, profile, index)
+        _ = validate(true, profile, index)
         let old = profile_for(account)
         check index < len(old.countries) else CountryDataNotFound
-        write records[account] = IdentityProfile(identity_type: old.identity_type, countries: vec_set(old.countries, index, profile))
+        write records[account] = IdentityProfile(countries: vec_set(old.countries, index, profile), ..old)
         emit CountryDataModified(account, profile)
     }
     pub fn delete_country_data(account: Address, index: u32, operator: Address) {
@@ -218,6 +222,6 @@
         check len(old.countries) != 1 else EmptyCountryList
         check index < len(old.countries) else CountryDataNotFound
         let raw = get(old.countries, index)
-        write records[account] = IdentityProfile(identity_type: old.identity_type, countries: remove(old.countries, index))
-        let event = removed(account, raw, index)
+        write records[account] = IdentityProfile(countries: remove(old.countries, index), ..old)
+        _ = removed(account, raw, index)
     }

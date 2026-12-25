@@ -23,8 +23,6 @@ contract RWAToken {
         auth operator
     }
     fn admin_auth() {
-        let current = get_admin()
-        check is_some(current) else AdminNotSet
-        auth (require current else trap)
+        auth require get_admin() else AdminNotSet
     }
 }

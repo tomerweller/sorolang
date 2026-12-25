@@ -36,14 +36,15 @@
     // Each bit marks the inclusive end of an ownership range, most
     // significant bit first. A bucket holds 100 words, or 3,200 IDs.
     view fn zero(words: [u32], i: u32) -> [u32] { return push(words, 0) }
-    fn load_bucket(index: u32) -> [u32] {
-        extend buckets[index] to 518400 threshold 501120
-        return read buckets[index] else trap
+    fn load_bucket(index: u32) -> [u32]? {
+        let words = read buckets[index]
+        if is_some(words) { extend buckets[index] to 518400 threshold 501120 }
+        return words
     }
     fn store_bucket(index: u32, words: [u32]) { write buckets[index] = words }
     fn mark(id: u32) {
         let index = id / 3200
-        let words = if exists buckets[index] { load_bucket(index) } else { repeat(100, [] as [u32], zero) }
+        let words = load_bucket(index) ?? repeat(100, [] as [u32], zero)
         let pos = id - index * 3200
         let slot = pos / 32
         let mask = shift_right(2147483648, pos - slot * 32)
@@ -64,10 +65,9 @@
         } else { near }
         return if end == 3200 { end } else { start * 32 + end }
     }
-    fn find_end(s: Search, index: u32) -> Search {
+    fn find_end(s: Search, index: u32, words: [u32]) -> Search {
         let base = index * 3200
         let skip = if s.first > base { s.first - base } else { 0 }
-        let words = load_bucket(index)
         let slot = skip / 32
         let bits = bit_and(get(words, slot), shift_right(4294967295, skip - slot * 32))
         let pos = if bits != 0 { slot * 32 + leading_zeros(bits) } else { scan_tail(words, slot + 1) }
@@ -76,7 +76,7 @@
     view fn searching(s: Search, i: u32) -> bool { return s.end == 4294967295 }
     fn scan_bucket(s: Search, i: u32) -> Search {
         let index = s.first / 3200 + i
-        return if exists buckets[index] { find_end(s, index) } else { s }
+        return match load_bucket(index) { Some(words) => find_end(s, index, words), None => s }
     }
     fn read_owner(id: u32) -> Address {
         let addr = read owners[id] else NonExistentToken
@@ -104,10 +104,10 @@
     }
     pub fn get_approved(token_id: u32) -> Address? {
         exists(token_id)
-        return if exists approvals[token_id] { active(read approvals[token_id] else trap) } else { none as Address? }
+        return match read approvals[token_id] { Some(entry) => active(entry), None => none }
     }
     pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
-        return exists operators[owner, operator] && (read operators[owner, operator] else trap) >= ledger_sequence
+        return match read operators[owner, operator] { Some(expiry) => expiry >= ledger_sequence, None => false }
     }
     view fn lifetime(expiry: u32) -> u32 {
         check expiry >= ledger_sequence && expiry <= max_live_until_ledger else InvalidLiveUntilLedger
