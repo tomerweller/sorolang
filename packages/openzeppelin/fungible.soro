@@ -27,6 +27,7 @@ contract OzFungible {
     event MuxedTransfer('transfer') { topic from: Address, topic to: Address, to_muxed_id: u64?, amount: i128 }
     const MAX_AMOUNT = 170141183460469231731687303715884105727i128
     group SEP41 { allowance, approve, balance, transfer, transfer_from, burn, burn_from, decimals, name, symbol }
+    group TokenOperations { set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares, move_authorized }
     struct Metadata { decimals: u32, name: String, symbol: String }
     struct AllowanceKey { owner: Address, spender: Address }
     struct AllowanceData { amount: i128, live_until_ledger: u32 }

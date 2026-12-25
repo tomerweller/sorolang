@@ -5,16 +5,10 @@
     policy owner_role { always: only_owner, transfer_ownership, accept_ownership, renounce_ownership }
     export get_owner, transfer_ownership, accept_ownership, renounce_ownership from owner_role
     module token = "./fungible"()
-    policy token {
-        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer,
-            transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares, move_authorized
-    }
+    policy token { always: TokenOperations }
     export balance, allowance, approve, name, symbol, decimals from token
     module votes = "./votes"()
-    policy votes {
-        always: get_delegate, get_voting_units, num_checkpoints, get_checkpoint, get_votes, get_total_supply,
-            get_votes_at_checkpoint, get_total_supply_at_checkpoint, delegate, transfer_voting_units
-    }
+    policy votes { always: VoteOperations }
     /// Returns the current delegate for an account.
     ///
     /// # Arguments
@@ -114,7 +108,7 @@
     pub fn mint(to: Address, amount: i128) {
         owner_role.only_owner()
         token.issue_untracked(to, amount)
-        votes.transfer_voting_units(none as Address?, some(to), as_u128(amount))
+        votes.transfer_voting_units(none, some(to), as_u128(amount))
     }
     /// Transfers `amount` of tokens from `from` to `to`.
     ///

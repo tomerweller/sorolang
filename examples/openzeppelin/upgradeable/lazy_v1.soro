@@ -5,7 +5,7 @@ contract Leaderboard {
     struct Score { points: u32 }
     persistent scores[account: Address]: Score key ['Score', account]
     init(admin: Address) {
-        roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
+        roles.init(admin, [], [], [])
     }
     pub fn set_score(user: Address, points: u32) { write scores[user] = Score(points: points) }
     pub view fn get_score(user: Address) -> u32 { return (read scores[user] ?? Score(points: 0)).points }

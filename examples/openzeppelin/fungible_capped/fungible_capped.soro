@@ -3,10 +3,7 @@
 contract Capped {
     use "openzeppelin/fungible_mint"
     module token = "openzeppelin/fungible"()
-    policy token {
-        always: issue_shares, redeem_shares, move_authorized
-        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
-    }
+    policy token { always: TokenOperations }
     export balance, allowance, transfer, transfer_from, approve, decimals, name, symbol, total_supply from token
     instance ceiling: i128 key ['Cap']
     init(cap: i128) {

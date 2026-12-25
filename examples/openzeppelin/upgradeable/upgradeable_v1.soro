@@ -5,10 +5,7 @@ contract TokenV1 {
     use "openzeppelin/fungible_burn"
     use "openzeppelin/access_control"
     module token = "openzeppelin/fungible"()
-    policy token {
-        always: issue_shares, redeem_shares, move_authorized
-        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
-    }
+    policy token { always: TokenOperations }
     ///
     export balance from token
     ///
@@ -29,7 +26,7 @@ contract TokenV1 {
     export error FungibleTokenError.MathOverflow from token
     instance legacy: i128 key ['TotalSupply']
     init(admin: Address, initial_supply: i128) {
-        roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
+        roles.init(admin, [], [], [])
         token.init()
         token.set_metadata(7, "My Token", "MTK")
         issue_legacy(admin, initial_supply)

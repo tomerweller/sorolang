@@ -2,10 +2,7 @@
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fungible-governor-timelock/governor
 contract GovernorTimelock {
     module gov = "openzeppelin/governor"()
-    policy gov {
-        always: has_voted, quorum, proposal_state, proposal_snapshot, proposal_deadline,
-            proposal_proposer, propose, cast_vote, queue, execute, cancel
-    }
+    policy gov { always: GovernorOperations }
     export Governor from gov
     /// Event emitted when a proposal is queued.
     event ProposalQueued('proposal_queued') { topic proposal_id: Bytes32, eta: u32 }
