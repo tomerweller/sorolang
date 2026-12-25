@@ -126,7 +126,14 @@ impl Checker<'_> {
             e.args.insert(0, syntax::Expr::node(at, name, vec![]));
             e.op = "@get".into();
         }
-        if e.op == ".append" && e.args.len() == 2 && !self.c.schemas.contains_key(&e.args[0].op) {
+        // A parent schema cannot turn a local collection into a variant.
+        if matches!(e.op.as_str(), ".append" | ".with")
+            && !self.locals.contains_key(&e.args[0].op)
+            && self.c.schemas.contains_key(&e.args[0].op)
+        {
+            return Ok(None);
+        }
+        if e.op == ".append" && e.args.len() == 2 {
             e.op = "@push".into()
         }
         if e.op == "map:" {
@@ -206,7 +213,7 @@ impl Checker<'_> {
             }
             return Ok(Some(Expr::new(at, Kind::Builtin(op), ty, vec![operand])));
         }
-        if e.op == ".with" && e.args.len() == 3 && !self.c.schemas.contains_key(&e.args[0].op) {
+        if e.op == ".with" && e.args.len() == 3 {
             let base = self.value(&mut e.args[0])?;
             let t = &base.ty;
             let index = Type::U32;

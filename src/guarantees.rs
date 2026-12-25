@@ -147,7 +147,7 @@ pub struct PolicyGuarantee {
     pub display_pred: String,
     /// Whether the policy requires the negated predicate (`!pred()`).
     pub negated: bool,
-    /// Error label or `"trap"` returned when the guard fails.
+    /// Contract error name, `"trap"`, or quoted diagnostic message.
     pub error_label: String,
     /// Policy guard index on the function.
     pub index: usize,
@@ -178,7 +178,7 @@ impl PolicyGuarantee {
 
     /// Whether the policy names a contract error rather than an untyped trap.
     pub fn names_error(&self) -> bool {
-        self.error_label != "trap"
+        self.error_code.is_some()
     }
 }
 

@@ -730,7 +730,7 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
             pub view fn ok() -> bool {
                 let v = [1] ++ [len()]
                 let m = [2: 3]
-                return v[1] in m && len(v.append(3)) == 3 && width([v]) == 2
+                return v[1] in m && len(v.append(3)) == 3 && width([v]) == 2 && v.with(0, 9)[0] == 9
             }
         }"#,
     )
@@ -752,7 +752,11 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
     let wrapper = dir.join("wrapper.soro");
     fs::write(
         &wrapper,
-        r#"contract Wrapper { module mid = "./main"() export ok from mid }
+        r#"contract Wrapper {
+            union v { A(u32) }
+            module mid = "./main"()
+            export ok from mid
+        }
         test "nested indexing" { assert ok() }"#,
     )
     .unwrap();

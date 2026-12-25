@@ -52,6 +52,7 @@ substitute for a prover reachability check.
      record error identities under `requirements`, reports
      list the two claims as separate rows, and only the non-return row counts
      as proven. Error identity rests on static policy lowering and host tests.
+     `else trap` and quoted diagnostic messages have only a non-return claim.
    - `__certora_method_<fn>`: constrains input encodings (object tags alone
      do not guarantee live handles or fixed-length byte contents), snapshots
      `old(...)` storage reads, calls `<fn>` and asserts every supported claim.
@@ -318,8 +319,9 @@ there when they never leave the contract, so a rule that needs memory can
 report this for a contract without a `local struct`.
 
 The compiler can merge or inline internal functions. Rules find exported
-methods by name. Functions that a policy guards or calls as its condition
-always keep their own body, so policy rules can call them.
+methods by name. Each reachable policy keeps its guarded method and predicate
+as separate functions for proof rules to call. An unreachable guard does
+not prevent inlining its predicate elsewhere.
 
 See [host assumptions and verification scope](../docs/src/content/docs/verification/host.md)
 for supported calls, arithmetic domains, partial invariants and host-only evidence.

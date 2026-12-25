@@ -949,6 +949,12 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
 
     // An `else trap` policy is a single non-return claim.
     let trap = good.replace("else Disabled: enable", "else trap: enable");
+    let message = trap.replace("else trap: enable", "else \"bad\": enable");
+    let message_policy = Source::new(&message, &root).guarantees().unwrap();
+    let trap_policy = Source::new(&trap, &root).guarantees().unwrap();
+    assert!(!message_policy.policies[0].names_error());
+    assert_eq!(message_policy.policies[0].id(), trap_policy.policies[0].id());
+    assert_ne!(message_policy.render_lock(), trap_policy.render_lock());
     let trap_bundle = Source::new(&trap, &root).emit_certora(30).unwrap();
     assert!(
         !trap_bundle
