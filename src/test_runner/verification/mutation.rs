@@ -76,9 +76,10 @@ impl From<Outcome> for Verdict {
 }
 
 pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) -> Result<Run> {
-    let (mut source, _) = syntax::parse_suite(&s.src, s.root).map_err(err)?;
-    source.tests.clear();
-    let source = crate::modules::expand(source).map_err(err)?;
+    let source = s
+        .expanded
+        .as_ref()
+        .ok_or("missing expanded mutation source")?;
     let mut sites = SCOPES.map(|_| vec![]);
     for (i, f) in source.functions.iter().enumerate() {
         // Expansion prepends one check per guarded boundary, outermost first.
@@ -149,8 +150,8 @@ fn evaluate(
     baseline: &Evidence,
     changed: syntax::Contract,
 ) -> Result<(Outcome, String)> {
-    let ir = crate::ir::check(changed).map_err(err)?;
-    let wasm = crate::backend::emit(&ir, s.protocol).map_err(err)?;
+    let ir = crate::ir::check(changed).map_err(|e| s.input.diagnostic(e))?;
+    let wasm = crate::backend::emit(&ir, s.protocol).map_err(|e| s.input.diagnostic(e))?;
     let hash = digest(&wasm);
     if hash == baseline.hash {
         return Err("identical WASM".into());
@@ -170,7 +171,7 @@ fn evaluate(
         ..Default::default()
     };
     let mut e = evidence();
-    if let Err(msg) = s.examples(&p, &mut e, true) {
+    if let Err(msg) = s.examples(&mut e, Some(&p)) {
         if e.refuted.is_some() {
             return Ok((Outcome::Spec, msg));
         }
@@ -191,11 +192,45 @@ fn evaluate(
     p.checks = s.program.checks.derived_only();
     let mut e = evidence();
     match s
-        .examples(&p, &mut e, true)
+        .examples(&mut e, Some(&p))
         .and_then(|_| explore::replay(s, &p, corpus, &mut e))
     {
         Ok(()) => Ok((Outcome::Survived, String::new())),
         Err(msg) if e.refuted.is_some() => Ok((Outcome::Inferred, msg)),
         Err(msg) => Err(msg),
     }
+}
+
+#[test]
+fn mutations_use_the_compiled_import_and_skip_fixture_cases() {
+    let root = PathBuf::from(format!("target/mutation-import-{}", std::process::id()));
+    fs::create_dir_all(&root).unwrap();
+    let module = root.join("child.soro");
+    fs::write(
+        &module,
+        "contract Child { pub view fn next(n: u32) -> u32 { return n + 1 } }",
+    )
+    .unwrap();
+    let input = syntax::SuiteSource::new(
+        "contract Parent {\nmodule child = \"./child\"()\nexport next from child\n}".into(),
+        Some(
+            r#"fixture extra { pub fn helper() -> u32 { return 7 } }
+test "fixture only" with extra { assert helper() == 7 }
+test "release" { assert next(2) == 3 }"#,
+        ),
+    )
+    .unwrap();
+    let ast = input.parse(&root).unwrap();
+    let (suite, _, ()) = Suite::compile(&root, &input, ast, input.protocol, true, |_| ()).unwrap();
+    let mut baseline = Evidence::default();
+    suite.examples(&mut baseline, None).unwrap();
+    assert_eq!(baseline.examples, 2);
+    assert_eq!(suite.cases(Some(&suite.program)).count(), 1);
+    fs::remove_file(module).unwrap();
+    let data = run(&suite, &[], &baseline).unwrap();
+    fs::remove_dir(root).unwrap();
+    let row = &data.rows[0];
+    assert_eq!(row.scope, "imported");
+    assert!(matches!(row.outcome, Outcome::Test));
+    assert!(row.reason.contains("release"));
 }

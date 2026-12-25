@@ -302,6 +302,48 @@ fn invalid_input_clears_only_its_own_prior_evidence() {
 }
 
 #[test]
+fn test_and_verify_require_a_complete_root_file() {
+    let project = Project::new("suite-boundary", ID);
+    let path = project.0.join("main.soro");
+    for (root, companion, expected) in [
+        (
+            ID.strip_suffix('}').unwrap().to_owned(),
+            "} test \"extra\" { assert value(1) == 1 }",
+            "incomplete contract before companion",
+        ),
+        (
+            format!("{ID}\ntest \"inline\" {{ assert value(1) == 1"),
+            "}",
+            "incomplete contract before companion",
+        ),
+        (
+            format!("{ID} /* unfinished"),
+            "*/ test \"extra\" { assert value(1) == 1 }",
+            "unterminated block comment",
+        ),
+        (
+            format!("{ID}\nfixture changed {{ pub fn value(n: u32) -> u32 {{ return 2 }} }}"),
+            "test \"extra\" with changed { assert value(1) == 2 }",
+            "unexpected tokens after contract",
+        ),
+    ] {
+        // Each concatenation is a valid in-memory suite.
+        assert_eq!(soro::run_tests(&format!("{root}\n{companion}")).unwrap(), 1);
+        fs::write(&path, root).unwrap();
+        fs::write(path.with_extension("test.soro"), companion).unwrap();
+        let error = soro::run_named_tests(&path).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+        let output = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&project.0)
+            .args(["verify", "--quick"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert_eq!(String::from_utf8(output.stderr).unwrap().trim(), error);
+    }
+}
+
+#[test]
 fn parse_errors_respect_writer_locks_and_unknown_owners() {
     let project = Project::new("broken-locked", ID);
     project.check(&[], true);
@@ -334,6 +376,81 @@ fn parse_errors_respect_writer_locks_and_unknown_owners() {
 }
 
 #[test]
+fn fixture_cases_count_without_contributing_release_observations() {
+    let project = Project::new(
+        "suite-routing",
+        &format!("{ID}\ntest \"base\" {{ assert value(1) == 1 }}"),
+    );
+    let path = project.0.join("main.soro");
+    let baseline = project.check(&[], true);
+    let companion = r#"test "changed" with changed { assert value(1) == 2 }
+test "property" (n: u32) with changed { assert value(n) == 2 }
+fixture changed { pub fn value(n: u32) -> u32 { return 2 } }"#;
+    fs::write(path.with_extension("test.soro"), companion).unwrap();
+    assert_eq!(
+        soro::run_named_tests(&path).unwrap(),
+        ["base", "changed", "property"]
+    );
+    let report = project.check(&[], true);
+    assert_eq!(report["runs"]["examples"], 2);
+    assert_eq!(report["runs"]["property_cases"], 6);
+    assert_eq!(report["claims"], baseline["claims"]);
+    assert_eq!(report["coverage"], baseline["coverage"]);
+    fs::write(
+        path.with_extension("test.soro"),
+        companion.replace("== 2", "== 3"),
+    )
+    .unwrap();
+    let errors = soro::run_test_file(&path).unwrap_err();
+    assert!(errors.find("\"changed\"").unwrap() < errors.find("\"property\"").unwrap());
+}
+
+#[test]
+fn compilation_errors_use_original_source_coordinates() {
+    let broken = ID.replace("return n", "\n    return missing");
+    let project = Project::new("suite-diagnostics", &broken);
+    let path = project.0.join("main.soro");
+    let error = soro::compile(&broken).unwrap_err();
+    assert_eq!(soro::run_test_file(&path).unwrap_err(), error);
+    assert_eq!(soro::run_tests(&broken).unwrap_err(), error);
+
+    fs::write(&path, ID).unwrap();
+    assert_eq!(
+        soro::run_test_file(&path).unwrap_err(),
+        "no test blocks found"
+    );
+    project.check(&[], true);
+    let companion = format!(
+        "// target\nprotocol 28\n\n{}",
+        broken.replace("contract Example", "fixture changed")
+    );
+    fs::write(path.with_extension("test.soro"), companion).unwrap();
+    let error = soro::run_test_file(&path).unwrap_err();
+    assert!(
+        error.starts_with("companion:5:12: unknown value"),
+        "{error}"
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&project.0)
+        .args(["verify", "--quick"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert_eq!(String::from_utf8(output.stderr).unwrap().trim(), error);
+    assert!(
+        !project
+            .0
+            .join("target/verification/Example/report.json")
+            .exists()
+    );
+    fs::write(path.with_extension("test.soro"), "protocol 28\n  @").unwrap();
+    assert_eq!(
+        soro::run_test_file(&path).unwrap_err(),
+        "companion:2:3: unexpected character"
+    );
+}
+
+#[test]
 fn failed_compilation_cannot_leave_a_previous_success_for_the_same_contract() {
     let project = Project::new("report-owner", ID);
     let first = project.check(&[], true);
@@ -363,8 +480,8 @@ fn failed_compilation_cannot_leave_a_previous_success_for_the_same_contract() {
     assert!(String::from_utf8_lossy(&busy.stderr).contains("cannot lock verification output"));
     assert!(dir.join("report.json").exists());
     drop(owner);
-    // This is a valid test suite, but a companion cannot finish a release
-    // contract. The failed production check must invalidate earlier evidence.
+    // A companion cannot finish a release contract. The failed production
+    // check must invalidate earlier evidence.
     fs::write(project.0.join("main.soro"), ID.strip_suffix('}').unwrap()).unwrap();
     fs::write(project.0.join("main.test.soro"), "}").unwrap();
     assert!(!run().status.success());

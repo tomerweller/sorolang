@@ -213,8 +213,9 @@ impl Pair {
         let protocol = wasm_protocol(&sdk)?;
         let src = std::fs::read_to_string(path).map_err(err)?;
         let root = path.parent().unwrap();
-        let (contract, _) = syntax::parse_suite(&src, root).map_err(err)?;
-        let program = compile_contract(contract, protocol)?;
+        let program = syntax::parse_suite(&src, root)
+            .and_then(|(contract, _)| compile_contract(contract, protocol))
+            .map_err(|(at, msg)| crate::format_error(&src, at, msg))?;
         let left = Hash(Sha256::digest(&program.wasm).into());
         let right = Hash(Sha256::digest(&sdk).into());
         if left == right || wasm_protocol(&program.wasm)? != protocol {

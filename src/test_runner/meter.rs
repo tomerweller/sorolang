@@ -879,8 +879,8 @@ fn protocol_replay_wasms() {
         } else {
             28
         };
-        let program =
-            compile_contract(contract, protocol).unwrap_or_else(|err| panic!("{case}: {err}"));
+        let program = compile_contract(contract, protocol)
+            .unwrap_or_else(|(at, msg)| panic!("{case}: {}", crate::format_error(&src, at, msg)));
         std::fs::write(dir.join(format!("{case}.wasm")), program.wasm).unwrap();
     }
 }
@@ -1052,8 +1052,9 @@ fn compare_inventory(
                 .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
             let (protocol, soro) = match compile_contract(contract.clone(), reference_protocol) {
                 Ok(soro) => (reference_protocol, soro),
-                Err(compile_err) => {
+                Err((at, msg)) => {
                     if strict {
+                        let compile_err = crate::format_error(&src, at, msg);
                         gaps.push(format!(
                             "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
                         ));

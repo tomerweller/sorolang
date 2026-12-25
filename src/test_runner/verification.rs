@@ -197,7 +197,7 @@ fn hex_hash(hash: &[u8; 32]) -> String {
     hash.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub(super) fn example(
+fn example(
     p: &Program,
     root: &Path,
     protocol: u32,
@@ -340,38 +340,25 @@ pub(super) fn example(
     Ok(())
 }
 
-struct Suite<'a> {
-    program: Program,
-    fixtures: BTreeMap<String, Program>,
-    tests: Vec<syntax::TestCase>,
-    root: &'a Path,
-    src: String,
-    protocol: u32,
-}
 impl Suite<'_> {
-    fn examples(&self, p: &Program, e: &mut Evidence, mutant: bool) -> Result<()> {
-        for case in &self.tests {
-            if let Some(key) = &case.fixture {
-                if mutant {
-                    continue;
-                }
-                let fixture = self
-                    .fixtures
-                    .get(key)
-                    .ok_or_else(|| format!("unknown fixture {key}"))?;
+    pub(super) fn run_case(
+        &self,
+        case: &syntax::TestCase,
+        p: &Program,
+        e: &mut Evidence,
+    ) -> Result<()> {
+        example(p, self.root, self.protocol, &self.input.text, case, e)
+    }
+    fn examples(&self, e: &mut Evidence, mutant: Option<&Program>) -> Result<()> {
+        for selected in self.cases(mutant) {
+            let (case, program) = selected?;
+            if case.fixture.is_some() {
                 let mut local = Evidence {
                     cases: e.cases,
                     seed: e.seed,
                     ..Default::default()
                 };
-                let result = example(
-                    fixture,
-                    self.root,
-                    self.protocol,
-                    &self.src,
-                    case,
-                    &mut local,
-                );
+                let result = self.run_case(case, program, &mut local);
                 e.examples += local.examples;
                 e.properties += local.properties;
                 e.discarded += local.discarded;
@@ -380,7 +367,7 @@ impl Suite<'_> {
                 }
                 result?;
             } else {
-                example(p, self.root, self.protocol, &self.src, case, e)?;
+                self.run_case(case, program, e)?;
             }
         }
         Ok(())
@@ -506,7 +493,7 @@ pub fn infer_lock(
     let input = read_suite(path)?;
     let protocol = protocol.unwrap_or(input.protocol);
     let root = path.parent().unwrap_or(Path::new("."));
-    let source = Source::new(&input.text[..input.contract_len], root);
+    let source = Source::new(input.contract(), root);
     let (guarantees, bundle) = source.process(|ir| {
         let guarantees = crate::guarantees::extract(ir);
         let wasm = crate::backend::emit(ir, protocol)?;
@@ -612,7 +599,7 @@ impl HostRun {
             None
         };
         self.status = HostStatus::Incomplete;
-        suite.examples(p, &mut self.evidence, false)?;
+        suite.examples(&mut self.evidence, None)?;
         let corpus = explore::run(suite, o, reference.as_ref(), &mut self.evidence)?;
         self.status = HostStatus::Completed;
         if o.deep {
@@ -732,36 +719,17 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let contract_id = o.validate()?;
     let input = read_suite(path).map_err(|e| destination::input_error(path, e))?;
     let root = path.parent().unwrap_or(Path::new("."));
-    let syntax::SuiteAst {
-        contract: c,
-        fixtures,
-        tests,
-        protocol,
-        standalone,
-    } = input.parse(root).map_err(|(at, msg)| {
-        destination::input_error(path, crate::format_error(&input.text, at, msg))
-    })?;
-    let protocol = o.protocol.unwrap_or(protocol);
-    let contract_len = input.contract_len;
-    let src = input.text;
-    let output = destination::Destination::begin(&c.name)?;
-    standalone.map_err(|(at, msg)| crate::format_error(&src[..contract_len], at, msg))?;
-    let suite_hash = hex_hash(&digest(src.as_bytes()));
-    let ir = check_contract(c)?;
-    let guarantees = crate::guarantees::extract(&ir);
-    let (audit, baseline) = crate::audit::report(&ir, &src[..contract_len]);
-    let suite = Suite {
-        program: release(ir, protocol, &guarantees)?,
-        fixtures: fixtures
-            .into_iter()
-            .map(|(key, c)| Ok((key, compile_contract(c, protocol)?)))
-            .collect::<Result<_>>()?,
-        root,
-        src,
-        protocol,
-        tests,
-    };
-    let text = &suite.src[..contract_len];
+    let ast = input
+        .parse(root)
+        .map_err(|e| destination::input_error(path, e))?;
+    let protocol = o.protocol.unwrap_or(input.protocol);
+    let output = destination::Destination::begin(&ast.contract.name)?;
+    let text = input.contract();
+    let (suite, guarantees, (audit, baseline)) =
+        Suite::compile(root, &input, ast, protocol, o.deep, |ir| {
+            crate::audit::report(ir, text)
+        })?;
+    let suite_hash = hex_hash(&digest(input.text.as_bytes()));
     let mut errors = vec![];
     let audit_lock = check_audit_lock(path, &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);

@@ -348,40 +348,70 @@ pub fn parse(src: &str, dir: &std::path::Path) -> Result<Contract> {
 /// the original source boundary for audit locations and translation checks.
 pub(crate) struct SuiteSource {
     pub text: String,
-    pub contract_len: usize,
+    // Only file-based suites have a separately buildable contract.
+    contract_len: Option<usize>,
+    companion_header: String,
     pub protocol: u32,
 }
 
 impl SuiteSource {
-    pub fn new(mut text: String, companion: Option<&str>) -> std::result::Result<Self, String> {
-        let contract_len = text.len();
-        let mut protocol = crate::DEFAULT_PROTOCOL;
+    pub fn inline(text: String) -> Self {
+        Self {
+            text,
+            contract_len: None,
+            companion_header: String::new(),
+            protocol: crate::DEFAULT_PROTOCOL,
+        }
+    }
+
+    pub fn new(text: String, companion: Option<&str>) -> std::result::Result<Self, String> {
+        let mut suite = Self::inline(text);
+        suite.contract_len = Some(suite.text.len());
         if let Some(sidecar) = companion {
-            let tokens = lex(sidecar).map_err(|e| format!("{e:?}"))?;
+            let diagnostic =
+                |(at, msg)| format!("companion:{}", crate::format_error(sidecar, at, msg));
+            let tokens = lex(sidecar).map_err(diagnostic)?;
             let body = if tokens[0].0 == "protocol" {
                 let literal = tokens[1].0;
-                protocol = literal
+                suite.protocol = literal
                     .parse::<u32>()
                     .ok()
                     .filter(|n| n.to_string() == literal)
-                    .ok_or("expected a protocol number")?;
-                crate::validate_protocol(protocol)?;
+                    .ok_or_else(|| {
+                        diagnostic((tokens[1].1, "expected a protocol number".into()))
+                    })?;
+                crate::validate_protocol(suite.protocol)
+                    .map_err(|msg| diagnostic((tokens[1].1, msg)))?;
+                suite.companion_header.push_str(&sidecar[..tokens[2].1]);
                 &sidecar[tokens[2].1..]
             } else {
                 sidecar
             };
-            text.push('\n');
-            text.push_str(body);
+            suite.text.push('\n');
+            suite.text.push_str(body);
         }
-        Ok(Self {
-            text,
-            contract_len,
-            protocol,
-        })
+        Ok(suite)
     }
 
-    pub fn parse(&self, dir: &std::path::Path) -> Result<SuiteAst> {
-        parse_suite_inner(&self.text, dir, self.contract_len, self.protocol)
+    pub fn contract(&self) -> &str {
+        &self.text[..self.contract_len.unwrap_or(self.text.len())]
+    }
+
+    pub fn diagnostic(&self, (at, msg): (usize, String)) -> String {
+        let end = self.contract().len();
+        if at > end && at <= self.text.len() {
+            // Suite hashes and replay offsets omit the protocol header. Restore
+            // it only for diagnostics in the original companion file.
+            let mut companion = self.companion_header.clone();
+            companion.push_str(&self.text[end + 1..]);
+            let offset = self.companion_header.len() + at - end - 1;
+            return format!("companion:{}", crate::format_error(&companion, offset, msg));
+        }
+        crate::format_error(self.contract(), at, msg)
+    }
+
+    pub fn parse(&self, dir: &std::path::Path) -> std::result::Result<SuiteAst, String> {
+        parse_suite_inner(&self.text, dir, self.contract_len).map_err(|e| self.diagnostic(e))
     }
 }
 
@@ -389,7 +419,6 @@ pub(crate) struct SuiteAst {
     pub contract: Contract,
     pub fixtures: BTreeMap<String, Contract>,
     pub tests: Vec<TestCase>,
-    pub protocol: u32,
     // A suite can parse successfully even if its root alone is not buildable.
     // Verification checks this after acquiring and clearing the report directory.
     pub standalone: Result<()>,
@@ -399,7 +428,7 @@ pub fn parse_suite(
     src: &str,
     dir: &std::path::Path,
 ) -> Result<(Contract, BTreeMap<String, Contract>)> {
-    let mut suite = parse_suite_inner(src, dir, src.len(), crate::DEFAULT_PROTOCOL)?;
+    let mut suite = parse_suite_inner(src, dir, None)?;
     suite.contract.tests = suite.tests;
     Ok((suite.contract, suite.fixtures))
 }
@@ -407,22 +436,27 @@ pub fn parse_suite(
 fn parse_suite_inner(
     src: &str,
     dir: &std::path::Path,
-    end: usize,
-    protocol: u32,
+    contract_len: Option<usize>,
 ) -> Result<SuiteAst> {
     let mut parser = Parser::new(src, None)?;
     let mut imports = Imports::new(dir);
     let base = parser.contract_body(&mut imports, dir)?;
-    // Unified verification also requires a standalone production source.
-    // The companion cannot complete an unfinished declaration or inline test.
     let mut tests = Vec::new();
-    while parser.at() < end && parser.eat("test") {
-        tests.push(parser.test_case()?);
-    }
-    let standalone = if parser.tokens[parser.pos - 1].1 >= end {
-        Err((end, "incomplete contract before companion".into()))
-    } else if parser.at() < end && !parser.token().is_empty() {
-        Err((parser.at(), "unexpected tokens after contract".into()))
+    let standalone = if let Some(end) = contract_len {
+        while parser.at() < end && parser.eat("test") {
+            tests.push(parser.test_case()?);
+        }
+        if parser.tokens[parser.pos - 1].1 >= end {
+            Err((end, "incomplete contract before companion".into()))
+        } else if parser.at() < end && !parser.token().is_empty() {
+            Err((parser.at(), "unexpected tokens after contract".into()))
+        } else if end < src.len() && src[..end].contains("/*") {
+            // Block comments can cross a newline without producing a token.
+            // A trailing one must close in the root file too.
+            lex(&src[..end]).map(|_| ())
+        } else {
+            Ok(())
+        }
     } else {
         Ok(())
     };
@@ -499,7 +533,6 @@ fn parse_suite_inner(
         contract: base,
         fixtures: profiles,
         tests,
-        protocol,
         standalone,
     })
 }

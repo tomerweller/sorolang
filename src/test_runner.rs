@@ -606,8 +606,10 @@ impl<'a> Test<'a> {
         }
         let path = dependency_path(self.root, name)?;
         let src = read_dependency(&path)?;
-        let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).map_err(err)?;
-        Ok(compile_contract(contract, self.protocol)?.wasm)
+        syntax::parse_suite(&src, path.parent().unwrap())
+            .and_then(|(contract, _)| compile_contract(contract, self.protocol))
+            .map(|program| program.wasm)
+            .map_err(|(at, msg)| format!("{name}:{}", crate::format_error(&src, at, msg)))
     }
     fn upload_dependency(&self, name: &str) -> Result<ScVal> {
         let wasm = self.dependency(name)?;
@@ -925,11 +927,12 @@ impl<'a> Test<'a> {
         Ok(())
     }
 }
-/// Execute inline tests on fresh local hosts using protocol 30.
+/// Execute a single string containing a contract, tests and optional fixtures
+/// on fresh local hosts using protocol 30.
 /// Dependency paths are relative to the working directory. Returns the number
 /// of tests on success, or an error if none were supplied or any failed.
 pub fn run_tests(src: &str) -> Result<usize> {
-    run(src, Path::new("."), crate::DEFAULT_PROTOCOL).map(|tests| tests.len())
+    run(syntax::SuiteSource::inline(src.to_owned()), Path::new(".")).map(|tests| tests.len())
 }
 /// Run a contract's tests as `soro test` does and return the passing count.
 /// Pass the contract path, not its optional `.test.soro` companion. See
@@ -938,13 +941,14 @@ pub fn run_test_file(path: &Path) -> Result<usize> {
     run_named_tests(path).map(|tests| tests.len())
 }
 /// Run inline tests followed by tests in the sibling `name.test.soro` file.
+/// The contract and any inline tests must be complete before the companion.
+/// Put test-only fixtures in the companion.
 /// A first line of `protocol 28` in the companion selects that target for
 /// the suite; otherwise the target is 30. Dependencies resolve relative to
 /// the contract file. Returns test names in execution order on success.
 /// Missing tests, compilation errors and failed cases return an error.
 pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
-    let (src, protocol) = suite_source(path)?;
-    run(&src, path.parent().unwrap_or(Path::new(".")), protocol)
+    run(read_suite(path)?, path.parent().unwrap_or(Path::new(".")))
 }
 fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
     let src = std::fs::read_to_string(path).map_err(err)?;
@@ -957,6 +961,7 @@ fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
         .map_err(err)?;
     syntax::SuiteSource::new(src, sidecar.as_deref())
 }
+#[cfg(test)]
 fn suite_source(path: &Path) -> Result<(String, u32)> {
     let suite = read_suite(path)?;
     Ok((suite.text, suite.protocol))
@@ -966,51 +971,102 @@ struct Program {
     schema: syntax::Contract,
     checks: verification::observe::Checks,
 }
-fn check_contract(c: syntax::Contract) -> Result<crate::ir::Typed> {
-    let expanded = crate::modules::expand(c).map_err(err)?;
-    crate::ir::check(expanded).map_err(err)
-}
-fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Program> {
-    let ir = check_contract(c)?;
-    let guarantees = crate::guarantees::extract(&ir);
-    release(ir, protocol, &guarantees)
+fn compile_contract(c: syntax::Contract, protocol: u32) -> crate::Result<Program> {
+    let ir = crate::ir::check(crate::modules::expand(c)?)?;
+    release(ir, protocol).map(|(program, _)| program)
 }
 fn release(
     ir: crate::ir::Typed,
     protocol: u32,
-    guarantees: &crate::guarantees::Guarantees,
-) -> Result<Program> {
-    Ok(Program {
-        wasm: crate::backend::emit(&ir, protocol).map_err(err)?,
-        checks: verification::observe::Checks::new(guarantees, &ir.spec),
+) -> crate::Result<(Program, crate::guarantees::Guarantees)> {
+    let guarantees = crate::guarantees::extract(&ir);
+    let program = Program {
+        wasm: crate::backend::emit(&ir, protocol)?,
+        checks: verification::observe::Checks::new(&guarantees, &ir.spec),
         schema: ir.contract,
-    })
+    };
+    Ok((program, guarantees))
 }
-fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
-    let (mut c, fixtures) = syntax::parse_suite(src, root).map_err(err)?;
-    let tests = std::mem::take(&mut c.tests);
-    let wasm = compile_contract(c, protocol)?;
-    let mut profiles = BTreeMap::new();
-    for (name, fixture) in fixtures {
-        profiles.insert(name, compile_contract(fixture, protocol)?);
+struct Suite<'a> {
+    program: Program,
+    fixtures: BTreeMap<String, Program>,
+    tests: Vec<syntax::TestCase>,
+    root: &'a Path,
+    input: &'a syntax::SuiteSource,
+    protocol: u32,
+    expanded: Option<syntax::Contract>,
+}
+impl<'a> Suite<'a> {
+    // Verification acquires the report lock between parsing and compilation.
+    // Inspect the checked root here so only verification pays for an audit.
+    fn compile<T>(
+        root: &'a Path,
+        input: &'a syntax::SuiteSource,
+        ast: syntax::SuiteAst,
+        protocol: u32,
+        deep: bool,
+        inspect: impl FnOnce(&crate::ir::Typed) -> T,
+    ) -> Result<(Self, crate::guarantees::Guarantees, T)> {
+        let diagnostic = |e| input.diagnostic(e);
+        ast.standalone.map_err(diagnostic)?;
+        let source = crate::modules::expand(ast.contract).map_err(diagnostic)?;
+        // Type checking rewrites the contract. Mutations need exactly the
+        // imports and expanded policy guards used for this release.
+        let expanded = deep.then(|| source.clone());
+        let ir = crate::ir::check(source).map_err(diagnostic)?;
+        let inspected = inspect(&ir);
+        let (program, guarantees) = release(ir, protocol).map_err(diagnostic)?;
+        let mut fixtures = BTreeMap::new();
+        for (name, fixture) in ast.fixtures {
+            fixtures.insert(
+                name,
+                compile_contract(fixture, protocol).map_err(diagnostic)?,
+            );
+        }
+        Ok((
+            Self {
+                program,
+                fixtures,
+                tests: ast.tests,
+                root,
+                input,
+                protocol,
+                expanded,
+            },
+            guarantees,
+            inspected,
+        ))
     }
-    let count = tests.len();
-    if count == 0 {
+    fn cases<'s>(
+        &'s self,
+        mutant: Option<&'s Program>,
+    ) -> impl Iterator<Item = Result<(&'s syntax::TestCase, &'s Program)>> {
+        self.tests
+            .iter()
+            .filter_map(move |case| match &case.fixture {
+                None => Some(Ok((case, mutant.unwrap_or(&self.program)))),
+                Some(_) if mutant.is_some() => None,
+                Some(key) => Some(
+                    self.fixtures
+                        .get(key)
+                        .map(|p| (case, p))
+                        .ok_or_else(|| format!("unknown fixture {key}")),
+                ),
+            })
+    }
+}
+fn run(input: syntax::SuiteSource, root: &Path) -> Result<Vec<String>> {
+    let ast = input.parse(root)?;
+    let (suite, _, ()) = Suite::compile(root, &input, ast, input.protocol, false, |_| ())?;
+    if suite.tests.is_empty() {
         return Err("no test blocks found".into());
     }
     let mut errors = vec![];
     let mut names = vec![];
-    for case in tests {
+    for selected in suite.cases(None) {
+        let (case, program) = selected?;
         names.push(case.name.trim_matches('"').to_owned());
-        let wasm = match &case.fixture {
-            None => &wasm,
-            Some(key) => profiles
-                .get(key)
-                .ok_or_else(|| format!("unknown fixture {key}"))?,
-        };
-        if let Err(e) =
-            verification::example(wasm, root, protocol, src, &case, &mut Default::default())
-        {
+        if let Err(e) = suite.run_case(case, program, &mut Default::default()) {
             errors.push(e)
         }
     }
