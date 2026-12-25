@@ -440,13 +440,13 @@ pub(super) type Comparison = (Vec<Row>, Vec<String>, Vec<String>);
 // Number definitions in first-use order, never by hash or worker order.
 // Each boundary is looked up independently, including failed calls.
 #[derive(Default)]
-pub(super) struct Snapshots {
+struct Snapshots {
     entries: HashMap<Arc<Entry>, usize>,
     states: HashMap<(Vec<usize>, CodeEntries), usize>,
 }
 
 impl Snapshots {
-    pub fn encode(&mut self, row: &mut Row) {
+    fn encode(&mut self, row: &mut Row) {
         for observation in [&mut row.soro, &mut row.sdk] {
             for item in [&mut observation.before, &mut observation.after] {
                 let Item::Inline(state) = item else {
@@ -512,6 +512,17 @@ impl Journal {
         let file = std::env::var_os("SORO_METER_EVIDENCE")
             .map(|path| BufWriter::new(std::fs::File::create(path).unwrap()));
         Self { file, sequence: 0 }
+    }
+
+    pub fn scenario(&mut self, rows: Vec<Row>) {
+        let mut snapshots = Snapshots::default();
+        for mut row in rows {
+            if self.file.is_some() {
+                snapshots.encode(&mut row);
+            }
+            self.write(Record::Call(&row));
+        }
+        self.flush();
     }
 
     pub fn write(&mut self, record: Record) {

@@ -1364,15 +1364,12 @@ fn compare_inventory(
     let mut approved = 0;
     ordered(work.len(), workers, run, |(rows, bad, missing)| {
         gaps.extend(missing);
-        let mut snapshots = evidence::Snapshots::default();
-        for mut row in rows {
-            snapshots.encode(&mut row);
-            journal.write(Record::Call(&row));
+        total += rows.len();
+        for row in &rows {
             constructors += usize::from(row.deployment);
             approved += usize::from(row.disposition == Disposition::ApprovedDifference);
-            total += 1;
         }
-        journal.flush();
+        journal.scenario(rows);
         regressions.extend(bad);
     });
     let failures = regressions.len();
