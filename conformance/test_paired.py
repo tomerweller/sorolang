@@ -503,6 +503,66 @@ class PairedEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f"invalid paired evidence.*{field}"):
                     self.read()
 
+    def test_matching_xdr_must_convert_to_host_values(self):
+        def pairs(*keys):
+            return u32(17) + u32(1) + u32(len(keys)) + b"".join(opaque(15, k) + VOID for k in keys)
+
+        def stored(key, value):
+            data = u32(6) + POOL[4:] + key + u32(1)
+            return dict(storage=before["storage"] + [[encoded(data), encoded(value), 4095]])
+
+        obs = observation(args=vec(pairs(b"a", b"b")))
+        inputs, before = obs["inputs"], obs["before"]
+        obs["events"] = [encoded(vec(POOL, vec(opaque(15, b"transfer")), VOID))]
+        self.rows[2].update(soro=obs, sdk=obs)
+        self.read()
+
+        bad = opaque(15, b"transfe!")
+        duplicate = pairs(b"a", b"a")
+        pool_id = u32(18) + u32(4) + bytes(32)  # Liquidity pool: valid XDR, unsupported by the host.
+        instance = u32(19) + bytes(36) + duplicate[4:]
+        for field, obj, change in [
+            ("Args", inputs, dict(args=encoded(vec(vec(duplicate))))),
+            ("Args", inputs, dict(args=encoded(vec(pairs(b"b", b"a"))))),
+            ("Mock", inputs, dict(mocks=[encoded(vec(POOL, bad, vec(), VOID))])),
+            ("Mock", inputs, dict(mocks=[encoded(vec(POOL, opaque(15, b"sum"), vec(), duplicate))])),
+            ("Outcome", obs, dict(expected=encoded(pool_id), outcome=encoded(pool_id))),
+            ("Event", obs, dict(events=[encoded(vec(POOL, vec(bad), VOID))])),
+            ("Storage", before, stored(bad, VOID)),
+            ("Storage", before, stored(VOID, vec(pool_id))),
+            ("Storage", before, dict(storage=[[before["storage"][0][0], encoded(instance), 4095]])),
+        ]:
+            with self.subTest(field=field, change=change), patch.dict(obj, change):
+                with self.assertRaisesRegex(ValueError, f"invalid paired evidence.*{field}"):
+                    self.read()
+
+    def test_host_checks_methods_and_nested_authorization_values(self):
+        row = self.rows[2]
+        with patch.dict(call_inventory(), {(self.case, row["scenario"]): ["@", "su!", "sum"]}):
+            with patch.dict(row, method="su!"), self.assertRaisesRegex(ValueError, "invalid paired evidence.*Method"):
+                self.read()
+
+        obs = observation()
+        row.update(soro=obs, sdk=obs)
+        signer = addr(1)[4:]
+        call = u32(0) + POOL[4:] + opaque(15, b"sum")[4:]
+        invocation = call + u32(0) + u32(0)
+        bad = opaque(15, b"bad!")
+        for child in [invocation.replace(b"sum", b"su!"), call + u32(1) + vec(bad) + u32(0)]:
+            auth = [[encoded(signer), encoded(call + u32(0) + u32(1) + child)]]
+            with patch.dict(obs, auth=auth), self.assertRaisesRegex(ValueError, "invalid paired evidence.*Auth"):
+                self.read()
+
+        obs["auth"] = [[encoded(signer), encoded(invocation)]]
+        credentials = signer + (1).to_bytes(8, "big") + u32(100)
+        delegate = u32(1) + addr(2)[4:] + vec(bad) + u32(0)
+        obs["inputs"].update(auth_mode="enforcing", auth_entries=[encoded(u32(1) + credentials + VOID + invocation)])
+        self.read()
+        for invalid in [u32(1) + credentials + vec(bad), u32(3) + credentials + VOID + delegate]:
+            with patch.dict(obs["inputs"], auth_entries=[encoded(invalid + invocation)]):
+                with self.assertRaisesRegex(ValueError, "invalid paired evidence.*Entry"):
+                    self.read()
+
     def test_ledger_and_live_until_are_u32(self):
         obs = observation()
         self.rows[2].update(soro=obs, sdk=obs)

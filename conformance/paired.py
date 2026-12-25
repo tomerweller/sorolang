@@ -469,6 +469,7 @@ def host_checks(runs):
                 add(label, "Storage", (key, value))
 
     def pair(label, row):
+        add(label, "Method", row.method)
         observation(f"{label} soro", row.soro, row.costs.soro)
         observation(f"{label} sdk", row.sdk, row.costs.sdk)
 
@@ -486,6 +487,7 @@ def host_checks(runs):
                     add(f"{label} probe soro", "Costs", tuple(call.probe.soro))
                     add(f"{label} probe sdk", "Costs", tuple(call.probe.sdk))
                 if d := call.decision:
+                    add(label, "Method", d.method)
                     observation(f"{label} diagnostic", d.observation, d.costs)
                     if d.recording_nonce:
                         add(label, "Storage", d.recording_nonce[:2])

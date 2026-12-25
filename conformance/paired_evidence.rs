@@ -1,12 +1,12 @@
 //! Validate the distinct typed fields from one read of a paired journal.
 use serde::Deserialize;
 use soroban_env_host::{
-    DEFAULT_XDR_RW_LIMITS, InvocationResources, Val,
+    DEFAULT_XDR_RW_LIMITS, Host, InvocationResources, Symbol, TryFromVal, Val,
     budget::Budget,
     xdr::{
-        ContractCostType, ContractDataDurability, LedgerKey, Limits, ReadXdr, ScAddress, ScVal,
-        ScVec, SorobanAuthorizationEntry, SorobanAuthorizedFunction, SorobanAuthorizedInvocation,
-        SorobanCredentials, SorobanDelegateSignature,
+        ContractCostType, ContractDataDurability, ContractIdPreimage, LedgerKey, Limits, ReadXdr,
+        ScAddress, ScVal, ScVec, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
+        SorobanAuthorizedInvocation, SorobanCredentials, SorobanDelegateSignature,
     },
 };
 use std::io::{self, BufRead};
@@ -18,6 +18,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 #[derive(Deserialize)]
 enum Check {
+    Method(String),
     Args(String),
     Mock(String),
     Outcome(String),
@@ -37,47 +38,79 @@ fn decode<T: ReadXdr>(s: &str) -> Result<T> {
     Ok(T::from_xdr_base64(s, limits)?)
 }
 
-fn vector(s: &str) -> Result<ScVec> {
-    match decode(s)? {
-        ScVal::Vec(Some(v)) if v.iter().all(Val::can_represent_scval_recursive) => Ok(v),
-        _ => Err("expected ScVal vector".into()),
-    }
+// Conversion checks nested symbols, address types and strictly ordered map
+// keys. Decoding the XDR discriminants alone cannot establish these properties.
+fn valid_val(host: &Host, val: &ScVal) -> bool {
+    Val::try_from_val(host, val).is_ok()
 }
 
-fn valid_auth(inv: &SorobanAuthorizedInvocation) -> bool {
-    let args = match &inv.function {
-        SorobanAuthorizedFunction::ContractFn(call) => {
-            if !matches!(call.contract_address, ScAddress::Contract(_)) {
-                return false;
-            }
-            &call.args[..]
-        }
-        SorobanAuthorizedFunction::CreateContractHostFn(_) => &[],
-        SorobanAuthorizedFunction::CreateContractV2HostFn(call) => &call.constructor_args[..],
+fn vector(host: &Host, s: &str) -> Result<ScVec> {
+    let ScVal::Vec(Some(v)) = decode(s)? else {
+        return Err("expected ScVal vector".into());
     };
-    args.iter().all(Val::can_represent_scval_recursive)
-        && inv.sub_invocations.iter().all(valid_auth)
+    for (i, val) in v.iter().enumerate() {
+        Val::try_from_val(host, val).map_err(|e| format!("invalid vector element {i}: {e:?}"))?;
+    }
+    Ok(v)
 }
 
-fn valid_entry(entry: SorobanAuthorizationEntry) -> bool {
-    fn valid_delegate(delegate: &SorobanDelegateSignature) -> bool {
-        Val::can_represent_scval_recursive(&delegate.signature)
-            && delegate.nested_delegates.iter().all(valid_delegate)
+fn signer(address: &ScAddress) -> bool {
+    matches!(address, ScAddress::Account(_) | ScAddress::Contract(_))
+}
+
+fn valid_preimage(preimage: &ContractIdPreimage) -> bool {
+    match preimage {
+        ContractIdPreimage::Address(a) => signer(&a.address),
+        ContractIdPreimage::Asset(_) => true,
     }
-    valid_auth(&entry.root_invocation)
+}
+
+fn valid_auth(host: &Host, inv: &SorobanAuthorizedInvocation) -> bool {
+    let valid = match &inv.function {
+        SorobanAuthorizedFunction::ContractFn(call) => {
+            matches!(call.contract_address, ScAddress::Contract(_))
+                && Symbol::try_from_val(host, &call.function_name).is_ok()
+                && call.args.iter().all(|v| valid_val(host, v))
+        }
+        SorobanAuthorizedFunction::CreateContractHostFn(call) => {
+            valid_preimage(&call.contract_id_preimage)
+        }
+        SorobanAuthorizedFunction::CreateContractV2HostFn(call) => {
+            valid_preimage(&call.contract_id_preimage)
+                && call.constructor_args.iter().all(|v| valid_val(host, v))
+        }
+    };
+    valid
+        && inv
+            .sub_invocations
+            .iter()
+            .all(|child| valid_auth(host, child))
+}
+
+fn valid_entry(host: &Host, entry: SorobanAuthorizationEntry) -> bool {
+    fn valid_delegate(host: &Host, delegate: &SorobanDelegateSignature) -> bool {
+        signer(&delegate.address)
+            && valid_val(host, &delegate.signature)
+            && delegate
+                .nested_delegates
+                .iter()
+                .all(|d| valid_delegate(host, d))
+    }
+    valid_auth(host, &entry.root_invocation)
         && match entry.credentials {
             SorobanCredentials::SourceAccount => true,
             SorobanCredentials::Address(c) | SorobanCredentials::AddressV2(c) => {
-                Val::can_represent_scval_recursive(&c.signature)
+                signer(&c.address) && valid_val(host, &c.signature)
             }
             SorobanCredentials::AddressWithDelegates(c) => {
-                Val::can_represent_scval_recursive(&c.address_credentials.signature)
-                    && c.delegates.iter().all(valid_delegate)
+                signer(&c.address_credentials.address)
+                    && valid_val(host, &c.address_credentials.signature)
+                    && c.delegates.iter().all(|d| valid_delegate(host, d))
             }
         }
 }
 
-fn valid_storage(key: LedgerKey, value: ScVal) -> bool {
+fn valid_storage(host: &Host, key: LedgerKey, value: ScVal) -> bool {
     let LedgerKey::ContractData(data) = key else {
         return false;
     };
@@ -87,12 +120,16 @@ fn valid_storage(key: LedgerKey, value: ScVal) -> bool {
                 && matches!(data.contract, ScAddress::Contract(_))
                 && instance
                     .storage
-                    .is_none_or(|m| Val::can_represent_scval_recursive(&ScVal::Map(Some(m))))
+                    .is_none_or(|m| valid_val(host, &ScVal::Map(Some(m))))
         }
         (ScVal::LedgerKeyNonce(_), ScVal::Void) => {
-            data.durability == ContractDataDurability::Temporary
+            data.durability == ContractDataDurability::Temporary && signer(&data.contract)
         }
-        (k, v) => Val::can_represent_scval_recursive(&k) && Val::can_represent_scval_recursive(&v),
+        (k, v) => {
+            matches!(data.contract, ScAddress::Contract(_))
+                && valid_val(host, &k)
+                && valid_val(host, &v)
+        }
     }
 }
 
@@ -138,25 +175,30 @@ fn check_costs(c: [i64; 16], min_cpu: i64) -> Result<()> {
 }
 
 fn check(item: Check, min_cpu: i64) -> Result<()> {
-    use ScVal::{Address, Symbol, Vec};
+    use ScVal::{Address, Vec};
+    // Drop the object table and its budget after each distinct field.
+    let host = Host::default();
     let valid = match item {
         Check::Costs(c) => return check_costs(c, min_cpu),
-        Check::Entry(s) => valid_entry(decode(&s)?),
-        Check::Auth(signer, invocation) => {
-            matches!(
-                decode(&signer)?,
-                ScAddress::Account(_) | ScAddress::Contract(_)
-            ) && valid_auth(&decode(&invocation)?)
+        Check::Method(s) => Symbol::try_from_val(&host, &s.as_str()).is_ok(),
+        Check::Entry(s) => valid_entry(&host, decode(&s)?),
+        Check::Auth(address, invocation) => {
+            signer(&decode(&address)?) && valid_auth(&host, &decode(&invocation)?)
         }
-        Check::Storage(k, v) => valid_storage(decode(&k)?, decode(&v)?),
-        Check::Outcome(s) => Val::can_represent_scval_recursive(&decode(&s)?),
-        Check::Args(s) => return vector(&s).map(drop),
+        Check::Storage(k, v) => valid_storage(&host, decode(&k)?, decode(&v)?),
+        Check::Outcome(s) => valid_val(&host, &decode(&s)?),
+        Check::Args(s) => return vector(&host, &s).map(drop),
         Check::Mock(s) => matches!(
-            &vector(&s)?[..],
-            [Address(ScAddress::Contract(_)), Symbol(_), Vec(Some(_)), _]
+            &vector(&host, &s)?[..],
+            [
+                Address(ScAddress::Contract(_)),
+                ScVal::Symbol(_),
+                Vec(Some(_)),
+                _
+            ]
         ),
         Check::Event(s) => matches!(
-            &vector(&s)?[..],
+            &vector(&host, &s)?[..],
             [Address(ScAddress::Contract(_)), Vec(Some(_)), _]
         ),
     };
