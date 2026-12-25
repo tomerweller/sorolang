@@ -64,7 +64,7 @@ pub(super) fn measure_account(
     wasm: &[u8],
     root: &Path,
     protocol: u32,
-    schema: &syntax::Contract,
+    schema: &crate::ir::Contract,
     checks: &[Expr],
 ) -> Result<Vec<Call>> {
     let mut t = Test::new(wasm, schema, root, protocol)?;

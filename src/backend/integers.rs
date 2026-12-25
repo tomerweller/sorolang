@@ -8,18 +8,15 @@ impl Lower<'_> {
     pub(super) fn pack_unsigned(&mut self, e: &Expr) -> Result<bool> {
         use crate::ir::{Kind, Op as B};
         fn word(arg: &Expr) -> Option<&Expr> {
-            if arg.kind() == Kind::Builtin(B::AsU128)
-                && arg.args[0].kind() == Kind::Builtin(B::Wide)
-            {
+            if arg.kind == Kind::Builtin(B::AsU128) && arg.args[0].kind == Kind::Builtin(B::Wide) {
                 let value = &arg.args[0].args[0];
-                return matches!(value.ty().as_str(), "u32" | "u64").then_some(value);
+                return matches!(value.ty.as_str(), "u32" | "u64").then_some(value);
             }
             None
         }
         let product = &e.args[0];
-        if e.op != "+"
-            || product.kind() != Kind::Checked
-            || product.op != "*"
+        if e.kind != Kind::Checked(Arithmetic::Add)
+            || product.kind != Kind::Checked(Arithmetic::Mul)
             || product.args[1].op != "18446744073709551616u128"
         {
             return Ok(false);
@@ -29,7 +26,7 @@ impl Lower<'_> {
         };
         for limb in [high, low] {
             self.expr(limb)?;
-            if limb.ty().as_str() == "u32" {
+            if limb.ty.as_str() == "u32" {
                 self.seq([I::I64Const(32), I::I64ShrU]);
             } else {
                 let slot = self.slot();
@@ -67,13 +64,13 @@ impl Lower<'_> {
         });
     }
 
-    pub(super) fn signed256(&mut self, op: &str) {
-        if op != "%" {
+    pub(super) fn signed256(&mut self, op: Arithmetic) {
+        if op != Arithmetic::Rem {
             self.host(match op {
-                "+" => "i256_add",
-                "-" => "i256_sub",
-                "*" => "i256_mul",
-                "/" => "i256_div",
+                Arithmetic::Add => "i256_add",
+                Arithmetic::Sub => "i256_sub",
+                Arithmetic::Mul => "i256_mul",
+                Arithmetic::Div => "i256_div",
                 _ => unreachable!(),
             });
             return;
@@ -87,7 +84,7 @@ impl Lower<'_> {
             I::LocalGet(y),
             I::I64Const((-1 << 8) | 13),
         ]);
-        self.compare(&"i256".into(), "==");
+        self.compare(&"i256".into(), Comparison::Eq);
         self.seq([
             I::If(BlockType::Result(I64)),
             I::I64Const(13),
@@ -167,26 +164,25 @@ impl Lower<'_> {
 
     // A shared helper per operation. Unbox both operands before using native
     // WASM instructions; the two parameters now hold raw words, not Vals.
-    pub(super) fn word64(&mut self, op: char, signed: bool) {
+    pub(super) fn word64(&mut self, op: Arithmetic, signed: bool) {
         for i in 0..2 {
             self.unbox_word(i, signed);
             self.push(I::LocalSet(i));
         }
         self.seq([I::LocalGet(0), I::LocalGet(1)]);
         self.push(match (op, signed) {
-            ('+', _) => I::I64Add,
-            ('-', _) => I::I64Sub,
-            ('*', _) => I::I64Mul,
-            ('/', true) => I::I64DivS,
-            ('/', false) => I::I64DivU,
-            ('%', true) => I::I64RemS,
-            ('%', false) => I::I64RemU,
-            _ => unreachable!(),
+            (Arithmetic::Add, _) => I::I64Add,
+            (Arithmetic::Sub, _) => I::I64Sub,
+            (Arithmetic::Mul, _) => I::I64Mul,
+            (Arithmetic::Div, true) => I::I64DivS,
+            (Arithmetic::Div, false) => I::I64DivU,
+            (Arithmetic::Rem, true) => I::I64RemS,
+            (Arithmetic::Rem, false) => I::I64RemU,
         });
         let r = self.slot();
         self.push(I::LocalSet(r));
         match op {
-            '+' | '-' if signed => {
+            Arithmetic::Add | Arithmetic::Sub if signed => {
                 // Addition overflows if both operands differ in sign from
                 // the result. Subtraction requires opposite operand signs.
                 self.seq([
@@ -194,7 +190,7 @@ impl Lower<'_> {
                     I::LocalGet(r),
                     I::I64Xor,
                     I::LocalGet(1),
-                    I::LocalGet(if op == '+' { r } else { 0 }),
+                    I::LocalGet(if op == Arithmetic::Add { r } else { 0 }),
                     I::I64Xor,
                     I::I64And,
                     I::I64Const(0),
@@ -202,15 +198,19 @@ impl Lower<'_> {
                 ]);
                 self.trap_if();
             }
-            '+' | '-' => {
+            Arithmetic::Add | Arithmetic::Sub => {
                 self.seq([
                     I::LocalGet(r),
                     I::LocalGet(0),
-                    if op == '+' { I::I64LtU } else { I::I64GtU },
+                    if op == Arithmetic::Add {
+                        I::I64LtU
+                    } else {
+                        I::I64GtU
+                    },
                 ]);
                 self.trap_if();
             }
-            '*' => {
+            Arithmetic::Mul => {
                 // A nonzero factor must divide the wrapped product back to
                 // the other factor. WASM also traps on signed MIN / -1.
                 self.seq([

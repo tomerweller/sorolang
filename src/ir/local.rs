@@ -8,30 +8,33 @@ fn contains(c: &Contract, ty: &Type) -> bool {
 }
 
 fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
-    let Some(info) = &e.info else {
-        // Syntactic nodes (e.g. a variant tag) have no runtime value.
-        for a in &e.args {
-            expression(c, a, false)?;
-        }
-        return Ok(());
-    };
-    let local = c.local_records.contains(info.ty.as_str());
+    let local = c.local_records.contains(e.ty.as_str());
     let producer = matches!(
-        info.kind,
+        e.kind,
         Kind::Construct
-            | Kind::LocalCall
-            | Kind::Field
+            | Kind::LocalCall(_)
+            | Kind::Callback(_)
+            | Kind::Arm
+            | Kind::Binding(_)
+            | Kind::TypeName
+            | Kind::Field(_)
             | Kind::Branch
-            | Kind::Value
+            | Kind::Local(_)
             | Kind::Fail
-            | Kind::Builtin(Op::Bind | Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange)
+            | Kind::Builtin(
+                Op::Bind(_) | Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange
+            )
     );
-    if contains(c, &info.ty) && (!allowed || !local || !producer) {
+    if contains(c, &e.ty) && (!allowed || !local || !producer) {
         return Err((e.at, "local record cannot cross a host boundary".into()));
     }
     for (i, a) in e.args.iter().enumerate() {
-        let internal = match info.kind {
-            Kind::LocalCall | Kind::Branch | Kind::Field | Kind::Builtin(Op::Bind) => true,
+        let internal = match e.kind {
+            Kind::LocalCall(_)
+            | Kind::Arm
+            | Kind::Branch
+            | Kind::Field(_)
+            | Kind::Builtin(Op::Bind(_)) => true,
             Kind::Construct => local,
             Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange) => i > 0,
             _ => false,

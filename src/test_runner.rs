@@ -157,7 +157,7 @@ fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
 
 // Tests can construct raw XDR. Check the actual shape, including every
 // element, rather than trusting the name of the constructor or helper.
-fn matches_type(c: &syntax::Contract, v: &ScVal, ty: &crate::ir::Type) -> bool {
+fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &crate::ir::Type) -> bool {
     use crate::ir::{Shape, Type};
     let tuple = |items: &[ScVal], fields: &[Type]| {
         items.len() == fields.len() && items.iter().zip(fields).all(|(v, t)| matches_type(c, v, t))
@@ -416,7 +416,7 @@ struct Test<'a> {
     root: &'a Path,
     wasm: &'a [u8],
     root_hash: Option<Hash>,
-    schema: &'a syntax::Contract,
+    schema: &'a crate::ir::Contract,
     vars: BTreeMap<String, ScVal>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
     pending_mock: Option<(usize, ExpectationFailure, String)>,
@@ -443,7 +443,7 @@ impl<'a> Test<'a> {
     }
     fn new(
         wasm: &'a [u8],
-        schema: &'a syntax::Contract,
+        schema: &'a crate::ir::Contract,
         root: &'a Path,
         protocol: u32,
     ) -> Result<Self> {
@@ -1001,7 +1001,7 @@ fn suite_source(path: &Path) -> Result<(String, u32)> {
 }
 struct Program {
     wasm: Vec<u8>,
-    schema: syntax::Contract,
+    schema: crate::ir::Contract,
     checks: verification::observe::Checks,
 }
 fn compile_contract(c: syntax::Contract, protocol: u32) -> crate::Result<Program> {

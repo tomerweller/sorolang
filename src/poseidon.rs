@@ -1,10 +1,11 @@
 //! Canonical serialized Poseidon parameters for Soroban host calls.
-pub(crate) const TABLES: &[(&str, &[u8])] = &[
-    ("bls_mds3", include_bytes!("../stdlib/poseidon-mds.xdr")),
-    ("bls_rounds3", include_bytes!("../stdlib/poseidon-rc.xdr")),
+use crate::ir::Op;
+pub(crate) const TABLES: &[(Op, &[u8])] = &[
+    (Op::BlsMds3, include_bytes!("../stdlib/poseidon-mds.xdr")),
+    (Op::BlsRounds3, include_bytes!("../stdlib/poseidon-rc.xdr")),
     (
-        "bn_diag4",
+        Op::BnDiag4,
         include_bytes!("../stdlib/poseidon2-mat_diag.xdr"),
     ),
-    ("bn_rounds4", include_bytes!("../stdlib/poseidon2-rc.xdr")),
+    (Op::BnRounds4, include_bytes!("../stdlib/poseidon2-rc.xdr")),
 ];

@@ -7,7 +7,7 @@ const CLIFFS: [u32; 2] = [533_037, 489_023];
 const BUDGET: ScVal = ScVal::Error(ScError::Budget(ScErrorCode::ExceededLimit));
 const OVERFLOW: ScVal = ScVal::Error(ScError::WasmVm(ScErrorCode::InvalidAction));
 
-fn probe(wasm: &[u8], root: &Path, schema: &syntax::Contract, count: u32) -> Vec<Call> {
+fn probe(wasm: &[u8], root: &Path, schema: &crate::ir::Contract, count: u32) -> Vec<Call> {
     let mut test = Test::new(wasm, schema, root, 30).unwrap();
     test.paired_meter = true;
     let id = test.current.clone();

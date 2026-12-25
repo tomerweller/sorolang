@@ -7,7 +7,6 @@ impl Expr {
             op: op.into(),
             args,
             annotation: None,
-            info: None,
         }
     }
 }

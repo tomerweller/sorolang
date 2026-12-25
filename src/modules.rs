@@ -342,7 +342,9 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             visit_mut(&mut f.body, false, &mut |s, _| {
                 use StmtKind::*;
                 s.at = at;
-                if let Write { name, .. } | Delete { name, .. } | Extend { name, .. } = &mut s.kind
+                if let Write { target: name, .. }
+                | Delete { target: name, .. }
+                | Extend { target: name, .. } = &mut s.kind
                     && let Some(n) = names.values.get(name)
                 {
                     name.clone_from(n);

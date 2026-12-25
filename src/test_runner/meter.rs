@@ -159,7 +159,7 @@ fn measure(
     root: &Path,
     protocol: u32,
     case: &str,
-    schema: &syntax::Contract,
+    schema: &crate::ir::Contract,
     checks: &[Expr],
 ) -> Result<Vec<Call>> {
     let mut test = Test::new(wasm, schema, root, protocol)?;

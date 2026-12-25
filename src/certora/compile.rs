@@ -11,9 +11,9 @@ use crate::{
         self, Claim, ClaimId, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
         PolicyGuarantee,
     },
-    ir::{Kind, Type, Typed, integer},
+    ir::{Contract, Expr, Kind, Stmt, Type, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{Contract, Expr, RuleGoal, RuleStep, Stmt, StmtKind, Storage, StorageKey},
+    syntax::{RuleGoal, RuleStep, StmtKind, Storage, StorageKey},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
@@ -606,57 +606,56 @@ impl<'a> RuleBuilder<'a> {
         type Actuals = Vec<Option<SlotArg>>;
         fn block<'a>(
             body: &'a [Stmt],
-            mut env: BTreeMap<&'a str, Option<SlotArg>>,
-            pending: &mut Vec<(&'a str, Actuals)>,
+            mut env: Actuals,
+            pending: &mut Vec<(usize, Actuals)>,
             slots: &mut BTreeSet<(&'a str, Vec<SlotArg>)>,
         ) -> Option<()> {
             for stmt in body {
-                // The checker forbids shadowing visible names. Only parameters
-                // and statement lets in this lexical scope can supply aliases;
-                // expression lets and match payloads remain unresolved.
+                // Only parameters and statement bindings in this arm are
+                // in scope. Expression-local slots start past the end of env.
                 let resolve = |e: &Expr| -> Option<SlotArg> {
-                    if e.info.as_ref()?.kind != Kind::Value {
-                        return None;
+                    match e.kind {
+                        Kind::Local(id) => env.get(id.0)?.clone(),
+                        Kind::Literal
+                            if matches!(e.op.as_str(), "true" | "false")
+                                || e.op
+                                    .starts_with(|ch: char| ch.is_ascii_digit() || ch == '-') =>
+                        {
+                            Some(SlotArg::Literal(e.op.clone()))
+                        }
+                        _ => None,
                     }
-                    if let Some(bound) = env.get(e.op.as_str()) {
-                        return bound.clone();
-                    }
-                    if matches!(e.op.as_str(), "true" | "false")
-                        || e.op
-                            .starts_with(|ch: char| ch.is_ascii_digit() || ch == '-')
-                    {
-                        return Some(SlotArg::Literal(e.op.clone()));
-                    }
-                    None
                 };
                 let mut exprs: Vec<_> = stmt.expressions().collect();
                 while let Some(e) = exprs.pop() {
                     exprs.extend(&e.args);
-                    match e.info.as_ref().map(|i| i.kind) {
-                        Some(Kind::Read) => {
-                            let field = e.op.trim_start_matches('#');
+                    match e.kind {
+                        Kind::Read { ref name, .. } => {
+                            let field = name.as_str();
                             slots.insert((
                                 field,
                                 e.args.iter().map(resolve).collect::<Option<Vec<_>>>()?,
                             ));
                         }
-                        Some(Kind::LocalCall) => pending.push((
-                            e.op.trim_start_matches('@'),
-                            e.args.iter().map(resolve).collect(),
-                        )),
+                        Kind::LocalCall(id) | Kind::Callback(id) => {
+                            pending.push((id.0, e.args.iter().map(resolve).collect()))
+                        }
                         _ => {}
                     }
                 }
-                if let StmtKind::Extend { name, keys, .. } = &stmt.kind
-                    && name != "instance"
+                if let StmtKind::Extend {
+                    target: Some(target),
+                    keys,
+                    ..
+                } = &stmt.kind
                 {
                     slots.insert((
-                        name.as_str(),
+                        target.name.as_str(),
                         keys.iter().map(resolve).collect::<Option<Vec<_>>>()?,
                     ));
                 }
-                if let StmtKind::Let { name, value, .. } = &stmt.kind {
-                    env.insert(name, resolve(value));
+                if let StmtKind::Let { value, .. } = &stmt.kind {
+                    env.push(resolve(value));
                 }
                 if let StmtKind::If {
                     then_body,
@@ -675,7 +674,7 @@ impl<'a> RuleBuilder<'a> {
 
         let c = self.contract;
         let mut pending = vec![(
-            "__constructor",
+            c.functions.iter().position(|f| f.name == "__constructor")?,
             args.iter()
                 .copied()
                 .map(|a| Some(SlotArg::Local(a)))
@@ -683,21 +682,17 @@ impl<'a> RuleBuilder<'a> {
         )];
         let mut seen = BTreeSet::new();
         let mut slots: BTreeSet<(&str, Vec<SlotArg>)> = BTreeSet::new();
-        while let Some((name, actual)) = pending.pop() {
-            if !seen.insert((name, actual.clone())) {
+        while let Some((id, mut actual)) = pending.pop() {
+            if !seen.insert((id, actual.clone())) {
                 continue;
             }
             if seen.len() > 1024 {
                 return None;
             }
-            let f = c.functions.iter().find(|f| f.name == name)?;
-            let env = f
-                .params
-                .iter()
-                .zip(actual)
-                .map(|((name, _), val)| (name.as_str(), val))
-                .collect();
-            block(&f.body, env, &mut pending, &mut slots)?;
+            let f = &c.functions[id];
+            // Iteration callbacks receive values computed by the loop.
+            actual.resize(f.params.len(), None);
+            block(&f.body, actual, &mut pending, &mut slots)?;
         }
         for (field, key_args) in &slots {
             let st = c.storage.get(*field)?;

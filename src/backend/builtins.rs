@@ -18,38 +18,39 @@ impl Lower<'_> {
     // Reuse the lookup's scratch slots for eager temporaries. Only local
     // reads may move before a binding, never calls, projections or traps.
     fn bound_lookup<'a>(&self, expr: &'a Expr) -> Option<[&'a Expr; 3]> {
-        let name = expr.op.strip_prefix("bind:")?;
+        let Kind::Builtin(B::Bind(first)) = expr.kind else {
+            return None;
+        };
         let next = &expr.args[1];
-        let (table, fallback, body) = if let Some(second) = next.op.strip_prefix("bind:") {
-            fn uses(e: &Expr, name: &str) -> bool {
-                e.op == name || e.args.iter().any(|a| uses(a, name))
+        let (table, fallback, body) = if let Kind::Builtin(B::Bind(second)) = next.kind {
+            fn uses(e: &Expr, id: LocalId) -> bool {
+                e.kind == Kind::Local(id) || e.args.iter().any(|a| uses(a, id))
             }
-            if uses(&next.args[0], name) {
+            if uses(&next.args[0], first) {
                 return None;
             }
             (
-                Some((&expr.args[0], name)),
+                Some((&expr.args[0], first)),
                 (&next.args[0], second),
                 &next.args[1],
             )
         } else {
-            (None, (&expr.args[0], name), next)
+            (None, (&expr.args[0], first), next)
         };
-        if body.kind() != Kind::Builtin(B::LookupOr) {
+        if body.kind != Kind::Builtin(B::LookupOr) {
             return None;
         }
         let [map, key, default] = body.args.as_slice() else {
             return None;
         };
-        if !body.args.iter().all(|a| a.kind() == Kind::Value)
-            || !self.locals.contains_key(&key.op)
-            || default.op != fallback.1
-        {
+        let available =
+            |e: &Expr| matches!(e.kind, Kind::Local(id) if self.locals.contains_key(&id));
+        if !available(key) || default.kind != Kind::Local(fallback.1) {
             return None;
         }
         let map = match table {
-            Some((value, name)) if map.op == name => value,
-            None if self.locals.contains_key(&map.op) => map,
+            Some((value, id)) if map.kind == Kind::Local(id) => value,
+            None if available(map) => map,
             _ => return None,
         };
         Some([map, key, fallback.0])
@@ -109,7 +110,7 @@ impl Lower<'_> {
             }
             _ if let Some((_, data)) = crate::poseidon::TABLES
                 .iter()
-                .find(|(name, _)| e.op.strip_prefix('@') == Some(*name)) =>
+                .find(|(table, _)| op == *table) =>
             {
                 // Only include the matrices in contracts using this preset.
                 if matches!(op, B::BnRounds4) {
@@ -251,7 +252,7 @@ impl Lower<'_> {
             }
             B::Wide => {
                 self.expr(&a[0])?;
-                let t = a[0].ty().as_str();
+                let t = a[0].ty.as_str();
                 if matches!(t, "u32" | "i32") {
                     self.seq([
                         I::I64Const(32),
@@ -450,7 +451,7 @@ impl Lower<'_> {
             B::Project(index) => {
                 // A host tuple is a vector. Check its arity and all fields,
                 // including those the caller does not project.
-                let fields = a[0].ty().tuple_fields(self.contract).unwrap();
+                let fields = a[0].ty.tuple_fields(self.contract).unwrap();
                 let v = self.slot();
                 self.expr(&a[0])?;
                 self.push(I::LocalTee(v));
@@ -492,7 +493,7 @@ impl Lower<'_> {
                 self.expr(&a[0])?;
                 let (host, fallback) = if op == B::Utf8 {
                     ("bytes_to_string", Conversion::BytesToString)
-                } else if a[0].ty().as_str() == "String" {
+                } else if a[0].ty.as_str() == "String" {
                     ("string_to_bytes", Conversion::StringToBytes)
                 } else {
                     return Ok(());
@@ -505,7 +506,7 @@ impl Lower<'_> {
             }
             B::Deploy
                 if !crate::abi::available("create_contract_with_constructor", self.protocol)
-                    && a[2].kind() == crate::ir::Kind::Builtin(B::EmptyVec) =>
+                    && a[2].kind == crate::ir::Kind::Builtin(B::EmptyVec) =>
             {
                 // Only this constructor argument is known empty and effect-free.
                 self.host("get_current_contract_address");
@@ -536,28 +537,29 @@ impl Lower<'_> {
                 self.expr(&a[1])?;
                 self.seq([I::Else, I::LocalGet(v), I::End]);
             }
-            B::Bind | B::LookupOr => {
+            B::Bind(_) | B::LookupOr => {
                 let bound = self.bound_lookup(e);
-                if op == B::Bind && bound.is_none() {
+                if let B::Bind(id) = op
+                    && bound.is_none()
+                {
                     self.expr(&a[0])?;
-                    let name = &e.op[5..];
                     let slot = self.slot();
                     self.push(I::LocalSet(slot));
-                    self.locals.insert(name.into(), slot);
+                    self.locals.insert(id, slot);
                     self.expr(&a[1])?;
-                    self.locals.remove(name);
+                    self.locals.remove(&id);
                     return Ok(());
                 }
                 let a = bound.unwrap_or_else(|| [&a[0], &a[1], &a[2]]);
                 let (m, k, d) = (self.slot(), self.slot(), self.slot());
                 // An immediate constant can occupy the result slot across
                 // map_has. Never hoist a conversion, allocation or host call.
-                let immediate = match a[2].kind() {
+                let immediate = match a[2].kind {
                     crate::ir::Kind::Builtin(B::None | B::Unit | B::VoidVal) => true,
-                    crate::ir::Kind::Value => {
+                    Kind::Literal => {
                         matches!(a[2].op.as_str(), "true" | "false")
                             || (matches!(
-                                a[2].ty().as_str(),
+                                a[2].ty.as_str(),
                                 "u32" | "i32" | "u64" | "i64" | "i128" | "u128"
                             ) && a[2]
                                 .op
@@ -591,7 +593,7 @@ impl Lower<'_> {
                 }
                 self.push(I::End);
                 self.push(I::LocalTee(d));
-                self.validate_argument(e.ty());
+                self.validate_argument(&e.ty);
                 self.push(I::LocalGet(d));
             }
             B::Reverse => {
@@ -633,7 +635,7 @@ impl Lower<'_> {
                 if self.protocol < 28 {
                     self.host("sparse_map_unpack_to_linear_memory");
                 }
-                let name = a[0].ty().as_str();
+                let name = a[0].ty.as_str();
                 let index = self
                     .contract
                     .records
@@ -653,8 +655,8 @@ impl Lower<'_> {
                 let nested = self.contract.records[name]
                     .iter()
                     .any(|(_, ty)| self.needs_validator(ty));
-                let simple = self.simple_record(a[0].ty());
-                self.validate_argument(a[0].ty());
+                let simple = self.simple_record(&a[0].ty);
+                self.validate_argument(&a[0].ty);
                 if (nested || simple)
                     && let Some(slot) = source
                 {
@@ -685,7 +687,7 @@ impl Lower<'_> {
                 let v = self.slot();
                 self.expr(&a[0])?;
                 self.push(I::LocalTee(v));
-                self.validate_argument(e.ty());
+                self.validate_argument(&e.ty);
                 self.push(I::LocalGet(v))
             }
             B::Address | B::MuxedId => {
@@ -720,11 +722,11 @@ impl Lower<'_> {
                 self.read_data(e, false)?;
             }
             B::Present => {
-                let name = a[0].op.trim_start_matches('#');
-                self.key(name, &a[0].args)?;
+                let (_, st) = a[0].storage();
+                self.key(st, &a[0].args)?;
                 let k = self.slot();
                 self.push(I::LocalTee(k));
-                self.push(I::I64Const(self.contract.storage[name].class as i64));
+                self.push(I::I64Const(st.class as i64));
                 self.host("has_contract_data");
             }
             B::Sqrt => {
@@ -738,7 +740,7 @@ impl Lower<'_> {
                 self.expr(&a[1])?;
                 self.push(I::LocalSet(acc));
                 // Vectors are immutable; compute the bound once.
-                let bytes = a[0].ty().as_str() == "Bytes";
+                let bytes = a[0].ty.as_str() == "Bytes";
                 let limit = if op == B::Fold {
                     let limit = self.slot();
                     self.push(I::LocalGet(items));
@@ -750,21 +752,15 @@ impl Lower<'_> {
                 };
                 let buffer = (op == B::BufferedRange).then(|| self.range_buffer(limit, index));
                 if let Some(base) = buffer {
-                    let step = self
-                        .contract
-                        .functions
-                        .iter()
-                        .find(|f| f.name == a[2].op)
-                        .unwrap();
+                    let step = &self.contract.functions[a[2].callback().0];
                     if step.output == "u32"
                         && let Some(sum) = single_return(&step.body)
-                        && sum.kind() == Kind::Checked
-                        && sum.op == "+"
+                        && sum.kind == Kind::Checked(Arithmetic::Add)
                         && sum
                             .args
                             .iter()
-                            .zip(&step.params)
-                            .all(|(arg, (name, _))| arg.kind() == Kind::Value && arg.op == *name)
+                            .enumerate()
+                            .all(|(i, arg)| arg.kind == Kind::Local(LocalId(i)))
                     {
                         self.sum_buffer(base, limit, acc);
                         return Ok(());
@@ -781,16 +777,9 @@ impl Lower<'_> {
                     I::I64LtU,
                     I::If(BlockType::Empty),
                 ]);
-                let callback = |name: &str| {
-                    self.contract
-                        .functions
-                        .iter()
-                        .position(|f| f.name == name)
-                        .unwrap() as u32
-                };
-                let idx = callback(&a.last().unwrap().op);
+                let idx = a.last().unwrap().callback().0 as u32;
                 if op == B::RepeatWhile {
-                    let predicate = callback(&a[2].op);
+                    let predicate = a[2].callback().0 as u32;
                     self.seq([I::LocalGet(acc), I::LocalGet(index)]);
                     self.ops.push(Op::LocalCall(predicate));
                     self.seq([I::I64Eqz, I::BrIf(0)]);
@@ -803,7 +792,7 @@ impl Lower<'_> {
                     self.host("vec_get");
                     let item = self.slot();
                     self.push(I::LocalTee(item));
-                    self.validate_argument(a[0].ty().item().unwrap());
+                    self.validate_argument(a[0].ty.item().unwrap());
                     self.push(I::LocalGet(item));
                 }
                 if let Some(base) = buffer {
@@ -844,7 +833,7 @@ impl Lower<'_> {
                     B::Poseidon2 => "poseidon2_permutation",
                     B::BnFrAdd => "bn254_fr_add",
                     B::BnFrInv => "bn254_fr_inv",
-                    B::Slice if a[0].ty().as_str() == "Bytes" => "bytes_slice",
+                    B::Slice if a[0].ty.as_str() == "Bytes" => "bytes_slice",
                     B::Slice => "vec_slice",
                     B::ByteAt => "bytes_get",
                     B::SetByte => "bytes_put",
@@ -858,15 +847,15 @@ impl Lower<'_> {
                     B::BnPairing => "bn254_multi_pairing_check",
                     B::BnFrMul => "bn254_fr_mul",
                     B::BnFrSub => "bn254_fr_sub",
-                    B::G1Mul if matches!(a[0].ty().shape, crate::ir::Shape::Fixed(64)) => {
+                    B::G1Mul if matches!(a[0].ty.shape, crate::ir::Shape::Fixed(64)) => {
                         "bn254_g1_mul"
                     }
-                    B::G1Add if matches!(a[0].ty().shape, crate::ir::Shape::Fixed(64)) => {
+                    B::G1Add if matches!(a[0].ty.shape, crate::ir::Shape::Fixed(64)) => {
                         "bn254_g1_add"
                     }
                     B::G1Mul => "bls12_381_g1_mul",
                     B::G1Add => "bls12_381_g1_add",
-                    B::Len if a[0].ty().as_str() == "Bytes" => "bytes_len",
+                    B::Len if a[0].ty.as_str() == "Bytes" => "bytes_len",
                     B::EmptyBytes => "bytes_new",
                     B::DelegatedSigners => "get_delegated_signers_for_current_auth_check",
                     B::DelegateAuth => "delegate_account_auth",
@@ -876,14 +865,14 @@ impl Lower<'_> {
                     B::Keys => "map_keys",
                     B::Erase => "map_del",
                     B::Strkey => "address_to_strkey",
-                    B::Concat if e.ty().as_str() == "Bytes" => "bytes_append",
+                    B::Concat if e.ty.as_str() == "Bytes" => "bytes_append",
                     B::Concat => "vec_append",
                     B::Keccak256 => "compute_hash_keccak256",
                     B::Sha256 => "compute_hash_sha256",
                     B::ToXdr => "serialize_to_bytes",
                     B::FromXdr => "deserialize_from_bytes",
                     B::Remove => "vec_del",
-                    B::Len if a[0].ty().entries().is_some() => "map_len",
+                    B::Len if a[0].ty.entries().is_some() => "map_len",
                     B::Len => "vec_len",
                     B::Push => "vec_push_back",
                     B::Prepend => "vec_push_front",
@@ -901,7 +890,7 @@ impl Lower<'_> {
                 if op == B::Get {
                     let v = self.slot();
                     self.push(I::LocalTee(v));
-                    self.validate_argument(e.ty());
+                    self.validate_argument(&e.ty);
                     self.push(I::LocalGet(v));
                 }
             }
@@ -1284,7 +1273,7 @@ impl Lower<'_> {
     // Pairing still validates the point and its subgroup.
     fn negate_y(&mut self, point: &Expr) -> Result<()> {
         self.expr(point)?;
-        let modulus = if matches!(point.ty().shape, crate::ir::Shape::Fixed(64)) {
+        let modulus = if matches!(point.ty.shape, crate::ir::Shape::Fixed(64)) {
             "30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47"
         } else {
             "1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab"

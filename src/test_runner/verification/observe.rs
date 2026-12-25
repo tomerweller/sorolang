@@ -176,8 +176,8 @@ fn read<'a>(
 }
 struct Frame<'a> {
     call: &'a Call,
-    c: &'a syntax::Contract,
-    method: Option<&'a syntax::Func>,
+    c: &'a crate::ir::Contract,
+    method: Option<&'a crate::ir::Func>,
 }
 fn record(fields: &[(&str, &ScVal)]) -> Result<ScVal> {
     let mut entries = vec![];

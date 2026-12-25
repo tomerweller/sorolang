@@ -1,15 +1,15 @@
 //! The checked call graph supplies the conservative effect set. A separate,
 //! bounded traversal explains individual sites; it never certifies authority.
 use crate::{
-    ir::{Effect, Kind, Op, Typed},
-    syntax::*,
+    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Typed},
+    syntax::{StmtKind, StorageClass},
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
 };
 
-type Env = BTreeMap<String, String>;
+type Env = BTreeMap<LocalId, String>;
 
 fn field(c: &Contract, n: &str) -> String {
     c.storage
@@ -104,29 +104,25 @@ impl Review<'_> {
             return "?".into();
         }
         self.budget -= 1;
-        let Some(info) = &e.info else {
-            return "?".into();
-        };
         let op = e.op.trim_start_matches('@');
-        if info.kind == Kind::Builtin(Op::Bind) {
+        if let Kind::Builtin(Op::Bind(id)) = e.kind {
             let value = self.expr(&e.args[0], ctx);
-            let name = &op[5..];
-            let previous = ctx.vars.insert(name.into(), value);
+            ctx.vars.insert(id, value);
             let result = self.expr(&e.args[1], ctx);
-            if let Some(old) = previous {
-                ctx.vars.insert(name.into(), old);
-            } else {
-                ctx.vars.remove(name);
-            }
+            ctx.vars.remove(&id);
             return result;
         }
         if matches!(
-            info.kind,
+            e.kind,
             Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange)
         ) {
             let n = self.expr(&e.args[0], ctx);
             self.expr(&e.args[1], ctx);
-            let bound = if op == "fold" { format!("len({n})") } else { n };
+            let bound = if e.kind == Kind::Builtin(Op::Fold) {
+                format!("len({n})")
+            } else {
+                n
+            };
             self.note(format!("iterations <= {bound} per {op}"));
             let nested = !ctx.loops.is_empty();
             if bound.parse::<u32>().is_err() || nested {
@@ -142,7 +138,10 @@ impl Review<'_> {
             }
             return "?".into();
         }
-        let conditional = matches!(info.kind, Kind::Branch | Kind::Logic | Kind::Match);
+        let conditional = matches!(
+            e.kind,
+            Kind::Branch | Kind::Arm | Kind::Logic(_) | Kind::Match
+        );
         let mut args = vec![];
         for (index, arg) in e.args.iter().enumerate() {
             // A fallback runs only on a miss. Visit its sites without
@@ -150,7 +149,7 @@ impl Review<'_> {
             args.push(
                 if conditional
                     || matches!(
-                        (info.kind, index),
+                        (&e.kind, index),
                         (Kind::Default | Kind::Builtin(Op::OrElse), 1)
                             | (Kind::Builtin(Op::LookupOr), 2)
                     )
@@ -162,15 +161,20 @@ impl Review<'_> {
             );
         }
         let joined = args.join(", ");
-        let result = match info.kind {
-            Kind::Value => ctx.vars.get(op).cloned().unwrap_or_else(|| op.into()),
-            Kind::Read => {
+        let result = match e.kind {
+            Kind::Local(id) => ctx.vars.get(&id).cloned().unwrap_or_else(|| op.into()),
+            Kind::Literal | Kind::Binding(_) | Kind::TypeName => op.into(),
+            Kind::Read { ref name, .. } => {
                 self.count("reads", ctx);
-                let path = site(&self.ir.contract, op.trim_start_matches('#'), &args);
+                let path = site(&self.ir.contract, name, &args);
                 self.note(format!("read {path}"));
                 format!("stored({path})")
             }
-            Kind::Field => format!("{}.{}", args[0], op.trim_start_matches('.')),
+            Kind::Field(index) => format!(
+                "{}.{}",
+                args[0],
+                self.ir.contract.records[e.args[0].ty.as_str()][index].0
+            ),
             Kind::Require => args[0].clone(),
             Kind::Builtin(Op::AuthorizeCalls | Op::DelegateAuth) => {
                 self.note(format!("{op}({joined})"));
@@ -180,25 +184,20 @@ impl Review<'_> {
                 );
                 "unit".into()
             }
-            Kind::LocalCall => {
-                let Some(f) = self.ir.contract.functions.iter().find(|f| f.name == op) else {
-                    return "?".into();
-                };
+            Kind::LocalCall(id) | Kind::Callback(id) => {
+                let f = &self.ir.contract.functions[id.0];
                 let mut local = ctx.clone();
-                local.vars = f
-                    .params
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (p, _))| {
+                local.vars = (0..f.params.len())
+                    .map(|i| {
                         (
-                            p.clone(),
+                            LocalId(i),
                             args.get(i).cloned().unwrap_or_else(|| "?".into()),
                         )
                     })
                     .collect();
                 let value = self.walk(f, &mut local);
-                // A bare LocalCall is an iteration callback, possibly run zero times.
-                if e.op.starts_with('@')
+                // A loop callback may run zero times.
+                if matches!(e.kind, Kind::LocalCall(_))
                     && !f.body.iter().any(|s| matches!(s.kind, StmtKind::If { .. }))
                 {
                     ctx.auth = local.auth;
@@ -206,9 +205,9 @@ impl Review<'_> {
                 }
                 value
             }
-            Kind::Call | Kind::TryCall | Kind::Builtin(Op::Invoke) => {
+            Kind::Call(_) | Kind::TryCall(_) | Kind::Builtin(Op::Invoke) => {
                 self.count("calls", ctx);
-                let mode = if info.kind == Kind::TryCall {
+                let mode = if matches!(e.kind, Kind::TryCall(_)) {
                     "recover"
                 } else {
                     "propagate"
@@ -268,11 +267,13 @@ impl Review<'_> {
                 self.review("deployment", "review code hash, salt and initialization");
                 "deployed_address".into()
             }
-            Kind::Checked | Kind::Compare if args.len() == 2 => {
-                if op == "*" && args.iter().any(|x| x.contains(" / ")) {
+            Kind::Checked(_) | Kind::Compare(_) if args.len() == 2 => {
+                if e.kind == Kind::Checked(Arithmetic::Mul)
+                    && args.iter().any(|x| x.contains(" / "))
+                {
                     self.review("rounding", "division before multiplication")
                 }
-                if op == "/" {
+                if e.kind == Kind::Checked(Arithmetic::Div) {
                     self.review("division", "check denominator, rounding and zero output")
                 }
                 format!("({} {op} {})", args[0], args[1])
@@ -318,8 +319,8 @@ impl Review<'_> {
                     }
                     self.budget = self.budget.saturating_sub(1);
                 }
-                Let { name, .. } => {
-                    ctx.vars.insert(name.clone(), a[0].clone());
+                Let { .. } => {
+                    ctx.vars.insert(LocalId(ctx.vars.len()), a[0].clone());
                 }
                 Return(_) => result = Some(a[0].clone()),
                 Check { .. } => {
@@ -352,7 +353,8 @@ impl Review<'_> {
                     self.note(format!("auth {principal}"));
                     ctx.auth.push(principal);
                 }
-                Write { name: n, keys, .. } | Delete { name: n, keys } => {
+                Write { target, keys, .. } | Delete { target, keys } => {
+                    let n = &target.name;
                     let write = matches!(s.kind, Write { .. });
                     let action = if write { "write" } else { "delete" };
                     self.count(if write { "writes" } else { "deletes" }, ctx);
@@ -372,7 +374,7 @@ impl Review<'_> {
                     self.note(format!("{action} {path} after {authority}"));
                     if !keys.is_empty() && write {
                         self.count(
-                            if self.ir.contract.storage[n].class == StorageClass::Temporary {
+                            if target.slot.class == StorageClass::Temporary {
                                 "temporary_keys"
                             } else {
                                 "persistent_keys"
@@ -400,7 +402,7 @@ impl Review<'_> {
                             format!("{path}: check delegated or third-party access"),
                         );
                     }
-                    let storage = &self.ir.contract.storage[n];
+                    let storage = &target.slot;
                     if !init
                         && storage.ty == "Address"
                         && matches!(
@@ -430,7 +432,8 @@ impl Review<'_> {
                         }
                     }
                 }
-                Extend { name: n, keys, .. } => {
+                Extend { target, keys, .. } => {
+                    let n = target.as_ref().map_or("instance", |t| t.name.as_str());
                     let i = keys.len();
                     let path = site(&self.ir.contract, n, &a[..i]);
                     self.note(format!(
@@ -451,7 +454,7 @@ impl Review<'_> {
                     self.count("events", ctx);
                     self.note(format!("emit ({})", a.join(", ")))
                 }
-                Discard(value) if value.kind() == Kind::TryCall => {
+                Discard(value) if matches!(value.kind, Kind::TryCall(_)) => {
                     self.review("ignored-outcome", "recoverable call result discarded")
                 }
                 Do(_) | Discard(_) => (),
@@ -474,7 +477,15 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
         budget: 32768,
         counts: BTreeMap::new(),
     };
-    let mut ctx = Context::default();
+    let mut ctx = Context {
+        vars: f
+            .params
+            .iter()
+            .enumerate()
+            .map(|(i, (name, _))| (LocalId(i), name.clone()))
+            .collect(),
+        ..Context::default()
+    };
     review.walk(f, &mut ctx);
     if review.budget == 0 {
         review.note("partial_sites // traversal limit; remaining authority unknown".into());

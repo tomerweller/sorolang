@@ -3,7 +3,7 @@
 macro_rules! operations {
     ($($variant:ident => $name:literal),* $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-        pub enum Builtin { $($variant,)* Project(usize) }
+        pub enum Builtin { $($variant,)* Project(usize), Bind(super::LocalId) }
         impl Builtin {
             pub(super) const ALL: &'static [(&'static str, Self)] = &[$(($name, Self::$variant),)*];
             pub fn parse(name: &str) -> Option<Self> {
@@ -18,7 +18,6 @@ macro_rules! operations {
 operations! {
     HasKey => "has-key:",
     OrElse => "or-else:",
-    Bind => "bind:",
     LookupOr => "lookup-or:",
     Address => "@address",
     AsU128 => "@as_u128",

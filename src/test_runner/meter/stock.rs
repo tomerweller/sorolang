@@ -66,7 +66,7 @@ pub(super) fn emit(file: &mut File, suite: &str, case: &str, ordinal: usize, x: 
 
 // Evaluate the same companion fixture on each host. Capture the unmodified
 // result (including successful calls) before checking either side's oracle.
-fn run(wasm: &[u8], root: &Path, schema: &syntax::Contract, checks: &[Expr]) -> Vec<Call> {
+fn run(wasm: &[u8], root: &Path, schema: &crate::ir::Contract, checks: &[Expr]) -> Vec<Call> {
     let mut test = Test::new(wasm, schema, root, 30).unwrap();
     test.paired_meter = true;
     for step in checks {

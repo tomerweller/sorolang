@@ -262,7 +262,7 @@ impl Interface {
 
 fn probe(
     wasm: &[u8],
-    schema: &syntax::Contract,
+    schema: &crate::ir::Contract,
     root: &Path,
     protocol: u32,
     case: &str,

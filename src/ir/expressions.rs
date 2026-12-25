@@ -42,6 +42,44 @@ pub(crate) fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
         Ok(None)
     }
 }
+impl Arithmetic {
+    fn parse(op: &str) -> Option<Self> {
+        Some(match op {
+            "+" => Self::Add,
+            "-" => Self::Sub,
+            "*" => Self::Mul,
+            "/" => Self::Div,
+            "%" => Self::Rem,
+            _ => return None,
+        })
+    }
+}
+
+impl Comparison {
+    fn parse(op: &str) -> Option<Self> {
+        Some(match op {
+            "==" => Self::Eq,
+            "!=" => Self::Ne,
+            "<" => Self::Lt,
+            "<=" => Self::Le,
+            ">" => Self::Gt,
+            ">=" => Self::Ge,
+            _ => return None,
+        })
+    }
+}
+
+impl Logic {
+    fn parse(op: &str) -> Option<Self> {
+        Some(match op {
+            "!" => Self::Not,
+            "&&" => Self::And,
+            "||" => Self::Or,
+            _ => return None,
+        })
+    }
+}
+
 impl Checker<'_> {
     pub(super) fn projection(
         &mut self,
@@ -70,14 +108,21 @@ impl Checker<'_> {
             .ok_or((at, "tuple index out of range".to_owned()))?;
         Ok((Op::Project(i), t))
     }
-    pub(super) fn expr(&mut self, e: &mut Expr) -> Result<Type> {
+    // Retain operands in evaluation order while inferring the result type.
+    fn operand(&mut self, e: &mut syntax::Expr, args: &mut Vec<Expr>) -> Result<Type> {
+        let arg = self.expr(e)?;
+        let ty = arg.ty.clone();
+        args.push(arg);
+        Ok(ty)
+    }
+    pub(super) fn expr(&mut self, e: &mut syntax::Expr) -> Result<Expr> {
         use Kind::*;
         let scoped = e.op.starts_with("$@");
         if scoped {
             e.op.remove(0);
         }
-        if let Some(ty) = self.native(e)? {
-            return Ok(ty);
+        if let Some(expr) = self.native(e)? {
+            return Ok(expr);
         }
         if e.op.starts_with("..") || e.op.starts_with(':') {
             return Err((
@@ -98,157 +143,313 @@ impl Checker<'_> {
         if e.op == "neg:" {
             let at = e.at;
             let operand = self.expr(&mut e.args[0])?;
-            if !matches!(operand.as_str(), "i32" | "i64" | "i128" | "i256") {
+            if !matches!(operand.ty.as_str(), "i32" | "i64" | "i128" | "i256") {
                 return Err((at, "negation requires a signed integer".into()));
             }
-            e.op = "-".into();
-            e.args.insert(
-                0,
-                Expr {
-                    op: format!("0{}", operand.as_str()),
-                    args: vec![],
-                    at,
-                    annotation: None,
-                    info: None,
-                },
-            );
-            self.typed(&mut e.args[0], &operand)?;
+            let ty = operand.ty.clone();
+            let zero = Expr::new(at, format!("0{ty}"), Literal, ty.clone(), vec![]);
             self.effects.insert(Effect::Trap(Trap::Arithmetic));
-            mark(e, Checked, operand.clone());
-            return Ok(operand);
+            return Ok(Expr::new(
+                at,
+                "-",
+                Checked(Arithmetic::Sub),
+                ty,
+                vec![zero, operand],
+            ));
         }
-        let a = &mut e.args;
+        let mut args = Vec::with_capacity(e.args.len());
         let at = e.at;
         let op = e.op.as_str();
-        let operation = Op::parse(op);
-        let builtin = || Builtin(operation.expect("checked builtin"));
-        let (kind, t): (Kind, Type) = match op {
+        let (kind, t) = if let Some(operation) = Op::parse(op)
+            && let Some((resolved, ty)) = self.builtin(
+                at,
+                op,
+                operation,
+                e.annotation.take(),
+                &mut e.args,
+                &mut args,
+            )? {
+            (Builtin(resolved), ty)
+        } else {
+            self.application(at, op, &mut e.args, &mut args)?
+        };
+        // Imported bodies already passed this check in their defining
+        // scope. Parent helpers cannot make those built-ins ambiguous.
+        if !scoped
+            && kind != Builtin(Op::HasKey)
+            && matches!(kind, Builtin(_) | Default | Construct | Field(_))
+            && op.starts_with('@')
+            && self
+                .c
+                .functions
+                .iter()
+                .any(|f| op[1..] == f.name && f.params.len() == e.args.len())
+        {
+            return Err((at, format!("ambiguous builtin call `{}`", &op[1..])));
+        }
+        match kind {
+            Builtin(Op::Len) if op == ".length" => e.op = "@len".into(),
+            Call(_) | TryCall(_) | Require => e.op = op.split_once(':').unwrap().1.into(),
+            _ => {}
+        }
+        check_type_limits(&t, at)?;
+        Ok(Expr::new(at, std::mem::take(&mut e.op), kind, t, args))
+    }
+
+    // A builtin spelling can also denote a user function of a different arity.
+    fn builtin(
+        &mut self,
+        at: usize,
+        op: &str,
+        operation: Op,
+        mut annotation: Option<Box<Type>>,
+        a: &mut [syntax::Expr],
+        args: &mut Vec<Expr>,
+    ) -> Result<Option<(Op, Type)>> {
+        let result = match op {
             "@concat" if a.len() == 2 => {
-                let sequence = self.expr(&mut a[0])?;
+                let sequence = self.operand(&mut a[0], args)?;
                 if sequence.as_str() != "Bytes" && sequence.item().is_none() {
                     return Err((at, "concat expects bytes or vectors".into()));
                 }
-                self.typed(&mut a[1], &sequence)?;
-                (builtin(), sequence)
+                args.push(self.typed(&mut a[1], &sequence)?);
+                (operation, sequence)
             }
-            _ if let Some((params, result, effect)) = operation
-                .and_then(signatures::signature)
-                .filter(|(params, _, _)| params.len() == a.len()) =>
+            _ if let Some((params, result, effect)) = signatures::signature(operation)
+                && params.len() == a.len() =>
             {
                 for (arg, ty) in a.iter_mut().zip(&params) {
-                    self.typed(arg, ty)?;
+                    args.push(self.typed(arg, ty)?);
                 }
                 if let Some(effect) = effect {
                     self.effects.insert(effect);
                 }
-                (builtin(), result)
+                (operation, result)
             }
             "@hex" if a.len() == 1 && a[0].op.starts_with('"') => {
-                self.typed(&mut a[0], &"String".into())?;
-                let digits = &a[0].op[1..a[0].op.len() - 1];
+                args.push(self.typed(&mut a[0], &"String".into())?);
+                let digits = &args[0].op[1..args[0].op.len() - 1];
                 if digits.is_empty()
                     || !digits.len().is_multiple_of(2)
                     || !digits.bytes().all(|b| b.is_ascii_hexdigit())
                 {
                     return Err((at, "expected complete hexadecimal bytes".into()));
                 }
-                (builtin(), Type::fixed((digits.len() / 2) as u32))
+                (operation, Type::fixed((digits.len() / 2) as u32))
             }
             "@log" if a.len() == 2 && a[0].op.starts_with('"') => {
-                self.typed(&mut a[0], &"String".into())?;
-                self.value(&mut a[1])?;
+                args.push(self.typed(&mut a[0], &"String".into())?);
+                args.push(self.value(&mut a[1])?);
                 self.effects.insert(Effect::Log);
-                (builtin(), "void".into())
+                (operation, "void".into())
             }
             "@some" if a.len() == 1 => {
-                let t = self.expr(&mut a[0])?;
+                let t = self.operand(&mut a[0], args)?;
                 if !t.option_element(self.c) {
                     return Err((at, "unsupported option element".into()));
                 }
-                (builtin(), t.optional())
+                (operation, t.optional())
             }
-            "none:" if let Some(ty) = e.annotation.take() => {
+            "none:" if let Some(ty) = annotation.take() => {
                 if !ty.valid(self.c) {
                     return Err((at, "unsupported option element".into()));
                 }
-                (builtin(), *ty)
+                (operation, *ty)
             }
             "@interop::to_xdr" if a.len() == 1 => {
-                self.value(&mut a[0])?;
-                (builtin(), "Bytes".into())
+                args.push(self.value(&mut a[0])?);
+                (operation, "Bytes".into())
             }
-            "empty-map:" if let Some(ty) = e.annotation.take() => {
+            "empty-map:" if let Some(ty) = annotation.take() => {
                 if !ty.valid(self.c) {
                     return Err((at, "invalid map entry type".into()));
                 }
-                (builtin(), *ty)
+                (operation, *ty)
             }
             "@is_some" if a.len() == 1 => {
-                let opt = self.expr(&mut a[0])?;
+                let opt = self.operand(&mut a[0], args)?;
                 let Shape::Optional(_) = opt.shape else {
                     return Err((at, "expected option".into()));
                 };
-                (builtin(), "bool".into())
+                (operation, "bool".into())
             }
             "@keys" if a.len() == 1 => {
-                let map = self.expr(&mut a[0])?;
+                let map = self.operand(&mut a[0], args)?;
                 let (key, _) = map.entries().ok_or((at, "expected map".into()))?;
-                (builtin(), key.clone().vector())
+                (operation, key.clone().vector())
             }
             "@interop::values" => {
                 for arg in a.iter_mut() {
-                    self.value(arg)?;
+                    args.push(self.value(arg)?);
                 }
-                (builtin(), Type::from("Val").vector())
+                (operation, Type::from("Val").vector())
             }
             "@wide" if a.len() == 1 => {
                 if !matches!(
-                    self.expr(&mut a[0])?.as_str(),
+                    self.operand(&mut a[0], args)?.as_str(),
                     "u32" | "u64" | "i32" | "i64"
                 ) {
                     return Err((at, "wide expects a 32-bit or 64-bit integer".into()));
                 }
-                (builtin(), "i128".into())
+                (operation, "i128".into())
             }
-            "empty-vec:" if let Some(ty) = e.annotation.take() => {
+            "empty-vec:" if let Some(ty) = annotation.take() => {
                 if !ty.valid(self.c) {
                     return Err((at, "unsupported vector element".into()));
                 }
-                (builtin(), *ty)
+                (operation, *ty)
             }
+            "@unpack" if a.len() == 1 => {
+                args.push(self.value(&mut a[0])?);
+                let row = &args[0].ty;
+                if !self.c.records.contains_key(row.as_str())
+                    || self.c.local_records.contains(row.as_str())
+                {
+                    return Err((at, "expected a contract record".into()));
+                }
+                self.effects.insert(Effect::Trap(Trap::Decode));
+                (operation, "void".into())
+            }
+            "exists:" | "read:" if a.len() == 1 => {
+                let target = self.read(&mut a[0], at)?;
+                let inner = target.storage().1.ty.clone();
+                args.push(target);
+                if op == "exists:" {
+                    (operation, "bool".into())
+                } else {
+                    if !inner.option_element(self.c) {
+                        return Err((at, "unsupported option element".into()));
+                    }
+                    (operation, inner.optional())
+                }
+            }
+            "@fold" | "@repeat" | "@repeat_while" | "@buffered_range"
+                if a.len() == if op == "@repeat_while" { 4 } else { 3 } =>
+            {
+                (operation, self.iteration(at, op, a, args)?)
+            }
+            "vec:" | "@len" | "@get" | "@remove" | "@host::deploy" | "@verify_ed25519"
+            | "@bytes" | "@slice" | "@g1_add" | "@g1_mul" | "@g1_neg" => {
+                for arg in a {
+                    args.push(self.expr(arg)?);
+                }
+                let mut resolved = operation;
+                let t = match (op, args.as_slice()) {
+                    ("vec:", [first, rest @ ..])
+                        if first.ty != "void" && rest.iter().all(|s| s.ty == first.ty) =>
+                    {
+                        first.ty.clone().vector()
+                    }
+                    ("@len", [a])
+                        if a.ty == "Bytes" || a.ty.item().is_some() || a.ty.entries().is_some() =>
+                    {
+                        "u32".into()
+                    }
+                    ("@slice", [seq, start, end])
+                        if (seq.ty == "Bytes" || seq.ty.item().is_some())
+                            && start.ty == "u32"
+                            && end.ty == "u32" =>
+                    {
+                        self.effects.insert(Effect::Trap(Trap::Bounds));
+                        seq.ty.clone()
+                    }
+                    ("@g1_add", [x, y])
+                        if x.ty == y.ty && matches!(x.ty.shape, Shape::Fixed(64 | 96)) =>
+                    {
+                        self.effects.insert(Effect::Trap(Trap::Host));
+                        x.ty.clone()
+                    }
+                    ("@g1_mul", [x, scalar])
+                        if matches!(x.ty.shape, Shape::Fixed(64 | 96)) && scalar.ty == "u256" =>
+                    {
+                        self.effects.insert(Effect::Trap(Trap::Host));
+                        x.ty.clone()
+                    }
+                    ("@g1_neg", [x]) if matches!(x.ty.shape, Shape::Fixed(64 | 96)) => {
+                        self.effects.insert(Effect::Trap(Trap::Host));
+                        x.ty.clone()
+                    }
+                    ("@get", [base, index]) if index.ty == "u32" => {
+                        let (op, ty) = self.projection(&base.ty, index, at)?;
+                        resolved = op;
+                        ty
+                    }
+                    ("@remove", [seq, index]) if seq.ty.item().is_some() && index.ty == "u32" => {
+                        self.effects.insert(Effect::Trap(Trap::Bounds));
+                        seq.ty.clone()
+                    }
+                    ("@bytes", [a])
+                        if a.ty == "String" || matches!(a.ty.shape, Shape::Fixed(_)) =>
+                    {
+                        "Bytes".into()
+                    }
+                    ("@host::deploy", [hash, salt, args])
+                        if hash.ty == "Bytes32"
+                            && salt.ty == "Bytes32"
+                            && (args.ty.item().is_some_and(|item| item == "Val")
+                                || matches!(args.ty.shape, Shape::Tuple(_))) =>
+                    {
+                        self.effects.insert(Effect::Deploy);
+                        "Address".into()
+                    }
+                    ("@verify_ed25519", [key, msg, sig])
+                        if key.ty == "Bytes32"
+                            && (msg.ty == "Bytes32" || msg.ty == "Bytes")
+                            && sig.ty == "Bytes64" =>
+                    {
+                        self.effects.insert(Effect::Trap(Trap::Signature));
+                        "void".into()
+                    }
+                    _ => return Err((at, format!("invalid arguments for {op}"))),
+                };
+                (resolved, t)
+            }
+            _ => return self.collection(at, op, operation, a, args),
+        };
+        Ok(Some(result))
+    }
+
+    fn collection(
+        &mut self,
+        at: usize,
+        op: &str,
+        operation: Op,
+        a: &mut [syntax::Expr],
+        args: &mut Vec<Expr>,
+    ) -> Result<Option<(Op, Type)>> {
+        let result = match op {
             "@push" | "@prepend" if a.len() == 2 => {
-                let vector = self.expr(&mut a[0])?;
-                self.typed(
+                let vector = self.operand(&mut a[0], args)?;
+                args.push(self.typed(
                     &mut a[1],
                     vector.item().ok_or((at, "expected vector".into()))?,
-                )?;
-                (builtin(), vector)
+                )?);
+                (operation, vector)
             }
             "@vec_set" if a.len() == 3 => {
-                let vector = self.expr(&mut a[0])?;
-                self.typed(&mut a[1], &"u32".into())?;
-                self.typed(
+                let vector = self.operand(&mut a[0], args)?;
+                args.push(self.typed(&mut a[1], &"u32".into())?);
+                args.push(self.typed(
                     &mut a[2],
                     vector.item().ok_or((at, "expected vector".into()))?,
-                )?;
+                )?);
                 self.effects.insert(Effect::Trap(Trap::Bounds));
-                (builtin(), vector)
+                (operation, vector)
             }
             "@contains" | "@index_of" if a.len() == 2 => {
-                let vector = self.expr(&mut a[0])?;
+                let vector = self.operand(&mut a[0], args)?;
                 if op == "@contains"
                     && let Some((key, _)) = vector.entries()
                 {
-                    self.typed(&mut a[1], key)?;
-                    mark(e, Builtin(Op::HasKey), "bool");
-                    return Ok("bool".into());
+                    args.push(self.typed(&mut a[1], key)?);
+                    return Ok(Some((Op::HasKey, "bool".into())));
                 }
-                self.typed(
+                args.push(self.typed(
                     &mut a[1],
                     vector.item().ok_or((at, "expected vector".into()))?,
-                )?;
+                )?);
                 (
-                    builtin(),
+                    operation,
                     if op == "@contains" {
                         "bool".into()
                     } else {
@@ -257,171 +458,99 @@ impl Checker<'_> {
                 )
             }
             _ if matches!((op, a.len()), ("@put", 3) | ("@erase", 2)) => {
-                let map = self.expr(&mut a[0])?;
+                let map = self.operand(&mut a[0], args)?;
                 let (key, value) = map.entries().ok_or((at, "expected map".into()))?;
-                self.typed(&mut a[1], key)?;
+                args.push(self.typed(&mut a[1], key)?);
                 if let Some(arg) = a.get_mut(2) {
-                    self.typed(arg, value)?;
+                    args.push(self.typed(arg, value)?);
                 } else {
                     self.effects.insert(Effect::Trap(Trap::Bounds));
                 }
-                (builtin(), map)
+                (operation, map)
             }
-            "@unpack" if a.len() == 1 => {
-                let row = self.value(&mut a[0])?;
-                if !self.c.records.contains_key(row.as_str())
-                    || self.c.local_records.contains(row.as_str())
-                {
-                    return Err((at, "expected a contract record".into()));
-                }
-                self.effects.insert(Effect::Trap(Trap::Decode));
-                (builtin(), "void".into())
-            }
-            "exists:" | "read:" if a.len() == 1 => {
-                let n = a[0].op.trim_start_matches('#').to_owned();
-                let inner = self.key(&n, &mut a[0].args, at)?;
-                mark(&mut a[0], Read, inner.clone().optional());
-                self.effects.insert(Effect::Read(n));
-                if op == "exists:" {
-                    (builtin(), "bool".into())
-                } else {
-                    if !inner.option_element(self.c) {
-                        return Err((at, "unsupported option element".into()));
-                    }
-                    (builtin(), inner.optional())
-                }
-            }
-            "@fold" | "@repeat" | "@repeat_while" | "@buffered_range"
-                if a.len() == if op == "@repeat_while" { 4 } else { 3 } =>
+            _ => return Ok(None),
+        };
+        Ok(Some(result))
+    }
+
+    fn iteration(
+        &mut self,
+        at: usize,
+        op: &str,
+        a: &mut [syntax::Expr],
+        args: &mut Vec<Expr>,
+    ) -> Result<Type> {
+        use Kind::Callback;
+        // Give literals their callback context before checking the
+        // arguments. The full callback signature is still checked below.
+        if op == "@fold"
+            && let Some(step) = self.c.functions.iter().find(|f| f.name == a[2].op)
+            && let [(.., acc), (.., item), _] = step.params.as_slice()
+        {
+            context(&mut a[0], &item.clone().vector());
+            context(&mut a[1], acc);
+        }
+        let vec = self.operand(&mut a[0], args)?;
+        let index = Type::from("u32");
+        let elem = if op != "@fold" {
+            expect(&vec, &index, at)?;
+            None
+        } else if vec == "Bytes" {
+            Some(&index)
+        } else {
+            Some(vec.item().ok_or((at, "expected vector".into()))?)
+        };
+        let acc = self.operand(&mut a[1], args)?;
+        for (i, callback) in a.iter_mut().enumerate().skip(2) {
+            let predicate = i == 2 && op == "@repeat_while";
+            let expected = if predicate { &Type::from("bool") } else { &acc };
+            let (id, step) = self
+                .c
+                .functions
+                .iter()
+                .enumerate()
+                .find(|(_, f)| {
+                    f.name == callback.op && callback.args.is_empty() && f.name != "__constructor"
+                })
+                .ok_or((at, "expected step function".into()))?;
+            if step
+                .params
+                .iter()
+                .map(|p| &p.1)
+                .ne(std::iter::once(&acc).chain(elem).chain([&index]))
+                || &step.output != expected
             {
-                // Give literals their callback context before checking the
-                // arguments. The full callback signature is still checked below.
-                if op == "@fold"
-                    && let Some(step) = self.c.functions.iter().find(|f| f.name == a[2].op)
-                    && let [(.., acc), (.., item), _] = step.params.as_slice()
-                {
-                    context(&mut a[0], &item.clone().vector());
-                    context(&mut a[1], acc);
-                }
-                let vec = self.expr(&mut a[0])?;
-                let index = Type::from("u32");
-                let elem = if op != "@fold" {
-                    expect(&vec, &index, at)?;
-                    None
-                } else if vec == "Bytes" {
-                    Some(&index)
-                } else {
-                    Some(vec.item().ok_or((at, "expected vector".into()))?)
-                };
-                let acc = self.expr(&mut a[1])?;
-                for (i, callback) in a.iter_mut().enumerate().skip(2) {
-                    let predicate = i == 2 && op == "@repeat_while";
-                    let expected = if predicate { &Type::from("bool") } else { &acc };
-                    let step = self
-                        .c
-                        .functions
-                        .iter()
-                        .find(|f| {
-                            f.name == callback.op
-                                && callback.args.is_empty()
-                                && f.name != "__constructor"
-                        })
-                        .ok_or((at, "expected step function".into()))?;
-                    if step
-                        .params
-                        .iter()
-                        .map(|p| &p.1)
-                        .ne(std::iter::once(&acc).chain(elem).chain([&index]))
-                        || &step.output != expected
-                    {
-                        return Err((
-                            at,
-                            if predicate {
-                                "predicate must take (accumulator, index) and return bool"
-                            } else {
-                                "step must take (accumulator, [item,] index) and return accumulator"
-                            }
-                            .into(),
-                        ));
+                return Err((
+                    at,
+                    if predicate {
+                        "predicate must take (accumulator, index) and return bool"
+                    } else {
+                        "step must take (accumulator, [item,] index) and return accumulator"
                     }
-                    self.calls.insert(step.name.clone());
-                    mark(callback, LocalCall, step.output.clone());
-                }
-                (builtin(), acc)
+                    .into(),
+                ));
             }
-            "vec:" | "@len" | "@get" | "@remove" | "@host::deploy" | "@verify_ed25519"
-            | "@bytes" | "@slice" | "@g1_add" | "@g1_mul" | "@g1_neg" => {
-                let types = a
-                    .iter_mut()
-                    .map(|arg| self.expr(arg))
-                    .collect::<Result<Vec<_>>>()?;
-                let mut kind = builtin();
-                let t: Type = match (op, types.as_slice()) {
-                    ("vec:", [first, rest @ ..])
-                        if first != "void" && rest.iter().all(|s| s == first) =>
-                    {
-                        first.clone().vector()
-                    }
-                    ("@len", [t])
-                        if t == "Bytes" || t.item().is_some() || t.entries().is_some() =>
-                    {
-                        "u32".into()
-                    }
-                    ("@slice", [seq, start, end])
-                        if (seq == "Bytes" || seq.item().is_some())
-                            && start == "u32"
-                            && end == "u32" =>
-                    {
-                        self.effects.insert(Effect::Trap(Trap::Bounds));
-                        seq.clone()
-                    }
-                    ("@g1_add", [x, y]) if x == y && matches!(x.shape, Shape::Fixed(64 | 96)) => {
-                        self.effects.insert(Effect::Trap(Trap::Host));
-                        x.clone()
-                    }
-                    ("@g1_mul", [x, scalar])
-                        if matches!(x.shape, Shape::Fixed(64 | 96)) && scalar == "u256" =>
-                    {
-                        self.effects.insert(Effect::Trap(Trap::Host));
-                        x.clone()
-                    }
-                    ("@g1_neg", [x]) if matches!(x.shape, Shape::Fixed(64 | 96)) => {
-                        self.effects.insert(Effect::Trap(Trap::Host));
-                        x.clone()
-                    }
-                    ("@get", [base, index]) if index == "u32" => {
-                        let (op, ty) = self.projection(base, &a[1], at)?;
-                        kind = Builtin(op);
-                        ty
-                    }
-                    ("@remove", [seq, index]) if seq.item().is_some() && index == "u32" => {
-                        self.effects.insert(Effect::Trap(Trap::Bounds));
-                        seq.clone()
-                    }
-                    ("@bytes", [t]) if t == "String" || matches!(t.shape, Shape::Fixed(_)) => {
-                        "Bytes".into()
-                    }
-                    ("@host::deploy", [hash, salt, args])
-                        if hash == "Bytes32"
-                            && salt == "Bytes32"
-                            && (args.item().is_some_and(|item| item == "Val")
-                                || matches!(args.shape, Shape::Tuple(_))) =>
-                    {
-                        self.effects.insert(Effect::Deploy);
-                        "Address".into()
-                    }
-                    ("@verify_ed25519", [key, msg, sig])
-                        if key == "Bytes32"
-                            && (msg == "Bytes32" || msg == "Bytes")
-                            && sig == "Bytes64" =>
-                    {
-                        self.effects.insert(Effect::Trap(Trap::Signature));
-                        "void".into()
-                    }
-                    _ => return Err((at, format!("invalid arguments for {op}"))),
-                };
-                (kind, t)
-            }
+            self.calls.insert(step.name.clone());
+            args.push(Expr::new(
+                callback.at,
+                step.name.clone(),
+                Callback(FuncId(id)),
+                step.output.clone(),
+                vec![],
+            ));
+        }
+        Ok(acc)
+    }
+
+    fn application(
+        &mut self,
+        at: usize,
+        op: &str,
+        a: &mut Vec<syntax::Expr>,
+        args: &mut Vec<Expr>,
+    ) -> Result<(Kind, Type)> {
+        use Kind::*;
+        let result = match op {
             "tuple:" => {
                 if !(1..=MAX_TUPLE_FIELDS).contains(&a.len()) {
                     return Err((
@@ -429,11 +558,14 @@ impl Checker<'_> {
                         format!("tuple requires 1 to {MAX_TUPLE_FIELDS} elements"),
                     ));
                 }
-                let parts = a
+                *args = a
                     .iter_mut()
                     .map(|arg| self.value(arg))
-                    .collect::<Result<Vec<_>>>()?;
-                (Construct, Type::tuple(parts))
+                    .collect::<Result<_>>()?;
+                (
+                    Construct,
+                    Type::tuple(args.iter().map(|arg| arg.ty.clone()).collect()),
+                )
             }
             _ if op.starts_with("call:") || op.starts_with("try:") => {
                 let (mode, name) = op.split_once(':').unwrap();
@@ -442,317 +574,303 @@ impl Checker<'_> {
                     .interfaces
                     .get(name)
                     .ok_or((at, format!("unknown interface method {name}")))?;
-                self.typed(&mut a[0], &"Address".into())?;
-                self.args(&mut a[1..], &f.params, at)?;
+                args.push(self.typed(&mut a[0], &"Address".into())?);
+                args.extend(self.args(&mut a[1..], &f.params, at)?);
                 if mode == "try" {
                     self.effects.insert(Effect::TryCall(name.into()));
                     match f.output.as_str() {
-                        "void" => (TryCall, "Outcome".into()),
+                        "void" => (TryCall(f.name.clone()), "Outcome".into()),
                         t if super::types::integer(t) || matches!(t, "Address" | "bool") => {
-                            (TryCall, f.output.clone().optional())
+                            (TryCall(f.name.clone()), f.output.clone().optional())
                         }
                         _ => return Err((at, "unsupported recoverable result type".into())),
                     }
                 } else {
                     self.effects.insert(Effect::Call(name.into()));
-                    (Call, f.output.clone())
+                    (Call(f.name.clone()), f.output.clone())
                 }
             }
             _ if (op == "read-default:" && a.len() == 2) || op.starts_with("require:") => {
-                let target = &mut a[0];
-                let name = target.op.trim_start_matches('#').to_string();
-                let t = self.key(&name, &mut target.args, at)?;
-                self.effects.insert(Effect::Read(name));
-                mark(target, Read, t.clone().optional());
+                let target = self.read(&mut a[0], at)?;
+                let t = target.storage().1.ty.clone();
+                args.push(target);
                 if op == "read-default:" {
-                    self.typed(&mut a[1], &t)?;
+                    args.push(self.typed(&mut a[1], &t)?);
                     (Default, t)
                 } else {
                     self.error(&op[8..], at)?;
                     (Require, t)
                 }
             }
-            "+" | "-" | "*" | "/" | "%" => {
-                let t = self.expr(&mut a[0])?;
+            _ if let Some(op) = Arithmetic::parse(op) => {
+                let t = self.operand(&mut a[0], args)?;
                 if !super::types::integer(t.as_str()) {
                     return Err((at, "expected integer operands".into()));
                 }
-                self.typed(&mut a[1], &t)?;
+                args.push(self.typed(&mut a[1], &t)?);
                 self.effects.insert(Effect::Trap(Trap::Arithmetic));
-                (Checked, t)
+                (Checked(op), t)
             }
-            "==" | "!=" | "<" | "<=" | ">" | ">=" => {
-                let t = self.value(&mut a[0])?;
-                if (matches!(t.shape, Shape::Optional(_)) || t == "Val")
-                    && !matches!(op, "==" | "!=")
+            _ if let Some(op) = Comparison::parse(op) => {
+                args.push(self.value(&mut a[0])?);
+                let t = &args[0].ty;
+                if (matches!(t.shape, Shape::Optional(_)) || t.as_str() == "Val")
+                    && !matches!(op, Comparison::Eq | Comparison::Ne)
                 {
                     return Err((
                         at,
                         "options and Val support only equality comparisons".into(),
                     ));
                 }
-                self.typed(&mut a[1], &t)?;
-                (Compare, "bool".into())
+                let right = self.typed(&mut a[1], t)?;
+                args.push(right);
+                (Compare(op), "bool".into())
             }
-            "!" | "&&" | "||" => {
+            _ if let Some(op) = super::Logic::parse(op) => {
                 for arg in a.iter_mut() {
-                    self.typed(arg, &"bool".into())?
+                    args.push(self.typed(arg, &"bool".into())?);
                 }
-                (Logic, "bool".into())
+                (Logic(op), "bool".into())
             }
             "if:" => {
-                self.typed(&mut a[0], &"bool".into())?;
+                args.push(self.typed(&mut a[0], &"bool".into())?);
                 let (first, other) = if a[1].op.starts_with("fail:") {
                     (2, 1)
                 } else {
                     (1, 2)
                 };
-                let t = self.expr(&mut a[first])?;
-                self.typed(&mut a[other], &t)?;
+                let t = self.operand(&mut a[first], args)?;
+                args.push(self.typed(&mut a[other], &t)?);
+                if first == 2 {
+                    args.swap(1, 2);
+                }
                 (Branch, t)
             }
-            "match:" => {
-                let t = self.expr(&mut a[0])?;
-                let mut variants = self
-                    .c
-                    .variants(&t)
-                    .ok_or((at, "match needs an enum, union or option".into()))?;
-                let mut result: Option<Type> = None;
-                for arm in &mut a[1..] {
-                    let i = variants
-                        .iter()
-                        .position(|n| n == &arm.op)
-                        .ok_or((arm.at, "unknown or repeated variant".into()))?;
-                    variants.remove(i);
-                    let fields = match (&t.shape, self.c.schemas.get(t.as_str())) {
-                        (_, Some(Schema::Union(cases))) => {
-                            cases.iter().find(|(n, _)| n == &arm.op).unwrap().1.clone()
-                        }
-                        (Shape::Optional(inner), _) if arm.op == "Some" => {
-                            vec![(**inner).clone()]
-                        }
-                        _ => vec![],
-                    };
-                    let discard = arm.args.get(1).is_some_and(|a| a.op == "..");
-                    if discard {
-                        if fields.is_empty() {
-                            return Err((arm.at, "case has no payload".into()));
-                        }
-                        arm.args.truncate(1);
-                    }
-                    let (body, bindings) = arm.args.split_first_mut().unwrap();
-                    if !discard {
-                        if fields.len() != bindings.len() {
-                            return Err((
-                                arm.at,
-                                "bind every payload field or explicitly discard with (..)".into(),
-                            ));
-                        }
-                        for (binding, field) in bindings.iter_mut().zip(fields) {
-                            let n = &binding.op;
-                            if self.binding_conflicts(n)
-                                || self.locals.insert(n.clone(), field.clone()).is_some()
-                            {
-                                return Err((binding.at, "duplicate binding".into()));
-                            }
-                            mark(binding, Value, field);
-                        }
-                    }
-                    if body.op.starts_with("fail:") {
-                        for binding in bindings {
-                            self.locals.remove(&binding.op);
-                        }
-                        continue;
-                    }
-                    let arm_ty = if let Some(prev) = &result {
-                        self.typed(body, prev)?;
-                        prev.clone()
-                    } else {
-                        self.expr(body)?
-                    };
-                    for binding in bindings {
-                        self.locals.remove(&binding.op);
-                    }
-                    mark(arm, Branch, arm_ty.clone());
-                    result = Some(arm_ty);
-                }
-                if !variants.is_empty() {
-                    return Err((at, format!("missing variants: {}", variants.join(", "))));
-                }
-                let result = result.ok_or((at, "match needs a value arm".into()))?;
-                for arm in &mut a[1..] {
-                    if arm.args[0].op.starts_with("fail:") {
-                        self.typed(&mut arm.args[0], &result)?;
-                        mark(arm, Branch, result.clone());
-                    }
-                }
-                (Match, result)
-            }
-            _ if op.starts_with('.') => {
-                let field = &op[1..];
-                let (base, payload) = a.split_first_mut().unwrap();
-                let is_local = self.locals.contains_key(&base.op);
-                if !is_local && let Some(Schema::Union(cases)) = self.c.schemas.get(&base.op) {
-                    let (_, types) = cases
-                        .iter()
-                        .find(|(name, _)| name == field)
-                        .ok_or((at, "unknown union variant".into()))?;
-                    if payload.len() != types.len() {
-                        return Err((at, "wrong union payload length".into()));
-                    }
-                    for (arg, ty) in payload.iter_mut().zip(types) {
-                        self.typed(arg, ty)?;
-                    }
-                    let t = Type::from(base.op.as_str());
-                    mark(base, Value, t.clone());
-                    (Variant, t)
-                } else if !payload.is_empty() {
-                    return Err((at, "only union variants take payloads".into()));
-                } else if !is_local && let Some(Schema::Numeric(v)) = self.c.schemas.get(&base.op) {
-                    if !v.iter().any(|(n, _)| n == field) {
-                        return Err((at, "unknown numeric variant".into()));
-                    }
-                    let t = Type::from(base.op.as_str());
-                    mark(base, Value, t.clone());
-                    (Variant, t)
-                } else if !is_local && let Some(v) = self.c.enums.get(&base.op) {
-                    if !v.iter().any(|n| n == field) {
-                        return Err((at, "unknown variant".into()));
-                    }
-                    let t = Type::from(base.op.as_str());
-                    mark(base, Value, t.clone());
-                    (Variant, t)
-                } else {
-                    let t = self.expr(base)?;
-                    if field == "length"
-                        && (t.item().is_some() || t.entries().is_some() || t == "Bytes")
-                    {
-                        e.op = "@len".into();
-                        mark(e, Builtin(Op::Len), "u32");
-                        return Ok("u32".into());
-                    }
-                    let (_, field_ty) = self
-                        .c
-                        .records
-                        .get(t.as_str())
-                        .and_then(|fs| fs.iter().find(|(n, _)| n == field))
-                        .ok_or((at, "unknown field".into()))?;
-                    (Field, field_ty.clone())
-                }
-            }
-            _ if op.starts_with('@') => {
-                let n = &op[1..];
-                if let Some(fields) = self.c.records.get(n) {
-                    {
-                        let mut values = std::mem::take(a);
-                        let base = values
-                            .last()
-                            .and_then(|v| v.op.strip_prefix(".."))
-                            .map(str::to_owned);
-                        if let Some(base) = &base {
-                            if self.locals.get(base).map(Type::as_str) != Some(n) {
-                                return Err((
-                                    at,
-                                    "record update requires a local of the same type".into(),
-                                ));
-                            }
-                            values.pop();
-                        }
-                        let mut values = values.into_iter().peekable();
-                        for (field, _) in fields {
-                            if values
-                                .peek()
-                                .is_some_and(|v| v.op.strip_prefix(':') == Some(field))
-                            {
-                                a.push(values.next().unwrap().args.remove(0));
-                            } else if let Some(base) = &base {
-                                a.push(Expr {
-                                    at,
-                                    op: format!(".{field}"),
-                                    args: vec![Expr {
-                                        at,
-                                        op: base.clone(),
-                                        args: vec![],
-                                        annotation: None,
-                                        info: None,
-                                    }],
-                                    annotation: None,
-                                    info: None,
-                                });
-                            } else {
-                                return Err((
-                                    at,
-                                    format!("expected field `{field}` in declaration order"),
-                                ));
-                            }
-                        }
-                        if values.next().is_some() {
-                            return Err((
-                                at,
-                                "unexpected, repeated or out-of-order record field".into(),
-                            ));
-                        }
-                    }
-                    self.args(a, fields, at)?;
-                    (Construct, n.into())
-                } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(n) {
-                    if fields.len() != a.len() {
-                        return Err((at, "wrong tuple field count".into()));
-                    }
-                    for (arg, field) in a.iter_mut().zip(fields) {
-                        self.typed(arg, field)?;
-                    }
-                    (Construct, n.into())
-                } else {
-                    let f = self
-                        .c
-                        .functions
-                        .iter()
-                        .find(|f| f.name == n && n != "__constructor")
-                        .ok_or((at, format!("unknown function `{n}`")))?;
-                    self.args(a, &f.params, at)?;
-                    self.calls.insert(n.into());
-                    (LocalCall, f.output.clone())
-                }
-            }
-            "true" | "false" => (Value, "bool".into()),
+            "match:" => (Match, self.match_expr(at, a, args)?),
+            _ if op.starts_with('.') => self.member(at, &op[1..], a, args)?,
+            _ if op.starts_with('@') => self.named(at, &op[1..], a, args)?,
+            "true" | "false" => (Literal, "bool".into()),
             _ if op.starts_with('\'') => {
                 if !valid_symbol(&op[1..op.len() - 1]) {
                     return Err((at, "invalid symbol".into()));
                 }
-                (Value, "Symbol".into())
+                (Literal, "Symbol".into())
             }
-            _ if op.starts_with('"') => (Value, "String".into()),
-            _ if let Some(ty) = integer_literal(op, at)? => (Value, ty),
-            _ => (
-                Value,
-                self.locals
+            _ if op.starts_with('"') => (Literal, "String".into()),
+            _ if let Some(ty) = integer_literal(op, at)? => (Literal, ty),
+            _ => {
+                let (id, ty) = self
+                    .locals
                     .get(op)
-                    .ok_or((at, format!("unknown value `{op}`")))?
-                    .clone(),
-            ),
+                    .ok_or((at, format!("unknown value `{op}`")))?;
+                (Local(*id), ty.clone())
+            }
         };
-        // Imported bodies already passed this check in their defining
-        // scope. Parent helpers cannot make those built-ins ambiguous.
-        if !scoped
-            && matches!(kind, Builtin(_) | Default | Construct | Field)
-            && op.starts_with('@')
-            && self
+        Ok(result)
+    }
+
+    fn match_expr(
+        &mut self,
+        at: usize,
+        a: &mut [syntax::Expr],
+        args: &mut Vec<Expr>,
+    ) -> Result<Type> {
+        use Kind::{Arm, Binding};
+
+        let t = self.operand(&mut a[0], args)?;
+        let mut variants = self
+            .c
+            .variants(&t)
+            .ok_or((at, "match needs an enum, union or option".into()))?;
+        let mut result: Option<Type> = None;
+        let mut arms = vec![];
+        for arm in &mut a[1..] {
+            let i = variants
+                .iter()
+                .position(|n| n == &arm.op)
+                .ok_or((arm.at, "unknown or repeated variant".into()))?;
+            variants.remove(i);
+            let fields = match (&t.shape, self.c.schemas.get(t.as_str())) {
+                (_, Some(Schema::Union(cases))) => {
+                    cases.iter().find(|(n, _)| n == &arm.op).unwrap().1.clone()
+                }
+                (Shape::Optional(inner), _) if arm.op == "Some" => {
+                    vec![(**inner).clone()]
+                }
+                _ => vec![],
+            };
+            let discard = arm.args.get(1).is_some_and(|a| a.op == "..");
+            if discard {
+                if fields.is_empty() {
+                    return Err((arm.at, "case has no payload".into()));
+                }
+                arm.args.truncate(1);
+            }
+            let (body, bindings) = arm.args.split_first_mut().unwrap();
+            let mut bound = vec![];
+            if !discard {
+                if fields.len() != bindings.len() {
+                    return Err((
+                        arm.at,
+                        "bind every payload field or explicitly discard with (..)".into(),
+                    ));
+                }
+                for (binding, field) in bindings.iter_mut().zip(fields) {
+                    let n = &binding.op;
+                    let id = self.bind(n, field.clone(), binding.at)?;
+                    bound.push(Expr::new(binding.at, n, Binding(id), field, vec![]));
+                }
+            }
+            // Failures are polymorphic. Defer them until all arms have
+            // been validated and a value arm has fixed the result type.
+            let checked = if body.op.starts_with("fail:") {
+                None
+            } else if let Some(prev) = &result {
+                Some(self.typed(body, prev)?)
+            } else {
+                let value = self.expr(body)?;
+                result = Some(value.ty.clone());
+                Some(value)
+            };
+            for binding in bindings {
+                self.locals.remove(&binding.op);
+            }
+            arms.push((arm, checked, bound));
+        }
+        if !variants.is_empty() {
+            return Err((at, format!("missing variants: {}", variants.join(", "))));
+        }
+        let result = result.ok_or((at, "match needs a value arm".into()))?;
+        for (arm, checked, mut bound) in arms {
+            let value = match checked {
+                Some(value) => value,
+                None => self.typed(&mut arm.args[0], &result)?,
+            };
+            bound.insert(0, value);
+            args.push(Expr::new(arm.at, &arm.op, Arm, result.clone(), bound));
+        }
+        Ok(result)
+    }
+
+    fn member(
+        &mut self,
+        at: usize,
+        field: &str,
+        a: &mut [syntax::Expr],
+        args: &mut Vec<Expr>,
+    ) -> Result<(Kind, Type)> {
+        use Kind::{Builtin, Field, TypeName, Variant};
+        let (base, payload) = a.split_first_mut().unwrap();
+        let is_local = self.locals.contains_key(&base.op);
+        if !is_local && let Some(Schema::Union(cases)) = self.c.schemas.get(&base.op) {
+            let (_, types) = cases
+                .iter()
+                .find(|(name, _)| name == field)
+                .ok_or((at, "unknown union variant".into()))?;
+            if payload.len() != types.len() {
+                return Err((at, "wrong union payload length".into()));
+            }
+            for (arg, ty) in payload.iter_mut().zip(types) {
+                args.push(self.typed(arg, ty)?);
+            }
+        } else if !payload.is_empty() {
+            return Err((at, "only union variants take payloads".into()));
+        } else if !is_local && let Some(Schema::Numeric(v)) = self.c.schemas.get(&base.op) {
+            if !v.iter().any(|(n, _)| n == field) {
+                return Err((at, "unknown numeric variant".into()));
+            }
+        } else if !is_local && let Some(v) = self.c.enums.get(&base.op) {
+            if !v.iter().any(|n| n == field) {
+                return Err((at, "unknown variant".into()));
+            }
+        } else {
+            let t = self.operand(base, args)?;
+            if field == "length" && (t.item().is_some() || t.entries().is_some() || t == "Bytes") {
+                return Ok((Builtin(Op::Len), "u32".into()));
+            }
+            let (index, (_, field_ty)) = self
+                .c
+                .records
+                .get(t.as_str())
+                .and_then(|fs| fs.iter().enumerate().find(|(_, (n, _))| n == field))
+                .ok_or((at, "unknown field".into()))?;
+            return Ok((Field(index), field_ty.clone()));
+        }
+        let ty = Type::from(base.op.as_str());
+        args.insert(
+            0,
+            Expr::new(base.at, &base.op, TypeName, ty.clone(), vec![]),
+        );
+        Ok((Variant, ty))
+    }
+
+    fn named(
+        &mut self,
+        at: usize,
+        n: &str,
+        a: &mut Vec<syntax::Expr>,
+        args: &mut Vec<Expr>,
+    ) -> Result<(Kind, Type)> {
+        use Kind::{Construct, LocalCall};
+        let result = if let Some(fields) = self.c.records.get(n) {
+            {
+                let mut values = std::mem::take(a);
+                let base = values
+                    .last()
+                    .and_then(|v| v.op.strip_prefix(".."))
+                    .map(str::to_owned);
+                if let Some(base) = &base {
+                    if self.locals.get(base).map(|(_, ty)| ty.as_str()) != Some(n) {
+                        return Err((at, "record update requires a local of the same type".into()));
+                    }
+                    values.pop();
+                }
+                let mut values = values.into_iter().peekable();
+                for (field, _) in fields {
+                    if values
+                        .peek()
+                        .is_some_and(|v| v.op.strip_prefix(':') == Some(field))
+                    {
+                        a.push(values.next().unwrap().args.remove(0));
+                    } else if let Some(base) = &base {
+                        a.push(syntax::Expr::node(
+                            at,
+                            format!(".{field}"),
+                            vec![syntax::Expr::node(at, base, vec![])],
+                        ));
+                    } else {
+                        return Err((at, format!("expected field `{field}` in declaration order")));
+                    }
+                }
+                if values.next().is_some() {
+                    return Err((
+                        at,
+                        "unexpected, repeated or out-of-order record field".into(),
+                    ));
+                }
+            }
+            *args = self.args(a, fields, at)?;
+            (Construct, n.into())
+        } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(n) {
+            if fields.len() != a.len() {
+                return Err((at, "wrong tuple field count".into()));
+            }
+            for (arg, field) in a.iter_mut().zip(fields) {
+                args.push(self.typed(arg, field)?);
+            }
+            (Construct, n.into())
+        } else {
+            let (id, f) = self
                 .c
                 .functions
                 .iter()
-                .any(|f| op[1..] == f.name && f.params.len() == a.len())
-        {
-            return Err((at, format!("ambiguous builtin call `{}`", &op[1..])));
-        }
-        if matches!(kind, Call | TryCall | Require) {
-            e.op = op.split_once(':').unwrap().1.into();
-        }
-        check_type_limits(&t, at)?;
-        e.info = Some(Info {
-            kind,
-            ty: t.clone(),
-        });
-        Ok(t)
+                .enumerate()
+                .find(|(_, f)| f.name == n && n != "__constructor")
+                .ok_or((at, format!("unknown function `{n}`")))?;
+            *args = self.args(a, &f.params, at)?;
+            self.calls.insert(n.into());
+            (LocalCall(FuncId(id)), f.output.clone())
+        };
+        Ok(result)
     }
 }
