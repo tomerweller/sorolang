@@ -151,6 +151,20 @@ COMPANIONS = {
     "examples/upgradeable/lazy-v1": "examples/upgradeable/lazy-v2",
     "examples/upgradeable/v2": "examples/upgradeable/v1",
 }
+# Each scenario's first upgrade installs its second implementation. The
+# Stellar case also exercises rejection and a later same-version upgrade.
+UPGRADES = {
+    "upgradeable_contract/old_contract::test::test":
+        "__constructor version upgrade version new_v2_fn upgrade handle_upgrade upgrade",
+    "examples/upgradeable/lazy-v1::test::test_lazy_migration":
+        "__constructor set_score set_score get_score grant_role upgrade get_score get_score "
+        "set_score get_score get_score",
+    "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate":
+        "__constructor grant_role grant_role grant_role upgrade mint total_supply migrate total_supply",
+    "examples/upgradeable/v2::test::test_upgrade_and_migrate":
+        "__constructor grant_role grant_role grant_role mint burn total_supply upgrade total_supply "
+        "burn balance balance migrate total_supply mint burn total_supply migrate",
+}
 DEPOSIT = ("privacy-pools/contract", "local::later deposits fit the stock budget", 2, "deposit")
 LIQUIDITY = ("aquarius_calculator", "test_out_of_fuel", 3, "get_liquidity")
 APPROVALS = {
@@ -173,6 +187,8 @@ DEPLOYMENT_ONLY = {
     "examples/multisig-smart-account/spending-limit-policy::test::spending_history_past_the_cap_exceeds_the_ledger_entry_limit",
     "examples/sac-admin-generic::test::test_sac_generic_e2e_mint_and_clawback",
     "token::test::decimal_is_over_eighteen",
+}
+SHARED_FIXTURES = {
     # The account callback is measured inside the probe only in strict mode.
     "modular_account::test::test",
     "modular_account::test::test_empty_delegates_is_rejected",
@@ -219,7 +235,7 @@ def expected_inventory(suites, selection, root, strict, local):
                     # The Votes facade is a shared fixture in CPU mode and a
                     # separate pair of implementations in strict comparisons.
                     package = name.startswith("examples/fungible-votes::package_votes::")
-                    if not strict and (package or name in DEPLOYMENT_ONLY):
+                    if not strict and (package or name in DEPLOYMENT_ONLY or name in SHARED_FIXTURES):
                         continue
                     traces.append((VOTES if package else case, name))
                 require(selected, f"no selected scenarios: {case}")
@@ -242,7 +258,10 @@ def check_modules(inventory, expected):
             if companion == VOTES:
                 targets[VOTES] = [pair]
             else:
+                require(c.soro != m.soro and c.sdk != m.sdk, f"indistinct upgrade targets {m.case}")
                 targets[m.case].append(pair)
+                if m.case == "examples/upgradeable/v2":
+                    targets[m.case].reverse()  # Starts at the companion v1.
         else:
             require(m.companion is None, f"unexpected companion: {m.case}")
         for size in (m.full, m.core):
@@ -259,27 +278,48 @@ def check_modules(inventory, expected):
     return targets
 
 
+def check_roles(calls, targets):
+    first = calls[0]
+    pairs = targets[first.case]
+    if len(pairs) == 2:
+        require(first.scenario in UPGRADES, f"unknown upgrade scenario {first.scenario}")
+        methods = UPGRADES[first.scenario].split()
+        require([c.method for c in calls] == methods and not any(c.deployment for c in calls[1:]),
+                f"wrong upgrade sequence {first.scenario}")
+        switch = methods.index("upgrade") + 1
+    else:
+        switch = len(calls)
+    if first.case == "modular_account":
+        require([c.method for c in calls] == ["__constructor", "__check_auth"],
+                f"wrong callback sequence {first.scenario}")
+    if first.scenario not in DEPLOYMENT_ONLY:
+        require(any(not c.deployment for c in calls), f"missing methods: {first.scenario}")
+    for i, call in enumerate(calls):
+        pair = pairs[0] if i < switch else pairs[1]
+        require(pair[0] != pair[1] and call.implementations == pair, f"wrong implementation {call.identity}")
+
+
 def check_run(run, expected, scenarios):
     inv = run.inventory
     targets = check_modules(inv, expected)
     required = {key for key in APPROVALS if key[0] in targets and (key != DEPOSIT or inv.local == key[1])}
     approved = set()
-    last = {}
+    traces = {}
     previous = None
     for call in run.calls:
         label = call.identity
         trace = call.case, call.scenario
         require(call.case in targets and call.scenario and call.method, f"invalid call {label}")
-        require(previous == trace or trace not in last, f"interleaved trace {label}")
+        require(previous == trace or trace not in traces, f"interleaved trace {label}")
         previous = trace
-        start = last.get(trace, -1) + 1
+        calls = traces.setdefault(trace, [])
+        start = calls[-1].ordinal + 1 if calls else 0
         require(call.ordinal == start if inv.strict else call.ordinal >= start, f"wrong ordinal {label}")
         if inv.strict and not start:
             require(call.deployment, f"missing initial deployment {label}")
-        last[trace] = call.ordinal
+        calls.append(call)
         require(not call.deployment or inv.strict and call.method == "__constructor", f"bad deployment {label}")
-        a, b = map(digest, call.implementations)
-        require(a != b and (not inv.strict or [a, b] in targets[call.case]), f"wrong implementation {label}")
+        require(len(call.implementations) == 2, f"incomplete implementations {label}")
         probe = inv.strict and call.case == "modular_account" and call.method == "__check_auth"
         require((call.probe is not None) == probe, f"wrong probe coverage {label}")
         if call.probe:
@@ -288,7 +328,7 @@ def check_run(run, expected, scenarios):
             require(call.case == "soroswap_factory" and call.method == "create_pair", f"unexpected child {label}")
             digest(call.child.pair)
         if label in required:
-            require(call.disposition == "APPROVED_DIFFERENCE" and b == APPROVALS[label]
+            require(call.disposition == "APPROVED_DIFFERENCE" and call.implementations[1] == APPROVALS[label]
                     and not call.deployment, f"wrong approved difference {label}")
             call.costs.check(label, 2 if label == DEPOSIT else 16)
             require(call.costs.soro[0] < call.costs.sdk[0] and call.costs.soro[0] <= 100_000_000,
@@ -297,23 +337,26 @@ def check_run(run, expected, scenarios):
         else:
             require(call.disposition == ("EXACT" if inv.strict else "CPU_ONLY"), f"wrong disposition {label}")
             call.costs.check(label, 16 if inv.strict else 1)
-    require(list(last) == scenarios,
-            f"wrong scenario inventory or order: missing {set(scenarios) - last.keys()}, "
-            f"extra {last.keys() - set(scenarios)}")
+    require(list(traces) == scenarios,
+            f"wrong scenario inventory or order: missing {set(scenarios) - traces.keys()}, "
+            f"extra {traces.keys() - set(scenarios)}")
+    for calls in traces.values():
+        check_roles(calls, targets)
     require(required == approved, f"missing approved differences: {required - approved}")
     for key in required:
-        trace = [(c.deployment, c.method) for c in run.calls if c.identity[:2] == key[:2]]
+        trace = [(c.deployment, c.method) for c in traces[key[:2]]]
         expected_trace = [(i == 0, op) for i, op in enumerate(APPROVED_TRACES[key]) if i or inv.strict]
         require(trace == expected_trace, f"wrong approved trace: {key}")
     if inv.local:
-        require((inv.filter, inv.local) in last, "missing local comparison")
+        require((inv.filter, inv.local) in traces, "missing local comparison")
     constructors = sum(c.deployment for c in run.calls)
     require(len(run.calls) > constructors + len(approved)
             and run.summary == Summary(len(run.calls), constructors, len(approved), 0),
             f"incomplete meter run: {run.summary}")
 
 
-def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, local=None, root=ROOT):
+def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, local=None, root=ROOT,
+              native_artifacts=None):
     expected, scenarios = expected_inventory(suites, selection, root, strict, local)
     rows = iter(enumerate(records(path)))
 
@@ -340,6 +383,15 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
         check_run(run, expected, scenarios)
         if tuple(suites) == NATIVE and not strict and not selection:
             require(len(calls) >= NATIVE_MINIMUM, "incomplete paired native test measurements")
+        if tuple(suites) == NATIVE and not strict:
+            # status.py supplies freshly rebuilt, replay-checked binaries.
+            # A standalone audit uses the published artifact identities.
+            if native_artifacts is None:
+                native_artifacts = json.loads((root / "conformance/status.json").read_text(),
+                                              object_pairs_hook=unique)["artifacts"]
+            for m in inv.modules:
+                require(native_artifacts[m.case]["sha256"] == [[m.soro], m.sdk],
+                        f"wrong native module hashes: {m.case}")
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
     return result

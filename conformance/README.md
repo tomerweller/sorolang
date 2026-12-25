@@ -146,6 +146,11 @@ the ordered scenario list against the contract and companion declarations
 in the selected inventory. The native CPU report requires at least 3,596
 methods. It excludes deployment-only scenarios and shared fixtures, including
 the Votes facade and the v1-to-v2 upgrade; strict runs require these traces.
+`status.py` checks the native hashes against the rebuilt replay artifacts.
+The `native` command uses the published hashes in `status.json`. Strict
+upgrade scenarios must use the expected implementation on each side of
+the upgrade, and every modular account trace must include its callback
+and the surrounding probe costs.
 Console output is for people. These journals cover costs and inventory; the host
 comparisons and dedicated [decision checks](PARITY.md) remain required for
 inputs, outcomes, effects and rollback.

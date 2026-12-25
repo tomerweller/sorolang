@@ -106,7 +106,7 @@ def native_calls():
         ["cargo", "test", "--locked", "--lib", "paired_invocations", "--",
          "--ignored", "--nocapture", "--test-threads=1"],
         env=env, check=True)
-    run, = read_runs(path, NATIVE, "", strict=False)
+    run, = read_runs(path, NATIVE, "", strict=False, native_artifacts=artifacts)
     calls, worst = {}, {}
     for call in run.calls:
         pair = [call.costs.soro[0], call.costs.sdk[0]]

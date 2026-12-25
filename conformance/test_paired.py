@@ -17,6 +17,9 @@ class PairedEvidence(unittest.TestCase):
         (self.root / "examples").mkdir()
         (self.root / "conformance").mkdir()
         (self.root / "conformance/oz-tests.txt").write_text("")
+        (self.root / "conformance/status.json").write_text(json.dumps({
+            "artifacts": {"alloc": {"sha256": [["a" * 64], "b" * 64]}}
+        }))
         self.case = "alloc"
         self.suite(self.case, "alloc::test::space # · and punctuation")
         self.module = dict(suite="stellar", case=self.case, protocol=30, sdk_protocol=30,
@@ -57,6 +60,10 @@ class PairedEvidence(unittest.TestCase):
             self.read()
         self.rows.insert(-1, dict(self.rows[1], scenario="alloc::second"))
         self.rows[-1].update(calls=4, constructors=2)
+        with self.assertRaisesRegex(ValueError, "missing methods"):
+            self.read()
+        self.rows.insert(-1, dict(self.rows[2], scenario="alloc::second"))
+        self.rows[-1]["calls"] = 5
         self.read()
         self.rows[0]["modules"].append(dict(self.module, case="counter"))
         with (self.root / "conformance/stellar-tests.txt").open("a") as f:
@@ -65,11 +72,12 @@ class PairedEvidence(unittest.TestCase):
         (self.root / "examples/counter.test.soro").write_text('test "counter::one" { assert true }\n')
         with self.assertRaisesRegex(ValueError, "scenario inventory"):
             self.read()
-        self.rows.insert(-1, dict(self.rows[1], case="counter", scenario="counter::one"))
-        self.rows[-1].update(calls=5, constructors=3)
+        for row in self.rows[1:3]:
+            self.rows.insert(-1, dict(row, case="counter", scenario="counter::one"))
+        self.rows[-1].update(calls=7, constructors=3)
         self.read()
-        self.rows.pop(4)
-        self.rows[-1].update(calls=4, constructors=2)
+        del self.rows[4:6]
+        self.rows[-1].update(calls=5, constructors=2)
         with self.assertRaisesRegex(ValueError, "scenario inventory"):
             self.read()
 
@@ -90,6 +98,48 @@ class PairedEvidence(unittest.TestCase):
         _, strict = expected_inventory(NATIVE, "", ROOT, True, None)
         self.assertIn(VOTES, {case for case, _ in strict})
         self.assertTrue(set(traces) < set(strict))
+
+    def test_native_calls_and_inventory_bind_both_hashes(self):
+        self.rows[0]["strict"] = False
+        self.rows.pop(1)
+        self.rows[-1].update(calls=2, constructors=0)
+        for row in self.rows[1:-1]:
+            row["disposition"] = "CPU_ONLY"
+        self.read()
+        for index, key in enumerate(("soro", "sdk")):
+            original = self.module[key]
+            self.rows[1]["implementations"][index] = "c" * 64
+            with self.assertRaisesRegex(ValueError, "wrong implementation"):
+                self.read()
+            self.module[key] = self.rows[2]["implementations"][index] = "c" * 64
+            with self.assertRaisesRegex(ValueError, "wrong native module"):
+                self.read()
+            self.module[key] = original
+            for row in self.rows[1:-1]:
+                row["implementations"][index] = original
+
+    def test_companion_starts_v2_and_switches_only_after_upgrade(self):
+        self.case = "examples/upgradeable/v2"
+        scenario = self.case + "::test::test_mint_between_upgrade_and_migrate"
+        self.suite(self.case, scenario)
+        self.module["case"] = self.rows[0]["filter"] = self.case
+        self.module["companion"] = dict(case="examples/upgradeable/v1", protocol=26,
+                                        soro="c" * 64, sdk="d" * 64)
+        methods = ["__constructor", "grant_role", "grant_role", "grant_role", "upgrade",
+                   "mint", "total_supply", "migrate", "total_supply"]
+        v1, v2 = ["c" * 64, "d" * 64], ["a" * 64, "b" * 64]
+        self.rows[1:-1] = [dict(self.call(i, method), scenario=scenario, implementations=v1 if i < 5 else v2)
+                           for i, method in enumerate(methods)]
+        self.rows[-1]["calls"] = len(methods)
+        self.read()
+        for i, row in enumerate(self.rows[1:-1]):
+            row["implementations"] = v2 if i < 5 else v1
+            with self.subTest(ordinal=i), self.assertRaisesRegex(ValueError, "wrong implementation"):
+                self.read()
+            row["implementations"] = v1 if i < 5 else v2
+        self.rows[5]["method"] = "grant_role"
+        with self.assertRaisesRegex(ValueError, "wrong upgrade sequence"):
+            self.read()
 
     def test_framing_and_order(self):
         self.assertEqual(self.read().calls[1].scenario, self.rows[2]["scenario"])
@@ -136,6 +186,8 @@ class PairedEvidence(unittest.TestCase):
         self.module["case"] = self.rows[0]["filter"] = self.case
         for row in self.rows[1:4]:
             row.update(case=self.case, scenario="modular_account::test::test")
+        self.rows.pop(3)
+        self.rows[-1]["calls"] = 2
         self.rows[2]["method"] = "__check_auth"
         with self.assertRaisesRegex(ValueError, "probe coverage"):
             self.read()
@@ -143,6 +195,13 @@ class PairedEvidence(unittest.TestCase):
         self.read()
         self.rows[2]["probe"]["soro"][15] += 1
         with self.assertRaisesRegex(ValueError, "protected"):
+            self.read()
+        self.rows[2].update(method="protected", probe=None)
+        with self.assertRaisesRegex(ValueError, "callback sequence"):
+            self.read()
+        self.rows.pop(2)
+        self.rows[-1]["calls"] = 1
+        with self.assertRaisesRegex(ValueError, "callback sequence"):
             self.read()
 
     def test_approved_deposit_is_required_and_does_not_cover_the_first(self):
