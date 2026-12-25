@@ -5,14 +5,6 @@
     /// Event emitted when a user is disallowed from transferring tokens.
     event UserDisallowed('user_disallowed') { topic user: Address }
     persistent listed[account: Address]: Unit key ['Allowed', account]
-    fn add(account: Address) {
-        write listed[account] = unit
-        emit UserAllowed(account)
-    }
-    fn erase_listing(account: Address) {
-        delete listed[account]
-        emit UserDisallowed(account)
-    }
     /// Lists `account`. A no-op when `account` is already listed.
     ///
     /// # Arguments
@@ -27,7 +19,10 @@
     /// * data - `[]`
     pub fn allow(account: Address, operator: Address) {
         authorize(operator)
-        if !(exists listed[account]) { add(account) }
+        if !exists listed[account] {
+            write listed[account] = unit
+            emit UserAllowed(account)
+        }
     }
     /// Unlists `account`. A no-op when `account` is not listed.
     ///
@@ -43,11 +38,10 @@
     /// * data - `[]`
     pub fn disallow(account: Address, operator: Address) {
         authorize(operator)
-        if exists listed[account] { erase_listing(account) }
-    }
-    fn renew(account: Address) -> bool {
-        extend listed[account] to 518400 threshold 501120
-        return true
+        if exists listed[account] {
+            delete listed[account]
+            emit UserDisallowed(account)
+        }
     }
     /// Returns whether `account` is listed.
     ///
@@ -56,6 +50,8 @@
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check.
     pub fn allowed(account: Address) -> bool {
-        return if exists listed[account] { renew(account) } else { false }
+        let found = exists listed[account]
+        if found { extend listed[account] to 518400 threshold 501120 }
+        return found
     }
     pub fn is_authorized(account: Address, token: Address) -> bool { return allowed(account) }
