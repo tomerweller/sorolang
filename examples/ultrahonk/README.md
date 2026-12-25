@@ -35,9 +35,13 @@ Its committed `circuits/*/fixtures` use Noir 1.0.0-beta.9 and Barretenberg
 0.87.0. To regenerate them in a separate checkout at the same revision, use
 `./circuits/scripts/build_all.sh` and compare against the committed files.
 
-Each suite's `inventory` reports full and core byte counts and SHA-256 digests for the
-two modules actually invoked, Soro first. Neither count may exceed the
-reference. The tests compare the published spec, raw function signatures,
+All four `inventory` records must match the pinned SHA-256 digests and
+byte counts: Soro **14,677 full / 13,463 core** and Nethermind **22,320
+full / 20,871 core**. For these two modules, `wasm-tools objdump` shows
+that all custom sections follow the data section, so its end offset gives
+the core size. Neither Soro count may exceed the reference.
+
+The tests compare the published spec, raw function signatures,
 deployment, return values and errors, auth, events, storage and TTLs. Each `call` record
 lists Soro and reference costs separately: CPU, memory, disk and memory read
 entries, write entries, disk read and write bytes, event bytes, persistent

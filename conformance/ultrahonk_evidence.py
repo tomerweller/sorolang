@@ -9,6 +9,10 @@ from paired import decode, records, require
 from ultrahonk import REV, WASM
 
 SORO = "1c38eda473d5abe6a1374621bfd87f7050bceb7149b7ef7db5246f1e3daf881d"
+# All four inventories must match the same independently measured modules
+# [SORO, WASM]. Their custom sections follow the data section (wasm-tools objdump).
+FULL = [14_677, 22_320]
+CORE = [13_463, 20_871]
 # SHA-256 of each ordered suite's JSON identity rows (see check below).
 # Pin inputs and expected results, not measured costs or elapsed times.
 SUITES = {
@@ -27,7 +31,7 @@ def check(name, journal):
     require(len(journal) == SUITES[name][0] + 2, f"wrong record count: {name}")
     inventory, *calls, summary = journal
     full, core = (decode(list[int], inventory.get(k)) for k in ("full", "core"))
-    require(inventory == dict(kind="inventory", suite=name, full=full, core=core, sha256=[SORO, WASM],
+    require(inventory == dict(kind="inventory", suite=name, full=FULL, core=CORE, sha256=[SORO, WASM],
                               host_version="30.0.1", cpu_limit=100_000_000, memory_limit=40 * 1024**2)
             and type(inventory["cpu_limit"]) is type(inventory["memory_limit"]) is int
             and len(full) == len(core) == 2 and 0 < full[0] <= full[1] and 0 < core[0] <= core[1]
@@ -97,6 +101,12 @@ def negative_controls(name, journal):
     reject([journal[0], journal[2], journal[1], *journal[3:]])
     reject([dict(journal[0], full=[2, 1]), *journal[1:]])
     reject([dict(journal[0], core=[2, 1]), *journal[1:]])
+    reject([dict(journal[0], full=[1, 1], core=[1, 1]), *journal[1:]])
+    for metric in ("full", "core"):
+        for side in (0, 1):
+            sizes = journal[0][metric].copy()
+            sizes[side] += 1  # Still ordered, but inconsistent with this module's digest.
+            reject([{**journal[0], metric: sizes}, *journal[1:]])
     if name != "nethermind_round_limits":
         return
     index = next(i for i, row in enumerate(journal) if row.get("disposition") == "APPROVED_DIFFERENCE")
