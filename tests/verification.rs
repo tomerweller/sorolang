@@ -117,6 +117,31 @@ fn public_verification_validates_settings_before_opening_inputs() {
 }
 
 #[test]
+fn quick_verification_detects_a_change_of_ledger_read() {
+    let src = "contract Example { pub view fn value() -> u32 { return ledger_sequence } }";
+    let project = Project::new("ledger-read", src);
+    let lock = soro::Source::new(src, &project.0)
+        .audit_with_baseline()
+        .unwrap()
+        .1;
+    fs::write(project.0.join("main.audit.lock"), lock).unwrap();
+    assert_eq!(project.check(&[], true)["audit_lock"], "matched");
+    fs::write(
+        project.0.join("main.soro"),
+        src.replace("ledger_sequence", "max_live_until_ledger"),
+    )
+    .unwrap();
+    let changed = project.check(&[], false);
+    assert_eq!(changed["audit_lock"], "changed");
+    assert!(
+        changed["audit"]
+            .as_str()
+            .unwrap()
+            .contains("env(max_live_until_ledger)")
+    );
+}
+
+#[test]
 fn quick_mode_separates_runtime_evidence_from_proof_status() {
     let project = Project::new("channels", ID);
     let report = project.check(&[], true);

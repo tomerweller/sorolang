@@ -62,6 +62,69 @@ fn audit(src: &str) -> String {
 }
 
 #[test]
+fn environment_reads_are_distinct_from_storage_through_helpers() {
+    let src = "contract Reads {
+        instance sequence: u32
+        instance timestamp: u64
+        instance network: Bytes32
+        instance delegates: u32
+        view fn bounds() -> u32 { return max_live_until_ledger - ledger_sequence }
+        pub view fn inspect() {
+            _ = read sequence ?? ledger_sequence
+            _ = read timestamp ?? ledger_timestamp
+            _ = read network ?? network_id
+            _ = read delegates ?? len(delegated_signers())
+            _ = bounds()
+        }
+    }";
+    let source = Source::new(src, Path::new("."));
+    assert_eq!(
+        source.analyze().unwrap(),
+        "bounds: env:ledger_sequence, env:max_live_until_ledger, trap:arithmetic\n\
+         inspect: env:delegated_signers, env:ledger_sequence, env:ledger_timestamp, env:max_live_until_ledger, env:network_id, read:delegates, read:network, read:sequence, read:timestamp, trap:arithmetic\n"
+    );
+    let (report, baseline) = source.audit_with_baseline().unwrap();
+    for text in [report, baseline] {
+        assert!(text.contains("may { env(delegated_signers, ledger_sequence, ledger_timestamp, max_live_until_ledger, network_id), read(delegates, network, sequence, timestamp), trap(arithmetic) }"), "{text}");
+        assert_eq!(text.matches("read ").count(), 4, "{text}");
+    }
+}
+
+#[test]
+fn dynamic_and_interface_calls_have_separate_effects() {
+    let src = "contract Calls {
+        interface Other { fn dynamic() }
+        pub fn run(target: Address) {
+            call Other(target).dynamic()
+            _ = try call Other(target).dynamic()
+            _ = interop::invoke(target, 'dynamic', interop::values())
+        }
+    }";
+    assert_eq!(
+        soro::analyze(src).unwrap(),
+        "run: call:Other.dynamic, invoke, try:Other.dynamic\n"
+    );
+    let report = audit(src);
+    assert!(report.contains("may { call(Other.dynamic), invoke, try(Other.dynamic) }"));
+    assert_eq!(report.matches("call Other.dynamic target").count(), 2);
+    assert!(report.contains("call interop::invoke target"));
+    for call in [
+        "call Other(target).dynamic()",
+        "_ = try call Other(target).dynamic()",
+        "_ = interop::invoke(target, 'dynamic', interop::values())",
+    ] {
+        let view = format!(
+            "contract C {{ interface Other {{ fn dynamic() }} pub view fn run(target: Address) {{ {call} }} }}"
+        );
+        assert!(
+            soro::analyze(&view)
+                .unwrap_err()
+                .contains("effect forbidden in view")
+        );
+    }
+}
+
+#[test]
 fn authority_must_precede_the_site_and_cover_the_hash() {
     let good = include_str!("../examples/soroban-examples/upgrade/old_contract.soro");
     let report = audit(good);

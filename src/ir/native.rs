@@ -185,7 +185,7 @@ impl Checker<'_> {
                 if to == "u256" {
                     let mut unsigned = Expr::node(at, "@as_u128", vec![wide]);
                     mark(&mut unsigned, Kind::Builtin(Op::AsU128), "u128");
-                    self.effects.insert("trap:arithmetic".into());
+                    self.effects.insert(Effect::Trap(Trap::Arithmetic));
                     e.args.push(unsigned);
                     from = "u128".into();
                 } else {
@@ -215,9 +215,9 @@ impl Checker<'_> {
                     })?,
             };
             if matches!(op, Op::Fixed | Op::Decode) {
-                self.effects.insert("trap:decode".into());
+                self.effects.insert(Effect::Trap(Trap::Decode));
             } else if let Some((_, _, Some(effect))) = signatures::signature(op) {
-                self.effects.insert(effect.into());
+                self.effects.insert(effect);
             }
             let ty = Type::from(to);
             e.op = Op::ALL.iter().find(|(_, v)| *v == op).unwrap().0.into();
@@ -235,7 +235,7 @@ impl Checker<'_> {
             self.typed(&mut e.args[1], k)?;
             self.typed(&mut e.args[2], v)?;
             if op != Op::Put {
-                self.effects.insert("trap:bounds".into());
+                self.effects.insert(Effect::Trap(Trap::Bounds));
             }
             mark(e, Kind::Builtin(op), t.clone());
             return Ok(Some(t));
@@ -279,7 +279,7 @@ impl Checker<'_> {
                 };
             if let Some(error) = failure {
                 if op == Op::OrElse && error == "trap" {
-                    self.effects.insert("trap:unwrap".into());
+                    self.effects.insert(Effect::Trap(Trap::Unwrap));
                     mark(e, Kind::Builtin(Op::Unwrap), t.clone());
                     return Ok(Some(t));
                 }

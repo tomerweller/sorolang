@@ -50,11 +50,11 @@ impl Checker<'_> {
         at: usize,
     ) -> Result<(Op, Type)> {
         if let Some(item) = base.item() {
-            self.effects.insert("trap:bounds".into());
+            self.effects.insert(Effect::Trap(Trap::Bounds));
             return Ok((Op::Get, item.clone()));
         }
         if base.as_str() == "Bytes" {
-            self.effects.insert("trap:bounds".into());
+            self.effects.insert(Effect::Trap(Trap::Bounds));
             return Ok((Op::ByteAt, "u32".into()));
         }
         let fields = if let Shape::Tuple(fields) = &base.shape {
@@ -116,7 +116,7 @@ impl Checker<'_> {
                 },
             );
             self.typed(&mut e.args[0], &operand)?;
-            self.effects.insert("trap:arithmetic".into());
+            self.effects.insert(Effect::Trap(Trap::Arithmetic));
             mark(e, Checked, operand.clone());
             return Ok(operand);
         }
@@ -146,7 +146,7 @@ impl Checker<'_> {
                     self.typed(arg, ty)?;
                 }
                 if let Some(effect) = effect {
-                    self.effects.insert(effect.into());
+                    self.effects.insert(effect);
                 }
                 (builtin(), result.into())
             }
@@ -167,7 +167,7 @@ impl Checker<'_> {
             "@log" if a.len() == 2 && a[0].op.starts_with('"') => {
                 self.typed(&mut a[0], "String")?;
                 self.value(&mut a[1])?;
-                self.effects.insert("log".into());
+                self.effects.insert(Effect::Log);
                 (builtin(), "void".into())
             }
             "@some" if a.len() == 1 => {
@@ -244,7 +244,7 @@ impl Checker<'_> {
                     &mut a[2],
                     vector.item().ok_or((at, "expected vector".into()))?,
                 )?;
-                self.effects.insert("trap:bounds".into());
+                self.effects.insert(Effect::Trap(Trap::Bounds));
                 (builtin(), vector)
             }
             "@contains" | "@index_of" if a.len() == 2 => {
@@ -277,7 +277,7 @@ impl Checker<'_> {
                 if let Some(arg) = a.get_mut(2) {
                     self.typed(arg, value)?;
                 } else {
-                    self.effects.insert("trap:bounds".into());
+                    self.effects.insert(Effect::Trap(Trap::Bounds));
                 }
                 (builtin(), map)
             }
@@ -288,7 +288,7 @@ impl Checker<'_> {
                 {
                     return Err((at, "expected a contract record".into()));
                 }
-                self.effects.insert("trap:decode".into());
+                self.effects.insert(Effect::Trap(Trap::Decode));
                 (builtin(), "void".into())
             }
             "exists:" | "read:" if a.len() == 1 => {
@@ -296,7 +296,7 @@ impl Checker<'_> {
                 let t = self.key(&n, &mut a[0].args, at)?;
                 let inner = Type::from(t.as_str());
                 mark(&mut a[0], Read, inner.clone().optional());
-                self.effects.insert(format!("read:{n}"));
+                self.effects.insert(Effect::Read(n));
                 if op == "exists:" {
                     (builtin(), "bool".into())
                 } else {
@@ -380,23 +380,23 @@ impl Checker<'_> {
                     ("@len", [_]) if types[0].item().is_some() => "u32".into(),
                     ("@len", [t]) if *t == "Bytes" || types[0].entries().is_some() => "u32".into(),
                     ("@slice", ["Bytes", "u32", "u32"]) => {
-                        self.effects.insert("trap:bounds".into());
+                        self.effects.insert(Effect::Trap(Trap::Bounds));
                         "Bytes".into()
                     }
                     ("@slice", [_, "u32", "u32"]) if types[0].item().is_some() => {
-                        self.effects.insert("trap:bounds".into());
+                        self.effects.insert(Effect::Trap(Trap::Bounds));
                         types[0].clone()
                     }
                     ("@g1_add", [x, y]) if x == y && matches!(*x, "Bytes64" | "Bytes96") => {
-                        self.effects.insert("trap:host".into());
+                        self.effects.insert(Effect::Trap(Trap::Host));
                         types[0].clone()
                     }
                     ("@g1_mul", ["Bytes64" | "Bytes96", "u256"]) => {
-                        self.effects.insert("trap:host".into());
+                        self.effects.insert(Effect::Trap(Trap::Host));
                         types[0].clone()
                     }
                     ("@g1_neg", ["Bytes64" | "Bytes96"]) => {
-                        self.effects.insert("trap:host".into());
+                        self.effects.insert(Effect::Trap(Trap::Host));
                         types[0].clone()
                     }
                     ("@get", [_, "u32"]) => {
@@ -405,18 +405,18 @@ impl Checker<'_> {
                         ty
                     }
                     ("@remove", [_, "u32"]) if types[0].item().is_some() => {
-                        self.effects.insert("trap:bounds".into());
+                        self.effects.insert(Effect::Trap(Trap::Bounds));
                         types[0].clone()
                     }
                     ("@bytes", [t]) if *t == "String" || byte_length(t).is_some() => "Bytes".into(),
                     ("@host::deploy", ["Bytes32", "Bytes32", args])
                         if *args == "Vec<Val>" || args.starts_with("Tuple<") =>
                     {
-                        self.effects.insert("deploy".into());
+                        self.effects.insert(Effect::Deploy);
                         "Address".into()
                     }
                     ("@verify_ed25519", ["Bytes32", "Bytes32" | "Bytes", "Bytes64"]) => {
-                        self.effects.insert("trap:signature".into());
+                        self.effects.insert(Effect::Trap(Trap::Signature));
                         "void".into()
                     }
                     _ => return Err((at, format!("invalid arguments for {op}"))),
@@ -445,8 +445,8 @@ impl Checker<'_> {
                     .ok_or((at, format!("unknown interface method {name}")))?;
                 self.typed(&mut a[0], "Address")?;
                 self.args(&mut a[1..], &f.params, at)?;
-                self.effects.insert(op.to_string());
                 if mode == "try" {
+                    self.effects.insert(Effect::TryCall(name.into()));
                     match f.output.as_str() {
                         "void" => (TryCall, "Outcome".into()),
                         t if super::types::integer(t) || matches!(t, "Address" | "bool") => {
@@ -455,6 +455,7 @@ impl Checker<'_> {
                         _ => return Err((at, "unsupported recoverable result type".into())),
                     }
                 } else {
+                    self.effects.insert(Effect::Call(name.into()));
                     (Call, f.output.as_str().into())
                 }
             }
@@ -462,7 +463,7 @@ impl Checker<'_> {
                 let target = &mut a[0];
                 let name = target.op.trim_start_matches('#').to_string();
                 let t = self.key(&name, &mut target.args, at)?;
-                self.effects.insert(format!("read:{name}"));
+                self.effects.insert(Effect::Read(name));
                 mark(target, Read, Type::from(t.as_str()).optional());
                 if op == "read-default:" {
                     self.typed(&mut a[1], &t)?;
@@ -478,7 +479,7 @@ impl Checker<'_> {
                     return Err((at, "expected integer operands".into()));
                 }
                 self.typed(&mut a[1], &t)?;
-                self.effects.insert("trap:arithmetic".into());
+                self.effects.insert(Effect::Trap(Trap::Arithmetic));
                 (Checked, t)
             }
             "==" | "!=" | "<" | "<=" | ">" | ">=" => {
