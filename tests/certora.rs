@@ -594,6 +594,66 @@ const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
 #[test]
+fn policy_lock_tracks_private_target_argument_types_and_layouts() {
+    let (root, good, _) = named_policy_sources("target");
+    let lock = |declarations: &str, params: &str, args: &str| {
+        let child = format!("contract Inner {{ {declarations} pub fn enable({params}) {{}} }}");
+        std::fs::write(root.join("inner.soro"), child).unwrap();
+        let source = good.replace("inner.enable()", &format!("inner.enable({args})"));
+        Source::new(&source, &root)
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    let u32_arg = lock("", "x: u32", "1");
+    let u64_arg = lock("", "x: u64", "1");
+    assert_eq!(
+        u32_arg.rsplit_once("// obligations: ").unwrap().0,
+        u64_arg.rsplit_once("// obligations: ").unwrap().0
+    );
+    assert_ne!(u32_arg, u64_arg);
+    assert_eq!(u32_arg, lock("", "renamed: u32", "1"));
+    assert_ne!(
+        lock("", "x: u32, y: u64", "1, 1"),
+        lock("", "x: u64, y: u32", "1, 1")
+    );
+    let nested = |ty| {
+        lock(
+            &format!("struct Item {{ count: {ty} }} struct Batch {{ item: Item }}"),
+            "batch: Batch",
+            "Batch(item: Item(count: 1))",
+        )
+    };
+    assert_ne!(nested("u32"), nested("u64"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn policy_lock_compares_expanded_storage_symbols() {
+    let (root, good, _) = named_policy_sources("expanded-key");
+    let lock = |key| {
+        let child = format!(
+            "contract Inner {{ instance active: bool {key} pub fn enable() {{ write active = true }} }}"
+        );
+        std::fs::write(root.join("inner.soro"), child).unwrap();
+        Source::new(&good, &root)
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    let original = lock("");
+    assert_eq!(original, lock("key 'inner_active'"));
+    for key in [
+        "key 'active'",
+        "key ['inner_active']",
+        "key \"inner_active\"",
+    ] {
+        assert_ne!(original, lock(key), "{key}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn policy_lock_tracks_record_layout_and_field_selection() {
     let (root, good, _) = named_policy_sources("fields");
     let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
@@ -622,6 +682,7 @@ fn policy_lock_tracks_record_layout_and_field_selection() {
         assert_eq!(soro::run_test_file(&main).unwrap(), 1);
     }
     let original = lock(&first);
+    assert_eq!(original, lock(&first.replace("flags", "state")));
     for changed in [
         second,
         first.replace("flags.a", "flags.b"),
@@ -733,6 +794,27 @@ fn policy_lock_tracks_numeric_variant_values() {
         lock(&guard.replace("A = 1, B = 2", "A = 2, B = 1"))
     );
     assert_eq!(original, lock(&guard.replace("C = 3", "C = 4")));
+    let repeated = guard
+        .replace(
+            "view fn blocked",
+            "view fn step(acc: Mode, i: u32) -> Mode { return acc } view fn blocked",
+        )
+        .replace("Mode.A < Mode.B", "repeat(1, Mode.A, step) == Mode.B");
+    assert_eq!(lock(&repeated), lock(&repeated.replace("C = 3", "C = 4")));
+    assert_ne!(lock(&repeated), lock(&repeated.replace("A = 1", "A = 4")));
+    // The same enum's entire domain matters when a vector element is validated.
+    let folded = repeated
+        .replace("acc: Mode, i:", "acc: Mode, item: Mode, i:")
+        .replace("repeat(1,", "fold([Mode.A],");
+    for validated in [
+        folded,
+        guard.replace("Mode.A < Mode.B", "get([Mode.A], 0) == Mode.B"),
+        guard
+            .replace("instance stop: bool", "instance stop: Mode")
+            .replace("Mode.A < Mode.B", "(read stop ?? Mode.A) == Mode.B"),
+    ] {
+        assert_ne!(lock(&validated), lock(&validated.replace("C = 3", "C = 4")));
+    }
     let stored = guard
         .replace("instance stop: bool", "instance stop: Mode")
         .replace(
@@ -769,6 +851,7 @@ fn policy_lock_tracks_iteration_callback_bodies() {
             ),
         );
         let original = lock(&source);
+        assert_eq!(original, lock(&source.replace("acc", "total")), "{call}");
         let changed = lock(&source.replace("acc + 1", "acc + 0"));
         let (text, digest) = original.rsplit_once("// obligations: ").unwrap();
         let (other_text, other_digest) = changed.rsplit_once("// obligations: ").unwrap();

@@ -672,8 +672,7 @@ impl Guarantees {
 
 // Keep one copy of each reachable predicate/helper, regardless of how many
 // policies share it. Maps use checked names; vectors preserve semantic order.
-fn dependencies(ir: &Typed, policies: &[PolicyGuarantee]) -> [u8; 32] {
-    let c = &ir.contract;
+fn dependencies(c: &Contract) -> [u8; 32] {
     let mut types = vec![];
     let mut storage = BTreeMap::new();
     for (name, slot) in &c.storage {
@@ -690,9 +689,16 @@ fn dependencies(ir: &Typed, policies: &[PolicyGuarantee]) -> [u8; 32] {
     }
 
     let mut pending = vec![];
-    for policy in policies {
-        let pred = &policy.predicate;
-        pending.push(c.functions.iter().find(|f| &f.name == pred).unwrap());
+    let mut guarded = BTreeMap::new();
+    for (_, guard) in c.boundaries.values().flatten() {
+        let Some(guard) = guard else { continue };
+        // The rule quantifies over the target's arguments even if expansion
+        // made the guarded function private.
+        let target = &c.functions[guard.method.0];
+        let params = target.params.iter().map(|(_, ty)| ty).collect::<Vec<_>>();
+        types.extend(params.iter().copied());
+        guarded.insert(&target.name, params);
+        pending.push(&c.functions[guard.predicate.0]);
     }
     let mut functions = BTreeMap::new();
     while let Some(f) = pending.pop() {
@@ -711,19 +717,26 @@ fn dependencies(ir: &Typed, policies: &[PolicyGuarantee]) -> [u8; 32] {
                         targets.push(&callee.name);
                         pending.push(callee);
                     }
-                    // These operations construct or validate a layout. A
-                    // numeric constant alone binds only its own discriminant.
-                    Kind::Construct | Kind::Builtin(_) | Kind::Call(_) | Kind::TryCall(_) => {
-                        types.push(&e.ty);
-                        types.extend(e.args.iter().map(|arg| &arg.ty));
+                    // Follow the layouts constructed, inspected or validated
+                    // by lowering. A loop passes its accumulator through, but
+                    // fold validates elements read from its first operand.
+                    Kind::Construct
+                    | Kind::Call(_)
+                    | Kind::TryCall(_)
+                    | Kind::Builtin(B::Decode | B::Fixed | B::Get | B::LookupOr) => {
+                        types.push(&e.ty)
                     }
-                    Kind::Field(_) | Kind::Match => types.push(&e.args[0].ty),
+                    Kind::Field(_)
+                    | Kind::Match
+                    | Kind::Project { .. }
+                    | Kind::Builtin(B::Unpack | B::Fold) => types.push(&e.args[0].ty),
                     _ => {}
                 }
                 work.extend(e.args.iter().rev());
             }
         }
-        functions.insert(&f.name, (&f.params, &f.output, &f.body, targets));
+        let params = f.params.iter().map(|(_, ty)| ty).collect::<Vec<_>>();
+        functions.insert(&f.name, (params, &f.output, &f.body, targets));
     }
 
     // A type name alone doesn't say which field occupies each position.
@@ -754,7 +767,7 @@ fn dependencies(ir: &Typed, policies: &[PolicyGuarantee]) -> [u8; 32] {
             );
         }
     }
-    let bytes = serde_json::to_vec(&(storage, layouts, functions))
+    let bytes = serde_json::to_vec(&(storage, layouts, guarded, functions))
         .expect("serializable checked dependencies");
     Sha256::digest(bytes).into()
 }
@@ -1024,7 +1037,7 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         checked,
         rules: ir.spec.rules.clone(),
         fungible: ir.spec.fungible,
-        dependencies: dependencies(ir, &policies),
+        dependencies: dependencies(&ir.contract),
         policies,
         invariants,
         methods,

@@ -61,6 +61,7 @@ pub struct Stmt<E = Expr, S = String, T = S, F = String> {
 #[derive(Clone, Debug, serde::Serialize)]
 pub enum StmtKind<E = Expr, S = String, T = S, F = String> {
     Let {
+        #[serde(skip)] // Checked references use lexical slots.
         name: String,
         #[serde(skip)] // The checked value carries the resolved type.
         annotation: Option<Type>,
@@ -441,6 +442,7 @@ pub enum BareIndex {
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum StorageKey {
     /// Only implicit symbols are prefixed during module expansion.
+    #[serde(rename = "Symbol")] // Both encode the same symbol after expansion.
     ImplicitSymbol(String),
     Symbol(String),
     String(String),
