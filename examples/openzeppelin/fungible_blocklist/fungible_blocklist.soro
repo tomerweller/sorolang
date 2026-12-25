@@ -6,15 +6,12 @@ contract BlocklistToken {
     use "openzeppelin/fungible_blocklist"
     use "openzeppelin/access_control"
     module token = "openzeppelin/fungible"()
-    policy token {
-        always: issue_shares, redeem_shares, move_authorized
-        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
-    }
+    policy token { always: TokenOperations }
     export balance, allowance, decimals, name, symbol from token
     init(name: String, symbol: String, admin: Address, manager: Address, initial_supply: i128) {
         token.init()
         token.set_metadata(18, name, symbol)
-        roles.init(admin, [manager], ['manager'], [] as [Address])
+        roles.init(admin, [manager], ['manager'], [])
         token.issue_untracked(admin, initial_supply)
     }
     fn authorize(operator: Address) {

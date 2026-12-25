@@ -6,5 +6,5 @@
     export linked_tokens from binder
     init(admin: Address, manager: Address) {
         binder.init()
-        roles.init(admin, [manager], ['manager'], [] as [Address])
+        roles.init(admin, [manager], ['manager'], [])
     }

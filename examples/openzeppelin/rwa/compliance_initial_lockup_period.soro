@@ -4,7 +4,7 @@ contract InitialLockupPeriod {
     use "openzeppelin/compliance_initial_lockup_period"
     use "openzeppelin/access_control"
     init(admin: Address, manager: Address) {
-        roles.init(admin, [manager], ['manager'], [] as [Address])
+        roles.init(admin, [manager], ['manager'], [])
     }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized

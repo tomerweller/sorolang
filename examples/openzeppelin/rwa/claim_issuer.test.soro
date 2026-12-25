@@ -87,3 +87,41 @@ test "examples/rwa/claim-issuer::test::remove_nonexistent_key_panics" {
     assert init(address(1)) == unit
     assert remove_key(hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c"), address(3), 1) fails 353
 }
+
+test "local::key_limits_and_removal" {
+    mock auth
+    unlimited()
+    let k = hex("8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c")
+    let r = address(3)
+    let s = address(4)
+    assert init(address(1)) == unit
+    mock(r, 'has_claim_topic', [self, 1], true)
+    assert allow_key(k, r, 1) == unit
+    mock(s, 'has_claim_topic', [self, 1], true)
+    assert allow_key(k, s, 1) == unit
+    mock(r, 'has_claim_topic', [self, 2], true)
+    assert allow_key(k, r, 2) == unit
+    mock(r, 'has_claim_topic', [self, 1], true)
+    assert allow_key(hex("aa"), r, 1) == unit
+    mock(r, 'has_claim_topic', [self, 1], true)
+    assert allow_key(k, r, 1) fails 352
+    assert is_key_allowed(k, s, 2) == true
+    assert is_key_allowed(k, address(9), 2) == false
+    assert is_key_allowed(hex("ab"), r, 1) == false
+    assert remove_key(k, s, 2) fails 353
+    assert remove_key(hex("bb"), s, 2) fails 353
+    assert remove_key(k, r, 1) == unit
+    assert is_key_allowed(k, s, 1) == true
+    assert remove_key(k, s, 1) == unit
+    assert is_key_allowed(k, r, 1) == false
+    assert remove_key(k, r, 2) == unit
+    assert has('Persistent', ['Topics', 2]) == false
+    store('Persistent', ['Topics', 7], collect(50, i, ['public_key': hex("cc"), 'scheme': i]))
+    mock(r, 'has_claim_topic', [self, 7], true)
+    assert allow_key(k, r, 7) fails 355
+    store('Persistent', ['Pairs', ['public_key': k, 'scheme': 101]], collect(20, i, (i, r)))
+    mock(s, 'has_claim_topic', [self, 1], true)
+    assert allow_key(k, s, 1) fails 355
+    mock(r, 'has_claim_topic', [self, 7], true)
+    assert allow_key(k, r, 7) fails 355
+}

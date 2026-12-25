@@ -8,7 +8,7 @@ contract New {
     pub fn handle_upgrade() {
         let admin = read owner else trap
         auth admin
-        write next_owner = read next_owner ?? admin
+        if !exists next_owner { write next_owner = admin }
     }
     pub fn upgrade(new_wasm_hash: Bytes32) {
         let admin = read next_owner else trap

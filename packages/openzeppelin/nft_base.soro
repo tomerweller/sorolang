@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/non_fungible.
+// License: examples/openzeppelin/LICENSE.
+// Metadata, balances and approvals shared by OzNft and the consecutive
+// extension, which differ only in how they record who owns each ID.
+    use "./nft_interface"
+    use "./nft_uri"
+    struct Metadata { base_uri: String, name: String, symbol: String }
+    struct ApprovalData { approved: Address, live_until_ledger: u32 }
+    instance metadata: Metadata key ['Metadata']
+    persistent balances[user: Address]: u32 key ['Balance', user]
+    temporary approvals[id: u32]: ApprovalData key ['Approval', id]
+    temporary operators[owner: Address, operator: Address]: u32 key ['ApprovalForAll', owner, operator]
+    fn set_metadata(uri: String, name: String, symbol: String) {
+        check len(bytes(uri)) <= 200 else BaseUriMaxLenExceeded
+        check len(bytes(name)) <= 40 else NameMaxLenExceeded
+        check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
+        write metadata = Metadata(base_uri: uri, name: name, symbol: symbol)
+    }
+    view fn uri_of(id: u32) -> String {
+        let prefix = bytes((read metadata else UnsetMetadata).base_uri)
+        return if len(prefix) == 0 { "" } else { compose(prefix, id) }
+    }
+    fn count_of(account: Address) -> u32 {
+        let stored = read balances[account]
+        if is_some(stored) { extend balances[account] to 518400 threshold 501120 }
+        return stored ?? 0
+    }
+    // Each transfer or burn also ends the token's approval.
+    fn release(from: Address, owner: Address, id: u32) {
+        check owner == from else IncorrectOwner
+        let n = count_of(from)
+        check n != 0 else MathOverflow
+        write balances[from] = n - 1
+        delete approvals[id]
+    }
+    view fn approval(id: u32) -> Address? {
+        return match read approvals[id] {
+            Some(entry) => if entry.live_until_ledger >= ledger_sequence { some(entry.approved) } else { none },
+            None => none
+        }
+    }
+    view fn is_operator(owner: Address, operator: Address) -> bool {
+        return match read operators[owner, operator] { Some(expiry) => expiry >= ledger_sequence, None => false }
+    }
+    view fn lifetime(expiry: u32) -> u32 {
+        check expiry >= ledger_sequence && expiry <= max_live_until_ledger else InvalidLiveUntilLedger
+        return expiry - ledger_sequence
+    }
+    fn set_approval(approver: Address, owner: Address, approved: Address, id: u32, expiry: u32) {
+        check approver == owner || is_operator(owner, approver) else InvalidApprover
+        let entry = ApprovalData(approved: approved, live_until_ledger: expiry)
+        if expiry == 0 { delete approvals[id] } else {
+            let ttl = lifetime(expiry)
+            write approvals[id] = entry
+            extend approvals[id] to ttl threshold ttl
+        }
+        // The entry has the fields of the Approve event, so publish it as is.
+        emit(topics: ['approve', approver, id], data: entry)
+    }
+    fn set_operator(owner: Address, operator: Address, expiry: u32) {
+        auth owner
+        if expiry == 0 { delete operators[owner, operator] } else {
+            let ttl = lifetime(expiry)
+            write operators[owner, operator] = expiry
+            extend operators[owner, operator] to ttl threshold ttl
+        }
+        emit ApproveForAll(owner, operator, expiry)
+    }

@@ -22,8 +22,8 @@ contract ModularAccount {
         let signers = delegated_signers()
         check len(signers) > 0 else InsufficientDelegates
         // Validate the entire list before delegating the first authorization.
-        let verified = fold(signers, unit, verify)
-        _ = fold(signers, verified, delegate)
+        _ = fold(signers, unit, verify)
+        _ = fold(signers, unit, delegate)
         return unit
     }
 }

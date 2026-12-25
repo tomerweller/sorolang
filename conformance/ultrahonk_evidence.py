@@ -7,7 +7,7 @@ import sys
 
 from ultrahonk import REV, WASM, require
 
-SORO = "5bd9f3221169fa9fe1494b5700431970c6c6b6443b306246ad03c6c6df4622e8"
+SORO = "1c38eda473d5abe6a1374621bfd87f7050bceb7149b7ef7db5246f1e3daf881d"
 # SHA-256 of each ordered suite's JSON identity rows (see check below).
 # Pin inputs and expected results, not measured costs or elapsed times.
 SUITES = {

@@ -36,64 +36,56 @@
     persistent pairs[k: SigningKey]: [Registration] key ['Pairs', k]
     persistent nonces[identity: Address, topic: u32]: u32 key ['ClaimNonce', identity, topic]
     persistent revoked[hash: Bytes32]: bool key ['RevokedClaim', hash]
-    fn has_key(key: SigningKey, topic: u32) -> bool {
+    fn keys_for(topic: u32) -> [SigningKey] {
         let stored = read topics[topic]
         if is_some(stored) { extend topics[topic] to 518400 threshold 501120 }
-        return contains(stored ?? [] as [SigningKey], key)
+        return stored ?? []
     }
     view fn by_registry(s: RegistrySearch, pair: Registration, i: u32) -> RegistrySearch {
-        return RegistrySearch(registry: s.registry, found: s.found || get(pair, 1) == s.registry)
+        return RegistrySearch(found: s.found || get(pair, 1) == s.registry, ..s)
     }
     view fn by_topic(s: TopicSearch, pair: Registration, i: u32) -> TopicSearch {
-        return TopicSearch(topic: s.topic, found: s.found || get(pair, 0) == s.topic)
+        return TopicSearch(found: s.found || get(pair, 0) == s.topic, ..s)
     }
     fn has_registry(key: SigningKey, registry: Address) -> bool {
         let stored = read pairs[key]
         if is_some(stored) { extend pairs[key] to 518400 threshold 501120 }
-        let entries = stored ?? [] as [Registration]
-        return fold(entries, RegistrySearch(registry: registry, found: false), by_registry).found
+        return fold(stored ?? [], RegistrySearch(registry: registry, found: false), by_registry).found
     }
     pub fn is_key_allowed(public_key: Bytes, registry: Address, claim_topic: u32) -> bool {
         let key = SigningKey(public_key: public_key, scheme: 101)
-        return has_key(key, claim_topic) && has_registry(key, registry)
-    }
-    fn add_topic(key: SigningKey, topic: u32) {
-        let old = read topics[topic] ?? [] as [SigningKey]
-        check len(old) < 50 else LimitExceeded
-        write topics[topic] = push(old, key)
+        return contains(keys_for(claim_topic), key) && has_registry(key, registry)
     }
     pub fn allow_key(public_key: Bytes, registry: Address, claim_topic: u32) {
         owner_role.only_owner()
         check len(public_key) > 0 else KeyIsEmpty
         check call Registry(registry).has_claim_topic(self, claim_topic) else NotAllowed
         let key = SigningKey(public_key: public_key, scheme: 101)
-        if !(has_key(key, claim_topic)) { add_topic(key, claim_topic) }
-        let old = read pairs[key] ?? [] as [Registration]
+        let topic_keys = keys_for(claim_topic)
+        if !contains(topic_keys, key) {
+            check len(topic_keys) < 50 else LimitExceeded
+            write topics[claim_topic] = push(topic_keys, key)
+        }
+        let old = read pairs[key] ?? []
         let entry = Registration(claim_topic, registry)
         check !contains(old, entry) else KeyAlreadyAllowed
         check len(old) < 20 else LimitExceeded
         write pairs[key] = push(old, entry)
         emit KeyAllowed(public_key, registry, 101, claim_topic)
     }
-    fn drop_topic(topic: u32) { delete topics[topic] }
-    fn store_topic(topic: u32, keys: [SigningKey]) { write topics[topic] = keys }
     fn remove_topic(key: SigningKey, topic: u32) {
         let old = read topics[topic] else trap
-        let updated = remove(old, (require index_of(old, key) else trap))
-        _ = if len(updated) == 0 { drop_topic(topic) } else { store_topic(topic, updated) }
+        let updated = remove(old, require index_of(old, key) else trap)
+        if len(updated) == 0 { delete topics[topic] } else { write topics[topic] = updated }
     }
-    fn drop_pairs(key: SigningKey) { delete pairs[key] }
-    fn store_pairs(key: SigningKey, entries: [Registration]) { write pairs[key] = entries }
     pub fn remove_key(public_key: Bytes, registry: Address, claim_topic: u32) {
         owner_role.only_owner()
         let key = SigningKey(public_key: public_key, scheme: 101)
         let old = read pairs[key] else KeyNotFound
-        let index = index_of(old, Registration(claim_topic, registry))
-        check is_some(index) else KeyNotFound
-        let updated = remove(old, (require index else trap))
-        _ = if len(updated) == 0 { drop_pairs(key) } else { store_pairs(key, updated) }
+        let updated = remove(old, require index_of(old, Registration(claim_topic, registry)) else KeyNotFound)
+        if len(updated) == 0 { delete pairs[key] } else { write pairs[key] = updated }
         let linked = fold(updated, TopicSearch(topic: claim_topic, found: false), by_topic)
-        if !(linked.found) { remove_topic(key, claim_topic) }
+        if !linked.found { remove_topic(key, claim_topic) }
         emit KeyRemoved(public_key, registry, 101, claim_topic)
     }
     // Strip the four-byte XDR discriminant to obtain a big-endian integer.
@@ -101,7 +93,7 @@
     pub fn is_claim_valid(identity: Address, claim_topic: u32, scheme: u32, sig_data: Bytes, claim_data: Bytes) {
         check scheme == 101 && len(sig_data) == 96 else SigDataMismatch
         let key = slice(sig_data, 0, 32)
-        check has_key(SigningKey(public_key: key, scheme: 101), claim_topic) else NotAllowed
+        check contains(keys_for(claim_topic), SigningKey(public_key: key, scheme: 101)) else NotAllowed
         check len(claim_data) >= 16 else InvalidClaimDataExpiration
         check slice(interop::to_xdr(ledger_timestamp), 4, 12) < slice(claim_data, 8, 16) else NotAllowed
         // The revocation identifier is nonce-independent. Signatures use a

@@ -84,5 +84,5 @@
         emit RoleGranted(role, account, caller)
     }
     fn grant(account: Address, role: Symbol, caller: Address) {
-        if !(is_some(has_role(account, role))) { append(account, role, caller) }
+        if !is_some(has_role(account, role)) { append(account, role, caller) }
     }

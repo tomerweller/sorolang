@@ -45,12 +45,6 @@ contract OzSigners {
     }
     module types = "openzeppelin/account_types"()
     interface Verifier { fn batch_canonicalize_key(keys_data: [Bytes]) -> [Bytes] }
-    /// Pins the hash of the account wasm that every deployment instantiates.
-    ///
-    /// # Arguments
-    ///
-    /// * `account_wasm_hash` - Hash of an account wasm that is already uploaded
-    /// on this network.
     init() {}
 
     // Batch external keys by verifier. Canonical bytes detect duplicates;
@@ -58,11 +52,11 @@ contract OzSigners {
     struct Groups { delegated: [Address], external: [Address: [Bytes]] }
     view fn delegated(g: Groups, signer: Address) -> Groups {
         check !contains(g.delegated, signer) else DuplicateSigner
-        return Groups(delegated: push(g.delegated, signer), external: g.external)
+        return Groups(delegated: push(g.delegated, signer), ..g)
     }
     view fn external(g: Groups, verifier: Address, key: Bytes) -> Groups {
-        let batch = (let table = g.external; let fallback = [] as [Bytes]; table[verifier] ?? fallback)
-        return Groups(delegated: g.delegated, external: put(g.external, verifier, push(batch, key)))
+        let batch = g.external[verifier] ?? []
+        return Groups(external: put(g.external, verifier, push(batch, key)), ..g)
     }
     view fn group(g: Groups, signer: Signer, i: u32) -> Groups {
         return match signer {
@@ -75,13 +69,14 @@ contract OzSigners {
         return push(seen, key)
     }
     fn validate(g: Groups, verifier: Address, i: u32) -> Groups {
-        let batch = (let table = g.external; let fallback = [] as [Bytes]; table[verifier] ?? fallback)
+        let batch = require g.external[verifier] else trap
+        // Call even for one key: the verifier rejects malformed keys.
         let canonical = call Verifier(verifier).batch_canonicalize_key(batch)
-        _ = if len(batch) > 1 { fold(canonical, [], unique) } else { canonical }
+        if len(batch) > 1 { _ = fold(canonical, [], unique) }
         return g
     }
     pub fn validate_unique(signers: [Signer]) {
-        let groups = fold(signers, Groups(delegated: [] as [Address], external: [:] as [Address: [Bytes]]), group)
+        let groups = fold(signers, Groups(delegated: [], external: [:]), group)
         _ = fold(keys(groups.external), groups, validate)
     }
 }

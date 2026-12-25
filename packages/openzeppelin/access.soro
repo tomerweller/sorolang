@@ -81,7 +81,7 @@ contract OzAccess {
     fn authorize(caller: Address, role: Symbol) {
         auth caller
         let manager = get_role_admin(role)
-        let delegated = is_some(manager) && is_some(has_role(caller, (require manager else trap)))
+        let delegated = is_some(manager) && is_some(has_role(caller, require manager else trap))
         check delegated || (exists chief && caller == (read chief else trap)) else AccessControlError.Unauthorized
     }
     /// Grants a role to an account.
@@ -122,12 +122,11 @@ contract OzAccess {
         if is_some(index) { write groups = remove(roles, (require index else trap)) }
     }
     fn revoke(account: Address, role: Symbol, caller: Address) {
-        let index = has_role(account, role)
-        check is_some(index) else RoleNotHeld
+        let index = require has_role(account, role) else RoleNotHeld
         let n = read sizes[role] ?? 0
         check n > 0 else RoleIsEmpty
         let last = n - 1
-        if (require index else trap) != last { move_last(role, (require index else trap), last) }
+        if index != last { move_last(role, index, last) }
         delete members[RoleAccountKey(role: role, index: last)]
         delete ranks[account, role]
         write sizes[role] = last
@@ -255,7 +254,7 @@ contract OzAccess {
     ///
     pub fn transfer_admin_role(new_admin: Address, live_until_ledger: u32) {
         let old = only_admin()
-        _ = if live_until_ledger == 0 { cancel(new_admin) } else { nominate(new_admin, live_until_ledger) }
+        if live_until_ledger == 0 { cancel(new_admin) } else { nominate(new_admin, live_until_ledger) }
         emit AdminTransferInitiated(old, new_admin, live_until_ledger)
     }
     /// Completes the 2-step admin transfer.

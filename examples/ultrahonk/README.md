@@ -64,10 +64,10 @@ these four pinned calls can receive `APPROVED_DIFFERENCE`:
 
 | Depth | Caller inputs | Offset | Soro CPU | Nethermind CPU |
 |---:|---:|---:|---:|---:|
-| 27 | 0 | 1 | 71,977,939 | 100,694,399 |
-| 28 | 0 | 1 | 73,002,925 | 102,481,742 |
-| 28 | 0 | 268,435,456 | 73,002,925 | 102,503,714 |
-| 28 | 128 | 1 | 80,246,285 | 100,489,314 |
+| 27 | 0 | 1 | 64,556,935 | 100,694,399 |
+| 28 | 0 | 1 | 65,490,347 | 102,481,742 |
+| 28 | 0 | 268,435,456 | 65,490,347 | 102,503,714 |
+| 28 | 128 | 1 | 72,469,515 | 100,489,314 |
 
 CI retains `target/ultrahonk.log` as `ultrahonk-costs`. Each `ULTRAHONK`
 JSON record identifies a suite, case, operation and one-based suite ordinal.

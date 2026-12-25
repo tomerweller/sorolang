@@ -34,7 +34,7 @@
     event IdentityRegistryStorageSet('identity_registry_storage_set') { topic identity_registry_storage: Address }
     struct Claim { topic: u32, scheme: u32, issuer: Address, signature: Bytes, data: Bytes, uri: String }
     struct Requirements { identity: Address, issuers: [u32: [Address]] }
-    struct Candidates { identity: Address, topic: u32, ids: [Bytes32], valid: bool }
+    struct Candidates { identity: Address, topic: u32, suffix: Bytes, ids: [Bytes32], valid: bool }
     interface Registry {
         fn stored_identity(account: Address) -> Address
         fn get_recovered_to(old_account: Address) -> Address?
@@ -83,20 +83,17 @@
                 Ok => true, ContractError => false, InvokeError => false, DecodeError => false
             }
     }
-    fn candidate(s: Candidates, issuer: Address) -> Candidates {
-        let id = keccak256(concat(interop::to_xdr(issuer), slice(interop::to_xdr(s.topic), 4, 8)))
-        let valid = contains(s.ids, id) && validate(s.identity, s.topic, issuer, id)
-        return Candidates(identity: s.identity, topic: s.topic, ids: s.ids, valid: valid)
-    }
     fn check_issuer(s: Candidates, issuer: Address, i: u32) -> Candidates {
-        return if s.valid { s } else { candidate(s, issuer) }
+        if s.valid { return s }
+        let id = keccak256(concat(interop::to_xdr(issuer), s.suffix))
+        return Candidates(valid: contains(s.ids, id) && validate(s.identity, s.topic, issuer, id), ..s)
     }
     fn check_topic(r: Requirements, topic: u32, i: u32) -> Requirements {
-        let issuers = (let table = r.issuers; let fallback = [] as [Address]; table[topic] ?? fallback)
+        let issuers = r.issuers[topic] ?? []
         let ids = call Claims(r.identity).get_claim_ids_by_topic(topic)
         // The upstream verifier fails on the last rejected issuer. An empty
         // issuer list has no such rejection, and a later issuer may succeed.
-        let result = fold(issuers, Candidates(identity: r.identity, topic: topic, ids: ids, valid: false), check_issuer)
+        let result = fold(issuers, Candidates(identity: r.identity, topic: topic, suffix: slice(interop::to_xdr(topic), 4, 8), ids: ids, valid: false), check_issuer)
         check len(issuers) == 0 || result.valid else IdentityVerificationFailed
         return r
     }

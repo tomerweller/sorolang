@@ -116,3 +116,48 @@ test "examples/rwa/compliance-max-balance::test::set_max_balance_requires_manage
     assert auths == [[address(2), [self, 'set_max_balance', [address(3), 100i128, address(2)], []]]]
     assert events == [[self, ['max_balance_set', address(3)], ['max': 100i128]]]
 }
+
+test "local::batched_presets_and_recovery" {
+    mock auth
+    let m = address(2)
+    let t = address(4)
+    let r = address(9)
+    let a = ['address': address(5), 'balance': 0i128, 'frozen': 0i128]
+    let b = ['address': address(6), 'balance': 0i128, 'frozen': 0i128]
+    assert init(address(1), m) == unit
+    assert on_created(a, 1i128, t) fails 398
+    assert set_compliance_address(t, address(3), address(1)) == unit
+    assert set_identity_registry_storage(t, r, m) == unit
+    assert set_max_balance(t, 100i128, m) == unit
+    assert batch_preset_id_balances(t, [], [], m) == unit
+    assert batch_preset_id_balances(t, collect(8, i, address(20 + i)), collect(8, i, 60i128), m) == unit
+    assert batch_preset_id_balances(t, [address(20), address(21)], [1i128, -1i128], m) fails 390
+    assert mark_preset_completed(t, m) == unit
+    assert batch_preset_id_balances(t, [], [], m) == unit
+    assert batch_preset_id_balances(t, [address(20), address(21)], [-1i128, 1i128], m) fails 390
+    assert batch_preset_id_balances(t, [address(20), address(21)], [1i128, -1i128], m) fails 395
+    mock(r, 'stored_identity', [address(6)], address(21))
+    mock(r, 'stored_identity', [address(5)], address(20))
+    assert on_transfer(a, b, 40i128, ['Standard'], t) == unit
+    mock(r, 'stored_identity', [address(6)], address(21))
+    mock(r, 'stored_identity', [address(5)], address(20))
+    assert on_transfer(a, b, 1i128, ['Standard'], t) fails 393
+    mock(r, 'stored_identity', [address(6)], address(21))
+    mock(r, 'stored_identity', [address(5)], address(20))
+    assert on_transfer(a, b, 1i128, ['Forced'], t) == unit
+    mock(r, 'stored_identity', [address(6)], address(21))
+    mock(r, 'stored_identity', [address(5)], address(20))
+    assert on_transfer(a, b, 20i128, ['Forced'], t) fails 392
+    mock(r, 'stored_identity', [address(6)], address(21))
+    mock(r, 'stored_identity', [address(5)], address(21))
+    assert on_transfer(a, b, 1000i128, ['Standard'], t) == unit
+    mock(r, 'stored_identity', [address(6)], address(21))
+    mock(r, 'stored_identity', [address(5)], error(321))
+    mock(r, 'get_recovered_to', [address(5)], address(7))
+    mock(r, 'stored_identity', [address(7)], address(22))
+    assert on_transfer(a, b, 5i128, ['Recovery'], t) == unit
+    mock(r, 'stored_identity', [address(5)], address(22))
+    assert on_destroyed(a, 5i128, t) == unit
+    assert on_destroyed(a, -5i128, t) fails 390
+    assert get_id_balance(t, address(22)) == 50i128
+}

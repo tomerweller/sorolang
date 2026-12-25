@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// OpenZeppelin Stellar Contracts v0.8.0. License: examples/openzeppelin/LICENSE.
+// Modules that track investors resolve wallets through this registry.
+    persistent registries[account: Address]: Address key ['Registry', account]
+    pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
+        authorize(operator)
+        write registries[token] = irs
+    }
+    fn registry(token: Address) -> Address {
+        let irs = read registries[token] else IdentityRegistryNotSet
+        extend registries[token] to 518400 threshold 501120
+        return irs
+    }

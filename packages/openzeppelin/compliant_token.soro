@@ -192,9 +192,19 @@
         emit AddressAsFieldSet(addr)
     }
 
+    // Reverse a limb a word at a time. A word stays in guest memory, while
+    // appending single bytes would copy the whole limb for each of them.
+    local struct Limb { part: Bytes, reversed: Bytes }
+    view fn shift_in(word: u32, byte: u32, i: u32) -> u32 { return shift_right(word, 8) + shift_left(byte, 24) }
+    view fn append_word(s: Limb, i: u32) -> Limb {
+        let word = fold(slice(s.part, 24 - i * 4, 28 - i * 4), 0, shift_in)
+        return Limb(reversed: s.reversed ++ slice(interop::to_xdr(word), 4, 8), ..s)
+    }
+    view fn limb(part: Bytes) -> u256 {
+        return from_be(repeat(7, Limb(part: part, reversed: bytes(hex("00000000"))), append_word).reversed)
+    }
     // Hash two little-endian 28-byte StrKey limbs with the address separator
     // and the length IV in the capacity lane of the width-four sponge.
-    view fn limb(part: Bytes) -> u256 { return from_be(concat(bytes(hex("00000000")), reverse(part))) }
     view fn address_field(account: Address) -> Bytes32 {
         let s = bytes(strkey(account))
         let one = 1u256
@@ -205,55 +215,57 @@
     }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
     view fn identity() -> Bytes64 { return hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000") }
-    view fn modulus() -> u256 { return 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001u256 }
-    struct Point { x: u256, y: u256 }
-    view fn coordinates(p: Bytes64) -> Point {
-        return Point(x: from_be(slice(bytes(p), 0, 32)), y: from_be(slice(bytes(p), 32, 64)))
+    // Affine Grumpkin arithmetic: y^2 = x^3 - 17. No point of the curve has
+    // y = 0, so y = 0 marks the identity, encoded as (0, 0).
+    local struct Point { x: u256, y: u256 }
+    view fn coordinates(data: Bytes, start: u32) -> Point {
+        return Point(x: from_be(slice(data, start, start + 32)), y: from_be(slice(data, start + 32, start + 64)))
     }
-    view fn encode(x: u256, y: u256) -> Bytes64 { return concat(to_be(x), to_be(y)) as Bytes64 }
-    view fn valid(p: Bytes64) {
-        let a = coordinates(p)
-        let b = 17u256
-        check a.x < modulus() && a.y < modulus() else InvalidPoint
-        check p == identity() || bn_fr_mul(a.y, a.y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(a.x, a.x), a.x), b) else InvalidPoint
+    view fn point(encoded: Bytes64) -> Point {
+        let r = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001u256
+        let p = coordinates(bytes(encoded), 0)
+        check p.x < r && p.y < r else InvalidPoint
+        check (p.x == 0u256 && p.y == 0u256) || bn_fr_mul(p.y, p.y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(p.x, p.x), p.x), 17u256) else InvalidPoint
+        return p
     }
-    view fn neg(y: u256) -> u256 { return bn_fr_sub(0u256, y) }
-    view fn tangent(p: Point) -> u256 {
-        let xx = bn_fr_mul(p.x, p.x)
-        return bn_fr_mul(bn_fr_add(xx, bn_fr_add(xx, xx)), bn_fr_inv(bn_fr_add(p.y, p.y)))
-    }
-    view fn affine(p: Point, q: Point) -> Bytes64 {
-        let slope = if p.x == q.x { tangent(p) } else { bn_fr_mul(bn_fr_sub(q.y, p.y), bn_fr_inv(bn_fr_sub(q.x, p.x))) }
+    view fn encode(p: Point) -> Bytes64 { return concat(to_be(p.x), to_be(p.y)) as Bytes64 }
+    view fn chord(p: Point, q: Point, slope: u256) -> Point {
         let x = bn_fr_sub(bn_fr_sub(bn_fr_mul(slope, slope), p.x), q.x)
-        return encode(x, bn_fr_sub(bn_fr_mul(slope, bn_fr_sub(p.x, x)), p.y))
+        return Point(x: x, y: bn_fr_sub(bn_fr_mul(slope, bn_fr_sub(p.x, x)), p.y))
     }
-    view fn combine(a: Bytes64, b: Bytes64) -> Bytes64 {
-        let p = coordinates(a)
-        let q = coordinates(b)
-        return if a == identity() { b } else { if b == identity() { a } else {
-            if p.x == q.x && p.y == neg(q.y) { identity() } else { affine(p, q) }
+    view fn double(p: Point) -> Point {
+        return chord(p, p, bn_fr_mul(bn_fr_mul(3u256, bn_fr_mul(p.x, p.x)), bn_fr_inv(bn_fr_mul(2u256, p.y))))
+    }
+    view fn combine(p: Point, q: Point) -> Point {
+        return if p.y == 0u256 { q } else { if q.y == 0u256 { p } else {
+            if p.x != q.x { chord(p, q, bn_fr_mul(bn_fr_sub(q.y, p.y), bn_fr_inv(bn_fr_sub(q.x, p.x)))) } else {
+                if p.y == q.y { double(p) } else { Point(x: 0u256, y: 0u256) }
+            }
         } }
     }
-    view fn add(a: Bytes64, b: Bytes64) -> Bytes64 {
-        valid(a)
-        valid(b)
-        return combine(a, b)
+    view fn add(a: Bytes64, b: Bytes64) -> Bytes64 { return encode(combine(point(a), point(b))) }
+    local struct Comb { scalar: Bytes, table: Bytes, mask: u32, sum: Point }
+    view fn add_entry(s: Comb, byte: u32, k: u32) -> Comb {
+        return if bit_and(byte, s.mask) == 0 { s } else { Comb(sum: combine(s.sum, coordinates(s.table, k * 64)), ..s) }
     }
-    struct Product { scalar: i128, base: Bytes64, result: Bytes64 }
-    view fn bit(s: Product, i: u32) -> Product {
-        let half = s.scalar / 2i128
-        let result = if s.scalar != half * 2i128 { combine(s.result, s.base) } else { s.result }
-        return Product(scalar: half, base: if half > 0i128 { combine(s.base, s.base) } else { s.base }, result: result)
+    view fn add_column(s: Comb, i: u32) -> Comb {
+        let doubled = if s.sum.y == 0u256 { s.sum } else { double(s.sum) }
+        return fold(s.scalar, Comb(mask: shift_right(128, i), sum: doubled, ..s), add_entry)
     }
-    view fn has_bits(s: Product, i: u32) -> bool { return s.scalar > 0i128 }
-    view fn commitment(amount: i128) -> Bytes64 {
-        let g = hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")
-        return repeat_while(127, Product(scalar: amount, base: g, result: identity()), has_bits, bit).result
+    // The commitment to a public amount: amount * G, with no blinding. The
+    // table holds 2^120 * G, 2^112 * G, ..., G, one point for each byte of the
+    // amount. Adding one bit of every byte at a time, highest first, takes at
+    // most seven doublings instead of one for every bit.
+    view fn commitment(amount: i128) -> Point {
+        let table = bytes(hex("008c80622fe48efcbee493b4fc35af0bfdb30a24ce6607e5395660fcc308e8441907a9602f48ea0420c711f6b4d8c53445992241ac32bf3aa4ec0d0aec68d87313c02671209702e11ff45327477248b826fd3ca2606df5d71d957ce0ff434e471d41c754ce5ddb3f14058d68cdaa650f0d3fd405066c95f720ac05cecfa7d18d00576f411421f62366ef949b6168f083b672239df0510250ac0168f67689b7ba258434e6718e9751b8e727ad935a711480d349401adff205283f22afa4a36ec90b245f2cb2987c25b406ef6af622243ace021da46dca5b08141c76ed73965446068718d6e70818587c30b8046505ba436de33da3dfac08c7adac85218c541e43112fd35cef084851db142f7f8bffd7c99baa50988c36c09c369c45b5ada671e81c9c78ddcd7b9e42f51ae6596a6bea9251250280f122580717dac53e6681243d03c39046f9135b742c3e1cdbffb5fde9e1d6ef52b76ed283268543cf766583b512fdbb19d7822fccabc92b9e2348e9a4a2f6e5629b659c472acf687124cda2df164405ae7e107636a168a13aae05d722df62de89729be17eff503395f61d7cfe221ac7df7fbee440872359fbb9b786e4cf8cd9a850f73272e7e6ad0394a883fc0b74a0a457893f12d0c262a32936e49c947aefe223f4a02a66bbe1bca9f07a1f2ae630d4856b8c572031950fdaae9052b6b5ec8e97dcc3c7b209c99cd408a0f521db8cf4cff24c597376d3fe6c9c9d5f6288bc427f9882656706cffebe8d7bd22f2c6092e8bc4a5e002d01b9779cb832208529e0423983f4bdeecd03cb5d9ef1220307b68b45a9a2d836b82399bdde313b2e0d7b9d9a11ca11be13ef847ce20e2aa6500b2c27d7f1ee0c7b2f4aebc9668377df452236890f89600399248a01d103c080fde0758d67145ddbb4badf1e76a366ebb85cb95bbad447b2a682dc3df42dd08e898d1242882e9e703d53f3b4ec8e81d7a1e9c307fb4e8ae424fe8d64ca17284048d7d3520974ea05cae4b7e82d6464a174da727dd06af814cb942d3998078d8c28570a799112b40c5e0a2a3660b145af184ae7484f673a0afe849a9f7d0926c24dd6efcd4ad56c9e360a9515fbbe8cf4aba43f6fdfa8169a3d98f9761d0fea3287f3438b662c8bf30772b8b35749f7ec05b8afff88d0cb4a24d6c8dc2c296a7b7974f8b09040afd25ea8f195d8314ac38c29dbe72bdbf78b37e42d8bc30d5d0327075d6a6a0d46bec0896159b7f3210eeace5b1a0b5ce0b5d6535c45980e50820233e2ffe8d142624366879ea929e7fccc0c3e90354dbd57d72543b21529a21c86737b6300a23c6c5a9794f045bf36421d9221100fe0241fc02e0d37ee083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
+        let start = Comb(scalar: slice(interop::to_xdr(amount), 4, 20), table: table, mask: 0, sum: Point(x: 0u256, y: 0u256))
+        return repeat(8, start, add_column).sum
     }
     /// Event emitted when the compliance configuration is set or rotated.
     event ComplianceConfigChanged('compliance_config_changed') { policy: Address?, sac_passthrough: bool }
     fn configure(config: ComplianceConfig) {
-        write settings = config
+        // Copy the fields, which leaves out any unknown keys in the argument.
+        write settings = ComplianceConfig(policy: config.policy, sac_passthrough: config.sac_passthrough)
         emit ComplianceConfigChanged(config.policy, config.sac_passthrough)
     }
     /// Returns the active [`ComplianceConfig`], or `None` when compliance
@@ -281,9 +293,10 @@
         delete frozen[account]
         emit Unfrozen(account)
     }
-    fn touch(account: Address) -> bool {
-        extend frozen[account] to 518400 threshold 501120
-        return true
+    fn blocked(account: Address) -> bool {
+        let found = exists frozen[account]
+        if found { extend frozen[account] to 518400 threshold 501120 }
+        return found
     }
     /// Returns whether `account` is frozen, or `false` when compliance has not
     /// been configured.
@@ -292,40 +305,44 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check.
-    pub fn is_frozen(account: Address) -> bool { return exists settings && exists frozen[account] && touch(account) }
-    fn policy_check(account: Address, c: ComplianceConfig) {
-        check !is_some(c.policy) || call Policy((require c.policy else trap)).is_authorized(account, self) else NotAuthorizedByPolicy
-    }
-    fn eligibility(account: Address, c: ComplianceConfig) {
-        policy_check(account, c)
-        check !c.sac_passthrough || call SacAdmin(read asset else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
-    }
-    fn gate(account: Address, c: ComplianceConfig) {
-        check !is_frozen(account) else AccountFrozen
-        eligibility(account, c)
-    }
+    pub fn is_frozen(account: Address) -> bool { return exists settings && blocked(account) }
+    // The gates of an operation share one read of the configuration, and let
+    // every account through without one.
     // Registration skips the freeze check. Delegates need policy approval
     // only; revoking an allowance must remain possible after a policy change.
-    fn on_register(account: Address) {
-        if exists settings { eligibility(account, read settings else NotConfigured) }
+    fn policy_check(account: Address, config: ComplianceConfig?) {
+        let policy = match config { Some(c) => c.policy, None => none }
+        if is_some(policy) {
+            check call Policy(require policy else trap).is_authorized(account, self) else NotAuthorizedByPolicy
+        }
     }
-    fn on_owner(account: Address) {
-        if exists settings { gate(account, read settings else NotConfigured) }
+    fn eligibility(account: Address, config: ComplianceConfig?) {
+        policy_check(account, config)
+        if match config { Some(c) => c.sac_passthrough, None => false } {
+            check call SacAdmin(read asset else UnderlyingAssetNotSet).authorized(account) else NotAuthorizedBySac
+        }
     }
+    fn gate(account: Address, config: ComplianceConfig?) {
+        check !(is_some(config) && blocked(account)) else AccountFrozen
+        eligibility(account, config)
+    }
+    fn on_register(account: Address) { eligibility(account, read settings) }
+    fn on_owner(account: Address) { gate(account, read settings) }
     fn on_move(from: Address, to: Address) {
-        on_owner(from)
-        on_owner(to)
-    }
-    fn on_delegate(spender: Address) {
-        if exists settings { policy_check(spender, read settings else NotConfigured) }
+        let config = read settings
+        gate(from, config)
+        gate(to, config)
     }
     fn on_set_spender(account: Address, spender: Address) {
-        on_owner(account)
-        on_delegate(spender)
+        let config = read settings
+        gate(account, config)
+        policy_check(spender, config)
     }
     fn on_spender_transfer(spender: Address, from: Address, to: Address) {
-        on_move(from, to)
-        on_delegate(spender)
+        let config = read settings
+        gate(from, config)
+        gate(to, config)
+        policy_check(spender, config)
     }
     /// Returns the [`ConfidentialAccount`] stored under `account`.
     ///
@@ -368,28 +385,25 @@
     /// * `account` - The delegating account.
     /// * `spender` - The delegated spender.
     pub fn is_spender(account: Address, spender: Address) -> bool {
-        return exists allowances[account, spender] && ledger_sequence <= get_spender_delegation(account, spender).live_until_ledger
+        let stored = read allowances[account, spender]
+        if is_some(stored) { extend allowances[account, spender] to 518400 threshold 501120 }
+        return match stored { Some(d) => ledger_sequence <= d.live_until_ledger, None => false }
     }
     fn save(account: Address, a: ConfidentialAccount, spend: Bytes64, receive: Bytes64) {
-        write accounts[account] = ConfidentialAccount(spending_public_key: a.spending_public_key, viewing_public_key: a.viewing_public_key, spendable_commitment: spend, receiving_commitment: receive, auditor_id: a.auditor_id)
-    }
-    fn receive(account: Address, incoming: Bytes64) {
-        let a = confidential_balance(account)
-        save(account, a, a.spendable_commitment, add(a.receiving_commitment, incoming))
+        write accounts[account] = ConfidentialAccount(spendable_commitment: spend, receiving_commitment: receive, ..a)
     }
     // Circuit inputs are big-endian field elements; reject noncanonical
     // coordinates before the proof backend can reduce them modulo r.
-    view fn append(out: Bytes, block: Bytes, i: u32) -> Bytes {
+    local struct Inputs { data: Bytes, prime: Bytes }
+    view fn canonical(s: Inputs, i: u32) -> Inputs {
         // Fixed-width big-endian order is also unsigned numeric order.
-        let prime = bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))
-        let single = len(block) == 32
-        check (if single { block } else { slice(block, 0, 32) }) < prime else NonCanonicalEncoding
-        check single || slice(block, 32, 64) < prime else NonCanonicalEncoding
-        return concat(out, block)
+        check slice(s.data, i * 32, i * 32 + 32) < s.prime else NonCanonicalEncoding
+        return s
     }
-    fn verify(kind: u32, inputs: [Bytes], proof: Bytes) {
-        let pi = fold(inputs, empty_bytes(), append)
-        check call Verifier(read backend else VerifierNotSet).verify_proof(kind, pi, proof) else InvalidProof
+    fn verify(kind: u32, inputs: Bytes, proof: Bytes) {
+        let prime = bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))
+        _ = repeat(len(inputs) / 32, Inputs(data: inputs, prime: prime), canonical)
+        check call Verifier(read backend else VerifierNotSet).verify_proof(kind, inputs, proof) else InvalidProof
     }
     fn key(id: u32) -> Bytes { return bytes(call Auditor(read audit else AuditorNotSet).get_key(id)) }
     view fn separator() -> Bytes { return bytes(read domain else AddressAsFieldNotSet) }
@@ -424,12 +438,11 @@
         let d = envelope(data) as RegisterData
         on_register(account)
         let auditor_key = key(auditor_id)
-        verify(0, [bytes(d.payload.y), bytes(d.payload.pvk), separator(), bytes(address_field(account))], d.proof)
+        verify(0, bytes(d.payload.y) ++ bytes(d.payload.pvk) ++ separator() ++ bytes(address_field(account)), d.proof)
         check !exists accounts[account] else AccountAlreadyRegistered
         write accounts[account] = ConfidentialAccount(spending_public_key: d.payload.y, viewing_public_key: d.payload.pvk, spendable_commitment: identity(), receiving_commitment: identity(), auditor_id: auditor_id)
         emit Register(account, auditor_id)
     }
-    struct AmountEvent { amount: i128 }
     /// Deposits `amount` units of the underlying SEP-41 token from `from`
     /// into `to`'s confidential receiving balance.
     ///
@@ -459,7 +472,7 @@
         check amount >= 0i128 else NegativeAmount
         let recipient = confidential_balance(to)
         call Token(read asset else UnderlyingAssetNotSet).transfer(from, self, amount)
-        receive(to, commitment(amount))
+        save(to, recipient, recipient.spendable_commitment, encode(combine(point(recipient.receiving_commitment), commitment(amount))))
         emit Deposit(from, to, amount)
     }
     /// Folds `account.receiving_commitment` into `account.spendable_commitment`
@@ -494,10 +507,7 @@
         b_tilde_aud_s: Bytes32, r_tilde_aud_s: Bytes32
     }
     struct WithdrawData { payload: WithdrawPayload, proof: Bytes }
-    fn pay(to: Address, amount: i128) -> bool {
-        call Token(read asset else UnderlyingAssetNotSet).transfer(self, to, amount)
-        return true
-    }
+    fn pay(to: Address, amount: i128) { call Token(read asset else UnderlyingAssetNotSet).transfer(self, to, amount) }
     /// Withdraws `amount` units to the public SEP-41 address `to` from the
     /// confidential spendable balance of `from`.
     ///
@@ -527,11 +537,11 @@
         on_move(from, to)
         check amount >= 0i128 else NegativeAmount
         let a = confidential_balance(from)
-        verify(1, [bytes(a.spendable_commitment), bytes(a.spending_public_key), separator(), key(a.auditor_id),
-            word(amount), bytes(p.c_spend_new), bytes(p.sigma), bytes(p.b_tilde), bytes(p.r_e_point),
-            bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)], d.proof)
+        verify(1, bytes(a.spendable_commitment) ++ bytes(a.spending_public_key) ++ separator() ++ key(a.auditor_id) ++
+            word(amount) ++ bytes(p.c_spend_new) ++ bytes(p.sigma) ++ bytes(p.b_tilde) ++ bytes(p.r_e_point) ++
+            bytes(p.b_tilde_aud_s) ++ bytes(p.r_tilde_aud_s), d.proof)
         save(from, a, p.c_spend_new, a.receiving_commitment)
-        let paid = pay(to, amount)
+        pay(to, amount)
         emit Withdraw(from, to, amount, p.r_e_point, p.sigma, p.b_tilde, p.b_tilde_aud_s, p.r_tilde_aud_s)
     }
     struct TransferPayload {
@@ -566,10 +576,11 @@
         on_move(from, to)
         let a = confidential_balance(from)
         let b = confidential_balance(to)
-        verify(2, [bytes(a.spendable_commitment), bytes(a.spending_public_key), bytes(b.viewing_public_key),
-            separator(), key(b.auditor_id), key(a.auditor_id), bytes(p.c_spend_new), bytes(p.c_transfer),
-            bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.b_tilde), bytes(p.sigma), bytes(p.v_tilde_aud_r),
-            bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)], d.proof)
+        verify(2, bytes(a.spendable_commitment) ++ bytes(a.spending_public_key) ++ bytes(b.viewing_public_key) ++
+            separator() ++ key(b.auditor_id) ++ key(a.auditor_id) ++ bytes(p.c_spend_new) ++
+            bytes(p.c_transfer) ++ bytes(p.r_e_point) ++ bytes(p.v_tilde) ++ bytes(p.b_tilde) ++
+            bytes(p.sigma) ++ bytes(p.v_tilde_aud_r) ++ bytes(p.r_tilde_aud_r) ++ bytes(p.v_tilde_aud_s) ++
+            bytes(p.b_tilde_aud_s) ++ bytes(p.r_tilde_aud_s), d.proof)
         save(from, a, p.c_spend_new, a.receiving_commitment)
         let spend = if from == to { p.c_spend_new } else { b.spendable_commitment }
         save(to, b, spend, add(b.receiving_commitment, p.c_transfer))
@@ -615,11 +626,11 @@
         let a = confidential_balance(account)
         let s = confidential_balance(spender)
         let auditor_key = key(a.auditor_id)
-        verify(4, [bytes(a.spendable_commitment), bytes(a.spending_public_key), bytes(s.spending_public_key),
-            bytes(address_field(spender)), separator(), auditor_key, bytes(p.c_spend_new), bytes(p.c_a),
-            bytes(p.escrowed_dvk), bytes(p.b_tilde), bytes(p.a_tilde), bytes(p.sigma), bytes(p.sigma_a),
-            bytes(p.r_e_point), bytes(p.v_tilde_aud_s), bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s),
-            bytes(p.r_a_tilde_aud_s)], d.proof)
+        verify(4, bytes(a.spendable_commitment) ++ bytes(a.spending_public_key) ++ bytes(s.spending_public_key) ++
+            bytes(address_field(spender)) ++ separator() ++ auditor_key ++ bytes(p.c_spend_new) ++
+            bytes(p.c_a) ++ bytes(p.escrowed_dvk) ++ bytes(p.b_tilde) ++ bytes(p.a_tilde) ++ bytes(p.sigma) ++
+            bytes(p.sigma_a) ++ bytes(p.r_e_point) ++ bytes(p.v_tilde_aud_s) ++ bytes(p.b_tilde_aud_s) ++
+            bytes(p.r_tilde_aud_s) ++ bytes(p.r_a_tilde_aud_s), d.proof)
         save(account, a, p.c_spend_new, a.receiving_commitment)
         check !exists allowances[account, spender] else DelegationAlreadyExists
         write allowances[account, spender] = SpenderDelegation(allowance_commitment: p.c_a, a_tilde: p.a_tilde, escrowed_dvk: p.escrowed_dvk, allowance_salt: p.sigma_a, live_until_ledger: live_until_ledger)
@@ -665,12 +676,13 @@
         let a = confidential_balance(from)
         let s = confidential_balance(spender)
         let b = confidential_balance(to)
-        verify(3, [bytes(old.allowance_commitment), bytes(old.allowance_salt), bytes(s.spending_public_key),
-            bytes(b.viewing_public_key), key(b.auditor_id), key(a.auditor_id), bytes(p.c_a_new), bytes(p.c_transfer),
-            bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.a_tilde_new), bytes(p.sigma_a_new), bytes(p.v_tilde_aud_r),
-            bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.a_tilde_aud_s), bytes(p.r_tilde_aud_s)], d.proof)
-        write allowances[from, spender] = SpenderDelegation(allowance_commitment: p.c_a_new, a_tilde: p.a_tilde_new, escrowed_dvk: old.escrowed_dvk, allowance_salt: p.sigma_a_new, live_until_ledger: old.live_until_ledger)
-        receive(to, p.c_transfer)
+        verify(3, bytes(old.allowance_commitment) ++ bytes(old.allowance_salt) ++ bytes(s.spending_public_key) ++
+            bytes(b.viewing_public_key) ++ key(b.auditor_id) ++ key(a.auditor_id) ++ bytes(p.c_a_new) ++
+            bytes(p.c_transfer) ++ bytes(p.r_e_point) ++ bytes(p.v_tilde) ++ bytes(p.a_tilde_new) ++
+            bytes(p.sigma_a_new) ++ bytes(p.v_tilde_aud_r) ++ bytes(p.r_tilde_aud_r) ++ bytes(p.v_tilde_aud_s) ++
+            bytes(p.a_tilde_aud_s) ++ bytes(p.r_tilde_aud_s), d.proof)
+        write allowances[from, spender] = SpenderDelegation(allowance_commitment: p.c_a_new, a_tilde: p.a_tilde_new, allowance_salt: p.sigma_a_new, ..old)
+        save(to, b, b.spendable_commitment, add(b.receiving_commitment, p.c_transfer))
         emit SpenderTransfer(spender, from, to, p.r_e_point, p.v_tilde, p.sigma_a_new, p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.a_tilde_aud_s, p.r_tilde_aud_s)
     }
     fn revoke(account: Address, spender: Address) {
@@ -711,10 +723,6 @@
         check is_frozen(account) else AccountNotFrozen
         revoke(account, spender)
     }
-    fn nonce(account: Address) -> u32 {
-        extend nonces[account] to 518400 threshold 501120
-        return read nonces[account] else trap
-    }
     /// Returns the number of seizures executed against `account`, which the
     /// auditor binds into the next clawback proof.
     ///
@@ -722,7 +730,11 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The confidential account to query.
-    pub fn clawback_nonce(account: Address) -> u32 { return if exists nonces[account] { nonce(account) } else { 0 } }
+    pub fn clawback_nonce(account: Address) -> u32 {
+        let stored = read nonces[account]
+        if is_some(stored) { extend nonces[account] to 518400 threshold 501120 }
+        return stored ?? 0
+    }
     struct ClawbackData { proof: Bytes }
     pub fn clawback(account: Address, amount: i128, destination: Address?, data: Bytes, operator: Address) {
         authorize(operator, 'clawback')
@@ -734,18 +746,13 @@
         let auditor_key = key(a.auditor_id)
         let dest = if is_some(destination) { address_field((require destination else trap)) } else { zero() }
         let n = clawback_nonce(account)
-        let counter = concat(slice(bytes(zero()), 0, 28), slice(interop::to_xdr(n), 4, 8))
-        verify(100, [bytes(a.spendable_commitment), bytes(a.receiving_commitment), auditor_key,
-            word(amount), separator(), bytes(address_field(account)), bytes(dest), counter], d.proof)
-        let seized = coordinates(commitment(amount))
-        let total = add(a.spendable_commitment, a.receiving_commitment)
-        save(account, a, add(total, encode(seized.x, neg(seized.y))), identity())
+        verify(100, bytes(a.spendable_commitment) ++ bytes(a.receiving_commitment) ++ auditor_key ++ word(amount) ++
+            separator() ++ bytes(address_field(account)) ++ bytes(dest) ++ word(wide(n)), d.proof)
+        let seized = commitment(amount)
+        let total = combine(point(a.spendable_commitment), point(a.receiving_commitment))
+        save(account, a, encode(combine(total, Point(x: seized.x, y: bn_fr_sub(0u256, seized.y)))), identity())
         write nonces[account] = n + 1
-        let paid = is_some(destination) && pay((require destination else trap), amount)
-        // The SDK omits absent optional fields from event maps.
-        if is_some(destination) {
-            emit Clawback(account, amount, destination)
-        } else {
-            emit(topics: ['clawback', account], data: AmountEvent(amount: amount))
-        }
+        if is_some(destination) { pay(require destination else trap, amount) }
+        // As in the SDK, the event map leaves out an absent destination.
+        emit Clawback(account, amount, destination)
     }

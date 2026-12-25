@@ -2,25 +2,18 @@
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-sequential-minting
 contract SequentialMinting {
     use "openzeppelin/nft_burn"
+    use "openzeppelin/nft_sequential"
     module nft = "openzeppelin/nft"()
-    policy nft {
-        always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,
-            get_approved, mint_with_id, burn, burn_from
-    }
-    export NonFungibleToken from nft
-    export burn from nft
-    export burn_from from nft
+    policy nft { always: TokenOperations }
+    export NonFungibleToken, burn, burn_from from nft
     instance issuer: Address key ['Owner']
-    instance next: u32 key ['TokenIdCounter']
     init(uri: String, name: String, symbol: String, owner: Address) {
         write issuer = owner
         nft.init(uri, name, symbol)
     }
     pub fn mint(to: Address) -> u32 {
         auth (read issuer else trap)
-        let id = read next ?? 0
-        check id < 4294967295 else TokenIDsAreDepleted
-        write next = id + 1
+        let id = take_id()
         nft.mint_with_id(to, id)
         return id
     }

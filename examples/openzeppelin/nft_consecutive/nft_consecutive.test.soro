@@ -63,3 +63,21 @@ test "examples/nft-consecutive::test::consecutive_transfer_override_works" {
     assert balance(address(2)) == 1
     assert owner_of(10) == address(2)
 }
+
+test "local::transfers_and_burns_split_a_ten_bucket_range" {
+    mock auth
+    assert init("u/", "My Token", "TKN", address(1)) == unit
+    assert mint_range(address(1), 32000) == 31999
+    assert owner_of(0) == address(1)
+    assert owner_of(28800) == address(1)
+    assert owner_of(31900) == address(1)
+    assert transfer(address(1), address(2), 28800) == unit
+    assert owner_of(28801) == address(1)
+    assert owner_of(28799) == address(1)
+    assert owner_of(1) == address(1)
+    assert transfer(address(1), address(2), 300) == unit
+    assert owner_of(301) == address(1)
+    assert transfer(address(1), address(2), 30000) == unit
+    assert burn(address(1), 31999) == unit
+    assert owner_of(31998) == address(1)
+}

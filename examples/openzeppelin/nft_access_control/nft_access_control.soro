@@ -4,19 +4,14 @@ contract NftAccessControl {
     use "openzeppelin/nft_burn"
     use "openzeppelin/access_control"
     module nft = "openzeppelin/nft"()
-    policy nft {
-        always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,
-            get_approved, mint_with_id, burn, burn_from
-    }
+    policy nft { always: TokenOperations }
     export NonFungibleToken from nft
     init(uri: String, name: String, symbol: String, admin: Address) {
         roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
         nft.init(uri, name, symbol)
     }
     pub fn admin_restricted_function() -> [String] {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
+        auth require get_admin() else AdminNotSet
         return ["seems sus"]
     }
     pub fn mint(to: Address, token_id: u32, caller: Address) {

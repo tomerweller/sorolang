@@ -26,26 +26,28 @@ contract ReferenceToken {
     pub view fn decimals() -> u32 { return (read metadata else trap).decimal }
     pub view fn name() -> String { return (read metadata else trap).name }
     pub view fn symbol() -> String { return (read metadata else trap).symbol }
+    // At about 17,280 ledgers a day, the instance lives for 7 days and balances
+    // for 30. The thresholds renew each of them at most once a day.
     fn renew() { extend instance to 120960 threshold 103680 }
     fn renew_balance(id: Address) { extend balances[id] to 518400 threshold 501120 }
-    fn read(id: Address) -> i128 {
-        let stored = read balances[id]
-        if is_some(stored) { renew_balance(id) }
-        return stored ?? 0i128
+    fn set_balance(id: Address, amount: i128) {
+        write balances[id] = amount
+        renew_balance(id)
     }
+    view fn stored(id: Address) -> i128 { return read balances[id] ?? 0i128 }
     fn credit(to: Address, amount: i128) {
-        write balances[to] = read(to) + amount
-        renew_balance(to)
+        set_balance(to, stored(to) + amount)
     }
     fn debit(from: Address, amount: i128) {
-        let funds = read(from)
+        let funds = stored(from)
         check funds >= amount else "insufficient balance"
-        write balances[from] = funds - amount
-        renew_balance(from)
+        set_balance(from, funds - amount)
     }
     pub fn balance(id: Address) -> i128 {
         renew()
-        return read(id)
+        let funds = read balances[id]
+        if is_some(funds) { renew_balance(id) }
+        return funds ?? 0i128
     }
     pub fn mint(to: Address, amount: i128) {
         check amount >= 0i128 else trap
@@ -61,14 +63,13 @@ contract ReferenceToken {
         write owner = new_admin
         emit SetAdmin(admin, new_admin)
     }
-    fn extend_grant(key: AllowanceDataKey, expiry: u32) {
-        let live = expiry - ledger_sequence
-        extend approvals[key] to live threshold live
-    }
     fn grant(key: AllowanceDataKey, amount: i128, expiry: u32) {
         check amount == 0i128 || expiry >= ledger_sequence else trap
         write approvals[key] = AllowanceValue(amount: amount, live_until_ledger: expiry)
-        if amount > 0i128 { extend_grant(key, expiry) }
+        if amount > 0i128 {
+            let live = expiry - ledger_sequence
+            extend approvals[key] to live threshold live
+        }
     }
     view fn available(g: AllowanceValue) -> i128 {
         return if g.live_until_ledger < ledger_sequence { 0i128 } else { g.amount }
@@ -109,7 +110,7 @@ contract ReferenceToken {
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(from, spender, amount)
         credit(to, amount)
-        emit Transfer(from, to, none as u64?, amount)
+        emit Transfer(from, to, none, amount)
     }
     pub fn burn(from: Address, amount: i128) {
         take(from, amount)

@@ -32,8 +32,6 @@
         threshold: u32
     }
     struct Total { weights: [Signer: u32], value: u32 }
-    struct Removal { context_rule_id: u32 }
-    struct Enforcement { context: Context, context_rule_id: u32, authenticated_signers: [Signer] }
     persistent params[account: Address, context: u32]: WeightedThresholdAccountParams key ['AccountContext', account, context]
     fn read(account: Address, id: u32) -> WeightedThresholdAccountParams {
         let p = read params[account, id] else SmartAccountNotInstalled
@@ -49,17 +47,15 @@
     view fn accumulate(total: Total, signer: Signer, i: u32) -> Total {
         let value = total.weights[signer] ?? 0
         check value <= 4294967295 - total.value else MathOverflow
-        return Total(weights: total.weights, value: total.value + value)
+        return Total(value: total.value + value, ..total)
     }
-    fn calculate_weight(signers: [Signer], context_rule: ContextRule, smart_account: Address) -> u32 {
-        let weights = get_signer_weights(context_rule, smart_account)
+    view fn total_weight(signers: [Signer], weights: [Signer: u32]) -> u32 {
         return fold(signers, Total(weights: weights, value: 0), accumulate).value
     }
     // Reachability uses all assigned weights. Enforcement counts only the
     // supplied signers, with zero contribution from an unassigned signer.
     fn store(account: Address, id: u32, p: WeightedThresholdAccountParams) {
-        let total = fold(keys(p.signer_weights), Total(weights: p.signer_weights, value: 0), accumulate)
-        check p.threshold > 0 && p.threshold <= total.value else InvalidThreshold
+        check p.threshold > 0 && p.threshold <= total_weight(keys(p.signer_weights), p.signer_weights) else InvalidThreshold
         write params[account, id] = p
     }
     pub fn install(install_params: WeightedThresholdAccountParams, context_rule: ContextRule, smart_account: Address) {
@@ -72,12 +68,12 @@
         auth smart_account
         check threshold > 0 else InvalidThreshold
         let p = read params[smart_account, context_rule.id] else SmartAccountNotInstalled
-        store(smart_account, context_rule.id, WeightedThresholdAccountParams(signer_weights: p.signer_weights, threshold: threshold))
+        store(smart_account, context_rule.id, WeightedThresholdAccountParams(threshold: threshold, ..p))
         emit WeightedThresholdChanged(smart_account, context_rule.id, threshold)
     }
     pub fn set_signer_weight(signer: Signer, weight: u32, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         let p = read params[smart_account, context_rule.id] else SmartAccountNotInstalled
-        store(smart_account, context_rule.id, WeightedThresholdAccountParams(signer_weights: put(p.signer_weights, signer, weight), threshold: p.threshold))
+        store(smart_account, context_rule.id, WeightedThresholdAccountParams(signer_weights: put(p.signer_weights, signer, weight), ..p))
         emit WeightedSignerWeightChanged(smart_account, context_rule.id, signer, weight)
     }

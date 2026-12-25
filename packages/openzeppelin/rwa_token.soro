@@ -167,6 +167,9 @@
         check amount >= 0i128 else RWAError.LessThanZero
         let frozen = get_frozen_tokens(a)
         check frozen >= amount else InsufficientFreeTokens
+        unlock(a, frozen, amount)
+    }
+    fn unlock(a: Address, frozen: i128, amount: i128) {
         write locked[a] = frozen - amount
         emit TokensUnfrozen(a, amount)
     }
@@ -201,7 +204,7 @@
     fn release(before: AccountSnapshot, amount: i128) {
         check amount <= before.balance else RWAError.InsufficientBalance
         let free = before.balance - before.frozen
-        if amount > free { thaw(before.address, amount - free) }
+        if amount > free { unlock(before.address, before.frozen, amount - free) }
     }
     fn destroy(a: Address, amount: i128) {
         let before = snapshot(a)
@@ -229,9 +232,9 @@
         check !paused() else EnforcedPause
         check !is_frozen(from) && !is_frozen(to) else AddressFrozen
         check amount <= src.balance - src.frozen else InsufficientFreeTokens
-        if !(batch) { verify(from) }
+        if !batch { verify(from) }
         verify(to)
-        let kind = if is_some(spender) { TransferKind.Delegated((require spender else trap)) } else { TransferKind.Standard }
+        let kind = match spender { Some(delegate) => TransferKind.Delegated(delegate), None => TransferKind.Standard }
         move(src, dst, amount, kind, spender, id)
     }
     /// Showcase: how to opt out of custodial (muxed) destinations.
@@ -254,9 +257,9 @@
     /// An issuer that instead requires beneficial owners on the on-chain
     /// register can refuse muxed destinations, which is wh
     pub fn transfer(from: Address, to: MuxedAddress, amount: i128) {
-        check muxed_id(to) == none as u64? else IdentityVerificationFailed
+        check muxed_id(to) == none else IdentityVerificationFailed
         auth from
-        standard(from, address(to), amount, none as Address?, false, muxed_id(to))
+        standard(from, address(to), amount, none, false, muxed_id(to))
     }
     /// Transfers `amount` of tokens from `from` to `to` using the
     /// allowance mechanism. `amount` is then deducted from `spender`
@@ -285,44 +288,41 @@
     /// * data - `[amount: i128]`
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         auth spender
-        standard(from, to, amount, some(spender), false, none as u64?)
+        standard(from, to, amount, some(spender), false, none)
     }
-    fn privileged(from: Address, to: Address, amount: i128, kind: TransferKind) {
-        let src = snapshot(from)
+    fn privileged(src: AccountSnapshot, to: Address, amount: i128, kind: TransferKind) {
         let dst = snapshot(to)
         release(src, amount)
-        move(src, dst, amount, kind, none as Address?, none as u64?)
+        move(src, dst, amount, kind, none, none)
     }
     fn force(from: Address, to: Address, amount: i128) {
         verify(to)
-        privileged(from, to, amount, TransferKind.Forced)
+        privileged(snapshot(from), to, amount, TransferKind.Forced)
     }
     pub fn forced_transfer(from: Address, to: Address, amount: i128, operator: Address) {
         manager(operator)
         force(from, to, amount)
     }
-    fn recover(old: Address, new: Address, amount: i128) -> bool {
-        let frozen = get_frozen_tokens(old)
-        privileged(old, new, amount, TransferKind.Recovery)
-        if frozen > 0i128 { freeze_tokens(new, frozen) }
-        emit RecoverySuccess(old, new)
-        return true
-    }
     pub fn recover_balance(old_account: Address, new_account: Address, operator: Address) -> bool {
         manager(operator)
         verify(new_account)
-        let target = call Verifier(identity_verifier()).recovery_target(old_account)
-        check is_some(target) && (require target else trap) == new_account else IdentityMismatch
+        let target = require call Verifier(identity_verifier()).recovery_target(old_account) else IdentityMismatch
+        check target == new_account else IdentityMismatch
         if is_frozen(old_account) { block_account(new_account, true) }
         let amount = balance(old_account)
-        return if amount == 0i128 { false } else { recover(old_account, new_account, amount) }
+        if amount == 0i128 { return false }
+        let frozen = get_frozen_tokens(old_account)
+        privileged(AccountSnapshot(address: old_account, balance: amount, frozen: frozen), new_account, amount, TransferKind.Recovery)
+        if frozen > 0i128 { freeze_tokens(new_account, frozen) }
+        emit RecoverySuccess(old_account, new_account)
+        return true
     }
     // Authenticate once per batch. A standard batch verifies the sender
     // once, then refreshes both snapshots for every item.
     struct Batch { from: Address, amounts: [i128] }
     struct ForcedBatch { to: [Address], amounts: [i128] }
     fn send_one(b: Batch, to: Address, i: u32) -> Batch {
-        standard(b.from, to, get(b.amounts, i), none as Address?, true, none as u64?)
+        standard(b.from, to, get(b.amounts, i), none, true, none)
         return b
     }
     fn force_one(b: ForcedBatch, from: Address, i: u32) -> ForcedBatch {

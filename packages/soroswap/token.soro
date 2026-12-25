@@ -52,13 +52,14 @@ fn spend(spender: Address, from: Address, amount: i128) {
     allowed(old, amount)
     if amount > 0i128 { save_grant(key, old - amount, grant.expiration_ledger) }
 }
+// Callers write the entry after this read, so keep() renews it only once.
 fn credit(to: Address, amount: i128) {
-    let old = read_balance(to)
+    let old = read balances[to] ?? 0i128
     write balances[to] = old + amount
     keep(to)
 }
 fn debit(from: Address, amount: i128) {
-    let old = read_balance(from)
+    let old = read balances[from] ?? 0i128
     funded(old, amount)
     write balances[from] = old - amount
     keep(from)

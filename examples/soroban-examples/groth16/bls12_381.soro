@@ -3,16 +3,19 @@ contract Groth16Verifier {
     errors Groth16Error { MalformedVerifyingKey = 0 }
     struct VerificationKey { alpha: Bytes96, beta: Bytes192, gamma: Bytes192, delta: Bytes192, ic: [Bytes96] }
     struct Proof { a: Bytes96, b: Bytes192, c: Bytes96 }
+    // Carries the key's points through the fold beside the running sum.
     struct Acc { points: [Bytes96], sum: Bytes96 }
     view fn term(acc: Acc, signal: u256, i: u32) -> Acc {
         let point = get(acc.points, i + 1)
-        return Acc(points: acc.points, sum: g1_add(acc.sum, g1_mul(point, signal)))
+        return Acc(sum: g1_add(acc.sum, g1_mul(point, signal)), ..acc)
     }
     pub view fn verify_proof(verification_key: VerificationKey, proof: Proof, public_inputs: [u256]) -> bool throws Groth16Error {
         let vk = verification_key
         check len(public_inputs) + 1 == len(vk.ic) else MalformedVerifyingKey
-        let x = fold(public_inputs, Acc(points: vk.ic, sum: get(vk.ic, 0)), term)
-        let lhs = [g1_neg(proof.a), vk.alpha, x.sum, proof.c]
+        // ic[0] is the constant term. Each public input scales the point after it.
+        let inputs = fold(public_inputs, Acc(points: vk.ic, sum: get(vk.ic, 0)), term)
+        // e(-A, B) * e(alpha, beta) * e(inputs, gamma) * e(C, delta) = 1.
+        let lhs = [g1_neg(proof.a), vk.alpha, inputs.sum, proof.c]
         return bls_pairing(lhs, [proof.b, vk.beta, vk.gamma, vk.delta])
     }
 }

@@ -2023,3 +2023,35 @@ fixture bare {
     expose set_verifier
     expose set_auditor
 }
+
+test "local::deposits commit to every byte of the amount" {
+    mock auth
+    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
+    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
+    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    assert invoke_at(token_1, 'set_admin', address(1)) == unit
+    assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
+    mock(address(4), 'get_key', [0], hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
+    mock(address(3), 'verify_proof', [0, hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d1b5d04e0bf2cb880fec5474ae205d8cf2f45da4da074ac8ba2069fd7e26f1f550fb105b3fa60e9a70e35f615c019c99922830188a8988aed5d3b7dc4504e1f58"), hex("")], true)
+    assert register(address(12), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
+    assert invoke_at(token_1, 'mint', address(20), 170141183460469231731687303715884105727i128) == unit
+    assert deposit(address(20), address(12), 1i128) == unit
+    assert confidential_balance(address(12)) == ['auditor_id': 0, 'receiving_commitment': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"), 'spendable_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"), 'viewing_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")]
+    assert deposit(address(20), address(12), 255i128) == unit
+    assert deposit(address(20), address(12), 256i128) == unit
+    assert deposit(address(20), address(12), 5233100606242806050955395731361295i128) == unit
+    assert confidential_balance(address(12)) == ['auditor_id': 0, 'receiving_commitment': hex("1d4a09558bb1438fb9fda43f0c77aed30d1e179b8ca52463ef129f1eb29c567e086ca220b213461be3a9eaa5b0ecb1a75a29aaeb23f4e10f75f751acd76c0ff7"), 'spendable_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"), 'viewing_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")]
+    assert deposit(address(20), address(12), 1329227995784915872903807060280344576i128) == unit
+    assert deposit(address(20), address(12), 85070591730234615865843651857942052863i128) == unit
+    assert deposit(address(20), address(12), 1234567890123i128) == unit
+    assert deposit(address(20), address(12), 83736130633843457186888888167362456358i128) == unit
+    assert confidential_balance(address(12)) == ['auditor_id': 0, 'receiving_commitment': hex("10097bfde7906f93d41259f25b5138d0636fe5541dc135d1717d79c789c9a911162207e499fc496a9298d855bd30366749d7a1f221ef6fe10de703c1bee45606"), 'spendable_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"), 'viewing_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")]
+}
+
+test "local::unknown configuration keys are dropped" {
+    mock auth
+    assert init(address(1), address(2), address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
+    assert grant_role(address(5), 'config_manager', address(1)) == unit
+    assert set_compliance_config(['extra': 1, 'policy': address(7), 'sac_passthrough': true], address(5)) == unit
+    assert compliance_config() == ['policy': address(7), 'sac_passthrough': true]
+}

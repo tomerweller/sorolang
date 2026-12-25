@@ -1,31 +1,10 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    /// Errors that can occur in fee abstraction operations.
-    errors FeeAbstractionError {
-        /// The fee token is not allowed
-        FeeTokenNotAllowed = 5000,
-        /// The fee token has been already allowed
-        FeeTokenAlreadyAllowed = 5001,
-        /// The amount of allowed tokens reached `u32::MAX`
-        TokenCountOverflow = 5002,
-        /// The fee amount exceeds the maximum allowed
-        InvalidFeeBounds = 5003,
-        /// No tokens available to sweep
-        NoTokensToSweep = 5004,
-        /// User address is current contract
-        InvalidUser = 5005,
-        /// Expiration ledger is passed
-        InvalidExpirationLedger = 5006
-    }
+    use "./fee_abstraction"
     /// Event emitted when tokens are swept from the contract.
     event TokensSwept('tokens_swept') { topic token: Address, topic recipient: Address, amount: i128 }
-    /// Event emitted when a fee is collected from a user.
-    event FeeCollected('fee_collected') { topic user: Address, topic recipient: Address, token: Address, amount: i128 }
-    /// Event emitted when a call is forwarded to a target contract.
-    event ForwardExecuted('forward_executed') { topic user: Address, topic target_contract: Address, target_fn: Symbol, target_args: [Any] }
     /// Event emitted when a fee token is added or removed from the allowlist.
     event FeeTokenAllowlistUpdated('fee_token_allowlist_updated') { topic token: Address, allowed: bool }
-    use "stellar/token"
     instance count: u32 key ['Count']
     persistent tokens[index: u32]: Address key ['Token', index]
     persistent indices[id: Address]: u32 key ['TokenIndex', id]
@@ -43,17 +22,17 @@
         write count = index + 1
         emit FeeTokenAllowlistUpdated(token, true)
     }
-    fn move_last(index: u32, last: u32) {
-        let moved = read tokens[last] else trap
-        write tokens[index] = moved
-        write indices[moved] = index
-        renew(moved, index)
-    }
     pub fn disable_fee_token(token: Address, operator: Address) {
         authorize(operator, 'manager')
         let index = read indices[token] else FeeTokenNotAllowed
         let last = (read count ?? 0) - 1
-        if index != last { move_last(index, last) }
+        // Fill the gap with the last token so indices stay contiguous.
+        if index != last {
+            let moved = read tokens[last] else trap
+            write tokens[index] = moved
+            write indices[moved] = index
+            renew(moved, index)
+        }
         delete tokens[last]
         delete indices[token]
         write count = last
@@ -67,10 +46,6 @@
         emit TokensSwept(token, recipient, balance)
         return balance
     }
-    fn approve(token: Address, user: Address, amount: i128, expiry: u32) {
-        call Token(token).approve(user, self, amount, expiry)
-    }
-    fn validate(expiry: u32) { check expiry >= ledger_sequence else InvalidExpirationLedger }
     /// This function can be invoked only with authorizatons from both sides:
     /// user and relayer.
     pub fn forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
@@ -83,9 +58,12 @@
         }
         check user != self else InvalidUser
         check fee_amount > 0i128 && fee_amount <= max_fee_amount else InvalidFeeBounds
-        let allowance = call Token(fee_token).allowance(user, self)
-        _ = if allowance < max_fee_amount { approve(fee_token, user, max_fee_amount, expiration_ledger) }
-            else { validate(expiration_ledger) }
+        if call Token(fee_token).allowance(user, self) < max_fee_amount {
+            call Token(fee_token).approve(user, self, max_fee_amount, expiration_ledger)
+        } else {
+            // An approval would reject a past expiration. Without one, check it here.
+            check expiration_ledger >= ledger_sequence else InvalidExpirationLedger
+        }
         call Token(fee_token).transfer_from(self, user, self, fee_amount)
         emit FeeCollected(user, self, fee_token, fee_amount)
         let result = interop::invoke(target_contract, target_fn, target_args)

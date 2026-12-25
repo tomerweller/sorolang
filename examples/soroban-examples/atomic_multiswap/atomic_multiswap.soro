@@ -18,24 +18,20 @@ contract Matcher {
     }
     fn open(scan: Scan, index: u32) -> bool { return scan.active }
     fn attempt(scan: Scan, index: u32) -> Scan {
-        let bid = get(scan.book.orders, index)
-        unpack(bid)
-        return if scan.offer < bid.min_recv || scan.minimum > bid.amount { scan } else {
-            execute(scan, bid.address, index, bid.amount, bid.min_recv)
-        }
-    }
-    fn execute(scan: Scan, buyer: Address, index: u32, payment: i128, min_a: i128) -> Scan {
         let book = scan.book
-        let ok = match try call Market(book.market).swap(scan.seller, buyer, book.x, book.y,
-            scan.offer, scan.minimum, payment, min_a) {
-            Ok => true,
-            ContractError => false,
-            InvokeError => false,
-            DecodeError => fail trap
-        }
-        return if ok {
-            Scan(book: Book(market: book.market, x: book.x, y: book.y, orders: remove(book.orders, index)),
-                active: false, ..scan)
+        let bid = get(book.orders, index)
+        unpack(bid)
+        // A failed swap rolls back on its own, so the bid stays for a later try.
+        let filled = scan.offer >= bid.min_recv && scan.minimum <= bid.amount &&
+            match try call Market(book.market).swap(scan.seller, bid.address, book.x, book.y,
+                scan.offer, scan.minimum, bid.amount, bid.min_recv) {
+                Ok => true,
+                ContractError => false,
+                InvokeError => false,
+                DecodeError => fail trap
+            }
+        return if filled {
+            Scan(book: Book(orders: remove(book.orders, index), ..book), active: false, ..scan)
         } else { scan }
     }
 }

@@ -1,0 +1,8 @@
+test "C requires authorization from the supplied address" {
+    let alice = address(1)
+    mock auth
+    assert authorized_fn_c(alice) == unit
+    assert auths == [alice authorizes self.authorized_fn_c(alice)]
+    deny auth
+    assert fails(authorized_fn_c(alice)) != unit
+}

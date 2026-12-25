@@ -38,7 +38,7 @@ contract OzOwnable {
         auth current
         return current
     }
-    pub fn only_owner() { let current = authorize() }
+    pub fn only_owner() { _ = authorize() }
     /* Zero cancels a nomination. The logical deadline is inclusive and
        can be shorter than the temporary entry's minimum ledger lifetime. */
     fn cancel(new: Address) {
@@ -80,7 +80,7 @@ contract OzOwnable {
     /// * Authorization for the current owner is required.
     pub fn transfer_ownership(new_owner: Address, live_until_ledger: u32) {
         let old = authorize()
-        _ = if live_until_ledger == 0 { cancel(new_owner) } else { nominate(new_owner, live_until_ledger) }
+        if live_until_ledger == 0 { cancel(new_owner) } else { nominate(new_owner, live_until_ledger) }
         emit OwnershipTransfer(old, new_owner, live_until_ledger)
     }
     /// Accepts a pending ownership transfer.
@@ -126,8 +126,11 @@ contract OzOwnable {
     /// * Authorization for the current owner is required.
     pub fn renounce_ownership() {
         let old = authorize()
-        check !exists pending || ledger_sequence > (read pending else trap).live_until_ledger else TransferInProgress
-        delete pending
+        let nomination = read pending
+        if is_some(nomination) {
+            check ledger_sequence > (require nomination else trap).live_until_ledger else TransferInProgress
+            delete pending
+        }
         delete admin
         emit OwnershipRenounced(old)
     }

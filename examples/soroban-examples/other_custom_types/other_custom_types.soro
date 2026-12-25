@@ -33,7 +33,7 @@ contract CustomTypesContract {
     pub view fn woid() {}
     pub view fn val() -> Any { return unit }
     pub view fn u32_fail_on_even(u32_: u32) -> u32 throws Error {
-        check (u32_ / 2) * 2 != u32_ else NumberMustBeOdd
+        check u32_ % 2 == 1 else NumberMustBeOdd
         return u32_
     }
     pub view fn u32_(u32_: u32) -> u32 { return u32_ }

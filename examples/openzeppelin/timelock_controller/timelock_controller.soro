@@ -29,7 +29,7 @@ contract TimelockController {
     event OperationCancelled('operation_cancelled') { topic id: Bytes32 }
     /// Event emitted when an operation is scheduled.
     event OperationScheduled('operation_scheduled') { topic id: Bytes32, topic target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32, delay: u32 }
-    module types = "openzeppelin/account_types"()
+    use "stellar/auth"
     use "openzeppelin/access_control"
     /// The state of an operation in the timelock system.
     enum OperationState {
@@ -45,6 +45,8 @@ contract TimelockController {
     struct OperationMeta { predecessor: Bytes32, salt: Bytes32, executor: Address? }
     instance minimum: u32 key ['MinDelay']
     persistent ready[hash: Bytes32]: u32 key ['OperationLedger', hash]
+    // Stored in place of the ready ledger once an operation has run.
+    const DONE = 1
     /// Initializes the timelock controller.
     ///
     /// # Arguments
@@ -66,8 +68,7 @@ contract TimelockController {
     /// role after initial configuration to ensure all admin actions go
     /// through the timelock.
     init(min_delay: u32, proposers: [Address], executors: [Address], admin: Address?) {
-        let chief = if is_some(admin) { (require admin else trap) } else { self }
-        roles.init(chief, proposers, ['proposer', 'canceller'], executors)
+        roles.init(admin ?? self, proposers, ['proposer', 'canceller'], executors)
         set_delay(min_delay)
     }
     fn set_delay(delay: u32) {
@@ -87,9 +88,7 @@ contract TimelockController {
     /// initialized.
     pub view fn get_min_delay() -> u32 { return read minimum else MinDelayNotSet }
     pub fn update_delay(new_delay: u32, operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
+        auth require get_admin() else AdminNotSet
         set_delay(new_delay)
     }
     /// Computes the unique identifier for an operation from its parameters.
@@ -126,7 +125,7 @@ contract TimelockController {
     pub fn get_operation_state(operation_id: Bytes32) -> OperationState {
         let when = get_operation_ledger(operation_id)
         return if when == 0 { OperationState.Unset } else {
-            if when == 1 { OperationState.Done } else {
+            if when == DONE { OperationState.Done } else {
                 if when > ledger_sequence { OperationState.Waiting } else { OperationState.Ready }
             }
         }
@@ -135,7 +134,7 @@ contract TimelockController {
         check is_some(has_role(proposer, 'proposer')) else AccessControlError.Unauthorized
         auth proposer
         let id = hash_operation(target, function, args, predecessor, salt)
-        check get_operation_state(id) == OperationState.Unset else OperationAlreadyScheduled
+        check get_operation_ledger(id) == 0 else OperationAlreadyScheduled
         check delay >= get_min_delay() else InsufficientDelay
         write ready[id] = if delay > 4294967295 - ledger_sequence { 4294967295 } else { ledger_sequence + delay }
         emit OperationScheduled(id, target, function, args, predecessor, salt, delay)
@@ -144,17 +143,18 @@ contract TimelockController {
     pub fn cancel(operation_id: Bytes32, canceller: Address) {
         check is_some(has_role(canceller, 'canceller')) else AccessControlError.Unauthorized
         auth canceller
-        let state = get_operation_state(operation_id)
-        check state == OperationState.Waiting || state == OperationState.Ready else InvalidOperationState
+        // Waiting or ready, but neither unset nor done.
+        check get_operation_ledger(operation_id) > DONE else InvalidOperationState
         delete ready[operation_id]
         emit OperationCancelled(operation_id)
     }
     fn consume(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32) {
         let id = hash_operation(target, function, args, predecessor, salt)
-        check get_operation_state(id) == OperationState.Ready else InvalidOperationState
+        let when = get_operation_ledger(id)
+        check when > DONE && when <= ledger_sequence else InvalidOperationState
         let zero = hex("0000000000000000000000000000000000000000000000000000000000000000")
-        check predecessor == zero || get_operation_state(predecessor) == OperationState.Done else UnexecutedPredecessor
-        write ready[id] = 1
+        check predecessor == zero || get_operation_ledger(predecessor) == DONE else UnexecutedPredecessor
+        write ready[id] = DONE
         emit OperationExecuted(id, target, function, args, predecessor, salt)
     }
     fn authorize(executor: Address) {
@@ -162,7 +162,7 @@ contract TimelockController {
         auth executor
     }
     pub fn execute(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32, executor: Address?) -> Any {
-        if get_role_member_count('executor') != 0 { authorize((require executor else trap)) }
+        if get_role_member_count('executor') != 0 { authorize(require executor else trap) }
         consume(target, function, args, predecessor, salt)
         return interop::invoke(target, function, args)
     }
@@ -172,20 +172,20 @@ contract TimelockController {
         check is_some(has_role(executor, 'executor')) else AccessControlError.Unauthorized
         auth executor for (tag, target, function, args, predecessor, salt)
     }
-    fn self_call(ctx: ContractContext, meta: OperationMeta) {
+    fn self_call(entries: [OperationMeta], ctx: ContractContext, meta: OperationMeta) -> [OperationMeta] {
         check ctx.contract == self else TimelockError.Unauthorized
         if get_role_member_count('executor') != 0 {
-            scoped((require meta.executor else trap), 'execute_op', ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
+            scoped(require meta.executor else trap, 'execute_op', ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
         }
         consume(ctx.contract, ctx.fn_name, ctx.args, meta.predecessor, meta.salt)
-    }
-    fn reject() { check false else TimelockError.Unauthorized }
-    fn verify(entries: [OperationMeta], context: Context, i: u32) -> [OperationMeta] {
-        _ = match context {
-            Contract(ctx) => self_call(ctx, get(entries, i)),
-            CreateContractHostFn(..) => reject(), CreateContractWithCtorHostFn(..) => reject()
-        }
         return entries
+    }
+    fn verify(entries: [OperationMeta], context: Context, i: u32) -> [OperationMeta] {
+        return match context {
+            Contract(ctx) => self_call(entries, ctx, get(entries, i)),
+            CreateContractHostFn(..) => fail TimelockError.Unauthorized,
+            CreateContractWithCtorHostFn(..) => fail TimelockError.Unauthorized
+        }
     }
     /// Custom authorization check for self-administration operations.
     ///

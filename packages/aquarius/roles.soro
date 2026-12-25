@@ -14,16 +14,22 @@ pub fn set_privileged_addrs(admin: Address, rewards_admin: Address, operations_a
     roles(rewards_admin,operations_admin,pause_admin,emergency_pause_admins)
     emit(topics: ['set_privileged_addrs'], data: (rewards_admin,operations_admin,pause_admin,emergency_pause_admins))
 }
+view fn holder(role: Address?) -> [Address] { return match role { Some(a) => [a], None => [] } }
+struct Holders {
+    Admin: [Address], EmergencyAdmin: [Address], RewardsAdmin: [Address],
+    OperationsAdmin: [Address], PauseAdmin: [Address], EmergencyPauseAdmin: [Address]
+}
 pub fn get_privileged_addrs() -> [Symbol: [Address]] {
     bump()
-    let a = read owner else RoleNotFound
-    let m = put([:] as [Symbol: [Address]],'Admin',[a])
-    let empty: [Address] = []
-    let e = put(m,'EmergencyAdmin',if exists emergency { [read emergency else RoleNotFound] } else { empty })
-    let r = put(e,'RewardsAdmin',if exists rewards_admin_id { [read rewards_admin_id else RoleNotFound] } else { empty })
-    let o = put(r,'OperationsAdmin',if exists operations { [read operations else RoleNotFound] } else { empty })
-    let p = put(o,'PauseAdmin',if exists pause { [read pause else RoleNotFound] } else { empty })
-    return put(p,'EmergencyPauseAdmin',read stoppers ?? [] as [Address])
+    // A record is a map from its field names, built in one step.
+    return interop::values(Holders(
+        Admin: [read owner else RoleNotFound],
+        EmergencyAdmin: holder(read emergency),
+        RewardsAdmin: holder(read rewards_admin_id),
+        OperationsAdmin: holder(read operations),
+        PauseAdmin: holder(read pause),
+        EmergencyPauseAdmin: read stoppers ?? []
+    ))[0] as [Symbol: [Address]]
 }
 fn operate(admin: Address) {
     auth admin

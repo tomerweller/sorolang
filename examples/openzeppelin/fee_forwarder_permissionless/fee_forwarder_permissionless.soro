@@ -1,31 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/fee-forwarder-permissionless
 contract FeeForwarder {
-    /// Errors that can occur in fee abstraction operations.
-    errors FeeAbstractionError {
-        /// The fee token is not allowed
-        FeeTokenNotAllowed = 5000,
-        /// The fee token has been already allowed
-        FeeTokenAlreadyAllowed = 5001,
-        /// The amount of allowed tokens reached `u32::MAX`
-        TokenCountOverflow = 5002,
-        /// The fee amount exceeds the maximum allowed
-        InvalidFeeBounds = 5003,
-        /// No tokens available to sweep
-        NoTokensToSweep = 5004,
-        /// User address is current contract
-        InvalidUser = 5005,
-        /// Expiration ledger is passed
-        InvalidExpirationLedger = 5006
-    }
-    /// Event emitted when a fee is collected from a user.
-    event FeeCollected('fee_collected') { topic user: Address, topic recipient: Address, token: Address, amount: i128 }
-    /// Event emitted when a call is forwarded to a target contract.
-    event ForwardExecuted('forward_executed') { topic user: Address, topic target_contract: Address, target_fn: Symbol, target_args: [Any] }
-    use "stellar/token"
-    fn pay(token: Address, recipient: Address, amount: i128) {
-        call Token(token).transfer(self, recipient, amount)
-    }
+    use "openzeppelin/fee_abstraction"
     /// This function can be invoked only with authorizatons from both sides:
     /// user and relayer.
     pub fn forward(fee_token: Address, fee_amount: i128, max_fee_amount: i128,
@@ -39,9 +15,9 @@ contract FeeForwarder {
         check fee_amount > 0i128 && fee_amount <= max_fee_amount else InvalidFeeBounds
         call Token(fee_token).approve(user, self, max_fee_amount, expiration_ledger)
         call Token(fee_token).transfer_from(self, user, self, max_fee_amount)
-        if relayer != self { pay(fee_token, relayer, fee_amount) }
+        if relayer != self { call Token(fee_token).transfer(self, relayer, fee_amount) }
         let remaining = max_fee_amount - fee_amount
-        if remaining > 0i128 { pay(fee_token, user, remaining) }
+        if remaining > 0i128 { call Token(fee_token).transfer(self, user, remaining) }
         emit FeeCollected(user, relayer, fee_token, fee_amount)
         let result = interop::invoke(target_contract, target_fn, target_args)
         emit ForwardExecuted(user, target_contract, target_fn, target_args)

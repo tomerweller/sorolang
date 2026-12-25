@@ -1,0 +1,116 @@
+test "the constructor credits the initial supply" {
+    let admin = address(1)
+    assert init(admin, 1000i128) == unit
+    assert events == [Mint(admin, 1000i128)]
+    assert name() == "Soro Dollar"
+    assert symbol() == "SRD"
+    assert decimals() == 7
+    assert total_supply() == 1000i128
+    assert balance(admin) == 1000i128
+    assert balance(address(2)) == 0i128
+}
+
+test "transfers move balances and need the sender's authorization" {
+    let alice = address(1)
+    let bob = address(2)
+    init(alice, 1000i128)
+    mock auth
+    assert transfer(alice, bob, 250i128) == unit
+    assert auths == [alice authorizes self.transfer(alice, bob, 250i128)]
+    assert transfer(alice, alice, 750i128) == unit
+    assert balance(alice) == 750i128
+    assert balance(bob) == 250i128
+    assert total_supply() == 1000i128
+    assert transfer(alice, bob, 751i128) fails Insufficient
+    assert transfer(alice, bob, -1i128) fails Negative
+    deny auth
+    assert fails(transfer(alice, bob, 1i128)) != unit
+    assert balance(bob) == 250i128
+}
+
+// A muxed address carries an ID that only the transfer event reports.
+test "a transfer event includes the recipient's ID only when there is one" {
+    let alice = address(1)
+    let bob = address(2)
+    init(alice, 1000i128)
+    mock auth
+    assert transfer(alice, bob, 5i128) == unit
+    assert events == [event(self, ['transfer', alice, bob], ['amount': 5i128])]
+    // Muxed account ID 42 and its underlying Ed25519 account.
+    let muxed = xdr("0000001200000002000000000000002a0000000000000000000000000000000000000000000000000000000000000004")
+    let account = xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")
+    assert transfer(alice, muxed, 7i128) == unit
+    assert events == [event(self, ['transfer', alice, account], ['amount': 7i128, 'to_muxed_id': 42u64])]
+    assert balance(account) == 7i128
+}
+
+test "an allowance lasts through its expiration ledger" {
+    let alice = address(1)
+    let bob = address(2)
+    let carol = address(3)
+    init(alice, 1000i128)
+    mock auth
+    ledger(sequence: 100, timestamp: 0u64)
+    assert approve(alice, bob, 500i128, 110) == unit
+    assert auths == [alice authorizes self.approve(alice, bob, 500i128, 110)]
+    assert events == [event(self, ['approve', alice, bob], (500i128, 110))]
+    assert transfer_from(bob, alice, carol, 100i128) == unit
+    assert auths == [bob authorizes self.transfer_from(bob, alice, carol, 100i128)]
+    assert events == [event(self, ['transfer', alice, carol], ['amount': 100i128])]
+    assert allowance(alice, bob) == 400i128
+    assert transfer_from(bob, alice, carol, 401i128) fails Insufficient
+    assert transfer_from(bob, alice, carol, -1i128) fails Negative
+    ledger(sequence: 110, timestamp: 0u64)
+    assert allowance(alice, bob) == 400i128
+    ledger(sequence: 111, timestamp: 0u64)
+    assert allowance(alice, bob) == 0i128
+    assert transfer_from(bob, alice, carol, 1i128) fails Expired
+    assert burn_from(bob, alice, 1i128) fails Expired
+    assert balance(carol) == 100i128
+}
+
+test "an approval can clear an allowance but not grant an expired one" {
+    let alice = address(1)
+    let bob = address(2)
+    init(alice, 1000i128)
+    mock auth
+    ledger(sequence: 100, timestamp: 0u64)
+    assert approve(alice, bob, 5i128, 99) fails Expired
+    assert approve(alice, bob, -1i128, 110) fails Negative
+    assert approve(alice, bob, 5i128, 110) == unit
+    assert approve(alice, bob, 0i128, 0) == unit
+    assert allowance(alice, bob) == 0i128
+    assert transfer_from(address(3), alice, bob, 1i128) fails Insufficient
+}
+
+test "burning lowers the supply" {
+    let alice = address(1)
+    let bob = address(2)
+    init(alice, 1000i128)
+    mock auth
+    assert burn(alice, 100i128) == unit
+    assert auths == [alice authorizes self.burn(alice, 100i128)]
+    assert events == [event(self, ['burn', alice], 100i128)]
+    assert approve(alice, bob, 50i128, 100) == unit
+    assert burn_from(bob, alice, 30i128) == unit
+    assert auths == [bob authorizes self.burn_from(bob, alice, 30i128)]
+    assert events == [event(self, ['burn', alice], 30i128)]
+    assert allowance(alice, bob) == 20i128
+    assert balance(alice) == 870i128
+    assert total_supply() == 870i128
+    assert burn(alice, 871i128) fails Insufficient
+}
+
+test "only the owner can mint" {
+    let admin = address(1)
+    let alice = address(2)
+    init(admin, 0i128)
+    assert fails(mint(alice, 5i128)) != unit
+    mock auth
+    assert mint(alice, 5i128) == unit
+    assert auths == [admin authorizes self.mint(alice, 5i128)]
+    assert events == [event(self, ['mint', alice], 5i128)]
+    assert mint(alice, -1i128) fails Negative
+    assert balance(alice) == 5i128
+    assert total_supply() == 5i128
+}

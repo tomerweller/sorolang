@@ -1,96 +1,102 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/liquidity_pool
 contract Pool {
     use "stellar/token"
-    instance x: Address key ['TokenA']
-    instance y: Address key ['TokenB']
-    instance total: i128 key ['TotalShares']
-    instance ra: i128 key ['ReserveA']
-    instance rb: i128 key ['ReserveB']
+    instance asset_a: Address key ['TokenA']
+    instance asset_b: Address key ['TokenB']
+    instance total_shares: i128 key ['TotalShares']
+    instance reserve_a: i128 key ['ReserveA']
+    instance reserve_b: i128 key ['ReserveB']
     persistent shares[user: Address]: i128 key ['Shares', user]
 
     init(token_a: Address, token_b: Address) {
         check token_a < token_b else trap
-        write x = token_a
-        write y = token_b
-        write total = 0i128
-        write ra = 0i128
-        write rb = 0i128
+        write asset_a = token_a
+        write asset_b = token_b
+        write total_shares = 0i128
+        write reserve_a = 0i128
+        write reserve_b = 0i128
     }
     pub view fn balance_shares(user: Address) -> i128 { return read shares[user] ?? 0i128 }
-    pub view fn get_rsrvs() -> (i128,i128) { return (read ra else trap, read rb else trap) }
+    pub view fn get_rsrvs() -> (i128,i128) { return (read reserve_a else trap, read reserve_b else trap) }
     view fn min(a: i128, b: i128) -> i128 { return if a < b { a } else { b } }
 
     pub fn deposit(to: Address, desired_a: i128, min_a: i128, desired_b: i128, min_b: i128) {
         auth to
-        let a = read ra else trap
-        let b = read rb else trap
+        let a = read reserve_a else trap
+        let b = read reserve_b else trap
+        // The first deposit sets the price. Later ones keep the ratio of the
+        // reserves: all of A with the B it needs, or else all of B.
         let first = a == 0i128 && b == 0i128
-        let quote = if first { desired_b } else { desired_a * b / a }
-        let take_a = if quote <= desired_b { desired_a } else { desired_b * a / b }
-        let take_b = min(quote, desired_b)
-        check first || (if quote <= desired_b { take_b >= min_b } else { take_a <= desired_a && take_a >= min_a }) else trap
+        let needed_b = if first { desired_b } else { desired_a * b / a }
+        let use_all_a = needed_b <= desired_b
+        let take_a = if use_all_a { desired_a } else { desired_b * a / b }
+        let take_b = min(needed_b, desired_b)
+        check first || (if use_all_a { take_b >= min_b } else { take_a <= desired_a && take_a >= min_a }) else trap
         check take_a > 0i128 && take_b > 0i128 else trap
-        let left = read x else trap
-        let right = read y else trap
+        let left = read asset_a else trap
+        let right = read asset_b else trap
         call Token(left).transfer(to, self, take_a)
         call Token(right).transfer(to, self, take_b)
-        let ca = call Token(left).balance(self)
-        let cb = call Token(right).balance(self)
-        let old = read total else trap
-        let next = if first { sqrt(ca * cb) } else { min(ca * old / a, cb * old / b) }
+        let balance_a = call Token(left).balance(self)
+        let balance_b = call Token(right).balance(self)
+        let old = read total_shares else trap
+        let next = if first { sqrt(balance_a * balance_b) } else { min(balance_a * old / a, balance_b * old / b) }
         write shares[to] = balance_shares(to) + (next - old)
-        write total = next
-        write ra = ca
-        write rb = cb
+        write total_shares = next
+        write reserve_a = balance_a
+        write reserve_b = balance_b
     }
 
+    // One side of the constant product, scaled by 1,000. The 0.3% fee keeps
+    // that share of an incoming amount from counting towards the product.
     view fn factor(balance: i128, reserve: i128, out: i128) -> i128 {
         let delta = balance - reserve - out
         return 1000i128 * reserve + (if delta > 0i128 { 997i128 } else { 1000i128 }) * delta
     }
+    // Buys exactly `out` of token A or B, paying at most `in_max` of the other.
     pub fn swap(to: Address, buy_a: bool, out: i128, in_max: i128) {
         auth to
-        let a = read ra else trap
-        let b = read rb else trap
+        let a = read reserve_a else trap
+        let b = read reserve_b else trap
         let sell = if buy_a { b } else { a }
         let buy = if buy_a { a } else { b }
         check out > 0i128 && out < buy else trap
         let cost = sell * out * 1000i128 / ((buy - out) * 997i128) + 1i128
         check cost <= in_max else trap
-        let left = read x else trap
-        let right = read y else trap
+        let left = read asset_a else trap
+        let right = read asset_b else trap
         call Token(if buy_a { right } else { left }).transfer(to, self, cost)
-        let ca = call Token(left).balance(self)
-        let cb = call Token(right).balance(self)
-        let oa = if buy_a { out } else { 0i128 }
-        let ob = if buy_a { 0i128 } else { out }
-        check factor(ca,a,oa) * factor(cb,b,ob) >= (1000i128 * a) * (1000i128 * b) else trap
+        let balance_a = call Token(left).balance(self)
+        let balance_b = call Token(right).balance(self)
+        let out_a = if buy_a { out } else { 0i128 }
+        let out_b = if buy_a { 0i128 } else { out }
+        check factor(balance_a, a, out_a) * factor(balance_b, b, out_b) >= (1000i128 * a) * (1000i128 * b) else trap
         call Token(if buy_a { left } else { right }).transfer(self, to, out)
-        let next_a = ca - oa
-        let next_b = cb - ob
+        let next_a = balance_a - out_a
+        let next_b = balance_b - out_b
         check next_a > 0i128 && next_b > 0i128 else trap
-        write ra = next_a
-        write rb = next_b
+        write reserve_a = next_a
+        write reserve_b = next_b
     }
 
     pub fn withdraw(to: Address, share_amount: i128, min_a: i128, min_b: i128) -> (i128,i128) {
         auth to
         let owned = balance_shares(to)
         check share_amount > 0i128 && owned >= share_amount else trap
-        let left = read x else trap
-        let right = read y else trap
-        let ca = call Token(left).balance(self)
-        let cb = call Token(right).balance(self)
-        let old = read total else trap
-        let oa = ca * share_amount / old
-        let ob = cb * share_amount / old
-        check oa >= min_a && ob >= min_b else trap
+        let left = read asset_a else trap
+        let right = read asset_b else trap
+        let balance_a = call Token(left).balance(self)
+        let balance_b = call Token(right).balance(self)
+        let total = read total_shares else trap
+        let out_a = balance_a * share_amount / total
+        let out_b = balance_b * share_amount / total
+        check out_a >= min_a && out_b >= min_b else trap
         write shares[to] = owned - share_amount
-        write total = old - share_amount
-        call Token(left).transfer(self, to, oa)
-        call Token(right).transfer(self, to, ob)
-        write ra = ca - oa
-        write rb = cb - ob
-        return (oa, ob)
+        write total_shares = total - share_amount
+        call Token(left).transfer(self, to, out_a)
+        call Token(right).transfer(self, to, out_b)
+        write reserve_a = balance_a - out_a
+        write reserve_b = balance_b - out_b
+        return (out_a, out_b)
     }
 }

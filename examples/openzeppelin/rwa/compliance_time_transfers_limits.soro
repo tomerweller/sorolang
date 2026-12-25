@@ -4,7 +4,7 @@ contract TimeTransfersLimits {
     use "openzeppelin/compliance_time_transfers_limits"
     use "openzeppelin/access_control"
     init(admin: Address, manager: Address) {
-        roles.init(admin, [manager], ['manager'], [] as [Address])
+        roles.init(admin, [manager], ['manager'], [])
     }
     fn authorize(operator: Address) {
         check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized

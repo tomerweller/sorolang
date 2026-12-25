@@ -27,6 +27,7 @@ contract OzFungible {
     event MuxedTransfer('transfer') { topic from: Address, topic to: Address, to_muxed_id: u64?, amount: i128 }
     const MAX_AMOUNT = 170141183460469231731687303715884105727i128
     group SEP41 { allowance, approve, balance, transfer, transfer_from, burn, burn_from, decimals, name, symbol }
+    group TokenOperations { set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked, issue_shares, redeem_shares, move_authorized }
     struct Metadata { decimals: u32, name: String, symbol: String }
     struct AllowanceKey { owner: Address, spender: Address }
     struct AllowanceData { amount: i128, live_until_ledger: u32 }
@@ -118,12 +119,17 @@ contract OzFungible {
     pub view fn allowance(owner: Address, spender: Address) -> i128 {
         return read(AllowanceKey(owner: owner, spender: spender)).amount
     }
-    fn renew(key: AllowanceKey, ttl: u32) { extend grants[key] to ttl threshold ttl }
-    fn grant(key: AllowanceKey, amount: i128, expiry: u32) {
+    // Returns the stored entry, which doubles as the approve event data.
+    fn grant(key: AllowanceKey, amount: i128, expiry: u32) -> AllowanceData {
         check amount >= 0i128 else LessThanZero
         check expiry <= max_live_until_ledger && (amount == 0i128 || expiry >= ledger_sequence) else InvalidLiveUntilLedger
-        write grants[key] = AllowanceData(amount: amount, live_until_ledger: expiry)
-        if amount > 0i128 { renew(key, expiry - ledger_sequence) }
+        let saved = AllowanceData(amount: amount, live_until_ledger: expiry)
+        write grants[key] = saved
+        if amount > 0i128 {
+            let ttl = expiry - ledger_sequence
+            extend grants[key] to ttl threshold ttl
+        }
+        return saved
     }
     /// Sets the amount of tokens a `spender` is allowed to spend on behalf of
     /// an `owner`. Overrides any existing allowance set between `spender` and
@@ -151,8 +157,8 @@ contract OzFungible {
     /// * data - `[amount: i128, live_until_ledger: u32]`
     pub fn approve(owner: Address, spender: Address, amount: i128, live_until_ledger: u32) {
         auth owner
-        grant(AllowanceKey(owner: owner, spender: spender), amount, live_until_ledger)
-        emit(topics: ['approve', owner, spender], data: AllowanceData(amount: amount, live_until_ledger: live_until_ledger))
+        let saved = grant(AllowanceKey(owner: owner, spender: spender), amount, live_until_ledger)
+        emit(topics: ['approve', owner, spender], data: saved)
     }
     fn spend(spender: Address, from: Address, amount: i128) {
         auth spender
@@ -163,7 +169,7 @@ contract OzFungible {
         let key = AllowanceKey(owner: from, spender: spender)
         let g = read(key)
         check amount <= g.amount else InsufficientAllowance
-        if amount > 0i128 { grant(key, g.amount - amount, g.live_until_ledger) }
+        if amount > 0i128 { _ = grant(key, g.amount - amount, g.live_until_ledger) }
         debit(from, amount)
     }
     // Vault entry points authenticate the operator and emit Deposit/Withdraw
@@ -173,20 +179,14 @@ contract OzFungible {
         credit(receiver, shares)
     }
     pub fn redeem_shares(owner: Address, operator: Address, shares: i128) {
-        _ = if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
+        if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
         decrease(shares)
     }
     // The composing contract authenticates first, then runs its compliance
     // hook between the ledger update and the transfer event.
     pub fn move_authorized(from: Address, to: Address, amount: i128, spender: Address?) {
-        _ = if is_some(spender) { spend_authorized((require spender else trap), from, amount) } else { debit(from, amount) }
+        _ = match spender { Some(s) => spend_authorized(s, from, amount), None => debit(from, amount) }
         credit(to, amount)
-    }
-    fn plain(from: Address, to: Address, amount: i128) {
-        emit(topics: ['transfer', from, to], data: amount)
-    }
-    fn muxed(from: Address, to: Address, amount: i128, id: u64?) {
-        emit(topics: ['transfer', from, to], data: Payment(amount: amount, to_muxed_id: id))
     }
     /// Transfers `amount` of tokens from `from` to `to`.
     ///
@@ -215,7 +215,9 @@ contract OzFungible {
         let dest = address(to)
         credit(dest, amount)
         let id = muxed_id(to)
-        if !is_some(id) { plain(from, dest, amount) } else { muxed(from, dest, amount, id) }
+        if is_some(id) {
+            emit(topics: ['transfer', from, dest], data: Payment(amount: amount, to_muxed_id: id))
+        } else { emit(topics: ['transfer', from, dest], data: amount) }
     }
     /// Transfers `amount` of tokens from `from` to `to` using the
     /// allowance mechanism. `amount` is then deducted from `spender`
@@ -245,7 +247,7 @@ contract OzFungible {
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(spender, from, amount)
         credit(to, amount)
-        plain(from, to, amount)
+        emit(topics: ['transfer', from, to], data: amount)
     }
     // An absent supply means zero, including between upgrade and migration.
     // Base tokens without the TotalSupply extension opt out explicitly.

@@ -3,9 +3,7 @@
 // overflowing when the final triangular number still fits in u32.
 contract Triangular {
     pub view fn sum(count: u32) -> u32 {
-        let half = count / 2
-        return if count == 0 { 0 } else {
-            if half * 2 == count { half * (count - 1) } else { half * count }
-        }
+        if count == 0 { return 0 }
+        return if count % 2 == 0 { count / 2 * (count - 1) } else { count / 2 * count }
     }
 }

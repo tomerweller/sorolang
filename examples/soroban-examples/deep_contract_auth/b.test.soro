@@ -1,0 +1,13 @@
+test "B checks the authorizer and passes the same address to C" {
+    let alice = address(1)
+    let c = address(2)
+    mock auth
+    mock call C(c).authorized_fn_c(alice) => unit
+    assert authorized_fn_b(alice, c) == unit
+    assert auths == [alice authorizes self.authorized_fn_b(alice, c)]
+}
+
+test "B rejects an address that has not authorized the call" {
+    deny auth
+    assert fails(authorized_fn_b(address(1), address(2))) != unit
+}

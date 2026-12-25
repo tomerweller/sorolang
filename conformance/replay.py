@@ -168,11 +168,16 @@ def policy_tests(tree, crate, binary, policy, client):
     if source.count(registration) != source.count("#[test]"):
         raise SystemExit(f"{policy}: unexpected test fixture")
     if policy == "weighted_threshold":
-        # The package also tests a non-exported helper. Expose it only for
+        # The package also tests a non-exported helper. Add it only for
         # those tests, leaving the measured production ABI untouched.
         helper = crate / "helper.soro"
-        helper.write_text(binary.with_suffix(".soro").read_text().replace(
-            "    fn calculate_weight(", "    pub fn calculate_weight("))
+        contract = binary.with_suffix(".soro").read_text()
+        if contract.count("    pub fn enforce(") != 1:
+            raise SystemExit("weighted_threshold: cannot add the test helper")
+        helper.write_text(contract.replace("    pub fn enforce(", """    pub fn calculate_weight(signers: [Signer], context_rule: ContextRule, smart_account: Address) -> u32 {
+        return total_weight(signers, get_signer_weights(context_rule, smart_account))
+    }
+    pub fn enforce("""))
         run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
         source = source.replace("policies::weighted_threshold::*", "policies::weighted_threshold::WeightedThresholdAccountParams")
     elif policy == "spending_limit":

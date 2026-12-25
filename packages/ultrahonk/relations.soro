@@ -6,8 +6,7 @@ view fn fifth(x: u256) -> u256 {
     return bn_fr_mul(x, bn_fr_mul(xx, xx))
 }
 view fn range_term(x: u256) -> u256 {
-    let r = bn_fr_mul(bn_fr_mul(bn_fr_mul(x, bn_fr_sub(x, 1u256)), bn_fr_sub(x, 2u256)), bn_fr_sub(x, 3u256))
-    return r
+    return bn_fr_mul(bn_fr_mul(bn_fr_mul(x, bn_fr_sub(x, 1u256)), bn_fr_sub(x, 2u256)), bn_fr_sub(x, 3u256))
 }
 view fn relations(p: [u256], a: [u256], eta: u256, eta2: u256, eta3: u256, beta: u256, gamma: u256, delta: u256, domain: u256) -> u256 {
     let qm = get(p, 0)
@@ -51,7 +50,7 @@ view fn relations(p: [u256], a: [u256], eta: u256, eta2: u256, eta3: u256, beta:
     let w4shift = get(p, 38)
     let zpermshift = get(p, 39)
     // Arithmetic
-    let nh = from_be(bytes(hex("183227397098d014dc2822db40c0ac2e9419f4243cdcb848a1f0fac9f8000000")))
+    let nh = 0x183227397098d014dc2822db40c0ac2e9419f4243cdcb848a1f0fac9f8000000u256
     let base = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(bn_fr_mul(bn_fr_mul(bn_fr_mul(bn_fr_sub(qarith, 3u256), qm), wr), wl), nh), bn_fr_mul(ql, wl)), bn_fr_mul(qr, wr)), bn_fr_mul(qo, wo)), bn_fr_mul(q4, w4)), qc)
     let r0 = bn_fr_mul(bn_fr_add(base, bn_fr_mul(bn_fr_sub(qarith, 1u256), w4shift)), qarith)
     let r1 = bn_fr_mul(bn_fr_mul(bn_fr_mul(bn_fr_add(bn_fr_sub(bn_fr_add(wl, w4), wlshift), qm), bn_fr_sub(qarith, 2u256)), bn_fr_sub(qarith, 1u256)), qarith)
@@ -80,7 +79,7 @@ view fn relations(p: [u256], a: [u256], eta: u256, eta2: u256, eta3: u256, beta:
     let r10 = bn_fr_mul(bn_fr_add(bn_fr_mul(xa, bn_fr_sub(1u256, qm)), bn_fr_mul(xd, qm)), qelliptic)
     let r11 = bn_fr_mul(bn_fr_add(bn_fr_mul(ya, bn_fr_sub(1u256, qm)), bn_fr_mul(yd, qm)), qelliptic)
     // Auxiliary: non-native arithmetic, limb accumulators, ROM and RAM
-    let limb = from_be(bytes(hex("0000000000000000000000000000000000000000000000100000000000000000")))
+    let limb = 0x100000000000000000u256
     let cross = bn_fr_add(bn_fr_mul(wl, wrshift), bn_fr_mul(wlshift, wr))
     let subprod = bn_fr_add(bn_fr_mul(limb, cross), bn_fr_mul(wlshift, wrshift))
     let gate2 = bn_fr_mul(bn_fr_add(bn_fr_sub(bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(wl, w4), bn_fr_mul(wr, wo)), woshift), limb), w4shift), cross), q4)
@@ -113,10 +112,10 @@ view fn relations(p: [u256], a: [u256], eta: u256, eta2: u256, eta3: u256, beta:
     let r20 = bn_fr_mul(bn_fr_sub(bn_fr_add(t2, v4), woshift), qposeidon2external)
     let r21 = bn_fr_mul(bn_fr_sub(v4, w4shift), qposeidon2external)
     let usum = bn_fr_add(bn_fr_add(bn_fr_add(u1, wr), wo), w4)
-    let r22 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(u1, from_be(bytes(hex("10dc6e9c006ea38b04b1e03b4bd9490c0d03f98929ca1d7fb56821fd19d3b6e7")))), usum), wlshift), qposeidon2internal)
-    let r23 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(wr, from_be(bytes(hex("0c28145b6a44df3e0149b3d0a30b3bb599df9756d4dd9b84a86b38cfb45a740b")))), usum), wrshift), qposeidon2internal)
-    let r24 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(wo, from_be(bytes(hex("00544b8338791518b2c7645a50392798b21f75bb60e3596170067d00141cac15")))), usum), woshift), qposeidon2internal)
-    let r25 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(w4, from_be(bytes(hex("222c01175718386f2e2e82eb122789e352e105a3b8fa852613bc534433ee428b")))), usum), w4shift), qposeidon2internal)
+    let r22 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(u1, 0x10dc6e9c006ea38b04b1e03b4bd9490c0d03f98929ca1d7fb56821fd19d3b6e7u256), usum), wlshift), qposeidon2internal)
+    let r23 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(wr, 0x0c28145b6a44df3e0149b3d0a30b3bb599df9756d4dd9b84a86b38cfb45a740bu256), usum), wrshift), qposeidon2internal)
+    let r24 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(wo, 0x00544b8338791518b2c7645a50392798b21f75bb60e3596170067d00141cac15u256), usum), woshift), qposeidon2internal)
+    let r25 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(w4, 0x222c01175718386f2e2e82eb122789e352e105a3b8fa852613bc534433ee428bu256), usum), w4shift), qposeidon2internal)
     // Only the lookup balance (5) is summed without the gate separator.
     let batch0 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(r0, bn_fr_mul(r1, get(a, 0))), bn_fr_mul(r2, get(a, 1))), bn_fr_mul(r3, get(a, 2))), bn_fr_mul(r4, get(a, 3)))
     let batch5 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r6, get(a, 5)), bn_fr_mul(r7, get(a, 6))), bn_fr_mul(r8, get(a, 7))), bn_fr_mul(r9, get(a, 8)))
@@ -124,6 +123,5 @@ view fn relations(p: [u256], a: [u256], eta: u256, eta2: u256, eta3: u256, beta:
     let batch15 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r15, get(a, 14)), bn_fr_mul(r16, get(a, 15))), bn_fr_mul(r17, get(a, 16))), bn_fr_mul(r18, get(a, 17))), bn_fr_mul(r19, get(a, 18)))
     let batch20 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r20, get(a, 19)), bn_fr_mul(r21, get(a, 20))), bn_fr_mul(r22, get(a, 21))), bn_fr_mul(r23, get(a, 22))), bn_fr_mul(r24, get(a, 23)))
     let batch25 = bn_fr_mul(r25, get(a, 24))
-    let result = bn_fr_add(bn_fr_mul(domain, bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(batch0, batch5), batch10), batch15), batch20), batch25)), bn_fr_mul(r5, get(a, 4)))
-    return result
+    return bn_fr_add(bn_fr_mul(domain, bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(batch0, batch5), batch10), batch15), batch20), batch25)), bn_fr_mul(r5, get(a, 4)))
 }

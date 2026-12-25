@@ -11,6 +11,9 @@ record TokenMetadata { decimal: u32, name: String, symbol: String }
 record AllowanceDataKey { from: Address, spender: Address }
 record AllowanceValue { amount: i128, expiration_ledger: u32 }
 pub union DataKey { Allowance(AllowanceDataKey), Balance(Address), Votes(Address), VotesCheck(Address), Delegate(Address) }
+// Balances, votes and delegates last 120 days, renewed in the last 110.
+const ENTRY_TTL = 2073600
+const ENTRY_THRESHOLD = 1900800
 instance initialized: bool key 'IsInit'
 instance gov: Address key 'GOV'
 instance metadata: TokenMetadata key 'METADATA'
@@ -30,12 +33,12 @@ pub view fn name() -> String { return (read metadata else trap).name }
 pub view fn symbol() -> String { return (read metadata else trap).symbol }
 fn supply_word() -> u128 {
     let stored = read supply
-    if is_some(stored) { extend supply to 2073600 threshold 1900800 }
+    if is_some(stored) { extend supply to ENTRY_TTL threshold ENTRY_THRESHOLD }
     return stored ?? 0u128
 }
 fn vote_word(account: Address) -> u128 {
     let stored = read power[account]
-    if is_some(stored) { extend power[account] to 2073600 threshold 1900800 }
+    if is_some(stored) { extend power[account] to ENTRY_TTL threshold ENTRY_THRESHOLD }
     return stored ?? 0u128
 }
 pub fn balance(id: Address) -> i128 {
@@ -44,27 +47,28 @@ pub fn balance(id: Address) -> i128 {
 }
 fn read_balance(id: Address) -> i128 {
     let stored = read holdings[id]
-    if is_some(stored) { extend holdings[id] to 2073600 threshold 1900800 }
+    if is_some(stored) { extend holdings[id] to ENTRY_TTL threshold ENTRY_THRESHOLD }
     return stored ?? 0i128
 }
 pub fn get_votes(account: Address) -> i128 { bump(); return units(vote_word(account)) }
 pub fn total_supply() -> i128 { bump(); return units(supply_word()) }
-pub fn get_delegate(account: Address) -> Address {
-    bump()
+pub fn get_delegate(account: Address) -> Address { bump(); return read_delegate(account) }
+fn read_delegate(account: Address) -> Address {
     let stored = read delegates[account]
-    if is_some(stored) { extend delegates[account] to 2073600 threshold 1900800 }
+    if is_some(stored) { extend delegates[account] to ENTRY_TTL threshold ENTRY_THRESHOLD }
     return stored ?? account
 }
-fn adjust(account: Address, delta: i128) {
-    let old = vote_word(account)
+// Entries that are written below are renewed there, not when read.
+fn adjust(dates: [u32]?, account: Address, delta: i128) {
+    let old = read power[account] ?? 0u128
     let before = units(old)
     let after = before+delta
     check after >= 0i128 else InsufficientVotesError
     write power[account] = pack(after)
-    extend power[account] to 2073600 threshold 1900800
-    if exists sequences {
+    extend power[account] to ENTRY_TTL threshold ENTRY_THRESHOLD
+    if is_some(dates) {
         let items = read unit_history[account] ?? [] as [u128]
-        let next = checkpoint(items,old)
+        let next = checkpoint(require dates else trap,items,old)
         if items != next {
             write unit_history[account] = next
             extend unit_history[account] to 259200 threshold 259200
@@ -74,42 +78,49 @@ fn adjust(account: Address, delta: i128) {
 }
 fn move_votes(from: Address, to: Address, amount: i128) {
     if from != to && amount > 0i128 {
-        adjust(from,0i128-amount)
-        adjust(to,amount)
+        let dates = read sequences
+        adjust(dates,from,-amount)
+        adjust(dates,to,amount)
     }
 }
 pub fn delegate(account: Address, delegatee: Address) {
     auth account
-    let old = get_delegate(account)
+    bump()
+    let old = read delegates[account] ?? account
     check old != delegatee else InvalidDelegateeError
     write delegates[account] = delegatee
-    extend delegates[account] to 2073600 threshold 1900800
-    move_votes(old,delegatee,balance(account))
+    extend delegates[account] to ENTRY_TTL threshold ENTRY_THRESHOLD
+    move_votes(old,delegatee,read_balance(account))
     emit(topics: ['delegate',account,delegatee],data: old)
 }
 fn store_balance(id: Address, n: i128) {
     write holdings[id] = n
-    extend holdings[id] to 2073600 threshold 1900800
+    extend holdings[id] to ENTRY_TTL threshold ENTRY_THRESHOLD
 }
 fn change(user: Address, delta: i128) {
     if delta != 0i128 {
-        let b = read_balance(user)
-        check delta >= 0i128 || b >= 0i128-delta else BalanceError
-        let old = supply_word()
+        let b = read holdings[user] ?? 0i128
+        check delta >= 0i128 || b >= -delta else BalanceError
+        let old = read supply ?? 0u128
         let n = units(old)
         accrue(user,b,n)
-        check delta <= 170141183460469231731687303715884105727i128-n else OverflowError
-        write supply = pack(n+delta)
-        extend supply to 2073600 threshold 1900800
-        if exists sequences {
-            let items = read supply_history ?? [] as [u128]
-            let next = checkpoint(items,old)
-            if items != next {
-                write supply_history = next
-                extend supply_history to 259200 threshold 259200
-            }
-        }
-        adjust(get_delegate(user),delta)
-        store_balance(user,b+delta)
+        apply(user,b,old,n,delta)
     }
+}
+// `b`, `old` and `n` are the balance, supply word and supply before the change.
+fn apply(user: Address, b: i128, old: u128, n: i128, delta: i128) {
+    check delta <= 170141183460469231731687303715884105727i128-n else OverflowError
+    write supply = pack(n+delta)
+    extend supply to ENTRY_TTL threshold ENTRY_THRESHOLD
+    let dates = read sequences
+    if is_some(dates) {
+        let items = read supply_history ?? [] as [u128]
+        let next = checkpoint(require dates else trap,items,old)
+        if items != next {
+            write supply_history = next
+            extend supply_history to 259200 threshold 259200
+        }
+    }
+    adjust(dates,read_delegate(user),delta)
+    store_balance(user,b+delta)
 }

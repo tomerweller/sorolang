@@ -1,8 +1,11 @@
 contract Token {
     group SEP41 { allowance, approve, balance, transfer, transfer_from, burn, burn_from, decimals, name, symbol }
     struct Grant { amount: i128, expires: u32 }
-    struct Payment { amount: i128, to_muxed_id: u64? }
-    struct PlainPayment { amount: i128 }
+    event Approve('approve') vec { topic from: Address, topic spender: Address, amount: i128, live_until_ledger: u32 }
+    event Mint('mint') single { topic to: Address, amount: i128 }
+    event Burn('burn') single { topic from: Address, amount: i128 }
+    // to_muxed_id is left out of the event when the recipient has no ID.
+    event Transfer('transfer') { topic from: Address, topic to: Address, amount: i128, to_muxed_id: u64? }
     errors { Expired = 3, Insufficient = 2, Negative = 1, Unauthorized = 4 }
 
     instance owner: Address
@@ -31,7 +34,7 @@ contract Token {
         check amount >= 0i128 else Negative
         check amount == 0i128 || live_until_ledger >= ledger_sequence else Expired
         write grants[from, spender] = Grant(amount: amount, expires: live_until_ledger)
-        emit(topics: ['approve', from, spender], data: (amount, live_until_ledger))
+        emit Approve(from, spender, amount, live_until_ledger)
     }
 
     fn spend(spender: Address, from: Address, amount: i128) {
@@ -40,7 +43,7 @@ contract Token {
         let grant = read grants[from, spender] else Insufficient
         check grant.expires >= ledger_sequence else Expired
         check grant.amount >= amount else Insufficient
-        write grants[from, spender] = Grant(amount: grant.amount - amount, expires: grant.expires)
+        write grants[from, spender] = Grant(amount: grant.amount - amount, ..grant)
     }
 
     fn debit(from: Address, amount: i128) {
@@ -59,28 +62,19 @@ contract Token {
         auth from
         let recipient = address(to)
         move(from, recipient, amount)
-        let id = muxed_id(to)
-        if !is_some(id) { plain(from, recipient, amount) } else { muxed(from, recipient, amount, id) }
-    }
-
-    fn plain(from: Address, to: Address, amount: i128) {
-        emit(topics: ['transfer', from, to], data: PlainPayment(amount: amount))
-    }
-
-    fn muxed(from: Address, to: Address, amount: i128, id: u64?) {
-        emit(topics: ['transfer', from, to], data: Payment(amount: amount, to_muxed_id: id))
+        emit Transfer(from, recipient, amount, muxed_id(to))
     }
 
     pub fn transfer_from(spender: Address, from: Address, to: Address, amount: i128) {
         spend(spender, from, amount)
         move(from, to, amount)
-        plain(from, to, amount)
+        emit Transfer(from, to, amount, none)
     }
 
     fn destroy(from: Address, amount: i128) {
         debit(from, amount)
         write supply = total_supply() - amount
-        emit(topics: ['burn', from], data: amount)
+        emit Burn(from, amount)
     }
 
     pub fn burn(from: Address, amount: i128) {
@@ -97,7 +91,7 @@ contract Token {
         check amount >= 0i128 else Negative
         write supply = total_supply() + amount
         write balances[to] = balance(to) + amount
-        emit(topics: ['mint', to], data: amount)
+        emit Mint(to, amount)
     }
 
     pub fn mint(to: Address, amount: i128) {

@@ -106,3 +106,14 @@ test "examples/confidential/factory::test::token_is_gated_by_the_allowlist_deplo
     assert invoke_at(address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"), 'register', address(10), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
     assert invoke_at(address("046dc0e0721522c3b827729519ce99c7d82a1c9f16f67a061d0ffbce5f4a9085"), 'confidential_balance', address(10)) == ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"), 'viewing_public_key': hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")]
 }
+
+test "local::unknown configuration keys do not change a token's address" {
+    mock auth
+    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    assert init(wasm_hash("compliant_token.soro"), wasm_hash("allowlist_policy.soro")) == unit
+    let config = ['policy': unit, 'sac_passthrough': false]
+    let extra = ['extra': 1, 'policy': unit, 'sac_passthrough': false]
+    let token = predict_token_address(address(7), address(8), address(4), address(5), config, 0)
+    assert predict_token_address(address(7), address(8), address(4), address(5), extra, 0) == token
+    assert deploy_token(address(7), address(8), address(4), address(5), extra, 0) == token
+}

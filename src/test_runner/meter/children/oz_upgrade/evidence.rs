@@ -314,13 +314,13 @@ impl Journal {
                     "01796c08d10999ac88796a5c68390d7536ea9e1de94f456681959eb24da983c7"
                 );
                 assert_eq!(child.counters, [OZ_TRANSFER, OZ_TRANSFER, SORO_TRANSFER][i]);
-                assert_eq!(roles[i]["costs"][1], [5444903, 5450373, 3597562][i]);
+                assert_eq!(roles[i]["costs"][1], [5444903, 5450373, 3410434][i]);
             }
             // Binds the raw arguments, physical states, TTLs, auth, ordered
             // diagnostics, events and every counter of all three invocations.
             assert_eq!(
                 abi::sha256(&serde_json::to_vec(&roles).unwrap()),
-                "b0820209e26db3fc17e8ea7fb8fd52f238525a2d992ba54dc2a4869fd9ff1382"
+                "366546d1bff9981ec5e9125a3864a8f68061bc23910c01d18feba2fd185008f5"
             );
             json!({"index": 2, "counter": 1, "disposition": "APPROVED_DIFFERENCE"})
         });

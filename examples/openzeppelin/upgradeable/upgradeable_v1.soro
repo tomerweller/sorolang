@@ -5,10 +5,7 @@ contract TokenV1 {
     use "openzeppelin/fungible_burn"
     use "openzeppelin/access_control"
     module token = "openzeppelin/fungible"()
-    policy token {
-        always: issue_shares, redeem_shares, move_authorized
-        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
-    }
+    policy token { always: TokenOperations }
     ///
     export balance from token
     ///
@@ -29,7 +26,7 @@ contract TokenV1 {
     export error FungibleTokenError.MathOverflow from token
     instance legacy: i128 key ['TotalSupply']
     init(admin: Address, initial_supply: i128) {
-        roles.init(admin, [] as [Address], [] as [Symbol], [] as [Address])
+        roles.init(admin, [], [], [])
         token.init()
         token.set_metadata(7, "My Token", "MTK")
         issue_legacy(admin, initial_supply)
@@ -42,9 +39,12 @@ contract TokenV1 {
         write legacy = before + amount
         token.issue_untracked(to, amount)
     }
-    pub fn mint(to: Address, amount: i128, caller: Address) {
-        check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
+    fn only_role(caller: Address, role: Symbol) {
+        check is_some(has_role(caller, role)) else AccessControlError.Unauthorized
         auth caller
+    }
+    pub fn mint(to: Address, amount: i128, caller: Address) {
+        only_role(caller, 'minter')
         issue_legacy(to, amount)
     }
     pub fn burn(from: Address, amount: i128) {
@@ -56,8 +56,7 @@ contract TokenV1 {
         write legacy = total_supply() - amount
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
-        auth operator
+        only_role(operator, 'manager')
         upgrade new_wasm_hash
     }
 }

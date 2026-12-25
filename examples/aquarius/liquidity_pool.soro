@@ -39,22 +39,29 @@ contract LiquidityPool {
     fn publish_pool(r: [u128]) {
         call Plane(get_pools_plane()).update(self,'standard',[get_fee_fraction() as u128],r)
     }
+    struct Info { pool_type: Symbol, fee: u32 }
+    fn announce(tag: Symbol, t: [Address], data: [i128]) {
+        emit(topics: [tag,get(t,0),get(t,1)],data: data)
+    }
     pub view fn get_info() -> [Symbol: Any] {
-        let m = put([:] as [Symbol: Any],'pool_type',get(interop::values(pool_type()),0))
-        return put(m,'fee',get(interop::values(get_fee_fraction()),0))
+        return interop::values(Info(pool_type: pool_type(),fee: get_fee_fraction()))[0] as [Symbol: Any]
     }
     pub view fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 {
-        valid(in_idx,out_idx)
-        let r = get_reserves()
-        return if in_amount == 0u128 { 0u128 } else { after_fee(ratio(in_amount,get(r,out_idx),get(r,in_idx)+in_amount)) }
+        _ = traded(in_idx,out_idx)
+        return if in_amount == 0u128 { 0u128 } else { quote_out(get_reserves(),in_idx,out_idx,in_amount) }
+    }
+    view fn quote_out(r: [u128], i: u32, j: u32, amount: u128) -> u128 {
+        return after_fee(ratio(amount,get(r,j),get(r,i)+amount))
     }
     pub view fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 {
-        valid(in_idx,out_idx)
-        let r = get_reserves()
-        let n = gross(out_amount)
-        let y = get(r,out_idx)
-        check out_amount == 0u128 || n < y else InsufficientBalance
-        return if out_amount == 0u128 { 0u128 } else { ratio(n,get(r,in_idx),y-n)+1u128 }
+        _ = traded(in_idx,out_idx)
+        return if out_amount == 0u128 { 0u128 } else { quote_in(get_reserves(),in_idx,out_idx,out_amount) }
+    }
+    view fn quote_in(r: [u128], i: u32, j: u32, amount: u128) -> u128 {
+        let n = gross(amount)
+        let y = get(r,j)
+        check n < y else InsufficientBalance
+        return ratio(n,get(r,i),y-n)+1u128
     }
     pub fn deposit(user: Address, desired_amounts: [u128], min_shares: u128) -> ([u128],u128) {
         auth user
@@ -75,7 +82,13 @@ contract LiquidityPool {
         let n = if u < v { u } else { v }
         check n >= min_shares else OutMinNotSatisfied
         let amounts = [dx,dy]
-        settle_requested(user,amounts,n,true,desired_amounts,0u128)
+        let h = holder_of(user)
+        let t = get_tokens()
+        call Token(get(t,0)).transfer(user,self,as_i128(x))
+        call Token(get(t,1)).transfer(user,self,as_i128(y))
+        if x > dx { call Token(get(t,0)).transfer(self,user,as_i128(x-dx)) }
+        if y > dy { call Token(get(t,1)).transfer(self,user,as_i128(y-dy)) }
+        settle(h,t,amounts,n,[a+dx,b+dy],true)
         return (amounts,n)
     }
 }

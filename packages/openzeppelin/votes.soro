@@ -10,7 +10,7 @@ contract OzVotes {
         /// The voting power at this ledger sequence number
         votes: u128
     }
-    struct Search { account: Address?, ledger: u32, low: u32, high: u32 }
+    struct Search { account: Address?, ledger: u32, low: u32, high: u32, votes: u128 }
     /// Event emitted when an account changes its delegate.
     event DelegateChanged('delegate_changed') {
         /// The account that changed its delegate
@@ -42,6 +42,7 @@ contract OzVotes {
         /// A checkpoint that was expected to exist was not found in storage
         CheckpointNotFound = 4104
     }
+    group VoteOperations { get_delegate, get_voting_units, num_checkpoints, get_checkpoint, get_votes, get_total_supply, get_votes_at_checkpoint, get_total_supply_at_checkpoint, delegate, transfer_voting_units }
     persistent delegates[account: Address]: Address key ['Delegatee', account]
     persistent units[account: Address]: u128 key ['VotingUnits', account]
     persistent counts[account: Address]: u32 key ['NumCheckpoints', account]
@@ -56,17 +57,17 @@ contract OzVotes {
     pub fn get_voting_units(account: Address) -> u128 {
         let value = read units[account]
         if is_some(value) { extend units[account] to 518400 threshold 501120 }
-        return if is_some(value) { (require value else trap) } else { 0u128 }
+        return value ?? 0u128
     }
     pub fn num_checkpoints(account: Address) -> u32 {
         let count = read counts[account]
         if is_some(count) { extend counts[account] to 518400 threshold 501120 }
-        return if is_some(count) { (require count else trap) } else { 0 }
+        return count ?? 0
     }
     // None denotes total supply. Delegate and supply histories use separate
     // SDK keys but share the same search and same-ledger replacement rules.
     fn count_for(account: Address?) -> u32 {
-        return if is_some(account) { num_checkpoints((require account else trap)) } else { read supply_count ?? 0 }
+        return match account { Some(a) => num_checkpoints(a), None => read supply_count ?? 0 }
     }
     fn account_at(account: Address, index: u32) -> Checkpoint {
         let cp = read history[account, index] else CheckpointNotFound
@@ -79,37 +80,37 @@ contract OzVotes {
         return cp
     }
     pub fn get_checkpoint(account: Address?, index: u32) -> Checkpoint {
-        return if is_some(account) { account_at((require account else trap), index) } else { supply_at(index) }
+        return match account { Some(a) => account_at(a, index), None => supply_at(index) }
     }
     fn latest(account: Address?, count: u32) -> Checkpoint {
         return if count == 0 { Checkpoint(ledger: 0, votes: 0u128) } else { get_checkpoint(account, count - 1) }
     }
     pub fn get_votes(account: Address) -> u128 { return latest(some(account), num_checkpoints(account)).votes }
-    pub fn get_total_supply() -> u128 { return latest(none as Address?, read supply_count ?? 0).votes }
+    pub fn get_total_supply() -> u128 { return latest(none, read supply_count ?? 0).votes }
     fn bisect(s: Search, i: u32) -> Search {
         let mid = s.high - (s.high - s.low) / 2
-        return if get_checkpoint(s.account, mid).ledger <= s.ledger {
-            Search(account: s.account, ledger: s.ledger, low: mid, high: s.high)
-        } else { Search(account: s.account, ledger: s.ledger, low: s.low, high: mid - 1) }
+        let cp = get_checkpoint(s.account, mid)
+        return if cp.ledger <= s.ledger {
+            Search(low: mid, votes: cp.votes, ..s)
+        } else { Search(high: mid - 1, ..s) }
     }
     view fn searching(s: Search, i: u32) -> bool { return s.low < s.high }
     fn find(account: Address?, ledger: u32, n: u32) -> u128 {
-        let pos = repeat_while(32, Search(account: account, ledger: ledger, low: 0, high: n - 1), searching, bisect)
-        return get_checkpoint(account, pos.low).votes
+        let first = get_checkpoint(account, 0)
+        let start = Search(account: account, ledger: ledger, low: 0, high: n - 1, votes: first.votes)
+        return if first.ledger > ledger { 0u128 } else { repeat_while(32, start, searching, bisect).votes }
     }
     fn historical(account: Address?, ledger: u32) -> u128 {
         check ledger < ledger_sequence else FutureLookup
         let n = count_for(account)
         let last = latest(account, n)
-        return if n == 0 || last.ledger <= ledger { last.votes } else {
-            if get_checkpoint(account, 0).ledger > ledger { 0u128 } else { find(account, ledger, n) }
-        }
+        return if n == 0 || last.ledger <= ledger { last.votes } else { find(account, ledger, n) }
     }
     pub fn get_votes_at_checkpoint(account: Address, ledger: u32) -> u128 {
         return historical(some(account), ledger)
     }
     pub fn get_total_supply_at_checkpoint(ledger: u32) -> u128 {
-        return historical(none as Address?, ledger)
+        return historical(none, ledger)
     }
     view fn add_votes(before: u128, delta: u128) -> u128 {
         // Two immediate operands cannot overflow u128.
@@ -117,58 +118,58 @@ contract OzVotes {
             delta <= 340282366920938463463374607431768211455u128 - before else VotesError.MathOverflow
         return if before == 0u128 { delta } else { before + delta }
     }
-    fn count_account(account: Address, n: u32) { write counts[account] = n }
-    fn count_supply(n: u32) { write supply_count = n }
-    fn save_account(account: Address, index: u32, cp: Checkpoint, append: bool) {
-        write history[account, index] = cp
-        if append { count_account(account, index + 1) }
-    }
-    fn save_supply(index: u32, cp: Checkpoint, append: bool) {
-        write supply_history[index] = cp
-        if append { count_supply(index + 1) }
-    }
-    fn publish(account: Address, before: u128, after: u128) {
-        emit DelegateVotesChanged(account, before, after)
-    }
     fn record(account: Address?, increase: bool, amount: u128) {
         let n = count_for(account)
         let old = latest(account, n)
         let append = n == 0 || old.ledger != ledger_sequence
         let index = if append { n } else { n - 1 }
-        check increase || old.votes >= amount else VotesError.MathOverflow
-        let votes = if increase { add_votes(old.votes, amount) } else { old.votes - amount }
+        let votes = if increase { add_votes(old.votes, amount) }
+            else if old.votes >= amount { old.votes - amount }
+            else { fail VotesError.MathOverflow }
         let cp = Checkpoint(ledger: ledger_sequence, votes: votes)
-        _ = if is_some(account) { save_account((require account else trap), index, cp, append) } else { save_supply(index, cp, append) }
-        if is_some(account) { publish((require account else trap), old.votes, votes) }
+        if is_some(account) {
+            let delegatee = require account else trap
+            write history[delegatee, index] = cp
+            if append { write counts[delegatee] = index + 1 }
+            emit DelegateVotesChanged(delegatee, old.votes, votes)
+        } else {
+            write supply_history[index] = cp
+            if append { write supply_count = index + 1 }
+        }
     }
+    // Callers skip zero amounts and moves within one delegate, which change no
+    // checkpoint and emit no event.
     fn move_votes(from: Address?, to: Address?, amount: u128) {
-        let changed = amount != 0u128 && from != to
-        if changed && is_some(from) { record(from, false, amount) }
-        if changed && is_some(to) { record(to, true, amount) }
+        if is_some(from) { record(from, false, amount) }
+        if is_some(to) { record(to, true, amount) }
     }
     pub fn delegate(account: Address, delegatee: Address) {
         auth account
         let old = get_delegate(account)
-        check !is_some(old) || (require old else trap) != delegatee else SameDelegate
+        check old != some(delegatee) else SameDelegate
         write delegates[account] = delegatee
         emit DelegateChanged(account, old, delegatee)
-        move_votes(old, some(delegatee), get_voting_units(account))
+        let amount = get_voting_units(account)
+        if amount != 0u128 { move_votes(old, some(delegatee), amount) }
     }
-    fn clear(account: Address) { delete units[account] }
-    fn set_units(account: Address, value: u128) { write units[account] = value }
     fn subtract(account: Address, amount: u128) {
         let before = get_voting_units(account)
         check before >= amount else InsufficientVotingUnits
-        _ = if amount == before { clear(account) } else { set_units(account, before - amount) }
+        if amount == before { delete units[account] } else { write units[account] = before - amount }
+    }
+    fn increase(account: Address, amount: u128) {
+        write units[account] = add_votes(get_voting_units(account), amount)
+    }
+    fn delegate_of(account: Address?) -> Address? {
+        return match account { Some(a) => get_delegate(a), None => none }
     }
     fn update(from: Address?, to: Address?, amount: u128) {
-        let src = if is_some(from) { get_delegate((require from else trap)) } else { none as Address? }
-        let dst = if is_some(to) { get_delegate((require to else trap)) } else { none as Address? }
-        _ = if is_some(from) { subtract((require from else trap), amount) } else { record(from, true, amount) }
-        _ = if is_some(to) {
-            set_units((require to else trap), add_votes(get_voting_units((require to else trap)), amount))
-        } else { record(to, false, amount) }
-        move_votes(src, dst, amount)
+        let src = delegate_of(from)
+        let dst = delegate_of(to)
+        // Units entering or leaving circulation change the recorded supply.
+        _ = match from { Some(a) => subtract(a, amount), None => record(none, true, amount) }
+        _ = match to { Some(a) => increase(a, amount), None => record(none, false, amount) }
+        if src != dst { move_votes(src, dst, amount) }
     }
     pub fn transfer_voting_units(from: Address?, to: Address?, amount: u128) {
         if amount != 0u128 { update(from, to, amount) }

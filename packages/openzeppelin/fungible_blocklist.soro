@@ -5,25 +5,19 @@
     /// Event emitted when a user is unblocked and allowed to transfer tokens.
     event UserUnblocked('user_unblocked') { topic user: Address }
     persistent listed[account: Address]: Unit key ['Blocked', account]
-    fn add(user: Address) {
-        write listed[user] = unit
-        emit UserBlocked(user)
-    }
-    fn erase_listing(user: Address) {
-        delete listed[user]
-        emit UserUnblocked(user)
-    }
     pub fn block_user(user: Address, operator: Address) {
         authorize(operator)
-        if !(exists listed[user]) { add(user) }
+        if !exists listed[user] {
+            write listed[user] = unit
+            emit UserBlocked(user)
+        }
     }
     pub fn unblock_user(user: Address, operator: Address) {
         authorize(operator)
-        if exists listed[user] { erase_listing(user) }
-    }
-    fn renew(account: Address) -> bool {
-        extend listed[account] to 518400 threshold 501120
-        return true
+        if exists listed[user] {
+            delete listed[user]
+            emit UserUnblocked(user)
+        }
     }
     /// Returns the blocked status of an account.
     ///
@@ -32,7 +26,9 @@
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check the blocked status for.
     pub fn blocked(account: Address) -> bool {
-        return if exists listed[account] { renew(account) } else { false }
+        let found = exists listed[account]
+        if found { extend listed[account] to 518400 threshold 501120 }
+        return found
     }
     /// Transfers `amount` of tokens from `from` to `to`.
     ///

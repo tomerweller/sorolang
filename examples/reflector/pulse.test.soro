@@ -100,10 +100,10 @@ test "prices::timestamp validation and fetch_prices::skipped rounds" {
 }
 
 fixture internals {
-    expose normalize
     expose distance
     expose available
     expose marked
+    pub view fn normalize(ms: i128) -> i128 { return floor_time(ms,step()) }
     pub fn old_config(a: Address) {
         write owner = a
         write denom = Asset.Other('USD')
@@ -341,4 +341,19 @@ test "long listings reject duplicates in input order" {
     assert len(assets()) == 256
     assert expires(['Stellar',address(3000-135)]) == 15572000u64
     assert add_assets([['Other','ETH']]) fails 6
+}
+
+test "timestamps that overflow milliseconds fail" {
+    mock auth
+    ledger(100,3600u64)
+    let usd = ['Other','USD']
+    let x = ['Stellar',address(2)]
+    assert config(['admin':address(1),'assets':[x],'base_asset':usd,'cache_size':1,'decimals':7,'fee_config':['Some',[address(3),86400i128]],'history_retention_period':30000000u64,'resolution':300000]) == unit
+    assert set_price(['mask':hex("01"),'prices':[100i128]],2700000u64) == unit
+    // The largest second that fits is 18446744073709551.
+    assert price(x,18446744073709551u64) == unit
+    assert fails(price(x,18446744073709552u64)) != unit
+    assert fails(price(['Other','BTC'],18446744073709552u64)) != unit
+    assert price(usd,18446744073709552u64) == ['price':10000000i128,'timestamp':2700u64]
+    assert fails(estimate_retention_cost(18446744073709552u64)) != unit
 }

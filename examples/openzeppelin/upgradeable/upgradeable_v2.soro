@@ -7,23 +7,18 @@ contract TokenV2 {
     policy roles { always: RoleOperations }
     export AccessControl from roles
     module token = "openzeppelin/fungible"(existing)
-    policy token {
-        always: issue_shares, redeem_shares, move_authorized
-        always: set_metadata, issue, issue_untracked, increase_supply, total_supply, balance, transfer, transfer_from, approve, burn, burn_from, burn_untracked, burn_from_untracked
-    }
+    policy token { always: TokenOperations }
     export SEP41 from token
     export total_supply from token
     instance legacy: i128 key ['TotalSupply']
     instance version: u32 key ['SchemaVersion']
-    pub fn mint(to: Address, amount: i128, caller: Address) {
-        check is_some(has_role(caller, 'minter')) else AccessControlError.Unauthorized
+    fn only_role(caller: Address, role: Symbol) {
+        check is_some(has_role(caller, role)) else AccessControlError.Unauthorized
         auth caller
-        token.issue(to, amount)
     }
-    fn move_supply() {
-        // Add rather than overwrite: minting may have resumed since upgrade.
-        token.increase_supply(read legacy else trap)
-        delete legacy
+    pub fn mint(to: Address, amount: i128, caller: Address) {
+        only_role(caller, 'minter')
+        token.issue(to, amount)
     }
     /// Moves the total supply from its v0.7.x `instance` entry to the
     /// `persistent` entry read by the `TotalSupply` contract type. A schema
@@ -33,15 +28,18 @@ contract TokenV2 {
     /// but burns in that window panic, so upgrading and migrating in the same
     /// transaction (see the "upgrader" example) is preferable.
     pub fn migrate(operator: Address) {
-        check is_some(has_role(operator, 'migrator')) else AccessControlError.Unauthorized
-        auth operator
+        only_role(operator, 'migrator')
         check (read version ?? 0) < 2 else "already migrated"
-        if exists legacy { move_supply() }
+        let old = read legacy
+        if is_some(old) {
+            // Add rather than overwrite: minting may have resumed since upgrade.
+            token.increase_supply(require old else trap)
+            delete legacy
+        }
         write version = 2
     }
     pub fn upgrade(new_wasm_hash: Bytes32, operator: Address) {
-        check is_some(has_role(operator, 'manager')) else AccessControlError.Unauthorized
-        auth operator
+        only_role(operator, 'manager')
         upgrade new_wasm_hash
     }
 }

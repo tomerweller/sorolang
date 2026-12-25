@@ -53,8 +53,7 @@
         /// Cached total of all amounts in spending_history.
         cached_total_spent: i128
     }
-    struct Removal { context_rule_id: u32 }
-    struct Window { cutoff: u32, first: u32, total: i128 }
+    struct Window { history: [SpendingEntry], cutoff: u32, first: u32, total: i128 }
     persistent limits[account: Address, context: u32]: SpendingLimitData key ['AccountContext', account, context]
     /// Get the current spending limit data for a smart account
     pub fn get_spending_limit_data(context_rule_id: u32, smart_account: Address) -> SpendingLimitData {
@@ -75,7 +74,7 @@
         let period = install_params.period_ledgers
         check limit > 0i128 && period > 0 else InvalidLimitOrPeriod
         check !exists limits[smart_account, context_rule.id] else AlreadyInstalled
-        write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: limit, period_ledgers: period, spending_history: [] as [SpendingEntry], cached_total_spent: 0i128)
+        write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: limit, period_ledgers: period, spending_history: [], cached_total_spent: 0i128)
         emit SpendingLimitInstalled(smart_account, context_rule.id, limit, period)
     }
     /// Set a new spending limit for a smart account
@@ -83,7 +82,7 @@
         auth smart_account
         check spending_limit > 0i128 else InvalidLimitOrPeriod
         let old = get_spending_limit_data(context_rule.id, smart_account)
-        write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: spending_limit, period_ledgers: old.period_ledgers, spending_history: old.spending_history, cached_total_spent: old.cached_total_spent)
+        write limits[smart_account, context_rule.id] = SpendingLimitData(spending_limit: spending_limit, ..old)
         emit SpendingLimitChanged(smart_account, context_rule.id, spending_limit)
     }
     view fn amount_of(ctx: ContractContext) -> i128 {
@@ -92,35 +91,26 @@
         check is_i128(raw) else NotAllowed
         return raw as i128
     }
-    view fn reject() -> i128 { check false else NotAllowed; return 0i128 }
-    view fn expire(w: Window, entry: SpendingEntry, i: u32) -> Window {
-        return if i == w.first && entry.ledger_sequence <= w.cutoff {
-            Window(cutoff: w.cutoff, first: i + 1, total: w.total - entry.amount)
+    // Transfers are stored oldest first. Drop the expired ones from the front
+    // and stop at the first that still counts.
+    view fn expiring(w: Window, i: u32) -> bool { return w.first == i }
+    view fn expire(w: Window, i: u32) -> Window {
+        let entry = get(w.history, i)
+        return if entry.ledger_sequence <= w.cutoff {
+            Window(first: i + 1, total: w.total - entry.amount, ..w)
         } else { w }
     }
     fn charge(account: Address, id: u32, context: Context, data: SpendingLimitData, amount: i128) {
         let now = ledger_sequence
         let cutoff = if now > data.period_ledgers { now - data.period_ledgers } else { 0 }
         let history = data.spending_history
-        // Entries are chronological. Only scan when the oldest has expired,
-        // then discard the expired prefix with one host slice.
-        let start = Window(cutoff: cutoff, first: 0, total: data.cached_total_spent)
-        let w = if len(history) > 0 && get(history, 0).ledger_sequence <= cutoff {
-            // A rolling window often advances by exactly one transaction.
-            expire_prefix(history, start)
-        } else { start }
+        let start = Window(history: history, cutoff: cutoff, first: 0, total: data.cached_total_spent)
+        let w = repeat_while(len(history), start, expiring, expire)
         let total = w.total + amount
         check total <= data.spending_limit else SpendingLimitExceeded
         check len(history) - w.first < 815 else HistoryCapacityExceeded
         let kept = if w.first == 0 { history } else { slice(history, w.first, len(history)) }
         let next = push(kept, SpendingEntry(amount: amount, ledger_sequence: now))
-        write limits[account, id] = SpendingLimitData(spending_limit: data.spending_limit, period_ledgers: data.period_ledgers, spending_history: next, cached_total_spent: total)
+        write limits[account, id] = SpendingLimitData(spending_history: next, cached_total_spent: total, ..data)
         emit SpendingLimitEnforced(account, context, id, amount, total)
-    }
-    view fn expire_prefix(history: [SpendingEntry], start: Window) -> Window {
-        let first = expire(start, get(history, 0), 0)
-        let second = if len(history) > 1 { expire(first, get(history, 1), 1) } else { first }
-        return if second.first == 2 && len(history) > 2 && get(history, 2).ledger_sequence <= start.cutoff {
-            fold(history, second, expire)
-        } else { second }
     }

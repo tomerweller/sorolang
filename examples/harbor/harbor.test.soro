@@ -1,0 +1,52 @@
+test "a pause stops transfers, burns and minting but not approvals" {
+    let admin = address(1)
+    let alice = address(2)
+    init(admin, 1000i128)
+    mock auth
+    assert transfer(admin, alice, 100i128) == unit
+    assert approve(alice, admin, 50i128, 100) == unit
+    assert !paused()
+    assert pause() == unit
+    assert auths == [admin authorizes self.pause()]
+    assert paused()
+    assert transfer(alice, admin, 1i128) fails Paused
+    assert transfer_from(admin, alice, admin, 1i128) fails Paused
+    assert burn(alice, 1i128) fails Paused
+    assert burn_from(admin, alice, 1i128) fails Paused
+    assert mint(alice, 1i128) fails Paused
+    assert approve(alice, admin, 20i128, 100) == unit
+    assert allowance(alice, admin) == 20i128
+    assert balance(alice) == 100i128
+    assert total_supply() == 1000i128
+}
+
+test "operations resume after the pause" {
+    let admin = address(1)
+    let alice = address(2)
+    init(admin, 1000i128)
+    mock auth
+    assert unpause() fails BadTransition
+    assert pause() == unit
+    assert pause() fails BadTransition
+    assert unpause() == unit
+    assert auths == [admin authorizes self.unpause()]
+    assert mint(alice, 10i128) == unit
+    assert burn(alice, 4i128) == unit
+    assert transfer(alice, admin, 1i128) == unit
+    assert approve(alice, admin, 5i128, 100) == unit
+    assert transfer_from(admin, alice, admin, 2i128) == unit
+    assert burn_from(admin, alice, 1i128) == unit
+    assert allowance(alice, admin) == 2i128
+    assert balance(alice) == 2i128
+    assert balance(admin) == 1003i128
+    assert total_supply() == 1005i128
+}
+
+test "only the administrator can pause or mint" {
+    let admin = address(1)
+    init(admin, 1000i128)
+    assert fails(pause()) != unit
+    assert fails(mint(address(2), 1i128)) != unit
+    assert !paused()
+    assert total_supply() == 1000i128
+}

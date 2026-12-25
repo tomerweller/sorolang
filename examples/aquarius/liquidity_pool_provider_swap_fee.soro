@@ -36,9 +36,8 @@ contract ProviderSwapFee {
         return get(get(path, len(path)-1), 2)
     }
     fn permit(token: Address, amount: u128) -> Address {
-        let router = get_router()
-        let context = ContractContext(contract: token, fn_name: 'transfer', args: interop::values(self, router, as_i128(amount)))
-        interop::authorize_calls(interop::values(interop::values('Contract', SubContractInvocation(context: context, sub_invocations: interop::values()))))
+        let router = read route else trap
+        authorize call Token(token).transfer(self, router, as_i128(amount))
         return router
     }
     fn pay(token: Address, amount: u128, out: Address, received: u128) {

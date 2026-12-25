@@ -8,8 +8,7 @@ contract LockerFeed {
     init(admin: Address, operations_admin: Address, emergency_admin: Address) {
         write owner = admin
         write operations = operations_admin
-        nominate('EmergencyAdmin', emergency_admin)
-        _ = accept('EmergencyAdmin')
+        appoint_emergency(emergency_admin)
     }
     pub fn set_total_supply(operations_admin: Address, total_supply: u128) {
         auth operations_admin
@@ -18,7 +17,7 @@ contract LockerFeed {
         check operator == operations_admin else Unauthorized
         write supply = total_supply
     }
-    pub view fn total_supply() -> u128 { return read supply ?? as_u128(0i128) }
+    pub view fn total_supply() -> u128 { return read supply ?? 0u128 }
     pub fn set_privileged_addrs(admin: Address, operations_admin: Address) {
         authorize(admin)
         write operations = operations_admin
@@ -26,7 +25,6 @@ contract LockerFeed {
     }
     pub fn get_privileged_addrs() -> [Symbol: [Address]] {
         bump()
-        let roles = put([:] as [Symbol: [Address]], 'Admin', [read owner else RoleNotFound])
-        return put(roles, 'OperationsAdmin', [read operations else RoleNotFound])
+        return ['Admin': [read owner else RoleNotFound], 'OperationsAdmin': [read operations else RoleNotFound]]
     }
 }

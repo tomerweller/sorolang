@@ -36,20 +36,18 @@ pub fn init_pools_plane(plane: Address) {
 }
 pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write plane_id = plane }
 pub fn backfill_plane_data() { publish_pool(get_reserves()) }
-fn stop(admin: Address, op: Symbol, value: bool) {
+// Emergency pause admins may stop an operation but not restart it.
+fn stop(admin: Address, value: bool) {
     auth admin
     let a = read owner else Unauthorized
     check admin == a || admin == read pause ?? a || (value && contains(read stoppers ?? [] as [Address],admin)) else Unauthorized
-    if op == 'swap' { write swap_paused = value }
-    if op == 'deposit' { write deposit_paused = value }
-    if op == 'claim' { write claim_paused = value }
 }
-pub fn kill_swap(admin: Address) { stop(admin,'swap',true); emit(topics: ['kill_swap'],data: unit) }
-pub fn kill_deposit(admin: Address) { stop(admin,'deposit',true); emit(topics: ['kill_deposit'],data: unit) }
-pub fn kill_claim(admin: Address) { stop(admin,'claim',true); emit(topics: ['kill_claim'],data: unit) }
-pub fn unkill_swap(admin: Address) { stop(admin,'swap',false); emit(topics: ['unkill_swap'],data: unit) }
-pub fn unkill_deposit(admin: Address) { stop(admin,'deposit',false); emit(topics: ['unkill_deposit'],data: unit) }
-pub fn unkill_claim(admin: Address) { stop(admin,'claim',false); emit(topics: ['unkill_claim'],data: unit) }
+pub fn kill_swap(admin: Address) { stop(admin,true); write swap_paused = true; emit(topics: ['kill_swap'],data: unit) }
+pub fn kill_deposit(admin: Address) { stop(admin,true); write deposit_paused = true; emit(topics: ['kill_deposit'],data: unit) }
+pub fn kill_claim(admin: Address) { stop(admin,true); write claim_paused = true; emit(topics: ['kill_claim'],data: unit) }
+pub fn unkill_swap(admin: Address) { stop(admin,false); write swap_paused = false; emit(topics: ['unkill_swap'],data: unit) }
+pub fn unkill_deposit(admin: Address) { stop(admin,false); write deposit_paused = false; emit(topics: ['unkill_deposit'],data: unit) }
+pub fn unkill_claim(admin: Address) { stop(admin,false); write claim_paused = false; emit(topics: ['unkill_claim'],data: unit) }
 pub view fn get_is_killed_swap() -> bool { return read swap_paused ?? false }
 pub view fn get_is_killed_deposit() -> bool { return read deposit_paused ?? false }
 pub view fn get_is_killed_claim() -> bool { return read claim_paused ?? false }
@@ -72,7 +70,6 @@ pub fn upgrade_token_legacy(admin: Address, new_token_wasm: Bytes32) {
 view fn append_token(s: Bytes, token: Address, i: u32) -> Bytes { return concat(s,interop::to_xdr(token)) }
 view fn zeros(v: [u128], token: Address, i: u32) -> [u128] { return push(v,0u128) }
 fn setup(admin: Address, privileged: (Address,Address,Address,Address,[Address]), router: Address, code: Bytes32, tokens: [Address], fee: u32) {
-    check !exists owner else AlreadyInitialized
     bump()
     write owner = admin
     write emergency = get(privileged,0)
@@ -85,8 +82,9 @@ fn setup(admin: Address, privileged: (Address,Address,Address,Address,[Address])
     let id = deploy(code,salt,[] as [Any])
     call Share(id).initialize(self,7,"Pool Share Token","POOL")
     write share = id
-    store_reserves(fold(tokens,[],zeros))
-    backfill_plane_data()
+    let empty = fold(tokens,[],zeros)
+    store_reserves(empty)
+    publish_pool(empty)
 }
 view fn ratio(x: u128, y: u128, z: u128) -> u128 { return narrow_u128(as_u256(x)*as_u256(y)/as_u256(z)) }
 view fn after_fee(amount: u128) -> u128 { return ratio(amount,10000u128-get_fee_fraction() as u128,10000u128) }
@@ -94,33 +92,36 @@ view fn gross(amount: u128) -> u128 {
     let net_rate = 10000u128-get_fee_fraction() as u128
     return (amount*10000u128+net_rate-1u128)/net_rate
 }
-view fn valid(i: u32, j: u32) {
+// The pool's tokens, once both indices are known to select one.
+view fn traded(i: u32, j: u32) -> [Address] {
     check i != j else CannotSwapSameToken
-    let n = len(get_tokens())
+    let tokens = get_tokens()
+    let n = len(tokens)
     check i < n else InTokenOutOfBounds
     check j < n else OutTokenOutOfBounds
+    return tokens
 }
 fn trade(user: Address, i: u32, j: u32, amount: u128, limit: u128, strict: bool) -> u128 {
     auth user
     check !get_is_killed_swap() else PoolSwapKilled
-    valid(i,j)
+    let tokens = traded(i,j)
     check amount > 0u128 else ZeroAmount
     let r = get_reserves()
     let x = get(r,i)
     let y = get(r,j)
     check x > 0u128 && y > 0u128 else EmptyPool
-    let cost = if strict { estimate_swap_strict_receive(i,j,amount) } else { amount }
-    let out = if strict { amount } else { estimate_swap(i,j,amount) }
+    let cost = if strict { quote_in(r,i,j,amount) } else { amount }
+    let out = if strict { amount } else { quote_out(r,i,j,amount) }
     check !strict || cost <= limit else InMaxNotSatisfied
     check strict || out >= limit else OutMinNotSatisfied
-    let tokens = get_tokens()
     let paid = if strict { limit } else { cost }
     call Token(get(tokens,i)).transfer(user,self,as_i128(paid))
     let standard = pool_type() == 'constant_product'
     if strict && (standard || paid > cost) { call Token(get(tokens,i)).transfer(self,user,as_i128(paid-cost)) }
     call Token(get(tokens,j)).transfer(self,user,as_i128(out))
-    store_reserves(vec_set(vec_set(r,i,x+cost),j,y-out))
-    backfill_plane_data()
+    let next = vec_set(vec_set(r,i,x+cost),j,y-out)
+    store_reserves(next)
+    publish_pool(next)
     let fee = if strict { gross(out)-out } else {
         if standard { ratio(cost,y,x+cost)-out } else { cost-after_fee(cost) }
     }
@@ -133,52 +134,31 @@ pub fn swap(user: Address, in_idx: u32, out_idx: u32, in_amount: u128, out_min: 
 pub fn swap_strict_receive(user: Address, in_idx: u32, out_idx: u32, out_amount: u128, in_max: u128) -> u128 {
     return trade(user,in_idx,out_idx,out_amount,in_max,true)
 }
-struct Flow { user: Address, amounts: [u128], reserves: [u128], next: [u128], incoming: bool, skip_zero: bool }
-fn pay(f: Flow, token: Address, i: u32) -> Flow {
+// A user and the pool shares they held when the call began.
+local struct Holder { user: Address, token: Address, balance: u128 }
+// Settle the user's reward before their shares change.
+fn holder_of(user: Address) -> Holder {
+    let token = share_id()
+    let balance = as_u128(call Token(token).balance(user))
+    _ = checkpoint(user,balance)
+    return Holder(user: user,token: token,balance: balance)
+}
+struct Flow { user: Address, amounts: [u128], reserves: [u128], skip_zero: bool }
+fn send(f: Flow, token: Address, i: u32) -> Flow {
     let n = get(f.amounts,i)
-    let old = get(f.reserves,i)
-    if !f.skip_zero || n > 0u128 {
-        if f.incoming { call Token(token).transfer(f.user,self,as_i128(n)) }
-        else { call Token(token).transfer(self,f.user,as_i128(n)) }
-    }
-    return Flow(next: push(f.next,if f.incoming { old+n } else { old-n }), ..f)
+    if !f.skip_zero || n > 0u128 { call Token(token).transfer(self,f.user,as_i128(n)) }
+    return Flow(reserves: vec_set(f.reserves,i,get(f.reserves,i)-n), ..f)
 }
 view fn signed_amount(v: [i128], n: u128, i: u32) -> [i128] { return push(v,as_i128(n)) }
-fn settle(user: Address, amounts: [u128], n: u128, incoming: bool) {
-    settle_requested(user,amounts,n,incoming,amounts,0u128)
-}
-fn settle_requested(user: Address, amounts: [u128], n: u128, incoming: bool, requested: [u128], burn_limit: u128) {
+// Record a completed deposit or withdrawal of n shares, minting deposited shares.
+fn settle(h: Holder, tokens: [Address], amounts: [u128], n: u128, reserves: [u128], incoming: bool) {
     let s = get_total_shares()
-    let id = share_id()
-    let balance = as_u128(call Token(id).balance(user))
-    checkpoint(user,balance)
-    let standard = pool_type() == 'constant_product'
-    let f = Flow(user: user,amounts: requested,reserves: get_reserves(),next: [] as [u128],incoming: incoming,skip_zero: !standard && (incoming || burn_limit > 0u128))
-    if burn_limit > 0u128 {
-        call Token(id).burn(user,as_i128(burn_limit))
-        if burn_limit > n { call Share(id).mint(user,as_i128(burn_limit-n)) }
-    } else {
-        if !incoming && standard { call Token(id).burn(user,as_i128(n)) }
-    }
-    let t = get_tokens()
-    let result = fold(t,f,pay)
-    if !incoming && !standard && burn_limit == 0u128 { call Token(id).burn(user,as_i128(n)) }
-    if incoming && standard {
-        let x = get(requested,0)-get(amounts,0)
-        let y = get(requested,1)-get(amounts,1)
-        if x > 0u128 { call Token(get(t,0)).transfer(self,user,as_i128(x)) }
-        if y > 0u128 { call Token(get(t,1)).transfer(self,user,as_i128(y)) }
-        store_reserves([get(result.next,0)-x,get(result.next,1)-y])
-    } else { store_reserves(result.next) }
+    store_reserves(reserves)
     write supply = if incoming { s+n } else { s-n }
-    if incoming { call Share(id).mint(user,as_i128(n)) }
-    working(user,if incoming { balance+n } else { balance-n })
-    backfill_plane_data()
-    let tag = if incoming { 'deposit_liquidity' } else { 'withdraw_liquidity' }
-    let data = fold(amounts,[as_i128(n)],signed_amount)
-    if len(t) == 2 { emit(topics: [tag,get(t,0),get(t,1)],data: data) }
-    if len(t) == 3 { emit(topics: [tag,get(t,0),get(t,1),get(t,2)],data: data) }
-    if len(t) == 4 { emit(topics: [tag,get(t,0),get(t,1),get(t,2),get(t,3)],data: data) }
+    if incoming { call Share(h.token).mint(h.user,as_i128(n)) }
+    _ = working(h.user,if incoming { h.balance+n } else { h.balance-n },boost_of(h.user))
+    publish_pool(reserves)
+    announce(if incoming { 'deposit_liquidity' } else { 'withdraw_liquidity' },tokens,fold(amounts,[as_i128(n)],signed_amount))
 }
 struct Portion { shares: u128, total: u128, reserves: [u128], amounts: [u128] }
 view fn portion(p: Portion, minimum: u128, i: u32) -> Portion {
@@ -188,9 +168,17 @@ view fn portion(p: Portion, minimum: u128, i: u32) -> Portion {
 }
 pub fn withdraw(user: Address, share_amount: u128, min_amounts: [u128]) -> [u128] {
     auth user
-    check len(min_amounts) == len(get_tokens()) else WrongInputVecSize
+    let tokens = get_tokens()
+    check len(min_amounts) == len(tokens) else WrongInputVecSize
     let p = Portion(shares: share_amount,total: get_total_shares(),reserves: get_reserves(),amounts: [] as [u128])
     let amounts = fold(min_amounts,p,portion).amounts
-    settle(user,amounts,share_amount,false)
+    let h = holder_of(user)
+    // Constant-product pools burn the shares before paying out, stable pools after.
+    let first = pool_type() == 'constant_product'
+    if first { call Token(h.token).burn(user,as_i128(share_amount)) }
+    let flow = Flow(user: user,amounts: amounts,reserves: p.reserves,skip_zero: false)
+    let next = fold(tokens,flow,send).reserves
+    if !first { call Token(h.token).burn(user,as_i128(share_amount)) }
+    settle(h,tokens,amounts,share_amount,next,false)
     return amounts
 }

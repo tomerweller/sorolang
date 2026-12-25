@@ -27,7 +27,7 @@
     fn install_upgrade(admin: Address) -> Bytes32 {
         authorize(admin)
         let end = read upgrade_end ?? 0u64
-        if !get_emergency_mode() {
+        if !(read emergency_mode ?? false) {
             check ledger_timestamp >= end else ActionNotReadyYet
             check end != 0u64 else NoActionActive
         }

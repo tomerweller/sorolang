@@ -57,3 +57,33 @@ test "examples/nft-enumerable::test::enumerable_transfer_override_works" {
     assert balance(address(2)) == 1
     assert get_owner_token_id(address(2), 0) == 0
 }
+
+test "local::lists_stay_contiguous_when_tokens_leave_the_middle" {
+    mock auth
+    assert init("u/", "My Token", "TKN", address(1)) == unit
+    assert mint(address(1)) == 0
+    assert mint(address(1)) == 1
+    assert mint(address(1)) == 2
+    assert mint(address(2)) == 3
+    assert transfer(address(1), address(2), 0) == unit
+    assert get_owner_token_id(address(1), 0) == 2
+    assert get_owner_token_id(address(1), 1) == 1
+    assert get_owner_token_id(address(1), 2) fails TokenNotFoundInOwnerList
+    assert get_owner_token_id(address(2), 1) == 0
+    assert transfer(address(2), address(2), 3) == unit
+    assert get_owner_token_id(address(2), 0) == 3
+    assert burn(address(1), 1) == unit
+    assert total_supply() == 3
+    assert get_token_id(0) == 0
+    assert get_token_id(1) == 3
+    assert get_token_id(2) == 2
+    assert get_token_id(3) fails TokenNotFoundInGlobalList
+    assert approve(address(2), address(3), 3, 100) == unit
+    assert burn_from(address(3), address(2), 3) == unit
+    assert get_token_id(1) == 2
+    assert get_owner_token_id(address(2), 0) == 0
+    assert burn(address(1), 2) == unit
+    assert burn(address(2), 0) == unit
+    assert total_supply() == 0
+    assert get_token_id(0) fails TokenNotFoundInGlobalList
+}

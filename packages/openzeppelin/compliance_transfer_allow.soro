@@ -1,43 +1,12 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
-    use "openzeppelin/compliance_module"
+    use "openzeppelin/compliance_dispatcher"
     /// Emitted when an address is added to the transfer allowlist.
     event UserAllowed('user_allowed') { topic token: Address, user: Address }
     /// Emitted when an address is removed from the transfer allowlist.
     event UserDisallowed('user_disallowed') { topic token: Address, user: Address }
-    persistent controllers[account: Address]: Address key ['Compliance', account]
     persistent allowed[token: Address, user: Address]: Unit key ['AllowedUser', token, user]
     pub view fn name() -> String { return "TransferAllowModule" }
-    pub fn set_compliance_address(token: Address, compliance: Address, operator: Address) {
-        let admin = get_admin()
-        check is_some(admin) else AdminNotSet
-        auth (require admin else trap)
-        write controllers[token] = compliance
-    }
-    /// Returns the dispatcher address authorized to drive hooks for `token`.
-    ///
-    /// State-mutating modules should call this and `require_auth()` on the
-    /// result at the top of each `on_*` hook — see the trait-level
-    /// `# Security Note` for the recommended pattern and an example.
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - Access to the Soroban environment.
-    /// * `token` - The token whose authorized dispatcher is being queried.
-    ///
-    /// # Errors
-    ///
-    /// * [`ComplianceModuleError::ComplianceNotSet`] - When no dispatcher has
-    /// been bound for `token`.
-    pub fn get_compliance_address(token: Address) -> Address {
-        let controller = read controllers[token] else ComplianceNotSet
-        extend controllers[token] to 518400 threshold 501120
-        return controller
-    }
-    fn renew(token: Address, user: Address) -> bool {
-        extend allowed[token, user] to 518400 threshold 501120
-        return true
-    }
     /// Returns `true` if `user` is on the transfer allowlist for `token`.
     ///
     /// # Arguments
@@ -46,31 +15,31 @@
     /// * `token` - The token whose allowlist is queried.
     /// * `user` - The address to check.
     pub fn is_user_allowed(token: Address, user: Address) -> bool {
-        return if exists allowed[token, user] { renew(token, user) } else { false }
-    }
-    fn add(token: Address, user: Address) {
-        write allowed[token, user] = unit
-        emit UserAllowed(token, user)
-    }
-    fn delist(token: Address, user: Address) {
-        delete allowed[token, user]
-        emit UserDisallowed(token, user)
+        let found = exists allowed[token, user]
+        if found { extend allowed[token, user] to 518400 threshold 501120 }
+        return found
     }
     fn allow(token: Address, user: Address, i: u32) -> Address {
-        if !(is_user_allowed(token, user)) { add(token, user) }
+        if !is_user_allowed(token, user) {
+            write allowed[token, user] = unit
+            emit UserAllowed(token, user)
+        }
         return token
     }
     fn disallow(token: Address, user: Address, i: u32) -> Address {
-        if is_user_allowed(token, user) { delist(token, user) }
+        if is_user_allowed(token, user) {
+            delete allowed[token, user]
+            emit UserDisallowed(token, user)
+        }
         return token
     }
     pub fn allow_user(token: Address, user: Address, operator: Address) {
         authorize(operator)
-        let result = allow(token, user, 0)
+        _ = allow(token, user, 0)
     }
     pub fn disallow_user(token: Address, user: Address, operator: Address) {
         authorize(operator)
-        let result = disallow(token, user, 0)
+        _ = disallow(token, user, 0)
     }
     pub fn batch_allow_users(token: Address, users: [Address], operator: Address) {
         authorize(operator)
@@ -87,8 +56,7 @@
         return sender || recipient
     }
     pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
-        let exempt = match kind { Standard => false, Delegated(..) => false, Forced => true, Recovery => true }
-        check exempt || permitted(token, from.address, to.address) else UserNotAllowed
+        check privileged(kind) || permitted(token, from.address, to.address) else UserNotAllowed
     }
     pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {}
     pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
