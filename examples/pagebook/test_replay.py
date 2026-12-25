@@ -83,24 +83,26 @@ class LocalObservations(unittest.TestCase):
         (root / "conformance/protocol-tests.txt").write_text("pagebook\tpagebook.soro\t1\n")
         (root / "examples").mkdir()
         (root / "examples/pagebook.soro").write_text("contract PageBook {}\n")
-        (root / "examples/pagebook.test.soro").write_text('test "a" { assert true }\n')
+        scenario = "pagebook::matching::overflow_rolls_back_the_walk"
+        (root / "examples/pagebook.test.soro").write_text(f'test "{scenario}" {{ assert true }}\n')
         path = root / "pagebook-local.jsonl"
 
         def check(soro, sdk):
             module = dict(suite="protocol", case="pagebook", protocol=27, sdk_protocol=27,
                           soro=soro, sdk=sdk, full=[1, 2], core=[1, 2], companion=None, linker=None)
-            call = dict(kind="call", case="pagebook", scenario="a", implementations=[soro, sdk],
+            call = dict(kind="call", case="pagebook", scenario=scenario, implementations=[soro, sdk],
                         costs=dict(soro=[1] * 16, sdk=[2] * 16), probe=None, child=None, disposition="EXACT")
             rows = [
                 dict(kind="inventory", profile="reference", strict=True, filter="", local=None, modules=[module]),
                 dict(call, ordinal=0, method="__constructor", deployment=True),
-                dict(call, ordinal=1, method="bid", deployment=False),
-                dict(kind="summary", calls=2, constructors=1, approved=0, regressions=0),
+                dict(call, ordinal=1, method="create_market", deployment=False),
+                *(dict(call, ordinal=i, method="place", deployment=False) for i in range(2, 5)),
+                dict(kind="summary", calls=5, constructors=1, approved=0, regressions=0),
             ]
             write(path, [dict(row, version=1, sequence=i) for i, row in enumerate(rows)])
             return local_run(path, root, SORO)
 
-        self.assertEqual(check(SORO, RUST_SHA256).summary.calls, 2)
+        self.assertEqual(check(SORO, RUST_SHA256).summary.calls, 5)
         for pair in ((RUST_SHA256, SORO), ("b" * 64, RUST_SHA256), (SORO, "b" * 64)):
             with self.subTest(pair=pair), self.assertRaisesRegex(ValueError, "unexpected local PageBook WASM"):
                 check(*pair)
