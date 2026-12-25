@@ -14,9 +14,9 @@ from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES,
 from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
 from paired_fixtures import costs, linker as probe, observation, observations
 from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
-                                 SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, call_auth, check_decision,
+                                 SECOND_DEPOSIT_NONCE, STOCK, TRACES, UPGRADES, VOID, addr, call_auth, check_decision,
                                  delegate_instances, deployment_auth, deposit_effects, encoded, instance_key,
-                                 liquidity_effects, migration_reads, opaque, sc_i128, sc_u32, score, u32, vec, xdr)
+                                 liquidity_effects, opaque, sc_i128, sc_u32, score, u32, vec, xdr)
 
 
 # One ledger of rent on a 104-byte entry, no write.
@@ -306,35 +306,27 @@ class PairedEvidence(unittest.TestCase):
             for row in self.rows[1:-1]:
                 row["implementations"][index] = original
 
-    def upgrade_calls(self, scenario, methods, old, new, *args):
+    def upgrade_calls(self, scenario, methods, old, new):
         switch = methods.index("upgrade") + 1
-        reads = migration_reads(scenario)
         self.rows[1:-1] = [dict(self.call(i, op), scenario=scenario, implementations=old if i < switch else new)
                            for i, op in enumerate(methods)]
         for i, row in enumerate(self.rows[1:-1]):
-            if i in reads:
-                values, result = reads[i]
-                for side in ("soro", "sdk"):
-                    row[side]["inputs"]["args"] = encoded(values)
-                    row[side].update(expected=encoded(result), outcome=encoded(result))
-            if i >= switch - 1:
-                for side in ("soro", "sdk"):
-                    obs = row[side]
+            step = UPGRADES[scenario][i]
+            self.assertEqual(step.method, row["method"])
+            for side, code in zip(("soro", "sdk"), new, strict=True):
+                obs = row[side] = observation(args=step.arguments(code), outcome=step.result,
+                                              success=not step.result.startswith(u32(2)))
+                obs["auth"] = step.authorization(step.arguments(new[0]))
+                if step.event:
+                    obs["events"] = [encoded(step.event)]
+                    costs = row["costs"][side]
+                    costs[7] = len(step.event) - 12
+                    costs[12] += (costs[7] * 5000 + 1023) // 1024
+                if i >= switch - 1:
                     if i == switch - 1:
                         obs["upgrade"] = new[0]
                     for state in (obs["before"], obs["after"]):
                         state["code"].append([new[0], 4095])
-            if row["method"] == "upgrade":
-                for side, code in zip(("soro", "sdk"), new, strict=True):
-                    row[side]["inputs"]["args"] = encoded(vec(opaque(13, bytes.fromhex(code)), *args))
-            if row["method"] in ("upgrade", "handle_upgrade"):
-                signer = args[0][-1] if args else 1
-                auth = call_auth(signer, row["method"].encode(), xdr(row["soro"]["inputs"]["args"]))
-                row["sdk"]["auth"] = row["soro"]["auth"] = auth
-            if row["method"] == "migrate":
-                for side in ("soro", "sdk"):
-                    row[side]["inputs"]["args"] = encoded(vec(addr(4)))
-                    row[side]["auth"] = call_auth(4, b"migrate", vec(addr(4)))
         self.rows[-1]["calls"] = len(methods)
 
     def reject_both(self, row, message, **change):
@@ -344,16 +336,16 @@ class PairedEvidence(unittest.TestCase):
                     self.read()
 
     def test_native_upgrade_requires_pinned_shared_fixture(self):
-        for case, name, args in [(STELLAR["stellar-upgrade"], "test", ()),
-                                 ("examples/upgradeable/lazy-v1", "test_lazy_migration", (addr(2),))]:
+        for case, name in [(STELLAR["stellar-upgrade"], "test"),
+                           ("examples/upgradeable/lazy-v1", "test_lazy_migration")]:
             self.case = self.rows[0]["filter"] = self.module["case"] = case
             scenario = case + "::test::" + name
-            if args:
+            if case.startswith("examples/"):
                 self.oz_suite(scenario)
             else:
                 self.suite(case, scenario)
             methods = ["__constructor"] + [op for _, op, _, _ in expected_calls((case, scenario), False)]
-            self.upgrade_calls(scenario, methods, ["a" * 64, "b" * 64], ["c" * 64] * 2, *args)
+            self.upgrade_calls(scenario, methods, ["a" * 64, "b" * 64], ["c" * 64] * 2)
             self.rows[0]["strict"] = False
             self.rows.pop(1)
             self.rows[-1].update(calls=len(methods) - 1, constructors=0)
@@ -372,7 +364,7 @@ class PairedEvidence(unittest.TestCase):
         methods = ["__constructor", "grant_role", "grant_role", "grant_role", "upgrade",
                    "mint", "total_supply", "migrate", "total_supply"]
         v1, v2 = ["c" * 64, "d" * 64], ["a" * 64, "b" * 64]
-        self.upgrade_calls(scenario, methods, v1, v2, addr(3))
+        self.upgrade_calls(scenario, methods, v1, v2)
         for field, value, message in [("upgrade", None, "upgrade destination"),
                                       ("expected", "test", "unexpected result")]:
             self.reject_both(self.rows[5], message, **{field: value})
@@ -406,19 +398,23 @@ class PairedEvidence(unittest.TestCase):
                 if version == "v2":
                     old, new = new, old
                 methods = [op for _, op, _, _ in expected_calls((self.case, scenario), True)]
-                self.upgrade_calls(scenario, methods, old, new, addr(3 if version == "v2" else 2))
+                self.upgrade_calls(scenario, methods, old, new)
                 if test == "test_upgrade_and_migrate":
-                    for side in ("soro", "sdk"):
-                        burn_error = encoded(u32(2) + u32(0) + u32(104))
-                        self.rows[10][side]["inputs"]["args"] = encoded(vec(addr(5), sc_i128(1)))
-                        self.rows[10][side].update(success=False, rollback=True, expected=burn_error, outcome=burn_error)
-                        obs = self.rows[-2][side]
-                        error = encoded(u32(2) + u32(1) + u32(6))
-                        obs.update(success=False, rollback=True, expected=error, outcome=error, auth=[])
+                    burn_error = encoded(u32(2) + u32(0) + u32(104))
                     self.reject_both(self.rows[-2], "wrong migration result", expected=burn_error, outcome=burn_error)
                 self.read()
                 for row in self.rows[1:-1]:
                     obs = row["soro"]
+                    if row["method"] in ("__constructor", "set_score", "grant_role", "mint", "burn"):
+                        wrong = dict(obs["inputs"], args=encoded(vec()))
+                        self.reject_both(row, "wrong upgrade arguments", inputs=wrong)
+                        if row["method"] == "set_score" or not obs["success"]:
+                            auth = call_auth(1, row["method"].encode(), xdr(obs["inputs"]["args"]))
+                            self.reject_both(row, "authorization", auth=auth)
+                        else:
+                            self.reject_both(row, "authorization", auth=[])
+                            if version == "v2" or row["method"] == "grant_role":
+                                self.reject_both(row, "upgrade events", events=[])
                     if row["method"] in ("get_score", "total_supply", "balance"):
                         wrong = sc_i128(301)
                         if row["method"] == "get_score":
@@ -443,10 +439,9 @@ class PairedEvidence(unittest.TestCase):
         methods = ["__constructor", "version", "upgrade", "version", "new_v2_fn",
                    "upgrade", "handle_upgrade", "upgrade"]
         self.upgrade_calls(scenario, methods, old, new)
-        for side in ("soro", "sdk"):
-            self.rows[6][side].update(success=False, rollback=True, auth=[],
-                                      expected=encoded(u32(2) + u32(1) + u32(6)),
-                                      outcome=encoded(u32(2) + u32(1) + u32(6)))
+        self.reject_both(self.rows[1], "authorization", auth=[])
+        empty = dict(self.rows[1]["soro"]["inputs"], args=encoded(vec()))
+        self.reject_both(self.rows[1], "upgrade arguments", inputs=empty)
         for i, change in [(4, dict(outcome=encoded(VOID), expected=encoded(VOID))),
                           (6, dict(outcome=encoded(VOID), expected=encoded(VOID), success=True, rollback=False)),
                           (8, dict(auth=[]))]:

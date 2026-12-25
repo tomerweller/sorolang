@@ -384,66 +384,106 @@ def score(points: int, level: int = 0) -> bytes:
             + opaque(15, b"points") + sc_u32(points))
 
 
-def migration_reads(scenario):
-    """Arguments and results by ordinal in the independently pinned call sequence."""
-    if scenario.endswith("::test_lazy_migration"):
-        original = vec(addr(3)), score(100)
-        return {3: (vec(addr(3)), sc_u32(100)), 6: original, 7: (vec(addr(4)), score(200)),
-                9: (vec(addr(6)), score(300, 5)), 10: original}
-    if scenario.endswith("::test_mint_between_upgrade_and_migrate"):
-        return {6: (vec(), sc_i128(300)), 8: (vec(), sc_i128(1300))}
-    if scenario.endswith("::test_upgrade_and_migrate"):
-        return {6: (vec(), sc_i128(1400)), 8: (vec(), sc_i128(0)),
-                10: (vec(addr(1)), sc_i128(1000)), 11: (vec(addr(5)), sc_i128(400)),
-                13: (vec(), sc_i128(1400)), 16: (vec(), sc_i128(1550))}
-    return {1: (vec(), sc_u32(1)), 3: (vec(), sc_u32(2)), 4: (vec(), sc_u32(1010101))}
+@dataclass(frozen=True)
+class UpgradeStep:
+    method: str
+    args: tuple[bytes, ...] = ()
+    result: bytes = VOID
+    signer: int | None = None
+    event: bytes | None = None
+
+    def arguments(self, destination):
+        if self.method == "upgrade":
+            return vec(opaque(13, bytes.fromhex(destination)), *self.args)
+        return vec(*self.args)
+
+    def authorization(self, args):
+        if self.method == "__constructor":
+            return deployment_auth(args)
+        return call_auth(self.signer, self.method.encode(), args) if self.signer else []
+
+
+def upgrade_traces():
+    """One expectation per call, independent of the journal and paired-calls.txt."""
+    def event(topics, field, value):
+        data = u32(17) + u32(1) + u32(1) + opaque(15, field) + value
+        return vec(POOL, vec(*topics), data)
+
+    def grant(user, role):
+        who, name = addr(user), opaque(15, role)
+        emitted = event((opaque(15, b"role_granted"), name, who), b"caller", addr(1))
+        return UpgradeStep("grant_role", (who, name, addr(1)), signer=1, event=emitted)
+
+    def transfer(method, amount):
+        value = sc_i128(amount)
+        mint = method == "mint"
+        args = (addr(5), value, addr(2)) if mint else (addr(5), value)
+        emitted = event((opaque(15, method.encode()), addr(5)), b"amount", value)
+        return UpgradeStep(method, args, signer=2 if mint else 5, event=emitted)
+
+    def supply(amount):
+        return UpgradeStep("total_supply", result=sc_i128(amount))
+
+    invalid_action = u32(2) + u32(1) + u32(6)
+    init = UpgradeStep("__constructor", (addr(1),))
+    upgrade = UpgradeStep("upgrade", signer=1)
+    original = UpgradeStep("get_score", (addr(3),), score(100))
+    token = [
+        UpgradeStep("__constructor", (addr(1), sc_i128(1000)),
+                    event=event((opaque(15, b"mint"), addr(1)), b"amount", sc_i128(1000))),
+        grant(2, b"minter"), grant(3, b"manager"), grant(4, b"migrator"),
+    ]
+    install = UpgradeStep("upgrade", (addr(3),), signer=3)
+    migrate = UpgradeStep("migrate", (addr(4),), signer=4)
+    return {
+        "upgradeable_contract/old_contract::test::test": [
+            init, UpgradeStep("version", result=sc_u32(1)), upgrade,
+            UpgradeStep("version", result=sc_u32(2)), UpgradeStep("new_v2_fn", result=sc_u32(1010101)),
+            UpgradeStep("upgrade", result=invalid_action), UpgradeStep("handle_upgrade", signer=1), upgrade,
+        ],
+        "examples/upgradeable/lazy-v1::test::test_lazy_migration": [
+            init, UpgradeStep("set_score", (addr(3), sc_u32(100))), UpgradeStep("set_score", (addr(4), sc_u32(200))),
+            UpgradeStep("get_score", (addr(3),), sc_u32(100)), grant(2, b"manager"),
+            UpgradeStep("upgrade", (addr(2),), signer=2), original, UpgradeStep("get_score", (addr(4),), score(200)),
+            UpgradeStep("set_score", (addr(6), sc_u32(300), sc_u32(5))),
+            UpgradeStep("get_score", (addr(6),), score(300, 5)), original,
+        ],
+        "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate": [
+            *token, install, transfer("mint", 300), supply(300), migrate, supply(1300),
+        ],
+        "examples/upgradeable/v2::test::test_upgrade_and_migrate": [
+            *token, transfer("mint", 500), transfer("burn", 100), supply(1400), install, supply(0),
+            UpgradeStep("burn", (addr(5), sc_i128(1)), u32(2) + u32(0) + u32(104)),
+            UpgradeStep("balance", (addr(1),), sc_i128(1000)), UpgradeStep("balance", (addr(5),), sc_i128(400)),
+            migrate, supply(1400), transfer("mint", 200), transfer("burn", 50), supply(1550),
+            UpgradeStep("migrate", (addr(4),), invalid_action),
+        ],
+    }
+
+
+UPGRADES = upgrade_traces()
 
 
 def check_upgrade(calls, destination):
     # Native CPU traces stop at the shared fixture pinned by check_artifacts.
     # Strict traces use the normalized Soro role after checking both binaries.
     first = next(c for c in calls if c.method == "upgrade")
-    stellar = first.case == "upgradeable_contract/old_contract"
-    manager = 1 if stellar else {"examples/upgradeable/lazy-v1": 2, "examples/upgradeable/v2": 3}[first.case]
     if destination is None:
         destination = first.soro.upgrade
         require(destination is not None, f"missing native upgrade {first.identity}")
-    extra = () if stellar else (addr(manager),)
-    protected = {
-        "upgrade": (manager, vec(opaque(13, bytes.fromhex(destination)), *extra)),
-        "handle_upgrade": (manager, vec()),
-        "migrate": (4, vec(addr(4))),
-    }
-    reads = migration_reads(first.scenario)
-    # Pinned scenarios reject a repeat upgrade or migration. The token also
-    # rejects a burn before migration with contract error 104.
-    invalid_action = u32(2) + u32(1) + u32(6)
-    failures = {5: invalid_action} if stellar else {}
-    if first.scenario.endswith("::test_upgrade_and_migrate"):
-        failures = {9: u32(2) + u32(0) + u32(104), 17: invalid_action}
+    steps = UPGRADES[first.scenario]
     for call in calls:
         obs = call.soro
         label = call.identity
-        require(obs.inputs.target == TARGET and obs.inputs.auth_mode == "recording"
-                and obs.expected == obs.outcome, f"wrong upgrade inputs or expectation {label}")
+        step = steps[call.ordinal]
+        args = step.arguments(destination)
+        require(obs.inputs == Inputs(TARGET, 0, 0, 30, STOCK, encoded(args), [], "recording", [])
+                and obs.auth == step.authorization(args), f"wrong upgrade arguments or authorization {label}")
         require(obs.upgrade == (destination if call is first else None), f"wrong upgrade destination {label}")
         if call.ordinal >= first.ordinal:
             require(all(destination in dict(s.code) for s in (obs.before, obs.after)), f"missing upgrade code {label}")
-        failure = failures.get(call.ordinal)
-        read = reads.get(call.ordinal)
-        result = read[1] if read else failure or VOID
-        require(obs.success == (failure is None) and obs.outcome == encoded(result),
-                f"wrong migration result {label}")
-        if read:
-            require(obs.inputs.args == encoded(read[0]) and not obs.auth, f"wrong migration read {label}")
-        elif call.method in protected:
-            signer, values = protected[call.method]
-            auth = [] if failure else call_auth(signer, call.method.encode(), values)
-            require(obs.inputs.args == encoded(values) and obs.auth == auth,
-                    f"wrong upgrade arguments or authorization {label}")
-        elif failure:
-            require(obs.inputs.args == encoded(vec(addr(5), sc_i128(1))) and not obs.auth,
-                    f"wrong rejected burn {label}")
+        require(obs.expected == obs.outcome == encoded(step.result), f"wrong migration result {label}")
+        require(obs.events == ([encoded(step.event)] if step.event else []), f"wrong upgrade events {label}")
 
 
 def instance(ttl, *fields, target=TARGET, code="00" * 32):

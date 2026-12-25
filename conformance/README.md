@@ -238,8 +238,13 @@ Verify changes to these hashes against the production sources at the listed
 protocols. Strict upgrade scenarios must use the expected implementation
 on each side of the upgrade, and every modular account trace must include
 its callback and the surrounding probe costs.
-The reader checks the first installation, subsequent code entries, manager
-authorization, Stellar version reads and rejected upgrade or migration calls.
+The reader checks the first installation and subsequent code entries.
+[Upgrade scenarios](paired_observations.py) specify the arguments,
+authorization, ordered events and result for every operation, including
+setup, role grants, rejected calls and reads after migration.
+For Soroswap pair creation, the returned address must identify a new
+instance with the pinned executable. Its expiry and both code expiries
+must agree with the ledger snapshots and the independent release pins.
 The Governor, Reflector and Aquarius scenarios that install a shared fixture
 must name the corresponding module in the pinned inventory.
 

@@ -12,7 +12,7 @@ from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
 from paired_artifacts import VOTES, check_artifacts, unique
-from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, Decision, Entry, Observation, State,
+from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, UPGRADES, Decision, Entry, Observation, State,
                                  check_callback, check_decision, check_pair, check_upgrade, digest, encoded,
                                  instance_key, require, u32, vec, xdr)
 from upstream import ROOT
@@ -202,15 +202,8 @@ REQUIRED_TRACES = {
     DEPOSIT[:2]: "@ deposit deposit",
     LIQUIDITY[:2]: "@ init_admin set_pools_plane get_liquidity get_pools_plane",
     **{(STELLAR["modular-account"], name): "@ __check_auth" for name in CALLBACKS},
-    (STELLAR["stellar-upgrade"], "upgradeable_contract/old_contract::test::test"):
-        "@ version upgrade version new_v2_fn upgrade handle_upgrade upgrade",
-    ("examples/upgradeable/lazy-v1", "examples/upgradeable/lazy-v1::test::test_lazy_migration"):
-        "@ set_score set_score get_score grant_role upgrade get_score get_score set_score get_score get_score",
-    ("examples/upgradeable/v2", "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate"):
-        "@ grant_role grant_role grant_role upgrade mint total_supply migrate total_supply",
-    ("examples/upgradeable/v2", "examples/upgradeable/v2::test::test_upgrade_and_migrate"):
-        "@ grant_role grant_role grant_role mint burn total_supply upgrade total_supply "
-        "burn balance balance migrate total_supply mint burn total_supply migrate",
+    **{(name.partition("::")[0], name): " ".join("@" if s.method == "__constructor" else s.method for s in steps)
+       for name, steps in UPGRADES.items()},
 }
 
 
