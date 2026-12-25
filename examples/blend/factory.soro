@@ -25,11 +25,11 @@ contract PoolFactory {
         // Validation accepts a map with extra fields. Copy the known ones.
         write metadata = PoolInitMeta(pool_hash: pool_init_meta.pool_hash, backstop: pool_init_meta.backstop, blnd_id: pool_init_meta.blnd_id)
     }
-    fn renew() { extend instance to 535680 threshold 518400 }
+    fn renew() { extend instance to 535_680 threshold 518_400 }
     pub fn is_pool(pool_address: Address) -> bool {
         renew()
         let known = read deployed[pool_address]
-        if is_some(known) { extend deployed[pool_address] to 2073600 threshold 1728000 }
+        if is_some(known) { extend deployed[pool_address] to 2_073_600 threshold 1_728_000 }
         return known ?? false
     }
     pub fn deploy(admin: Address, name: String, salt: Bytes32, oracle: Address,
@@ -37,14 +37,14 @@ contract PoolFactory {
         auth admin
         renew()
         let meta = read metadata else trap
-        check backstop_take_rate < 10000000 else InvalidPoolInitArgs
+        check backstop_take_rate < 10_000_000 else InvalidPoolInitArgs
         check max_positions >= 2 && max_positions <= 60 else InvalidPoolInitArgs
         check min_collateral >= 0i128 else InvalidPoolInitArgs
         let key = keccak256(concat(bytes(salt), bytes(strkey(admin))))
         let pool = deploy(meta.pool_hash, key, (admin, name, oracle, backstop_take_rate,
             max_positions, min_collateral, meta.backstop, meta.blnd_id))
         write deployed[pool] = true
-        extend deployed[pool] to 2073600 threshold 1728000
+        extend deployed[pool] to 2_073_600 threshold 1_728_000
         emit(topics: ['deploy'], data: pool)
         return pool
     }
