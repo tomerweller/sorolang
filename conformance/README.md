@@ -206,6 +206,10 @@ no independent implementation comparison.
 For an additional local production test, set `SORO_METER_LOCAL` to the full
 `local::` test label and `SORO_METER_CASE` to the exact inventory case on
 the strict `paired_invocations` command. This runs the imported tests too.
+CI retains the allocation, liquidity pool and privacy pool journals in
+`deposits-costs`. Use `python3 conformance/paired.py supplemental target`
+to check the six boundary runs and `python3 conformance/paired.py deposits
+target/deposits.jsonl` for the approved later deposit.
 
 For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
 for any inventory. It compiles Soro for the reference artifact's
@@ -711,7 +715,9 @@ python3 conformance/oz_checkpoints.py sparse
 python3 conformance/oz_checkpoints.py boundaries
 ```
 
-`minted` creates 1,025 checkpoints by minting on distinct ledgers. It
+The runner retains a journal for each history under
+`target/oz-checkpoints-<history>.jsonl`, including a separate file for
+each boundary query. `minted` creates 1,025 checkpoints by minting on distinct ledgers. It
 queries both sides of the history, gaps and exact matches. `sparse`
 constructs the live storage footprint of a 32-step search at the test
 host's last ledger compatible with its maximum TTL. It seeds only the

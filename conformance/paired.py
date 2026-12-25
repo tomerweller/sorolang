@@ -315,14 +315,27 @@ def reflector(run):
 
 
 NATIVE = ("oz", "stellar")
+SUPPLEMENTAL = {
+    "alloc-boundaries": ("alloc", "local::allocation_boundaries"),
+    "alloc-growth": ("alloc", "local::capacity_growth"),
+    "liquidity-billion": ("liquidity_pool", "local::balanced_1000000000"),
+    "liquidity-large": ("liquidity_pool", "local::balanced_13043817825332782212"),
+    "deposits-order": (DEPOSIT[0], "local::a commitment equal to the field order"),
+    "deposits-largest": (DEPOSIT[0], "local::the largest commitment"),
+}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["reflector", "oz", "deposits", "aquarius", "native"])
+    parser.add_argument("suite", choices=["reflector", "oz", "deposits", "aquarius", "native", "supplemental"])
     parser.add_argument("path", type=Path)
     parser.add_argument("--details", action="store_true")
     args = parser.parse_args()
+    if args.suite == "supplemental":
+        for name, (case, label) in SUPPLEMENTAL.items():
+            run, = read_runs(args.path / f"{name}.jsonl", NATIVE, case, local=label)
+            report(run, args.details)
+        return
     if args.suite == "reflector":
         run, = read_runs(args.path, ("protocol",), "reflector")
         reflector(run)

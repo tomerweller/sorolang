@@ -175,7 +175,8 @@ def main():
             label = "local::governor_checkpoints_" + name
             body = "\n".join("    " + check for check in checks)
             tests.write_text(original + f'\ntest "{label}" {{\n{body}\n}}\n')
-            path = work / f"{name}.jsonl"
+            path = ROOT / "target" / f"oz-checkpoints-{name}.jsonl"
+            path.unlink(missing_ok=True)
             subprocess.run(
                 [runner, "paired_invocations", "--ignored", "--nocapture", "--test-threads=1"],
                 cwd=work, check=True,
