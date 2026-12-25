@@ -1132,8 +1132,16 @@ impl<'a> RuleBuilder<'a> {
                         self.emit(I::I32Or);
                         Some(ValSort::Bool)
                     }
-                    "==" | "!=" if ls == ValSort::Bool && rs == ValSort::Bool => {
-                        self.emit(if op == "==" { I::I32Eq } else { I::I32Ne });
+                    _ if ls == ValSort::Bool && rs == ValSort::Bool => {
+                        self.emit(match op.as_str() {
+                            "==" => I::I32Eq,
+                            "!=" => I::I32Ne,
+                            "<" => I::I32LtU,
+                            ">" => I::I32GtU,
+                            "<=" => I::I32LeU,
+                            ">=" => I::I32GeU,
+                            _ => return None,
+                        });
                         Some(ValSort::Bool)
                     }
                     "==" | "!=" if ls == ValSort::Address && rs == ValSort::Address => {
@@ -1622,7 +1630,7 @@ pub(crate) fn build_bundle(
             for claim in supported {
                 skipped.push(SkippedClaim {
                     id: ClaimId::ensures(method_name, &claim.text),
-                    reason: "method parameter or return types not supported in Certora rule".into(),
+                    reason: "method expression or ABI not supported in Certora rule".into(),
                     required: claim.origin == ClaimOrigin::Explicit,
                 });
             }

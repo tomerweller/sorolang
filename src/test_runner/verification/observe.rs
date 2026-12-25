@@ -471,10 +471,23 @@ impl Frame<'_> {
                 ("+", Int(a), Int(b)) => Int(a + b),
                 ("-", Int(a), Int(b)) => Int(a - b),
                 ("*", Int(a), Int(b)) => Int(a * b),
-                ("<", Int(a), Int(b)) => Bool(a < b),
-                ("<=", Int(a), Int(b)) => Bool(a <= b),
-                (">", Int(a), Int(b)) => Bool(a > b),
-                (">=", Int(a), Int(b)) => Bool(a >= b),
+                (op @ ("<" | "<=" | ">" | ">="), a, b) => {
+                    // Inference also observes executable comparisons on bool
+                    // and Address. The host compares addresses by ScAddress::Ord.
+                    let order = match (a, b) {
+                        (Int(a), Int(b)) => a.cmp(&b),
+                        (Bool(a), Bool(b)) => a.cmp(&b),
+                        (Address(Some(a)), Address(Some(b))) => a.cmp(&b),
+                        _ => return Err("invalid ordering operands".into()),
+                    };
+                    Bool(match op {
+                        "<" => order.is_lt(),
+                        "<=" => order.is_le(),
+                        ">" => order.is_gt(),
+                        ">=" => order.is_ge(),
+                        _ => unreachable!(),
+                    })
+                }
                 ("&&", Bool(a), Bool(b)) => Bool(a && b),
                 ("||", Bool(a), Bool(b)) => Bool(a || b),
                 _ => return Err("invalid binary term".into()),

@@ -275,6 +275,10 @@ lock. `--lock` runs the prover and skips host execution.
 The `guarantees` block records formal claims and coverage gaps. The
 `requirements` block records runtime and static obligations separately. The
 digest binds both blocks. Only a run report records observed host evidence.
+When Soro infers a comparison from a method body, the host can check both
+Boolean and address ordering. Certora checks Boolean ordering (`false` before
+`true`); address ordering remains an unsupported symbolic obligation.
+
 CI checks these locked baselines (`tests/verify_ci.py`):
 
 - `examples/soroban-examples/counter/counter.spec.lock`
