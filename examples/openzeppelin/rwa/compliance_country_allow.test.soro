@@ -114,3 +114,13 @@ test "examples/rwa/compliance-country-allow::test::set_identity_registry_storage
     assert set_identity_registry_storage(address(3), address(4), address(2)) == unit
     assert auths == [[address(2), [self, 'set_identity_registry_storage', [address(3), address(4), address(2)], []]]]
 }
+
+// Upstream decodes the whole list before it looks for a match.
+test "local::malformed_country_data_after_a_match_fails" {
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_identity_registry_storage(address(3), address(6), address(2)) == unit
+    assert add_allowed_country(address(3), 276, address(2)) == unit
+    mock(address(6), 'get_country_data_entries', [address(4)], [['country': ['Individual', ['Residence', 276]], 'metadata': unit], ['country': ['Individual', ['Unknown', 1]], 'metadata': unit]])
+    assert fails(on_created(['address': address(4), 'balance': 0i128, 'frozen': 0i128], 100i128, address(3))) != unit
+}
