@@ -1271,6 +1271,11 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
         }
         if let Some(f) = c.functions.iter().find(|f| f.name == name) {
             let mut body = vec![];
+            // Reordering parameters can change which value an unchanged
+            // expression reads. Keep the v2 encoding for nullary functions.
+            if !f.params.is_empty() {
+                body.push(serde_json::json!(["$params", f.params]));
+            }
             block(&f.body, &mut pending, &mut body);
             bodies.insert(name, body);
         }

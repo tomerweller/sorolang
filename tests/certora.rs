@@ -513,7 +513,7 @@ fn policy_lock_tracks_iteration_callback_bodies() {
     let (root, good, _) = named_policy_sources("callbacks");
     let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
     for (call, params) in [
-        ("repeat(1, 0, step)", "acc: u32, i: u32"),
+        ("repeat(1, 1, step)", "acc: u32, i: u32"),
         (
             r#"fold(bytes("a"), 0, step)"#,
             "acc: u32, item: u32, i: u32",
@@ -532,6 +532,13 @@ fn policy_lock_tracks_iteration_callback_bodies() {
         let (other_text, other_digest) = changed.rsplit_once("// obligations: ").unwrap();
         assert_eq!(text, other_text, "{call}");
         assert_ne!(digest, other_digest, "{call}");
+        let rebound = source.replace(params, &params.rsplit(", ").collect::<Vec<_>>().join(", "));
+        assert_ne!(original, lock(&rebound), "{call}");
+        let unused = source.replace(
+            "view fn step(",
+            "view fn unused() -> u32 { return 1 } view fn step(",
+        );
+        assert_eq!(original, lock(&unused), "{call}");
     }
     std::fs::remove_dir_all(root).unwrap();
 }
