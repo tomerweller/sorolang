@@ -131,7 +131,7 @@ contract LiquidityPoolRouter {
         let id = merge(key,index)
         let salt = if stable { id } else { merge(id,sha256(frame(interop::to_xdr(nonce())))) }
         let code = if stable { read stable_code else StableswapHashMissing } else { read standard_code else ValueNotInitialized }
-        let pool = deploy(code,salt,[] as [Any])
+        let pool = host::deploy(code,salt,[] as [Any])
         let a = read owner else RoleNotFound
         let privileged = (read emergency ?? a,read rewards_admin_id ?? a,read operations ?? a,read pause ?? a,read stoppers ?? [] as [Address])
         let config = (read reward else ValueNotInitialized,read boost else ValueNotInitialized,read feed else ValueNotInitialized)

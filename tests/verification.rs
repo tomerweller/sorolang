@@ -125,7 +125,7 @@ fn public_verification_validates_settings_before_opening_inputs() {
 }
 
 #[test]
-fn audit_and_verify_reject_unversioned_locks_even_when_the_body_matches() {
+fn audit_and_verify_reject_old_locks_even_when_the_body_matches() {
     let reviewed = "contract Example {
         instance sequence: u32
         pub view fn value() -> u32 { return read sequence ?? ledger_sequence }
@@ -152,25 +152,30 @@ fn audit_and_verify_reject_unversioned_locks_even_when_the_body_matches() {
             .output()
             .unwrap()
     };
-    let header = "// soro-audit-lock v2\n";
+    let header = "// soro-audit-lock v3\n";
     let baseline = soro::Source::new(&changed, &project.0)
         .audit_with_baseline()
         .unwrap()
         .1;
     assert_eq!(baseline.strip_prefix(header), Some(legacy));
-    fs::write(&lock, legacy).unwrap();
-    let result = audit(&[]);
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("unsupported audit lock format"));
-    let report = project.check(&[], false);
-    assert_eq!(report["audit_lock"], "changed");
-    assert!(
-        report["errors"][0]
-            .as_str()
-            .unwrap()
-            .contains("unsupported audit lock format")
-    );
-    assert_eq!(fs::read_to_string(&lock).unwrap(), legacy);
+    for old in [
+        legacy.to_owned(),
+        format!("// soro-audit-lock v2\n{legacy}"),
+    ] {
+        fs::write(&lock, &old).unwrap();
+        let result = audit(&[]);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("unsupported audit lock format"));
+        let report = project.check(&[], false);
+        assert_eq!(report["audit_lock"], "changed");
+        assert!(
+            report["errors"][0]
+                .as_str()
+                .unwrap()
+                .contains("unsupported audit lock format")
+        );
+        assert_eq!(fs::read_to_string(&lock).unwrap(), old);
+    }
 
     fs::write(&source, reviewed).unwrap();
     assert!(audit(&["--lock"]).status.success());
@@ -262,7 +267,7 @@ fn quick_mode_separates_runtime_evidence_from_proof_status() {
 #[test]
 fn failed_stages_preserve_evidence_and_skip_unearned_lock_checks() {
     let p = Project::new("stage-errors", ID);
-    fs::write(p.0.join("main.audit.lock"), "// soro-audit-lock v2\nstale").unwrap();
+    fs::write(p.0.join("main.audit.lock"), "// soro-audit-lock v3\nstale").unwrap();
     fs::write(p.0.join("main.spec.lock"), "stale").unwrap();
     fs::write(p.0.join("bad.wasm"), "invalid").unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_soro"))

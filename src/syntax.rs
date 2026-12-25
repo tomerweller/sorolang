@@ -279,6 +279,14 @@ pub struct Export {
     pub doc: Option<Doc>,
 }
 
+impl Export {
+    pub fn methods<'a>(&'a self, groups: &'a BTreeMap<String, Vec<String>>) -> &'a [String] {
+        groups
+            .get(&self.item)
+            .map_or(std::slice::from_ref(&self.item), Vec::as_slice)
+    }
+}
+
 #[derive(Default, Clone)]
 pub struct Contract {
     pub sdk_linker: bool,

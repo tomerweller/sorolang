@@ -97,7 +97,7 @@ A failed type check during decoding traps. Fixed-shape nested fields are validat
 | `builtin:interop::authorize_calls` | Authorize a host invocation tree as this contract |
 | `builtin:delegated_signers` | Read delegates during account authentication |
 | `builtin:delegate_auth` | Delegate the current account check |
-| `deploy(Bytes32, Bytes32, [Any]) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a tuple as the third argument |
+| `host::deploy(Bytes32, Bytes32, [Any]) → Address` | Deploy uploaded WASM by hash, salt and constructor arguments; also accepts a tuple as the third argument |
 | `builtin:deployed_address` | Predict the address for this deployer and salt without deploying |
 | `builtin:contract_id` | Predict the address for a specified deployer and salt without deploying |
 | `upgrade hash` | Schedule replacement of this contract's WASM by its `Bytes32` hash |
@@ -105,6 +105,6 @@ A failed type check during decoding traps. Fixed-shape nested fields are validat
 
 These operations depend on the target host. Protect deployment and upgrade entry points with [authorization](/language/auth/). An upgrade retains existing storage and does not run the new constructor.
 
-If the contract defines its own three-argument `deploy`, call `host::deploy` to explicitly select the deployment built-in.
+Always use `host::deploy` for host deployment. In contract code, `deploy(...)` calls a function you declare. Both `host::deploy` and `deployed_address` use `self` as the deployer. Use `contract_id(deployer, salt)` to predict an address for another deployer.
 
 Prefer a typed `call` when you know the interface. Use `interop::invoke(target, method, args)` for a dynamically selected method and `interop::values(...)` to encode mixed arguments. `interop::to_xdr` and `interop::from_xdr` cross the serialization boundary. Decode the resulting `Any` with `as` before using it as a concrete type.

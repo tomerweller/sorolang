@@ -108,6 +108,37 @@ fn current_contract_address_is_a_transitive_environment_read() {
 }
 
 #[test]
+fn deployment_uses_the_current_contract_as_deployer_through_helpers() {
+    let src = "contract Factory {
+        view fn predict(salt: Bytes32) -> Address { return deployed_address(salt) }
+        pub view fn preview(salt: Bytes32) -> Address { return predict(salt) }
+        pub view fn other(id: Address, salt: Bytes32) -> Address { return contract_id(id, salt) }
+        fn create(hash: Bytes32, salt: Bytes32, args: [Any]) -> Address {
+            return host::deploy(hash, salt, args)
+        }
+        pub fn deploy(hash: Bytes32, salt: Bytes32, args: [Any]) -> Address {
+            return create(hash, salt, args)
+        }
+    }";
+    let source = Source::new(src, Path::new("."));
+    assert_eq!(
+        source.analyze().unwrap(),
+        "create: deploy, env:self\ndeploy: deploy, env:self\nother: \npredict: env:self\npreview: env:self\n"
+    );
+    let (report, baseline) = source.audit_with_baseline().unwrap();
+    assert!(report.contains("review deployment:"));
+    for text in [report, baseline] {
+        assert!(text.contains("may { env(self) }"), "{text}");
+        assert!(text.contains("may { deploy, env(self) }"), "{text}");
+        assert!(
+            text.contains("deploy (hash, salt, args) after unknown"),
+            "{text}"
+        );
+        assert_eq!(text.matches("env(self)").count(), 2, "{text}");
+    }
+}
+
+#[test]
 fn dynamic_and_interface_calls_have_separate_effects() {
     let src = "contract Calls {
         interface Other { fn dynamic() }

@@ -234,7 +234,11 @@ fn scalar_signature(op: B) -> Option<ScalarSignature> {
             "void",
             Some(Effect::Trap(Trap::Signature)),
         ),
-        B::DeployedAddress => (&["Bytes32"], "Address", None),
+        B::DeployedAddress => (
+            &["Bytes32"],
+            "Address",
+            Some(Effect::Env(Environment::SelfAddress)),
+        ),
         B::ContractId => (&["Address", "Bytes32"], "Address", None),
         B::AsU128 => (&["i128"], "u128", arithmetic),
         B::AsI128 => (&["u128"], "i128", arithmetic),

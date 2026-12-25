@@ -79,7 +79,7 @@ fn setup(admin: Address, privileged: (Address,Address,Address,Address,[Address])
     write fee_rate = fee
     store_tokens(tokens)
     let salt = sha256(fold(tokens,empty_bytes(),append_token))
-    let id = deploy(code,salt,[] as [Any])
+    let id = host::deploy(code,salt,[] as [Any])
     call Share(id).initialize(self,7,"Pool Share Token","POOL")
     write share = id
     let empty = fold(tokens,[],zeros)

@@ -51,9 +51,9 @@ soro verify
 
 ## Upgrade an audit lock
 
-Unversioned audit locks could record `read sequence ?? ledger_sequence` and `read sequence ?? 0` identically. Version 2 records the ledger dependency separately. Adding a version header by hand could hide the loss of that dependency.
+Version 3 records `env(self)` for `deployed_address` and `host::deploy`. Version 2 could miss the removal of a dependency on the current contract address. Unversioned locks could also miss changes to ledger reads. Editing the header by hand can hide these changes.
 
-1. Restore the previously reviewed contract and its imports. Run `soro audit` with the current compiler. It prints the review and rejects the old lock.
+1. Restore the previously reviewed contract and its imports. Change any calls to the old deployment built-in to `host::deploy`, leaving calls to declared functions unchanged. Run `soro audit` with the current compiler. It prints the review and rejects the old lock.
 2. Inspect the environment reads and dynamic calls. Run `soro audit --lock` on those reviewed sources and save the regenerated `.audit.lock` separately from the proposed code changes.
 3. Apply the proposed changes with the regenerated lock in place. Run `soro audit` and `soro verify --quick` to check for drift. If the reviewed sources are unavailable, review the full contract and its imports before establishing a new baseline.
 

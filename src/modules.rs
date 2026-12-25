@@ -243,11 +243,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         for export in c.exports.iter().filter(|e| e.module == alias) {
             let item = &export.item;
             c.exports_sep41 |= item == "SEP41" && m.groups.contains_key(item);
-            let list = m
-                .groups
-                .get(item)
-                .map_or(std::slice::from_ref(item), Vec::as_slice);
-            for method in list.iter().map(String::as_str) {
+            for method in export.methods(&m.groups).iter().map(String::as_str) {
                 if !exports.insert(method.to_string())
                     || method == "__constructor"
                     || !m.functions.iter().any(|f| f.name == method && f.public)

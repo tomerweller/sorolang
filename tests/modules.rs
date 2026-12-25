@@ -652,6 +652,104 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
 }
 
 #[test]
+fn deployment_calls_bind_in_the_defining_module() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("soro-deploy-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let child = dir.join("child.soro");
+    let parent = r#"contract Parent {
+        module child = "./child"()
+        policy child { always: create }
+        export create from child
+        view fn deploy(hash: Bytes32, salt: Bytes32, args: [Any]) -> Address { return self }
+    }"#;
+    let src = r#"contract Child {
+        pub fn create(hash: Bytes32, salt: Bytes32, args: [Any]) -> Address {
+            return deploy(hash, salt, args)
+        }
+    }"#;
+    let project = soro::Source::new(parent, &dir);
+    fs::write(&child, src).unwrap();
+    let error = project.compile(30).unwrap_err();
+    assert!(error.contains("unknown function `deploy`"), "{error}");
+
+    fs::write(&child, src.replace("deploy(", "host::deploy(")).unwrap();
+    assert_eq!(project.analyze().unwrap(), "create: deploy, env:self\n");
+
+    fs::write(
+        &child,
+        src.replace(
+            "pub fn create",
+            "view fn deploy(hash: Bytes32, salt: Bytes32, args: [Any]) -> Address {
+                return contract_id(self, salt)
+            }
+            pub fn create",
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        project.analyze().unwrap(),
+        "$child_deploy: env:self\ncreate: env:self\n"
+    );
+
+    // Test helper resolution also has to see methods exported via groups.
+    fs::write(
+        &child,
+        "contract Child {
+            group API { deploy }
+            pub view fn deploy(n: u32) -> u32 { return n }
+        }",
+    )
+    .unwrap();
+    let main = dir.join("main.soro");
+    fs::write(
+        &main,
+        r#"contract Parent { module child = "./child"() export API from child }
+        test "method and helper" {
+            assert deploy(7) == 7
+            assert env::deploy(address(2), "self") == unit
+        }"#,
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
+    use std::fs;
+    let dir = std::env::temp_dir().join(format!("soro-operators-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("child.soro"),
+        r#"contract Child {
+            view fn len() -> u32 { return 2 }
+            view fn contains(m: [u32:u32], i: u32) -> bool { return false }
+            pub view fn ok() -> bool {
+                let v = [1] ++ [len()]
+                let m = [2: 3]
+                return v[1] in m && len(v.append(3)) == 3
+            }
+        }"#,
+    )
+    .unwrap();
+    let main = dir.join("main.soro");
+    fs::write(
+        &main,
+        r#"contract Parent {
+            view fn push(v: [u32], n: u32) -> [u32] { return v }
+            view fn get(v: [u32], i: u32) -> u32 { return 0 }
+            module child = "./child"()
+            export ok from child
+        }
+        test "operators" { assert ok() }"#,
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn module_hygiene_shared_imports_and_32_char_vector_keys() {
     use std::fs;
     struct Cleanup(std::path::PathBuf);

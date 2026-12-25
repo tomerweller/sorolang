@@ -30,9 +30,11 @@ Generated WASM and lock files replace regular files at the destination. Soro rej
 
 `analyze` lists storage reads as `read:field` and environment reads as `env:ledger_sequence`, `env:max_live_until_ledger`, `env:ledger_timestamp`, `env:network_id`, `env:delegated_signers` or `env:self` (the current contract address). For example, `read sequence ?? ledger_sequence` contributes both `read:sequence` and `env:ledger_sequence`. The audit groups them as `env(ledger_sequence), read(sequence)`.
 
+`deployed_address(salt)` contributes `env:self`. `host::deploy(hash, salt, args)` contributes both `deploy` and `env:self`. Callers inherit these effects through helpers.
+
 Interface calls appear as `call:Token.transfer` or `try:Token.transfer`. A dynamic `interop::invoke` appears as `invoke`.
 
-Audit locks start with `// soro-audit-lock v2`. Both `audit` and unified `verify` reject unversioned locks, even when the remaining lines match. [Regenerate the lock from the previously reviewed sources](/testing/review/#upgrade-an-audit-lock) before comparing changes. Use regular files for `.audit.lock` and `.spec.lock`. Checking a lock fails if it is a symbolic link, including one with a missing target.
+Audit locks start with `// soro-audit-lock v3`. Both `audit` and unified `verify` reject older locks, even when the remaining lines match. [Regenerate the lock from the previously reviewed sources](/testing/review/#upgrade-an-audit-lock) before comparing changes. Use regular files for `.audit.lock` and `.spec.lock`. Checking a lock fails if it is a symbolic link, including one with a missing target.
 
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
 Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-discovery) is an error.

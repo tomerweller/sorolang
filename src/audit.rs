@@ -567,7 +567,7 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
     );
     // Both lock checks compare the entire snapshot. Bump the header when
     // effect semantics change: an old body can match after a read disappears.
-    let mut baseline = format!("// soro-audit-lock v2\naudit {} {{\n", ir.contract.name);
+    let mut baseline = format!("// soro-audit-lock v3\naudit {} {{\n", ir.contract.name);
     for (key, chain) in &ir.contract.boundaries {
         for (path, rule) in chain {
             let status = if !ir.effects.contains_key(key) {

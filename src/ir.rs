@@ -22,7 +22,6 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
         let name = match op {
             Op::Decode => "value as T",
             Op::Fixed => "data as Bytes32",
-            Op::Deploy => "deploy",
             _ => name,
         };
         Some(match signatures::signature(op) {

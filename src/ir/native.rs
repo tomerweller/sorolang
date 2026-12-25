@@ -108,16 +108,6 @@ impl Checker<'_> {
                 vec![value, body],
             )));
         }
-        if e.op == "@deploy"
-            && e.args.len() == 3
-            && !self
-                .c
-                .functions
-                .iter()
-                .any(|f| f.name == "deploy" && f.params.len() == 3)
-        {
-            e.op = "@host::deploy".into()
-        }
         if e.op == "authorize:" {
             self.authorization(e)?
         }
@@ -274,43 +264,48 @@ impl Checker<'_> {
         if e.op == "default:" || e.op.starts_with("demand:") {
             let failure = e.op.strip_prefix("demand:").map(str::to_owned);
             let mut source = e.args.remove(0);
-            let (op, t, mut args) =
-                if source.op.starts_with('#') || matches!(source.op.as_str(), "@get" | "$@get") {
-                    if source.op.starts_with('#') {
-                        source
-                            .args
-                            .insert(0, syntax::Expr::node(at, &source.op[1..], vec![]));
-                    }
-                    let [mut map, mut key]: [syntax::Expr; 2] = source
+            let (op, t, mut args) = if source.op.starts_with('#')
+                || matches!(source.op.as_str(), "@get" | "$@get") && source.args.len() == 2
+            {
+                // The lookup shortcut bypasses normal call resolution.
+                if source.op == "@get" {
+                    self.check_builtin_name(source.at, "get", 2)?;
+                }
+                if source.op.starts_with('#') {
+                    source
                         .args
-                        .try_into()
-                        .map_err(|_| (at, "expected one map index".to_owned()))?;
-                    let map = self.value(&mut map)?;
-                    if let Some((k, v)) = map.ty.entries() {
-                        let key = self.typed(&mut key, k)?;
-                        (Op::LookupOr, v.clone(), vec![map, key])
-                    } else {
-                        let key = self.typed(&mut key, &"u32".into())?;
-                        let (projection, item) = self.projection(&map.ty, &key, at)?;
-                        let Shape::Optional(v) = &item.shape else {
-                            return Err((at, "expected an optional element".into()));
-                        };
-                        let get = Expr::new(
-                            at,
-                            "@get",
-                            Kind::Builtin(projection),
-                            item.clone(),
-                            vec![map, key],
-                        );
-                        (Op::OrElse, (**v).clone(), vec![get])
-                    }
+                        .insert(0, syntax::Expr::node(at, &source.op[1..], vec![]));
+                }
+                let [mut map, mut key]: [syntax::Expr; 2] = source
+                    .args
+                    .try_into()
+                    .map_err(|_| (at, "expected one map index".to_owned()))?;
+                let map = self.value(&mut map)?;
+                if let Some((k, v)) = map.ty.entries() {
+                    let key = self.typed(&mut key, k)?;
+                    (Op::LookupOr, v.clone(), vec![map, key])
                 } else {
-                    let source = self.value(&mut source)?;
-                    let Shape::Optional(v) = &source.ty.shape else {
-                        return Err((at, "expected an option, map index or storage read".into()));
+                    let key = self.typed(&mut key, &"u32".into())?;
+                    let (projection, item) = self.projection(&map.ty, &key, at)?;
+                    let Shape::Optional(v) = &item.shape else {
+                        return Err((at, "expected an optional element".into()));
                     };
-                    (Op::OrElse, (**v).clone(), vec![source])
+                    let get = Expr::new(
+                        at,
+                        "@get",
+                        Kind::Builtin(projection),
+                        item.clone(),
+                        vec![map, key],
+                    );
+                    (Op::OrElse, (**v).clone(), vec![get])
+                }
+            } else {
+                let source = self.value(&mut source)?;
+                let Shape::Optional(v) = &source.ty.shape else {
+                    return Err((at, "expected an option, map index or storage read".into()));
                 };
+                (Op::OrElse, (**v).clone(), vec![source])
+            };
             if let Some(error) = failure {
                 if op == Op::OrElse && error == "trap" {
                     self.effects.insert(Effect::Trap(Trap::Unwrap));

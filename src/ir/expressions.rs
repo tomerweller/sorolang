@@ -117,8 +117,10 @@ impl Checker<'_> {
     }
     pub(super) fn expr(&mut self, e: &mut syntax::Expr) -> Result<Expr> {
         use Kind::*;
-        let scoped = e.op.starts_with("$@");
-        if scoped {
+        // Only explicit calls can be ambiguous. Indexing and `.append`
+        // acquire their built-in names during native expression checking.
+        let named_call = e.op.starts_with('@');
+        if e.op.starts_with("$@") {
             e.op.remove(0);
         }
         if let Some(expr) = self.native(e)? {
@@ -175,17 +177,8 @@ impl Checker<'_> {
         };
         // Imported bodies already passed this check in their defining
         // scope. Parent helpers cannot make those built-ins ambiguous.
-        if !scoped
-            && kind != Builtin(Op::HasKey)
-            && matches!(kind, Builtin(_) | Default | Construct | Field(_))
-            && op.starts_with('@')
-            && self
-                .c
-                .functions
-                .iter()
-                .any(|f| op[1..] == f.name && f.params.len() == e.args.len())
-        {
-            return Err((at, format!("ambiguous builtin call `{}`", &op[1..])));
+        if named_call && matches!(kind, Builtin(_) | Construct) {
+            self.check_builtin_name(at, &op[1..], e.args.len())?;
         }
         match kind {
             Builtin(Op::Len) if op == ".length" => e.op = "@len".into(),
@@ -194,6 +187,18 @@ impl Checker<'_> {
         }
         check_type_limits(&t, at)?;
         Ok(Expr::new(at, std::mem::take(&mut e.op), kind, t, args))
+    }
+
+    pub(super) fn check_builtin_name(&self, at: usize, name: &str, arity: usize) -> Result<()> {
+        if self
+            .c
+            .functions
+            .iter()
+            .any(|f| f.name == name && f.params.len() == arity)
+        {
+            return Err((at, format!("ambiguous builtin call `{name}`")));
+        }
+        Ok(())
     }
 
     // A builtin spelling can also denote a user function of a different arity.
@@ -328,8 +333,14 @@ impl Checker<'_> {
             {
                 (operation, self.iteration(at, op, a, args)?)
             }
-            "vec:" | "@len" | "@get" | "@remove" | "@host::deploy" | "@verify_ed25519"
-            | "@bytes" | "@slice" | "@g1_add" | "@g1_mul" | "@g1_neg" => {
+            _ if matches!(
+                (op, a.len()),
+                ("vec:" | "@host::deploy", _)
+                    | ("@len" | "@bytes" | "@g1_neg", 1)
+                    | ("@get" | "@remove" | "@g1_add" | "@g1_mul", 2)
+                    | ("@verify_ed25519" | "@slice", 3)
+            ) =>
+            {
                 for arg in a {
                     args.push(self.expr(arg)?);
                 }
@@ -390,6 +401,7 @@ impl Checker<'_> {
                                 || matches!(args.ty.shape, Shape::Tuple(_))) =>
                     {
                         self.effects.insert(Effect::Deploy);
+                        self.effects.insert(Effect::Env(Environment::SelfAddress));
                         "Address".into()
                     }
                     ("@verify_ed25519", [key, msg, sig])

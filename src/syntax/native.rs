@@ -125,6 +125,17 @@ impl Parser<'_> {
 // A contract method wins a name collision. Explicit env:: remains unambiguous.
 pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
     let at = e.at;
+    let public_method = |name: &str| {
+        c.functions.iter().any(|f| f.public && f.name == name)
+            || c.exports.iter().any(|export| {
+                c.modules.get(&export.module).is_some_and(|(module, _, _)| {
+                    export
+                        .methods(&module.groups)
+                        .iter()
+                        .any(|method| method == name)
+                })
+            })
+    };
     if e.op == "@inspect" && e.args.len() == 1 && e.args[0].args.is_empty() {
         e.op = format!("@inspect:{}", e.args.remove(0).op);
         return;
@@ -138,8 +149,7 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
         }
     } else if let Some(name) = e.op.strip_prefix('@')
         && let Some(helper) = super::test_helpers::test_helper(name)
-        && !c.functions.iter().any(|f| f.name == name && f.public)
-        && !c.exports.iter().any(|export| export.item == name)
+        && !public_method(name)
     {
         e.op = helper.into();
     }
@@ -165,9 +175,7 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
     }
     match e.op.as_str() {
         "none" | "none:" if e.args.is_empty() => *e = Expr::node(at, "unit", vec![]),
-        "@some" if e.args.len() == 1 && !c.functions.iter().any(|f| f.name == "some") => {
-            *e = e.args.remove(0)
-        }
+        "@some" if e.args.len() == 1 && !public_method("some") => *e = e.args.remove(0),
         "@env::ledger"
             if e.args.len() == 2 && e.args[0].op == ":sequence" && e.args[1].op == ":timestamp" =>
         {
