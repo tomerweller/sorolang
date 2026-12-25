@@ -1,5 +1,6 @@
 """Measure the complete pinned registry inventory serially, in a new directory."""
 from collections import Counter
+from dataclasses import dataclass
 from hashlib import file_digest, sha256
 import json
 import os
@@ -13,6 +14,7 @@ import oz_graph_controls
 import oz_stock
 import oz_stock_controls
 import oz_upgrade as oz
+from paired import decode, unique
 
 INVENTORY = {
     "registry_stock_depths": (40, 8),
@@ -31,15 +33,30 @@ INVENTORY = {
 }
 
 
-def inspect(folder, suite, log, report):
-    roots, children = INVENTORY[suite]
-    seals = re.findall(r"^OZ_JOURNAL (\S+) (\d+) (\d+) ([0-9a-f]{64})$", log, re.M)
-    oz.check(len(seals) == 1 and seals[0][:3] == (suite, str(roots), str(children)),
+@dataclass
+class Seal:
+    version: int
+    suite: str
+    roots: int
+    children: int
+    sha256: str
+    modules: list[list[str]]
+    abi_matches: list[str]
+
+
+def read_seal(path, suite):
+    oz.require_regular(path)
+    seal = decode(Seal, json.loads(path.read_bytes(), object_pairs_hook=unique))
+    oz.check((seal.version, seal.suite, seal.roots, seal.children) == (1, suite, *INVENTORY[suite]),
              f"{suite}: incorrect inventory")
-    oz.check(re.findall(r"^MODULE (\S+) (\w+)$", log, re.M) == list(oz_stock.PINS.items())
-             and re.findall(r"^ABI (.+)$", log, re.M) == ["0.1.0 Ok(())", "0.1.1 Ok(())"],
-             f"{suite}: module pins or ABI")
-    seal = seals[0][3]
+    oz.check(seal.modules == [list(item) for item in oz_stock.PINS.items()]
+             and seal.abi_matches == ["0.1.0", "0.1.1"], f"{suite}: module pins or ABI")
+    return seal.sha256
+
+
+def inspect(folder, suite, report):
+    roots, children = INVENTORY[suite]
+    seal = read_seal(folder / suite / "seal.json", suite)
     path = folder / suite / "calls.jsonl"
     oz.require_regular(path)
     with path.open("rb") as f:
@@ -138,7 +155,7 @@ def main():
             data = log.read_text()
             oz.check(not result.returncode and "test result: ok. 1 passed; 0 failed;" in data,
                      f"{suite} failed: see {log}")
-            summary, history[suite] = inspect(folder, suite, data, report)
+            summary, history[suite] = inspect(folder, suite, report)
             counts.update(summary)
     oz.check(counts == {"roots": 1021, "children": 107, "EXACT": 1123, "APPROVED_DIFFERENCE": 5},
              f"unexpected registry totals: {counts}")

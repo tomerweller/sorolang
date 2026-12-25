@@ -1321,6 +1321,7 @@ dependencies = [
  "pagebook-client",
  "pagebook-types",
  "proptest",
+ "serde_json",
  "sha2",
  "soroban-sdk",
 ]

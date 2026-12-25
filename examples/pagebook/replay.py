@@ -1,6 +1,7 @@
 """Run the pinned PageBook test bodies with each release WASM on SDK 30."""
 import csv
 from collections import defaultdict
+from dataclasses import dataclass
 import hashlib
 import json
 import os
@@ -8,9 +9,13 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "conformance"))
+from paired import decode, digest as sha256_digest, records, require
+
 TARGET = ROOT / "target"
 SOURCE = TARGET / "pagebook-rust"
 WORK = TARGET / "pagebook-replay"
@@ -111,7 +116,7 @@ impl Host {
     manifest = pkg / "Cargo.toml"
     manifest.write_text(manifest.read_text().replace('proptest = "1"', 'proptest = "=1.11.0"'))
     with (pkg / "Cargo.toml").open("a") as f:
-        f.write('\nsha2 = "0.10"\n')
+        f.write('\nsha2 = "0.10"\nserde_json = "1"\n')
     lib = pkg / "src/lib.rs"
     (pkg / "src/observer.rs").write_text(client(lib.read_text()))
     with lib.open("a") as f:
@@ -137,22 +142,39 @@ METRICS = ("cpu memory disk_reads memory_reads writes disk_bytes write_bytes eve
            "fee persistent_rent temporary_rent rent_floor").split()
 
 
-def traces(side):
+@dataclass
+class Call:
+    case: str
+    ordinal: int
+    method: str
+    digest: str
+    metrics: list[int]
+
+
+def traces(path):
     rows = defaultdict(list)
-    log = (TARGET / f"pagebook-{side}.log").read_text()
-    for line in log.splitlines():
-        if "CALL " in line:
-            case, method, digest, raw = line.split("CALL ", 1)[1].split(" ", 3)
-            metrics = json.loads(raw)
-            assert len(metrics) == len(METRICS)
-            rows[case].append((method, digest, metrics))
-    if not rows or "137 passed; 0 failed; 0 ignored" not in log:
-        print(f"{side}: incomplete upstream suite")
+    for raw in records(path):
+        call = decode(Call, raw)
+        require(call.case and call.method and call.ordinal == len(rows[call.case]),
+                f"{path}: unexpected {call.case} #{call.ordinal} {call.method}")
+        require(len(call.metrics) == len(METRICS), f"{path}: incomplete resource vector")
+        rows[call.case].append((call.method, sha256_digest(call.digest), call.metrics))
+    require(rows, f"{path}: missing calls")
     return rows
 
 
+# Per-test method order from the pinned upstream replay at Soro 3f957aeb,
+# before the observer switched to JSONL. Thread scheduling can interleave tests.
+INVENTORY = "3f821b49af0f01974d2ca8cc5542d8066e16b21d6dece1be38ecffe1b81aeca2"
+
+
+def inventory(rows):
+    methods = {case: [method for method, _, _ in calls] for case, calls in rows.items()}
+    return hashlib.sha256(json.dumps(methods, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 def compare():
-    rust, soro = traces("rust"), traces("soro")
+    rust, soro = (traces(TARGET / f"pagebook-{side}.jsonl") for side in ("rust", "soro"))
     failures = 0
     total = 0
     with (TARGET / "pagebook.csv").open("w") as f:
@@ -174,8 +196,8 @@ def compare():
                     print(case, i, method, *bad, a, b)
     print(f"{total} paired upstream calls, {failures} mismatches")
     methods = {method for calls in rust.values() for method, _, _ in calls}
-    # The seed, proptest version and upstream revision are pinned. Fail if
-    # instrumentation ever drops the same invocation on both sides.
+    for side, rows in [("rust", rust), ("soro", soro)]:
+        require(inventory(rows) == INVENTORY, f"{side}: upstream method inventory changed")
     return total == 10611 and len(methods) == 17 and failures == 0
 
 
@@ -183,12 +205,16 @@ def replay(exe):
     passed = True
     for side, wasm in (("rust", WASM), ("soro", TARGET / "pagebook.wasm")):
         log = TARGET / f"pagebook-{side}.log"
+        calls = log.with_suffix(".jsonl")
+        calls.unlink(missing_ok=True)
         with log.open("w") as f:
             result = subprocess.run([exe, "--nocapture"], cwd=WORK, stdout=f, stderr=subprocess.STDOUT,
-                                    env={**os.environ, "PAGEBOOK": str(wasm), "PROPTEST_RNG_SEED": "557"})
+                                    env={**os.environ, "PAGEBOOK": str(wasm), "PAGEBOOK_CALLS": str(calls),
+                                         "PROPTEST_RNG_SEED": "557"})
         print(side, log, result.returncode)
         passed &= result.returncode == 0
-        passed &= "137 passed; 0 failed; 0 ignored" in log.read_text()
+        passed &= bool(re.search(r"^test result: ok\. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;",
+                                 log.read_text(), re.M))
     return compare() and passed
 
 

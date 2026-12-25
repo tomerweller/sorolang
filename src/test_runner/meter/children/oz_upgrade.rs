@@ -136,12 +136,15 @@ impl Audit {
         assert!(sizes[2].full <= sizes[CANONICAL].full);
         assert!(sizes[2].core <= sizes[CANONICAL].core);
         for (i, wasm) in audit.modules().into_iter().enumerate() {
-            println!("MODULE {} {}", ROLES[i], abi::sha256(wasm));
-            assert_eq!(abi::sha256(wasm), PINS[i]);
+            let hash = abi::sha256(wasm);
+            assert_eq!(hash, PINS[i]);
+            audit.evidence.borrow_mut().modules.push((ROLES[i], hash));
             assert_eq!(wasm_protocol(wasm).unwrap(), 28);
             if i < 2 {
                 let comparison = abi::check("oz_upgrade", &audit.program, wasm, PINS[i], root, 28);
-                println!("ABI {} {comparison:?}", ROLES[i]);
+                if comparison.is_ok() {
+                    audit.evidence.borrow_mut().abi_matches.push(ROLES[i]);
+                }
                 if let Err(e) = comparison {
                     audit
                         .failures
