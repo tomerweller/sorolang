@@ -58,7 +58,9 @@ substitute for a prover reachability check.
      Constructor rules additionally assume empty initial storage for every
      unindexed field and every storage slot read or extended through
      `init` and its local helpers, failing closed when a read key cannot be
-     resolved to constructor parameters or supported literals.
+     resolved to constructor parameters or supported literals. This includes
+     reads in iteration callbacks. For example, a callback can read a fixed
+     key, but a key derived from its loop index leaves initialization uncovered.
    - `__certora_reach_<fn>`: companion reachability witness (`assert(0)` after a
      successful return) that must report `FAIL`, preventing vacuous method rules.
    - `__certora_inv_<idx>_<fn>`: preservation step for a supported entry point.

@@ -1973,6 +1973,34 @@ fn constructor_freshness_uses_only_in_scope_aliases() {
 }
 
 #[test]
+fn constructor_freshness_follows_callbacks_after_pruning() {
+    let source = r#"contract InitLoop {
+        persistent gates[id: u32]: u32 key ['G', id]
+        instance n: u32 key 'N'
+        view fn unused() -> u32 { return 0 }
+        view fn step(acc: u32, i: u32) -> u32 {
+            let key = i
+            return read gates[key] ?? acc
+        }
+        init(k: u32) { write n = repeat(2, k, step) }
+        pub view fn value() -> u32 { return read n ?? 0 }
+        spec { invariant read n ?? 0 >= 0 }
+    }"#;
+    let dynamic = soro::emit_certora(source).unwrap();
+    assert!(dynamic.skipped().iter().any(|s| s.required
+        && s.reason == "partial invariant preservation only; uncovered entries: __constructor"));
+    let fixed = soro::emit_certora(&source.replace("key = i", "key = 7")).unwrap();
+    for name in ["__certora_inv_0_init", "__certora_inv_0_init_reach"] {
+        assert!(!dynamic.rules().iter().any(|r| r.name == name));
+        assert!(
+            fixed.rules().iter().any(|r| r.name == name),
+            "{name}: {:?}",
+            fixed.skipped()
+        );
+    }
+}
+
+#[test]
 fn constructor_computed_storage_reads_fail_closed() {
     let computed = r#"contract ComputedInit {
         persistent gates[id: u32]: u32 key ['G', id]
