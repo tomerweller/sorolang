@@ -41,6 +41,73 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn public_verification_validates_settings_before_opening_inputs() {
+    use soro::verification::{MAX_CASES, Options, infer_lock, verify};
+    let missing = std::path::Path::new("missing.soro");
+    let quick = || Options {
+        quick: true,
+        ..Default::default()
+    };
+    for (settings, message) in [
+        (
+            Options {
+                deep: true,
+                ..quick()
+            },
+            "mutually exclusive",
+        ),
+        (
+            Options {
+                cases: Some(0),
+                ..quick()
+            },
+            "cases must be",
+        ),
+        (
+            Options {
+                cases: Some(MAX_CASES + 1),
+                ..quick()
+            },
+            "cases must be",
+        ),
+        (
+            Options {
+                contract_id: Some("id".into()),
+                ..quick()
+            },
+            "supplied together",
+        ),
+        (
+            Options {
+                deployment: Some("entry".into()),
+                ..quick()
+            },
+            "supplied together",
+        ),
+    ] {
+        assert!(verify(missing, &settings).unwrap_err().contains(message));
+    }
+    let error = soro::compile_for_protocol(ID, 29).unwrap_err();
+    assert!(error.contains("supported target protocols"));
+    for quick in [false, true] {
+        let settings = Options {
+            quick,
+            protocol: Some(29),
+            ..Default::default()
+        };
+        assert_eq!(verify(missing, &settings).unwrap_err(), error);
+    }
+    assert_eq!(
+        infer_lock(missing, Some(29), false, false).unwrap_err(),
+        error
+    );
+    assert_eq!(
+        soro::compile(ID),
+        soro::compile_for_protocol(ID, soro::DEFAULT_PROTOCOL)
+    );
+}
+
+#[test]
 fn quick_mode_separates_runtime_evidence_from_proof_status() {
     let project = Project::new("channels", ID);
     let report = project.check(&[], true);
@@ -129,6 +196,81 @@ fn companion_selects_protocol_without_changing_production_inputs() {
             soro::Source::new(source, &project.0).audit().unwrap()
         );
     }
+}
+
+#[test]
+fn invalid_input_clears_only_its_own_prior_evidence() {
+    let project = Project::new("broken-suite", ID);
+    let run = |file: &str| {
+        Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&project.0)
+            .args(["verify", "--quick", file])
+            .output()
+            .unwrap()
+    };
+    let output = project.0.join("target/verification/Example");
+    let other = project.0.join("other.soro");
+    fs::write(&other, ID).unwrap();
+    assert!(run("other.soro").status.success());
+    let companion = project.0.join("main.test.soro");
+    fs::write(&companion, "test \"broken\" { assert").unwrap();
+    assert!(!run("main.soro").status.success());
+    assert!(output.join("report.json").exists());
+    fs::remove_file(&companion).unwrap();
+    fs::create_dir(project.0.join("subdir")).unwrap();
+    assert!(run("subdir/../main.soro").status.success());
+    fs::remove_file(project.0.join("main.soro")).unwrap();
+    assert!(!run("main.soro").status.success());
+    assert!(!output.join("report.json").exists());
+    fs::write(project.0.join("main.soro"), ID).unwrap();
+    for (file, broken) in [
+        ("main.test.soro", "test \"broken\" { assert"),
+        ("main.test.soro", "protocol 29"),
+        ("main.soro", "/*"),
+    ] {
+        project.check(&[], true);
+        fs::write(output.join("counterexample.test.soro"), "old replay").unwrap();
+        fs::write(project.0.join(file), broken).unwrap();
+        assert!(!run("./main.soro").status.success());
+        for name in ["report.json", "report.html", "counterexample.test.soro"] {
+            assert!(!output.join(name).exists(), "{file}: {name}");
+        }
+        if file == "main.test.soro" {
+            fs::remove_file(&companion).unwrap();
+        }
+    }
+}
+
+#[test]
+fn parse_errors_respect_writer_locks_and_unknown_owners() {
+    let project = Project::new("broken-locked", ID);
+    project.check(&[], true);
+    let output = project.0.join("target/verification/Example");
+    let report = output.join("report.json");
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&project.0)
+            .args(["verify", "--quick"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert!(run(&["--contract-id", "bad", "--deployment", "file"]).contains("invalid contract ID"));
+    assert!(report.exists());
+    let lock = fs::File::options()
+        .write(true)
+        .open(output.join(".writer"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    fs::write(project.0.join("main.soro"), "/*").unwrap();
+    assert!(run(&[]).contains("cannot lock verification output"));
+    assert!(report.exists());
+    drop(lock);
+    fs::write(&report, "{").unwrap();
+    run(&[]);
+    assert_eq!(fs::read_to_string(report).unwrap(), "{");
 }
 
 #[test]

@@ -39,10 +39,24 @@ pub use test_runner::{run_named_tests, run_test_file, run_tests};
 pub use tooling::format_source;
 type Result<T> = std::result::Result<T, (usize, String)>;
 
+/// Public target when neither the caller nor the test companion selects one.
+pub const DEFAULT_PROTOCOL: u32 = 30;
+
+/// Validate a public compilation or verification target. Internal differential
+/// replay also compiles historical artifacts for older host interfaces.
+pub fn validate_protocol(protocol: u32) -> std::result::Result<(), String> {
+    match protocol {
+        28 | DEFAULT_PROTOCOL => Ok(()),
+        _ => Err(format!(
+            "supported target protocols: 28, {DEFAULT_PROTOCOL}"
+        )),
+    }
+}
+
 /// Compile one contract for protocol 30, excluding tests from the emitted module.
 /// Source diagnostics start with the one-based line and column.
 pub fn compile(source: &str) -> std::result::Result<Vec<u8>, String> {
-    compile_for_protocol(source, 30)
+    compile_for_protocol(source, DEFAULT_PROTOCOL)
 }
 
 /// Compile for protocol 28 or 30. Unsupported targets and host imports that
@@ -72,9 +86,7 @@ impl<'a> Source<'a> {
     }
     /// Compile this contract for protocol 28 or 30, excluding tests.
     pub fn compile(&self, protocol: u32) -> std::result::Result<Vec<u8>, String> {
-        if !matches!(protocol, 28 | 30) {
-            return Err("supported target protocols: 28, 30".into());
-        }
+        validate_protocol(protocol)?;
         self.process(|ir| backend::emit(ir, protocol))
     }
     /// Report effects after expanding imports and checking the contract.
@@ -96,9 +108,7 @@ impl<'a> Source<'a> {
     }
     /// Emit a Certora verification WASM bundle targeting the unmodified release module.
     pub fn emit_certora(&self, protocol: u32) -> std::result::Result<certora::Bundle, String> {
-        if !matches!(protocol, 28 | 30) {
-            return Err("supported target protocols: 28, 30".into());
-        }
+        validate_protocol(protocol)?;
         self.process(|ir| {
             let release = backend::emit(ir, protocol)?;
             certora::emit_bundle(ir, &release)
@@ -131,5 +141,5 @@ pub fn analyze(source: &str) -> std::result::Result<String, String> {
 /// Emit a Certora verification WASM bundle for protocol 30 targeting the
 /// unmodified compiled contract.
 pub fn emit_certora(source: &str) -> std::result::Result<certora::Bundle, String> {
-    Source::new(source, Path::new(".")).emit_certora(30)
+    Source::new(source, Path::new(".")).emit_certora(DEFAULT_PROTOCOL)
 }

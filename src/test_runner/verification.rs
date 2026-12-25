@@ -4,6 +4,7 @@ use crate::guarantees::ClaimId;
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
+mod destination;
 mod explore;
 mod mutation;
 pub(super) mod observe;
@@ -13,7 +14,7 @@ mod values;
 use observe::observe;
 use report::{CHECKED, INCOMPLETE, NOT_RUN, PARTIAL};
 
-/// Largest `--cases` override accepted by the CLI.
+/// Largest case budget accepted by the CLI and [`verify`].
 pub const MAX_CASES: usize = 10_000;
 const TEST_CASES: usize = 32;
 const BOUNDARIES: usize = 6;
@@ -78,6 +79,28 @@ pub struct Options {
     pub protocol: Option<u32>,
     /// Explicitly accept Certora proofs bounded to small i128 inputs/state.
     pub accept_bounded_i128: bool,
+}
+
+impl Options {
+    fn validate(&self) -> Result<Option<ContractId>> {
+        if let Some(protocol) = self.protocol {
+            crate::validate_protocol(protocol)?;
+        }
+        if self.quick && self.deep {
+            return Err("quick and deep verification are mutually exclusive".into());
+        }
+        if self.cases.is_some_and(|n| !(1..=MAX_CASES).contains(&n)) {
+            return Err(format!("cases must be 1..{MAX_CASES}"));
+        }
+        if self.deployment.is_some() != self.contract_id.is_some() {
+            return Err("--deployment and --contract-id must be supplied together".into());
+        }
+        self.contract_id
+            .as_deref()
+            .map(str::parse)
+            .transpose()
+            .map_err(|e| format!("invalid contract ID: {e:?}"))
+    }
 }
 #[derive(Default)]
 struct Coverage {
@@ -307,7 +330,7 @@ impl Suite<'_> {
     }
 }
 
-fn validate_artifacts(p: &Program, o: &Options) -> Result<Json> {
+fn validate_artifacts(p: &Program, o: &Options, contract_id: Option<ContractId>) -> Result<Json> {
     wasmparser::Validator::new()
         .validate_all(&p.wasm)
         .map_err(err)?;
@@ -319,13 +342,7 @@ fn validate_artifacts(p: &Program, o: &Options) -> Result<Json> {
         }
         result["artifact"] = json!("byte-identical");
     }
-    if let Some(file) = &o.deployment {
-        let expected = o
-            .contract_id
-            .as_ref()
-            .ok_or("--deployment needs --contract-id")?
-            .parse::<ContractId>()
-            .map_err(err)?;
+    if let (Some(file), Some(expected)) = (&o.deployment, contract_id) {
         let entry = LedgerEntry::from_xdr(
             fs::read(file).map_err(err)?,
             Limits {
@@ -386,11 +403,11 @@ pub fn infer_lock(
     write_lock: bool,
     accept_bounded_i128: bool,
 ) -> Result<String> {
+    if let Some(protocol) = protocol {
+        crate::validate_protocol(protocol)?;
+    }
     let input = read_suite(path)?;
     let protocol = protocol.unwrap_or(input.protocol);
-    if !matches!(protocol, 28 | 30) {
-        return Err("supported target protocols: 28, 30".into());
-    }
     let root = path.parent().unwrap_or(Path::new("."));
     let source = Source::new(&input.text[..input.contract_len], root);
     let (guarantees, bundle) = source.process(|ir| {
@@ -420,8 +437,11 @@ pub fn infer_lock(
 }
 
 /// Execute local host checks before invoking Certora Prover on the compiled WASM.
+/// Rejects conflicting modes, invalid budgets, unsupported protocol overrides
+/// and unpaired deployment inputs before opening the suite or changing reports.
 pub fn verify(path: &Path, o: &Options) -> Result<()> {
-    let input = read_suite(path)?;
+    let contract_id = o.validate()?;
+    let input = read_suite(path).map_err(|e| destination::input_error(path, e))?;
     let root = path.parent().unwrap_or(Path::new("."));
     let syntax::SuiteAst {
         contract: c,
@@ -429,23 +449,13 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         tests,
         protocol,
         standalone,
-    } = input
-        .parse(root)
-        .map_err(|(at, msg)| crate::format_error(&input.text, at, msg))?;
+    } = input.parse(root).map_err(|(at, msg)| {
+        destination::input_error(path, crate::format_error(&input.text, at, msg))
+    })?;
     let protocol = o.protocol.unwrap_or(protocol);
     let contract_len = input.contract_len;
     let src = input.text;
-    // Reports are keyed by contract name, even for different source paths.
-    // Own that destination through publication, including compilation failures.
-    let out = Path::new("target/verification").join(&c.name);
-    crate::output::ensure_dir(&out)?;
-    let writer = crate::output::open_lock(&out.join(".writer"))?;
-    writer
-        .try_lock()
-        .map_err(|e| format!("cannot lock verification output {}: {e}", out.display()))?;
-    for name in ["report.json", "report.html", "counterexample.test.soro"] {
-        crate::output::remove_regular(&out.join(name))?;
-    }
+    let output = destination::Destination::begin(&c.name)?;
     standalone.map_err(|(at, msg)| crate::format_error(&src[..contract_len], at, msg))?;
     let suite_hash = hex_hash(&digest(src.as_bytes()));
     let ir = check_contract(c)?;
@@ -501,7 +511,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         Err(io) => errors.push(io.to_string()),
     }
     let result: Result<()> = (|| {
-        data["artifacts"] = validate_artifacts(p, o)?;
+        data["artifacts"] = validate_artifacts(p, o, contract_id)?;
         if protocol == 30
             && let Some(valid) = translation::validate(text, &p.wasm)
         {
@@ -545,12 +555,8 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let mut partial_claims = std::collections::BTreeSet::new();
     let mut skipped_reasons: BTreeMap<ClaimId, String> = BTreeMap::new();
     if !o.quick {
-        let bundle = if matches!(protocol, 28 | 30) {
-            crate::certora::build_bundle(&p.schema, &guarantees, &p.wasm)
-                .map_err(|msg| crate::format_error(text, 0, msg))
-        } else {
-            Err("supported target protocols: 28, 30".into())
-        };
+        let bundle = crate::certora::build_bundle(&p.schema, &guarantees, &p.wasm)
+            .map_err(|msg| crate::format_error(text, 0, msg));
         match bundle {
             Err(msg) => {
                 data["proof"] = json!(INCOMPLETE);
@@ -635,7 +641,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     }
     report::save(
         &suite,
-        &out,
+        &output.dir,
         &e,
         &guarantees,
         &checked_claims,

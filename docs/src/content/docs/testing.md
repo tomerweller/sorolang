@@ -123,7 +123,7 @@ For contracts with interfaces, longer profiles also put alternative contracts at
 
 ## Read the report and retain failures
 
-Open `target/verification/CONTRACT/report.html` from the working directory. `report.json` contains the same evidence for CI. After parsing the suite, verification locks the destination for that contract name and clears earlier reports and replays before compilation. A concurrent writer fails. Check the command status first: errors before parsing can leave older files in place.
+Open `target/verification/CONTRACT/report.html` from the working directory. `report.json` contains the same evidence for CI. After parsing the suite, verification locks the destination for that contract name and clears earlier reports and replays before compilation. If reading or parsing fails, Soro clears prior output identified by the same source path in `report.json`. Check the command status first: invalid options, a busy writer lock or an unreadable report can leave earlier files in place.
 
 `suite_sha256` identifies the combined source and test companion text after removing the companion's protocol directive. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
 

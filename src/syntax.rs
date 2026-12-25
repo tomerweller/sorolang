@@ -355,15 +355,17 @@ pub(crate) struct SuiteSource {
 impl SuiteSource {
     pub fn new(mut text: String, companion: Option<&str>) -> std::result::Result<Self, String> {
         let contract_len = text.len();
-        let mut protocol = 30;
+        let mut protocol = crate::DEFAULT_PROTOCOL;
         if let Some(sidecar) = companion {
             let tokens = lex(sidecar).map_err(|e| format!("{e:?}"))?;
             let body = if tokens[0].0 == "protocol" {
-                protocol = match tokens[1].0 {
-                    "28" => 28,
-                    "30" => 30,
-                    _ => return Err("expected protocol 28 or 30".into()),
-                };
+                let literal = tokens[1].0;
+                protocol = literal
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| n.to_string() == literal)
+                    .ok_or("expected a protocol number")?;
+                crate::validate_protocol(protocol)?;
                 &sidecar[tokens[2].1..]
             } else {
                 sidecar
@@ -397,7 +399,7 @@ pub fn parse_suite(
     src: &str,
     dir: &std::path::Path,
 ) -> Result<(Contract, BTreeMap<String, Contract>)> {
-    let mut suite = parse_suite_inner(src, dir, src.len(), 30)?;
+    let mut suite = parse_suite_inner(src, dir, src.len(), crate::DEFAULT_PROTOCOL)?;
     suite.contract.tests = suite.tests;
     Ok((suite.contract, suite.fixtures))
 }

@@ -102,13 +102,18 @@ impl Source<'_> {
             check_tokens()?;
             return Ok(formatted);
         }
-        match self.compile(30) {
+        match self.compile(crate::DEFAULT_PROTOCOL) {
             Ok(before) => {
-                if before != Source::new(&formatted, self.dir).compile(30)? {
+                if before != Source::new(&formatted, self.dir).compile(crate::DEFAULT_PROTOCOL)? {
                     return Err("formatting changed generated code".into());
                 }
             }
-            Err(err) if err.contains("unavailable on protocol 30") => {
+            Err(err)
+                if err.contains(&format!(
+                    "unavailable on protocol {}",
+                    crate::DEFAULT_PROTOCOL
+                )) =>
+            {
                 if self.compile(28)? != Source::new(&formatted, self.dir).compile(28)? {
                     return Err("formatting changed generated code".into());
                 }
