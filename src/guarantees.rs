@@ -6,7 +6,7 @@ use crate::{
         Typed,
     },
     spec::{RuleValue, Scenario, Term},
-    syntax::{RuleGoal, RuleStep, StmtKind, StorageClass, StorageKey, single_return},
+    syntax::{RuleGoal, RuleStep, Schema, StmtKind, StorageClass, StorageKey, single_return},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -676,6 +676,14 @@ impl Guarantees {
 // Keep one copy of each reachable predicate/helper, regardless of how many
 // policies share it. Maps use checked names; vectors preserve semantic order.
 fn dependencies(c: &Contract) -> [u8; 32] {
+    #[derive(Serialize)]
+    enum Layout<'a> {
+        Record(&'a [(String, Type)], bool),
+        Schema(&'a Schema),
+        Symbols(&'a [String]),
+        NumericDomain(Vec<u32>),
+    }
+    let mut layouts = BTreeMap::new();
     let mut types = vec![];
     let mut storage = BTreeMap::new();
     for (name, slot) in &c.storage {
@@ -721,16 +729,29 @@ fn dependencies(c: &Contract) -> [u8; 32] {
                         targets.push(&callee.name);
                         pending.push(callee);
                     }
-                    // Follow the layouts constructed, inspected or validated
-                    // by lowering. A loop passes its accumulator through, but
-                    // fold validates elements read from its first operand.
-                    Kind::Construct if e.ty.name().is_some() => validated.push(&e.ty),
+                    // Constructing or projecting a record uses its field
+                    // layout without validating the values again.
+                    Kind::Construct | Kind::Field(_) => {
+                        let ty = if e.kind == Kind::Construct {
+                            &e.ty
+                        } else {
+                            &e.args[0].ty
+                        };
+                        if let Some(name) = ty.name()
+                            && let Some(fields) = c.records.get(name)
+                        {
+                            layouts.insert(
+                                name,
+                                Layout::Record(fields, c.local_records.contains(name)),
+                            );
+                        }
+                    }
                     Kind::Call(_)
                     | Kind::TryCall(_)
                     | Kind::Builtin(B::Decode | B::Fixed | B::Get | B::LookupOr) => {
                         validated.push(&e.ty)
                     }
-                    Kind::Field(_) | Kind::Builtin(B::Unpack) => validated.push(&e.args[0].ty),
+                    Kind::Builtin(B::Unpack) => validated.push(&e.args[0].ty),
                     Kind::Builtin(B::Fold) => validated.extend(e.args[0].ty.item()),
                     Kind::Project { ref fields, .. }
                     | Kind::Arm {
@@ -748,7 +769,6 @@ fn dependencies(c: &Contract) -> [u8; 32] {
 
     // Bind complete storage and ABI layouts first. For private validation
     // the host checks a vector or map tag, leaving element checks to lookup.
-    let mut layouts = BTreeMap::new();
     let mut seen = BTreeSet::new();
     for (full, mut work) in [(true, types), (false, validated)] {
         while let Some(ty) = work.pop() {
@@ -762,21 +782,22 @@ fn dependencies(c: &Contract) -> [u8; 32] {
             if !seen.insert(name) {
                 continue;
             }
-            let record = c.records.get(name);
-            let schema = c.schemas.get(name);
-            let variants = c.enums.get(name);
-            if let Some(fields) = record {
+            let layout = if let Some(fields) = c.records.get(name) {
                 work.extend(fields.iter().map(|(_, t)| t));
-            }
-            if let Some(schema) = schema {
+                Layout::Record(fields, c.local_records.contains(name))
+            } else if let Some(Schema::Numeric(cases)) = c.schemas.get(name)
+                && !full
+            {
+                Layout::NumericDomain(cases.iter().map(|(_, value)| *value).collect())
+            } else if let Some(schema) = c.schemas.get(name) {
                 work.extend(schema.types());
-            }
-            if record.is_some() || schema.is_some() || variants.is_some() {
-                layouts.insert(
-                    name,
-                    (record, schema, variants, c.local_records.contains(name)),
-                );
-            }
+                Layout::Schema(schema)
+            } else if let Some(symbols) = c.enums.get(name) {
+                Layout::Symbols(symbols)
+            } else {
+                continue;
+            };
+            layouts.insert(name, layout);
         }
     }
     let bytes = serde_json::to_vec(&(storage, layouts, guarded, functions))

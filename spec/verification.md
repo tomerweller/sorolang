@@ -282,7 +282,10 @@ helper parameter preserves its binding. The digest includes resolved operations,
 argument and result types, cast targets, record layouts and field indices,
 numeric variant values and the error codes used by the guard or its callees.
 For example, a `repeat` accumulator initialized to `Mode.A` uses that variant's
-value. Reading a `Mode` from a vector validates it against all declared values.
+value. Constructing a private record containing `Mode.A` also binds the record's
+field layout. Reading a `Mode` from a vector validates it against all declared
+values. The validator does not use their names. Storage and exported signatures
+bind the complete declaration, including those names.
 Review these dependencies before replacing a lock, even if only the digest line
 changed or you're upgrading from an older digest format.
 `--lock` runs the prover and skips host execution.

@@ -817,6 +817,24 @@ fn policy_lock_tracks_numeric_variant_values() {
         lock(&guard.replace("A = 1, B = 2", "A = 2, B = 1"))
     );
     assert_eq!(original, lock(&guard.replace("C = 3", "C = 4")));
+    let record = guard
+        .replace(
+            "view fn blocked",
+            "struct Flags { m: Mode } view fn blocked",
+        )
+        .replace(
+            "return Mode.A < Mode.B",
+            "let x = Flags(m: Mode.A); return x.m == Mode.B",
+        );
+    assert_eq!(lock(&record), lock(&record.replace("C = 3", "C = 4")));
+    let nested = record.replace(
+        "let x = Flags(m: Mode.A)",
+        "let x = [[Flags(m: Mode.A)]][0][0]",
+    );
+    assert_ne!(lock(&nested), lock(&nested.replace("C = 3", "C = 4")));
+    assert_eq!(lock(&nested), lock(&nested.replace("C = 3", "D = 3")));
+    let public = nested.replace("pub fn via()", "pub fn via(m: Mode)");
+    assert_ne!(lock(&public), lock(&public.replace("C = 3", "D = 3")));
     for body in [
         "return match some(Mode.A) { Some(x) => x == Mode.B, None => false }",
         "let x = [[Mode.A]]; return x[0].length == 1",
