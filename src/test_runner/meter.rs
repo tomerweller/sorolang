@@ -622,6 +622,11 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         bad.iter().any(|row| row.contains(" #0 __constructor ")),
         "{bad:?}"
     );
+    // A segment following an approved call must retain its original ordinals
+    // in both the journal and any failure diagnostics.
+    let (rows, bad, _) = compare_trace_at("pair", "t", &b_heavy, &a_light, true, 4);
+    assert_eq!(rows[0].ordinal, 4);
+    assert!(bad.iter().any(|row| row.contains(" #4 __constructor ")));
     // Identical WASMs must be rejected even on __constructor in strict mode.
     let (_, _, same) = compare_trace("pair", "t", &a_light, &a_light, true);
     assert!(
@@ -917,11 +922,23 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
 
 #[cfg(test)]
 fn compare_trace(case: &str, name: &str, a: &[Call], b: &[Call], strict: bool) -> Comparison {
+    compare_trace_at(case, name, a, b, strict, 0)
+}
+
+#[cfg(test)]
+fn compare_trace_at(
+    case: &str,
+    name: &str,
+    a: &[Call],
+    b: &[Call],
+    strict: bool,
+    start: usize,
+) -> Comparison {
     assert_eq!(a.len(), b.len());
     let mut rows = vec![];
     let mut regressions = vec![];
     let mut missing = vec![];
-    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+    for (i, (x, y)) in (start..).zip(a.iter().zip(b)) {
         assert_effects(case, name, i, x, y);
         // After an upgrade both sides can be running the same
         // fixture. That is not a Rust/Soro comparison.

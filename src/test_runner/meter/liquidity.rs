@@ -67,8 +67,7 @@ pub(super) fn compare(
     strict: bool,
 ) -> Comparison {
     assert_eq!(abi::sha256(sdk), SDK);
-    let [mut a, mut b] =
-        [&soro.wasm[..], sdk].map(|wasm| run(wasm, root, &soro.schema, checks, LIMITS[0]));
+    let [a, b] = [&soro.wasm[..], sdk].map(|wasm| run(wasm, root, &soro.schema, checks, LIMITS[0]));
     let names = |calls: &[Call]| calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
     let order = [
         "__constructor",
@@ -84,7 +83,7 @@ pub(super) fn compare(
             order.map(String::from).to_vec()
         )
     );
-    let (x, y) = (a.remove(3), b.remove(3));
+    let (x, y) = (&a[3], &b[3]);
     // Only the outcome and whether the budget ran out may differ.
     assert_eq!(
         (&x.id, &x.name, &x.args, x.ledger),
@@ -96,7 +95,7 @@ pub(super) fn compare(
     // WASM stops before a charge it cannot pay, so the reference ends just
     // below its limit. The host's error identifies the exhausted budget.
     assert!(x.cpu < y.cpu && x.cpu <= LIMITS[0] as i64);
-    for call in [&x, &y] {
+    for call in [x, y] {
         assert!(call.events.is_empty() && call.auth.is_empty());
         assert_eq!(
             (&call.before, &call.before_code),
@@ -118,7 +117,7 @@ pub(super) fn compare(
         "aquarius_calculator",
         TEST,
         3,
-        &x,
+        x,
         y.implementation.as_ref().unwrap(),
         Costs {
             soro: left,
@@ -126,16 +125,15 @@ pub(super) fn compare(
         },
     );
     approved.disposition = Disposition::ApprovedDifference;
-    let mut comparison = compare_trace("aquarius_calculator", TEST, &a, &b, strict);
-    // Preserve the real ordinal of the read after the approved call.
-    for row in &mut comparison.0 {
-        if row.ordinal >= 3 {
-            row.ordinal += 1;
-        }
-    }
-    let position = comparison.0.partition_point(|row| row.ordinal < 3);
-    comparison.0.insert(position, approved);
-    comparison
+    let (mut rows, mut regressions, mut gaps) =
+        compare_trace("aquarius_calculator", TEST, &a[..3], &b[..3], strict);
+    rows.push(approved);
+    let (reads, bad, missing) =
+        compare_trace_at("aquarius_calculator", TEST, &a[4..], &b[4..], strict, 4);
+    rows.extend(reads);
+    regressions.extend(bad);
+    gaps.extend(missing);
+    (rows, regressions, gaps)
 }
 
 fn u256(n: u128) -> ScVal {
