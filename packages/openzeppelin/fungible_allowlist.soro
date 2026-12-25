@@ -9,21 +9,16 @@
         write listed[user] = unit
         emit UserAllowed(user)
     }
-    fn erase_listing(user: Address) {
-        delete listed[user]
-        emit UserDisallowed(user)
-    }
     pub fn allow_user(user: Address, operator: Address) {
         authorize(operator)
-        if !(exists listed[user]) { add(user) }
+        if !exists listed[user] { add(user) }
     }
     pub fn disallow_user(user: Address, operator: Address) {
         authorize(operator)
-        if exists listed[user] { erase_listing(user) }
-    }
-    fn renew(account: Address) -> bool {
-        extend listed[account] to 518400 threshold 501120
-        return true
+        if exists listed[user] {
+            delete listed[user]
+            emit UserDisallowed(user)
+        }
     }
     /// Returns the allowed status of an account.
     ///
@@ -32,7 +27,9 @@
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address to check the allowed status for.
     pub fn allowed(account: Address) -> bool {
-        return if exists listed[account] { renew(account) } else { false }
+        let found = exists listed[account]
+        if found { extend listed[account] to 518400 threshold 501120 }
+        return found
     }
     // The extension checks the owner and recipient, not the spender.
     /// Transfers `amount` of tokens from `from` to `to`.

@@ -77,7 +77,7 @@
     /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
     /// vault's underlying asset address has not been initialized.
     pub fn total_assets() -> i128 { return call Token(query_asset()).balance(self) }
-    view fn maximum() -> i128 { return 170141183460469231731687303715884105727i128 }
+    const MAX_AMOUNT = 170141183460469231731687303715884105727i128
     // The constructor caps the offset at ten. These powers fit in the
     // immediate representation, including 10^10.
     view fn virtual_shares() -> i128 {
@@ -91,33 +91,40 @@
     fn effective_supply() -> i128 {
         let extra = virtual_shares()
         let issued = total_supply()
-        check issued <= 170141183460469231731687303705884105727i128 || issued <= maximum() - extra else VaultTokenError.MathOverflow
+        // The first test holds for any practical supply and skips the subtraction.
+        check issued <= 170141183460469231731687303705884105727i128 || issued <= MAX_AMOUNT - extra else VaultTokenError.MathOverflow
         return issued + extra
     }
     fn effective_assets() -> i128 {
         let held = total_assets()
-        check held < maximum() else VaultTokenError.MathOverflow
+        check held < MAX_AMOUNT else VaultTokenError.MathOverflow
         return held + 1i128
     }
     // When y > d, test the quotient bound before narrowing the 256-bit
     // product. A fractional excess smaller than one still fits for floor.
     view fn fits(x: i128, y: i128, d: i128, ceil: bool) -> bool {
-        let bound = mul_div(maximum(), d, y)
-        return x <= bound || (!ceil && x == bound + 1i128 && y - mul_rem(maximum(), d, y) < d)
+        let bound = mul_div(MAX_AMOUNT, d, y)
+        return x <= bound || (!ceil && x == bound + 1i128 && y - mul_rem(MAX_AMOUNT, d, y) < d)
     }
     view fn convert(x: i128, y: i128, d: i128, ceil: bool) -> i128 {
         check y <= d || (x <= 9223372036854775807i128 && y <= 9223372036854775807i128) || fits(x, y, d, ceil) else Overflow
         let base = mul_div(x, y, d)
         return if ceil && mul_rem(x, y, d) != 0i128 { base + 1i128 } else { base }
     }
-    fn to_shares(assets: i128, ceil: bool) -> i128 {
+    // `supply` is the effective supply. Callers that convert more than once
+    // read it once and pass it in.
+    fn shares_at(assets: i128, supply: i128, ceil: bool) -> i128 {
         check assets >= 0i128 else VaultInvalidAssetsAmount
-        return if assets == 0i128 { 0i128 } else { convert(assets, effective_supply(), effective_assets(), ceil) }
+        return if assets == 0i128 { 0i128 } else { convert(assets, supply, effective_assets(), ceil) }
     }
-    fn to_assets(shares: i128, ceil: bool) -> i128 {
+    fn assets_at(shares: i128, supply: i128, ceil: bool) -> i128 {
         check shares >= 0i128 else VaultInvalidSharesAmount
-        return if shares == 0i128 { 0i128 } else { convert(shares, effective_assets(), effective_supply(), ceil) }
+        return if shares == 0i128 { 0i128 } else { convert(shares, effective_assets(), supply, ceil) }
     }
+    // Zero converts to zero without touching the supply entry or its TTL.
+    fn supply_for(amount: i128) -> i128 { return if amount > 0i128 { effective_supply() } else { 0i128 } }
+    fn to_shares(assets: i128, ceil: bool) -> i128 { return shares_at(assets, supply_for(assets), ceil) }
+    fn to_assets(shares: i128, ceil: bool) -> i128 { return assets_at(shares, supply_for(shares), ceil) }
     /// Converts an amount of underlying assets to the equivalent amount of
     /// vault shares (rounded down).
     ///
@@ -209,17 +216,18 @@
     /// operations result in overflow.
     pub fn preview_redeem(shares: i128) -> i128 { return convert_to_assets(shares) }
     fn available() -> i128 {
-        let remaining = maximum() - virtual_shares() - total_supply()
+        let remaining = MAX_AMOUNT - virtual_shares() - total_supply()
         return if remaining > 0i128 { remaining } else { 0i128 }
     }
     view fn payable(limit: i128, assets: i128) -> i128 {
-        let supply = maximum() - limit
-        let bound = if supply >= assets { maximum() } else { mul_div(maximum(), supply, assets) }
+        let supply = MAX_AMOUNT - limit
+        let bound = if supply >= assets { MAX_AMOUNT } else { mul_div(MAX_AMOUNT, supply, assets) }
         return if limit < bound { limit } else { bound }
     }
     fn mint_bound(limit: i128) -> i128 {
+        if limit == 0i128 { return 0i128 }
         let held = total_assets()
-        return if held == maximum() { 0i128 } else { payable(limit, held + 1i128) }
+        return if held == MAX_AMOUNT { 0i128 } else { payable(limit, held + 1i128) }
     }
     /// Returns the maximum amount of vault shares that can be minted
     /// for the given receiver address.
@@ -247,14 +255,12 @@
     /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
     /// vault's underlying asset address has not been initialized.
     pub fn max_mint(receiver: Address) -> i128 {
-        let limit = available()
-        return if limit == 0i128 { 0i128 } else { mint_bound(limit) }
+        return mint_bound(available())
     }
-    fn asset_bound(shares: i128) -> i128 {
+    fn asset_bound(shares: i128, supply: i128) -> i128 {
         let held = total_assets()
-        let supply = effective_supply()
-        return if held == maximum() { 0i128 } else {
-            if held + 1i128 > supply && !fits(shares, held + 1i128, supply, false) { maximum() }
+        return if held == MAX_AMOUNT { 0i128 } else {
+            if held + 1i128 > supply && !fits(shares, held + 1i128, supply, false) { MAX_AMOUNT }
             else { mul_div(shares, held + 1i128, supply) }
         }
     }
@@ -276,8 +282,9 @@
     /// * [`crate::vault::VaultTokenError::VaultAssetAddressNotSet`] - When the
     /// vault's underlying asset address has not been initialized.
     pub fn max_deposit(receiver: Address) -> i128 {
-        let shares = max_mint(receiver)
-        return if shares == 0i128 { 0i128 } else { asset_bound(shares) }
+        let remaining = available()
+        let shares = mint_bound(remaining)
+        return if shares == 0i128 { 0i128 } else { asset_bound(shares, MAX_AMOUNT - remaining) }
     }
     /// Returns the maximum amount of underlying assets that can be
     /// withdrawn by the given owner, limited by their vault share balance.
@@ -314,9 +321,10 @@
         let shares = balance(owner)
         return if convert_to_assets(shares) == 0i128 { 0i128 } else { shares }
     }
+    // Callers have already bounded `shares` by the supply limit, so the vault can
+    // still price shares after the mint.
     fn receive(operator: Address, from: Address, receiver: Address, assets: i128, shares: i128) {
-        check shares <= available() else VaultTokenError.MathOverflow
-        _ = if operator == from {
+        if operator == from {
             call Token(query_asset()).transfer(from, self, assets)
         } else {
             call Token(query_asset()).transfer_from(operator, from, self, assets)
@@ -356,10 +364,9 @@
     /// # Note
     pub fn deposit(assets: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         auth operator
-        check assets >= 0i128 else VaultInvalidAssetsAmount
         let supply = effective_supply()
-        let shares = if assets == 0i128 { 0i128 } else { convert(assets, supply, effective_assets(), false) }
-        check shares <= maximum() - supply else VaultExceededMaxDeposit
+        let shares = shares_at(assets, supply, false)
+        check shares <= MAX_AMOUNT - supply else VaultExceededMaxDeposit
         check shares > 0i128 || assets == 0i128 else VaultZeroShares
         receive(operator, from, receiver, assets, shares)
         return shares
@@ -397,8 +404,9 @@
     /// Authorization from `operator` is required.
     pub fn mint(shares: i128, receiver: Address, from: Address, operator: Address) -> i128 {
         auth operator
-        check shares <= max_mint(receiver) else VaultExceededMaxMint
-        let assets = preview_mint(shares)
+        let supply = effective_supply()
+        check shares <= mint_bound(MAX_AMOUNT - supply) else VaultExceededMaxMint
+        let assets = assets_at(shares, supply, true)
         receive(operator, from, receiver, assets, shares)
         return assets
     }
@@ -436,8 +444,9 @@
     /// Authorization from `operator` is required.
     pub fn withdraw(assets: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
         auth operator
-        check assets <= max_withdraw(owner) else VaultExceededMaxWithdraw
-        let shares = preview_withdraw(assets)
+        let supply = effective_supply()
+        check assets <= assets_at(balance(owner), supply, false) else VaultExceededMaxWithdraw
+        let shares = shares_at(assets, supply, true)
         release(operator, receiver, owner, assets, shares)
         return shares
     }
@@ -467,8 +476,11 @@
     /// * [`crate::vault::VaultTok
     pub fn redeem(shares: i128, receiver: Address, owner: Address, operator: Address) -> i128 {
         auth operator
-        check shares <= max_redeem(owner) else VaultExceededMaxRedeem
-        let assets = preview_redeem(shares)
+        let supply = effective_supply()
+        let held = balance(owner)
+        let limit = if assets_at(held, supply, false) == 0i128 { 0i128 } else { held }
+        check shares <= limit else VaultExceededMaxRedeem
+        let assets = assets_at(shares, supply, false)
         check assets > 0i128 || shares == 0i128 else VaultZeroAssets
         release(operator, receiver, owner, assets, shares)
         return assets
