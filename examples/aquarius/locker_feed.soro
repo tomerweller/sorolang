@@ -8,8 +8,7 @@ contract LockerFeed {
     init(admin: Address, operations_admin: Address, emergency_admin: Address) {
         write owner = admin
         write operations = operations_admin
-        nominate('EmergencyAdmin', emergency_admin)
-        _ = accept('EmergencyAdmin')
+        appoint_emergency(emergency_admin)
     }
     pub fn set_total_supply(operations_admin: Address, total_supply: u128) {
         auth operations_admin

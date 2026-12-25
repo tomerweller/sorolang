@@ -36,7 +36,7 @@ contract ProviderSwapFee {
         return get(get(path, len(path)-1), 2)
     }
     fn permit(token: Address, amount: u128) -> Address {
-        let router = get_router()
+        let router = read route else trap
         authorize call Token(token).transfer(self, router, as_i128(amount))
         return router
     }
