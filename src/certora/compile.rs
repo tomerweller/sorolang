@@ -1774,7 +1774,7 @@ pub(crate) fn build_bundle(
         release_sha256,
         rules,
         skipped,
-        bounded_i128: uses_bounded_i128(c),
+        bounded_i128: uses_bounded_i128(c, guarantees),
     })
 }
 
@@ -1782,8 +1782,17 @@ fn type_uses_i128(ty: &crate::ir::Type) -> bool {
     ty == "i128" || ty.children().any(type_uses_i128)
 }
 
-fn uses_bounded_i128(c: &Contract) -> bool {
-    c.functions
+fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
+    // build_scenario binds both declared parameters and fresh symbolic values
+    // even when no contract signature or storage declaration mentions them.
+    guarantees.rules.values().any(|rule| {
+        rule.params.iter().any(|(_, ty)| type_uses_i128(ty))
+            || rule
+                .steps
+                .iter()
+                .any(|step| matches!(step, RuleStep::Symbolic { ty, .. } if type_uses_i128(ty)))
+    }) || c
+        .functions
         .iter()
         .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
         || c.storage
