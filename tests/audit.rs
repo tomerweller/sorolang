@@ -91,6 +91,23 @@ fn environment_reads_are_distinct_from_storage_through_helpers() {
 }
 
 #[test]
+fn current_contract_address_is_a_transitive_environment_read() {
+    let src = "contract Identity {
+        view fn address_of_contract() -> Address { return self }
+        pub view fn current() -> Address { return address_of_contract() }
+    }";
+    let source = Source::new(src, Path::new("."));
+    assert_eq!(
+        source.analyze().unwrap(),
+        "address_of_contract: env:self\ncurrent: env:self\n"
+    );
+    let (report, baseline) = source.audit_with_baseline().unwrap();
+    for text in [report, baseline] {
+        assert!(text.contains("may { env(self) }"), "{text}");
+    }
+}
+
+#[test]
 fn dynamic_and_interface_calls_have_separate_effects() {
     let src = "contract Calls {
         interface Other { fn dynamic() }

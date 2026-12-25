@@ -29,6 +29,7 @@ pub enum Environment {
     LedgerTimestamp,
     MaxLiveUntilLedger,
     NetworkId,
+    SelfAddress,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -71,6 +72,7 @@ impl Effect {
                     Environment::LedgerTimestamp => "ledger_timestamp",
                     Environment::MaxLiveUntilLedger => "max_live_until_ledger",
                     Environment::NetworkId => "network_id",
+                    Environment::SelfAddress => "self",
                 }),
             ),
             Self::Fail(n) => ("fail", Some(n)),

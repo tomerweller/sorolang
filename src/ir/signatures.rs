@@ -150,7 +150,7 @@ pub(super) fn signature(op: B) -> Option<Signature> {
         B::Timestamp => (&[], "u64", Some(Effect::Env(Environment::LedgerTimestamp))),
         B::Network => (&[], "Bytes32", Some(Effect::Env(Environment::NetworkId))),
         B::Unit => (&[], "Unit", None),
-        B::SelfAddress => (&[], "Address", None),
+        B::SelfAddress => (&[], "Address", Some(Effect::Env(Environment::SelfAddress))),
         B::LedgerSequence => (&[], "u32", Some(Effect::Env(Environment::LedgerSequence))),
         B::MaxLiveUntilLedger => (
             &[],

@@ -210,6 +210,12 @@ fn run() -> Result<(), String> {
                         .zip(baseline.lines())
                         .take_while(|(a, b)| a == b)
                         .count();
+                    if common == 0 {
+                        return Err(format!(
+                            "{}: unsupported audit lock format; run soro audit --lock on the previously reviewed sources",
+                            lock.display()
+                        ));
+                    }
                     return Err(format!(
                         "{}:{}: static effects changed; review before audit --lock\n- {}\n+ {}",
                         lock.display(),

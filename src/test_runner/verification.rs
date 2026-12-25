@@ -679,8 +679,12 @@ enum LockStatus {
 fn check_audit_lock(path: &Path, baseline: &str, errors: &mut Vec<String>) -> Option<LockStatus> {
     match fs::read_to_string(path.with_extension("audit.lock")) {
         Ok(old) if old == baseline => Some(LockStatus::Matched),
-        Ok(_) => {
-            errors.push("static effects changed; review with soro audit".into());
+        Ok(old) => {
+            if old.lines().next() != baseline.lines().next() {
+                errors.push("unsupported audit lock format; run soro audit --lock on the previously reviewed sources".into());
+            } else {
+                errors.push("static effects changed; review with soro audit".into());
+            }
             Some(LockStatus::Changed)
         }
         Err(io) if io.kind() == std::io::ErrorKind::NotFound => Some(LockStatus::Absent),

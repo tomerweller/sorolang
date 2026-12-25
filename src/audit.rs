@@ -533,8 +533,9 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
         "{} — static review, not proofs. Sites may be conditional; ? means unknown.\n",
         ir.contract.name
     );
-    // Snapshot facts, not source coordinates or advisory wording.
-    let mut baseline = format!("audit {} {{\n", ir.contract.name);
+    // Both lock checks compare the entire snapshot. Bump the header when
+    // effect semantics change: an old body can match after a read disappears.
+    let mut baseline = format!("// soro-audit-lock v2\naudit {} {{\n", ir.contract.name);
     for (key, chain) in &ir.contract.boundaries {
         for (path, rule) in chain {
             let status = if !ir.effects.contains_key(key) {

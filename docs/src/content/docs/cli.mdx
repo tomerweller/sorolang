@@ -28,9 +28,11 @@ Generated WASM and lock files replace regular files at the destination. Soro rej
 
 `soro audit examples/soroban-examples/upgrade/old_contract.soro` shows possible storage changes, authorization scopes, TTL renewals, events, external calls and upgrades. `review` lines are advisory. `--lock` saves or replaces an optional `.audit.lock` for static effects. A plain `audit` fails on source errors or a changed baseline. The command needs no prover installation. Use `soro analyze` for the compact effect sets, including private helpers.
 
-`analyze` lists storage reads as `read:field` and environment reads as `env:ledger_sequence`, `env:max_live_until_ledger`, `env:ledger_timestamp`, `env:network_id` or `env:delegated_signers`. For example, `read sequence ?? ledger_sequence` contributes both `read:sequence` and `env:ledger_sequence`. The audit groups them as `env(ledger_sequence), read(sequence)`.
+`analyze` lists storage reads as `read:field` and environment reads as `env:ledger_sequence`, `env:max_live_until_ledger`, `env:ledger_timestamp`, `env:network_id`, `env:delegated_signers` or `env:self` (the current contract address). For example, `read sequence ?? ledger_sequence` contributes both `read:sequence` and `env:ledger_sequence`. The audit groups them as `env(ledger_sequence), read(sequence)`.
 
-Interface calls appear as `call:Token.transfer` or `try:Token.transfer`. A dynamic `interop::invoke` appears as `invoke`. If an older `.audit.lock` groups environment reads with storage or lists dynamic calls as `call(dynamic)`, review the new labels before running `soro audit --lock`.
+Interface calls appear as `call:Token.transfer` or `try:Token.transfer`. A dynamic `interop::invoke` appears as `invoke`.
+
+Audit locks start with `// soro-audit-lock v2`. Both `audit` and unified `verify` reject unversioned locks, even when the remaining lines match. [Regenerate the lock from the previously reviewed sources](/testing/review/#upgrade-an-audit-lock) before comparing changes.
 
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
 Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-discovery) is an error.
