@@ -12,7 +12,7 @@ use soroban_sdk::{
 };
 use std::string::String;
 
-#[path = "../conformance/benchmark.rs"]
+#[path = "support/benchmark.rs"]
 mod benchmark;
 
 fn auth_log(e: &Env) -> String {

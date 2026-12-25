@@ -93,7 +93,9 @@ large influence on the median. The result applies to these inputs.
 
 `report.py` and `status.py` run the Rust tests with `SORO_BENCHMARK_EVIDENCE`
 set to fresh `target/stellar-benchmark.jsonl` and `target/blend-benchmark.jsonl`
-files, respectively. CI retains both journals. Each version 1 record identifies
+files, respectively. The [shared writer](../tests/support/benchmark.rs) lives
+with the tests so isolated mutation builds include it. CI retains both journals.
+Each version 1 record identifies
 the Cargo `test`, zero-based `sequence` and `kind`. `artifact` records contain
 the module sizes and hashes. Stellar `measurement` records identify the operation,
 implementation, entry size and costs. Blend `trace` records sample the active

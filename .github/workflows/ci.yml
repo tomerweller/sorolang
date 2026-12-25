@@ -120,6 +120,7 @@ jobs:
                   return (
                       path in {
                           "tests/conformance.rs",
+                          "tests/support/benchmark.rs",
                           "tests/correctness.rs",
                           "tests/verification.rs",
                           "tests/language.rs",

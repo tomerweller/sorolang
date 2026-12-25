@@ -351,7 +351,7 @@ struct Trace {
 #[path = "correctness/blend.rs"]
 mod blend;
 
-#[path = "../conformance/benchmark.rs"]
+#[path = "support/benchmark.rs"]
 mod benchmark;
 
 #[path = "../src/test_runner/meter/resources.rs"]
