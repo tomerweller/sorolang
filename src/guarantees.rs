@@ -1224,13 +1224,19 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
             Kind::Builtin(crate::ir::Op::Present) => "@present",
             _ => &e.op,
         };
-        serde_json::json!([
-            op,
-            e.args
-                .iter()
-                .map(|a| expr(c, a, pending))
-                .collect::<Vec<_>>()
-        ])
+        let args = e
+            .args
+            .iter()
+            .map(|a| expr(c, a, pending))
+            .collect::<Vec<_>>();
+        if let Kind::Arm {
+            discriminant: Some(value),
+        } = e.kind
+        {
+            serde_json::json!(["$numeric_arm", op, value, args])
+        } else {
+            serde_json::json!([op, args])
+        }
     }
     // The v2 lock format uses one entry per branch boundary. Keep those
     // wire tags here, including the distinction between absent and empty else.

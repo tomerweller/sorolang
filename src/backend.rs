@@ -337,7 +337,7 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Callback(_)
-            | Kind::Arm
+            | Kind::Arm { .. }
             | Kind::Binding(_)
             | Kind::TypeName
             | Kind::Read { .. } => {

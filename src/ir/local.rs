@@ -14,7 +14,7 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
         Kind::Construct
             | Kind::LocalCall(_)
             | Kind::Callback(_)
-            | Kind::Arm
+            | Kind::Arm { .. }
             | Kind::Binding(_)
             | Kind::TypeName
             | Kind::Field(_)
@@ -31,7 +31,7 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
     for (i, a) in e.args.iter().enumerate() {
         let internal = match e.kind {
             Kind::LocalCall(_)
-            | Kind::Arm
+            | Kind::Arm { .. }
             | Kind::Branch
             | Kind::Field(_)
             | Kind::Builtin(Op::Bind(_)) => true,

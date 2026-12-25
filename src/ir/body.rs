@@ -63,7 +63,7 @@ pub enum Kind {
     // Non-value operands carry the type of the referenced result, payload
     // field, or variant type. They never execute as standalone expressions.
     Callback(FuncId),
-    Arm,
+    Arm { discriminant: Option<u32> },
     Binding(LocalId),
     TypeName,
 }
@@ -367,7 +367,7 @@ mod tests {
         assert_eq!(m.args[1].args[0].kind, Kind::Fail);
         assert_eq!(m.args[1].args[0].ty, "u32");
         let arm = &m.args[2];
-        assert_eq!(arm.kind, Kind::Arm);
+        assert_eq!(arm.kind, Kind::Arm { discriminant: None });
         assert_eq!(arm.ty, "u32");
         assert_eq!(arm.args[0].kind, Kind::Local(LocalId(1)));
         assert_eq!(arm.args[1].kind, Kind::Binding(LocalId(1)));

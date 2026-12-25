@@ -140,7 +140,7 @@ impl Review<'_> {
         }
         let conditional = matches!(
             e.kind,
-            Kind::Branch | Kind::Arm | Kind::Logic(_) | Kind::Match
+            Kind::Branch | Kind::Arm { .. } | Kind::Logic(_) | Kind::Match
         );
         let mut args = vec![];
         for (index, arg) in e.args.iter().enumerate() {

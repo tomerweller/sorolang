@@ -747,7 +747,19 @@ impl Checker<'_> {
                 None => self.typed(&mut arm.args[0], &result)?,
             };
             bound.insert(0, value);
-            args.push(Expr::new(arm.at, &arm.op, Arm, result.clone(), bound));
+            let discriminant = match self.c.schemas.get(t.as_str()) {
+                Some(Schema::Numeric(cases)) => {
+                    Some(cases.iter().find(|(name, _)| *name == arm.op).unwrap().1)
+                }
+                _ => None,
+            };
+            args.push(Expr::new(
+                arm.at,
+                &arm.op,
+                Arm { discriminant },
+                result.clone(),
+                bound,
+            ));
         }
         Ok(result)
     }

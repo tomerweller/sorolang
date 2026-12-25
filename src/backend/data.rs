@@ -680,12 +680,8 @@ impl Lower<'_> {
                     None
                 };
                 let optional = matches!(a[0].ty.shape, Shape::Optional(_));
-                let numeric = if let Some(Schema::Numeric(cases)) = self.contract.schemas.get(t) {
-                    Some(cases)
-                } else {
-                    None
-                };
-                if !direct && !optional && numeric.is_none() {
+                let numeric = matches!(self.contract.schemas.get(t), Some(Schema::Numeric(_)));
+                if !direct && !optional && !numeric {
                     if union.is_none() {
                         let value = self.slot();
                         self.push(I::LocalTee(value));
@@ -708,8 +704,10 @@ impl Lower<'_> {
                         if let Some(Kind::Binding(id)) = arm.args.get(1).map(|b| &b.kind) {
                             self.locals.insert(*id, tag);
                         }
-                    } else if let Some(cases) = numeric {
-                        let number = cases.iter().find(|(name, _)| *name == arm.op).unwrap().1;
+                    } else if let Kind::Arm {
+                        discriminant: Some(number),
+                    } = arm.kind
+                    {
                         self.seq([I::I64Const(((number as i64) << 32) | 4), I::I64Eq]);
                     } else if direct {
                         let index = variants.iter().position(|name| name == &arm.op).unwrap();

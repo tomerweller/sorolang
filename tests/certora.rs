@@ -608,6 +608,16 @@ fn policy_lock_tracks_numeric_variant_values() {
         lock(&guard.replace("A = 1, B = 2", "A = 2, B = 1"))
     );
     assert_eq!(original, lock(&guard.replace("C = 3", "C = 4")));
+    let stored = guard
+        .replace("instance stop: bool", "instance stop: Mode")
+        .replace(
+            "Mode.A < Mode.B",
+            "match (read stop ?? Mode.A) { A => false, B => true, C => false }",
+        );
+    assert_ne!(
+        lock(&stored),
+        lock(&stored.replace("B = 2, C = 3", "B = 3, C = 2"))
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
