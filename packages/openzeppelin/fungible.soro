@@ -174,13 +174,13 @@ contract OzFungible {
         credit(receiver, shares)
     }
     pub fn redeem_shares(owner: Address, operator: Address, shares: i128) {
-        _ = if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
+        if owner == operator { debit(owner, shares) } else { spend_authorized(operator, owner, shares) }
         decrease(shares)
     }
     // The composing contract authenticates first, then runs its compliance
     // hook between the ledger update and the transfer event.
     pub fn move_authorized(from: Address, to: Address, amount: i128, spender: Address?) {
-        _ = if is_some(spender) { spend_authorized((require spender else trap), from, amount) } else { debit(from, amount) }
+        _ = match spender { Some(s) => spend_authorized(s, from, amount), None => debit(from, amount) }
         credit(to, amount)
     }
     fn plain(from: Address, to: Address, amount: i128) {
