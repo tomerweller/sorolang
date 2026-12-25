@@ -486,7 +486,7 @@ impl Frame<'_> {
         })
     }
 }
-pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Result<()> {
+pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> CheckResult<()> {
     for call in calls {
         if !call.deployment && call.implementation.as_ref().is_none_or(|h| h.0 != e.hash) {
             e.foreign += 1;
@@ -495,7 +495,9 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
         if !call.deployment && call.name == "__constructor" {
             // A rejected reserved call is not a constructor attempt.
             if call.success {
-                return Err("host allowed direct constructor invocation".into());
+                return Err("host allowed direct constructor invocation"
+                    .to_owned()
+                    .into());
             }
             e.hit(ClaimId::rollback());
             continue;
@@ -526,7 +528,13 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
         for check in program.checks.applicable(name) {
             let id = &check.id;
             match frame.test(&check.kind)? {
-                Some(false) => return Err(e.violation(id)),
+                Some(false) => {
+                    e.refuted = Some(id.clone());
+                    return Err(Failure::new(
+                        FailureId::Claim(name.clone(), id.clone()),
+                        format!("{}: violated {}", id.method, id.statement()),
+                    ));
+                }
                 Some(true) if witnessed.insert(id) => e.hit(id.clone()),
                 _ => (),
             }
@@ -542,7 +550,10 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Re
                 || !call.auth.is_empty()
                 || !call.events.is_empty())
         {
-            return Err(format!("{name}: view had observable effects"));
+            return Err(Failure::new(
+                FailureId::ViewEffects(name.clone()),
+                format!("{name}: view had observable effects"),
+            ));
         }
     }
     Ok(())

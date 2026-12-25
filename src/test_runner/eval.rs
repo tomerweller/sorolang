@@ -58,7 +58,39 @@ macro_rules! calc {
     }};
 }
 impl Test<'_> {
+    fn storage_result(
+        &mut self,
+        op: &str,
+        catch: bool,
+        result: std::result::Result<Val, HostError>,
+    ) -> Result<ScVal> {
+        let value = match result {
+            Err(e) if catch => e.error.into(),
+            Ok(_) if catch => {
+                return self.failed(
+                    ExpectationFailure::Succeeded(op.into()),
+                    "storage operation succeeded",
+                );
+            }
+            Err(e) => return self.failed(ExpectationFailure::Rejected(op.into(), e.error), err(e)),
+            Ok(v) => v,
+        };
+        ScVal::try_from_val(&self.h, &value).map_err(err)
+    }
+
     pub(super) fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
+        // On failure retain the innermost expression. Successful evaluations
+        // restore the caller's site, including the enclosing assertion.
+        let caller = self.site;
+        self.site = e.at;
+        let result = self.eval_expr(e, catch);
+        if result.is_ok() {
+            self.site = caller;
+        }
+        result
+    }
+
+    fn eval_expr(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
         use ScVal::*;
         let op = match e.op.as_str() {
             "events" | "auths" => e.op.as_str(),
@@ -228,7 +260,10 @@ impl Test<'_> {
             }
             let result = self.eval(call, true)?;
             if !matches!(result, Error(_)) {
-                return self.failed("expected a failed host invocation");
+                return self.failed(
+                    ExpectationFailure::Succeeded(target.into()),
+                    "expected a failed host invocation",
+                );
             }
             return Ok(result);
         }
@@ -710,13 +745,7 @@ impl Test<'_> {
                     soroban_env_host::Symbol::try_from_val(h, &"fixture").map_err(err)?,
                     || h.put_contract_data(key, value, ty).map(Into::into),
                 );
-                let v = match result {
-                    Err(e) if catch => e.error.into(),
-                    Ok(_) if catch => return self.failed("storage operation succeeded"),
-                    Err(e) => return self.failed(err(e)),
-                    Ok(v) => v,
-                };
-                ScVal::try_from_val(h, &v).map_err(err)
+                self.storage_result(op, catch, result)
             }
             (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
                 let ty = match kind.to_utf8_string_lossy().as_str() {
@@ -743,13 +772,7 @@ impl Test<'_> {
                         _ => unreachable!(),
                     },
                 );
-                let v = match result {
-                    Err(e) if catch => e.error.into(),
-                    Ok(_) if catch => return self.failed("storage operation succeeded"),
-                    Err(e) => return self.failed(err(e)),
-                    Ok(v) => v,
-                };
-                ScVal::try_from_val(h, &v).map_err(err)
+                self.storage_result(op, catch, result)
             }
             (helper::target, [Address(ScAddress::Contract(id))]) => {
                 self.current = id.clone();
@@ -769,12 +792,16 @@ impl Test<'_> {
                 ],
             ) => {
                 if !self.mocks.contains_key(id) {
-                    let mock = Rc::new(Mock::default());
+                    let mock = Rc::new(Mock {
+                        registered_at: e.at,
+                        ..Default::default()
+                    });
                     h.register_test_contract(object(h, id)?, mock.clone())
                         .map_err(err)?;
                     self.mocks.insert(id.clone(), mock);
                 }
                 self.mocks[id].calls.borrow_mut().push_back(Expected {
+                    at: e.at,
                     method: method.to_utf8_string_lossy(),
                     args: v.to_vec(),
                     result: result.clone(),
@@ -873,8 +900,11 @@ impl Test<'_> {
                     Err(e) if catch => {
                         ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
                     }
-                    Err(e) => self.failed(err(e)),
-                    Ok(()) if catch => self.failed("deploy succeeded, expected failure"),
+                    Err(e) => self.failed(ExpectationFailure::Rejected(op.into(), e.error), err(e)),
+                    Ok(()) if catch => self.failed(
+                        ExpectationFailure::Succeeded(op.into()),
+                        "deploy succeeded, expected failure",
+                    ),
                     Ok(()) => {
                         if *id == self.current {
                             self.deployed = true;

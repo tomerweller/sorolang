@@ -316,6 +316,7 @@ fn auth_tree(inv: &SorobanAuthorizedInvocation) -> Result<ScVal> {
 }
 
 struct Expected {
+    at: usize,
     method: String,
     args: Vec<ScVal>,
     result: ScVal,
@@ -338,8 +339,9 @@ impl ContractFunctionSet for Adversary {
 
 #[derive(Default)]
 struct Mock {
+    registered_at: usize,
     calls: RefCell<VecDeque<Expected>>,
-    failure: RefCell<Option<String>>,
+    failure: RefCell<Option<(ExpectationFailure, String)>>,
 }
 impl ContractFunctionSet for Mock {
     fn call(&self, func: &Symbol, h: &Host, args: &[Val]) -> Option<Val> {
@@ -352,7 +354,8 @@ impl ContractFunctionSet for Mock {
             .map(|arg| ScVal::try_from_val(h, arg))
             .collect::<std::result::Result<Vec<_>, _>>()
             .ok()?;
-        if let Some(next) = self.calls.borrow_mut().pop_front()
+        let expected = self.calls.borrow_mut().pop_front();
+        if let Some(next) = &expected
             && method == symbol(&next.method).ok()?
             && got == next.args
         {
@@ -361,7 +364,16 @@ impl ContractFunctionSet for Mock {
             }
             return Val::try_from_val(h, &next.result).ok();
         }
-        *self.failure.borrow_mut() = Some(format!("unexpected mock call {method:?} {got:?}"));
+        let ScVal::Symbol(actual) = &method else {
+            return None;
+        };
+        let kind = ExpectationFailure::UnexpectedMock {
+            at: expected.as_ref().map_or(self.registered_at, |next| next.at),
+            expected: expected.map(|next| next.method),
+            actual: actual.to_utf8_string_lossy(),
+        };
+        *self.failure.borrow_mut() =
+            Some((kind, format!("unexpected mock call {method:?} {got:?}")));
         None
     }
 }
@@ -371,6 +383,22 @@ enum CallMode {
     Normal,
     ExpectFail,
     Try,
+}
+
+#[derive(PartialEq)]
+enum ExpectationFailure {
+    Assertion,
+    Rejected(String, soroban_env_common::Error),
+    Succeeded(String),
+    UnexpectedMock {
+        at: usize,
+        expected: Option<String>,
+        actual: String,
+    },
+    UnusedMock {
+        at: usize,
+        method: String,
+    },
 }
 
 struct Test<'a> {
@@ -386,7 +414,8 @@ struct Test<'a> {
     #[cfg(test)]
     paired_children: Option<&'a BTreeMap<&'static str, &'a [u8]>>,
     discarded: bool,
-    expectation_failed: bool,
+    site: usize,
+    expectation_failed: Option<ExpectationFailure>,
     calls: Vec<meter::Call>,
     h: Host,
     frame_finished: Rc<Cell<bool>>,
@@ -397,6 +426,7 @@ struct Test<'a> {
     schema: &'a syntax::Contract,
     vars: BTreeMap<String, ScVal>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
+    pending_mock: Option<(usize, ExpectationFailure, String)>,
     current: ContractId,
     deployed: bool,
     events: Vec<ScVal>,
@@ -406,8 +436,8 @@ struct Test<'a> {
 impl<'a> Test<'a> {
     // Mutation reports credit failed test expectations, not evaluator or
     // harness errors. Record the distinction before formatting diagnostics.
-    fn failed<T>(&mut self, message: impl Into<String>) -> Result<T> {
-        self.expectation_failed = true;
+    fn failed<T>(&mut self, kind: ExpectationFailure, message: impl Into<String>) -> Result<T> {
+        self.expectation_failed = Some(kind);
         Err(message.into())
     }
     fn adversary(&self, id: &ContractId, mode: &str) -> Result<()> {
@@ -441,7 +471,8 @@ impl<'a> Test<'a> {
             #[cfg(test)]
             paired_children: None,
             discarded: false,
-            expectation_failed: false,
+            site: 0,
+            expectation_failed: None,
             calls: vec![],
             h,
             protocol,
@@ -452,6 +483,7 @@ impl<'a> Test<'a> {
             current,
             vars: BTreeMap::new(),
             mocks: BTreeMap::new(),
+            pending_mock: None,
             deployed: false,
             events: vec![],
             auth: vec![],
@@ -595,8 +627,10 @@ impl<'a> Test<'a> {
         }
         let path = dependency_path(self.root, name)?;
         let src = read_dependency(&path)?;
-        let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).map_err(err)?;
-        Ok(compile_contract(contract, self.protocol)?.wasm)
+        syntax::parse_suite(&src, path.parent().unwrap())
+            .and_then(|(contract, _)| compile_contract(contract, self.protocol))
+            .map(|program| program.wasm)
+            .map_err(|(at, msg)| format!("{name}:{}", crate::format_error(&src, at, msg)))
     }
     fn upload_dependency(&self, name: &str) -> Result<ScVal> {
         let wasm = self.dependency(name)?;
@@ -811,18 +845,36 @@ impl<'a> Test<'a> {
                 cpu,
             });
         }
+        // A try-call can catch a mock rejection. Preserve the original
+        // invocation until the test checks outstanding mocks at reset or exit.
+        if self.pending_mock.is_none() {
+            self.pending_mock = self.mocks.values().find_map(|mock| {
+                mock.failure
+                    .take()
+                    .map(|(kind, message)| (self.site, kind, message))
+            });
+        }
         match (result, mode) {
             (Err(e), CallMode::ExpectFail | CallMode::Try) => {
                 ScVal::try_from_val(h, &Val::from(e.error)).map_err(err)
             }
-            (Err(e), CallMode::Normal) => self.failed(format!("{name}: {:?}", e.error)),
-            (Ok(_), CallMode::ExpectFail) => {
-                self.failed(format!("{name} succeeded, expected failure"))
+            (Err(e), CallMode::Normal) => {
+                self.check_unexpected_mocks()?;
+                self.failed(
+                    ExpectationFailure::Rejected(name.into(), e.error),
+                    format!("{name}: {:?}", e.error),
+                )
             }
+            (Ok(_), CallMode::ExpectFail) => self.failed(
+                ExpectationFailure::Succeeded(name.into()),
+                format!("{name} succeeded, expected failure"),
+            ),
             (Ok(v), CallMode::Normal | CallMode::Try) => ScVal::try_from_val(h, &v).map_err(err),
         }
     }
     fn step(&mut self, s: &Expr) -> Result<()> {
+        // Recursive loop steps have their own source offsets, even on one line.
+        self.site = s.at;
         if self.discarded {
             return Ok(());
         }
@@ -852,10 +904,13 @@ impl<'a> Test<'a> {
             let actual = self.eval(&e.args[0], false)?;
             let expected = self.eval(&e.args[1], false)?;
             if !equal(&actual, &expected)? {
-                return self.failed(format!(
-                    "{} returned {actual:?}, expected {expected:?}",
-                    e.args[0].op
-                ));
+                return self.failed(
+                    ExpectationFailure::Assertion,
+                    format!(
+                        "{} returned {actual:?}, expected {expected:?}",
+                        e.args[0].op
+                    ),
+                );
             }
             return Ok(());
         }
@@ -885,28 +940,41 @@ impl<'a> Test<'a> {
                 return Err(format!("duplicate or reserved binding {name}"));
             }
         } else if s.op == "assert" && v != ScVal::Bool(true) {
-            return self.failed(format!("assertion failed: {v:?}"));
+            return self.failed(
+                ExpectationFailure::Assertion,
+                format!("assertion failed: {v:?}"),
+            );
+        }
+        Ok(())
+    }
+    fn check_unexpected_mocks(&mut self) -> Result<()> {
+        if let Some((site, kind, message)) = self.pending_mock.take() {
+            self.site = site;
+            return self.failed(kind, message);
         }
         Ok(())
     }
     fn verify_mocks(&mut self) -> Result<()> {
+        self.check_unexpected_mocks()?;
         for m in self.mocks.values() {
-            if let Some(failure) = m.failure.borrow().as_ref() {
-                self.expectation_failed = true;
-                return Err(failure.clone());
-            }
-            if !m.calls.borrow().is_empty() {
-                return self.failed("unused mock expectations");
+            if let Some(next) = m.calls.borrow().front() {
+                self.site = next.at;
+                self.expectation_failed = Some(ExpectationFailure::UnusedMock {
+                    at: next.at,
+                    method: next.method.clone(),
+                });
+                return Err(format!("unused mock expectations: {}", next.method));
             }
         }
         Ok(())
     }
 }
-/// Execute inline tests on fresh local hosts using protocol 30.
+/// Execute a single string containing a contract, tests and optional fixtures
+/// on fresh local hosts using protocol 30.
 /// Dependency paths are relative to the working directory. Returns the number
 /// of tests on success, or an error if none were supplied or any failed.
 pub fn run_tests(src: &str) -> Result<usize> {
-    run(src, Path::new("."), crate::DEFAULT_PROTOCOL).map(|tests| tests.len())
+    run(syntax::SuiteSource::inline(src.to_owned()), Path::new(".")).map(|tests| tests.len())
 }
 /// Run a contract's tests as `soro test` does and return the passing count.
 /// Pass the contract path, not its optional `.test.soro` companion. See
@@ -915,13 +983,14 @@ pub fn run_test_file(path: &Path) -> Result<usize> {
     run_named_tests(path).map(|tests| tests.len())
 }
 /// Run inline tests followed by tests in the sibling `name.test.soro` file.
+/// The contract and any inline tests must be complete before the companion.
+/// Put test-only fixtures in the companion.
 /// A first line of `protocol 28` in the companion selects that target for
 /// the suite; otherwise the target is 30. Dependencies resolve relative to
 /// the contract file. Returns test names in execution order on success.
 /// Missing tests, compilation errors and failed cases return an error.
 pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
-    let (src, protocol) = suite_source(path)?;
-    run(&src, path.parent().unwrap_or(Path::new(".")), protocol)
+    run(read_suite(path)?, path.parent().unwrap_or(Path::new(".")))
 }
 fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
     let src = std::fs::read_to_string(path).map_err(err)?;
@@ -934,6 +1003,7 @@ fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
         .map_err(err)?;
     syntax::SuiteSource::new(src, sidecar.as_deref())
 }
+#[cfg(test)]
 fn suite_source(path: &Path) -> Result<(String, u32)> {
     let suite = read_suite(path)?;
     Ok((suite.text, suite.protocol))
@@ -943,51 +1013,103 @@ struct Program {
     schema: syntax::Contract,
     checks: verification::observe::Checks,
 }
-fn check_contract(c: syntax::Contract) -> Result<crate::ir::Typed> {
-    let expanded = crate::modules::expand(c).map_err(err)?;
-    crate::ir::check(expanded).map_err(err)
-}
-fn compile_contract(c: syntax::Contract, protocol: u32) -> Result<Program> {
-    let ir = check_contract(c)?;
-    let guarantees = crate::guarantees::extract(&ir);
-    release(ir, protocol, &guarantees)
+fn compile_contract(c: syntax::Contract, protocol: u32) -> crate::Result<Program> {
+    let ir = crate::ir::check(crate::modules::expand(c)?)?;
+    release(ir, protocol).map(|(program, _)| program)
 }
 fn release(
     ir: crate::ir::Typed,
     protocol: u32,
-    guarantees: &crate::guarantees::Guarantees,
-) -> Result<Program> {
-    Ok(Program {
-        wasm: crate::backend::emit(&ir, protocol).map_err(err)?,
-        checks: verification::observe::Checks::new(guarantees, &ir.spec),
+) -> crate::Result<(Program, crate::guarantees::Guarantees)> {
+    let guarantees = crate::guarantees::extract(&ir);
+    let program = Program {
+        wasm: crate::backend::emit(&ir, protocol)?,
+        checks: verification::observe::Checks::new(&guarantees, &ir.spec),
         schema: ir.contract,
-    })
+    };
+    Ok((program, guarantees))
 }
-fn run(src: &str, root: &Path, protocol: u32) -> Result<Vec<String>> {
-    let (mut c, fixtures) = syntax::parse_suite(src, root).map_err(err)?;
-    let tests = std::mem::take(&mut c.tests);
-    let wasm = compile_contract(c, protocol)?;
-    let mut profiles = BTreeMap::new();
-    for (name, fixture) in fixtures {
-        profiles.insert(name, compile_contract(fixture, protocol)?);
+struct Suite<'a> {
+    program: Program,
+    fixtures: BTreeMap<String, Program>,
+    tests: Vec<syntax::TestCase>,
+    root: &'a Path,
+    input: &'a syntax::SuiteSource,
+    protocol: u32,
+    expanded: Option<syntax::Contract>,
+}
+impl<'a> Suite<'a> {
+    // Verification acquires the report lock between parsing and compilation.
+    // Inspect the checked root here so only verification pays for an audit.
+    fn compile<T>(
+        root: &'a Path,
+        input: &'a syntax::SuiteSource,
+        ast: syntax::SuiteAst,
+        protocol: u32,
+        deep: bool,
+        inspect: impl FnOnce(&crate::ir::Typed) -> T,
+    ) -> Result<(Self, crate::guarantees::Guarantees, T)> {
+        let diagnostic = |e| input.diagnostic(e);
+        ast.standalone.map_err(diagnostic)?;
+        let source = crate::modules::expand(ast.contract).map_err(diagnostic)?;
+        // Type checking rewrites the contract. Mutations need exactly the
+        // imports and expanded policy guards used for this release.
+        let expanded = deep.then(|| source.clone());
+        let ir = crate::ir::check(source).map_err(diagnostic)?;
+        let inspected = inspect(&ir);
+        let (program, guarantees) = release(ir, protocol).map_err(diagnostic)?;
+        let mut fixtures = BTreeMap::new();
+        for (name, fixture) in ast.fixtures {
+            // Contract-wide errors use offset zero. The base already compiled,
+            // so anchor these errors to the fixture that introduced them.
+            let program = compile_contract(fixture.contract, protocol)
+                .map_err(|(at, msg)| diagnostic((if at == 0 { fixture.at } else { at }, msg)))?;
+            fixtures.insert(name, program);
+        }
+        Ok((
+            Self {
+                program,
+                fixtures,
+                tests: ast.tests,
+                root,
+                input,
+                protocol,
+                expanded,
+            },
+            guarantees,
+            inspected,
+        ))
     }
-    let count = tests.len();
-    if count == 0 {
+    fn cases<'s>(
+        &'s self,
+        mutant: Option<&'s Program>,
+    ) -> impl Iterator<Item = Result<(&'s syntax::TestCase, &'s Program)>> {
+        self.tests
+            .iter()
+            .filter_map(move |case| match &case.fixture {
+                None => Some(Ok((case, mutant.unwrap_or(&self.program)))),
+                Some(_) if mutant.is_some() => None,
+                Some(key) => Some(
+                    self.fixtures
+                        .get(key)
+                        .map(|p| (case, p))
+                        .ok_or_else(|| format!("unknown fixture {key}")),
+                ),
+            })
+    }
+}
+fn run(input: syntax::SuiteSource, root: &Path) -> Result<Vec<String>> {
+    let ast = input.parse(root)?;
+    let (suite, _, ()) = Suite::compile(root, &input, ast, input.protocol, false, |_| ())?;
+    if suite.tests.is_empty() {
         return Err("no test blocks found".into());
     }
     let mut errors = vec![];
     let mut names = vec![];
-    for case in tests {
+    for selected in suite.cases(None) {
+        let (case, program) = selected?;
         names.push(case.name.trim_matches('"').to_owned());
-        let wasm = match &case.fixture {
-            None => &wasm,
-            Some(key) => profiles
-                .get(key)
-                .ok_or_else(|| format!("unknown fixture {key}"))?,
-        };
-        if let Err(e) =
-            verification::example(wasm, root, protocol, src, &case, &mut Default::default())
-        {
+        if let Err(e) = suite.run_case(case, program, &mut Default::default()) {
             errors.push(e)
         }
     }

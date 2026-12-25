@@ -1,7 +1,10 @@
 //! One host runner and one evidence model for examples and generated calls.
 use super::*;
-use crate::guarantees::ClaimId;
-use serde_json::{Value as Json, json};
+use crate::{
+    certora,
+    guarantees::{ClaimId, Guarantees},
+};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf};
 mod destination;
@@ -102,12 +105,16 @@ impl Options {
             .map_err(|e| format!("invalid contract ID: {e:?}"))
     }
 }
-#[derive(Default)]
+#[derive(Clone, Default, Serialize)]
 struct Coverage {
     success: usize,
+    #[serde(rename = "rejections")]
     failures: BTreeMap<String, usize>,
+    #[serde(rename = "max_cpu")]
     cpu: i64,
+    #[serde(rename = "max_memory")]
     memory: i64,
+    #[serde(rename = "max_ledger")]
     ledger: u32,
 }
 #[derive(Default)]
@@ -133,14 +140,61 @@ pub(super) struct Evidence {
     witnesses: Vec<(String, Vec<ScVal>)>,
 }
 impl Evidence {
-    fn violation(&mut self, id: &ClaimId) -> String {
-        self.refuted = Some(id.clone());
-        format!("{}: violated {}", id.method, id.statement())
-    }
     fn hit(&mut self, id: ClaimId) {
         *self.hits.entry(id).or_default() += 1;
     }
 }
+
+// Locations and obligations identify failures; input values, loop iterations
+// and positions in a generated sequence can change during shrinking.
+#[derive(PartialEq)]
+enum FailureId {
+    Expectation(usize, ExpectationFailure),
+    Claim(String, ClaimId),
+    ViewEffects(String),
+    Differential {
+        method: String,
+        field: &'static str,
+        candidate_success: bool,
+        reference_success: bool,
+    },
+    TraceLength,
+}
+
+struct Failure {
+    id: Option<FailureId>,
+    message: String,
+}
+
+type CheckResult<T> = std::result::Result<T, Failure>;
+
+impl Failure {
+    fn new(id: FailureId, message: String) -> Self {
+        Self {
+            id: Some(id),
+            message,
+        }
+    }
+
+    fn accept<T>(&mut self, check: impl FnOnce() -> CheckResult<T>) -> bool {
+        if self.id.is_some()
+            && let Err(candidate) = check()
+            && self.id == candidate.id
+        {
+            self.message = candidate.message;
+            return true;
+        }
+        false
+    }
+}
+
+// Setup and evaluator errors have no stable identity. Keep their original inputs.
+impl From<String> for Failure {
+    fn from(message: String) -> Self {
+        Self { id: None, message }
+    }
+}
+
 fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
@@ -148,11 +202,11 @@ fn hex_hash(hash: &[u8; 32]) -> String {
     hash.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub(super) fn example(
+fn example(
     p: &Program,
     root: &Path,
     protocol: u32,
-    src: &str,
+    input: &syntax::SuiteSource,
     case: &syntax::TestCase,
     e: &mut Evidence,
 ) -> Result<()> {
@@ -164,12 +218,12 @@ pub(super) fn example(
     };
     let mut passed = 0;
     let title = &case.name;
-    let run = |args: &[ScVal], e: &mut Evidence| -> Result<bool> {
+    let run = |args: &[ScVal], e: &mut Evidence| -> CheckResult<bool> {
         let mut t = Test::new(&p.wasm, &p.schema, root, protocol)?;
         e.hash = digest(&p.wasm);
         for ((param, _), value) in case.params.iter().zip(args) {
             if reserved_var(param) || p.schema.constants.contains_key(param) {
-                return Err(format!("reserved test parameter {param}"));
+                return Err(format!("reserved test parameter {param}").into());
             }
             t.vars.insert(param.clone(), value.clone());
         }
@@ -179,15 +233,24 @@ pub(super) fn example(
                 return Ok(false);
             }
             if let Err(msg) = result {
-                e.expectation_failed = t.expectation_failed;
-                return Err(format!(
-                    "line {}: {msg}",
-                    src[..step.at].bytes().filter(|b| *b == b'\n').count() + 1
-                ));
+                e.expectation_failed = t.expectation_failed.is_some();
+                return Err(Failure {
+                    id: t
+                        .expectation_failed
+                        .map(|kind| FailureId::Expectation(t.site, kind)),
+                    message: input.diagnostic((t.site, msg)),
+                });
             }
         }
-        t.verify_mocks()
-            .inspect_err(|_| e.expectation_failed = true)?;
+        if let Err(message) = t.verify_mocks() {
+            e.expectation_failed = true;
+            return Err(Failure {
+                id: t
+                    .expectation_failed
+                    .map(|kind| FailureId::Expectation(t.site, kind)),
+                message: input.diagnostic((t.site, message)),
+            });
+        }
         observe(p, &t.calls, e)?;
         for call in t
             .calls
@@ -217,18 +280,16 @@ pub(super) fn example(
                     e.examples += 1
                 }
             }
-            Err(failure) => {
+            Err(mut failure) => {
                 if !property {
-                    return Err(format!("{title} {failure}"));
+                    return Err(format!("{title} {}", failure.message));
                 }
                 for i in 0..args.len() {
                     for simple in 0..2 {
                         let mut candidate = args.clone();
                         candidate[i] =
                             values::args(&p.schema, &case.params, e.seed, simple)?[i].clone();
-                        if run(&candidate, &mut Evidence::default())
-                            .is_err_and(|msg| msg.split(':').next() == failure.split(':').next())
-                        {
+                        if failure.accept(|| run(&candidate, &mut Evidence::default())) {
                             args = candidate;
                             break;
                         }
@@ -241,6 +302,7 @@ pub(super) fn example(
                     .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a)))
                     .collect::<String>();
                 let start = case.checks[0].at;
+                let src = &input.text;
                 let mut depth = 1;
                 let mut assumptions = vec![];
                 for (tok, at) in syntax::lex(&src[start..]).map_err(err)? {
@@ -271,8 +333,8 @@ pub(super) fn example(
                     }
                 }
                 return Err(format!(
-                    "{title} seed {} case {row}: {failure}\n{bindings}",
-                    e.seed
+                    "{title} seed {} case {row}: {}\n{bindings}",
+                    e.seed, failure.message
                 ));
             }
         }
@@ -283,38 +345,25 @@ pub(super) fn example(
     Ok(())
 }
 
-struct Suite<'a> {
-    program: Program,
-    fixtures: BTreeMap<String, Program>,
-    tests: Vec<syntax::TestCase>,
-    root: &'a Path,
-    src: String,
-    protocol: u32,
-}
 impl Suite<'_> {
-    fn examples(&self, p: &Program, e: &mut Evidence, mutant: bool) -> Result<()> {
-        for case in &self.tests {
-            if let Some(key) = &case.fixture {
-                if mutant {
-                    continue;
-                }
-                let fixture = self
-                    .fixtures
-                    .get(key)
-                    .ok_or_else(|| format!("unknown fixture {key}"))?;
+    pub(super) fn run_case(
+        &self,
+        case: &syntax::TestCase,
+        p: &Program,
+        e: &mut Evidence,
+    ) -> Result<()> {
+        example(p, self.root, self.protocol, self.input, case, e)
+    }
+    fn examples(&self, e: &mut Evidence, mutant: Option<&Program>) -> Result<()> {
+        for selected in self.cases(mutant) {
+            let (case, program) = selected?;
+            if case.fixture.is_some() {
                 let mut local = Evidence {
                     cases: e.cases,
                     seed: e.seed,
                     ..Default::default()
                 };
-                let result = example(
-                    fixture,
-                    self.root,
-                    self.protocol,
-                    &self.src,
-                    case,
-                    &mut local,
-                );
+                let result = self.run_case(case, program, &mut local);
                 e.examples += local.examples;
                 e.properties += local.properties;
                 e.discarded += local.discarded;
@@ -323,26 +372,50 @@ impl Suite<'_> {
                 }
                 result?;
             } else {
-                example(p, self.root, self.protocol, &self.src, case, e)?;
+                self.run_case(case, program, e)?;
             }
         }
         Ok(())
     }
 }
 
-fn validate_artifacts(p: &Program, o: &Options, contract_id: Option<ContractId>) -> Result<Json> {
+#[derive(Serialize)]
+struct Artifacts {
+    sha256: String,
+    wasm: &'static str,
+    artifact: &'static str,
+    deployment: Deployment,
+    semantic_equivalence: &'static str,
+}
+
+#[derive(Serialize)]
+enum Deployment {
+    #[serde(rename = "not supplied")]
+    NotSupplied,
+    #[serde(untagged)]
+    Matched {
+        contract: String,
+        status: &'static str,
+        last_modified: u32,
+    },
+}
+
+fn validate_artifacts(
+    p: &Program,
+    o: &Options,
+    hash: [u8; 32],
+    contract_id: Option<ContractId>,
+) -> Result<Artifacts> {
     wasmparser::Validator::new()
         .validate_all(&p.wasm)
         .map_err(err)?;
-    let hash = digest(&p.wasm);
-    let mut result = json!({"sha256":hex_hash(&hash),"wasm":"validated","artifact":"not supplied","deployment":"not supplied","semantic_equivalence":"not established"});
-    if let Some(file) = &o.artifact {
-        if fs::read(file).map_err(err)? != p.wasm {
-            return Err(format!("{} differs from compiled WASM", file.display()));
-        }
-        result["artifact"] = json!("byte-identical");
+    if let Some(file) = &o.artifact
+        && fs::read(file).map_err(err)? != p.wasm
+    {
+        return Err(format!("{} differs from compiled WASM", file.display()));
     }
-    if let (Some(file), Some(expected)) = (&o.deployment, contract_id) {
+    let deployment = if let (Some(file), Some(expected)) = (&o.deployment, contract_id) {
+        let contract = expected.to_string();
         let entry = LedgerEntry::from_xdr(
             fs::read(file).map_err(err)?,
             Limits {
@@ -364,9 +437,25 @@ fn validate_artifacts(p: &Program, o: &Options, contract_id: Option<ContractId>)
         {
             return Err("deployment executable hash mismatch".into());
         }
-        result["deployment"] = json!({"contract":o.contract_id,"status":"snapshot matches","last_modified":entry.last_modified_ledger_seq});
-    }
-    Ok(result)
+        Deployment::Matched {
+            contract,
+            status: "snapshot matches",
+            last_modified: entry.last_modified_ledger_seq,
+        }
+    } else {
+        Deployment::NotSupplied
+    };
+    Ok(Artifacts {
+        sha256: hex_hash(&hash),
+        wasm: "validated",
+        artifact: if o.artifact.is_some() {
+            "byte-identical"
+        } else {
+            "not supplied"
+        },
+        deployment,
+        semantic_equivalence: "not established",
+    })
 }
 
 fn lock_diff(lock_path: &Path, old: &str, new: &str) -> String {
@@ -409,7 +498,7 @@ pub fn infer_lock(
     let input = read_suite(path)?;
     let protocol = protocol.unwrap_or(input.protocol);
     let root = path.parent().unwrap_or(Path::new("."));
-    let source = Source::new(&input.text[..input.contract_len], root);
+    let source = Source::new(input.contract(), root);
     let (guarantees, bundle) = source.process(|ir| {
         let guarantees = crate::guarantees::extract(ir);
         let wasm = crate::backend::emit(ir, protocol)?;
@@ -436,97 +525,80 @@ pub fn infer_lock(
     Ok(lock_text)
 }
 
-/// Execute local host checks before invoking Certora Prover on the compiled WASM.
-/// Rejects conflicting modes, invalid budgets, unsupported protocol overrides
-/// and unpaired deployment inputs before opening the suite or changing reports.
-pub fn verify(path: &Path, o: &Options) -> Result<()> {
-    let contract_id = o.validate()?;
-    let input = read_suite(path).map_err(|e| destination::input_error(path, e))?;
-    let root = path.parent().unwrap_or(Path::new("."));
-    let syntax::SuiteAst {
-        contract: c,
-        fixtures,
-        tests,
-        protocol,
-        standalone,
-    } = input.parse(root).map_err(|(at, msg)| {
-        destination::input_error(path, crate::format_error(&input.text, at, msg))
-    })?;
-    let protocol = o.protocol.unwrap_or(protocol);
-    let contract_len = input.contract_len;
-    let src = input.text;
-    let output = destination::Destination::begin(&c.name)?;
-    standalone.map_err(|(at, msg)| crate::format_error(&src[..contract_len], at, msg))?;
-    let suite_hash = hex_hash(&digest(src.as_bytes()));
-    let ir = check_contract(c)?;
-    let guarantees = crate::guarantees::extract(&ir);
-    let (audit, baseline) = crate::audit::report(&ir, &src[..contract_len]);
-    let suite = Suite {
-        program: release(ir, protocol, &guarantees)?,
-        fixtures: fixtures
-            .into_iter()
-            .map(|(key, c)| Ok((key, compile_contract(c, protocol)?)))
-            .collect::<Result<_>>()?,
-        root,
-        src,
-        protocol,
-        tests,
-    };
-    let p = &suite.program;
-    let text = &suite.src[..contract_len];
-    let cases = o.cases.unwrap_or(if o.quick {
-        BOUNDARIES
-    } else if o.deep {
-        DEEP_CASES
-    } else {
-        DEFAULT_CASES
-    });
-    let mut e = Evidence {
-        seed: o.seed,
-        cases,
-        hash: digest(&p.wasm),
-        ..Default::default()
-    };
-    let compiled_hex = hex_hash(&e.hash);
-    let mut errors = vec![];
-    let mut data = json!({"contract":p.schema.name,"source":path,"protocol":protocol,"seed":o.seed,"cases":cases,
-        "suite_sha256":suite_hash,
-        "compiled_sha256":compiled_hex,"host":NOT_RUN,"reference":"not supplied",
-        "mode":if o.quick{"quick"}else if o.deep{"deep"}else{"default"},
-        "audit":audit,"assumptions":if o.quick{"Certora Prover skipped (--quick)"}else{"pending"},
-        "certora":{"release_sha256":compiled_hex,"rules":{},"skipped":[]},
-        "mutations":[],"mutation_status":NOT_RUN,"proof":NOT_RUN,"spec_lock":"not checked",
-        "host_auth":"recording",
-        "host_observation_scope":"Host observations use recording authorization to record requested principals and argument shapes; they do not prove signature, nonce, or credential rejection."});
-    let lock = path.with_extension("audit.lock");
-    match fs::read_to_string(lock) {
-        Ok(old) if old == baseline => data["audit_lock"] = json!("matched"),
-        Ok(_) => {
-            data["audit_lock"] = json!("changed");
-            errors.push("static effects changed; review with soro audit".into())
+#[derive(Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum HostStatus {
+    #[default]
+    #[serde(rename = "not run")]
+    NotRun,
+    Incomplete,
+    Completed,
+}
+
+#[derive(Default)]
+enum Reference {
+    #[default]
+    NotSupplied,
+    Incomplete,
+    Validated(String),
+}
+
+#[derive(Default)]
+struct HostRun {
+    evidence: Evidence,
+    artifacts: Option<Artifacts>,
+    reference: Reference,
+    status: HostStatus,
+    mutations: Option<mutation::Run>,
+}
+
+impl HostRun {
+    fn new(suite: &Suite, o: &Options) -> Self {
+        let cases = o.cases.unwrap_or(if o.quick {
+            BOUNDARIES
+        } else if o.deep {
+            DEEP_CASES
+        } else {
+            DEFAULT_CASES
+        });
+        Self {
+            reference: if o.reference.is_some() {
+                Reference::Incomplete
+            } else {
+                Reference::NotSupplied
+            },
+            evidence: Evidence {
+                seed: o.seed,
+                cases,
+                hash: digest(&suite.program.wasm),
+                ..Default::default()
+            },
+            ..Default::default()
         }
-        Err(io) if io.kind() == std::io::ErrorKind::NotFound => {
-            data["audit_lock"] = json!("absent")
-        }
-        Err(io) => errors.push(io.to_string()),
     }
-    let result: Result<()> = (|| {
-        data["artifacts"] = validate_artifacts(p, o, contract_id)?;
-        if protocol == 30
+
+    fn run(
+        &mut self,
+        suite: &Suite,
+        text: &str,
+        o: &Options,
+        contract_id: Option<ContractId>,
+    ) -> Result<()> {
+        let p = &suite.program;
+        let artifacts =
+            self.artifacts
+                .insert(validate_artifacts(p, o, self.evidence.hash, contract_id)?);
+        if suite.protocol == 30
             && let Some(valid) = translation::validate(text, &p.wasm)
         {
             if !valid {
                 return Err("arithmetic translation validation failed".into());
             }
-            data["artifacts"]["semantic_equivalence"] = json!("exact arithmetic template checked");
+            artifacts.semantic_equivalence = "exact arithmetic template checked";
         }
         let reference = if let Some(file) = &o.reference {
-            data["reference"] = json!(INCOMPLETE);
-            let wasm = fs::read(file).map_err(err)?;
-            wasmparser::Validator::new()
-                .validate_all(&wasm)
-                .map_err(err)?;
-            data["reference_sha256"] = json!(hex_hash(&digest(&wasm)));
+            let wasm = read_reference(file)?;
+            self.reference = Reference::Validated(hex_hash(&digest(&wasm)));
             Some(Program {
                 wasm,
                 schema: p.schema.clone(),
@@ -535,121 +607,173 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         } else {
             None
         };
-        data["host"] = json!(INCOMPLETE);
-        suite.examples(p, &mut e, false)?;
-        let corpus = explore::run(&suite, o, reference.as_ref(), &mut e)?;
-        data["host"] = json!("completed");
-        if reference.is_some() {
-            data["reference"] = json!("matched on generated traces");
-        }
+        self.status = HostStatus::Incomplete;
+        suite.examples(&mut self.evidence, None)?;
+        let corpus = explore::run(suite, o, reference.as_ref(), &mut self.evidence)?;
+        self.status = HostStatus::Completed;
         if o.deep {
-            data["mutations"] = json!(mutation::run(&suite, &corpus, &e)?);
-            data["mutation_status"] = json!("completed");
+            self.mutations = Some(mutation::run(suite, &corpus, &self.evidence)?);
         }
         Ok(())
-    })();
-    if let Err(msg) = result {
-        errors.push(msg)
     }
-    let mut checked_claims = std::collections::BTreeSet::new();
-    let mut partial_claims = std::collections::BTreeSet::new();
-    let mut skipped_reasons: BTreeMap<ClaimId, String> = BTreeMap::new();
-    if !o.quick {
-        let bundle = crate::certora::build_bundle(&p.schema, &guarantees, &p.wasm)
-            .map_err(|msg| crate::format_error(text, 0, msg));
-        match bundle {
-            Err(msg) => {
-                data["proof"] = json!(INCOMPLETE);
-                data["assumptions"] = json!(format!("Certora bundle emission failed: {msg}"));
-                errors.push(format!("verification incomplete: {msg}"));
-            }
-            Ok(bundle) => {
-                let skipped_json: Vec<Json> = bundle
-                    .skipped
-                    .iter()
-                    .map(|s| json!({"method": s.id.method, "claim": s.id.statement(), "reason": s.reason, "required": s.required}))
-                    .collect();
-                data["assumptions"] = json!(crate::certora::assumptions(&bundle));
-                data["certora"] = json!({"release_sha256": bundle.release_sha256, "rules": {}, "skipped": skipped_json});
-                let mut entries = BTreeMap::new();
-                for (name, method) in &guarantees.methods {
-                    let rules = bundle
-                        .rules
-                        .iter()
-                        .filter(|rule| rule.method == *name)
-                        .collect::<Vec<_>>();
-                    let postconditions = rules
-                        .iter()
-                        .filter(|r| r.kind == crate::certora::RuleKind::Method)
-                        .map(|r| &r.name)
-                        .collect::<Vec<_>>();
-                    let witnesses = rules
-                        .iter()
-                        .filter(|r| r.kind == crate::certora::RuleKind::Reachability)
-                        .map(|r| &r.name)
-                        .collect::<Vec<_>>();
-                    entries.insert(name, json!({"inference_partial":method.partial,"postconditions":postconditions,"witnesses":witnesses}));
-                }
-                data["certora"]["entries"] = json!(entries);
-                data["certora"]["instrumented_sha256"] = json!(hex_hash(&digest(&bundle.wasm)));
-                for s in &bundle.skipped {
-                    skipped_reasons.insert(s.id.clone(), s.reason.clone());
-                }
-                match crate::certora::prove_bundle(
-                    &bundle,
-                    &crate::certora::ProveOptions {
-                        accept_bounded_i128: o.accept_bounded_i128,
-                        ..Default::default()
-                    },
-                ) {
-                    Ok(prove_report) => {
-                        data["proof"] = json!(prove_report.status.as_str());
-                        data["certora"]["rules"] = json!(prove_report.results);
-                        checked_claims = prove_report.checked_claims;
-                        partial_claims = prove_report.partial_claims;
-                        let locked_text = guarantees.render_lock_with_coverage(
-                            crate::certora::lock_metadata(protocol),
-                            &checked_claims,
-                            &partial_claims,
-                        );
-                        let spec_lock = path.with_extension("spec.lock");
-                        match fs::read_to_string(&spec_lock) {
-                            Ok(old) if old == locked_text => data["spec_lock"] = json!("matched"),
-                            Ok(old) => {
-                                data["spec_lock"] = json!("changed");
-                                errors.push(lock_diff(&spec_lock, &old, &locked_text));
-                            }
-                            Err(io) if io.kind() == std::io::ErrorKind::NotFound => {
-                                data["spec_lock"] = json!("absent");
-                            }
-                            Err(io) => errors.push(format!("{}: {io}", spec_lock.display())),
-                        }
-                    }
-                    Err(msg) => {
-                        data["proof"] = json!(INCOMPLETE);
-                        errors.push(msg);
-                    }
-                }
-            }
+}
+
+fn read_reference(file: &Path) -> Result<Vec<u8>> {
+    let wasm = fs::read(file).map_err(err)?;
+    wasmparser::Validator::new()
+        .validate_all(&wasm)
+        .map_err(err)?;
+    Ok(wasm)
+}
+
+enum Proof {
+    NotRun,
+    EmissionFailed(String),
+    Incomplete(certora::Bundle),
+    Proven(certora::ProveReport),
+}
+
+fn prove(
+    suite: &Suite,
+    text: &str,
+    guarantees: &Guarantees,
+    o: &Options,
+    errors: &mut Vec<String>,
+) -> Proof {
+    if o.quick {
+        return Proof::NotRun;
+    }
+    let p = &suite.program;
+    let bundle = certora::build_bundle(&p.schema, guarantees, &p.wasm)
+        .map_err(|msg| crate::format_error(text, 0, msg));
+    let bundle = match bundle {
+        Ok(bundle) => bundle,
+        Err(msg) => {
+            errors.push(format!("verification incomplete: {msg}"));
+            return Proof::EmissionFailed(msg);
+        }
+    };
+    let options = certora::ProveOptions {
+        accept_bounded_i128: o.accept_bounded_i128,
+        ..Default::default()
+    };
+    match certora::prove_bundle(&bundle, &options) {
+        Ok(report) => Proof::Proven(report),
+        Err(msg) => {
+            errors.push(msg);
+            Proof::Incomplete(bundle)
         }
     }
-    if (data["proof"] == CHECKED || data["proof"] == PARTIAL)
-        && let Some(id) = &e.refuted
-        && checked_claims.contains(id)
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum LockStatus {
+    #[serde(rename = "not checked")]
+    NotChecked,
+    Matched,
+    Changed,
+    Absent,
+}
+
+fn check_audit_lock(path: &Path, baseline: &str, errors: &mut Vec<String>) -> Option<LockStatus> {
+    match fs::read_to_string(path.with_extension("audit.lock")) {
+        Ok(old) if old == baseline => Some(LockStatus::Matched),
+        Ok(_) => {
+            errors.push("static effects changed; review with soro audit".into());
+            Some(LockStatus::Changed)
+        }
+        Err(io) if io.kind() == std::io::ErrorKind::NotFound => Some(LockStatus::Absent),
+        Err(io) => {
+            errors.push(io.to_string());
+            None
+        }
+    }
+}
+
+fn check_spec_lock(
+    path: &Path,
+    protocol: u32,
+    guarantees: &Guarantees,
+    proof: &Proof,
+    errors: &mut Vec<String>,
+) -> LockStatus {
+    let Proof::Proven(report) = proof else {
+        return LockStatus::NotChecked;
+    };
+    let locked_text = guarantees.render_lock_with_coverage(
+        certora::lock_metadata(protocol),
+        &report.checked_claims,
+        &report.partial_claims,
+    );
+    let lock = path.with_extension("spec.lock");
+    match fs::read_to_string(&lock) {
+        Ok(old) if old == locked_text => LockStatus::Matched,
+        Ok(old) => {
+            errors.push(lock_diff(&lock, &old, &locked_text));
+            LockStatus::Changed
+        }
+        Err(io) if io.kind() == std::io::ErrorKind::NotFound => LockStatus::Absent,
+        Err(io) => {
+            errors.push(format!("{}: {io}", lock.display()));
+            LockStatus::NotChecked
+        }
+    }
+}
+
+/// Execute local host checks before invoking Certora Prover on the compiled WASM.
+/// Rejects conflicting modes, invalid budgets, unsupported protocol overrides
+/// and unpaired deployment inputs before opening the suite or changing reports.
+pub fn verify(path: &Path, o: &Options) -> Result<()> {
+    let contract_id = o.validate()?;
+    let input = read_suite(path).map_err(|e| destination::input_error(path, e))?;
+    let root = path.parent().unwrap_or(Path::new("."));
+    let ast = input
+        .parse(root)
+        .map_err(|e| destination::input_error(path, e))?;
+    let protocol = o.protocol.unwrap_or(input.protocol);
+    let output = destination::Destination::begin(&ast.contract.name)?;
+    let text = input.contract();
+    let (suite, guarantees, (audit, baseline)) =
+        Suite::compile(root, &input, ast, protocol, o.deep, |ir| {
+            crate::audit::report(ir, text)
+        })?;
+    let suite_hash = hex_hash(&digest(input.text.as_bytes()));
+    let mut errors = vec![];
+    let audit_lock = check_audit_lock(path, &baseline, &mut errors);
+    let mut host = HostRun::new(&suite, o);
+    if let Err(msg) = host.run(&suite, text, o, contract_id) {
+        errors.push(msg);
+    }
+    // Keep independent proof evidence even if local checks failed.
+    let proof = prove(&suite, text, &guarantees, o, &mut errors);
+    let spec_lock = check_spec_lock(path, protocol, &guarantees, &proof, &mut errors);
+    if let Proof::Proven(report) = &proof
+        && let Some(id) = &host.evidence.refuted
+        && report.checked_claims.contains(id)
     {
         errors.push("Host observation conflicts with a checked Certora claim; compare inputs, assumptions, evaluator and WASM".into());
     }
-    report::save(
-        &suite,
-        &output.dir,
-        &e,
-        &guarantees,
-        &checked_claims,
-        &partial_claims,
-        &skipped_reasons,
-        data,
-        &errors,
-    )?;
+    report::Report {
+        suite: &suite,
+        source: path,
+        suite_sha256: suite_hash,
+        mode: if o.quick {
+            "quick"
+        } else if o.deep {
+            "deep"
+        } else {
+            "default"
+        },
+        audit,
+        audit_lock,
+        spec_lock,
+        host,
+        proof,
+        guarantees: &guarantees,
+        errors: &errors,
+    }
+    .save(&output.dir)?;
     if errors.is_empty() {
         Ok(())
     } else {

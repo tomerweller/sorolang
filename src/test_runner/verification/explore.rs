@@ -14,6 +14,29 @@ pub(super) struct Sequence {
     adversary: Option<&'static str>,
 }
 
+fn mismatch(a: &meter::Call, b: &meter::Call) -> Option<&'static str> {
+    macro_rules! compare {
+        ($($field:ident),*) => {
+            $(if a.$field != b.$field {
+                return Some(stringify!($field));
+            })*
+        };
+    }
+    compare!(
+        deployment,
+        success,
+        outcome,
+        before,
+        before_code,
+        code,
+        storage,
+        auth,
+        events,
+        upgrade
+    );
+    None
+}
+
 impl Sequence {
     fn replay(&self, expected: &[meter::Call]) -> String {
         let list = |args: &[ScVal]| {
@@ -105,7 +128,7 @@ impl Sequence {
         p: &Program,
         reference: Option<&Program>,
         e: &mut Evidence,
-    ) -> Result<()> {
+    ) -> CheckResult<()> {
         let calls = self.execute(s, p)?;
         if let Some(mode) = self.adversary {
             *e.adversaries.entry(mode.into()).or_default() += 1;
@@ -114,42 +137,44 @@ impl Sequence {
         e.generated += calls.len() - 1;
         observe(p, &calls, e)?;
         if let Some(other) = reference {
-            let trace = self.execute(s, other)?;
+            let trace = self
+                .execute(s, other)
+                .map_err(|msg| format!("reference execution: {msg}"))?;
             for (i, (a, b)) in calls.iter().zip(&trace).enumerate() {
-                if a.deployment != b.deployment
-                    || a.success != b.success
-                    || a.outcome != b.outcome
-                    || a.before != b.before
-                    || a.before_code != b.before_code
-                    || a.code != b.code
-                    || a.storage != b.storage
-                    || a.auth != b.auth
-                    || a.events != b.events
-                    || a.upgrade != b.upgrade
-                {
-                    return Err(format!(
-                        "differential mismatch: {} at step {i}: {:?} vs {:?} (including storage, auth, events and upgrades)",
-                        a.name, a.outcome, b.outcome
+                if let Some(field) = mismatch(a, b) {
+                    let mut message =
+                        format!("differential mismatch: {} at step {i}: {field}", a.name);
+                    if matches!(field, "success" | "outcome") {
+                        message += &format!(" {:?} vs {:?}", a.outcome, b.outcome);
+                    }
+                    return Err(Failure::new(
+                        FailureId::Differential {
+                            method: a.name.clone(),
+                            field,
+                            candidate_success: a.success,
+                            reference_success: b.success,
+                        },
+                        message,
                     ));
                 }
                 e.comparisons += 1;
             }
             if calls.len() != trace.len() {
-                return Err("differential mismatch: trace length".into());
+                return Err(Failure::new(
+                    FailureId::TraceLength,
+                    "differential mismatch: trace length".into(),
+                ));
             }
         }
         Ok(())
     }
-    fn minimize(&self, s: &Suite, reference: Option<&Program>, failure: &str) -> Self {
-        let same = |seq: &Self| {
+    fn minimize(&self, s: &Suite, reference: Option<&Program>, failure: &mut Failure) -> Self {
+        let mut same = |seq: &Self| {
             let mut evidence = Evidence {
                 hash: digest(&s.program.wasm),
                 ..Default::default()
             };
-            seq.check(s, &s.program, reference, &mut evidence)
-                .is_err_and(|msg| {
-                    msg.split(" at step ").next() == failure.split(" at step ").next()
-                })
+            failure.accept(|| seq.check(s, &s.program, reference, &mut evidence))
         };
         let mut best = self.clone();
         for i in (0..self.steps.len()).rev() {
@@ -190,10 +215,7 @@ impl Sequence {
 }
 
 fn replay_effects(text: &mut String, reference: &meter::Call, auth: bool) {
-    *text += &format!(
-        "    assert events == {}\n",
-        values::literal(&vector(reference.events.clone()).unwrap())
-    );
+    // Preserve the comparison order if both auth and events differ.
     if auth
         && let Ok(auth) = reference
             .auth
@@ -206,6 +228,10 @@ fn replay_effects(text: &mut String, reference: &meter::Call, auth: bool) {
             values::literal(&vector(auth).unwrap())
         );
     }
+    *text += &format!(
+        "    assert events == {}\n",
+        values::literal(&vector(reference.events.clone()).unwrap())
+    );
 }
 
 pub(super) fn run(
@@ -359,13 +385,22 @@ pub(super) fn run(
                 .sum::<usize>()
         };
         let prior = outcomes(e);
-        if let Err(failure) = seq.check(s, &s.program, reference, e) {
-            let minimal = seq.minimize(s, reference, &failure);
-            let expected = reference
-                .and_then(|p| minimal.execute(s, p).ok())
-                .unwrap_or_default();
+        if let Err(mut failure) = seq.check(s, &s.program, reference, e) {
+            // A setup error (including a failed reference upload) provides no
+            // failing observation for a generated test to reproduce.
+            if failure.id.is_none() {
+                return Err(failure.message);
+            }
+            let minimal = seq.minimize(s, reference, &mut failure);
+            // Reference assertions could mask a native claim violation during replay.
+            let expected = match (&failure.id, reference) {
+                (Some(FailureId::Differential { .. } | FailureId::TraceLength), Some(p)) => {
+                    minimal.execute(s, p)?
+                }
+                _ => vec![],
+            };
             e.replay = Some(minimal.replay(&expected));
-            return Err(failure);
+            return Err(failure.message);
         }
         if outcomes(e) > prior && !seq.steps.is_empty() {
             interesting.push(corpus.len());
@@ -380,7 +415,8 @@ pub(super) fn run(
 
 pub(super) fn replay(s: &Suite, p: &Program, corpus: &[Sequence], e: &mut Evidence) -> Result<()> {
     for seq in corpus {
-        seq.check(s, p, None, e)?
+        seq.check(s, p, None, e)
+            .map_err(|failure| failure.message)?
     }
     Ok(())
 }
