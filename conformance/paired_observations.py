@@ -135,6 +135,8 @@ class Observation:
             xdr(event)
         if self.upgrade is not None:
             digest(self.upgrade)
+            require(all(self.upgrade in dict(state.code) for state in (self.before, self.after)),
+                    f"missing upgrade code: {label}")
         instance = instance_key(i.target)
         self.before.check(label, None if deployment else instance)
         self.after.check(label, instance if self.success else None)
@@ -278,6 +280,44 @@ def deployment_auth(args):
 def call_auth(signer, method, args):
     invocation = u32(0) + POOL[4:] + opaque(15, method)[4:] + args[8:] + u32(0)
     return [(encoded(addr(signer)[4:]), encoded(invocation))]
+
+
+def check_upgrade(calls, destination):
+    # Native CPU traces stop at the first upgrade and supply a shared fixture.
+    # Strict traces use the normalized Soro role after checking both binaries.
+    first = next(c for c in calls if c.method == "upgrade")
+    stellar = first.case == "upgradeable_contract/old_contract"
+    manager = 1 if stellar else {"examples/upgradeable/lazy-v1": 2, "examples/upgradeable/v2": 3}[first.case]
+    if destination is None:
+        destination = first.soro.upgrade
+        require(destination is not None, f"missing native upgrade {first.identity}")
+    extra = () if stellar else (addr(manager),)
+    args = vec(opaque(13, bytes.fromhex(destination)), *extra)
+    # Pinned scenarios reject a repeat upgrade or migration. The token also
+    # rejects a burn before migration with contract error 104.
+    invalid_action = u32(2) + u32(1) + u32(6)
+    failures = {5: invalid_action} if stellar else {}
+    if first.scenario.endswith("::test_upgrade_and_migrate"):
+        failures = {9: u32(2) + u32(0) + u32(104), 17: invalid_action}
+    for call in calls:
+        obs = call.soro
+        label = call.identity
+        require(obs.inputs.target == TARGET and obs.inputs.auth_mode == "recording"
+                and obs.expected == obs.outcome, f"wrong upgrade inputs or expectation {label}")
+        require(obs.upgrade == (destination if call is first else None), f"wrong upgrade destination {label}")
+        if call.ordinal >= first.ordinal:
+            require(all(destination in dict(s.code) for s in (obs.before, obs.after)), f"missing upgrade code {label}")
+        failure = failures.get(call.ordinal)
+        require(obs.success == (failure is None) and (not failure or obs.outcome == encoded(failure)),
+                f"wrong migration result {label}")
+        if call.method in ("upgrade", "handle_upgrade"):
+            values = args if call.method == "upgrade" else vec()
+            auth = [] if failure else call_auth(manager, call.method.encode(), values)
+            require(obs.inputs.args == encoded(values) and obs.auth == auth and obs.outcome == encoded(failure or VOID),
+                    f"wrong upgrade arguments or authorization {label}")
+        if call.method in ("version", "new_v2_fn"):
+            value = {1: 1, 3: 2, 4: 1010101}[call.ordinal]
+            require(obs.outcome == encoded(u32(3) + u32(value)), f"wrong version result {label}")
 
 
 def instance(ttl, *fields):

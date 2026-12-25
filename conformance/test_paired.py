@@ -14,7 +14,7 @@ from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES,
 from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
 from paired_fixtures import costs, linker as probe, observation, observations
 from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
-                                 SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, check_decision,
+                                 SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, call_auth, check_decision,
                                  deposit_effects, encoded, instance_key, liquidity_effects, opaque, u32, vec, xdr)
 
 
@@ -102,6 +102,10 @@ class PairedEvidence(unittest.TestCase):
                     args = row[key]["inputs"]["args"]
                     changed = xdr(args).replace(bytes.fromhex(module[key]), b"\xff" * 32)
                     lines[i] = lines[i].replace(args, encoded(changed))
+                    if key == "soro":
+                        for _, invocation in row[key]["auth"]:
+                            changed = xdr(invocation).replace(bytes.fromhex(module[key]), b"\xff" * 32)
+                            lines[i] = lines[i].replace(invocation, encoded(changed))
             with self.subTest(case=module["case"], side=key), self.assertRaisesRegex(ValueError, "wrong .*hash"):
                 self.read(lines, suites)
 
@@ -312,6 +316,10 @@ class PairedEvidence(unittest.TestCase):
             if row["method"] == "upgrade":
                 for side, code in zip(("soro", "sdk"), new, strict=True):
                     row[side]["inputs"]["args"] = encoded(vec(opaque(13, bytes.fromhex(code)), *args))
+            if row["method"] in ("upgrade", "handle_upgrade"):
+                signer = args[0][-1] if args else 1
+                auth = call_auth(signer, row["method"].encode(), xdr(row["soro"]["inputs"]["args"]))
+                row["sdk"]["auth"] = row["soro"]["auth"] = auth
         self.rows[-1]["calls"] = len(methods)
 
     def test_companion_starts_v2_and_switches_only_after_upgrade(self):
@@ -363,6 +371,8 @@ class PairedEvidence(unittest.TestCase):
                 self.upgrade_calls(scenario, methods, old, new, addr(3 if version == "v2" else 2))
                 if test == "test_upgrade_and_migrate":
                     for side in ("soro", "sdk"):
+                        burn_error = encoded(u32(2) + u32(0) + u32(104))
+                        self.rows[10][side].update(success=False, rollback=True, expected=burn_error, outcome=burn_error)
                         obs = self.rows[-2][side]
                         obs["inputs"]["args"] = encoded(vec(addr(4)))
                         error = encoded(u32(2) + u32(1) + u32(6))
@@ -383,9 +393,18 @@ class PairedEvidence(unittest.TestCase):
                    "upgrade", "handle_upgrade", "upgrade"]
         self.upgrade_calls(scenario, methods, old, new)
         for side in ("soro", "sdk"):
-            self.rows[6][side].update(success=False, rollback=True,
+            for i, value in [(2, 1), (4, 2), (5, 1010101)]:
+                result = encoded(u32(3) + u32(value))
+                self.rows[i][side].update(outcome=result, expected=result)
+            self.rows[6][side].update(success=False, rollback=True, auth=[],
                                       expected=encoded(u32(2) + u32(1) + u32(6)),
                                       outcome=encoded(u32(2) + u32(1) + u32(6)))
+        for i, change in [(4, dict(outcome=encoded(VOID), expected=encoded(VOID))),
+                          (6, dict(outcome=encoded(VOID), expected=encoded(VOID), success=True, rollback=False)),
+                          (8, dict(auth=[]))]:
+            with patch.dict(self.rows[i]["soro"], change), patch.dict(self.rows[i]["sdk"], change):
+                with self.assertRaisesRegex(ValueError, "wrong (version|migration|upgrade)"):
+                    self.read()
         self.reject_substitutions(self.module)
         self.reject_substitutions(self.module["companion"])
         with patch.dict(self.module["companion"], protocol=28), self.assertRaisesRegex(ValueError, "protocol"):

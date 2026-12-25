@@ -13,7 +13,8 @@ from typing import get_args, get_origin
 from measurements import RESOURCE_FIELDS
 from paired_artifacts import VOTES, check_artifacts, unique
 from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, Decision, Entry, Observation, State,
-                                 check_callback, check_decision, check_pair, digest, encoded, require, vec)
+                                 check_callback, check_decision, check_pair, check_upgrade, digest, encoded,
+                                 require, vec)
 from upstream import ROOT
 
 
@@ -343,7 +344,18 @@ def check_modules(inventory, expected):
     return targets
 
 
-def check_roles(trace, calls, pairs):
+# Other suites install an existing fixture at the end of a scenario.
+SHARED_UPGRADES = {
+    ("aquarius_fees_collector", "upgrade cancellation and completion", 8, "apply_upgrade"): "aquarius_plane",
+    ("aquarius_locker_feed", "emergency upgrade", 7, "apply_upgrade"): "aquarius_plane",
+    ("governor_core", "council cancellation, snapshot expiry and upgrade", 15, "execute"): "governor_subcall",
+    ("reflector_pulse", "history crosses a 128-bit limb and expires after 256 periods", 13, "update_contract"):
+        "reflector_beam",
+}
+
+
+def check_roles(trace, calls, targets):
+    pairs = targets[trace[0]]
     switch = len(calls)
     if len(pairs) == 2:
         # The first upgrade installs the second implementation. A rejected
@@ -357,21 +369,15 @@ def check_roles(trace, calls, pairs):
         upgrade = pairs[1] if len(pairs) == 2 and call.method == "upgrade" else None
         check_pair(call, call.identity, deployment=call.deployment, upgrade=upgrade,
                    approved=call.identity in APPROVALS, probe=call.probe)
-        if len(pairs) == 2:
-            # check_chain normalizes the installed code hash to the Soro role
-            # on both hosts. Only the first upgrade changes that role.
-            destination = pairs[1][0]
-            observation = call.soro
-            require(observation.upgrade == (destination if i == switch - 1 else None),
-                    f"wrong upgrade destination {call.identity}")
-            if i >= switch - 1:
-                for state in (observation.before, observation.after):
-                    require(destination in dict(state.code), f"missing upgrade code {call.identity}")
-            if upgrade:
-                rejected = trace[0] == STELLAR["stellar-upgrade"] and i == 5
-                require(observation.success != rejected, f"wrong upgrade result {call.identity}")
+        if fixture := SHARED_UPGRADES.get(call.identity):
+            require(fixture in targets and call.soro.upgrade == targets[fixture][0][0],
+                    f"wrong fixture upgrade {call.identity}")
+        elif trace[0] not in UPGRADE_COMPANIONS:
+            require(call.soro.upgrade is None, f"unexpected upgrade {call.identity}")
     if trace[0] == STELLAR["modular-account"]:
         check_callback(*calls)
+    if trace[0] in UPGRADE_COMPANIONS:
+        check_upgrade(calls, pairs[1][0] if len(pairs) == 2 else None)
 
 
 def check_run(run, expected, scenarios):
@@ -422,7 +428,7 @@ def check_run(run, expected, scenarios):
             if want != got:
                 raise ValueError(f"{inv.profile} {trace}: wrong call (ordinal, method, deployment, child): "
                                  f"expected {want}, got {got}")
-        check_roles(trace, calls, targets[trace[0]])
+        check_roles(trace, calls, targets)
     require(required == approved, f"missing approved differences: {required - approved}")
     for key in required:
         check_decision(key, traces[key[:2]])

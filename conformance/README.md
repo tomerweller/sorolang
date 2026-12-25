@@ -233,6 +233,10 @@ Verify changes to these hashes against the production sources at the listed
 protocols. Strict upgrade scenarios must use the expected implementation
 on each side of the upgrade, and every modular account trace must include
 its callback and the surrounding probe costs.
+The reader checks the first installation, subsequent code entries, manager
+authorization, Stellar version reads and rejected upgrade or migration calls.
+The Governor, Reflector and Aquarius scenarios that install a shared fixture
+must name the corresponding module in the pinned inventory.
 
 ### Reading a paired invocation
 
@@ -271,10 +275,12 @@ delegated credentials and authenticated invocation for the success and
 both rejections.
 
 The [observation checker](paired_observations.py) independently constructs
-the arguments, mock responses, ledger settings and outcomes for the two
+the arguments, mock responses, ledger settings, authorizations, initial and
+final states and outcomes for every call in the two
 [approved scenarios](PARITY.md). Their `decision` also retains a separate
 observation and cost vector for the Soro root read or the Rust run with
-400 million CPU. These diagnostics do not count as paired calls. The
+400 million CPU. All 16 counters for each side and diagnostic must match
+the reviewed measurements. Diagnostics do not count as paired calls. The
 exhausted deposit's mock authorization leaves one temporary nonce. The
 journal records it separately and checks it against the successful side
 while requiring rollback of all contract data and code.
