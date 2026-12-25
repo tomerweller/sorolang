@@ -1,14 +1,13 @@
 """Run supplemental governor token histories against the pinned SDK WASM."""
 
 import argparse
-import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
 
-from paired import NATIVE, read_runs, report
+from paired import NATIVE, cargo_executable, read_runs, report
 from replay import CASES
 from upstream import PINS, REFERENCE, ROOT, cache_matches, tool_stamp
 
@@ -143,14 +142,6 @@ def check_inventory(path, label, methods, work):
     report(run)
 
 
-def build_runner():
-    result = subprocess.check_output(
-        ["cargo", "test", "--locked", "-j2", "--lib", "--no-run", "--message-format=json"],
-        cwd=ROOT, text=True)
-    runner, = [row["executable"] for row in map(json.loads, result.splitlines()) if row.get("executable")]
-    return Path(runner)
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("history", choices=["minted", "sparse", "boundaries"])
@@ -160,7 +151,7 @@ def main():
     artifacts = [refs / case / "reference.wasm" for case, _, _ in CASES["oz"]]
     if not cache_matches(refs / ".stamp-oz", tool_stamp(PINS["oz"][1], CASES["oz"]), artifacts):
         raise SystemExit("Run the pinned OpenZeppelin replay first")
-    runner = args.runner.resolve() if args.runner else build_runner()
+    runner = args.runner.resolve() if args.runner else cargo_executable("test", "--lib", "--no-run")
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
         work = Path(directory)
         (work / "target").mkdir()

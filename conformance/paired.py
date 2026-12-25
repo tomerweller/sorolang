@@ -440,6 +440,16 @@ def check_run(run, expected, scenarios):
             f"incomplete meter run: {run.summary}")
 
 
+@cache
+def cargo_executable(*args):
+    """Build once per process. Ask Cargo for the path, including custom target directories."""
+    output = subprocess.check_output(
+        ["cargo", *args, "--locked", "-j2", "--quiet", "--message-format=json-render-diagnostics"],
+        cwd=ROOT, text=True)
+    path, = [m["executable"] for m in map(json.loads, output.splitlines()) if m.get("executable")]
+    return Path(path)
+
+
 def host_checks(runs):
     """Send each distinct typed field from the decoded observations to the pinned host once."""
     seen = set()
@@ -496,7 +506,7 @@ def host_checks(runs):
                     if d.recording_nonce:
                         add(label, "Storage", d.recording_nonce[:2])
         batch.seek(0)
-        result = subprocess.run(["cargo", "run", "--locked", "--quiet", "--example", "paired_evidence"],
+        result = subprocess.run([cargo_executable("build", "--example", "paired_evidence")],
                                 cwd=ROOT, stdin=batch, stderr=subprocess.PIPE, text=True)
         require(result.returncode == 0, f"invalid paired evidence: {result.stderr.strip()}")
 
