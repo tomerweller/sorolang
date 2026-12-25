@@ -81,7 +81,8 @@ def main():
         (work / "conformance/protocol-tests.txt").write_text(
             f"pagebook\tpagebook/pagebook.soro\t{count}\n"
         )
-        path = work / "pagebook.jsonl"
+        path = root / "target/pagebook-local.jsonl"
+        path.unlink(missing_ok=True)
         subprocess.run(
             [runner, "test_runner::meter::protocol_invocations", "--exact", "--ignored", "--nocapture"],
             cwd=work, check=True,

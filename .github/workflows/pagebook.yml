@@ -37,4 +37,5 @@ jobs:
           name: pagebook-per-operation
           path: |
             target/pagebook.csv
+            target/pagebook-local.jsonl
             target/pagebook-*.log
