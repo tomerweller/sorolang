@@ -299,6 +299,70 @@ fn distinguish_handover_from_self_appointment() {
 }
 
 #[test]
+fn handover_matches_payload_positions_across_renames() {
+    let src = "contract Handover {
+        union Pair { Both(Address, Address) }
+        instance owner: Address
+        pub fn set_owner(p: Pair) {
+            auth read owner else trap
+            auth match p { Both(a, b) => a }
+            let next = p
+            write owner = match next { Both(b, a) => a }
+        }
+    }";
+    let swapped = audit(src);
+    assert!(swapped.contains("admin-acceptance"), "{swapped}");
+    let renamed = audit(&src.replace("Both(b, a) => a", "Both(x, y) => x"));
+    assert!(!renamed.contains("admin-acceptance"), "{renamed}");
+}
+
+#[test]
+fn nested_matches_distinguish_outer_payloads_from_inner_bindings() {
+    let src = "contract Handover {
+        union Pair { Both(Address, Address) }
+        instance owner: Address
+        view fn choose(pair: Pair, outer: Address) -> Address {
+            return match pair { Both(a, b) => outer }
+        }
+        pub fn set_owner(p: Pair, q: Pair) {
+            auth read owner else trap
+            auth match p { Both(a, b) => choose(q, a) }
+            write owner = match p { Both(a, b) => match q { Both(c, d) => a } }
+        }
+    }";
+    let outer = audit(src);
+    assert!(!outer.contains("admin-acceptance"), "{outer}");
+    // The helper's `a` and the caller's `a` are both first fields.
+    let inner = audit(&src.replace("=> outer", "=> a"));
+    assert!(inner.contains("admin-acceptance"), "{inner}");
+}
+
+#[test]
+fn truncated_match_bodies_cannot_establish_acceptance() {
+    let nested = |field: &str| {
+        let mut body = format!("match p {{ Both(a, b) => {field} }}");
+        for _ in 0..12 {
+            body = format!("match p {{ Both(..) => {body} }}");
+        }
+        body
+    };
+    let report = audit(&format!(
+        "contract Handover {{
+            union Pair {{ Both(Address, Address) }}
+            instance owner: Address
+            pub fn set_owner(p: Pair) {{
+                auth read owner else trap
+                auth {}
+                write owner = {}
+            }}
+        }}",
+        nested("a"),
+        nested("b")
+    ));
+    assert!(report.contains("admin-acceptance"), "{report}");
+}
+
+#[test]
 fn inspect_precision_across_let_bindings() {
     let src = "contract Math {
         pub fn quote(value: u32, rate: u32) -> u32 {

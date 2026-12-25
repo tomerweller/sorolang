@@ -57,6 +57,7 @@ fn footprint(ir: &Typed, f: &Func) -> String {
 #[derive(Default, Clone)]
 struct Context {
     vars: BTreeMap<LocalId, Value>,
+    match_depth: usize,
     auth: Vec<String>,
     checks: Vec<String>,
     loops: Vec<String>,
@@ -102,10 +103,14 @@ impl Review<'_> {
         }
         self.budget -= 1;
         if let Kind::Arm { label, bindings } = &e.kind {
-            let mut arm = ctx.clone();
-            arm.vars
-                .extend(bindings.iter().map(|(id, n)| (*id, (n.clone(), None))));
-            let (body, _) = self.expr(&e.args[0], &mut arm);
+            // Each arm receives its own context. Identify payloads by lexical
+            // depth and position, independent of spelling or prior locals.
+            let depth = ctx.match_depth;
+            ctx.match_depth += 1;
+            for (i, id) in bindings.iter().enumerate() {
+                ctx.vars.insert(*id, (format!("${depth}[{i}]"), None));
+            }
+            let (body, _) = self.expr(&e.args[0], ctx);
             return (format!("{}({body})", label.name()), None);
         }
         if let Kind::Builtin(Op::Bind(id)) = e.kind {
@@ -445,10 +450,11 @@ impl Review<'_> {
                                 "admin-removal",
                                 format!("{path}: check recovery or intentional renunciation"),
                             );
-                        } else if !ctx
-                            .auth
-                            .contains(&format!("{} for invocation", a.last().unwrap()))
-                        {
+                        } else if a.last().is_none_or(|incoming| {
+                            // Truncated subexpressions can make different addresses look alike.
+                            incoming.contains('?')
+                                || !ctx.auth.contains(&format!("{incoming} for invocation"))
+                        }) {
                             self.review(
                                 "admin-acceptance",
                                 format!("{path}: check incoming acceptance or two-step handover"),

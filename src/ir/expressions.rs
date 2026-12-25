@@ -677,10 +677,8 @@ impl Checker<'_> {
                         "bind every payload field or explicitly discard with (..)".into(),
                     ));
                 }
-                for (binding, field) in bindings.iter_mut().zip(fields) {
-                    let n = &binding.op;
-                    let id = self.bind(n, field.clone(), binding.at)?;
-                    bound.push((id, n.clone()));
+                for (binding, field) in bindings.iter().zip(fields) {
+                    bound.push(self.bind(&binding.op, field.clone(), binding.at)?);
                 }
             }
             // Failures are polymorphic. Defer them until all arms have

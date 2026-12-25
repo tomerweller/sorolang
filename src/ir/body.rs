@@ -175,17 +175,9 @@ pub enum Kind {
     Callback(#[serde(skip)] FuncId),
     Arm {
         label: Label,
-        #[serde(serialize_with = "binding_slots")]
-        bindings: Vec<(LocalId, String)>,
+        bindings: Vec<LocalId>,
     },
     Bytes(Vec<u8>),
-}
-
-fn binding_slots<S: serde::Serializer>(
-    bindings: &[(LocalId, String)],
-    s: S,
-) -> Result<S::Ok, S::Error> {
-    s.collect_seq(bindings.iter().map(|(id, _)| id))
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -475,7 +467,7 @@ mod tests {
             arm.kind,
             Kind::Arm {
                 label,
-                bindings: vec![(LocalId(1), "x".into())]
+                bindings: vec![LocalId(1)]
             }
         );
         assert_eq!(arm.ty, Type::U32);

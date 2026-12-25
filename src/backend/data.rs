@@ -691,7 +691,7 @@ impl Lower<'_> {
                                     I::I64Eq
                                 },
                             ]);
-                            if let Some((id, _)) = bindings.first() {
+                            if let Some(id) = bindings.first() {
                                 self.locals.insert(*id, tag);
                             }
                         }
@@ -717,7 +717,7 @@ impl Lower<'_> {
                         for (i, field) in fields.iter().enumerate() {
                             self.seq([I::LocalGet(value), I::I64Const(((1 + i as i64) << 32) | 4)]);
                             self.host("vec_get");
-                            if let Some((id, _)) = bindings.get(i) {
+                            if let Some(id) = bindings.get(i) {
                                 let slot = self.slot();
                                 self.push(I::LocalTee(slot));
                                 self.locals.insert(*id, slot);
@@ -726,7 +726,7 @@ impl Lower<'_> {
                         }
                     }
                     self.expr(&arm.args[0])?;
-                    for (id, _) in bindings {
+                    for id in bindings {
                         self.locals.remove(id);
                     }
                     self.push(I::Else);

@@ -197,6 +197,29 @@ fn invariant_covers_unspecified_entries() {
 }
 
 #[test]
+fn getter_defaults_treat_signed_zero_as_zero() {
+    let source = "contract Counter {
+        instance n: i32
+        pub view fn get() -> i32 { return read n ?? -0i32 }
+        spec { get() { ensures result == get() } }
+    }";
+    let zero = source.replace("-0i32", "0i32");
+    assert_eq!(
+        soro::compile(source).unwrap(),
+        soro::compile(&zero).unwrap()
+    );
+    let lock = |src: &str| {
+        soro::Source::new(src, Path::new("."))
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    assert_eq!(lock(source), lock(&zero));
+    let error = soro::compile(&source.replace("-0i32", "-1i32")).unwrap_err();
+    assert!(error.contains("expected a public getter"), "{error}");
+}
+
+#[test]
 fn a_getter_may_renew_the_entry_it_returns() {
     let source = |body: &str| {
         format!(

@@ -2,7 +2,7 @@ use crate::{
     Result,
     ir::{
         Arithmetic, Comparison, Contract, Expr, Failure, Func, FuncId, Label, Literal, LocalId,
-        Logic, Stmt, Type,
+        Logic, Stmt, StorageRef, Type,
     },
     syntax::*,
 };
@@ -267,16 +267,15 @@ impl Lower<'_> {
     // Only a whole let initializer dominates the next statement. With no
     // scope boundary or intervening statement, these local loads still refer
     // to the same slots after binding the result.
-    fn extends_read(&self, read: &Expr, name: &str, indices: &[Expr]) -> bool {
+    fn extends_read(&self, read: &Expr, entry: &StorageRef, indices: &[Expr]) -> bool {
         use crate::ir::{Kind, Op};
         if !matches!(read.kind, Kind::Require(_) | Kind::Builtin(Op::Optional)) {
             return false;
         }
         let target = &read.args[0];
-        let (read_name, st) = target.storage();
-        !indices.is_empty()
-            && read_name == name
-            && !matches!(st.key, StorageKey::Bare(_))
+        matches!(&target.kind, Kind::Read { slot, .. } if std::sync::Arc::ptr_eq(slot, &entry.slot))
+            && !indices.is_empty()
+            && !matches!(entry.slot.key, StorageKey::Bare(_))
             && target.args.len() == indices.len()
             && target
                 .args
@@ -626,7 +625,7 @@ impl Lower<'_> {
                             target: Some(slot),
                             keys,
                             ttl,
-                        }) if self.extends_read(value, &slot.name, keys) => {
+                        }) if self.extends_read(value, slot, keys) => {
                             Some((slot, keys, ttl, self.read_data(value, true)?))
                         }
                         _ => {
