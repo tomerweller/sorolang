@@ -76,6 +76,8 @@ pub(super) struct Journal {
     suite: String,
     pub ordinal: usize,
     pub frames: usize,
+    pub(super) modules: Vec<(&'static str, String)>,
+    pub(super) abi_matches: Vec<&'static str>,
     entries: BTreeMap<LedgerEntry, String>,
 }
 
@@ -162,6 +164,8 @@ impl Journal {
             suite: suite.into(),
             ordinal: 0,
             frames: 0,
+            modules: vec![],
+            abi_matches: vec![],
             entries: BTreeMap::new(),
         }
     }
@@ -382,8 +386,16 @@ impl Journal {
             digest.update(&buffer[..n]);
         }
         let hash = format!("{:x}", digest.finalize());
+        // Keep the approved calls.jsonl bytes unchanged. Publish the seal
+        // only after the last call and its referenced blobs are on disk.
+        let seal = json!({
+            "version": 1, "suite": self.suite, "roots": self.ordinal, "children": self.frames,
+            "sha256": hash, "modules": self.modules, "abi_matches": self.abi_matches,
+        });
+        let file = fs::File::create_new(self.path.join("seal.json")).unwrap();
+        serde_json::to_writer(file, &seal).unwrap();
         println!(
-            "OZ_JOURNAL {} {} {} {hash}",
+            "{}: {} roots, {} children, {hash}",
             self.suite, self.ordinal, self.frames
         );
     }

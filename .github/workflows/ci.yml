@@ -643,12 +643,16 @@ jobs:
         if: matrix.suite == 'oz'
         run: |
           python3 conformance/oz_selector_checks.py
+          python3 -m unittest discover -s conformance -p test_oz_seal.py
           python3 conformance/oz_gate.py
       - uses: *upload
         if: matrix.suite == 'oz' && success()
         with:
           name: oz-registry-costs
-          path: target/oz-runs/*/costs.jsonl
+          path: |
+            target/oz-runs/*/costs.jsonl
+            target/oz-runs/*/*/seal.json
+            target/oz-runs/*/historical.json
           if-no-files-found: error
       - uses: *upload
         with:

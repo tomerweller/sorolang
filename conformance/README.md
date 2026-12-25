@@ -710,6 +710,9 @@ observations to ensure these decisions cannot cover unrelated changes.
 
 Each registry gate run writes a fresh directory under `target/oz-runs`. `costs.jsonl`
 lists canonical and Soro vectors in [meter order](../src/test_runner/meter/resources.rs).
+Each suite's `seal.json` records the journal SHA-256, root and child counts,
+module hashes and successful ABI comparisons. The reader checks the seal
+against the pinned inventory and `calls.jsonl` before comparing observations.
 `historical.json` retains the separate comparison against the original
 lock. Run `oz_gate.py --historical` to also fail on historical differences.
 See [fixture derivation](oz-fixtures/README.md) for the real circuit inputs.
