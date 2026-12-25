@@ -113,7 +113,8 @@ class Observation:
             xdr(mock)
         result = xdr(self.outcome)
         require(self.success != result.startswith(u32(2)), f"wrong outcome flags: {label}")
-        require(self.expected in ("test", "success" if self.success else "failure", self.outcome),
+        require(self.expected in ("success" if self.success else "failure", self.outcome)
+                or self.expected == "test" and label[:2] == ("fuzzing", "fuzzing::proptest::test"),
                 f"unexpected result: {label}")
         require(self.rollback != self.success, f"wrong rollback flag: {label}")
         require(self.exceeded == [bool(limits and costs[0] > limits[0]), False, False, False]

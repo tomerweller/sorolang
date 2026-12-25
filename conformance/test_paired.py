@@ -295,7 +295,14 @@ class PairedEvidence(unittest.TestCase):
         switch = methods.index("upgrade") + 1
         self.rows[1:-1] = [dict(self.call(i, op), scenario=scenario, implementations=old if i < switch else new)
                            for i, op in enumerate(methods)]
-        for row in self.rows[1:-1]:
+        for i, row in enumerate(self.rows[1:-1]):
+            if i >= switch - 1:
+                for side in ("soro", "sdk"):
+                    obs = row[side]
+                    if i == switch - 1:
+                        obs["upgrade"] = new[0]
+                    for state in (obs["before"], obs["after"]):
+                        state["code"].append([new[0], 4095])
             if row["method"] == "upgrade":
                 for side, code in zip(("soro", "sdk"), new, strict=True):
                     row[side]["inputs"]["args"] = encoded(vec(opaque(13, bytes.fromhex(code)), *args))
@@ -312,6 +319,11 @@ class PairedEvidence(unittest.TestCase):
                    "mint", "total_supply", "migrate", "total_supply"]
         v1, v2 = ["c" * 64, "d" * 64], ["a" * 64, "b" * 64]
         self.upgrade_calls(scenario, methods, v1, v2, addr(3))
+        for field, value, message in [("upgrade", None, "upgrade destination"),
+                                      ("expected", "test", "unexpected result")]:
+            with patch.dict(self.rows[5]["soro"], {field: value}), patch.dict(self.rows[5]["sdk"], {field: value}):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.read()
         self.reject_substitutions(self.module)
         self.reject_substitutions(self.module["companion"])
         with patch.dict(self.rows[5]["sdk"]["inputs"], args=encoded(vec(opaque(13, bytes.fromhex(v2[1])), addr(2)))):
@@ -345,8 +357,10 @@ class PairedEvidence(unittest.TestCase):
                 self.upgrade_calls(scenario, methods, old, new, addr(3 if version == "v2" else 2))
                 if test == "test_upgrade_and_migrate":
                     for side in ("soro", "sdk"):
-                        self.rows[-2][side] = observation(args=vec(addr(4)), success=False,
-                                                         outcome=u32(2) + u32(1) + u32(6))
+                        obs = self.rows[-2][side]
+                        obs["inputs"]["args"] = encoded(vec(addr(4)))
+                        error = encoded(u32(2) + u32(1) + u32(6))
+                        obs.update(success=False, rollback=True, expected=error, outcome=error)
                 self.read()
                 self.rows.pop(-2)
                 self.rows[-1]["calls"] -= 1
@@ -363,8 +377,9 @@ class PairedEvidence(unittest.TestCase):
                    "upgrade", "handle_upgrade", "upgrade"]
         self.upgrade_calls(scenario, methods, old, new)
         for side in ("soro", "sdk"):
-            args = xdr(self.rows[6][side]["inputs"]["args"])
-            self.rows[6][side] = observation(args=args, success=False, outcome=u32(2) + u32(1) + u32(6))
+            self.rows[6][side].update(success=False, rollback=True,
+                                      expected=encoded(u32(2) + u32(1) + u32(6)),
+                                      outcome=encoded(u32(2) + u32(1) + u32(6)))
         self.reject_substitutions(self.module)
         self.reject_substitutions(self.module["companion"])
         with patch.dict(self.module["companion"], protocol=28), self.assertRaisesRegex(ValueError, "protocol"):

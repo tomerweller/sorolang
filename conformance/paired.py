@@ -338,6 +338,19 @@ def check_roles(trace, calls, pairs):
         require(pair[0] != pair[1] and call.implementations == pair, f"wrong implementation {call.identity}")
         upgrade = pairs[1] if len(pairs) == 2 and call.method == "upgrade" else None
         check_pair(call, call.identity, deployment=call.deployment, upgrade=upgrade, approved=call.identity in APPROVALS)
+        if len(pairs) == 2:
+            # check_chain normalizes the installed code hash to the Soro role
+            # on both hosts. Only the first upgrade changes that role.
+            destination = pairs[1][0]
+            observation = call.soro
+            require(observation.upgrade == (destination if i == switch - 1 else None),
+                    f"wrong upgrade destination {call.identity}")
+            if i >= switch - 1:
+                for state in (observation.before, observation.after):
+                    require(destination in dict(state.code), f"missing upgrade code {call.identity}")
+            if upgrade:
+                rejected = trace[0] == STELLAR["stellar-upgrade"] and i == 5
+                require(observation.success != rejected, f"wrong upgrade result {call.identity}")
 
 
 def check_run(run, expected, scenarios):
