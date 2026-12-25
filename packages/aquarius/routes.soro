@@ -48,8 +48,7 @@ fn hop(r: Route, step: ([Address],Bytes32,Address), i: u32) -> Route {
     let tokens = get(step,0)
     let pool = get_pool(tokens,get(step,1))
     let out = get(step,2)
-    let ctx = ContractContext(contract: r.token,fn_name: 'transfer',args: interop::values(self,pool,as_i128(r.amount)))
-    interop::authorize_calls(interop::values(interop::values('Contract',SubContractInvocation(context: ctx,sub_invocations: interop::values()))))
+    authorize call Token(r.token).transfer(self,pool,as_i128(r.amount))
     let x = (require index_of(tokens,r.token) else trap)
     let y = (require index_of(tokens,out) else trap)
     let strict = len(r.required) > 0

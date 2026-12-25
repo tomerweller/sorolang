@@ -18,7 +18,7 @@ contract LockerFeed {
         check operator == operations_admin else Unauthorized
         write supply = total_supply
     }
-    pub view fn total_supply() -> u128 { return read supply ?? as_u128(0i128) }
+    pub view fn total_supply() -> u128 { return read supply ?? 0u128 }
     pub fn set_privileged_addrs(admin: Address, operations_admin: Address) {
         authorize(admin)
         write operations = operations_admin

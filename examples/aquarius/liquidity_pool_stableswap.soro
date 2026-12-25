@@ -40,9 +40,7 @@ contract StableSwap {
     }
     // One multiplier per coin, scaling its amounts to the largest precision.
     view fn factors() -> [u128] {
-        return if exists multipliers { read multipliers else trap } else {
-            fold(get_decimals(),Factors(precision: precision(),values: [] as [u128]),factor_for).values
-        }
+        return read multipliers ?? fold(get_decimals(),Factors(precision: precision(),values: []),factor_for).values
     }
     fn cache_factors() -> [u128] {
         let m = factors()
@@ -50,7 +48,7 @@ contract StableSwap {
         return m
     }
     view fn adjust(v: [u128], amount: u128, i: u32) -> [u128] { return vec_set(v,i,get(v,i)*amount) }
-    view fn xp(reserves: [u128]) -> [u128] { return fold(reserves,factors(),adjust) }
+    view fn xp(reserves: [u128], m: [u128]) -> [u128] { return fold(reserves,m,adjust) }
     fn plan_amp(x: u128, y: u128, end: u64) {
         write initial = x
         write start_time = ledger_timestamp
@@ -73,7 +71,7 @@ contract StableSwap {
     view fn parameters() -> [u128] {
         return [get_fee_fraction() as u128,read initial else trap,(read start_time else trap) as u128,read target_amp else trap,(read end_time else trap) as u128]
     }
-    fn publish_pool(r: [u128]) { call Plane(get_pools_plane()).update(self,'stable',parameters(),xp(r)) }
+    fn publish_pool(r: [u128]) { call Plane(get_pools_plane()).update(self,'stable',parameters(),xp(r,factors())) }
     pub view fn a() -> u128 {
         let t1 = (read end_time else trap) as u128
         let a1 = read target_amp else trap
@@ -124,12 +122,12 @@ contract StableSwap {
     pub fn revert_new_parameters(admin: Address) { operate(admin); write fee_end = 0u64; emit(topics: ['revert_new_parameters'],data: unit) }
     pub fn get_virtual_price() -> u128 {
         if !exists unit_scale { write unit_scale = precision() }
-        return ratio(invariant(xp(get_reserves()),a()),read unit_scale else trap,get_total_shares())
+        return ratio(invariant(xp(get_reserves(),factors()),a()),read unit_scale else trap,get_total_shares())
     }
     pub fn get_dy(i: u32, j: u32, dx: u128) -> u128 {
         valid(i,j)
         let m = cache_factors()
-        let v = xp(get_reserves())
+        let v = xp(get_reserves(),m)
         let amp = a()
         let y = solve(vec_set(v,i,get(v,i)+dx*get(m,i)),j,amp,invariant(v,amp))
         return if y == 0u128 { 0u128 } else { after_fee((get(v,j)-y-1u128)/get(m,j)) }
@@ -137,7 +135,7 @@ contract StableSwap {
     pub fn get_dx(i: u32, j: u32, dy: u128) -> u128 {
         valid(i,j)
         let m = cache_factors()
-        let v = xp(get_reserves())
+        let v = xp(get_reserves(),m)
         let amp = a()
         let amount = gross(dy)*get(m,j)
         check amount < get(v,j) else InsufficientBalance
@@ -152,13 +150,13 @@ contract StableSwap {
         let x = get(c.old,i)
         return Change(next: push(c.next,if c.add { x+n } else { x-n }), ..c)
     }
-    struct Fees { old: [u128], next: [u128], d0: u128, d1: u128 }
+    struct Fees { rate: u128, old: [u128], next: [u128], d0: u128, d1: u128 }
     view fn deduct(f: Fees, n: u128, i: u32) -> Fees {
         let ideal = ratio(f.d1,get(f.old,i),f.d0)
         let diff = if n > ideal { n-ideal } else { ideal-n }
         let count = f.old.length as u128
         let divisor = 40000u128*(count-1u128)
-        let fee = (diff*get_fee_fraction() as u128*count+divisor-1u128)/divisor
+        let fee = (diff*f.rate*count+divisor-1u128)/divisor
         return Fees(next: push(f.next,n-fee), ..f)
     }
     view fn shares_for(amounts: [u128], add: bool, charge: bool) -> u128 {
@@ -166,11 +164,12 @@ contract StableSwap {
         check len(amounts) == len(old) else WrongInputVecSize
         let v = fold(amounts,Change(old: old,next: [] as [u128],add: add),change).next
         let amp = a()
-        let d0 = invariant(xp(old),amp)
-        let d1 = invariant(xp(v),amp)
+        let m = factors()
+        let d0 = invariant(xp(old,m),amp)
+        let d1 = invariant(xp(v,m),amp)
         let s = get_total_shares()
         let d2 = if charge && s > 0u128 {
-            invariant(xp(fold(v,Fees(old: old,next: [] as [u128],d0: d0,d1: d1),deduct).next),amp)
+            invariant(xp(fold(v,Fees(rate: get_fee_fraction() as u128,old: old,next: [],d0: d0,d1: d1),deduct).next,m),amp)
         } else { d1 }
         return if s == 0u128 { d1 } else { ratio(s,if add { d2-d0 } else { d0-d2 },d0) }
     }
@@ -196,13 +195,13 @@ contract StableSwap {
     }
     pub fn calc_withdraw_one_coin(share_amount: u128, i: u32) -> u128 {
         let m = cache_factors()
-        let v = xp(get_reserves())
+        let v = xp(get_reserves(),m)
         let amp = a()
         let d0 = invariant(v,amp)
         let d1 = d0-ratio(share_amount,d0,get_total_shares())
         let y = solve(v,i,amp,d1)
         let next = vec_set(v,i,y)
-        let reduced = fold(next,Fees(old: v,next: [] as [u128],d0: d0,d1: d1),deduct).next
+        let reduced = fold(next,Fees(rate: get_fee_fraction() as u128,old: v,next: [],d0: d0,d1: d1),deduct).next
         let x = vec_set(reduced,i,get(v,i)-(y-get(reduced,i)))
         return (get(x,i)-solve(x,i,amp,d1)-1u128)/get(m,i)
     }

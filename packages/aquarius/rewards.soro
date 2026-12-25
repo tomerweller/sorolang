@@ -110,8 +110,9 @@ fn checkpoint(user: Address, shares: u128) {
     accrue()
     let pool = pool_now()
     let blank = UserRewardData(last_block: pool.block,pool_accumulated: pool.accumulated,to_claim: 0u128)
-    let old = read accounts[user] ?? blank
-    if !exists accounts[user] || old.pool_accumulated != pool.accumulated {
+    let stored = read accounts[user]
+    let old = stored ?? blank
+    if !is_some(stored) || old.pool_accumulated != pool.accumulated {
         let balance = read weights[user] ?? shares
         let interval = Interval(first: wide(old.last_block)+1i128,end: wide(pool.block)+1i128,sum: 0u128)
         let delta = if balance == 0u128 { 0u128 } else { repeat_while(10,interval,nonempty,tally).sum }
@@ -121,12 +122,18 @@ fn checkpoint(user: Address, shares: u128) {
     extend accounts[user] to 3110400 threshold 2592000
 }
 fn locked_balance(token: Address, user: Address) -> u128 {
-    let response = try call Token(token).balance(user)
-    return if is_some(response) { as_u128((require response else trap)) } else { 0u128 }
+    return as_u128(try call Token(token).balance(user) ?? 0i128)
+}
+// The boost token balance and supply, or zero without a boost.
+fn boost_balance(user: Address) -> u128 {
+    return match read boost { Some(token) => locked_balance(token,user), None => 0u128 }
+}
+fn boost_supply() -> u128 {
+    return match read feed { Some(id) => call Locker(id).total_supply(), None => 0u128 }
 }
 fn working(user: Address, shares: u128) {
-    let locked = if exists boost { locked_balance(read boost else ValueNotInitialized,user) } else { 0u128 }
-    let total = if exists feed { call Locker(read feed else ValueNotInitialized).total_supply() } else { 0u128 }
+    let locked = boost_balance(user)
+    let total = boost_supply()
     let extra = if total == 0u128 { 0u128 } else { 3u128*ratio(locked,get_total_shares(),total)/2u128 }
     let cap = shares*5u128/2u128
     let next = if shares+extra > cap { cap } else { shares+extra }
@@ -147,8 +154,9 @@ pub fn checkpoint_working_balance(token_contract: Address, user: Address, user_s
 pub fn get_total_accumulated_reward() -> u128 { accrue(); return pool_now().accumulated }
 pub fn get_total_configured_reward() -> u128 {
     let total = get_total_accumulated_reward()
-    let end = config_now().expired_at
-    return if end <= ledger_timestamp { total } else { total + (end-ledger_timestamp) as u128*config_now().tps }
+    let config = config_now()
+    let end = config.expired_at
+    return if end <= ledger_timestamp { total } else { total + (end-ledger_timestamp) as u128*config.tps }
 }
 pub fn get_total_claimed_reward() -> u128 { accrue(); return pool_now().claimed }
 pub fn get_user_reward(user: Address) -> u128 {
@@ -157,13 +165,14 @@ pub fn get_user_reward(user: Address) -> u128 {
     return (read accounts[user] else ValueNotInitialized).to_claim
 }
 pub fn get_rewards_info(user: Address) -> [Symbol: i128] {
-    let m = put([:] as [Symbol: i128],'tps',as_i128(config_now().tps))
-    let e = put(m,'exp_at',wide(config_now().expired_at))
+    let config = config_now()
+    let m = put([:] as [Symbol: i128],'tps',as_i128(config.tps))
+    let e = put(m,'exp_at',wide(config.expired_at))
     let s = put(e,'supply',as_i128(get_total_shares()))
     let w = put(s,'working_balance',as_i128(read weights[user] ?? 0u128))
     let t = put(w,'working_supply',as_i128(read weight ?? 0u128))
-    let locked = if exists boost { locked_balance(read boost else ValueNotInitialized,user) } else { 0u128 }
-    let total = if exists feed { call Locker(read feed else ValueNotInitialized).total_supply() } else { 0u128 }
+    let locked = boost_balance(user)
+    let total = boost_supply()
     let b = put(t,'boost_balance',as_i128(locked))
     let l = put(b,'boost_supply',as_i128(total))
     let n = get_user_reward(user)
@@ -189,7 +198,7 @@ pub fn claim(user: Address) -> u128 {
     call Token(token).transfer(self,user,as_i128(n))
     let idx = index_of(get_tokens(),token)
     if is_some(idx) {
-        check get(get_reserves(),(require idx else trap)) <= as_u128(call Token(token).balance(self)) else InsufficientBalance
+        check get(get_reserves(),require idx else trap) <= as_u128(call Token(token).balance(self)) else InsufficientBalance
     }
     emit(topics: ['claim_reward',token,user],data: [as_i128(n)])
     return n
@@ -197,7 +206,7 @@ pub fn claim(user: Address) -> u128 {
 pub fn get_unused_reward() -> u128 {
     let token = read reward else ValueNotInitialized
     let index = index_of(get_tokens(),token)
-    let reserved = if is_some(index) { get(get_reserves(),(require index else trap)) } else { 0u128 }
+    let reserved = match index { Some(i) => get(get_reserves(),i), None => 0u128 }
     let held = as_u128(call Token(token).balance(self))
     let owed = reserved + get_total_configured_reward() - get_total_claimed_reward()
     return if held > owed { held-owed } else { 0u128 }

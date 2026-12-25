@@ -68,7 +68,7 @@ contract LiquidityPoolRouter {
     }
     struct Pools { entries: [Bytes32: LiquidityPoolData], addresses: [Bytes32: Address], stable: u32 }
     view fn collect_pool(p: Pools, id: Bytes32, i: u32) -> Pools {
-        let row = (let table = p.entries; let fallback = LiquidityPoolData(address: self,pool_type: LiquidityPoolType.MissingPool); table[id] ?? fallback)
+        let row = require p.entries[id] else trap
         return Pools(addresses: put(p.addresses,id,row.address),stable: p.stable+if row.pool_type == LiquidityPoolType.StableSwap { 1 } else { 0 }, ..p)
     }
     view fn registered(key: Bytes32) -> Pools {
@@ -80,8 +80,7 @@ contract LiquidityPoolRouter {
     }
     pub view fn get_pool(tokens: [Address], pool_index: Bytes32) -> Address {
         let pools = get_pools(tokens)
-        check contains(keys(pools),pool_index) else PoolError.PoolNotFound
-        return (let fallback = self; pools[pool_index] ?? fallback)
+        return require pools[pool_index] else PoolError.PoolNotFound
     }
     pub view fn get_tokens_sets_count() -> u128 { return read count ?? 0u128 }
     pub view fn get_tokens(index: u128) -> [Address] { return read sets[index] else ValueNotInitialized }
@@ -101,7 +100,7 @@ contract LiquidityPoolRouter {
         operate(user)
         let key = key_for(tokens)
         let pools = registered(key).entries
-        if contains(keys(pools),pool_hash) {
+        if pool_hash in pools {
             write registry[key] = erase(pools,pool_hash)
             extend registry[key] to 3110400 threshold 2592000
         }
@@ -121,7 +120,8 @@ contract LiquidityPoolRouter {
         let key = key_for(tokens)
         let rows = registered(key)
         let pools = rows.entries
-        check len(keys(pools)) < 10 else PoolsOverMax
+        let n = len(keys(pools))
+        check n < 10 else PoolsOverMax
         let price = if stable { get_stable_pool_payment_amount() } else { get_standard_pool_payment_amount() }
         if price > 0u128 { call Token(get_init_pool_payment_token()).transfer(user,get_init_pool_payment_address(),as_i128(price)) }
         let id = merge(key,index)
@@ -134,15 +134,15 @@ contract LiquidityPoolRouter {
         let lp = read lp_code else ValueNotInitialized
         if stable {
             check rows.stable < 3 else StableswapPoolsOverMax
-            let n = tokens.length as u128
-            let amp = repeat(len(tokens)-1,(750u128,n),power)
+            let coins = tokens.length as u128
+            let amp = repeat(len(tokens)-1,(750u128,coins),power)
             call Stable(pool).initialize_all(a,privileged,self,lp,tokens,get(amp,0),fee,config,get_plane())
             emit(topics: ['add_pool',tokens],data: (pool,'stable',index,interop::values(fee,get(amp,0))))
         } else {
             call Standard(pool).initialize_all(a,privileged,self,lp,tokens,fee,config,get_plane())
             emit(topics: ['add_pool',tokens],data: (pool,'constant',index,interop::values(fee)))
         }
-        if len(keys(pools)) == 0 {
+        if n == 0 {
             let pos = get_tokens_sets_count()
             write sets[pos] = tokens
             extend sets[pos] to 3110400 threshold 2592000
@@ -159,7 +159,7 @@ contract LiquidityPoolRouter {
         let pools = get_pools(tokens)
         check fee_fraction == 10 || fee_fraction == 30 || fee_fraction == 100 else BadFee
         let id = sha256(concat(interop::to_xdr('standard'),frame(interop::to_xdr(fee_fraction))))
-        let pool = if contains(keys(pools),id) { (let fallback = self; pools[id] ?? fallback) } else { deploy_pool(user,tokens,fee_fraction,false,id) }
+        let pool = if id in pools { require pools[id] else trap } else { deploy_pool(user,tokens,fee_fraction,false,id) }
         return (id,pool)
     }
     pub fn init_stableswap_pool(user: Address, tokens: [Address], fee_fraction: u32) -> (Bytes32,Address) {
