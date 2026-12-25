@@ -24,8 +24,9 @@ contract MerkleDistribution {
     /* Leaves hash a canonical XDR map. Internal nodes hash the two raw
        digests in lexicographic order, without XDR length prefixes. */
     view fn branch(hash: Bytes32, sibling: Bytes32, i: u32) -> Bytes32 {
-        return sha256(if hash < sibling { concat(bytes(hash), bytes(sibling)) }
-            else { concat(bytes(sibling), bytes(hash)) })
+        let a = bytes(hash)
+        let b = bytes(sibling)
+        return sha256(if hash < sibling { a ++ b } else { b ++ a })
     }
     /// Claim tokens if the receiver is part of the Merkle tree defined by the root hash.
     ///

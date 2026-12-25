@@ -20,7 +20,7 @@ contract CappedToken {
         check limit >= 0i128 else LessThanZero
         write cap = limit
         control.init(admin)
-        roles.init(admin, [minter], ['minter'], [] as [Address])
+        roles.init(admin, [minter], ['minter'], [])
         token.init()
         token.set_metadata(7, "Capped Token", "CAP")
     }
