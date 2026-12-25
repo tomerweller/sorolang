@@ -83,12 +83,17 @@ regardless of the local Cargo directory.
   The original assertions include 32-word sweeps, 40-item replacements,
   four 128-slot partial fills and the fee and rent gates.
 
-`target/pagebook.csv` gives both measurements for every upstream invocation.
+`target/pagebook-rust.jsonl` and `target/pagebook-soro.jsonl` record each
+upstream invocation's test name, ordinal, method, trace digest and 16 costs.
+`target/pagebook.csv` pairs these measurements by test and ordinal.
+
 `target/pagebook-local.jsonl` retains every companion and sparse-history
 deployment and method call in the [paired meter format](../../conformance/README.md).
 Each call records the implementation hashes and both cost vectors in the
 same metric order. `target/pagebook-local.log` contains the run summary.
-CI publishes these files in `pagebook-per-operation`. Each call must stay within its
+CI publishes these files in `pagebook-per-operation`.
+The local runner installs instances manually;
+deployment costs come from SDK registration. Each call must stay within its
 Rust CPU, memory, disk and memory reads, writes, bytes, events, rent bumps,
 ledger-bytes and fee estimates. The SDK's July 2026 rates model rent at
 12,000 stroops/KB; upstream also checks persistent rent at the 1,000 floor

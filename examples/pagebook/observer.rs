@@ -3,7 +3,20 @@ extern crate std;
 use super::*;
 use sha2::{Digest, Sha256};
 use soroban_sdk::{xdr::*, TryFromVal, Val};
-use std::{fmt::Debug, sync::LazyLock, thread};
+use std::{
+    fmt::Debug,
+    fs::File,
+    io::Write,
+    sync::{LazyLock, Mutex},
+    thread,
+};
+
+// Tests run in parallel. Serialize a whole observation under one lock and
+// preserve the invocation order within each upstream test.
+static CALLS: LazyLock<Mutex<File>> = LazyLock::new(|| {
+    Mutex::new(File::create_new(std::env::var_os("PAGEBOOK_CALLS").unwrap()).unwrap())
+});
+std::thread_local!(static ORDINAL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
 
 static WASM: LazyLock<std::vec::Vec<u8>> =
     LazyLock::new(|| std::fs::read(std::env::var("PAGEBOOK").unwrap()).unwrap());
@@ -135,9 +148,13 @@ fn observe(
         fee.temporary_entry_rent,
         fee.persistent_entry_rent / 12,
     ];
-    std::println!(
-        "CALL {} {name} {:x} {amounts:?}",
-        thread::current().name().unwrap(),
-        hash.finalize()
-    );
+    let row = serde_json::json!({
+        "version": 1,
+        "case": thread::current().name().unwrap(),
+        "ordinal": ORDINAL.with(|n| n.replace(n.get() + 1)),
+        "method": name,
+        "digest": std::format!("{:x}", hash.finalize()),
+        "metrics": amounts,
+    });
+    std::writeln!(CALLS.lock().unwrap(), "{row}").unwrap();
 }

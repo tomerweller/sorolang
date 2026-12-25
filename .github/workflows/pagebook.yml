@@ -30,6 +30,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
+      - run: python3 -m unittest discover -s examples/pagebook -p test_replay.py
       - run: python3 examples/pagebook/replay.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -38,4 +39,6 @@ jobs:
           path: |
             target/pagebook.csv
             target/pagebook-local.jsonl
+            target/pagebook-rust.jsonl
+            target/pagebook-soro.jsonl
             target/pagebook-*.log
