@@ -1,6 +1,7 @@
 """Run the repository's paired host checks against a PageBook SDK WASM."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
-from paired import read_runs, report
+from paired import read_runs, report, require
+
+RUST_SHA256 = "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b"
 
 
 def sparse():
@@ -49,6 +52,16 @@ def sparse():
         yield "}"
 
 
+def local_run(path, work, soro_sha256):
+    run, = read_runs(path, ("protocol",), "", root=work)
+    # read_runs binds every call to the inventory's ordered implementation pair.
+    module, = run.inventory.modules
+    require(module.protocol == 27, "unexpected local PageBook module protocol")
+    require((module.soro, module.sdk) == (soro_sha256, RUST_SHA256),
+            "unexpected local PageBook WASM hashes")
+    return run
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wasm", type=Path)
@@ -84,11 +97,16 @@ def main():
         path = root / "target/pagebook-local.jsonl"
         path.unlink(missing_ok=True)
         subprocess.run(
+            [runner, "test_runner::meter::pagebook_replay_wasm", "--exact", "--ignored"],
+            cwd=work, check=True,
+        )
+        soro_sha256 = hashlib.sha256((work / "target/pagebook-27.wasm").read_bytes()).hexdigest()
+        subprocess.run(
             [runner, "test_runner::meter::protocol_invocations", "--exact", "--ignored", "--nocapture"],
             cwd=work, check=True,
             env={**os.environ, "SORO_STRICT_PARITY": "1", "SORO_METER_EVIDENCE": str(path)},
         )
-        run, = read_runs(path, ("protocol",), "", root=work)
+        run = local_run(path, work, soro_sha256)
         rows = [c for c in run.calls if not c.deployment and c.case == "pagebook"]
         paired = {c.scenario for c in rows}
         if not count or len(paired) != count:

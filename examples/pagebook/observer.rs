@@ -150,6 +150,8 @@ fn observe(
     ];
     let row = serde_json::json!({
         "version": 1,
+        "side": std::env::var("PAGEBOOK_SIDE").unwrap(),
+        "wasm_sha256": std::format!("{}", *CODE),
         "case": thread::current().name().unwrap(),
         "ordinal": ORDINAL.with(|n| n.replace(n.get() + 1)),
         "method": name,
