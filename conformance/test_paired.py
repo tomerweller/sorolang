@@ -484,6 +484,12 @@ class PairedEvidence(unittest.TestCase):
         obs = observation()
         obs["auth"] = [[encoded(signer), encoded(invocation)]]
         obs["events"] = [encoded(vec(POOL, vec(), VOID))]
+        for values in row["costs"].values():
+            values[7] = 56
+            values[12] += 274
+        # Malformed storage below should reach the host decoder without
+        # introducing an unrelated unmetered write or deletion.
+        obs["after"] = obs["before"]
         row.update(soro=obs, sdk=obs)
         self.read()
         bad = encoded(u32(0xffffffff))
@@ -588,6 +594,62 @@ class PairedEvidence(unittest.TestCase):
             with self.subTest(cpu=cpu, reads=reads), patch.dict(row, costs=dict(soro=invalid, sdk=invalid)):
                 with self.assertRaisesRegex(ValueError, "impossible invocation resources"):
                     self.read()
+
+    def test_committed_effects_require_metered_writes_rent_and_events(self):
+        # An ordinary exact call with a growing instance, a recording nonce
+        # and a 196-byte contract event. Both vectors pass host fee validation.
+        row = self.rows[2]
+        before, after, _ = deposit_effects()[1]
+        obs = observation()
+        obs.update(before=asdict(before), after=asdict(after),
+                   events=[encoded(vec(POOL, vec(), opaque(13, bytes(136))))])
+        row.update(soro=obs, sdk=obs)
+        for side, measured in zip(("soro", "sdk"), REVIEWED_COSTS[DEPOSIT][1], strict=True):
+            values = row["costs"][side] = measured.copy()
+            values[7] = 196
+            values[12] += 958
+        self.read()
+        with patch.dict(row["costs"], soro=self.rows[3]["costs"]["soro"]):
+            with self.assertRaisesRegex(ValueError, "unmetered contract events"):
+                self.read()
+        for field, error in [(3, "footprint reads"), (4, "storage writes"), (6, "storage writes"),
+                             (7, "contract events"), (8, "persistent rent"), (9, "persistent rent"),
+                             (10, "temporary rent"), (11, "temporary rent")]:
+            bad = row["costs"]["soro"].copy()
+            bad[field] = 2 if field == 3 else bad[field] - 1
+            with self.subTest(field=field), patch.dict(row["costs"], soro=bad, sdk=bad):
+                with self.assertRaisesRegex(ValueError, error):
+                    self.read()
+
+    def test_ttl_only_bumps_and_deletes_have_different_costs(self):
+        row = self.rows[2]
+        obs = observation()
+        row.update(soro=obs, sdk=obs)
+        obs["after"]["storage"][0][2] += 1
+        # One ledger of rent on a 104-byte instance, no write.
+        bump = [100000, 150000, 0, 2, 0, 0, 0, 0, 104, 1, 0, 0, 2614, 2544, 0, 212]
+        with self.assertRaisesRegex(ValueError, "persistent rent"):
+            self.read()
+        with patch.dict(row["costs"], soro=bump, sdk=bump):
+            self.read()
+            obs["after"]["code"][0][1] += 1
+            with self.assertRaisesRegex(ValueError, "persistent rent"):
+                self.read()
+
+        obs = observation()
+        key = u32(6) + POOL[4:] + opaque(15, b"item") + u32(1)
+        obs["before"]["storage"].append([encoded(key), encoded(VOID), 4095])
+        row.update(soro=obs, sdk=obs)
+        with self.assertRaisesRegex(ValueError, "storage writes"):
+            self.read()
+        # Deletion occupies a footprint slot but writes zero final bytes.
+        delete = [100000, 150000, 0, 3, 1, 0, 0, 0, 0, 0, 0, 0, 4133, 0, 0, 0]
+        with patch.dict(row["costs"], soro=delete, sdk=delete):
+            self.read()
+            # Rolled-back attempts can also have a nonempty write footprint.
+            failed = observation(success=False, outcome=u32(2) + u32(0) + u32(1))
+            row.update(soro=failed, sdk=failed)
+            self.read()
 
     def test_missing_measurements_and_false_provenance(self):
         for side in ("soro", "sdk"):
@@ -753,6 +815,24 @@ class PairedEvidence(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "wrong budget evidence"):
                         self.read()
 
+    def test_probe_footprint_includes_callback_without_double_counting(self):
+        self.callbacks()
+        row = self.rows[2]
+        for side in ("soro", "sdk"):
+            row["costs"][side][3] = row["probe"][side][3] = 5
+        self.read()
+        # Memory reads do not affect fees. Preserve both cross-host inequalities.
+        row["probe"]["soro"][3] = 2
+        with self.assertRaisesRegex(ValueError, "callback outside probe"):
+            self.read()
+        row["probe"]["soro"][3] = 5
+        for metric in range(2, 12):
+            child = row["costs"]["sdk"].copy()
+            child[metric] += 1
+            with self.subTest(metric=metric), patch.dict(row["costs"], sdk=child):
+                with self.assertRaisesRegex(ValueError, "callback outside probe"):
+                    self.read()
+
     def test_matching_hosts_cannot_substitute_probe_or_credentials(self):
         self.callbacks()
         for i, row in enumerate(self.rows[2:-1:2]):
@@ -904,6 +984,10 @@ class PairedEvidence(unittest.TestCase):
             self.rows[2][side]["after"]["storage"][-1] = two
             second[side]["before"]["storage"][-1] = two
         second["sdk"]["after"]["storage"][-1] = two
+        # Even reporting the larger write and growth must fail the state pin.
+        for costs in self.rows[2]["costs"].values():
+            costs[6] += 40
+            costs[8] *= 2
         with self.assertRaisesRegex(ValueError, "approved state"):
             self.read()
 
@@ -976,6 +1060,10 @@ class PairedEvidence(unittest.TestCase):
         self.liquidity()
         for side in ("soro", "sdk"):
             self.rows[5][side]["after"]["code"][0] = (None, 3_110_402)
+        with self.assertRaisesRegex(ValueError, "persistent rent"):
+            self.read(suites=("amm",))
+        # Retain the independent decision check even if rent is supplied.
+        self.rows[5]["costs"] = self.rows[2]["costs"]
         with self.assertRaisesRegex(ValueError, "approved state"):
             self.read(suites=("amm",))
 

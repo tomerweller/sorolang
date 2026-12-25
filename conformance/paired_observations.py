@@ -131,8 +131,10 @@ class Observation:
         for signer, invocation in self.auth:
             xdr(signer)
             xdr(invocation)
-        for event in self.events:
-            xdr(event)
+        # The journal's [emitter, topics, data] ScVal is 12 bytes larger
+        # than the host ContractEvent. System events can add more charges.
+        event_bytes = sum(len(xdr(event)) - 12 for event in self.events)
+        require(costs[7] >= event_bytes, f"unmetered contract events: {label}")
         if self.upgrade is not None:
             digest(self.upgrade)
             require(all(self.upgrade in dict(state.code) for state in (self.before, self.after)),
@@ -143,6 +145,61 @@ class Observation:
         if not self.success:
             require(self.before == self.after and not self.events and self.upgrade is None,
                     f"failed rollback: {label}")
+        elif self.before != self.after:
+            self.check_storage_costs(label, costs, instance, deployment)
+
+    def check_storage_costs(self, label, costs, instance, deployment):
+        """Lower bounds only: the footprint can include unchanged and rolled-back writes."""
+        ledger = self.inputs.ledger
+        prior = {k: (v, ttl) for k, v, ttl in self.before.storage}
+        writes = write_bytes = 0
+        persistent = temporary = persistent_bumps = temporary_bumps = 0
+        reads = 1  # The target instance, even when unchanged.
+        for key, value, ttl in self.after.storage:
+            old, until = prior.pop(key, (None, ledger))
+            if deployment and key == instance and self.inputs.target != TARGET:
+                # Test::install preinstalls an empty custom-ID instance outside
+                # the meter. Only growth is certain; its initial TTL isn't recorded.
+                old, until = encoded(u32(19) + bytes(40)), ttl
+            if (value, ttl) == (old, until):
+                continue
+            reads += key != instance
+            raw = xdr(key)
+            # LedgerEntry adds lastModifiedLedgerSeq and two extension tags
+            # to the ContractData ledger key and value.
+            size = len(raw) + len(xdr(value)) + 12
+            previous = len(raw) + len(xdr(old)) + 12 if old else 0
+            if value != old:  # A TTL extension alone needs only read access.
+                writes += 1
+                write_bytes += size
+            # Charge growth for the remaining lifetime and the full new
+            # size for additional ledgers, as in host invocation_metering.
+            until = max(ledger, until)
+            rent = max(0, size - previous) * (until - ledger) + size * max(0, ttl - until)
+            if raw[-4:] == u32(0):  # Temporary data, including recording nonces.
+                temporary += rent
+                temporary_bumps += rent > 0
+            else:
+                persistent += rent
+                persistent_bumps += rent > 0
+
+        # Deleted entries still occupy read/write slots, but have no final bytes.
+        writes += len(prior)
+        reads += len(prior)
+        # A normalized root can alias a child code key. Distinct named keys
+        # cannot alias each other. Each code entry has at least 52 XDR bytes
+        # before the WASM and any extra charges for module memory.
+        code = dict(self.before.code)
+        extensions = {k: ttl - max(ledger, code[k]) for k, ttl in self.after.code
+                      if k in code and ttl > max(ledger, code[k])}
+        root = extensions.pop(None, 0)
+        persistent += 52 * max(root, sum(extensions.values()))
+        persistent_bumps += max(int(root > 0), len(extensions))
+        reads += max(1, len(extensions))
+        require(costs[4] >= writes and costs[6] >= write_bytes, f"unmetered storage writes: {label}")
+        require(costs[2] + costs[3] >= reads, f"insufficient footprint reads: {label}")
+        require(costs[8] >= persistent and costs[9] >= persistent_bumps, f"missing persistent rent: {label}")
+        require(costs[10] >= temporary and costs[11] >= temporary_bumps, f"missing temporary rent: {label}")
 
 
 @dataclass
@@ -164,7 +221,11 @@ def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False, p
     b.check(label, costs.sdk, limits, deployment)
     if probe:
         for child, outer in ((pair.costs.soro, probe.soro), (pair.costs.sdk, probe.sdk)):
-            require(child[0] < outer[0] and child[1] < outer[1], f"callback outside probe: {label}")
+            # Probe.protected only authorizes the account. Its footprint
+            # includes the callback's accesses, which can overlap its own.
+            require(child[0] < outer[0] and child[1] < outer[1]
+                    and all(c <= p for c, p in zip(child[2:], outer[2:], strict=True)),
+                    f"callback outside probe: {label}")
     if upgrade:
         # check_chain paired only the first Bytes32 argument in this position.
         def rest(side, digest):
