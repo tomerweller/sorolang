@@ -55,11 +55,12 @@ pub fn get_total_claimed_reward(tokens: [Address], pool_index: Bytes32) -> u128 
     return call Rewards(get_pool(tokens,pool_index)).get_total_claimed_reward()
 }
 pub fn get_total_outstanding_reward(tokens: [Address], pool_index: Bytes32) -> u128 {
-    return outstanding(get_pool(tokens,pool_index),tokens,read reward else ValueNotInitialized)
+    return outstanding(get_pool(tokens,pool_index),tokens)
 }
-fn outstanding(pool: Address, tokens: [Address], token: Address) -> u128 {
+fn outstanding(pool: Address, tokens: [Address]) -> u128 {
     let total = call Rewards(pool).get_total_configured_reward()
     let paid = call Rewards(pool).get_total_claimed_reward()
+    let token = read reward else ValueNotInitialized
     let held = as_u128(call Token(token).balance(pool))
     let idx = index_of(tokens,token)
     let reserve = match idx { Some(i) => get(call Pool(pool).get_reserves(),i), None => 0u128 }
@@ -69,8 +70,8 @@ fn outstanding(pool: Address, tokens: [Address], token: Address) -> u128 {
 pub fn distribute_outstanding_reward(user: Address, from: Address, tokens: [Address], pool_index: Bytes32) -> u128 {
     reward_access(user)
     let pool = get_pool(tokens,pool_index)
+    let n = outstanding(pool,tokens)
     let token = read reward else ValueNotInitialized
-    let n = outstanding(pool,tokens,token)
     if from == self { call Token(token).transfer(self,pool,as_i128(n)) }
     else { call Token(token).transfer_from(self,from,pool,as_i128(n)) }
     return n
