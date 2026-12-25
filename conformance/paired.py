@@ -1,26 +1,21 @@
 """Read and check version 1 of the paired meter's ordered JSONL journal."""
 import argparse
 from dataclasses import dataclass, fields, is_dataclass
+from functools import cache
+from itertools import zip_longest
 import json
 from pathlib import Path
 from types import UnionType
 from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
+from paired_artifacts import VOTES, check_artifacts, unique
 from upstream import ROOT
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
-
-
-def unique(items):
-    result = {}
-    for key, value in items:
-        require(key not in result, f"duplicate {key}")
-        result[key] = value
-    return result
 
 
 def decode(cls, value):
@@ -144,7 +139,6 @@ class Run:
     summary: Summary
 
 
-VOTES = "packages/governance/votes"
 COMPANIONS = {
     "examples/fungible-votes": VOTES,
     "upgradeable_contract/old_contract": "upgradeable_contract/new_contract",
@@ -178,7 +172,6 @@ APPROVED_TRACES = {
 
 
 NATIVE = ("oz", "stellar")
-NATIVE_MINIMUM = 3596
 # CPU-only mode omits deployments. These tests have no other calls on
 # distinct root implementations: they inspect setup or invoke dependencies.
 DEPLOYMENT_ONLY = {
@@ -241,6 +234,42 @@ def expected_inventory(suites, selection, root, strict, local):
                 require(selected, f"no selected scenarios: {case}")
     require(len(traces) == len(set(traces)), "duplicate expected scenario")
     return modules, traces
+
+
+@cache
+def call_inventory():
+    """Keep the reviewed traces independent of both the journal and temporary suite roots."""
+    lines = Path(__file__).with_name("paired-calls.txt").read_text().splitlines()
+    pins = {}
+    for line in lines:
+        if line.startswith("#"):
+            continue
+        case, name, sequence = line.split("\t")
+        trace = case, name
+        require(trace not in pins, f"duplicate call inventory: {trace}")
+        ops = []
+        for block in sequence.split():
+            methods, star, count = block.partition("*")
+            repeats = int(count) if star else 1
+            require(repeats > 0, f"invalid repetition: {trace} {block}")
+            ops.extend(methods.split(",") * repeats)
+        require(ops and ops[0] == "@", f"missing pinned deployment: {trace}")
+        pins[trace] = ops
+    return pins
+
+
+def expected_calls(trace, strict):
+    pins = call_inventory()
+    require(trace in pins, f"missing call inventory: {trace}")
+    for i, op in enumerate(pins[trace]):
+        if op == "@":
+            if strict:
+                yield i, "__constructor", True, False
+        else:
+            yield i, op.removeprefix("+"), False, op.startswith("+")
+            # Both CPU-only hosts run the same fixture after the first upgrade.
+            if not strict and trace[1] in UPGRADES and op == "upgrade":
+                break
 
 
 def check_modules(inventory, expected):
@@ -340,8 +369,13 @@ def check_run(run, expected, scenarios):
     require(list(traces) == scenarios,
             f"wrong scenario inventory or order: missing {set(scenarios) - traces.keys()}, "
             f"extra {traces.keys() - set(scenarios)}")
-    for calls in traces.values():
+    for trace, calls in traces.items():
         check_roles(calls, targets)
+        actual = ((c.ordinal, c.method, c.deployment, c.child is not None) for c in calls)
+        for want, got in zip_longest(expected_calls(trace, inv.strict), actual):
+            if want != got:
+                raise ValueError(f"{inv.profile} {trace}: wrong call (ordinal, method, deployment, child): "
+                                 f"expected {want}, got {got}")
     require(required == approved, f"missing approved differences: {required - approved}")
     for key in required:
         trace = [(c.deployment, c.method) for c in traces[key[:2]]]
@@ -382,16 +416,10 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
         run = Run(inv, calls, decode(Summary, row))
         check_run(run, expected, scenarios)
         if tuple(suites) == NATIVE and not strict and not selection:
-            require(len(calls) >= NATIVE_MINIMUM, "incomplete paired native test measurements")
-        if tuple(suites) == NATIVE and not strict:
-            # status.py supplies freshly rebuilt, replay-checked binaries.
-            # A standalone audit uses the published artifact identities.
-            if native_artifacts is None:
-                native_artifacts = json.loads((root / "conformance/status.json").read_text(),
-                                              object_pairs_hook=unique)["artifacts"]
-            for m in inv.modules:
-                require(native_artifacts[m.case]["sha256"] == [[m.soro], m.sdk],
-                        f"wrong native module hashes: {m.case}")
+            coverage = len(scenarios), len(calls), len({(c.case, c.method) for c in calls})
+            require(coverage == (528, 3652, 395),
+                    f"incomplete paired native test measurements (scenarios, calls, entry points): {coverage}")
+        check_artifacts(inv, root, None if strict else native_artifacts)
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
     return result

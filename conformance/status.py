@@ -3,10 +3,9 @@ import json
 import os
 from pathlib import Path
 from statistics import median
-import subprocess
 import sys
 
-from benchmark import BLEND, benchmark, blend_measurements, stellar_cpu
+from benchmark import BLEND, benchmark, blend_measurements, native_journal, stellar_cpu
 from build_times import SNAPSHOT, summarize
 from measurements import soro_sources
 from paired import NATIVE, read_runs, unique
@@ -52,15 +51,7 @@ def reduction(rows):
 
 def native_calls():
     """Check every call, retaining the least favorable ratio per entry point."""
-    path = ROOT / "target/native-costs.jsonl"
-    path.unlink(missing_ok=True)
-    env = dict(os.environ, SORO_METER_EVIDENCE=str(path))
-    env.pop("SORO_METER_CASE", None)
-    subprocess.run(
-        ["cargo", "test", "--locked", "--lib", "paired_invocations", "--",
-         "--ignored", "--nocapture", "--test-threads=1"],
-        env=env, check=True)
-    run, = read_runs(path, NATIVE, "", strict=False, native_artifacts=artifacts)
+    run, = read_runs(native_journal(), NATIVE, "", strict=False, native_artifacts=artifacts)
     calls, worst = {}, {}
     for call in run.calls:
         pair = [call.costs.soro[0], call.costs.sdk[0]]
@@ -75,17 +66,18 @@ def native_calls():
     return calls, worst
 
 
-if len(sys.argv) != 1:
-    raise SystemExit("Usage: python3 conformance/status.py (reads target/replay-{stellar,oz}.jsonl)")
+if len(sys.argv) != 3 or sys.argv[1] != "--run":
+    raise SystemExit("Usage: python3 conformance/status.py --run REPLAY_ID")
 
 modules, counts, cpu, memory = {}, {}, {}, {}
 artifacts, core = {}, {}
 os.chdir(ROOT)
 stellar = json.loads(Path("conformance/benchmarks.json").read_text(), object_pairs_hook=unique)
 operations = stellar_cpu(stellar)
+replays = {key: replay_sizes(ROOT, sys.argv[2], key) for key in REPOS}
 build_tools()
 for key in REPOS:
-    sizes = replay_sizes(ROOT / f"target/replay-{key}.jsonl")
+    sizes = replays[key]
     repo = ensure_source(key)
     for case, source in matched_sources(key):
         files = [Path("examples", source)]

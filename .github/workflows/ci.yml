@@ -373,12 +373,14 @@ jobs:
             target/release/.fingerprint
           key: cargo-diff-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - run: python3 conformance/build.py
-      - run: python3 conformance/report.py
+      - id: report
+        run: python3 conformance/report.py
       - uses: *upload
-        if: always() && hashFiles('target/stellar-benchmark.jsonl') != ''
+        if: always() && steps.report.outputs.stellar != ''
         with:
           name: stellar-benchmark
-          path: target/stellar-benchmark.jsonl
+          path: ${{ steps.report.outputs.stellar }}
+          if-no-files-found: error
       - run: python3 conformance/blend.py
       - uses: *restore
         id: amm-cache
@@ -635,7 +637,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p target
-          python3 conformance/replay.py ${{ matrix.suite }} | tee target/replay-${{ matrix.suite }}.log
+          python3 conformance/replay.py --run "$GITHUB_RUN_ID" ${{ matrix.suite }} | tee target/replay-${{ matrix.suite }}.log
       - name: Build the pinned Votes package interface
         if: matrix.suite == 'oz'
         run: python3 conformance/votes.py
@@ -666,7 +668,7 @@ jobs:
           name: replay-${{ matrix.suite }}
           path: |
             target/replay-${{ matrix.suite }}.log
-            target/replay-${{ matrix.suite }}.jsonl
+            target/replay/${{ github.run_id }}/${{ matrix.suite }}/sizes.jsonl
             target/reference/matched
           retention-days: 1
       - name: Prune test binaries before cache save
@@ -716,17 +718,28 @@ jobs:
             target/debug/.fingerprint
           key: cargo-bench-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - name: Check matched contract sizes, source lines and metered calls
+        id: measurements
         if: ${{ !cancelled() }}
         run: |
           python3 conformance/blend.py
-          python3 conformance/status.py
-          python3 -m unittest discover -s conformance -p test_sizes.py
-          python3 -m unittest discover -s conformance -p test_measurements.py
+          python3 conformance/status.py --run "$GITHUB_RUN_ID"
       - uses: *upload
-        if: always() && hashFiles('target/blend-benchmark.jsonl') != ''
+        if: always() && steps.measurements.outputs.blend != ''
         with:
           name: blend-benchmark
-          path: target/blend-benchmark.jsonl
+          path: ${{ steps.measurements.outputs.blend }}
+          if-no-files-found: error
+      - uses: *upload
+        if: always() && steps.measurements.outputs.native != ''
+        with:
+          name: native-costs
+          path: ${{ steps.measurements.outputs.native }}
+          if-no-files-found: error
+      - name: Check size and benchmark evidence controls
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m unittest discover -s conformance -p test_sizes.py
+          python3 -m unittest discover -s conformance -p test_measurements.py
       - name: Check Stellar and OpenZeppelin interfaces including dependencies
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py matched
@@ -745,9 +758,7 @@ jobs:
         if: ${{ !cancelled() && hashFiles('target/oz-paired.jsonl') != '' }}
         with:
           name: oz-paired-costs
-          path: |
-            target/oz-paired.jsonl
-            target/native-costs.jsonl
+          path: target/oz-paired.jsonl
       - name: Check benchmark snapshots
         if: ${{ !cancelled() }}
         run: |

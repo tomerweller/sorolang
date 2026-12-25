@@ -1,11 +1,53 @@
 import json
+import os
+import subprocess
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from benchmark import BLEND, BLEND_SIGNATURES, blend_measurements, stellar_cpu, stellar_measurements
+from benchmark import (BLEND, BLEND_SIGNATURES, benchmark, blend_measurements,
+                       native_journal, stellar_cpu, stellar_measurements)
 from measurements import RESOURCE_FIELDS, soro_sources
+from paired import records
+
+
+class JournalIsolation(unittest.TestCase):
+    def test_overlapping_commands_keep_their_own_evidence(self):
+        for suite in ("stellar", "blend", "native"):
+            with self.subTest(suite=suite), TemporaryDirectory() as folder:
+                root = Path(folder)
+                output = root / "outputs"
+                paths = []
+
+                def invoke():
+                    if suite == "native":
+                        return native_journal()
+                    return benchmark(suite, ["example"], "fixture", "--")
+
+                def cargo(cmd, *, env, **kwargs):
+                    path = Path(env["SORO_METER_EVIDENCE" if suite == "native"
+                                    else "SORO_BENCHMARK_EVIDENCE"])
+                    paths.append(path)
+                    first = len(paths) == 1
+                    with path.open("x") as file:
+                        file.write('{"version":1' if first else '{"version":1,"sequence":0}\n')
+                    if first:
+                        # The other process finishes after this writer closes,
+                        # before the first caller can open its journal.
+                        second = invoke()
+                        self.assertEqual(list(records(second)), [{"sequence": 0}])
+                    return subprocess.CompletedProcess(cmd, 0, "test example ... ok\n")
+
+                with patch("benchmark.ROOT", root), patch("benchmark.subprocess.run", cargo), \
+                        patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
+                    first = invoke()
+                with self.assertRaisesRegex(ValueError, "truncated line"):
+                    list(records(first))
+                self.assertEqual(first, paths[0])
+                self.assertNotEqual(*paths)
+                self.assertEqual(output.read_text().splitlines(),
+                                 [f"{suite}={path.relative_to(root)}" for path in paths])
 
 
 class SourceAccounting(unittest.TestCase):

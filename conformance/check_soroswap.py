@@ -6,11 +6,13 @@ import os
 import subprocess
 
 from paired import Child, decode, digest, read_runs, records, require, unique
+from paired_artifacts import PROFILES, marker_hashes
 from upstream import PINS, ROOT
 
 
-PROFILES = ("reference", "first", "second")
 PAIR = "soroswap_pair"
+# The router round trip compiles at protocol 30, the paired factory at 20.
+TRADE_PAIR = "9c5553480090a52f787bcc94e6c9e5661aeeeec363f1ba72aca9e70a7bbcf2a3"
 CREATE = 'PAIRED soroswap_factory "create pair in reverse order" #2 create_pair'
 # SDK 2adfed2e30cdc37a9d783509be3f89c84b7a1186, host 30.0.1, source-account
 # deployments. Per-field minima from reference/first/second, with the original
@@ -79,13 +81,7 @@ def compare(key, rows, ceiling):
 
 def check(journal, trades):
     revision = PINS["soroswap"][1]
-    pins = {}
-    for line in (ROOT / "conformance/soroswap-markers.txt").read_text().splitlines():
-        if line.startswith("#"):
-            continue
-        case, rev, _, _, *hashes = line.split("\t")
-        require(rev == revision and case not in pins and len(hashes) == 3, f"bad pin: {case}")
-        pins[case] = hashes
+    pins = marker_hashes(ROOT / "conformance", "soroswap")
     limits = frozen_limits((ROOT / "conformance/soroswap-limits.json").read_bytes())
     require(len(pins) == 5 and len(limits) == 181 and CREATE in limits, "wrong fixture count")
     evidence = read_runs(journal, ("amm",), "soroswap_", profiles=PROFILES)
@@ -98,7 +94,7 @@ def check(journal, trades):
     require(len(children) == 6, "missing router children")
     pair = digest(children[0].pair)
     expected = [Trade(profile, side, h, 2) for profile, sdk in zip(PROFILES, pins[PAIR], strict=True)
-                for side, h in [(False, pair), (True, sdk)]]
+                for side, h in [(False, TRADE_PAIR), (True, sdk)]]
     require(children == expected and pair not in pins[PAIR], "wrong router child inventory")
     return {"upstream": revision, "roots": roots, "references": pins,
             "limits_sha256": LIMITS_SHA256,

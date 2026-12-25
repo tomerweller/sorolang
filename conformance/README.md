@@ -8,8 +8,9 @@ From the repository root, with Python 3.11+, Git, Stellar CLI 30.0.1, wasm-tools
 python3 conformance/build.py
 python3 conformance/report.py
 python3 conformance/blend.py
-python3 conformance/replay.py
-python3 conformance/status.py
+run=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+python3 conformance/replay.py --run "$run"
+python3 conformance/status.py --run "$run"
 ```
 
 Run from a fresh checkout, stopping on any error. The scripts fetch missing
@@ -17,6 +18,10 @@ Run from a fresh checkout, stopping on any error. The scripts fetch missing
 To reuse local checkouts, set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
 to clean Git working trees at the exact pinned revisions. `blend.py` downloads
 published binaries; `status.py` uses the Blend checkout for source counts.
+Use a fresh run ID for each comparison, including retries. If you run `replay.py`
+without `--run`, it generates and prints an ID. Pass that ID to `status.py`.
+Use separate checkouts for concurrent refreshes: the journals are isolated,
+but the reference cache and generated reports are shared.
 
 The Stellar, AMM, protocol and SDK replay builders record SHA-256 digests
 of the reference WASMs in their cache stamps. A missing or changed module
@@ -55,10 +60,13 @@ median, Soro first. `artifacts` includes all measured cases, even outside
 the headlines: `full = core + custom`, with `contractspecv0` reported as a
 subset of `custom`. `sha256` pairs an ordered list of Soro module hashes
 with the Rust file hash. Replay measures production modules before test adaptations
-and writes `target/replay-{stellar,oz}.jsonl` after each suite passes. Each
-version 1 record contains a zero-based `sequence`, `case`, `full` and `sha256`
-(both pairs Soro first). Replay clears every selected journal before building.
-`status.py` takes no arguments and requires both files.
+and atomically publishes `target/replay/<run>/<suite>/sizes.jsonl` after each
+suite passes. It reserves each selected suite directory before building and
+refuses to reuse one. The first version 1 record identifies the run, suite,
+upstream revision and SHA-256 of the test inventory. Subsequent records contain
+a zero-based `sequence`, `case`, `full` and `sha256` (both pairs Soro first).
+`status.py --run <run>` requires both `stellar` and `oz` journals and checks
+their headers before rebuilding. CI uses the workflow run ID across matrix jobs.
 The `wasm_sizes` helper returns one version 1 JSON object with a `modules`
 array in argument order. Status rebuilds production modules, verifies the
 hashes against replay and Blend execution, and checks the overlapping Stellar
@@ -92,10 +100,14 @@ entry is `examples/soroban-examples/atomic_swap/sdk_swap.soro`. OpenZeppelin con
 Repeated spending-history calls therefore have a
 large influence on the median. The result applies to these inputs.
 
-`report.py` and `status.py` run the Rust tests with `SORO_BENCHMARK_EVIDENCE`
-set to fresh `target/stellar-benchmark.jsonl` and `target/blend-benchmark.jsonl`
-files, respectively. The [shared writer](../tests/support/benchmark.rs) lives
-with the tests so isolated mutation builds include it. CI retains both journals.
+`report.py` and `status.py` run the Stellar and Blend tests with
+`SORO_BENCHMARK_EVIDENCE` set to `stellar-benchmark.jsonl` and
+`blend-benchmark.jsonl`, respectively. `status.py` also sets
+`SORO_METER_EVIDENCE` to `native-costs.jsonl` for the native comparison.
+Each test command gets a new directory under `target/benchmarks/` and prints
+its journal path. CI uploads those exact files as `stellar-benchmark`,
+`blend-benchmark` and `native-costs`. The [shared writer](../tests/support/benchmark.rs)
+lives with the tests so isolated mutation builds include it.
 Each version 1 record identifies
 the Cargo `test`, zero-based `sequence` and `kind`. `artifact` records contain
 the module sizes and hashes. Stellar `measurement` records identify the operation,
@@ -145,9 +157,10 @@ The [site data](status.json) retains each entry point's highest Soro/Rust CPU
 ratio. To see individual calls after replay, run:
 
 ```sh
-SORO_METER_EVIDENCE=target/native-costs.jsonl \
-  cargo test --locked --lib paired_invocations -- --ignored
-python3 conformance/paired.py native target/native-costs.jsonl --details
+dir=$(mktemp -d target/native.XXXXXXXX)
+SORO_METER_EVIDENCE="$dir/native-costs.jsonl" \
+  cargo test --locked --lib paired_invocations -- --ignored &&
+  python3 conformance/paired.py native "$dir/native-costs.jsonl" --details
 ```
 
 `SORO_METER_EVIDENCE` selects a fresh output file per test command. The
@@ -170,17 +183,51 @@ has a `version`, zero-based `sequence` and `kind`:
 The [reader](paired.py) checks framing, types, inventories, ordinals,
 implementations, individual costs and totals before reporting. It checks
 the ordered scenario list against the contract and companion declarations
-in the selected inventory. The native CPU report requires at least 3,596
-methods. It excludes deployment-only scenarios and shared fixtures, including
+in the selected inventory. Each scenario must also match the
+[ordered call inventory](paired-calls.txt), including repeated calls,
+deployments after resets, and the position of the factory child. The native
+CPU report requires 3,652 calls across 528 scenarios and 395 entry points.
+It excludes deployment-only scenarios and shared fixtures, including
 the Votes facade and the v1-to-v2 upgrade; strict runs require these traces.
 `status.py` checks the native hashes against the rebuilt replay artifacts.
-The `native` command uses the published hashes in `status.json`. Strict
-upgrade scenarios must use the expected implementation on each side of
-the upgrade, and every modular account trace must include its callback
-and the surrounding probe costs.
+The [artifact checker](paired_artifacts.py) uses [published hashes](status.json)
+for standalone native, strict and supplemental Stellar and OpenZeppelin runs.
+It checks the Votes SDK facade against `votes.sha256`, the AMM and Governor
+SDKs against their marker manifests by profile, and Pulse and Beam against
+their pinned release hashes. PageBook uses the supplied SDK file.
+
+[Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites,
+the Votes facade and the protocol-26 v1 companion. The v1 entry in
+`status.json` measures Soro at protocol 28. The Soroswap router trade uses
+a separate protocol-30 pair, pinned in [its checker](check_soroswap.py).
+Verify changes to these hashes against the production sources at the listed
+protocols. Strict upgrade scenarios must use the expected implementation
+on each side of the upgrade, and every modular account trace must include
+its callback and the surrounding probe costs.
 Console output is for people. These journals cover costs and inventory; the host
 comparisons and dedicated [decision checks](PARITY.md) remain required for
 inputs, outcomes, effects and rollback.
+
+The call inventory uses the earlier approved version 1 journals from the
+paired meter work at `b5934b17`. Strict and native runs share one sequence
+per case and scenario. Each tab-separated row lists both names and the
+operations starting at ordinal zero. `@` means deployment of `__constructor`,
+`+create_pair` requires child evidence, and `a,b*4` repeats `a b` four times.
+Native comparisons skip deployments and calls after the first upgrade in
+the pinned upgrade scenarios, preserving the original ordinals.
+
+For Stellar cases with only native measurements, the test sources supply
+the deployments (including three for `deep_contract_auth` and 100 resets
+for `fuzzing`), callback and deployment-only cases. The upgrade sequences
+are also specified in `paired.py`. The optional PageBook sequences come
+from [its tests](../examples/pagebook/pagebook.test.soro) and the
+[24 generated histories](../examples/pagebook/compare.py).
+
+To change coverage, review the affected tests and their fixture roles, then
+edit the corresponding inventory rows from those sources or a separately
+approved run. Include the reason and reference revision in the review.
+Run `python3 -m unittest discover -s conformance -p test_paired.py` and the
+affected comparisons. Never regenerate pins from the journal under test.
 
 Before running strict OpenZeppelin comparisons, build the separate Votes
 package reference with `python3 conformance/votes.py`. The package tests call

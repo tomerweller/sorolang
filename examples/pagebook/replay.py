@@ -13,7 +13,8 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / "conformance"))
+sys.path[:0] = [str(HERE), str(ROOT / "conformance")]
+from compare import RUST_SHA256
 from paired import decode, digest as sha256_digest, records, require
 
 TARGET = ROOT / "target"
@@ -52,11 +53,12 @@ def prepare():
         "--target-dir", TARGET / "pagebook-wasm",
         env={**os.environ, "CARGO_ENCODED_RUSTFLAGS": flags})
     digest = hashlib.sha256(WASM.read_bytes()).hexdigest()
-    if digest != "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b":
+    if digest != RUST_SHA256:
         raise RuntimeError(f"unexpected Rust release WASM {digest}; use Rust 1.95.0")
     run("cargo", "test", "--locked", *manifest, "--lib")
     run("cargo", "run", "--locked", "--", "build", HERE / "pagebook.soro",
         "--out", TARGET / "pagebook.wasm")
+    return hashlib.sha256((TARGET / "pagebook.wasm").read_bytes()).hexdigest()
 
 
 def client(lib):
@@ -144,6 +146,8 @@ METRICS = ("cpu memory disk_reads memory_reads writes disk_bytes write_bytes eve
 
 @dataclass
 class Call:
+    side: str
+    wasm_sha256: str
     case: str
     ordinal: int
     method: str
@@ -151,10 +155,12 @@ class Call:
     metrics: list[int]
 
 
-def traces(path):
+def traces(path, side, expected_sha256):
     rows = defaultdict(list)
     for raw in records(path):
         call = decode(Call, raw)
+        require(call.side == side, f"{path}: expected {side} side, got {call.side}")
+        require(call.wasm_sha256 == expected_sha256, f"{path}: unexpected {side} WASM {call.wasm_sha256}")
         require(call.case and call.method and call.ordinal == len(rows[call.case]),
                 f"{path}: unexpected {call.case} #{call.ordinal} {call.method}")
         require(len(call.metrics) == len(METRICS), f"{path}: incomplete resource vector")
@@ -173,8 +179,10 @@ def inventory(rows):
     return hashlib.sha256(json.dumps(methods, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def compare():
-    rust, soro = (traces(TARGET / f"pagebook-{side}.jsonl") for side in ("rust", "soro"))
+def compare(soro_sha256):
+    require(soro_sha256 != RUST_SHA256, "identical PageBook executables")
+    rust = traces(TARGET / "pagebook-rust.jsonl", "rust", RUST_SHA256)
+    soro = traces(TARGET / "pagebook-soro.jsonl", "soro", soro_sha256)
     failures = 0
     total = 0
     with (TARGET / "pagebook.csv").open("w") as f:
@@ -201,7 +209,7 @@ def compare():
     return total == 10611 and len(methods) == 17 and failures == 0
 
 
-def replay(exe):
+def replay(exe, soro_sha256):
     passed = True
     for side, wasm in (("rust", WASM), ("soro", TARGET / "pagebook.wasm")):
         log = TARGET / f"pagebook-{side}.log"
@@ -210,17 +218,17 @@ def replay(exe):
         with log.open("w") as f:
             result = subprocess.run([exe, "--nocapture"], cwd=WORK, stdout=f, stderr=subprocess.STDOUT,
                                     env={**os.environ, "PAGEBOOK": str(wasm), "PAGEBOOK_CALLS": str(calls),
-                                         "PROPTEST_RNG_SEED": "557"})
+                                         "PAGEBOOK_SIDE": side, "PROPTEST_RNG_SEED": "557"})
         print(side, log, result.returncode)
         passed &= result.returncode == 0
         passed &= bool(re.search(r"^test result: ok\. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;",
                                  log.read_text(), re.M))
-    return compare() and passed
+    return compare(soro_sha256) and passed
 
 
 if __name__ == "__main__":
-    prepare()
+    soro_sha256 = prepare()
     with (TARGET / "pagebook-local.log").open("w") as log:
         paired = subprocess.run(["python3", HERE / "compare.py", WASM], stdout=log)
-    if not replay(harness()) or paired.returncode:
+    if not replay(harness(), soro_sha256) or paired.returncode:
         raise SystemExit(1)

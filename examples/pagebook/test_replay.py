@@ -1,3 +1,4 @@
+from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile
@@ -5,38 +6,111 @@ import unittest
 from unittest.mock import patch
 
 import replay
-from replay import traces
+from compare import RUST_SHA256, local_run
+
+SORO = "a" * 64
+
+
+def write(path, rows):
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
 
 class UpstreamObservations(unittest.TestCase):
+    def setUp(self):
+        target = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(replay, "TARGET", target))
+        self.rust = target / "pagebook-rust.jsonl"
+        self.soro = target / "pagebook-soro.jsonl"
+        self.row = dict(version=1, case="a", ordinal=0, method="bid", digest="1" * 64,
+                        metrics=[1] * 16, side="rust", wasm_sha256=RUST_SHA256)
+        self.calls = [dict(self.row, ordinal=i, method=m) for i, m in enumerate(["bid", "fill", "bid"])]
+        self.write_pair()
+
+    def write_pair(self):
+        write(self.rust, self.calls)
+        write(self.soro, [dict(c, side="soro", wasm_sha256=SORO) for c in self.calls])
+
+    def test_copied_and_swapped_journals_are_rejected(self):
+        rust, soro = self.rust.read_bytes(), self.soro.read_bytes()
+        self.soro.write_bytes(rust)
+        with self.assertRaisesRegex(ValueError, "expected soro side"):
+            replay.compare(SORO)
+        self.rust.write_bytes(soro)
+        with self.assertRaisesRegex(ValueError, "expected rust side"):
+            replay.compare(SORO)
+
+    def test_relabeling_or_replacing_a_single_executable_is_rejected(self):
+        write(self.soro, [dict(c, side="soro") for c in self.calls])
+        with self.assertRaisesRegex(ValueError, "unexpected soro WASM"):
+            replay.compare(SORO)
+        self.write_pair()
+        self.calls[-1]["wasm_sha256"] = "b" * 64
+        write(self.rust, self.calls)
+        with self.assertRaisesRegex(ValueError, "unexpected rust WASM"):
+            replay.compare(SORO)
+        with self.assertRaisesRegex(ValueError, "identical PageBook executables"):
+            replay.compare(RUST_SHA256)
+
     def test_identical_method_substitution_on_both_sides_is_rejected(self):
-        row = dict(version=1, case="a", ordinal=0, method="bid", digest="1" * 64, metrics=[1] * 16)
-        calls = [dict(row, ordinal=i, method=m) for i, m in enumerate(["bid", "fill", "bid"])]
-        with tempfile.TemporaryDirectory() as folder, patch.object(replay, "TARGET", Path(folder)):
-            paths = [Path(folder) / f"pagebook-{side}.jsonl" for side in ("rust", "soro")]
-            def write():
-                for path in paths:
-                    path.write_text("".join(json.dumps(c) + "\n" for c in calls))
-            write()
-            expected = replay.inventory(traces(paths[0]))
-            calls[-1]["method"] = "fill"
-            write()
-            with patch.object(replay, "INVENTORY", expected), self.assertRaisesRegex(ValueError, "inventory changed"):
-                replay.compare()
+        expected = replay.inventory(replay.traces(self.rust, "rust", RUST_SHA256))
+        self.calls[-1]["method"] = "fill"
+        self.write_pair()
+        with patch.object(replay, "INVENTORY", expected), self.assertRaisesRegex(ValueError, "inventory changed"):
+            replay.compare(SORO)
 
     def test_parallel_tests_keep_separate_call_order(self):
-        row = dict(version=1, case="a", ordinal=0, method="bid", digest="1" * 64, metrics=[1] * 16)
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "calls.jsonl"
-            def read(*calls):
-                path.write_text("".join(json.dumps(c) + "\n" for c in calls))
-                return traces(path)
+        def read(*calls):
+            write(self.rust, calls)
+            return replay.traces(self.rust, "rust", RUST_SHA256)
 
-            result = read(row, dict(row, case="b"), dict(row, ordinal=1))
-            self.assertEqual([len(result[k]) for k in ("a", "b")], [2, 1])
-            for edit in (dict(version=2), dict(ordinal=1), dict(metrics=[1] * 15),
-                         dict(metrics=[True] * 16), dict(digest="abc"), dict(method="")):
-                with self.subTest(edit=edit), self.assertRaises(ValueError):
-                    read(row | edit)
-            with self.assertRaises(ValueError):
-                read(row, row)
+        row = self.row
+        result = read(row, dict(row, case="b"), dict(row, ordinal=1))
+        self.assertEqual([len(result[k]) for k in ("a", "b")], [2, 1])
+        for edit in (dict(version=2), dict(ordinal=1), dict(metrics=[1] * 15),
+                     dict(metrics=[True] * 16), dict(digest="abc"), dict(method="")):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                read(row | edit)
+        for field in ("side", "wasm_sha256"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                read({k: v for k, v in row.items() if k != field})
+        with self.assertRaises(ValueError):
+            read(row, row)
+
+
+class LocalObservations(unittest.TestCase):
+    def test_matching_inventory_and_calls_must_also_match_both_builds(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "conformance").mkdir()
+        (root / "conformance/protocol-tests.txt").write_text("pagebook\tpagebook.soro\t1\n")
+        (root / "examples").mkdir()
+        (root / "examples/pagebook.soro").write_text("contract PageBook {}\n")
+        scenario = "pagebook::matching::overflow_rolls_back_the_walk"
+        (root / "examples/pagebook.test.soro").write_text(f'test "{scenario}" {{ assert true }}\n')
+        path = root / "pagebook-local.jsonl"
+        reference = root / "target/reference/matched/pagebook/reference.wasm"
+        reference.parent.mkdir(parents=True)
+        reference.write_bytes(b"SDK")
+        sdk = sha256(reference.read_bytes()).hexdigest()
+        self.enterContext(patch("compare.RUST_SHA256", sdk))
+
+        def check(soro, sdk):
+            module = dict(suite="protocol", case="pagebook", protocol=27, sdk_protocol=27,
+                          soro=soro, sdk=sdk, full=[1, 2], core=[1, 2], companion=None, linker=None)
+            call = dict(kind="call", case="pagebook", scenario=scenario, implementations=[soro, sdk],
+                        costs=dict(soro=[1] * 16, sdk=[2] * 16), probe=None, child=None, disposition="EXACT")
+            rows = [
+                dict(kind="inventory", profile="reference", strict=True, filter="", local=None, modules=[module]),
+                dict(call, ordinal=0, method="__constructor", deployment=True),
+                dict(call, ordinal=1, method="create_market", deployment=False),
+                *(dict(call, ordinal=i, method="place", deployment=False) for i in range(2, 5)),
+                dict(kind="summary", calls=5, constructors=1, approved=0, regressions=0),
+            ]
+            write(path, [dict(row, version=1, sequence=i) for i, row in enumerate(rows)])
+            return local_run(path, root, SORO)
+
+        self.assertEqual(check(SORO, sdk).summary.calls, 5)
+        for pair in ((sdk, SORO), ("b" * 64, sdk), (SORO, "b" * 64)):
+            with self.subTest(pair=pair), self.assertRaisesRegex(ValueError, "unexpected local PageBook WASM|wrong PageBook reference hash"):
+                check(*pair)
+        with self.assertRaisesRegex(ValueError, "wrong implementation"):
+            check(sdk, sdk)

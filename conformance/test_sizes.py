@@ -10,48 +10,106 @@ import unittest
 from unittest.mock import patch
 
 import replay
-from sizes import build_tools, compile_module, measure, replay_sizes
+from sizes import build_tools, compile_module, measure, replay_path, replay_sizes
 from upstream import ROOT, REPOS, STELLAR_MODULES
 
 
-class Sizes(unittest.TestCase):
-    def test_replay_invalidates_selected_suites_before_build(self):
-        with TemporaryDirectory() as folder, patch.object(replay, "ROOT", Path(folder)), \
-                patch.object(replay, "OUT", Path(folder) / "target/reference"), \
-                patch.object(replay, "run", side_effect=RuntimeError("build failed")):
-            paths = {key: Path(folder) / f"target/replay-{key}.jsonl" for key in REPOS}
-            (Path(folder) / "target").mkdir()
-            for args in ([], ["oz", "stellar"], ["stellar", "--rebuild-reference"]):
-                for path in paths.values():
-                    path.write_text("stale\n")
-                with self.assertRaisesRegex(RuntimeError, "build failed"):
-                    replay.main(args)
-                for key, path in paths.items():
-                    self.assertEqual(path.exists(), key not in (args or REPOS))
+class ReplayJournals(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(replay, "ROOT", self.root))
+        self.enterContext(patch.object(replay, "OUT", self.root / "target/reference"))
+        self.build = self.enterContext(patch.object(replay, "run"))
+        (self.root / "conformance").mkdir()
+        for key in REPOS:
+            (self.root / f"conformance/{key}-tests.txt").write_text("coverage\n")
+        self.record = dict(version=1, sequence=0, case="increment", full=[81, 82],
+                           sha256=["a"*64, "b"*64])
 
-    def test_status_rejects_legacy_log(self):
-        result = subprocess.run([sys.executable, ROOT / "conformance/status.py", "target/replay.log"],
-                                capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Usage: python3 conformance/status.py", result.stderr)
+    def test_replay_reserves_selected_suites_before_build(self):
+        for key in REPOS:
+            old = replay_path(self.root, "previous", key)
+            old.parent.mkdir(parents=True)
+            replay.publish(old, "previous", key, "coverage\n", [self.record])
+        self.build.side_effect = RuntimeError("build failed")
+        for i, args in enumerate(([], ["oz", "stellar"], ["stellar", "--rebuild-reference"])):
+            run = str(i)
+            with self.assertRaisesRegex(RuntimeError, "build failed"):
+                replay.main(["--run", run, *args])
+            for key in REPOS:
+                path = replay_path(self.root, run, key)
+                self.assertEqual(path.parent.exists(), key in (args or REPOS))
+                with self.assertRaises(FileNotFoundError):
+                    replay_sizes(self.root, run, key)
+                self.assertIn("increment", replay_sizes(self.root, "previous", key))
+
+    def test_overlapping_replay_cannot_replace_a_suite(self):
+        def build(*cmd):
+            if self.build.call_count == 1:
+                with self.assertRaises(FileExistsError):
+                    replay.main(["--run", "first", "stellar"])
+                replay.main(["--run", "second", "stellar"])
+
+        self.build.side_effect = build
+        for tree in ("examples", "packages"):
+            (self.root / tree).mkdir()
+        second = self.record | dict(full=[80, 82])
+        with patch.object(replay, "extract_archive"), \
+                patch.object(replay, "inventory", return_value="coverage\n"), \
+                patch.object(replay, "replay_suite", side_effect=[({}, [second]), ({}, [self.record])]):
+            replay.main(["--run", "first", "stellar"])
+        with self.assertRaises(FileExistsError):
+            replay.main(["--run", "first", "stellar"])
+        for run, size in (("first", 81), ("second", 80)):
+            self.assertEqual(replay_sizes(self.root, run, "stellar")["increment"].full, [size, 82])
+        self.assertEqual(self.build.call_count, 2)
+
+    def test_interrupted_publication_leaves_no_readable_journal(self):
+        path = replay_path(self.root, "current", "stellar")
+        path.parent.mkdir(parents=True)
+        with self.assertRaises(TypeError):
+            replay.publish(path, "current", "stellar", "coverage\n", [self.record, object()])
+        with self.assertRaises(FileNotFoundError):
+            replay_sizes(self.root, "current", "stellar")
+
+    def test_replay_rejects_another_run_suite_pin_or_inventory(self):
+        path = replay_path(self.root, "current", "stellar")
+        path.parent.mkdir(parents=True)
+        replay.publish(path, "current", "stellar", "coverage\n", [self.record])
+        header, row = path.read_text().splitlines()
+        for field in ("run", "suite", "revision", "inventory"):
+            changed = json.loads(header) | {field: "other"}
+            path.write_text(json.dumps(changed) + "\n" + row + "\n")
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "wrong replay"):
+                replay_sizes(self.root, "current", "stellar")
+
+    def test_status_requires_explicit_run_and_rejects_legacy_log(self):
+        for args in ([], ["target/replay.log"]):
+            result = subprocess.run([sys.executable, ROOT / "conformance/status.py", *args],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Usage: python3 conformance/status.py", result.stderr)
 
     def test_replay_records(self):
-        record = dict(version=1, sequence=0, case="increment", full=[81, 82], sha256=["a"*64, "b"*64])
+        record = self.record
         line = json.dumps(record) + "\n"
-        with TemporaryDirectory() as folder:
-            path = Path(folder) / "replay.jsonl"
-            path.write_text(line)
-            artifact = replay_sizes(path)["increment"]
-            self.assertEqual((artifact.full, artifact.sha256), ([81, 82], ["a"*64, "b"*64]))
-            for log in ("", line*2, line + json.dumps(record | dict(sequence=1)) + "\n",
-                        line[:-1], "SIZE increment 81 82\n", line + " extra\n",
-                        line.replace('"version": 1', '"version": 2'),
-                        line.replace('"version": 1', '"version": 1, "version": 1'),
-                        line.replace("a"*64, "a"*63)):
-                path.write_text(log)
-                with self.assertRaises(ValueError):
-                    replay_sizes(path)
+        path = replay_path(self.root, "current", "stellar")
+        path.parent.mkdir(parents=True)
+        replay.publish(path, "current", "stellar", "coverage\n", [record])
+        artifact = replay_sizes(self.root, "current", "stellar")["increment"]
+        self.assertEqual((artifact.full, artifact.sha256), ([81, 82], ["a"*64, "b"*64]))
+        header = path.read_text().splitlines(keepends=True)[0]
+        for log in ("", line*2, line + json.dumps(record | dict(sequence=1)) + "\n",
+                    line[:-1], "SIZE increment 81 82\n", line + " extra\n",
+                    line.replace('"version": 1', '"version": 2'),
+                    line.replace('"version": 1', '"version": 1, "version": 1'),
+                    line.replace("a"*64, "a"*63)):
+            path.write_text(header + log)
+            with self.assertRaises(ValueError):
+                replay_sizes(self.root, "current", "stellar")
 
+
+class Sizes(unittest.TestCase):
     @patch("sizes.subprocess.check_output")
     def test_size_helper_schema(self, output):
         module = dict(full=8, core=8, custom=0, contractspecv0=0, sha256="a"*64)

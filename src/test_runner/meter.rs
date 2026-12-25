@@ -836,6 +836,18 @@ fn protocol_invocations() {
     compare(&["protocol"], false);
 }
 
+// The local meter matches the pinned SDK's protocol, which the public CLI
+// cannot target. Build the expected module separately, without the test suite.
+#[test]
+#[ignore = "requires the examples/pagebook/compare.py workspace"]
+fn pagebook_replay_wasm() {
+    let dir = Path::new("examples/pagebook");
+    let src = std::fs::read_to_string(dir.join("pagebook.soro")).unwrap();
+    let (contract, _) = syntax::parse_suite(&src, dir).unwrap();
+    let program = compile_contract(contract, 27).unwrap();
+    std::fs::write("target/pagebook-27.wasm", program.wasm).unwrap();
+}
+
 #[cfg(test)]
 mod abi;
 #[cfg(test)]
