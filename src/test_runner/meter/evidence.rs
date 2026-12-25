@@ -426,6 +426,10 @@ fn call_schema_keeps_names_and_counters_separate() {
     t.invoke(&t.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
     let seen = Observation::new(&t.calls[0]);
+    let mut resources = t.calls[0].resources.clone().unwrap();
+    let soro = measured(&resources);
+    resources.instructions += 10_000; // Distinguish both sides in the serialized fixture.
+    let sdk = measured(&resources);
     let row = Row {
         case: "example".into(),
         scenario: "name with #7 and \"quotes\"\n".into(),
@@ -436,10 +440,7 @@ fn call_schema_keeps_names_and_counters_separate() {
         soro: seen.clone(),
         sdk: seen.clone(),
         decision: None,
-        costs: Costs {
-            soro: [1; 16],
-            sdk: [2; 16],
-        },
+        costs: Costs { soro, sdk },
         probe: None,
         child: None,
         disposition: Disposition::Exact,
@@ -458,7 +459,7 @@ fn call_schema_keeps_names_and_counters_separate() {
             "scenario": row.scenario, "ordinal": 1, "deployment": false,
             "method": "__constructor", "implementations": row.implementations,
             "soro": seen, "sdk": seen, "decision": null,
-            "costs": {"soro": vec![1;16], "sdk": vec![2;16]},
+            "costs": {"soro": soro, "sdk": sdk},
             "probe": null, "child": null, "disposition": "EXACT",
         })
     );

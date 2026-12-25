@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import replay
 from compare import RUST_SHA256, local_run
-from paired_fixtures import observations
+from paired_fixtures import costs, observations
 
 SORO = "a" * 64
 
@@ -99,7 +99,7 @@ class LocalObservations(unittest.TestCase):
                           revision=replay.REV,
                           soro=soro, sdk=sdk, full=[1, 2], core=[1, 2], companion=None, linker=None)
             call = dict(kind="call", case="pagebook", scenario=scenario, implementations=[soro, sdk],
-                        costs=dict(soro=[1] * 16, sdk=[2] * 16), probe=None, child=None, disposition="EXACT",
+                        costs=costs(), probe=None, child=None, disposition="EXACT",
                         **observations())
             rows = [
                 dict(kind="inventory", host="30.0.1", profile="reference", strict=True, filter="", local=None, modules=[module]),

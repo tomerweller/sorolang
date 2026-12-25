@@ -9,6 +9,10 @@ publish = false
 name = "wasm_sizes"
 path = "conformance/wasm_sizes.rs"
 
+[[example]]
+name = "paired_evidence"
+path = "conformance/paired_evidence.rs"
+
 [dependencies]
 num-bigint = "0.4"
 serde = { version = "1", features = ["derive"] }

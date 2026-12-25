@@ -12,8 +12,8 @@ from unittest.mock import patch
 from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES, call_inventory,
                     expected_calls, expected_inventory, read_runs)
 from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
-from paired_fixtures import linker as probe, observation, observations
-from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
+from paired_fixtures import costs, linker as probe, observation, observations
+from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
                                  SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, check_decision,
                                  deposit_effects, encoded, instance_key, liquidity_effects, opaque, u32, vec, xdr)
 
@@ -78,7 +78,7 @@ class PairedEvidence(unittest.TestCase):
         return dict(kind="call", case=self.case, scenario="alloc::test::space # · and punctuation",
                     ordinal=index, method=method, deployment=index == 0,
                     implementations=[self.module["soro"], self.module["sdk"]],
-                    costs=dict(soro=[1] * 16, sdk=[2] * 16), probe=None, child=None, disposition="EXACT",
+                    costs=costs(), probe=None, child=None, disposition="EXACT",
                     **observations())
 
     def lines(self):
@@ -201,6 +201,9 @@ class PairedEvidence(unittest.TestCase):
         for row in self.rows[1:-1]:
             row["disposition"] = "CPU_ONLY"
         self.read()
+        with patch.dict(self.rows[1]["costs"], sdk=[200_000, 160_000, 0, 2] + [0] * 8 + [141, 0, 0, 0]):
+            with self.assertRaisesRegex(ValueError, "wrong fees"):
+                self.read()
         self.case = self.rows[0]["filter"] = ""
         with self.assertRaisesRegex(ValueError, "incomplete paired native"):
             self.read()
@@ -444,11 +447,67 @@ class PairedEvidence(unittest.TestCase):
         for index in (1, 2, 3):
             values = self.rows[index]["costs"]["soro"]
             for counter in range(16):
-                for bad in (True, -1, 1.0, 2**63, 3):
+                original = values[counter]
+                for bad in (True, -1, 1.0, 2**63):
                     values[counter] = bad
                     with self.subTest(index=index, counter=counter, bad=bad), self.assertRaises(ValueError):
                         self.read()
-                values[counter] = 1
+                values[counter] = self.rows[index]["costs"]["sdk"][counter] + 1
+                with self.subTest(index=index, counter=counter), self.assertRaisesRegex(ValueError, "exceeds"):
+                    self.read()
+                values[counter] = original
+
+    def test_matching_invalid_xdr_is_rejected_by_field_type(self):
+        row = self.rows[2]
+        signer = addr(1)[4:]
+        invocation = u32(0) + POOL[4:] + opaque(15, b"sum")[4:] + u32(0) + u32(0)
+        obs = observation()
+        obs["auth"] = [[encoded(signer), encoded(invocation)]]
+        obs["events"] = [encoded(vec(POOL, vec(), VOID))]
+        row.update(soro=obs, sdk=obs)
+        self.read()
+        bad = encoded(u32(0xffffffff))
+        for field, obj, change in [
+            ("Args", obs["inputs"], dict(args=encoded(vec()[:8] + u32(0xffffffff)))),
+            ("Args", obs["inputs"], dict(args=encoded(vec(VOID) + VOID))),
+            ("Args", obs["inputs"], dict(args=encoded(vec(u32(13) + u32(0xffffffff))))),
+            ("Mock", obs["inputs"], dict(mocks=[encoded(vec())])),
+            ("Outcome", obs, dict(expected=bad, outcome=bad)),
+            ("Outcome", obs, dict(expected="success", outcome=encoded(vec(u32(17) + u32(0))))),
+            ("Auth", obs, dict(auth=[[encoded(VOID), encoded(invocation)]])),
+            ("Auth", obs, dict(auth=[[encoded(signer), encoded(invocation[:-4] + u32(1))]])),
+            ("Event", obs, dict(events=[encoded(vec())])),
+            ("Storage", obs["before"], dict(storage=obs["before"]["storage"] + [[encoded(addr(2)), encoded(VOID), 1]])),
+            ("Storage", obs["after"], dict(storage=[[obs["after"]["storage"][0][0], encoded(u32(19)), 1]])),
+        ]:
+            with self.subTest(field=field, change=change), patch.dict(obj, change):
+                with self.assertRaisesRegex(ValueError, f"invalid paired evidence.*{field}"):
+                    self.read()
+
+    def test_ledger_and_live_until_are_u32(self):
+        obs = observation()
+        self.rows[2].update(soro=obs, sdk=obs)
+        key, value, _ = obs["before"]["storage"][0]
+        for obj, change in [(obs["inputs"], dict(ledger=2**32)),
+                            (obs["before"], dict(storage=[[key, value, 2**32]])),
+                            (obs["after"], dict(code=[[None, 2**32]]))]:
+            with patch.dict(obj, change), self.assertRaises(ValueError):
+                self.read()
+
+    def test_matching_impossible_resources_and_fees(self):
+        row = self.rows[2]
+        for index in range(12, 16):
+            invalid = costs()["soro"]
+            invalid[index] += 1
+            with self.subTest(index=index), patch.dict(row, costs=dict(soro=invalid, sdk=invalid)):
+                with self.assertRaisesRegex(ValueError, "wrong fees or rent"):
+                    self.read()
+        # CPU and read controls have correct fees, even at one instruction.
+        for cpu, reads, fee in [(1, 2, 1), (2, 2, 1), (100_000, 0, 70), (100_000, 1, 70)]:
+            invalid = [cpu, 150_000, 0, reads] + [0] * 8 + [fee, 0, 0, 0]
+            with self.subTest(cpu=cpu, reads=reads), patch.dict(row, costs=dict(soro=invalid, sdk=invalid)):
+                with self.assertRaisesRegex(ValueError, "impossible invocation resources"):
+                    self.read()
 
     def test_missing_measurements_and_false_provenance(self):
         for side in ("soro", "sdk"):
@@ -503,6 +562,9 @@ class PairedEvidence(unittest.TestCase):
         a["auth_entries"] = b["auth_entries"] = [encoded(b"bad")]
         with self.assertRaisesRegex(ValueError, "invalid XDR"):
             self.read()
+        a["auth_entries"] = b["auth_entries"] = [encoded(VOID)]
+        with self.assertRaisesRegex(ValueError, "invalid paired evidence.*Entry"):
+            self.read()
         a["auth_entries"] = b["auth_entries"] = self.credentials()[:2]
         self.read()
         b["auth_entries"] = a["auth_entries"][::-1]
@@ -520,11 +582,15 @@ class PairedEvidence(unittest.TestCase):
                  ("", "_empty_delegates_is_rejected", "_unknown_delegate_is_rejected")]
         self.suite(self.case, *names)
         self.rows[1:-1] = [
-            dict(self.call(i, op), scenario=name, probe=dict(soro=[3] * 16, sdk=[4] * 16) if i else None)
+            dict(self.call(i, op), scenario=name, probe=costs() if i else None)
             for name in names for i, op in enumerate(("__constructor", "__check_auth"))
         ]
         for i, entry in enumerate(self.credentials()):
             init, row = self.rows[1 + 2 * i:3 + 2 * i]
+            for values in row["probe"].values():
+                values[0] += 10_000
+                values[1] += 1_000
+                values[12] += 7
             account = xdr(entry)[4:40]
             target = account[4:].hex()
             probe = (4 if i == 2 else 3).to_bytes(32, "big").hex()
@@ -547,6 +613,9 @@ class PairedEvidence(unittest.TestCase):
 
     def test_callback_must_fit_inside_the_metered_probe_on_each_host(self):
         self.callbacks()
+        with patch.dict(self.rows[2]["probe"], sdk=self.rows[2]["probe"]["sdk"][:12] + [148, 0, 0, 0]):
+            with self.assertRaisesRegex(ValueError, "probe sdk Costs.*wrong fees"):
+                self.read()
         for row in self.rows[2:-1:2]:
             with patch.dict(row, costs=row["probe"], probe=row["costs"]):
                 with self.assertRaisesRegex(ValueError, "callback outside probe"):
@@ -761,6 +830,12 @@ class PairedEvidence(unittest.TestCase):
 
     def test_approved_liquidity_requires_the_exact_pool_and_raised_reference(self):
         row = self.liquidity()
+        with patch.dict(self.module["linker"]["costs"], sdk=costs()["sdk"][:12] + [141, 0, 0, 0]):
+            with self.assertRaisesRegex(ValueError, "linker sdk Costs.*wrong fees"):
+                self.read(suites=("amm",))
+        with patch.dict(row["decision"], costs=row["decision"]["costs"][:12] + [1, 0, 0, 0]):
+            with self.assertRaisesRegex(ValueError, "wrong diagnostic costs"):
+                self.read(suites=("amm",))
         raised = row["decision"]["observation"]
         raised["inputs"]["limits"][0] = STOCK[0]
         with self.assertRaisesRegex(ValueError, "limits"):

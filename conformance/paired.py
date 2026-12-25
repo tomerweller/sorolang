@@ -5,6 +5,8 @@ from functools import cache
 from itertools import zip_longest
 import json
 from pathlib import Path
+import subprocess
+from tempfile import TemporaryFile
 from types import UnionType
 from typing import get_args, get_origin
 
@@ -412,6 +414,61 @@ def check_run(run, expected, scenarios):
             f"incomplete meter run: {run.summary}")
 
 
+def host_checks(runs):
+    """Send each distinct typed field from the decoded observations to the pinned host once."""
+    seen = set()
+
+    def add(label, kind, value):
+        key = kind, value
+        if key not in seen:
+            seen.add(key)
+            batch.write(json.dumps([f"{label} {kind}", {kind: value}]) + "\n")
+
+    def observation(label, obs, costs):
+        add(label, "Costs", tuple(costs))
+        add(label, "Args", obs.inputs.args)
+        for mock in obs.inputs.mocks:
+            add(label, "Mock", mock)
+        for entry in obs.inputs.auth_entries:
+            add(label, "Entry", entry)
+        add(label, "Outcome", obs.outcome)
+        if obs.expected not in ("success", "failure", "test"):
+            add(label, "Outcome", obs.expected)
+        for auth in obs.auth:
+            add(label, "Auth", auth)
+        for event in obs.events:
+            add(label, "Event", event)
+        for state in (obs.before, obs.after):
+            for key, value, _ in state.storage:
+                add(label, "Storage", (key, value))
+
+    def pair(label, row):
+        observation(f"{label} soro", row.soro, row.costs.soro)
+        observation(f"{label} sdk", row.sdk, row.costs.sdk)
+
+    # Some journals are hundreds of MB. Stream the deduplicated batch to a
+    # private file descriptor; never reopen the caller's journal by name.
+    with TemporaryFile(mode="w+", encoding="ascii") as batch:
+        for run in runs:
+            for module in run.inventory.modules:
+                if module.linker:
+                    pair(f"{module.case} linker", module.linker)
+            for call in run.calls:
+                label = call.identity
+                pair(label, call)
+                if call.probe:
+                    add(f"{label} probe soro", "Costs", tuple(call.probe.soro))
+                    add(f"{label} probe sdk", "Costs", tuple(call.probe.sdk))
+                if d := call.decision:
+                    observation(f"{label} diagnostic", d.observation, d.costs)
+                    if d.recording_nonce:
+                        add(label, "Storage", d.recording_nonce[:2])
+        batch.seek(0)
+        result = subprocess.run(["cargo", "run", "--locked", "--quiet", "--example", "paired_evidence"],
+                                cwd=ROOT, stdin=batch, stderr=subprocess.PIPE, text=True)
+        require(result.returncode == 0, f"invalid paired evidence: {result.stderr.strip()}")
+
+
 def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, local=None, root=ROOT,
               native_artifacts=None):
     expected, scenarios = expected_inventory(suites, selection, root, strict, local)
@@ -450,6 +507,7 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
         check_artifacts(inv, root, None if strict else native_artifacts)
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
+    host_checks(result)
     return result
 
 

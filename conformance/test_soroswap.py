@@ -12,6 +12,7 @@ import soroswap_rustc
 from check_soroswap import CREATE, PAIR, PROFILES, TRADE_PAIR, check, compare, frozen_limits
 from paired_artifacts import revision, soro_hashes
 from paired_fixtures import linker, observations
+from paired_observations import POOL, VOID, encoded, vec
 
 
 class SoroswapCosts(unittest.TestCase):
@@ -68,7 +69,8 @@ class SoroswapCosts(unittest.TestCase):
                 with patch.dict(obj["soro"]["inputs"], timestamp=1), patch.dict(obj["sdk"]["inputs"], timestamp=1):
                     with self.assertRaisesRegex(ValueError, "observations differ by inventory"):
                         validate()
-            with patch.dict(creation["soro"], events=["AAAAAQ=="]), patch.dict(creation["sdk"], events=["AAAAAQ=="]):
+            events = [encoded(vec(POOL, vec(), VOID))]
+            with patch.dict(creation["soro"], events=events), patch.dict(creation["sdk"], events=events):
                 with self.assertRaisesRegex(ValueError, "observations differ by inventory"):
                     validate()
             child = creation["child"]

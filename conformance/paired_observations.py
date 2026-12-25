@@ -76,7 +76,7 @@ class State:
     def check(self, label, instance):
         keys = set()
         for key, value, ttl in self.storage:
-            require(key not in keys and ttl is not None, f"invalid storage: {label}")
+            require(key not in keys and ttl is not None and ttl < 2**32, f"invalid storage: {label}")
             keys.add(key)
             xdr(key)
             data = xdr(value)
@@ -87,7 +87,7 @@ class State:
         for code, ttl in self.code:
             if code is not None:
                 digest(code)
-            require(ttl is not None, f"missing code TTL: {label}")
+            require(ttl is not None and ttl < 2**32, f"invalid code TTL: {label}")
 
 
 @dataclass
@@ -107,6 +107,7 @@ class Observation:
     def check(self, label, costs, limits, deployment=False):
         i = self.inputs
         digest(i.target)
+        require(i.ledger < 2**32, f"invalid ledger: {label}")
         require(i.protocol == 30 and i.limits == limits, f"wrong host limits or protocol: {label}")
         require(len(costs) == 16 and costs[0] and costs[1] and costs[12], f"missing costs: {label}")
         args = xdr(i.args)
