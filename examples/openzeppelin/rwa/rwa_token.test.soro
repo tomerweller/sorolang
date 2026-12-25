@@ -1424,6 +1424,61 @@ test "examples/rwa/token::package_rwa::unfreeze_partial_tokens_negative_amount_f
     assert unfreeze_partial_tokens(address(3), xdr("0000000afffffffffffffffffffffffffffffff6"), address(1)) fails 301
 }
 
+test "local::snapshots_follow_each_operation" {
+    mock auth
+    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    let m = address(2)
+    let v = address(7)
+    let c = address(6)
+    let a = address(3)
+    let b = address(4)
+    assert init("n", "s", address(1), m, c, v) == unit
+    mock(v, 'verify_identity', [a], unit)
+    mock(c, 'created', [['address': a, 'balance': 0i128, 'frozen': 0i128], 100i128, self], unit)
+    assert mint(a, 100i128, m) == unit
+    assert freeze_partial_tokens(a, 60i128, m) == unit
+    mock(v, 'verify_identity', [a], unit)
+    mock(v, 'verify_identity', [b], unit)
+    mock(c, 'transferred', [['address': a, 'balance': 100i128, 'frozen': 60i128], ['address': b, 'balance': 0i128, 'frozen': 0i128], 10i128, ['Standard'], self], unit)
+    assert transfer(a, b, 10i128) == unit
+    assert transfer(a, b, 31i128) fails 303
+    assert approve(a, address(5), 20i128, 1000) == unit
+    mock(v, 'verify_identity', [a], unit)
+    mock(v, 'verify_identity', [b], unit)
+    mock(c, 'transferred', [['address': a, 'balance': 90i128, 'frozen': 60i128], ['address': b, 'balance': 10i128, 'frozen': 0i128], 5i128, ['Delegated', address(5)], self], unit)
+    assert transfer_from(address(5), a, b, 5i128) == unit
+    mock(v, 'verify_identity', [b], unit)
+    mock(c, 'transferred', [['address': a, 'balance': 85i128, 'frozen': 60i128], ['address': b, 'balance': 15i128, 'frozen': 0i128], 35i128, ['Forced'], self], unit)
+    assert forced_transfer(a, b, 35i128, m) == unit
+    assert get_frozen_tokens(a) == 50i128
+    mock(v, 'verify_identity', [b], unit)
+    assert forced_transfer(a, b, 51i128, m) fails 300
+    mock(v, 'verify_identity', [b], unit)
+    assert forced_transfer(a, b, -1i128, m) fails 103
+    mock(c, 'destroyed', [['address': a, 'balance': 50i128, 'frozen': 50i128], 10i128, self], unit)
+    assert burn(a, 10i128, m) == unit
+    mock(v, 'verify_identity', [address(5)], unit)
+    mock(v, 'recovery_target', [a], unit)
+    assert recover_balance(a, address(5), m) fails 313
+    mock(v, 'verify_identity', [address(5)], unit)
+    mock(v, 'recovery_target', [a], b)
+    assert recover_balance(a, address(5), m) fails 313
+    assert set_address_frozen(a, true, m) == unit
+    mock(v, 'verify_identity', [address(5)], unit)
+    mock(v, 'recovery_target', [a], address(5))
+    mock(c, 'transferred', [['address': a, 'balance': 40i128, 'frozen': 40i128], ['address': address(5), 'balance': 0i128, 'frozen': 0i128], 40i128, ['Recovery'], self], unit)
+    assert recover_balance(a, address(5), m) == true
+    assert get_frozen_tokens(address(5)) == 40i128
+    assert get_frozen_tokens(a) == 0i128
+    assert is_frozen(address(5)) == true
+    mock(v, 'verify_identity', [address(5)], unit)
+    mock(v, 'recovery_target', [a], address(5))
+    assert recover_balance(a, address(5), m) == false
+    assert transfer(b, a, 1i128) fails 302
+    assert unfreeze_partial_tokens(address(5), 41i128, m) fails 303
+    assert unfreeze_partial_tokens(address(5), 4i128, m) == unit
+}
+
 fixture package {
     init(admin: Address) {
         token.init()

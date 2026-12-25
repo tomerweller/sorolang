@@ -141,3 +141,46 @@ test "examples/rwa/compliance-time-transfers-limits::test::window_elapses_and_co
     assert on_transfer(['address': address(5), 'balance': 0i128, 'frozen': 0i128], ['address': address(6), 'balance': 0i128, 'frozen': 0i128], 10i128, ['Standard'], address(4)) == unit
     assert get_transfer_counter(address(4), address(5), 100) == ['deadline': 200, 'value': 10i128]
 }
+
+test "local::batched_limits_and_windows" {
+    mock auth
+    unlimited()
+    let m = address(2)
+    let t = address(4)
+    let from = ['address': address(5), 'balance': 0i128, 'frozen': 0i128]
+    let to = ['address': address(6), 'balance': 0i128, 'frozen': 0i128]
+    assert init(address(1), m) == unit
+    assert set_compliance_address(t, address(3), address(1)) == unit
+    assert batch_set_time_transfer_limit(t, [], m) == unit
+    assert has('Persistent', ['Limits', t]) == false
+    assert batch_remove_time_transfer_limit(t, [], m) == unit
+    assert has('Persistent', ['Limits', t]) == false
+    assert batch_set_time_transfer_limit(address(9), [['limit_duration': 1, 'limit_value': 5i128]], m) == unit
+    let two = ttl('Persistent', ['Limits', address(9)])
+    assert batch_set_time_transfer_limit(t, collect(7, i, ['limit_duration': 100 + i, 'limit_value': 50i128]), m) == unit
+    assert ttl('Persistent', ['Limits', t]) > two
+    assert batch_set_time_transfer_limit(t, [['limit_duration': 103, 'limit_value': 60i128], ['limit_duration': 200, 'limit_value': 70i128], ['limit_duration': 200, 'limit_value': 71i128]], m) == unit
+    assert batch_set_time_transfer_limit(t, [['limit_duration': 103, 'limit_value': 61i128], ['limit_duration': 300, 'limit_value': 70i128]], m) fails 384
+    assert batch_set_time_transfer_limit(t, [['limit_duration': 103, 'limit_value': 61i128], ['limit_duration': 300, 'limit_value': -1i128]], m) fails 390
+    assert set_time_transfer_limit(t, ['limit_duration': 103, 'limit_value': -1i128], m) fails 390
+    assert set_time_transfer_limit(t, ['extra': 1, 'limit_duration': 104, 'limit_value': 55i128], m) == unit
+    assert len(get_time_transfer_limits(t)) == 8
+    assert on_transfer(from, to, 1i128, ['Standard'], t) fails 396
+    assert set_identity_registry_storage(t, address(10), m) == unit
+    mock(address(10), 'stored_identity', [address(5)], address(7))
+    assert on_transfer(from, to, 30i128, ['Delegated', address(8)], t) == unit
+    mock(address(10), 'stored_identity', [address(5)], address(7))
+    assert on_transfer(from, to, 30i128, ['Standard'], t) fails 383
+    assert on_transfer(from, to, 30i128, ['Recovery'], t) == unit
+    assert on_transfer(from, to, -30i128, ['Recovery'], t) fails 390
+    ledger(105, 0u64)
+    mock(address(10), 'stored_identity', [address(5)], address(7))
+    assert on_transfer(from, to, 15i128, ['Standard'], t) == unit
+    assert get_transfer_counter(t, address(7), 200) == ['deadline': 200, 'value': 45i128]
+    assert get_transfer_counter(t, address(7), 104) == ['deadline': 209, 'value': 15i128]
+    assert batch_remove_time_transfer_limit(t, [100, 100], m) fails 385
+    assert batch_remove_time_transfer_limit(t, [100, 200, 103], m) == unit
+    assert remove_time_transfer_limit(t, 101, m) == unit
+    assert remove_time_transfer_limit(t, 101, m) fails 385
+    assert len(get_time_transfer_limits(t)) == 4
+}

@@ -24,3 +24,98 @@ test "examples/rwa/identity-registry::test::bind_max" {
     assert events == [[self, ['token_bound', address(4)], [:]], [self, ['token_bound', address(5)], [:]], [self, ['token_bound', address(6)], [:]], [self, ['token_bound', address(7)], [:]], [self, ['token_bound', address(8)], [:]], [self, ['token_bound', address(9)], [:]], [self, ['token_bound', address(10)], [:]], [self, ['token_bound', address(11)], [:]], [self, ['token_bound', address(12)], [:]], [self, ['token_bound', address(13)], [:]], [self, ['token_bound', address(14)], [:]], [self, ['token_bound', address(15)], [:]], [self, ['token_bound', address(16)], [:]], [self, ['token_bound', address(17)], [:]], [self, ['token_bound', address(18)], [:]], [self, ['token_bound', address(19)], [:]], [self, ['token_bound', address(20)], [:]], [self, ['token_bound', address(21)], [:]], [self, ['token_bound', address(22)], [:]], [self, ['token_bound', address(23)], [:]], [self, ['token_bound', address(24)], [:]], [self, ['token_bound', address(25)], [:]], [self, ['token_bound', address(26)], [:]], [self, ['token_bound', address(27)], [:]], [self, ['token_bound', address(28)], [:]], [self, ['token_bound', address(29)], [:]], [self, ['token_bound', address(30)], [:]], [self, ['token_bound', address(31)], [:]], [self, ['token_bound', address(32)], [:]], [self, ['token_bound', address(33)], [:]], [self, ['token_bound', address(34)], [:]], [self, ['token_bound', address(35)], [:]], [self, ['token_bound', address(36)], [:]], [self, ['token_bound', address(37)], [:]], [self, ['token_bound', address(38)], [:]], [self, ['token_bound', address(39)], [:]], [self, ['token_bound', address(40)], [:]], [self, ['token_bound', address(41)], [:]], [self, ['token_bound', address(42)], [:]], [self, ['token_bound', address(43)], [:]], [self, ['token_bound', address(44)], [:]], [self, ['token_bound', address(45)], [:]], [self, ['token_bound', address(46)], [:]], [self, ['token_bound', address(47)], [:]], [self, ['token_bound', address(48)], [:]], [self, ['token_bound', address(49)], [:]], [self, ['token_bound', address(50)], [:]], [self, ['token_bound', address(51)], [:]], [self, ['token_bound', address(52)], [:]], [self, ['token_bound', address(53)], [:]], [self, ['token_bound', address(54)], [:]], [self, ['token_bound', address(55)], [:]], [self, ['token_bound', address(56)], [:]], [self, ['token_bound', address(57)], [:]], [self, ['token_bound', address(58)], [:]], [self, ['token_bound', address(59)], [:]], [self, ['token_bound', address(60)], [:]], [self, ['token_bound', address(61)], [:]], [self, ['token_bound', address(62)], [:]], [self, ['token_bound', address(63)], [:]], [self, ['token_bound', address(64)], [:]], [self, ['token_bound', address(65)], [:]], [self, ['token_bound', address(66)], [:]], [self, ['token_bound', address(67)], [:]], [self, ['token_bound', address(68)], [:]], [self, ['token_bound', address(69)], [:]], [self, ['token_bound', address(70)], [:]], [self, ['token_bound', address(71)], [:]], [self, ['token_bound', address(72)], [:]], [self, ['token_bound', address(73)], [:]], [self, ['token_bound', address(74)], [:]], [self, ['token_bound', address(75)], [:]], [self, ['token_bound', address(76)], [:]], [self, ['token_bound', address(77)], [:]], [self, ['token_bound', address(78)], [:]]]
     assert linked_tokens() == [address(4), address(5), address(6), address(7), address(8), address(9), address(10), address(11), address(12), address(13), address(14), address(15), address(16), address(17), address(18), address(19), address(20), address(21), address(22), address(23), address(24), address(25), address(26), address(27), address(28), address(29), address(30), address(31), address(32), address(33), address(34), address(35), address(36), address(37), address(38), address(39), address(40), address(41), address(42), address(43), address(44), address(45), address(46), address(47), address(48), address(49), address(50), address(51), address(52), address(53), address(54), address(55), address(56), address(57), address(58), address(59), address(60), address(61), address(62), address(63), address(64), address(65), address(66), address(67), address(68), address(69), address(70), address(71), address(72), address(73), address(74), address(75), address(76), address(77), address(78)]
 }
+
+test "local::batched_token_binding" {
+    mock auth
+    unlimited()
+    let m = address(2)
+    assert init(address(1), m) == unit
+    assert bind_tokens(collect(30, i, address(100 + i)), m) == unit
+    assert bind_tokens(collect(30, i, address(200 + i)), m) == unit
+    assert bind_tokens([address(300), address(300)], m) fails 334
+    assert bind_tokens([address(301), address(100)], m) fails 331
+    assert bind_tokens([address(100), address(301), address(301)], m) fails 334
+    assert bind_tokens(collect(16, i, address(400 + i)), m) fails 332
+    assert bind_tokens([], m) == unit
+    assert bind_token(address(100), m) fails 331
+    assert unbind_token(address(100), m) == unit
+    assert unbind_token(address(229), m) == unit
+    assert unbind_token(address(999), m) fails 330
+    assert len(linked_tokens()) == 58
+}
+test "local::empty_binding_batch" {
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert bind_tokens([], address(2)) == unit
+    assert has('Persistent', ['Tokens']) == true
+    assert bind_tokens([address(5)], address(2)) == unit
+    assert bind_tokens([address(5), address(5)], address(2)) fails 334
+}
+
+test "local::country_data_validation_and_recovery" {
+    mock auth
+    unlimited()
+    let m = address(2)
+    let c = ['country': ['Individual', ['Residence', 840]], 'metadata': unit]
+    let d = ['country': ['Organization', ['Custom', 'lab', 5]], 'metadata': ['a': "one", 'b': "two"]]
+    assert init(address(1), m) == unit
+    assert add_identity(address(10), address(20), [c, d], m) == unit
+    assert add_identity(address(10), address(20), [c, d], m) fails 320
+    assert add_identity(address(11), address(20), [], m) fails 323
+    assert add_identity(address(11), address(20), collect(16, i, c), m) fails 324
+    assert add_identity(address(11), address(20), [['country': ['Individual', ['Residence', 840]], 'metadata': ['a': "0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789x"]]], m) fails 327
+    assert add_identity(address(11), address(20), [['country': ['Individual', ['Residence', 840]], 'metadata': ['a': "", 'b': "", 'c': "", 'd': "", 'e': "", 'f': "", 'g': "", 'h': "", 'i': "", 'j': "", 'k': ""]]], m) fails 326
+    assert fails(add_identity(address(11), address(20), [['country': ['Individual', ['Residence', 'x']], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Individual', ['Residence', 1, 2]], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Individual', ['Residence']], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Individual', ['Nowhere', 1]], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Organization', ['Custom', 1, 1]], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Organization', ['Custom', 'a', 'b']], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Organization', ['Residence', 1]], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Organization', 5], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Other', ['Residence', 1]], 'metadata': unit]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Organization', ['Incorporation', 1]], 'metadata': 5]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Organization', ['Incorporation', 1]], 'metadata': ['a': 5]]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [['country': ['Organization', ['Incorporation', 1]]]], m)) != unit
+    assert fails(add_identity(address(11), address(20), [7], m)) != unit
+    assert batch_add_identity([address(12), address(13)], [address(22), address(23)], [[c], [d, c]], m) == unit
+    assert batch_add_identity([address(14), address(15)], [address(22)], [[c], [d, c]], m) fails 329
+    assert add_country_data_entries(address(12), [c, d, c], m) == unit
+    assert add_country_data_entries(address(12), collect(12, i, c), m) fails 324
+    assert add_country_data_entries(address(12), [], m) fails 323
+    assert add_country_data_entries(address(99), [c], m) fails 321
+    assert modify_country_data(address(12), 1, d, m) == unit
+    assert modify_country_data(address(12), 9, d, m) fails 322
+    assert delete_country_data(address(12), 0, m) == unit
+    assert delete_country_data(address(12), 7, m) fails 322
+    assert get_country_data(address(12), 0) == d
+    assert get_country_data_entries(address(12)) == [d, d, c]
+    assert recover_identity(address(12), address(30), m) == unit
+    assert get_recovered_to(address(12)) == address(30)
+    assert recover_identity(address(30), address(31), m) == unit
+    assert add_identity(address(30), address(20), [c], m) fails 325
+    assert recover_identity(address(13), address(30), m) fails 325
+    assert recover_identity(address(13), address(31), m) fails 320
+    assert remove_identity(address(31), m) == unit
+    assert remove_identity(address(13), m) == unit
+    assert remove_identity(address(13), m) fails 321
+}
+test "local::balances_block_removal" {
+    mock auth
+    let m = address(2)
+    let c = ['country': ['Individual', ['Residence', 840]], 'metadata': unit]
+    assert init(address(1), m) == unit
+    assert bind_tokens([address(50), address(51)], m) == unit
+    assert add_identity(address(10), address(20), [c], m) == unit
+    assert recover_identity(address(10), address(11), m) == unit
+    mock(address(50), 'balance', [address(11)], 0i128)
+    mock(address(51), 'balance', [address(11)], 0i128)
+    mock(address(50), 'balance', [address(10)], 0i128)
+    mock(address(51), 'balance', [address(10)], 1i128)
+    assert remove_identity(address(11), m) fails 328
+    mock(address(50), 'balance', [address(11)], 0i128)
+    mock(address(51), 'balance', [address(11)], 0i128)
+    mock(address(50), 'balance', [address(10)], 0i128)
+    mock(address(51), 'balance', [address(10)], 0i128)
+    assert remove_identity(address(11), m) == unit
+}

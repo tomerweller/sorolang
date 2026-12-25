@@ -143,3 +143,34 @@ test "examples/rwa/claim-topics-and-issuers::test::update_issuer_claim_topics_wo
     assert has_claim_topic(address(4), 1) == false
     assert has_claim_topic(address(4), 2) == true
 }
+
+test "local::issuer_topics_stay_linked" {
+    mock auth
+    unlimited()
+    let m = address(2)
+    assert init(address(1), m) == unit
+    assert add_trusted_issuer(address(20), [], m) fails 376
+    assert add_trusted_issuer(address(20), collect(16, i, i), m) fails 374
+    assert add_trusted_issuer(address(20), [1, 1], m) fails 372
+    assert add_trusted_issuer(address(20), [9, 1, 1], m) fails 372
+    assert add_trusted_issuer(address(20), [1, 2], m) fails 370
+    for i in 6 { assert add_claim_topic(i, m) == unit }
+    assert add_claim_topic(3, m) fails 372
+    assert add_trusted_issuer(address(20), [0, 1, 2, 3, 4, 5], m) == unit
+    assert add_trusted_issuer(address(20), [0], m) fails 373
+    assert add_trusted_issuer(address(21), [4, 2], m) == unit
+    assert add_trusted_issuer(address(22), [2], m) == unit
+    assert update_issuer_claim_topics(address(20), [5, 2, 0], m) == unit
+    assert update_issuer_claim_topics(address(21), [2, 4], m) == unit
+    assert update_issuer_claim_topics(address(29), [2, 4], m) fails 371
+    assert update_issuer_claim_topics(address(21), [2, 4, 2], m) fails 372
+    assert get_claim_topic_issuers(2) == [address(20), address(21), address(22)]
+    assert remove_claim_topic(2, m) == unit
+    assert remove_claim_topic(2, m) fails 370
+    assert get_trusted_issuer_claim_topics(address(22)) == []
+    assert remove_trusted_issuer(address(20), m) == unit
+    assert remove_trusted_issuer(address(20), m) fails 371
+    assert remove_trusted_issuer(address(22), m) == unit
+    assert get_trusted_issuer_claim_topics(address(20)) fails 371
+    assert len(get_claim_topics_and_issuers()) == 5
+}

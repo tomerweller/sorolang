@@ -103,3 +103,42 @@ test "examples/rwa/compliance-initial-lockup-period::test::transfers_are_limited
     assert get_locked_details(address(4), address(5)) == ['locks': [['amount': 50i128, 'release_ledger': 100]], 'total_locked': 50i128]
     assert get_locked_details(address(4), address(6)) == ['locks': [], 'total_locked': 0i128]
 }
+
+test "local::many_locks" {
+    mock auth
+    unlimited()
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    let locks = collect(40, i, ['amount': 10i128, 'release_ledger': 500 + i])
+    assert preset_locks(address(4), address(5), locks, address(2)) == unit
+    assert on_created(['address': address(5), 'balance': 400i128, 'frozen': 0i128], 80i128, address(4)) == unit
+    assert get_locked_amount(address(4), address(5)) == 480i128
+    ledger(520, 0u64)
+    assert on_transfer(['address': address(5), 'balance': 480i128, 'frozen': 0i128], ['address': address(6), 'balance': 0i128, 'frozen': 0i128], 25i128, ['Standard'], address(4)) == unit
+    assert on_transfer(['address': address(5), 'balance': 455i128, 'frozen': 0i128], ['address': address(6), 'balance': 0i128, 'frozen': 0i128], 25i128, ['Forced'], address(4)) == unit
+    assert on_created(['address': address(5), 'balance': 430i128, 'frozen': 0i128], 80i128, address(4)) == unit
+    assert on_transfer(['address': address(5), 'balance': 510i128, 'frozen': 0i128], ['address': address(6), 'balance': 0i128, 'frozen': 0i128], 455i128, ['Recovery'], address(4)) == unit
+    ledger(1200, 0u64)
+    assert on_created(['address': address(5), 'balance': 55i128, 'frozen': 0i128], 80i128, address(4)) == unit
+    assert on_transfer(['address': address(5), 'balance': 80i128, 'frozen': 0i128], ['address': address(6), 'balance': 0i128, 'frozen': 0i128], 81i128, ['Standard'], address(4)) fails 399
+    assert on_destroyed(['address': address(6), 'balance': 455i128, 'frozen': 0i128], 455i128, address(4)) == unit
+    assert on_destroyed(['address': address(6), 'balance': 455i128, 'frozen': 0i128], 0i128, address(4)) == unit
+    assert on_destroyed(['address': address(6), 'balance': 455i128, 'frozen': 0i128], -1i128, address(4)) fails 390
+}
+
+test "local::identical_and_empty_locks" {
+    mock auth
+    assert init(address(1), address(2)) == unit
+    assert set_compliance_address(address(4), address(3), address(1)) == unit
+    assert set_lockup_period(address(4), 100, address(2)) == unit
+    assert preset_locks(address(4), address(5), [['amount': 10i128, 'release_ledger': 50], ['amount': 10i128, 'release_ledger': 200], ['amount': 0i128, 'release_ledger': 20], ['amount': 10i128, 'release_ledger': 50], ['amount': 10i128, 'release_ledger': 50]], address(2)) == unit
+    ledger(60, 0u64)
+    assert on_destroyed(['address': address(5), 'balance': 40i128, 'frozen': 0i128], 15i128, address(4)) == unit
+    assert get_locked_details(address(4), address(5)) == ['locks': [['amount': 10i128, 'release_ledger': 200], ['amount': 5i128, 'release_ledger': 50], ['amount': 10i128, 'release_ledger': 50]], 'total_locked': 25i128]
+    assert on_transfer(['address': address(5), 'balance': 25i128, 'frozen': 0i128], ['address': address(6), 'balance': 0i128, 'frozen': 0i128], 12i128, ['Recovery'], address(4)) == unit
+    assert get_locked_details(address(4), address(6)) == ['locks': [['amount': 10i128, 'release_ledger': 200], ['amount': 2i128, 'release_ledger': 50]], 'total_locked': 12i128]
+    assert on_created(['address': address(5), 'balance': 13i128, 'frozen': 0i128], 7i128, address(4)) == unit
+    assert get_locked_details(address(4), address(5)) == ['locks': [['amount': 7i128, 'release_ledger': 160]], 'total_locked': 7i128]
+    assert preset_locks(address(4), address(5), [['amount': -1i128, 'release_ledger': 50]], address(2)) fails 390
+}
