@@ -8,12 +8,12 @@ contract WeightedThresholdPolicy {
         auth smart_account
         let p = read params[smart_account, context_rule.id] else SmartAccountNotInstalled
         check calculate_weight(authenticated_signers, context_rule, smart_account) >= p.threshold else NotAllowed
-        emit(topics: ['weighted_enforced', smart_account], data: Enforcement(context: context, context_rule_id: context_rule.id, authenticated_signers: authenticated_signers))
+        emit WeightedEnforced(smart_account, context, context_rule.id, authenticated_signers)
     }
     pub fn uninstall(context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         check exists params[smart_account, context_rule.id] else SmartAccountNotInstalled
         delete params[smart_account, context_rule.id]
-        emit(topics: ['weighted_uninstalled', smart_account], data: Removal(context_rule_id: context_rule.id))
+        emit WeightedUninstalled(smart_account, context_rule.id)
     }
 }
