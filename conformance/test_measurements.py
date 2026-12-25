@@ -28,7 +28,7 @@ class CostGates(unittest.TestCase):
         self.artifact = dict(kind="artifact", case="timelock", full=[8, 10], sha256=["a"*64, "b"*64])
         self.stellar = [self.artifact, *(
             dict(kind="measurement", case="timelock", operation=op, rust=rust,
-                 bytes=size, costs=[n]*16)
+                 bytes=size, implementation=self.artifact["sha256"][rust], costs=[n]*16)
             for rust, size, n in ((False, 8, 1), (True, 10, 10))
             for op in ("deposit", "claim"))]
 
@@ -75,6 +75,13 @@ class CostGates(unittest.TestCase):
                       [market, market | dict(case="other")]):
             with self.assertRaises(ValueError):
                 stellar_measurements(self.write(loads + pair, "atomic_swap"), ["atomic_swap"])
+
+    def test_same_size_substitution(self):
+        for index in (1, 3):
+            rows = self.stellar.copy()
+            rows[index] = rows[index] | dict(implementation="c"*64)
+            with self.assertRaisesRegex(ValueError, "WASM digest differs"):
+                stellar_measurements(self.write(rows), ["timelock"])
 
     @patch.dict(BLEND, {"blend::pool_setup": ("pool", [("pool", 2)])}, clear=True)
     @patch.dict(BLEND_SIGNATURES, pool="816558707023879713522c17eb549d779d981af5fd663bed8132f6ddb3994348")

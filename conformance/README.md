@@ -98,7 +98,9 @@ with the tests so isolated mutation builds include it. CI retains both journals.
 Each version 1 record identifies
 the Cargo `test`, zero-based `sequence` and `kind`. `artifact` records contain
 the module sizes and hashes. Stellar `measurement` records identify the operation,
-implementation, entry size and costs. Blend `trace` records sample the active
+entry size, costs and executable hash read from the invoked contract instance.
+Each hash must match the corresponding Soro or Rust artifact.
+Blend `trace` records sample the active
 implementation and meter independently of the paired `call` records.
 Require a successful test process, the expected tests and the complete ordered
 journal. Console output supplies only the test statuses.

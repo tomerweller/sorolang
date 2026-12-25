@@ -52,6 +52,7 @@ class Measurement:
     operation: str
     rust: bool
     bytes: int
+    implementation: str
     costs: list[int]
 
 
@@ -83,6 +84,8 @@ def stellar_measurements(path, scenarios):
                 require((row.case, row.operation, row.rust) == (case, op, bool(rust)),
                         f"unexpected measurement: {label} {lang}")
                 require(row.bytes == artifacts[case].full[rust], f"{label}: metered WASM size differs")
+                require(row.implementation == artifacts[case].sha256[rust],
+                        f"{label}: metered {lang} WASM digest differs")
                 pair = metrics.setdefault((case, op), {})
                 pair[lang] = [row.bytes, *row.costs]
                 if rust:
