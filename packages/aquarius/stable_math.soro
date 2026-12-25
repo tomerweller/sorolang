@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Newton iterations for the stable invariant and the missing reserve.
 // Keep all products and Newton estimates wide until the public result.
+// A skip index past the end of any vector keeps every factor.
+const ALL = 4294967295u32
 local struct Product { d: u256, n: u256, value: u256, skip: u32 }
-local struct Invariant { xp: [u128], sum: u256, ann: u256, d: u256, anchor: u256, interval: u32, done: bool }
+// base is ann*sum and less is ann-1, which every Newton step needs.
+local struct Invariant { xp: [u128], n: u256, base: u256, less: u256, d: u256, anchor: u256, interval: u32, done: bool }
 local struct Root { b: u256, c: u256, d: u256, y: u256, done: bool }
 view fn sum_coin(s: u256, x: u128, i: u32) -> u256 { return s + as_u256(x) }
 view fn coin_count(xp: [u128]) -> u256 { return xp.length as u256 }
@@ -13,9 +16,8 @@ view fn close(x: u256, y: u256) -> bool {
     return if x > y { x-y <= 1u256 } else { y-x <= 1u256 }
 }
 view fn refine(s: Invariant, i: u32) -> Invariant {
-    let n = coin_count(s.xp)
-    let p = fold(s.xp, Product(d: s.d, n: n, value: s.d, skip: len(s.xp)), factor).value
-    let d = (s.ann*s.sum + p*n)*s.d/((s.ann-1u256)*s.d + (n+1u256)*p)
+    let p = fold(s.xp, Product(d: s.d, n: s.n, value: s.d, skip: ALL), factor).value
+    let d = (s.base + p*s.n)*s.d/(s.less*s.d + (s.n+1u256)*p)
     // A repeated estimate with no converged step in between proves a cycle:
     // all subsequent integer estimates repeat up to the SDK's 255-step cap.
     let done = close(d,s.d)
@@ -27,7 +29,10 @@ view fn refine(s: Invariant, i: u32) -> Invariant {
 view fn refining(s: Invariant, i: u32) -> bool { return !s.done }
 view fn invariant(xp: [u128], amp: u128) -> u128 {
     let sum = fold(xp,0u256,sum_coin)
-    let start = Invariant(xp: xp, sum: sum, ann: as_u256(amp)*coin_count(xp), d: sum, anchor: sum, interval: 1, done: sum == 0u256)
+    if sum == 0u256 { return 0u128 }
+    let n = coin_count(xp)
+    let ann = as_u256(amp)*n
+    let start = Invariant(xp: xp, n: n, base: ann*sum, less: ann-1u256, d: sum, anchor: sum, interval: 1, done: false)
     let result = repeat_while(255,start,refining,refine)
     check result.done else MaxIterationsReached
     return narrow_u128(result.d)
