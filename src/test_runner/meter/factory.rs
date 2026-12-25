@@ -113,15 +113,17 @@ pub(super) fn check(
 #[test]
 fn factory_rejects_wrong_pair_and_independent_expiry_changes() {
     let root = Path::new("examples/soroswap");
-    let (src, _) = suite_source(&root.join("factory.soro")).unwrap();
-    let (mut contract, _) = syntax::parse_suite(&src, root).unwrap();
-    let tests = std::mem::take(&mut contract.tests);
-    let checks = &tests
+    let suite = read_suite(&root.join("factory.soro"))
+        .unwrap()
+        .parse(root)
+        .unwrap();
+    let checks = &suite
+        .tests
         .iter()
         .find(|t| t.name.contains("create pair in reverse order"))
         .unwrap()
         .checks;
-    let p = compile_contract(contract, 20).unwrap();
+    let p = compile_contract(suite.contract, 20).unwrap();
     let mut call = measure(&p.wasm, root, 20, "soroswap_factory", &p.schema, checks)
         .unwrap()
         .into_iter()

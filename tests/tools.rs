@@ -73,6 +73,29 @@ fn failed_expectations_cannot_pass_as_contract_errors() {
 }
 
 #[test]
+fn caught_mock_mismatches_fail_at_the_first_invocation() {
+    let source = r#"contract Caller {
+    interface Peer { fn bar() fn baz() }
+    pub fn run(peer: Address) {
+        _ = try call Peer(peer).bar()
+        _ = try call Peer(peer).baz()
+    }
+}
+test "caught" {
+    let peer = env::address(1)
+    env::mock(peer, 'foo', [], unit)
+    _ = env::try_call('run', peer)
+    assert false
+}"#;
+    let error = soro::run_tests(source).unwrap_err();
+    assert!(
+        error.starts_with("\"caught\" 11:9: unexpected mock call"),
+        "{error}"
+    );
+    assert!(error.contains("bar"), "{error}");
+}
+
+#[test]
 fn formatter_preserves_literals_and_comments() {
     let src = "contract C {\n// }\n/*\n  keep  spacing\n}\n*/\npub fn s() -> String {\nreturn \"{  // \"\n}\n}";
     let text = soro::format_source(src).unwrap();

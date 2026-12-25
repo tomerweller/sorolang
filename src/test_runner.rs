@@ -31,21 +31,13 @@ const XDR_LIMITS: Limits = Limits {
     len: 32 * 1024 * 1024,
 };
 
-fn dependency_root(root: &Path) -> Result<std::path::PathBuf> {
-    let root = root
-        .canonicalize()
-        .or_else(|_| std::path::absolute(root))
-        .map_err(err)?;
+fn dependency_root(root: &Path) -> &Path {
     let marker = |path: &Path| {
         path.join("soro.build.json").is_file()
             || path.join("Cargo.toml").is_file()
             || path.join(".git").exists()
     };
-    Ok(root
-        .ancestors()
-        .find(|path| marker(path))
-        .unwrap_or(&root)
-        .to_path_buf())
+    root.ancestors().find(|path| marker(path)).unwrap_or(root)
 }
 
 fn dependency_path(root: &Path, name: &str) -> Result<std::path::PathBuf> {
@@ -63,11 +55,9 @@ fn dependency_path(root: &Path, name: &str) -> Result<std::path::PathBuf> {
     {
         return Err(format!("invalid dependency path {name:?}"));
     }
-    let project = dependency_root(root)?;
-    let base = root
-        .canonicalize()
-        .or_else(|_| std::path::absolute(root))
-        .map_err(err)?;
+    // The parent of a bare `main.soro` is the empty path, meaning `.`.
+    let base = root.join(".").canonicalize().map_err(err)?;
+    let project = dependency_root(&base);
     let candidate = base.join(relative);
     let metadata = std::fs::symlink_metadata(&candidate).map_err(err)?;
     if metadata.file_type().is_symlink() {
@@ -82,7 +72,7 @@ fn dependency_path(root: &Path, name: &str) -> Result<std::path::PathBuf> {
         ));
     }
     let path = candidate.canonicalize().map_err(err)?;
-    if !path.starts_with(&project) {
+    if !path.starts_with(project) {
         return Err(format!(
             "dependency {name:?} escapes project root {}",
             project.display()
@@ -330,11 +320,12 @@ impl ContractFunctionSet for Adversary {
     }
 }
 
-#[derive(Default)]
+type MockFailure = Rc<RefCell<Option<(ExpectationFailure, String)>>>;
+
 struct Mock {
     registered_at: usize,
     calls: RefCell<VecDeque<Expected>>,
-    failure: RefCell<Option<(ExpectationFailure, String)>>,
+    failure: MockFailure,
 }
 impl ContractFunctionSet for Mock {
     fn call(&self, func: &Symbol, h: &Host, args: &[Val]) -> Option<Val> {
@@ -365,8 +356,9 @@ impl ContractFunctionSet for Mock {
             expected: expected.map(|next| next.method),
             actual: actual.to_utf8_string_lossy(),
         };
-        *self.failure.borrow_mut() =
-            Some((kind, format!("unexpected mock call {method:?} {got:?}")));
+        self.failure
+            .borrow_mut()
+            .get_or_insert_with(|| (kind, format!("unexpected mock call {method:?} {got:?}")));
         None
     }
 }
@@ -419,7 +411,7 @@ struct Test<'a> {
     schema: &'a crate::ir::Contract,
     vars: BTreeMap<String, ScVal>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
-    pending_mock: Option<(usize, ExpectationFailure, String)>,
+    mock_failure: MockFailure,
     current: ContractId,
     deployed: bool,
     events: Vec<ScVal>,
@@ -476,7 +468,7 @@ impl<'a> Test<'a> {
             current,
             vars: BTreeMap::new(),
             mocks: BTreeMap::new(),
-            pending_mock: None,
+            mock_failure: Default::default(),
             deployed: false,
             events: vec![],
             auth: vec![],
@@ -635,13 +627,18 @@ impl<'a> Test<'a> {
         self.check_observation_budget(name, None)?;
         ScVal::try_from_val(&self.h, &hash.to_val()).map_err(err)
     }
-    #[cfg(test)]
-    fn deploy_dependency(&mut self, id: &ContractId, name: &str, args: &[ScVal]) -> Result<()> {
-        let wasm = self.dependency(name)?;
-        let code = self.upload(&wasm)?;
+    fn deploy_dependency(
+        &mut self,
+        id: &ContractId,
+        wasm: &[u8],
+        args: &[ScVal],
+        mode: CallMode,
+    ) -> Result<ScVal> {
+        let code = self.upload(wasm)?;
         let result = self.install(id, code, args)?;
-        self.check_observation_budget(name, result.as_ref().err())?;
-        result.map_err(err)
+        #[cfg(test)]
+        self.check_observation_budget("deploy", result.as_ref().err())?;
+        self.finish_invocation("deploy", result.map(|_| Val::VOID.into()), mode)
     }
     #[cfg(test)]
     fn check_observation_budget(&self, name: &str, error: Option<&HostError>) -> Result<[bool; 4]> {
@@ -838,31 +835,34 @@ impl<'a> Test<'a> {
                 cpu,
             });
         }
-        // A try-call can catch a mock rejection. Preserve the original
-        // invocation until the test checks outstanding mocks at reset or exit.
-        if self.pending_mock.is_none() {
-            self.pending_mock = self.mocks.values().find_map(|mock| {
-                mock.failure
-                    .take()
-                    .map(|(kind, message)| (self.site, kind, message))
-            });
+        self.finish_invocation(name, result, mode)
+    }
+    fn finish_invocation(
+        &mut self,
+        name: &str,
+        result: std::result::Result<Val, HostError>,
+        mode: CallMode,
+    ) -> Result<ScVal> {
+        // Even if the contract caught a mock rejection, fail at the invoking
+        // expression before `fails` or `try_call` can consume the host result.
+        if let Some((kind, message)) = self.mock_failure.take() {
+            return self.failed(kind, message);
         }
         match (result, mode) {
             (Err(e), CallMode::ExpectFail | CallMode::Try) => {
-                ScVal::try_from_val(h, &Val::from(e.error)).map_err(err)
+                ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
             }
-            (Err(e), CallMode::Normal) => {
-                self.check_unexpected_mocks()?;
-                self.failed(
-                    ExpectationFailure::Rejected(name.into(), e.error),
-                    format!("{name}: {:?}", e.error),
-                )
-            }
+            (Err(e), CallMode::Normal) => self.failed(
+                ExpectationFailure::Rejected(name.into(), e.error),
+                format!("{name}: {:?}", e.error),
+            ),
             (Ok(_), CallMode::ExpectFail) => self.failed(
                 ExpectationFailure::Succeeded(name.into()),
                 format!("{name} succeeded, expected failure"),
             ),
-            (Ok(v), CallMode::Normal | CallMode::Try) => ScVal::try_from_val(h, &v).map_err(err),
+            (Ok(v), CallMode::Normal | CallMode::Try) => {
+                ScVal::try_from_val(&self.h, &v).map_err(err)
+            }
         }
     }
     fn step(&mut self, s: &Expr) -> Result<()> {
@@ -938,15 +938,7 @@ impl<'a> Test<'a> {
         }
         Ok(())
     }
-    fn check_unexpected_mocks(&mut self) -> Result<()> {
-        if let Some((site, kind, message)) = self.pending_mock.take() {
-            self.site = site;
-            return self.failed(kind, message);
-        }
-        Ok(())
-    }
     fn verify_mocks(&mut self) -> Result<()> {
-        self.check_unexpected_mocks()?;
         for m in self.mocks.values() {
             if let Some(next) = m.calls.borrow().front() {
                 self.site = next.at;
@@ -994,11 +986,6 @@ fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
         .map_err(err)?;
     syntax::SuiteSource::new(src, sidecar.as_deref())
 }
-#[cfg(test)]
-fn suite_source(path: &Path) -> Result<(String, u32)> {
-    let suite = read_suite(path)?;
-    Ok((suite.text, suite.protocol))
-}
 struct Program {
     wasm: Vec<u8>,
     schema: crate::ir::Contract,
@@ -1041,7 +1028,6 @@ impl<'a> Suite<'a> {
         inspect: impl FnOnce(&crate::ir::Typed) -> T,
     ) -> Result<(Self, crate::guarantees::Guarantees, T)> {
         let diagnostic = |e| input.diagnostic(e);
-        ast.standalone.map_err(diagnostic)?;
         let source = crate::modules::expand(ast.contract).map_err(diagnostic)?;
         // Type checking rewrites the contract. Mutations need exactly the
         // imports and expanded policy guards used for this release.

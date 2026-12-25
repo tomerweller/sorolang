@@ -7,9 +7,11 @@ const MULTI: &str = "examples/soroban-examples/atomic_multiswap/atomic_multiswap
 const MULTI_CASE: &str = "atomic_multiswap::test::test_atomic_multi_swap";
 
 fn workload(path: &Path, label: &str) -> syntax::TestCase {
-    let (src, _) = suite_source(path).unwrap();
-    let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
-    let mut matches = contract
+    let suite = read_suite(path)
+        .unwrap()
+        .parse(path.parent().unwrap())
+        .unwrap();
+    let mut matches = suite
         .tests
         .into_iter()
         .filter(|t| t.name.trim_matches('"') == label);

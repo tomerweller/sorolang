@@ -747,11 +747,12 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let contract_id = o.validate()?;
     let input = read_suite(path).map_err(|e| destination::input_error(path, e))?;
     let root = path.parent().unwrap_or(Path::new("."));
-    let ast = input
-        .parse(root)
+    let (ast, standalone) = input
+        .parse_deferred(root)
         .map_err(|e| destination::input_error(path, e))?;
     let protocol = o.protocol.unwrap_or(input.protocol);
     let output = destination::Destination::begin(&ast.contract.name)?;
+    standalone?;
     let text = input.contract();
     let (suite, guarantees, (audit, baseline)) =
         Suite::compile(root, &input, ast, protocol, o.deep, |ir| {

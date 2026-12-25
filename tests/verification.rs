@@ -1043,6 +1043,52 @@ fn shrinking_cannot_move_a_rejection_to_another_call_in_the_assertion() {
 }
 
 #[test]
+fn dependency_constructors_enforce_mocks_at_the_deploy_expression() {
+    let project = Project::new("constructor-mock", ID);
+    let path = project.0.join("main.soro");
+    let child = project.0.join("child.soro");
+    let companion = path.with_extension("test.soro");
+    let source = "contract Child {
+        interface Peer { fn bar() }
+        init(peer: Address) { call Peer(peer).bar() }
+    }";
+    fs::write(&child, source).unwrap();
+    let test = r#"protocol 28
+test "deploy" {
+    let peer = env::address(1)
+    env::mock(peer, 'foo', [], unit)
+    _ = env::fails(env::deploy(env::address(2), "./child.soro", peer))
+    assert true
+}"#;
+    fs::write(&companion, test).unwrap();
+    let error = soro::run_test_file(&path).unwrap_err();
+    assert!(
+        error.starts_with("\"deploy\" companion:5:20: unexpected mock call"),
+        "{error}"
+    );
+    assert!(error.contains("bar"), "{error}");
+    assert_eq!(project.check(&[], false)["errors"][0], error);
+
+    // A matched mock may intentionally fail the constructor.
+    fs::write(
+        &companion,
+        test.replace("'foo', [], unit", "'bar', [], env::error(7)"),
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&path).unwrap(), 1);
+    for args in [&[][..], &["main.soro"], &["./main.soro"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&project.0)
+            .arg("test")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(project.check(args, true)["runs"]["examples"], 1);
+    }
+}
+
+#[test]
 fn shrinking_preserves_mock_declarations_and_methods_at_reset_and_completion() {
     let p = Project::new("mock-site", ID);
     let queued = "env::mock(peer, 'foo', [], unit)

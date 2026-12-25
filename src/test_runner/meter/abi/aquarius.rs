@@ -92,15 +92,14 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
             case,
             "aquarius_locker_feed" | "aquarius_provider" | "aquarius_provider_factory"
         ) {
-            let (suite, _) = suite_source(&file).unwrap();
-            let (contract, _) = syntax::parse_suite(&suite, root).unwrap();
+            let suite = read_suite(&file).unwrap().parse(root).unwrap();
             let deploy = measure(
                 &program.wasm,
                 root,
                 22,
                 case,
                 &program.schema,
-                &contract.tests[0].checks,
+                &suite.tests[0].checks,
             )
             .unwrap()
             .remove(0);

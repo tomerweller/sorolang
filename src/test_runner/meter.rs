@@ -195,6 +195,21 @@ fn measure(
 }
 
 #[test]
+fn suite_parsing_checks_the_root_before_metering() {
+    let root = Path::new(".");
+    let contract = "contract Example { pub fn ping() {}";
+    let tests = "} test \"ping\" { assert ping() == unit }";
+    let inline = syntax::SuiteSource::inline(format!("{contract}\n{tests}"));
+    assert!(inline.parse(root).is_ok());
+    let input = syntax::SuiteSource::new(contract.into(), Some(tests)).unwrap();
+    let error = input.parse(root).err().unwrap();
+    assert!(
+        error.contains("incomplete contract before companion"),
+        "{error}"
+    );
+}
+
+#[test]
 fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let dir = std::env::temp_dir().join(format!("soro-code-ttl-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -255,8 +270,9 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     // dependency role (Some(root_hash)) with matching TTLs.
     let mut t_shared = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
     let child_id = contract([5; 32]);
+    let child = t_shared.dependency("child.soro").unwrap();
     t_shared
-        .deploy_dependency(&child_id, "child.soro", &[])
+        .deploy_dependency(&child_id, &child, &[], CallMode::Normal)
         .unwrap();
     let shared_id = t_shared.current.clone();
     t_shared
@@ -1080,25 +1096,27 @@ fn compare_inventory(
                 continue;
             }
             let path = Path::new("examples").join(file);
-            let (src, fallback_protocol) = suite_source(&path).unwrap();
-            let (mut contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
-            let tests = std::mem::take(&mut contract.tests);
+            let root = path.parent().unwrap();
+            let input = read_suite(&path).unwrap();
+            let syntax::SuiteAst {
+                contract, tests, ..
+            } = input.parse(root).unwrap();
             let rust = std::fs::read(format!("target/reference/matched/{case}/{profile}.wasm"))
                 .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
             let reference_protocol = wasm_protocol(&rust)
                 .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
             let (protocol, soro) = match compile_contract(contract.clone(), reference_protocol) {
                 Ok(soro) => (reference_protocol, soro),
-                Err((at, msg)) => {
+                Err(error) => {
                     if strict {
-                        let compile_err = crate::format_error(&src, at, msg);
+                        let compile_err = input.diagnostic(error);
                         gaps.push(format!(
                             "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
                         ));
                     }
                     (
-                        fallback_protocol,
-                        compile_contract(contract, fallback_protocol).unwrap(),
+                        input.protocol,
+                        compile_contract(contract, input.protocol).unwrap(),
                     )
                 }
             };
@@ -1136,27 +1154,19 @@ fn compare_inventory(
                 if protocol == reference_protocol && wasm_protocol(&soro.wasm) != Ok(protocol) {
                     gaps.push(format!("{case}: protocol mismatch"));
                 }
-                match abi::check_inventory(
-                    case,
-                    &soro,
-                    &rust,
-                    &hash,
-                    path.parent().unwrap(),
-                    protocol,
-                    profile,
-                ) {
+                match abi::check_inventory(case, &soro, &rust, &hash, root, protocol, profile) {
                     Ok(linker) => module.linker = linker,
                     Err(message) => gaps.push(format!("{case}: {message}")),
                 }
             }
             let prefix = format!("{case}::");
             let package = if strict {
-                roles::Package::load(case, path.parent().unwrap(), protocol, &mut gaps)
+                roles::Package::load(case, root, protocol, &mut gaps)
             } else {
                 None
             };
             let upgrade = if strict {
-                upgrades::Upgrade::load(case, path.parent().unwrap(), &mut gaps)
+                upgrades::Upgrade::load(case, root, &mut gaps)
             } else {
                 None
             };
@@ -1169,7 +1179,7 @@ fn compare_inventory(
             modules.push(module);
             prepared.push((
                 (*case).to_string(),
-                path.parent().unwrap().to_path_buf(),
+                root.to_path_buf(),
                 protocol,
                 soro,
                 rust,

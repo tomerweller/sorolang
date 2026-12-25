@@ -647,9 +647,11 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
         root: pair("contract_b.soro", "b"),
         dependencies: BTreeMap::from([("contract_a.soro", pair("contract_a.soro", "a"))]),
     };
-    let (src, _) = suite_source(&root.join("contract_b.soro")).unwrap();
-    let (contract, _) = syntax::parse_suite(&src, root).unwrap();
-    let mut trace = graph.run(root, &contract.tests[0].checks, false).unwrap();
+    let suite = read_suite(&root.join("contract_b.soro"))
+        .unwrap()
+        .parse(root)
+        .unwrap();
+    let mut trace = graph.run(root, &suite.tests[0].checks, false).unwrap();
     let call = trace.calls.last_mut().unwrap();
     let active = call.implementation.clone();
     call.implementation = Some(graph.root.right.clone());
@@ -716,8 +718,7 @@ fn paired_child_roles() {
             }
             let path = Path::new("examples").join(fields.next().unwrap());
             let root = path.parent().unwrap();
-            let (src, _) = suite_source(&path).unwrap();
-            let (contract, _) = syntax::parse_suite(&src, root).unwrap();
+            let suite = read_suite(&path).unwrap().parse(root).unwrap();
             let graph = Graph {
                 root: Pair::load(case, &path, &mut gaps).unwrap(),
                 dependencies: edges(case)
@@ -731,7 +732,7 @@ fn paired_child_roles() {
                     .collect(),
             };
             let start = total;
-            for test in contract.tests {
+            for test in suite.tests {
                 let name = &test.name;
                 if !name.trim_matches('"').starts_with(&format!("{case}::"))
                     || test.fixture.is_some()

@@ -98,15 +98,15 @@ pub(super) fn measure_account(
 #[test]
 fn a_shared_probe_is_not_evidence_of_a_specific_callback() {
     let root = Path::new("examples/soroban-examples/modular_account");
-    let (src, protocol) = suite_source(&root.join("modular_account.soro")).unwrap();
-    let (mut contract, _) = syntax::parse_suite(&src, root).unwrap();
-    let checks = contract.tests.remove(0).checks;
-    let p = compile_contract(contract, protocol).unwrap();
+    let input = read_suite(&root.join("modular_account.soro")).unwrap();
+    let protocol = input.protocol;
+    let suite = input.parse(root).unwrap();
+    let p = compile_contract(suite.contract, protocol).unwrap();
     let mut test = Test::new(&p.wasm, &p.schema, root, protocol).unwrap();
     test.h.enable_debug().unwrap();
     test.paired_meter = true;
     test.paired_probe = true;
-    for check in &checks {
+    for check in &suite.tests[0].checks {
         test.step(check).unwrap();
         if test.calls.last().is_some_and(|c| c.callback.is_some()) {
             break;

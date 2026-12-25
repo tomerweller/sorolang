@@ -577,7 +577,20 @@ impl SuiteSource {
     }
 
     pub fn parse(&self, dir: &std::path::Path) -> std::result::Result<SuiteAst, String> {
-        parse_suite_inner(&self.text, dir, self.contract_len).map_err(|e| self.diagnostic(e))
+        let (ast, standalone) = self.parse_deferred(dir)?;
+        standalone?;
+        Ok(ast)
+    }
+
+    // Verification needs the contract name to invalidate an old report even
+    // when the companion completes an otherwise incomplete root.
+    pub fn parse_deferred(
+        &self,
+        dir: &std::path::Path,
+    ) -> std::result::Result<(SuiteAst, std::result::Result<(), String>), String> {
+        let (ast, standalone) = parse_suite_inner(&self.text, dir, self.contract_len)
+            .map_err(|e| self.diagnostic(e))?;
+        Ok((ast, standalone.map_err(|e| self.diagnostic(e))))
     }
 }
 
@@ -590,16 +603,14 @@ pub(crate) struct SuiteAst {
     pub contract: Contract,
     pub fixtures: BTreeMap<String, Fixture>,
     pub tests: Vec<TestCase>,
-    // A suite can parse successfully even if its root alone is not buildable.
-    // Verification checks this after acquiring and clearing the report directory.
-    pub standalone: Result<()>,
 }
 
 pub fn parse_suite(
     src: &str,
     dir: &std::path::Path,
 ) -> Result<(Contract, BTreeMap<String, Fixture>)> {
-    let mut suite = parse_suite_inner(src, dir, None)?;
+    let (mut suite, standalone) = parse_suite_inner(src, dir, None)?;
+    standalone?;
     suite.contract.tests = suite.tests;
     Ok((suite.contract, suite.fixtures))
 }
@@ -608,7 +619,7 @@ fn parse_suite_inner(
     src: &str,
     dir: &std::path::Path,
     contract_len: Option<usize>,
-) -> Result<SuiteAst> {
+) -> Result<(SuiteAst, Result<()>)> {
     let mut parser = Parser::new(src, None)?;
     let mut imports = Imports::new(dir);
     let root_error = |(at, msg)| match contract_len {
@@ -708,12 +719,14 @@ fn parse_suite_inner(
             native::resolve_test(step, schema)
         }
     }
-    Ok(SuiteAst {
-        contract: base,
-        fixtures: profiles,
-        tests,
+    Ok((
+        SuiteAst {
+            contract: base,
+            fixtures: profiles,
+            tests,
+        },
         standalone,
-    })
+    ))
 }
 
 const MAX_TYPE_DEPTH: u8 = 8;

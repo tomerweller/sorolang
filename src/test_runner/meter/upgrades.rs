@@ -155,10 +155,11 @@ fn check_chain(
 #[test]
 fn rejects_wrong_upgrade_roles_and_preserves_code_expiry() {
     let root = Path::new("examples/soroban-examples/upgrade");
-    let (src, protocol) = suite_source(&root.join("old_contract.soro")).unwrap();
-    let (mut contract, _) = syntax::parse_suite(&src, root).unwrap();
-    let test = contract.tests.remove(0);
-    let p = compile_contract(contract, protocol).unwrap();
+    let input = read_suite(&root.join("old_contract.soro")).unwrap();
+    let protocol = input.protocol;
+    let suite = input.parse(root).unwrap();
+    let test = &suite.tests[0];
+    let p = compile_contract(suite.contract, protocol).unwrap();
     let run = || measure(&p.wasm, root, protocol, "old", &p.schema, &test.checks).unwrap();
     let mut calls = run();
     let initial = calls[0].implementation.clone().unwrap();
