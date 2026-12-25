@@ -70,7 +70,7 @@ def native_protocol(case):
     return 30
 
 
-def check_artifacts(inventory, root, native_artifacts):
+def check_artifacts(inventory, root, native_artifacts, fixtures):
     directory = root / "conformance"
     profile = PROFILES.index(inventory.profile)
 
@@ -84,6 +84,12 @@ def check_artifacts(inventory, root, native_artifacts):
 
     markers = cache(marker_hashes)
     soro = cache(soro_hashes)
+    # CPU-only runs install the same Soro fixture on both hosts. These
+    # dependencies have artifact pins but no module in the run inventory.
+    for case, destination in fixtures:
+        pair = native().get(case, {}).get("sha256")
+        if not pair or pair[0] != [destination]:
+            raise ValueError(f"wrong native upgrade fixture hash: {case}")
     roles = [(m, role) for m in inventory.modules for role in (m, m.companion) if role is not None]
     for module, role in roles:
         case = role.case

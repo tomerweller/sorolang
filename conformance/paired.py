@@ -540,7 +540,9 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
             coverage = len(scenarios), len(calls), len({(c.case, c.method) for c in calls})
             require(coverage == (528, 3652, 395),
                     f"incomplete paired native test measurements (scenarios, calls, entry points): {coverage}")
-        check_artifacts(inv, root, None if strict else native_artifacts)
+        fixtures = ((UPGRADE_COMPANIONS[c.case], c.soro.upgrade) for c in calls
+                    if c.case in UPGRADE_COMPANIONS and c.method == "upgrade")
+        check_artifacts(inv, root, None if strict else native_artifacts, () if strict else fixtures)
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
     host_checks(result)

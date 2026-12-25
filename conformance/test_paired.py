@@ -16,7 +16,7 @@ from paired_fixtures import costs, linker as probe, observation, observations
 from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
                                  SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, call_auth, check_decision,
                                  deployment_auth, deposit_effects, encoded, instance_key, liquidity_effects,
-                                 opaque, u32, vec, xdr)
+                                 migration_reads, opaque, sc_i128, sc_u32, score, u32, vec, xdr)
 
 
 # One ledger of rent on a 104-byte entry, no write.
@@ -308,9 +308,15 @@ class PairedEvidence(unittest.TestCase):
 
     def upgrade_calls(self, scenario, methods, old, new, *args):
         switch = methods.index("upgrade") + 1
+        reads = migration_reads(scenario)
         self.rows[1:-1] = [dict(self.call(i, op), scenario=scenario, implementations=old if i < switch else new)
                            for i, op in enumerate(methods)]
         for i, row in enumerate(self.rows[1:-1]):
+            if i in reads:
+                values, result = reads[i]
+                for side in ("soro", "sdk"):
+                    row[side]["inputs"]["args"] = encoded(values)
+                    row[side].update(expected=encoded(result), outcome=encoded(result))
             if i >= switch - 1:
                 for side in ("soro", "sdk"):
                     obs = row[side]
@@ -325,7 +331,36 @@ class PairedEvidence(unittest.TestCase):
                 signer = args[0][-1] if args else 1
                 auth = call_auth(signer, row["method"].encode(), xdr(row["soro"]["inputs"]["args"]))
                 row["sdk"]["auth"] = row["soro"]["auth"] = auth
+            if row["method"] == "migrate":
+                for side in ("soro", "sdk"):
+                    row[side]["inputs"]["args"] = encoded(vec(addr(4)))
+                    row[side]["auth"] = call_auth(4, b"migrate", vec(addr(4)))
         self.rows[-1]["calls"] = len(methods)
+
+    def reject_both(self, row, message, **change):
+        with self.subTest(ordinal=row["ordinal"], method=row["method"]):
+            with patch.dict(row["soro"], change), patch.dict(row["sdk"], change):
+                with self.assertRaisesRegex(ValueError, message):
+                    self.read()
+
+    def test_native_upgrade_requires_pinned_shared_fixture(self):
+        for case, name, args in [(STELLAR["stellar-upgrade"], "test", ()),
+                                 ("examples/upgradeable/lazy-v1", "test_lazy_migration", (addr(2),))]:
+            self.case = self.rows[0]["filter"] = self.module["case"] = case
+            scenario = case + "::test::" + name
+            if args:
+                self.oz_suite(scenario)
+            else:
+                self.suite(case, scenario)
+            methods = ["__constructor"] + [op for _, op, _, _ in expected_calls((case, scenario), False)]
+            self.upgrade_calls(scenario, methods, ["a" * 64, "b" * 64], ["c" * 64] * 2, *args)
+            self.rows[0]["strict"] = False
+            self.rows.pop(1)
+            self.rows[-1].update(calls=len(methods) - 1, constructors=0)
+            for row in self.rows[1:-1]:
+                row["disposition"] = "CPU_ONLY"
+            # Replace the hash everywhere, including both hosts' arguments and auth.
+            self.reject_substitutions(dict(case=case, soro="c" * 64), keys=("soro",))
 
     def test_companion_starts_v2_and_switches_only_after_upgrade(self):
         self.case = "examples/upgradeable/v2"
@@ -340,9 +375,7 @@ class PairedEvidence(unittest.TestCase):
         self.upgrade_calls(scenario, methods, v1, v2, addr(3))
         for field, value, message in [("upgrade", None, "upgrade destination"),
                                       ("expected", "test", "unexpected result")]:
-            with patch.dict(self.rows[5]["soro"], {field: value}), patch.dict(self.rows[5]["sdk"], {field: value}):
-                with self.assertRaisesRegex(ValueError, message):
-                    self.read()
+            self.reject_both(self.rows[5], message, **{field: value})
         self.reject_substitutions(self.module)
         self.reject_substitutions(self.module["companion"])
         with patch.dict(self.rows[5]["sdk"]["inputs"], args=encoded(vec(opaque(13, bytes.fromhex(v2[1])), addr(2)))):
@@ -357,7 +390,7 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "upgrade.*grant_role"):
             self.read()
 
-    def test_oz_upgrade_cannot_drop_last_read_or_rejected_migrate_from_both_inputs(self):
+    def test_oz_upgrade_requires_migration_reads_authority_and_rejection(self):
         for version, test, companion in [
             ("lazy-v1", "test_lazy_migration", "lazy-v2"),
             ("v2", "test_mint_between_upgrade_and_migrate", "v1"),
@@ -377,12 +410,25 @@ class PairedEvidence(unittest.TestCase):
                 if test == "test_upgrade_and_migrate":
                     for side in ("soro", "sdk"):
                         burn_error = encoded(u32(2) + u32(0) + u32(104))
+                        self.rows[10][side]["inputs"]["args"] = encoded(vec(addr(5), sc_i128(1)))
                         self.rows[10][side].update(success=False, rollback=True, expected=burn_error, outcome=burn_error)
                         obs = self.rows[-2][side]
-                        obs["inputs"]["args"] = encoded(vec(addr(4)))
                         error = encoded(u32(2) + u32(1) + u32(6))
-                        obs.update(success=False, rollback=True, expected=error, outcome=error)
+                        obs.update(success=False, rollback=True, expected=error, outcome=error, auth=[])
+                    self.reject_both(self.rows[-2], "wrong migration result", expected=burn_error, outcome=burn_error)
                 self.read()
+                for row in self.rows[1:-1]:
+                    obs = row["soro"]
+                    if row["method"] in ("get_score", "total_supply", "balance"):
+                        wrong = sc_i128(301)
+                        if row["method"] == "get_score":
+                            wrong = sc_u32(301) if row["ordinal"] == 3 else score(301)
+                        self.reject_both(row, "wrong migration result", expected=encoded(wrong), outcome=encoded(wrong))
+                    if row["method"] == "migrate":
+                        wrong = dict(obs["inputs"], args=encoded(vec(addr(3))))
+                        self.reject_both(row, "wrong upgrade arguments", inputs=wrong)
+                        auth = [] if obs["success"] else call_auth(4, b"migrate", vec(addr(4)))
+                        self.reject_both(row, "authorization", auth=auth)
                 self.rows.pop(-2)
                 self.rows[-1]["calls"] -= 1
                 self.reject_matching_inventory(scenario)
@@ -398,18 +444,13 @@ class PairedEvidence(unittest.TestCase):
                    "upgrade", "handle_upgrade", "upgrade"]
         self.upgrade_calls(scenario, methods, old, new)
         for side in ("soro", "sdk"):
-            for i, value in [(2, 1), (4, 2), (5, 1010101)]:
-                result = encoded(u32(3) + u32(value))
-                self.rows[i][side].update(outcome=result, expected=result)
             self.rows[6][side].update(success=False, rollback=True, auth=[],
                                       expected=encoded(u32(2) + u32(1) + u32(6)),
                                       outcome=encoded(u32(2) + u32(1) + u32(6)))
         for i, change in [(4, dict(outcome=encoded(VOID), expected=encoded(VOID))),
                           (6, dict(outcome=encoded(VOID), expected=encoded(VOID), success=True, rollback=False)),
                           (8, dict(auth=[]))]:
-            with patch.dict(self.rows[i]["soro"], change), patch.dict(self.rows[i]["sdk"], change):
-                with self.assertRaisesRegex(ValueError, "wrong (version|migration|upgrade)"):
-                    self.read()
+            self.reject_both(self.rows[i], "wrong (version|migration|upgrade)", **change)
         self.reject_substitutions(self.module)
         self.reject_substitutions(self.module["companion"])
         with patch.dict(self.module["companion"], protocol=28), self.assertRaisesRegex(ValueError, "protocol"):

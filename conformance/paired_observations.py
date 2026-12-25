@@ -27,6 +27,14 @@ def u32(n):
     return n.to_bytes(4, "big")
 
 
+def sc_u32(n: int) -> bytes:
+    return u32(3) + u32(n)
+
+
+def sc_i128(n: int) -> bytes:
+    return u32(10) + n.to_bytes(16, "big", signed=True)
+
+
 def vec(*items):
     return u32(16) + u32(1) + u32(len(items)) + b"".join(items)
 
@@ -351,8 +359,28 @@ def call_auth(signer, method, args):
     return [(encoded(addr(signer)[4:]), encoded(invocation))]
 
 
+def score(points: int, level: int = 0) -> bytes:
+    return (u32(17) + u32(1) + u32(2) + opaque(15, b"level") + sc_u32(level)
+            + opaque(15, b"points") + sc_u32(points))
+
+
+def migration_reads(scenario):
+    """Arguments and results by ordinal in the independently pinned call sequence."""
+    if scenario.endswith("::test_lazy_migration"):
+        original = vec(addr(3)), score(100)
+        return {3: (vec(addr(3)), sc_u32(100)), 6: original, 7: (vec(addr(4)), score(200)),
+                9: (vec(addr(6)), score(300, 5)), 10: original}
+    if scenario.endswith("::test_mint_between_upgrade_and_migrate"):
+        return {6: (vec(), sc_i128(300)), 8: (vec(), sc_i128(1300))}
+    if scenario.endswith("::test_upgrade_and_migrate"):
+        return {6: (vec(), sc_i128(1400)), 8: (vec(), sc_i128(0)),
+                10: (vec(addr(1)), sc_i128(1000)), 11: (vec(addr(5)), sc_i128(400)),
+                13: (vec(), sc_i128(1400)), 16: (vec(), sc_i128(1550))}
+    return {1: (vec(), sc_u32(1)), 3: (vec(), sc_u32(2)), 4: (vec(), sc_u32(1010101))}
+
+
 def check_upgrade(calls, destination):
-    # Native CPU traces stop at the first upgrade and supply a shared fixture.
+    # Native CPU traces stop at the shared fixture pinned by check_artifacts.
     # Strict traces use the normalized Soro role after checking both binaries.
     first = next(c for c in calls if c.method == "upgrade")
     stellar = first.case == "upgradeable_contract/old_contract"
@@ -361,7 +389,12 @@ def check_upgrade(calls, destination):
         destination = first.soro.upgrade
         require(destination is not None, f"missing native upgrade {first.identity}")
     extra = () if stellar else (addr(manager),)
-    args = vec(opaque(13, bytes.fromhex(destination)), *extra)
+    protected = {
+        "upgrade": (manager, vec(opaque(13, bytes.fromhex(destination)), *extra)),
+        "handle_upgrade": (manager, vec()),
+        "migrate": (4, vec(addr(4))),
+    }
+    reads = migration_reads(first.scenario)
     # Pinned scenarios reject a repeat upgrade or migration. The token also
     # rejects a burn before migration with contract error 104.
     invalid_action = u32(2) + u32(1) + u32(6)
@@ -377,16 +410,20 @@ def check_upgrade(calls, destination):
         if call.ordinal >= first.ordinal:
             require(all(destination in dict(s.code) for s in (obs.before, obs.after)), f"missing upgrade code {label}")
         failure = failures.get(call.ordinal)
-        require(obs.success == (failure is None) and (not failure or obs.outcome == encoded(failure)),
+        read = reads.get(call.ordinal)
+        result = read[1] if read else failure or VOID
+        require(obs.success == (failure is None) and obs.outcome == encoded(result),
                 f"wrong migration result {label}")
-        if call.method in ("upgrade", "handle_upgrade"):
-            values = args if call.method == "upgrade" else vec()
-            auth = [] if failure else call_auth(manager, call.method.encode(), values)
-            require(obs.inputs.args == encoded(values) and obs.auth == auth and obs.outcome == encoded(failure or VOID),
+        if read:
+            require(obs.inputs.args == encoded(read[0]) and not obs.auth, f"wrong migration read {label}")
+        elif call.method in protected:
+            signer, values = protected[call.method]
+            auth = [] if failure else call_auth(signer, call.method.encode(), values)
+            require(obs.inputs.args == encoded(values) and obs.auth == auth,
                     f"wrong upgrade arguments or authorization {label}")
-        if call.method in ("version", "new_v2_fn"):
-            value = {1: 1, 3: 2, 4: 1010101}[call.ordinal]
-            require(obs.outcome == encoded(u32(3) + u32(value)), f"wrong version result {label}")
+        elif failure:
+            require(obs.inputs.args == encoded(vec(addr(5), sc_i128(1))) and not obs.auth,
+                    f"wrong rejected burn {label}")
 
 
 def instance(ttl, *fields):
