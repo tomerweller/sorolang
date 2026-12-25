@@ -65,7 +65,7 @@ pub(super) fn compare(
     root: &Path,
     checks: &[Expr],
     strict: bool,
-) -> (Vec<(bool, String)>, Vec<String>, Vec<String>) {
+) -> Comparison {
     assert_eq!(abi::sha256(sdk), SDK);
     let [mut a, mut b] =
         [&soro.wasm[..], sdk].map(|wasm| run(wasm, root, &soro.schema, checks, LIMITS[0]));
@@ -114,8 +114,28 @@ pub(super) fn compare(
     // The answer itself comes from the reference, not from Soro.
     let raised = run(sdk, root, &soro.schema, checks, 4 * LIMITS[0]);
     assert_eq!((raised[3].success, &raised[3].outcome), (true, &answer));
-    println!("APPROVED_DIFFERENCE aquarius_calculator {TEST} #3 {METHOD} {left:?} {right:?}");
-    compare_trace("aquarius_calculator", TEST, &a, &b, strict)
+    let mut approved = Row::new(
+        "aquarius_calculator",
+        TEST,
+        3,
+        &x,
+        y.implementation.as_ref().unwrap(),
+        Costs {
+            soro: left,
+            sdk: right,
+        },
+    );
+    approved.disposition = Disposition::ApprovedDifference;
+    let mut comparison = compare_trace("aquarius_calculator", TEST, &a, &b, strict);
+    // Preserve the real ordinal of the read after the approved call.
+    for row in &mut comparison.0 {
+        if row.ordinal >= 3 {
+            row.ordinal += 1;
+        }
+    }
+    let position = comparison.0.partition_point(|row| row.ordinal < 3);
+    comparison.0.insert(position, approved);
+    comparison
 }
 
 fn u256(n: u128) -> ScVal {

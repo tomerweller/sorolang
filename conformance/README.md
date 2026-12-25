@@ -43,8 +43,8 @@ It excludes every custom section (ID 0), counting the ID, length, name and
 payload toward custom bytes. This includes `contractspecv0`, `contractenvmetav0`,
 `contractmetav0`, `name` and `producers`. Core is not a deployable artifact.
 Each pair must fit within the Rust byte count for **both** metrics, including
-cases outside the medians. AMM and protocol comparisons print `WASM_BYTES`
-with both sizes and digests for each invocation artifact and build profile.
+cases outside the medians. AMM and protocol inventories record both sizes
+and digests for each invocation artifact and build profile.
 Host comparisons always use complete modules.
 
 The optimized Rust logging example checks the symbol but omits the diagnostic.
@@ -118,8 +118,33 @@ The [site data](status.json) retains each entry point's highest Soro/Rust CPU
 ratio. To see individual calls after replay, run:
 
 ```sh
-cargo test --locked --lib paired_invocations -- --ignored --nocapture
+SORO_METER_EVIDENCE=target/native-costs.jsonl \
+  cargo test --locked --lib paired_invocations -- --ignored
+python3 conformance/paired.py native target/native-costs.jsonl --details
 ```
+
+`SORO_METER_EVIDENCE` selects a fresh output file per test command. The
+[paired meter](../src/test_runner/meter/evidence.rs) writes version 1 JSONL
+in suite and scenario order, independent of worker scheduling. Each line
+has a `version`, zero-based `sequence` and `kind`:
+
+- `inventory` identifies the profile, strict mode, filters and ordered
+  modules. It records both protocols and SHA-256 hashes, companion
+  implementations, AMM and protocol sizes and any isolated linker probes.
+- `call` identifies the case, scenario, ordinal, deployment flag, method
+  and both active implementations. It includes `costs.soro`, `costs.sdk`,
+  any callback envelope or factory child, and the disposition. `CPU_ONLY`
+  identifies the default comparison. Strict comparisons count `EXACT` and
+  `APPROVED_DIFFERENCE` separately. The latter retain their real ordinals.
+- `summary` closes each profile after the Rust checks. A failed run may
+  leave a partial journal. Require both a successful test process and
+  validation with the appropriate inventory checker.
+
+The [reader](paired.py) checks framing, types, inventories, ordinals,
+implementations, individual costs and totals before reporting. Console
+output is for people. These journals cover costs and inventory; the host
+comparisons and dedicated [decision checks](PARITY.md) remain required for
+inputs, outcomes, effects and rollback.
 
 Before running strict OpenZeppelin comparisons, build the separate Votes
 package reference with `python3 conformance/votes.py`. The package tests call
@@ -134,9 +159,9 @@ implementation and the actual destination on each host before pairing the
 upgrade argument, matching authorization and code-expiry key. All other
 bytes and live-until ledgers must compare exactly.
 
-For `modular_account`, strict `PROBE` lines measure the entire call to the
+For `modular_account`, the strict `probe` field measures the entire call to the
 shared `Probe.protected` fixture, including delegated authorization.
-`PAIRED __check_auth` rows measure the selected account callback inside it.
+The `__check_auth` costs measure the selected account callback inside it.
 Both costs are gated independently; they overlap and must not be added.
 The host's detailed invocation tree must show exactly one direct callback
 at the account address. The approving delegate's `contexts` getter is an
@@ -211,7 +236,7 @@ Paired runs reject these incomplete measurements before resetting counters,
 even when a test expects the call to fail. An ordinary contract budget
 rejection with complete observations remains eligible for comparison.
 
-Strict `PAIRED` (method) and `CONSTRUCTOR` lines append Soro and reference vectors: instructions, memory
+Each call records Soro and reference vectors: instructions, memory
 bytes, disk reads, memory reads, writes, disk read bytes, write bytes, event
 bytes, persistent rent ledger-bytes and bumps, temporary rent ledger-bytes
 and bumps, estimated total fee, persistent rent, temporary rent and persistent
@@ -373,9 +398,10 @@ are `reference.wasm` (legacy), `first.wasm` and `second.wasm`.
 Run all three Soroswap inventories with the same strict checks as CI:
 
 ```sh
-set -o pipefail
-SORO_STRICT_PARITY=1 SORO_METER_CASE=soroswap_ cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap.log
-cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap-trades.log
+SORO_STRICT_PARITY=1 SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE=target/soroswap.jsonl \
+  cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored
+SORO_TRADE_EVIDENCE=target/soroswap-trades.jsonl \
+  cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored
 python3 conformance/check_soroswap.py
 ```
 
@@ -385,6 +411,8 @@ undeclared `_` linker export on isolated hosts. Only the pinned library
 (SDK 22.0.3) and four other Soroswap builds (SDK 20.2.0) qualify for this
 check. Each operation must meet each inventory's resource limits. The
 router round trip also uses all three sets of dependency binaries.
+Its separate version 1 JSONL records each profile, side, physical pair
+hash and child count in order after the host checks pass.
 
 The `soroswap-costs` CI artifact records the source and upstream revisions,
 each deployed implementation hash, the raw child identities and expiries,
@@ -417,7 +445,9 @@ same Soro code on both hosts. Set `SORO_METER_CASE=aquarius_pool` to filter
 the paired run. The default run reports CPU differences. CI also runs:
 
 ```sh
-SORO_STRICT_PARITY=1 SORO_METER_CASE=aquarius_ cargo test --locked --release --lib amm_invocations -- --ignored --nocapture
+SORO_STRICT_PARITY=1 SORO_METER_CASE=aquarius_ SORO_METER_EVIDENCE=target/aquarius.jsonl \
+  cargo test --locked --release --lib amm_invocations -- --ignored
+python3 conformance/paired.py aquarius target/aquarius.jsonl
 ```
 
 The strict run checks all ten pinned binaries, compares raw function
@@ -450,7 +480,7 @@ python3 conformance/protocol_replay.py
 The paired runner compares each public invocation in the adjacent scenarios
 against Rust WASM, including returned values or failures, events, authorization
 trees, upgrades, child storage, durability and expiry. Dependencies are held
-fixed. Each `PAIRED` line ends with the Soro and Rust CPU counts. These
+fixed. The first counter in each vector gives the CPU count. These
 reference builds are separate from the optimized Stellar benchmark series.
 
 The Governor references use `soroban-sdk` 20.5.0, which exports a linker
@@ -468,19 +498,18 @@ To reproduce the strict Governor check against
 [`a2ac6de81055be5bd13e31f922c9546309bfdb8a`](https://github.com/script3/soroban-governor/tree/a2ac6de81055be5bd13e31f922c9546309bfdb8a):
 
 ```sh
-set -o pipefail
 python3 conformance/protocols.py governor
-SORO_STRICT_PARITY=1 SORO_METER_CASE=governor_ cargo test --locked --lib \
-  protocol_invocations -- --ignored --nocapture | tee target/governor.log
-python3 conformance/governor.py target/governor.log
+SORO_STRICT_PARITY=1 SORO_METER_CASE=governor_ SORO_METER_EVIDENCE=target/governor.jsonl \
+  cargo test --locked --lib protocol_invocations -- --ignored
+python3 conformance/governor.py target/governor.jsonl
 python3 conformance/protocol_replay.py governor
 ```
 
 The [call inventory](governor.py) checks seven deployments and 63 method
 calls, including rejected operations, a nested treasury transfer and a WASM
 upgrade. Five isolated `_` probes must fail with `WasmVm(UnexpectedSize)`
-without changing state. CI retains the full log as `governor-costs`.
-Each strict row ends with two vectors (Soro, then SDK): instructions, memory
+without changing state. CI retains the journal as `governor-costs`.
+Each strict row includes two vectors (Soro, then SDK): instructions, memory
 bytes, disk reads, memory reads, writes, disk bytes read, bytes written,
 event bytes, persistent ledger-bytes and bumps, temporary ledger-bytes and
 bumps, total fee, persistent rent, temporary rent and persistent rent divided
@@ -495,8 +524,9 @@ Reflector also runs in strict mode against the optimized Pulse and Beam
 WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`:
 
 ```sh
-SORO_STRICT_PARITY=1 SORO_METER_CASE=reflector cargo test --locked --release \
-  --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture
+SORO_STRICT_PARITY=1 SORO_METER_CASE=reflector SORO_METER_EVIDENCE=target/reflector-costs.jsonl \
+  cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored
+python3 conformance/paired.py reflector target/reflector-costs.jsonl
 ```
 
 The `reflector-costs` CI artifact includes 49 constructors and
@@ -649,8 +679,9 @@ python3 conformance/replay.py oz
 python3 conformance/oz_selector_checks.py
 python3 conformance/oz_gate.py
 python3 conformance/votes.py
-SORO_STRICT_PARITY=1 SORO_METER_CASE=examples/ RUST_TEST_THREADS=1 \
+SORO_STRICT_PARITY=1 SORO_METER_CASE=examples/ SORO_METER_EVIDENCE=target/oz-paired.jsonl RUST_TEST_THREADS=1 \
   cargo test --locked -j2 --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture --test-threads=1
+python3 conformance/paired.py oz target/oz-paired.jsonl
 ```
 
 Replay runs five example tests and ten package tests on the native SDK,

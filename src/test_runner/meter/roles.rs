@@ -28,7 +28,6 @@ impl Package {
             hash,
             include_str!("../../../conformance/votes.sha256").trim()
         );
-        println!("REFERENCE {VOTES} sha256={hash}");
         if let Err(message) = abi::check(VOTES, &soro, &sdk, &hash, root, protocol) {
             gaps.push(format!("{VOTES}: {message}"));
         }
