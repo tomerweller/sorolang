@@ -450,15 +450,7 @@ impl Lower<'_> {
             B::Project(index) => {
                 // A host tuple is a vector. Check its arity and all fields,
                 // including those the caller does not project.
-                let fields: Vec<String> = if let crate::ir::Shape::Tuple(fs) = &a[0].ty().shape {
-                    fs.iter().map(|t| t.as_str().into()).collect()
-                } else if let Some(Schema::Tuple(fs)) =
-                    self.contract.schemas.get(a[0].ty().as_str())
-                {
-                    fs.clone()
-                } else {
-                    unreachable!()
-                };
+                let fields = a[0].ty().tuple_fields(self.contract).unwrap();
                 let v = self.slot();
                 self.expr(&a[0])?;
                 self.push(I::LocalTee(v));
@@ -641,12 +633,12 @@ impl Lower<'_> {
                 if self.protocol < 28 {
                     self.host("sparse_map_unpack_to_linear_memory");
                 }
-                let name = a[0].ty().as_str().to_owned();
+                let name = a[0].ty().as_str();
                 let index = self
                     .contract
                     .records
                     .keys()
-                    .position(|n| n == &name)
+                    .position(|n| n == name)
                     .unwrap();
                 self.expr(&a[0])?;
                 let source = match self.ops.last() {
@@ -658,11 +650,11 @@ impl Lower<'_> {
                     }
                     _ => None,
                 };
-                let nested = self.contract.records[&name]
+                let nested = self.contract.records[name]
                     .iter()
                     .any(|(_, ty)| self.needs_validator(ty));
-                let simple = self.simple_record(&name);
-                self.validate_argument(&name);
+                let simple = self.simple_record(a[0].ty());
+                self.validate_argument(a[0].ty());
                 if (nested || simple)
                     && let Some(slot) = source
                 {
@@ -675,7 +667,7 @@ impl Lower<'_> {
                 }
                 self.push(I::I64Const(2));
                 if let Some(slot) = source {
-                    let mut fields = self.contract.records[&name].iter().collect::<Vec<_>>();
+                    let mut fields = self.contract.records[name].iter().collect::<Vec<_>>();
                     fields.sort();
                     for (i, (field, _)) in fields.into_iter().enumerate() {
                         let key = (slot, field.clone());

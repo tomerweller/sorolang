@@ -130,7 +130,7 @@ impl Test<'_> {
                 let mut data = std::vec::Vec::new();
                 for (i, ((field, ty), arg)) in event.fields.iter().zip(&e.args).enumerate() {
                     let value = self.eval(arg, false)?;
-                    if !matches_type(self.schema, &value, &ty.as_str().into()) {
+                    if !matches_type(self.schema, &value, ty) {
                         return Err(format!(
                             "expected {} for {name}.{field}",
                             crate::ir::source_name(ty)
@@ -354,7 +354,7 @@ impl Test<'_> {
                 || args
                     .iter()
                     .zip(&slot.indices)
-                    .any(|(v, t)| !matches_type(self.schema, v, &t.as_str().into()))
+                    .any(|(v, t)| !matches_type(self.schema, v, t))
             {
                 return Err(format!("invalid indices for {name}"));
             }
@@ -365,7 +365,7 @@ impl Test<'_> {
             ];
             op = helper::read;
             if let Some(value) = value {
-                if !matches_type(self.schema, &value, &slot.ty.as_str().into()) {
+                if !matches_type(self.schema, &value, &slot.ty) {
                     return Err(format!(
                         "expected {} for {name}",
                         crate::ir::source_name(&slot.ty)
@@ -376,6 +376,7 @@ impl Test<'_> {
             }
         }
         let mut result_type = None;
+        let unit;
         if let Some(name) = op
             .strip_prefix("@mock:call:")
             .or_else(|| op.strip_prefix("call:"))
@@ -395,17 +396,18 @@ impl Test<'_> {
                 || args
                     .iter()
                     .zip(&f.params)
-                    .any(|(v, (_, t))| !matches_type(self.schema, v, &t.as_str().into()))
+                    .any(|(v, (_, t))| !matches_type(self.schema, v, t))
             {
                 return Err(format!("invalid arguments for {name}"));
             }
             let ty = if f.output == "void" {
-                "Unit"
+                unit = "Unit".into();
+                &unit
             } else {
                 &f.output
             };
             if let Some(v) = response {
-                if !matches_type(self.schema, &v, &ty.into()) {
+                if !matches_type(self.schema, &v, ty) {
                     return Err(format!(
                         "expected {} from {name}",
                         crate::ir::source_name(ty)
@@ -923,7 +925,7 @@ impl Test<'_> {
                 let v = self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)?;
                 if !catch
                     && let Some(ty) = result_type
-                    && !matches_type(self.schema, &v, &ty.into())
+                    && !matches_type(self.schema, &v, ty)
                 {
                     return Err(format!(
                         "expected {} from interface call",

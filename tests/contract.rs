@@ -75,6 +75,50 @@ fn published_storage_types_reach_xdr_without_changing_code() {
 }
 
 #[test]
+fn nested_collection_signatures_preserve_wire_types_and_reachable_definitions() {
+    use ScSpecTypeDef as T;
+    let source = r#"contract Catalog {
+        struct Key { id: Bytes3 }
+        struct Row { data: Any }
+        struct Unused { data: Any }
+        pub view fn echo(x: [(Key, u32): [(Row,)?]]) -> [(Key, u32): [(Row,)?]] {
+            return x
+        }
+    }"#;
+    let wasm = soro::compile(source).unwrap();
+    let mut entries = soroban_spec::read::from_wasm(&wasm).unwrap();
+    entries.sort();
+    let [
+        ScSpecEntry::FunctionV0(f),
+        ScSpecEntry::UdtStructV0(key),
+        ScSpecEntry::UdtStructV0(row),
+    ] = entries.as_slice()
+    else {
+        panic!("unexpected spec entries: {entries:?}")
+    };
+    assert_eq!(key.name.as_slice(), b"Key");
+    assert!(matches!(&key.fields[0].type_, T::BytesN(b) if b.n == 3));
+    assert_eq!(row.name.as_slice(), b"Row");
+    assert_eq!(row.fields[0].type_, T::Val);
+    assert_eq!(f.inputs[0].type_, f.outputs[0]);
+    let T::Map(map) = &f.outputs[0] else { panic!() };
+    let T::Tuple(pair) = &*map.key_type else {
+        panic!()
+    };
+    assert!(matches!(pair.value_types.as_slice(), [T::Udt(k), T::U32] if k.name == key.name));
+    let T::Vec(items) = &*map.value_type else {
+        panic!()
+    };
+    let T::Option(item) = &*items.element_type else {
+        panic!()
+    };
+    let T::Tuple(single) = &*item.value_type else {
+        panic!()
+    };
+    assert!(matches!(single.value_types.as_slice(), [T::Udt(r)] if r.name == row.name));
+}
+
+#[test]
 fn vector_concat_preserves_order_aliases_and_element_boundaries() {
     let source = r#"
     contract Join {

@@ -1,14 +1,16 @@
 use super::*;
 
-// Keep the internal spelling for symbols, proof reports and ABI emission.
-// Type equality and collection operations use the checked structure.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// Keep the canonical spelling for symbols, proof reports and lock serialization.
+// Only the constructors below build it; consumers traverse the shape.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[serde(transparent)]
 pub struct Type {
     name: String,
+    #[serde(skip)]
     pub shape: Shape,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Shape {
     Atom,
     Fixed(u32),
@@ -20,26 +22,50 @@ pub enum Shape {
 
 impl From<&str> for Type {
     fn from(name: &str) -> Self {
-        let shape = if let Some(t) = element(name) {
-            Shape::Vector(Box::new(t.into()))
-        } else if let Some(t) = option_inner(name) {
-            Shape::Optional(Box::new(t.into()))
-        } else if let Some((k, v)) = map_types(name) {
-            Shape::Map(Box::new(k.into()), Box::new(v.into()))
-        } else if let Some(fields) = tuple_fields(name) {
-            Shape::Tuple(fields.map(Type::from).collect())
-        } else if let Some(n) = byte_length(name) {
-            Shape::Fixed(n)
-        } else {
-            Shape::Atom
-        };
-        Self {
-            name: name.into(),
-            shape,
-        }
+        Self::named(name.into())
     }
 }
 impl Type {
+    pub fn named(name: String) -> Self {
+        debug_assert!(!name.contains('<'), "use a collection constructor");
+        Self {
+            shape: byte_length(&name).map_or(Shape::Atom, Shape::Fixed),
+            name,
+        }
+    }
+    pub fn fixed(n: u32) -> Self {
+        Self {
+            name: format!("Bytes{n}"),
+            shape: Shape::Fixed(n),
+        }
+    }
+    pub fn map(key: Type, value: Type) -> Self {
+        Self {
+            name: format!("Map<{key},{value}>"),
+            shape: Shape::Map(Box::new(key), Box::new(value)),
+        }
+    }
+    pub fn children(&self) -> impl Iterator<Item = &Type> {
+        let (first, rest): (Option<&Type>, &[Type]) = match &self.shape {
+            Shape::Atom | Shape::Fixed(_) => (None, &[]),
+            Shape::Vector(item) | Shape::Optional(item) => (Some(item), &[]),
+            Shape::Map(key, value) => (Some(key), std::slice::from_ref(value)),
+            Shape::Tuple(fields) => (None, fields),
+        };
+        first.into_iter().chain(rest)
+    }
+    pub fn depth(&self) -> u8 {
+        self.children().map(Type::depth).max().unwrap_or(0) + 1
+    }
+    pub fn tuple_fields<'a>(&'a self, c: &'a Contract) -> Option<&'a [Type]> {
+        match &self.shape {
+            Shape::Tuple(fields) => Some(fields),
+            Shape::Atom if let Some(Schema::Tuple(fields)) = c.schemas.get(self.as_str()) => {
+                Some(fields)
+            }
+            _ => None,
+        }
+    }
     pub fn as_str(&self) -> &str {
         &self.name
     }
@@ -79,7 +105,7 @@ impl Type {
     pub fn valid(&self, c: &Contract) -> bool {
         match &self.shape {
             Shape::Atom => {
-                builtin_type(&self.name)
+                builtin_atom(&self.name)
                     || c.records.contains_key(&self.name)
                     || c.enums.contains_key(&self.name)
                     || c.schemas.contains_key(&self.name)
@@ -108,62 +134,36 @@ impl std::fmt::Display for Type {
         f.write_str(self.as_str())
     }
 }
+impl PartialEq<str> for Type {
+    fn eq(&self, other: &str) -> bool {
+        self.name == other
+    }
+}
 impl PartialEq<&str> for Type {
     fn eq(&self, other: &&str) -> bool {
         self.name == *other
     }
 }
-pub fn byte_length(t: &str) -> Option<u32> {
+fn byte_length(t: &str) -> Option<u32> {
     let raw = t.strip_prefix("Bytes")?;
     let len = raw.parse::<u32>().ok()?;
     (raw == len.to_string()).then_some(len)
 }
-pub fn map_types(t: &str) -> Option<(&str, &str)> {
-    t.strip_prefix("Map<")?
-        .strip_suffix('>')?
-        .split_once(separator())
-}
-pub fn element(t: &str) -> Option<&str> {
-    t.strip_prefix("Vec<")?.strip_suffix('>')
-}
-pub fn option_inner(t: &str) -> Option<&str> {
-    t.strip_prefix("Option<")?.strip_suffix('>')
-}
-// Ignore commas inside nested type arguments.
-fn separator() -> impl FnMut(char) -> bool {
-    let mut depth = 0;
-    move |ch| {
-        match ch {
-            '<' => depth += 1,
-            '>' => depth -= 1,
-            _ => {}
-        }
-        ch == ',' && depth == 0
-    }
-}
-pub fn tuple_fields(t: &str) -> Option<impl Iterator<Item = &str>> {
-    let fields = t.strip_prefix("Tuple<")?.strip_suffix('>')?;
-    Some(fields.split(separator()).filter(|field| !field.is_empty()))
-}
-
 // Render the source spelling only at user-facing boundaries.
-pub(crate) fn source_name(t: &str) -> String {
-    if let Some(item) = element(t) {
-        format!("[{}]", source_name(item))
-    } else if let Some((k, v)) = map_types(t) {
-        format!("[{}: {}]", source_name(k), source_name(v))
-    } else if let Some(item) = option_inner(t) {
-        format!("{}?", source_name(item))
-    } else if let Some(items) = tuple_fields(t) {
-        let fields = items.map(source_name).collect::<Vec<_>>();
-        match fields.as_slice() {
-            [one] => format!("({one},)"),
-            _ => format!("({})", fields.join(", ")),
+pub(crate) fn source_name(t: &Type) -> String {
+    match &t.shape {
+        Shape::Vector(item) => format!("[{}]", source_name(item)),
+        Shape::Map(k, v) => format!("[{}: {}]", source_name(k), source_name(v)),
+        Shape::Optional(item) => format!("{}?", source_name(item)),
+        Shape::Tuple(items) => {
+            let fields = items.iter().map(source_name).collect::<Vec<_>>();
+            match fields.as_slice() {
+                [one] => format!("({one},)"),
+                _ => format!("({})", fields.join(", ")),
+            }
         }
-    } else if t == "Val" {
-        "Any".into()
-    } else {
-        t.into()
+        Shape::Atom if t == "Val" => "Any".into(),
+        _ => t.to_string(),
     }
 }
 pub(crate) fn reserved(n: &str) -> bool {
@@ -207,13 +207,12 @@ pub fn integer(t: &str) -> bool {
 }
 
 pub fn builtin_type(t: &str) -> bool {
+    builtin_atom(t) || byte_length(t).is_some()
+}
+fn builtin_atom(t: &str) -> bool {
     integer(t)
         || matches!(
             t,
             "bool" | "Address" | "Symbol" | "String" | "MuxedAddress" | "Unit" | "Bytes" | "Val"
         )
-        || byte_length(t).is_some()
-}
-pub(super) fn valid_type(c: &Contract, t: &str) -> bool {
-    Type::from(t).valid(c)
 }

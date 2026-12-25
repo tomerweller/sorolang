@@ -1,7 +1,7 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Kind, Op as B, Typed, integer},
+    ir::{Kind, Op as B, Type, Typed, integer},
     spec::{RuleValue, Scenario, Term},
     syntax::{Contract, Expr, Func, RuleGoal, RuleStep, Stmt, StmtKind, single_return, statements},
 };
@@ -295,7 +295,7 @@ pub struct Guarantees {
     /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
     // Include the physical ledger schema even when the displayed term uses a getter.
-    storage_schema: Vec<(String, String, i64, Vec<String>, String)>,
+    storage_schema: Vec<(String, String, i64, Vec<Type>, Type)>,
     /// Module-boundary policy guard guarantees.
     pub policies: Vec<PolicyGuarantee>,
     /// Contract-wide invariants (explicit, standard, and inferred).
@@ -1157,12 +1157,17 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                 unique.push(claim);
             }
         }
+        let params = f
+            .params
+            .iter()
+            .map(|(name, ty)| (name.clone(), ty.to_string()))
+            .collect::<Vec<_>>();
         let mut runtime_reasons = BTreeMap::new();
         for claim in &unique {
             if claim.origin != ClaimOrigin::Explicit
                 && claim.channel() == Channel::Formal
                 && let Err(why) =
-                    crate::certora::support::method_support(c, &f.params, &f.output, claim)
+                    crate::certora::support::method_support(c, &params, &f.output, claim)
             {
                 runtime_reasons.insert(claim.text.clone(), why);
             }
@@ -1171,8 +1176,8 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
             f.name.clone(),
             MethodGuarantees {
                 runtime_reasons,
-                params: f.params.clone(),
-                output: f.output.clone(),
+                params,
+                output: f.output.to_string(),
                 claims: unique,
                 denial_auth,
                 partial,
@@ -1317,7 +1322,7 @@ fn checked_in_lock_digests_match_current_obligations() {
         }
         count
     }
-    assert!(check(Path::new("examples")) > 0);
+    assert!(check(Path::new("examples")) >= 7);
 }
 
 #[test]

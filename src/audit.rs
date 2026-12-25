@@ -596,7 +596,11 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
             baseline,
             "    {class} {}[{}]: {} key {:?}",
             st.path,
-            st.indices.join(", "),
+            st.indices
+                .iter()
+                .map(|ty| ty.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
             st.ty,
             st.key
         )

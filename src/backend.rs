@@ -1,4 +1,8 @@
-use crate::{Result, syntax::*};
+use crate::{
+    Result,
+    ir::{Shape, Type},
+    syntax::*,
+};
 use soroban_env_common::{meta, xdr::*};
 use std::collections::BTreeMap;
 use wasm_encoder::{Instruction as I, ValType::I64, *};
@@ -73,7 +77,7 @@ struct Memory {
 struct Lower<'a> {
     protocol: u32,
     contract: &'a Contract,
-    validators: &'a mut Vec<String>,
+    validators: &'a mut Vec<Type>,
     /// Build host aggregates from linear memory. The module has some anyway.
     bulk: bool,
     bulk_records: bool,
@@ -167,9 +171,10 @@ impl Lower<'_> {
     fn trap_if(&mut self) {
         self.seq([I::If(BlockType::Empty), I::Unreachable, I::End])
     }
-    fn validate(&mut self, t: &str) {
+    fn validate(&mut self, ty: &Type) {
+        let t = ty.as_str();
         match t {
-            _ if t.starts_with("Option<") => {
+            _ if let Shape::Optional(inner) = &ty.shape => {
                 let tmp = self.slot();
                 self.seq([
                     I::LocalTee(tmp),
@@ -178,11 +183,11 @@ impl Lower<'_> {
                     I::If(BlockType::Empty),
                     I::LocalGet(tmp),
                 ]);
-                self.validate(&t[7..t.len() - 1]);
+                self.validate(inner);
                 self.push(I::End);
                 return;
             }
-            name if crate::ir::map_types(name).is_some() => self.tags(76, 76),
+            _ if matches!(ty.shape, Shape::Map(..)) => self.tags(76, 76),
             "Bytes" => self.tags(72, 72),
             "Val" => {
                 self.push(I::Drop);
@@ -191,14 +196,10 @@ impl Lower<'_> {
             "i32" => self.seq([I::I32WrapI64, I::I32Const(5), I::I32Ne]),
             "u64" => self.tags(6, 64),
             "Unit" => self.seq([I::I64Const(2), I::I64Ne]),
-            _ if t.starts_with("Tuple<") => self.tags(75, 75),
-            _ if crate::ir::element(t).is_some() => self.tags(75, 75),
-            _ if crate::ir::byte_length(t).is_some() => {
+            _ if matches!(ty.shape, Shape::Tuple(_) | Shape::Vector(_)) => self.tags(75, 75),
+            _ if let Shape::Fixed(n) = ty.shape => {
                 self.host("bytes_len");
-                self.seq([
-                    I::I64Const(((crate::ir::byte_length(t).unwrap() as i64) << 32) | 4),
-                    I::I64Ne,
-                ])
+                self.seq([I::I64Const(((n as i64) << 32) | 4), I::I64Ne])
             }
             "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
@@ -731,7 +732,7 @@ impl Lower<'_> {
             if f.public {
                 self.push(I::LocalGet(i));
                 if self.bulk_records
-                    && let Some(fields) = self.contract.records.get(t)
+                    && let Some(fields) = self.contract.records.get(t.as_str())
                 {
                     self.validate(t);
                     self.unpack(fields, data::Unpack::Parameter(i));
@@ -1041,9 +1042,12 @@ fn emit_module(
     // This can eliminate map_new, map_put and long-symbol imports, whose
     // instantiation costs apply even to calls that never touch a record.
     let bulk_records = choices.bulk_records
-        && c.functions
-            .iter()
-            .any(|f| f.public && f.params.iter().any(|(_, t)| c.records.contains_key(t)));
+        && c.functions.iter().any(|f| {
+            f.public
+                && f.params
+                    .iter()
+                    .any(|(_, t)| c.records.contains_key(t.as_str()))
+        });
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut functions = FunctionSection::new();

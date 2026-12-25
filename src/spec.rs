@@ -1,6 +1,10 @@
 //! Pure specification expressions. No executable Expr, implicit narrowing,
 //! host calls or effects survive this boundary.
-use crate::{Result, ir::integer, syntax::*};
+use crate::{
+    Result,
+    ir::{Type, integer},
+    syntax::*,
+};
 use std::{borrow::Cow, collections::BTreeMap};
 
 /// A getter may renew the entry it returns, which never changes the value:
@@ -107,7 +111,7 @@ fn sort(t: &str, at: usize) -> Result<Sort> {
     }
 }
 
-pub type Scenario = ProofRule<Term, RuleValue>;
+pub type Scenario = ProofRule<Term, RuleValue, Type>;
 
 /// Values evaluated at a particular point in a rule, never in host specs.
 #[derive(Clone, Debug, serde::Serialize)]
@@ -166,7 +170,7 @@ struct Context<'a> {
 }
 
 impl Context<'_> {
-    fn inferred_type(&self, e: &Expr) -> Result<String> {
+    fn inferred_type(&self, e: &Expr) -> Result<Type> {
         let scope = self.method.unwrap();
         let ambiguous = || {
             (
@@ -209,9 +213,7 @@ impl Context<'_> {
                     .trim_start_matches('-')
                     .starts_with(|c: char| c.is_ascii_digit()) =>
             {
-                crate::ir::integer_literal(op, e.at)?
-                    .map(|t| t.to_string())
-                    .ok_or_else(ambiguous)
+                crate::ir::integer_literal(op, e.at)?.ok_or_else(ambiguous)
             }
             _ => self
                 .contract
@@ -222,7 +224,7 @@ impl Context<'_> {
                 .ok_or_else(ambiguous),
         }
     }
-    fn rule_argument(&self, arg: &Expr, ty: &str) -> Result<RuleValue> {
+    fn rule_argument(&self, arg: &Expr, ty: &Type) -> Result<RuleValue> {
         // A direct Address binding is already a valid MuxedAddress Val
         // (tag 77). Keep storage keys and local initializers exact-typed.
         if ty == "MuxedAddress"
@@ -234,12 +236,12 @@ impl Context<'_> {
                 .iter()
                 .any(|(name, actual)| *name == arg.op && actual == "Address")
         {
-            return self.rule_value(arg, "Address");
+            return self.rule_value(arg, &"Address".into());
         }
         self.rule_value(arg, ty)
     }
 
-    fn rule_value(&self, e: &Expr, ty: &str) -> Result<RuleValue> {
+    fn rule_value(&self, e: &Expr, ty: &Type) -> Result<RuleValue> {
         let mismatch = || (e.at, format!("rule value must have type {ty}"));
         let scope = self.method.unwrap();
         if let ("@wasm_low" | "@wasm_high", [arg]) = (e.op.as_str(), e.args.as_slice()) {
@@ -279,7 +281,7 @@ impl Context<'_> {
                 ));
             }
             let fallback = e.args.get(1);
-            if ty != fallback.map_or("bool", |_| field.ty.as_str()) {
+            if fallback.map_or(ty != "bool", |_| ty != &field.ty) {
                 return Err(mismatch());
             }
             let keys = key
@@ -307,8 +309,8 @@ impl Context<'_> {
         }
         let term = self.expect(e, false, sort(ty, e.at)?)?;
         let exact = match &term {
-            Term::Result => scope.output == ty,
-            Term::Read { name, .. } => self.contract.storage[name].ty == ty,
+            Term::Result => &scope.output == ty,
+            Term::Read { name, .. } => &self.contract.storage[name].ty == ty,
             Term::Literal(n) if integer(ty) => {
                 let suffix = self
                     .contract
@@ -317,8 +319,8 @@ impl Context<'_> {
                     .unwrap_or(&e.op)
                     .strip_prefix(n)
                     .unwrap_or("");
-                (suffix.is_empty() || suffix == ty)
-                    && match ty {
+                (suffix.is_empty() || suffix == ty.as_str())
+                    && match ty.as_str() {
                         "u32" => n.parse::<u32>().is_ok(),
                         "i32" => n.parse::<i32>().is_ok(),
                         "u64" => n.parse::<u64>().is_ok(),
@@ -517,11 +519,15 @@ impl Context<'_> {
                     || self
                         .method
                         .is_some_and(|m| m.params.iter().any(|(p, _)| p == storage))
-                    || !self.contract.records.get(&slot.ty).is_some_and(|fields| {
-                        fields
-                            .iter()
-                            .any(|(name, ty)| name == field && ty == "Address")
-                    })
+                    || !self
+                        .contract
+                        .records
+                        .get(slot.ty.as_str())
+                        .is_some_and(|fields| {
+                            fields
+                                .iter()
+                                .any(|(name, ty)| name == field && ty == "Address")
+                        })
                 {
                     return Err((
                         at,
@@ -642,6 +648,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         op: "@total_supply".into(),
         args: vec![],
         at: transfer.at,
+        annotation: None,
         info: None,
     };
     let supply = |old| ctx.expect(&getter, old, Sort::Int).ok().map(Box::new);
@@ -703,9 +710,11 @@ fn fungible(c: &Contract, checked: &mut Checked) {
             op: to.clone(),
             args: vec![],
             at: mint.at,
+            annotation: None,
             info: None,
         }],
         at: mint.at,
+        annotation: None,
         info: None,
     };
     let credit = |view: &Expr| {
@@ -831,20 +840,17 @@ pub fn check(c: &Contract) -> Result<Checked> {
                     continue;
                 }
                 RuleStep::Let { name, ty, value } => {
-                    let inferred;
-                    let ty = if ty.is_empty() {
-                        inferred = ctx.inferred_type(value)?;
-                        &inferred
-                    } else {
-                        ty
+                    let ty = match ty {
+                        Some(ty) => ty.clone(),
+                        None => ctx.inferred_type(value)?,
                     };
-                    let value = ctx.rule_value(value, ty)?;
+                    let value = ctx.rule_value(value, &ty)?;
                     steps.push(RuleStep::Let {
                         name: name.clone(),
                         ty: ty.clone(),
                         value,
                     });
-                    scope.params.push((name.clone(), ty.clone()));
+                    scope.params.push((name.clone(), ty));
                     continue;
                 }
                 RuleStep::Call {

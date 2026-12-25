@@ -1,4 +1,7 @@
-use crate::Result;
+use crate::{
+    Result,
+    ir::{Shape, Type},
+};
 use soroban_env_common::xdr::{SC_SPEC_DOC_LIMIT, StringM};
 use std::collections::BTreeMap;
 mod declarations;
@@ -27,7 +30,7 @@ pub enum EventFormat {
 pub struct Event {
     pub at: usize,
     pub prefix: Vec<String>,
-    pub fields: Vec<(String, String)>,
+    pub fields: Vec<(String, Type)>,
     pub topics: usize,
     pub format: EventFormat,
 }
@@ -46,6 +49,8 @@ pub struct Expr {
     pub op: String,
     pub args: Vec<Expr>,
     pub at: usize,
+    // Casts, contextual literals and test bindings carry a type before checking.
+    pub annotation: Option<Box<Type>>,
     pub info: Option<crate::ir::Info>,
 }
 
@@ -59,7 +64,7 @@ pub struct Stmt {
 pub enum StmtKind {
     Let {
         name: String,
-        annotation: Option<String>,
+        annotation: Option<Type>,
         value: Expr,
     },
     Discard(Expr),
@@ -193,8 +198,8 @@ pub struct Func {
     pub public: bool,
     pub view: bool,
     pub imported: bool,
-    pub params: Vec<(String, String)>,
-    pub output: String,
+    pub params: Vec<(String, Type)>,
+    pub output: Type,
     pub throws: Option<Throws>,
     pub tuple_success: bool,
     pub body: Vec<Stmt>,
@@ -227,33 +232,33 @@ pub fn valid_storage_key(key: &str) -> bool {
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub enum RuleStep<V> {
+pub enum RuleStep<V, Binding> {
     Assume(V),
     Symbolic {
         name: String,
-        ty: String,
+        ty: Type,
     },
     Let {
         name: String,
-        ty: String,
+        ty: Binding,
         value: V,
     },
     Call {
         binding: Option<String>,
         #[serde(skip)]
-        annotation: Option<String>,
+        annotation: Option<Type>,
         method: String,
         args: Vec<V>,
     },
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub struct ProofRule<T, V = T> {
+pub struct ProofRule<T, V = T, Binding = Option<Type>> {
     #[serde(skip)]
     pub at: usize,
-    pub params: Vec<(String, String)>,
+    pub params: Vec<(String, Type)>,
     pub assumptions: Vec<T>,
-    pub steps: Vec<RuleStep<V>>,
+    pub steps: Vec<RuleStep<V, Binding>>,
     pub goal: RuleGoal<T>,
 }
 
@@ -274,7 +279,7 @@ pub struct Spec {
 #[derive(Default, Clone)]
 pub struct TestCase {
     pub name: String,
-    pub params: Vec<(String, String)>,
+    pub params: Vec<(String, Type)>,
     pub fixture: Option<String>,
     pub checks: Vec<Expr>,
 }
@@ -312,7 +317,7 @@ pub struct Contract {
     pub functions: Vec<Func>,
     pub interfaces: std::collections::BTreeMap<String, Func>,
     pub storage: std::collections::BTreeMap<String, Storage>,
-    pub records: std::collections::BTreeMap<String, Vec<(String, String)>>,
+    pub records: std::collections::BTreeMap<String, Vec<(String, Type)>>,
     pub enums: std::collections::BTreeMap<String, Vec<String>>,
     pub schemas: std::collections::BTreeMap<String, Schema>,
     pub errors: Errors,
@@ -414,10 +419,11 @@ impl Contract {
         self.docs.get(key).cloned().unwrap_or_default()
     }
     // Matching inspects the leading symbol without binding the payload.
-    pub fn variants(&self, name: &str) -> Option<Vec<String>> {
-        if crate::ir::option_inner(name).is_some() {
+    pub fn variants(&self, ty: &Type) -> Option<Vec<String>> {
+        if matches!(ty.shape, Shape::Optional(_)) {
             return Some(vec!["Some".into(), "None".into()]);
         }
+        let name = ty.as_str();
         match self.schemas.get(name) {
             Some(Schema::Numeric(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
             Some(Schema::Union(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
@@ -428,19 +434,16 @@ impl Contract {
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Schema {
-    Tuple(Vec<String>),
-    Union(Vec<(String, Vec<String>)>),
+    Tuple(Vec<Type>),
+    Union(Vec<(String, Vec<Type>)>),
     Numeric(Vec<(String, u32)>),
 }
 
 impl Schema {
-    pub fn types(&self) -> Vec<&str> {
+    pub fn types(&self) -> Vec<&Type> {
         match self {
-            Self::Tuple(fields) => fields.iter().map(String::as_str).collect(),
-            Self::Union(cases) => cases
-                .iter()
-                .flat_map(|(_, fields)| fields.iter().map(String::as_str))
-                .collect(),
+            Self::Tuple(fields) => fields.iter().collect(),
+            Self::Union(cases) => cases.iter().flat_map(|(_, fields)| fields.iter()).collect(),
             Self::Numeric(_) => vec![],
         }
     }
@@ -452,8 +455,8 @@ pub struct Storage {
     pub explicit_key: bool,
     pub key: String,
     pub class: i64,
-    pub indices: Vec<String>,
-    pub ty: String,
+    pub indices: Vec<Type>,
+    pub ty: Type,
     pub at: usize,
 }
 
@@ -684,22 +687,12 @@ const MAX_TYPE_DEPTH: u8 = 8;
 
 // The parser bounds recursion, but inferred types can also grow across
 // statements. In particular, (x, x) doubles the expanded type of x.
-pub fn check_type_limits(ty: &str, at: usize) -> Result<()> {
+pub fn check_type_limits(ty: &Type, at: usize) -> Result<()> {
     if ty.len() > 4096 {
         return Err((at, "expanded type exceeds 4096 bytes".into()));
     }
-    let mut depth = 0;
-    for b in ty.bytes() {
-        match b {
-            b'<' => {
-                depth += 1;
-                if depth >= MAX_TYPE_DEPTH {
-                    return Err((at, "collection type nested too deeply".into()));
-                }
-            }
-            b'>' => depth -= 1,
-            _ => {}
-        }
+    if ty.depth() > MAX_TYPE_DEPTH {
+        return Err((at, "collection type nested too deeply".into()));
     }
     Ok(())
 }
@@ -802,16 +795,16 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         Ok(s.into())
     }
-    fn item_type(&mut self, depth: u8) -> Result<String> {
+    fn item_type(&mut self, depth: u8) -> Result<Type> {
         if depth >= MAX_TYPE_DEPTH {
             return Err((self.at(), "collection type nested too deeply".into()));
         }
         let ty = if self.eat("[") {
             let first = self.item_type(depth + 1)?;
             let ty = if self.eat(":") {
-                format!("Map<{first},{}>", self.item_type(depth + 1)?)
+                Type::map(first, self.item_type(depth + 1)?)
             } else {
-                format!("Vec<{first}>")
+                first.vector()
             };
             self.need("]")?;
             ty
@@ -826,7 +819,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            format!("Tuple<{}>", fields.join(","))
+            Type::tuple(fields)
         } else {
             let at = self.at();
             let name = self.udt_name()?;
@@ -839,22 +832,18 @@ impl<'a> Parser<'a> {
                         "use `[K: V]`, `[T]`, `T?` or `(A, B)` for collection types".into(),
                     ));
                 }
-                _ => name,
+                _ => Type::named(name),
             }
         };
-        Ok(if self.eat("?") {
-            format!("Option<{ty}>")
-        } else {
-            ty
-        })
+        Ok(if self.eat("?") { ty.optional() } else { ty })
     }
-    fn type_name(&mut self) -> Result<String> {
+    fn type_name(&mut self) -> Result<Type> {
         let at = self.at();
         let ty = self.item_type(0)?;
         check_type_limits(&ty, at)?;
         Ok(ty)
     }
-    fn payload(&mut self, c: &mut Contract, owner: Option<&str>) -> Result<Vec<String>> {
+    fn payload(&mut self, c: &mut Contract, owner: Option<&str>) -> Result<Vec<Type>> {
         self.need("(")?;
         let limit = if owner.is_some() { 40 } else { 12 };
         let mut types = vec![];
@@ -881,7 +870,7 @@ impl<'a> Parser<'a> {
         self.need(")")?;
         Ok(types)
     }
-    fn params(&mut self, c: &mut Contract, owner: &str) -> Result<Vec<(String, String)>> {
+    fn params(&mut self, c: &mut Contract, owner: &str) -> Result<Vec<(String, Type)>> {
         let mut items = vec![];
         self.need("(")?;
         if !self.eat(")") {
@@ -904,7 +893,7 @@ impl<'a> Parser<'a> {
         }
         Ok(items)
     }
-    fn binding_type(&mut self) -> Result<Option<String>> {
+    fn binding_type(&mut self) -> Result<Option<Type>> {
         self.eat(":").then(|| self.type_name()).transpose()
     }
     fn test_steps(&mut self, asserted: &mut bool, depth: u8, property: bool) -> Result<Vec<Expr>> {
@@ -927,18 +916,17 @@ impl<'a> Parser<'a> {
                     op: format!("for:{index}"),
                     args,
                     at,
+                    annotation: None,
                     info: None,
                 });
                 continue;
             }
+            let mut annotation = None;
             let op = if self.eat("let") {
                 let name = self.ident()?;
-                let ty = self.binding_type()?;
+                annotation = self.binding_type()?.map(Box::new);
                 self.need("=")?;
-                match ty {
-                    Some(ty) => format!("let:{name}:{ty}"),
-                    None => format!("let:{name}"),
-                }
+                format!("let:{name}")
             } else if self.eat("assume") {
                 if !property {
                     return Err((at, "assume requires test parameters".into()));
@@ -961,6 +949,7 @@ impl<'a> Parser<'a> {
                 op,
                 at,
                 args: vec![value],
+                annotation,
                 info: None,
             };
             if expr.op == "do"
@@ -1084,9 +1073,10 @@ impl<'a> Parser<'a> {
                     self.eat(",");
                 } else {
                     args.push(Expr {
-                        op: "empty-map:$Map<Symbol,Val>".into(),
+                        op: "empty-map:".into(),
                         args: vec![],
                         at,
+                        annotation: Some(Box::new(Type::map("Symbol".into(), "Val".into()))),
                         info: None,
                     });
                 }

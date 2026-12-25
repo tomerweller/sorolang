@@ -6,6 +6,7 @@ impl Expr {
             at,
             op: op.into(),
             args,
+            annotation: None,
             info: None,
         }
     }
@@ -148,7 +149,7 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
     }
     match e.op.as_str() {
         op if op.starts_with("let:") => {
-            if let Some((_, ty)) = op[4..].split_once(':') {
+            if let Some(ty) = &e.annotation {
                 crate::ir::context(&mut e.args[0], ty);
             }
         }
@@ -169,7 +170,7 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
             for arg in &mut e.args {
                 *arg = arg.args.remove(0)
             }
-            crate::ir::context(&mut e.args[1], "u64");
+            crate::ir::context(&mut e.args[1], &"u64".into());
         }
         _ => (),
     }

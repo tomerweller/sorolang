@@ -47,6 +47,7 @@ impl Parser<'_> {
                         op: format!("..{base}"),
                         at,
                         args: vec![],
+                        annotation: None,
                         info: None,
                     });
                 } else if self
@@ -62,6 +63,7 @@ impl Parser<'_> {
                         op: format!(":{field}"),
                         at,
                         args: vec![self.expr(0)?],
+                        annotation: None,
                         info: None,
                     });
                 } else {
@@ -104,6 +106,7 @@ impl Parser<'_> {
                     op: format!("{prefix}{interface}.{method}"),
                     args,
                     at,
+                    annotation: None,
                     info: None,
                 }
             } else if self.eat("fail") {
@@ -111,6 +114,7 @@ impl Parser<'_> {
                     op: format!("fail:{}", self.failure_target()?),
                     args: vec![],
                     at,
+                    annotation: None,
                     info: None,
                 }
             } else if matches!(self.token(), "env" | "host" | "interop")
@@ -134,6 +138,7 @@ impl Parser<'_> {
                     op: format!("@{ns}::{name}"),
                     args: self.call_args(ns == "env" && name == "error")?,
                     at,
+                    annotation: None,
                     info: None,
                 }
             } else if self.storage_verb() {
@@ -179,6 +184,7 @@ impl Parser<'_> {
                                 op: "..".into(),
                                 at,
                                 args: vec![],
+                                annotation: None,
                                 info: None,
                             });
                         } else {
@@ -187,6 +193,7 @@ impl Parser<'_> {
                                     at: self.at(),
                                     op: self.ident()?,
                                     args: vec![],
+                                    annotation: None,
                                     info: None,
                                 });
                                 if self.list_end(")")? {
@@ -201,6 +208,7 @@ impl Parser<'_> {
                         op,
                         args: bindings,
                         at,
+                        annotation: None,
                         info: None,
                     });
                     if self.list_end("}")? {
@@ -211,6 +219,7 @@ impl Parser<'_> {
                     op: "match:".into(),
                     args,
                     at,
+                    annotation: None,
                     info: None,
                 }
             } else if self.eat("-") {
@@ -222,6 +231,7 @@ impl Parser<'_> {
                         op: "neg:".into(),
                         at,
                         args: vec![arg],
+                        annotation: None,
                         info: None,
                     }
                 }
@@ -230,6 +240,7 @@ impl Parser<'_> {
                     op: "!".into(),
                     args: vec![self.expr(7)?],
                     at,
+                    annotation: None,
                     info: None,
                 }
             } else if self.eat("[") {
@@ -297,6 +308,7 @@ impl Parser<'_> {
                     op,
                     args,
                     at,
+                    annotation: None,
                     info: None,
                 }
             };
@@ -343,6 +355,7 @@ impl Parser<'_> {
                     },
                     args,
                     at,
+                    annotation: None,
                     info: None,
                 };
                 continue;
@@ -376,7 +389,8 @@ impl Parser<'_> {
             self.pos += 1;
             if op == "as" {
                 let ty = self.type_name()?;
-                lhs = Expr::node(at, format!("cast:{ty}"), vec![lhs]);
+                lhs = Expr::node(at, "cast:", vec![lhs]);
+                lhs.annotation = Some(Box::new(ty));
                 continue;
             }
             let rhs = self.expr(prec + 1)?;
@@ -449,6 +463,7 @@ impl Parser<'_> {
             op: "if:".into(),
             args: vec![cond, yes, no],
             at,
+            annotation: None,
             info: None,
         })
     }

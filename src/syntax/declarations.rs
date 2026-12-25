@@ -241,7 +241,7 @@ impl Parser<'_> {
                 if self.token() != "call" {
                     steps.push(RuleStep::Let {
                         name,
-                        ty: ty.unwrap_or_default(),
+                        ty,
                         value: self.expr(0)?,
                     });
                     self.terminate()?;
@@ -273,6 +273,7 @@ impl Parser<'_> {
                 at: cond.at,
                 op: "!".into(),
                 args: vec![cond],
+                annotation: None,
                 info: None,
             }));
             self.need("{")?;
@@ -405,7 +406,7 @@ impl Parser<'_> {
 
     // Index names are local to the declaration. Validate the exact wire
     // shape here; storage operations already supply the indices in order.
-    fn indexed_key(&mut self, names: &[String], types: &[String]) -> Result<String> {
+    fn indexed_key(&mut self, names: &[String], types: &[Type]) -> Result<String> {
         let at = self.at();
         let vector = self.eat("[");
         let tag = if vector && self.token().starts_with('\'') {
@@ -744,20 +745,23 @@ impl Parser<'_> {
                 }
                 self.need("{")?;
                 let mut fields = vec![];
+                let mut variants = vec![];
                 loop {
                     let pos = self.offset();
                     let field = self.ident()?;
                     self.document(c, pos, format!("type {n}.{field}"))?;
-                    if field.len() > 30 || fields.iter().any(|(f, _)| f == &field) {
+                    if field.len() > 30
+                        || fields.iter().any(|(f, _)| f == &field)
+                        || variants.contains(&field)
+                    {
                         return Err((at, "invalid or duplicate field".into()));
                     }
-                    let t = if record {
+                    if record {
                         self.need(":")?;
-                        self.type_name()?
+                        fields.push((field, self.type_name()?));
                     } else {
-                        String::new()
-                    };
-                    fields.push((field, t));
+                        variants.push(field);
+                    }
                     if self.list_end("}")? {
                         break;
                     }
@@ -765,8 +769,7 @@ impl Parser<'_> {
                 if record {
                     c.records.insert(n, fields);
                 } else {
-                    c.enums
-                        .insert(n, fields.into_iter().map(|(f, _)| f).collect());
+                    c.enums.insert(n, variants);
                 }
                 continue;
             }

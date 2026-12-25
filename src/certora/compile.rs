@@ -1796,9 +1796,8 @@ pub(crate) fn build_bundle(
     })
 }
 
-fn type_uses_i128(ty: &str) -> bool {
-    ty.split(|ch: char| !ch.is_ascii_alphanumeric())
-        .any(|part| part == "i128")
+fn type_uses_i128(ty: &crate::ir::Type) -> bool {
+    ty == "i128" || ty.children().any(type_uses_i128)
 }
 
 fn uses_bounded_i128(c: &Contract) -> bool {
@@ -1807,7 +1806,7 @@ fn uses_bounded_i128(c: &Contract) -> bool {
         .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
         || c.storage
             .values()
-            .any(|st| type_uses_i128(&st.ty) || st.indices.iter().any(|ty| type_uses_i128(ty)))
+            .any(|st| type_uses_i128(&st.ty) || st.indices.iter().any(type_uses_i128))
         || c.records
             .values()
             .any(|fields| fields.iter().any(|(_, ty)| type_uses_i128(ty)))
@@ -2070,7 +2069,7 @@ fn build_scenario(
                 if let Some(&import) = rb.imp.symbolic_objects.get(ty.as_str()) {
                     let local = rb.local(ValType::I64);
                     rb.seq(&[I::Call(import), I::LocalSet(local)]);
-                    rb.param_vals.insert(name.clone(), (local, ty.clone()));
+                    rb.param_vals.insert(name.clone(), (local, ty.to_string()));
                 } else {
                     rb.bind_param(name, ty, fresh[name])?;
                 }
@@ -2094,7 +2093,7 @@ fn build_scenario(
                 if ty != "i128" || !rb.immediate_i128(value) {
                     rb.call_results.insert(local);
                 }
-                rb.param_vals.insert(name.clone(), (local, ty.clone()));
+                rb.param_vals.insert(name.clone(), (local, ty.to_string()));
                 continue;
             }
             RuleStep::Call {
@@ -2122,7 +2121,7 @@ fn build_scenario(
         for arg in inputs {
             rb.emit(I::LocalGet(arg));
         }
-        let output = f.output.clone();
+        let output = f.output.to_string();
         let result = rb.local(ValType::I64);
         rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
         if let Some(name) = binding {

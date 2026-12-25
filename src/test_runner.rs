@@ -159,12 +159,8 @@ fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
 // element, rather than trusting the name of the constructor or helper.
 fn matches_type(c: &syntax::Contract, v: &ScVal, ty: &crate::ir::Type) -> bool {
     use crate::ir::{Shape, Type};
-    let tuple = |items: &[ScVal], fields: &[String]| {
-        items.len() == fields.len()
-            && items
-                .iter()
-                .zip(fields)
-                .all(|(v, t)| matches_type(c, v, &Type::from(t.as_str())))
+    let tuple = |items: &[ScVal], fields: &[Type]| {
+        items.len() == fields.len() && items.iter().zip(fields).all(|(v, t)| matches_type(c, v, t))
     };
     match (&ty.shape, v) {
         (Shape::Fixed(n), ScVal::Bytes(b)) => b.len() == *n as usize,
@@ -175,10 +171,7 @@ fn matches_type(c: &syntax::Contract, v: &ScVal, ty: &crate::ir::Type) -> bool {
         (Shape::Map(k, t), ScVal::Map(Some(items))) => items
             .iter()
             .all(|e| matches_type(c, &e.key, k) && matches_type(c, &e.val, t)),
-        (Shape::Tuple(fields), ScVal::Vec(Some(items))) => {
-            items.len() == fields.len()
-                && items.iter().zip(fields).all(|(v, t)| matches_type(c, v, t))
-        }
+        (Shape::Tuple(fields), ScVal::Vec(Some(items))) => tuple(items, fields),
         (Shape::Atom, _) if ty.as_str() == "Val" || scalar_type(v) == Some(ty.as_str()) => true,
         (Shape::Atom, ScVal::Address(_)) => ty.as_str() == "MuxedAddress",
         (Shape::Atom, ScVal::Map(Some(items))) => {
@@ -187,7 +180,7 @@ fn matches_type(c: &syntax::Contract, v: &ScVal, ty: &crate::ir::Type) -> bool {
                     && fields.iter().all(|(name, t)| {
                         items.iter().any(|e| {
                             matches!(&e.key, ScVal::Symbol(s) if s.to_utf8_string_lossy()==*name)
-                                && matches_type(c, &e.val, &Type::from(t.as_str()))
+                                && matches_type(c, &e.val, t)
                         })
                     })
             })
@@ -922,16 +915,14 @@ impl<'a> Test<'a> {
             self.discarded = !ok;
         } else if s.op == "do" && v != ScVal::Void {
             return Err("unused test result; use assert, let or `_ =`".into());
-        } else if let Some(binding) = s.op.strip_prefix("let:") {
-            let (name, ty) = binding.split_once(':').unwrap_or((binding, ""));
-            if !ty.is_empty() {
-                let ty = crate::ir::Type::from(ty);
-                if !ty.valid(self.schema) || !matches_type(self.schema, &v, &ty) {
-                    return Err(format!(
-                        "expected {}, found {v:?}",
-                        crate::ir::source_name(&ty)
-                    ));
-                }
+        } else if let Some(name) = s.op.strip_prefix("let:") {
+            if let Some(ty) = &s.annotation
+                && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
+            {
+                return Err(format!(
+                    "expected {}, found {v:?}",
+                    crate::ir::source_name(ty)
+                ));
             }
             if reserved_var(name)
                 || self.schema.constants.contains_key(name)
