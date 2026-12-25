@@ -190,10 +190,20 @@ CPU report requires 3,652 calls across 528 scenarios and 395 entry points.
 It excludes deployment-only scenarios and shared fixtures, including
 the Votes facade and the v1-to-v2 upgrade; strict runs require these traces.
 `status.py` checks the native hashes against the rebuilt replay artifacts.
-The `native` command uses the published hashes in `status.json`. Strict
-upgrade scenarios must use the expected implementation on each side of
-the upgrade, and every modular account trace must include its callback
-and the surrounding probe costs.
+The [artifact checker](paired_artifacts.py) uses [published hashes](status.json)
+for standalone native, strict and supplemental Stellar and OpenZeppelin runs.
+It checks the Votes SDK facade against `votes.sha256`, the AMM and Governor
+SDKs against their marker manifests by profile, and Pulse and Beam against
+their pinned release hashes. PageBook uses the supplied SDK file.
+
+[Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites,
+the Votes facade and the protocol-26 v1 companion. The v1 entry in
+`status.json` measures Soro at protocol 28. The Soroswap router trade uses
+a separate protocol-30 pair, pinned in [its checker](check_soroswap.py).
+Verify changes to these hashes against the production sources at the listed
+protocols. Strict upgrade scenarios must use the expected implementation
+on each side of the upgrade, and every modular account trace must include
+its callback and the surrounding probe costs.
 Console output is for people. These journals cover costs and inventory; the host
 comparisons and dedicated [decision checks](PARITY.md) remain required for
 inputs, outcomes, effects and rollback.

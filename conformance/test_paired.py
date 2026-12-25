@@ -1,5 +1,6 @@
 """Negative controls for versioned paired-meter evidence, without upstream artifacts."""
 from copy import deepcopy
+from hashlib import sha256
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from paired import (APPROVALS, DEPOSIT, NATIVE, ROOT, VOTES, call_inventory, expected_calls,
                     expected_inventory, read_runs)
+from paired_artifacts import REFLECTOR, marker_hashes, soro_hashes
 
 
 class CallInventory(unittest.TestCase):
@@ -27,9 +29,14 @@ class PairedEvidence(unittest.TestCase):
         (self.root / "examples").mkdir()
         (self.root / "conformance").mkdir()
         (self.root / "conformance/oz-tests.txt").write_text("")
-        (self.root / "conformance/status.json").write_text(json.dumps({
-            "artifacts": {"alloc": {"sha256": [["a" * 64], "b" * 64]}}
-        }))
+        artifacts = {case: {"sha256": [["a" * 64], "b" * 64]} for case in
+                     ("alloc", "counter", "modular_account", "examples/upgradeable/v2", "examples/fungible-votes")}
+        artifacts[DEPOSIT[0]] = {"sha256": [["a" * 64], APPROVALS[DEPOSIT]]}
+        artifacts["examples/upgradeable/v1"] = {"sha256": [["e" * 64], "d" * 64]}
+        (self.root / "conformance/status.json").write_text(json.dumps({"artifacts": artifacts}))
+        (self.root / "conformance/paired-soro.txt").write_text(
+            "examples/upgradeable/v1\t26\t" + "c" * 64 + "\n" + VOTES + "\t28\t" + "c" * 64 + "\n")
+        (self.root / "conformance/votes.sha256").write_text("d" * 64)
         self.case = "alloc"
         self.suite(self.case, "alloc::test::space # · and punctuation")
         self.enterContext(patch.dict(call_inventory(), {
@@ -46,8 +53,8 @@ class PairedEvidence(unittest.TestCase):
             dict(kind="summary", calls=3, constructors=1, approved=0, regressions=0),
         ]
 
-    def suite(self, case, *names):
-        (self.root / "conformance/stellar-tests.txt").write_text(f"{case}\tfixture.soro\t{len(names)}\n")
+    def suite(self, case, *names, suite="stellar"):
+        (self.root / f"conformance/{suite}-tests.txt").write_text(f"{case}\tfixture.soro\t{len(names)}\n")
         (self.root / "examples/fixture.soro").write_text("contract Fixture {}\n")
         (self.root / "examples/fixture.test.soro").write_text(
             "".join(f'test "{name}" {{ assert true }}\n' for name in names))
@@ -62,11 +69,70 @@ class PairedEvidence(unittest.TestCase):
         return [json.dumps(dict(version=1, sequence=i, **row)) + "\n"
                 for i, row in enumerate(self.rows)]
 
-    def read(self, lines=None):
+    def read(self, lines=None, suites=NATIVE):
         self.path.write_text("".join(self.lines() if lines is None else lines))
-        run, = read_runs(self.path, NATIVE, self.case, local=self.rows[0]["local"],
+        run, = read_runs(self.path, suites, self.case, local=self.rows[0]["local"],
                          strict=self.rows[0]["strict"], root=self.root)
         return run
+
+    def reject_substitutions(self, module, suites=NATIVE, keys=("soro", "sdk")):
+        self.read(suites=suites)
+        for key in keys:
+            lines = [line.replace(module[key], "f" * 64) for line in self.lines()]
+            with self.subTest(case=module["case"], side=key), self.assertRaisesRegex(ValueError, "wrong .*hash"):
+                self.read(lines, suites)
+
+    def test_strict_and_supplemental_bind_both_native_hashes(self):
+        self.reject_substitutions(self.module)
+        local = "local::allocation_boundaries"
+        self.enterContext(patch.dict(call_inventory(), {(self.case, local): ["@", "sum"]}))
+        self.suite(self.case, self.rows[1]["scenario"], local)
+        self.rows[0]["local"] = local
+        self.rows[-1:-1] = [dict(row, scenario=local) for row in self.rows[1:3]]
+        self.rows[-1].update(calls=5, constructors=2)
+        self.reject_substitutions(self.module)
+        (self.root / "conformance/status.json").write_text('{"artifacts":{}}')
+        with self.assertRaisesRegex(ValueError, "wrong native module"):
+            self.read()
+
+    def test_votes_facade_has_its_own_pins(self):
+        self.case = self.rows[0]["filter"] = self.module["case"] = "examples/fungible-votes"
+        scenario = self.case + "::package_votes::checkpoint"
+        self.enterContext(patch.dict(call_inventory(), {(VOTES, scenario): ["@", "sum", "sum"]}))
+        self.suite(self.case, scenario)
+        self.module["companion"] = dict(case=VOTES, protocol=28, soro="c" * 64, sdk="d" * 64)
+        for row in self.rows[1:-1]:
+            row.update(case=VOTES, scenario=scenario, implementations=["c" * 64, "d" * 64])
+        self.reject_substitutions(self.module["companion"])
+
+    def test_amm_and_protocol_artifacts(self):
+        directory = self.root / "conformance"
+        for name in ("paired-soro.txt", "aquarius-markers.txt", "sdk20-markers.txt"):
+            (directory / name).write_bytes((ROOT / "conformance" / name).read_bytes())
+        soro = soro_hashes(directory)
+        for case, suite in (("aquarius_plane", "amm"), ("governor_admin", "protocol"),
+                            ("reflector_beam", "protocol"), ("pagebook", "protocol")):
+            self.case = self.rows[0]["filter"] = case
+            self.enterContext(patch.dict(call_inventory(), {(case, self.rows[1]["scenario"]): ["@", "sum", "sum"]}))
+            self.suite(case, self.rows[1]["scenario"], suite=suite)
+            linker = None
+            if case == "pagebook":
+                wasm = self.root / "target/reference/matched/pagebook/reference.wasm"
+                wasm.parent.mkdir(parents=True)
+                wasm.write_bytes(b"local SDK")
+                protocol, left, sdk = 30, "a" * 64, sha256(wasm.read_bytes()).hexdigest()
+            else:
+                protocol, left = soro[case]
+                if case in REFLECTOR:
+                    sdk = REFLECTOR[case]
+                else:
+                    sdk, = marker_hashes(directory, case.partition("_")[0])[case]
+                    linker = dict(method="_", outcome="WasmVm(UnexpectedSize)", costs=self.rows[1]["costs"])
+            self.module.update(case=case, suite=suite, protocol=protocol, sdk_protocol=protocol, soro=left,
+                               sdk=sdk, full=[10, 20], core=[8, 9], linker=linker)
+            for row in self.rows[1:-1]:
+                row.update(case=case, implementations=[left, sdk])
+            self.reject_substitutions(self.module, (suite,), ("sdk",) if case == "pagebook" else ("soro", "sdk"))
 
     def test_missing_module_or_scenario_even_after_recounting(self):
         self.case = self.rows[0]["filter"] = ""
@@ -207,7 +273,8 @@ class PairedEvidence(unittest.TestCase):
         self.rows[1:-1] = [dict(self.call(i, method), scenario=scenario, implementations=v1 if i < 5 else v2)
                            for i, method in enumerate(methods)]
         self.rows[-1]["calls"] = len(methods)
-        self.read()
+        self.reject_substitutions(self.module)
+        self.reject_substitutions(self.module["companion"])
         for i, row in enumerate(self.rows[1:-1]):
             row["implementations"] = v2 if i < 5 else v1
             with self.subTest(ordinal=i), self.assertRaisesRegex(ValueError, "wrong implementation"):

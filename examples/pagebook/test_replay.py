@@ -1,3 +1,4 @@
+from hashlib import sha256
 import json
 from pathlib import Path
 import tempfile
@@ -86,6 +87,11 @@ class LocalObservations(unittest.TestCase):
         scenario = "pagebook::matching::overflow_rolls_back_the_walk"
         (root / "examples/pagebook.test.soro").write_text(f'test "{scenario}" {{ assert true }}\n')
         path = root / "pagebook-local.jsonl"
+        reference = root / "target/reference/matched/pagebook/reference.wasm"
+        reference.parent.mkdir(parents=True)
+        reference.write_bytes(b"SDK")
+        sdk = sha256(reference.read_bytes()).hexdigest()
+        self.enterContext(patch("compare.RUST_SHA256", sdk))
 
         def check(soro, sdk):
             module = dict(suite="protocol", case="pagebook", protocol=27, sdk_protocol=27,
@@ -102,9 +108,9 @@ class LocalObservations(unittest.TestCase):
             write(path, [dict(row, version=1, sequence=i) for i, row in enumerate(rows)])
             return local_run(path, root, SORO)
 
-        self.assertEqual(check(SORO, RUST_SHA256).summary.calls, 5)
-        for pair in ((RUST_SHA256, SORO), ("b" * 64, RUST_SHA256), (SORO, "b" * 64)):
-            with self.subTest(pair=pair), self.assertRaisesRegex(ValueError, "unexpected local PageBook WASM"):
+        self.assertEqual(check(SORO, sdk).summary.calls, 5)
+        for pair in ((sdk, SORO), ("b" * 64, sdk), (SORO, "b" * 64)):
+            with self.subTest(pair=pair), self.assertRaisesRegex(ValueError, "unexpected local PageBook WASM|wrong PageBook reference hash"):
                 check(*pair)
         with self.assertRaisesRegex(ValueError, "wrong implementation"):
-            check(RUST_SHA256, RUST_SHA256)
+            check(sdk, sdk)

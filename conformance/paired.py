@@ -9,20 +9,13 @@ from types import UnionType
 from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
+from paired_artifacts import VOTES, check_artifacts, unique
 from upstream import ROOT
 
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
-
-
-def unique(items):
-    result = {}
-    for key, value in items:
-        require(key not in result, f"duplicate {key}")
-        result[key] = value
-    return result
 
 
 def decode(cls, value):
@@ -146,7 +139,6 @@ class Run:
     summary: Summary
 
 
-VOTES = "packages/governance/votes"
 COMPANIONS = {
     "examples/fungible-votes": VOTES,
     "upgradeable_contract/old_contract": "upgradeable_contract/new_contract",
@@ -427,15 +419,7 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
             coverage = len(scenarios), len(calls), len({(c.case, c.method) for c in calls})
             require(coverage == (528, 3652, 395),
                     f"incomplete paired native test measurements (scenarios, calls, entry points): {coverage}")
-        if tuple(suites) == NATIVE and not strict:
-            # status.py supplies freshly rebuilt, replay-checked binaries.
-            # A standalone audit uses the published artifact identities.
-            if native_artifacts is None:
-                native_artifacts = json.loads((root / "conformance/status.json").read_text(),
-                                              object_pairs_hook=unique)["artifacts"]
-            for m in inv.modules:
-                require(native_artifacts[m.case]["sha256"] == [[m.soro], m.sdk],
-                        f"wrong native module hashes: {m.case}")
+        check_artifacts(inv, root, None if strict else native_artifacts)
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
     return result

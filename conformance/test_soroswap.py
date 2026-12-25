@@ -9,7 +9,8 @@ from unittest.mock import patch
 
 import soroswap
 import soroswap_rustc
-from check_soroswap import CREATE, PAIR, PROFILES, check, compare, frozen_limits
+from check_soroswap import CREATE, PAIR, PROFILES, TRADE_PAIR, check, compare, frozen_limits
+from paired_artifacts import soro_hashes
 
 
 class SoroswapCosts(unittest.TestCase):
@@ -20,7 +21,7 @@ class SoroswapCosts(unittest.TestCase):
                 (line.split("\t") for line in (directory / "soroswap-markers.txt").read_text().splitlines()
                  if not line.startswith("#"))}
         ceilings = frozen_limits((directory / "soroswap-limits.json").read_bytes())
-        roots = {case: sha256(case.encode()).hexdigest() for case in pins}
+        roots = {case: digest for case, (_, digest) in soro_hashes(directory).items() if case in pins}
         rows, trades = [], []
         for i, profile in enumerate(PROFILES):
             modules = {}
@@ -48,7 +49,7 @@ class SoroswapCosts(unittest.TestCase):
             rows.append(dict(kind="summary", calls=176, constructors=18, approved=0, regressions=0))
             for rust in (False, True):
                 trades.append(dict(version=1, profile=profile, rust=rust, count=2,
-                                   pair=pins[PAIR][i] if rust else "c" * 64))
+                                   pair=pins[PAIR][i] if rust else TRADE_PAIR))
 
         with TemporaryDirectory() as tmp:
             path, trade = Path(tmp) / "costs", Path(tmp) / "trades"
@@ -66,6 +67,19 @@ class SoroswapCosts(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong call.*create_pair"):
                 validate()
             creation["child"] = child
+            for trade_row in trades[::2]:
+                trade_row["pair"] = "c" * 64
+            with self.assertRaisesRegex(ValueError, "router child inventory"):
+                validate()
+            for trade_row in trades[::2]:
+                trade_row["pair"] = TRADE_PAIR
+            # Change every profile, including calls and the factory child.
+            for original in (roots[PAIR], pins[PAIR][1]):
+                saved = rows
+                rows = json.loads(json.dumps(rows).replace(original, "f" * 64))
+                with self.assertRaisesRegex(ValueError, "wrong module hashes"):
+                    validate()
+                rows = saved
             for obj, key, bad in [(child, "prior", 4096), (child, "instance", 518399),
                                   (child, "pair", "e" * 64), (child, "code", 518401),
                                   (rows[178], "profile", "second"), (rows[1], "implementations", ["a"*64]*2),
