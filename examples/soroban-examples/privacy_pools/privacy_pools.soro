@@ -10,6 +10,8 @@ contract PrivacyPools {
         NullifierUsed = 1, InsufficientBalance = 2, CoinOwnershipProofFailed = 3,
         OnlyAdmin = 4, TreeAtCapacity = 5, AssociationRootMismatch = 6
     }
+    // Every deposit and withdrawal moves this many base units.
+    const AMOUNT = 1_000_000_000i128
     instance owner: Address key 'admin'
     instance key_bytes: Bytes key 'vk'
     instance asset: Address key 'token'
@@ -25,9 +27,9 @@ contract PrivacyPools {
         write key_bytes = vk_bytes
         write asset = token_address
         write verifier = groth16_verifier
-        write leaves = [] as [Bytes32]
+        write leaves = []
         write depth = 20
-        // Digest 20, the root of a tree without leaves.
+        // The last entry of empty_roots: a tree of depth 20 without leaves.
         write root = hex("276b3bddf0aaccd173fcb1b7d167d34d10680f45f6ed6363ab7ce2096874e0b3")
     }
     /// Gets the admin address (the contract deployer)
@@ -41,10 +43,10 @@ contract PrivacyPools {
     /// Gets the current depth of the merkle tree
     pub view fn get_merkle_depth() -> u32 { return read depth ?? 0 }
     /// Gets all commitments (leaves) in the merkle tree
-    pub view fn get_commitments() -> [Bytes32] { return read leaves ?? [] as [Bytes32] }
+    pub view fn get_commitments() -> [Bytes32] { return read leaves ?? [] }
     /// Gets the number of commitments (leaves) in the merkle tree
     pub view fn get_commitment_count() -> u32 { return len(get_commitments()) }
-    pub view fn get_nullifiers() -> [Bytes32] { return read spent ?? [] as [Bytes32] }
+    pub view fn get_nullifiers() -> [Bytes32] { return read spent ?? [] }
     /// Gets the balance of the configured token held by the contract
     pub fn get_balance() -> i128 { return call Token(read asset else trap).balance(self) }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
@@ -60,10 +62,6 @@ contract PrivacyPools {
     ///
     /// * `true` if an association set root is configured, `false` otherwise
     pub view fn has_association_set() -> bool { return get_association_root() != zero() }
-    fn set(value: Bytes32) -> [String] {
-        write association = value
-        return ["Association root set successfully"]
-    }
     /// Sets the association set root for compliance verification
     ///
     /// This function allows the admin to update the association set root,
@@ -88,17 +86,23 @@ contract PrivacyPools {
     /// * Only the contract deployer (admin) can update association sets
     pub fn set_association_root(caller: Address, association_root: Bytes32) -> [String] {
         auth caller
-        return if caller == get_admin() { set(association_root) } else { ["Only the admin can set association root"] }
+        if caller != get_admin() { return ["Only the admin can set association root"] }
+        write association = association_root
+        return ["Association root set successfully"]
     }
 
     /* Reduce one level at a time. Every missing subtree of the same height
-       has the same digest, so only the occupied prefix needs materializing.
-       Digest 0 is the zero leaf and digest n+1 is hash(digest n, digest n).
-       They never change, so a table saves half of the hashes in a deposit.
-       The table starts at digest 1. */
-    struct Params { mds: [Any], rounds: [Any] }
+       has the same root, so only the occupied prefix needs materializing.
+       An empty leaf is zero and an empty subtree of height n+1 hashes the
+       height n root with itself. These roots never change, so listing those
+       of heights 1 to 20, 32 bytes each, saves half of a deposit's hashes. */
+    struct Params { mds: [Any], rounds: [Any], empty_roots: Bytes }
     struct Level { nodes: [Bytes32], pad: Bytes32, params: Params }
     struct Parents { level: Level, nodes: [Bytes32] }
+    view fn params() -> Params {
+        let empty_roots = bytes(hex("720772992425c4618eaf8a7ff4b6ad5333a76fe17dd3624e2329a57dfaaa505e4a631147afb4978b80f7d8c40526ca2815e3587a088011ed24d11215d549fe883d80cb9c131f7c003cfb82ad7580b88420c216204962cf952256dc785ff68839571de3db51ffb4a0181a0b56a613726377dbd093265c4c3800f6c4595079c5c83710eeae180bad05ae19ce0bcc836ad2dee7fb9835a00f2ac4675466a0eef34730de0f3432e12933f0fe438a960eeb42855c7d666a378b2ebc43aff37c52d0533f6004a2a18568e13c38e4cafe62cb89f10142516f1c217617885d33a54e4dff0f014e0c4bc64f4b27d439c1d94837f99e4d9df3a4c9a062c5294c1a0842eea170bf7834ccd244e48fa857920f61b6202cd1dcf49e3017164c82c30ff56cec991ec4b50cea868b8ae6ac178b403ed3bcc9a2340e99e4ac0cff7ae09c51d4ca0b2950a7758b1c3583fa951dd305922403108abe2c0c41bb3f667fae3c53f8ac740ce3a78a0131c84050bbe2205642f9e176ffe98488dbddb19336b987420f3bde7035643ab6675732ddfe5eb93315c64468e118c7f3b6e0b31a0f9f9d9fc09582027aff7829dcd05a1c4881c4e2808cd6bfe601716d4c27b3b835c5210abdadca50442ae1bcc1b63aad3834fbdc9318b2c19ab8b1f1bcc393d2099c9fa75b2cf84e6ae32bdee5ff180cb38df7efa2db2cfa6675a3d850c1fdd1d4fd2f52cd4a783746e46d4a05178d2372587ff8efda086097080bdd6e164abd03acfacca2d3fe18114db248d9db24edfc1cc535ca953a253c7337a3efb73fb6b0b4751bce8fb55edfe2b717576a55ff8296f83ab58229e0a8349617f2207e64e78daa56d09442276b3bddf0aaccd173fcb1b7d167d34d10680f45f6ed6363ab7ce2096874e0b3"))
+        return Params(mds: bls_mds3(), rounds: bls_rounds3(), empty_roots: empty_roots)
+    }
     view fn hash(p: Params, left: Bytes32, right: Bytes32) -> Bytes32 {
         // The host reduces commitments modulo the field order, as the SDK does.
         let state = [0u256, from_be(bytes(left)), from_be(bytes(right))]
@@ -113,14 +117,12 @@ contract PrivacyPools {
         return Parents(nodes: push(acc.nodes, digest), ..acc)
     }
     view fn reduce(level: Level, i: u32) -> Level {
-        let start = Parents(level: level, nodes: [] as [Bytes32])
+        let start = Parents(level: level, nodes: [])
         let next = repeat((len(level.nodes) + 1) / 2, start, parent)
-        let table = bytes(hex("720772992425c4618eaf8a7ff4b6ad5333a76fe17dd3624e2329a57dfaaa505e4a631147afb4978b80f7d8c40526ca2815e3587a088011ed24d11215d549fe883d80cb9c131f7c003cfb82ad7580b88420c216204962cf952256dc785ff68839571de3db51ffb4a0181a0b56a613726377dbd093265c4c3800f6c4595079c5c83710eeae180bad05ae19ce0bcc836ad2dee7fb9835a00f2ac4675466a0eef34730de0f3432e12933f0fe438a960eeb42855c7d666a378b2ebc43aff37c52d0533f6004a2a18568e13c38e4cafe62cb89f10142516f1c217617885d33a54e4dff0f014e0c4bc64f4b27d439c1d94837f99e4d9df3a4c9a062c5294c1a0842eea170bf7834ccd244e48fa857920f61b6202cd1dcf49e3017164c82c30ff56cec991ec4b50cea868b8ae6ac178b403ed3bcc9a2340e99e4ac0cff7ae09c51d4ca0b2950a7758b1c3583fa951dd305922403108abe2c0c41bb3f667fae3c53f8ac740ce3a78a0131c84050bbe2205642f9e176ffe98488dbddb19336b987420f3bde7035643ab6675732ddfe5eb93315c64468e118c7f3b6e0b31a0f9f9d9fc09582027aff7829dcd05a1c4881c4e2808cd6bfe601716d4c27b3b835c5210abdadca50442ae1bcc1b63aad3834fbdc9318b2c19ab8b1f1bcc393d2099c9fa75b2cf84e6ae32bdee5ff180cb38df7efa2db2cfa6675a3d850c1fdd1d4fd2f52cd4a783746e46d4a05178d2372587ff8efda086097080bdd6e164abd03acfacca2d3fe18114db248d9db24edfc1cc535ca953a253c7337a3efb73fb6b0b4751bce8fb55edfe2b717576a55ff8296f83ab58229e0a8349617f2207e64e78daa56d09442276b3bddf0aaccd173fcb1b7d167d34d10680f45f6ed6363ab7ce2096874e0b3"))
-        return Level(nodes: next.nodes, pad: slice(table, i * 32, i * 32 + 32) as Bytes32, params: level.params)
+        return Level(nodes: next.nodes, pad: slice(level.params.empty_roots, i * 32, i * 32 + 32) as Bytes32, ..level)
     }
     view fn tree(nodes: [Bytes32]) -> Bytes32 {
-        let params = Params(mds: bls_mds3(), rounds: bls_rounds3())
-        let last = repeat(20, Level(nodes: nodes, pad: zero(), params: params), reduce)
+        let last = repeat(20, Level(nodes: nodes, pad: zero(), params: params()), reduce)
         return get(last.nodes, 0)
     }
     // SDK interface text below is verbatim. Both implementations transfer
@@ -154,7 +156,7 @@ contract PrivacyPools {
     /// * Transfers the asset from the depositor to the contract
     pub fn deposit(from: Address, commitment: Bytes32) -> u32 throws HostError {
         auth from
-        call Token(read asset else trap).transfer(from, self, 1000000000i128)
+        call Token(read asset else trap).transfer(from, self, AMOUNT)
         let commitments = get_commitments()
         let index = len(commitments)
         check index < 1048576 else TreeAtCapacity
@@ -177,7 +179,7 @@ contract PrivacyPools {
         return Points(points: push(acc.points, slice(acc.data, start, start + 96) as Bytes96), ..acc)
     }
     view fn key(data: Bytes) -> VerificationKey {
-        let ic = repeat(count(data, 672), Points(data: data, points: [] as [Bytes96]), point)
+        let ic = repeat(count(data, 672), Points(data: data, points: []), point)
         return VerificationKey(alpha: slice(data, 0, 96) as Bytes96, beta: slice(data, 96, 288) as Bytes192,
             gamma: slice(data, 288, 480) as Bytes192, delta: slice(data, 480, 672) as Bytes192, ic: ic.points)
     }
@@ -189,26 +191,25 @@ contract PrivacyPools {
         let start = 4 + i * 32
         return Signals(inputs: push(acc.inputs, from_be(slice(acc.data, start, start + 32))), ..acc)
     }
-    fn release(to: Address, nullifier: Bytes32) -> [String] {
-        write spent = push(get_nullifiers(), nullifier)
-        call Token(read asset else trap).transfer(self, to, 1000000000i128)
-        return [] as [String]
-    }
-    fn verify(to: Address, data: Bytes, signals: Bytes) -> [String] {
+    // Checks that need no decoding come first, in withdraw below.
+    fn redeem(to: Address, token: Address, association_root: Bytes32, proof_bytes: Bytes, pub_signals_bytes: Bytes) -> [String] {
         let vk = key(read key_bytes else trap)
-        let pi = proof(data)
-        let decoded = repeat(count(signals, 0), Signals(data: signals, inputs: [] as [u256]), signal)
-        let inputs = decoded.inputs
+        let pi = proof(proof_bytes)
+        let signals = repeat(count(pub_signals_bytes, 0), Signals(data: pub_signals_bytes, inputs: []), signal)
+        // In order: nullifier, amount, tree root and association root.
+        // Like upstream, this ignores the amount and always pays AMOUNT.
+        let inputs = signals.inputs
         let nullifier = to_be(get(inputs, 0)) as Bytes32
-        let state = to_be(get(inputs, 2)) as Bytes32
-        let assoc = to_be(get(inputs, 3)) as Bytes32
-        return if assoc != get_association_root() { ["Association set root mismatch"] } else {
-            if contains(get_nullifiers(), nullifier) { ["Nullifier already used"] } else {
-                if state == get_merkle_root() && call Verifier(read verifier else trap).verify_proof(vk, pi, inputs) {
-                    release(to, nullifier)
-                } else { ["Couldn't verify coin ownership proof"] }
-            }
-        }
+        let proven_root = to_be(get(inputs, 2)) as Bytes32
+        let proven_association = to_be(get(inputs, 3)) as Bytes32
+        if proven_association != association_root { return ["Association set root mismatch"] }
+        let nullifiers = get_nullifiers()
+        if contains(nullifiers, nullifier) { return ["Nullifier already used"] }
+        let valid = proven_root == get_merkle_root() && call Verifier(read verifier else trap).verify_proof(vk, pi, inputs)
+        if !valid { return ["Couldn't verify coin ownership proof"] }
+        write spent = push(nullifiers, nullifier)
+        call Token(token).transfer(self, to, AMOUNT)
+        return []
     }
     // The published SDK description ends at the 1,024-byte XDR limit.
     /// Withdraws funds from the privacy pool using a zero-knowledge proof.
@@ -234,9 +235,10 @@ contract PrivacyPools {
     /// * `["Insufficient balance"]` if the contract doesn't h
     pub fn withdraw(to: Address, proof_bytes: Bytes, pub_signals_bytes: Bytes) -> [String] {
         auth to
-        check has_association_set() else "Association root must be set before withdrawal"
-        return if get_balance() < 1000000000i128 { ["Insufficient balance"] } else {
-            verify(to, proof_bytes, pub_signals_bytes)
-        }
+        let association_root = get_association_root()
+        check association_root != zero() else "Association root must be set before withdrawal"
+        let token = read asset else trap
+        if call Token(token).balance(self) < AMOUNT { return ["Insufficient balance"] }
+        return redeem(to, token, association_root, proof_bytes, pub_signals_bytes)
     }
 }

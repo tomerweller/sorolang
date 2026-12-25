@@ -568,7 +568,7 @@ fixture imt {
         write root = tree(next)
     }
     view fn start(values: [Bytes32]) -> Level {
-        return Level(nodes: values, pad: zero(), params: Params(mds: bls_mds3(), rounds: bls_rounds3()))
+        return Level(nodes: values, pad: zero(), params: params())
     }
     view fn at_level(layer: Level, index: u32) -> Bytes32 {
         return if index < len(layer.nodes) { get(layer.nodes, index) } else { layer.pad }
@@ -577,7 +577,7 @@ fixture imt {
         return at_level(repeat(get_merkle_depth(), start(nodes), reduce), 0)
     }
     pub view fn pair_hash(a: Bytes32, b: Bytes32) -> Bytes32 {
-        return hash(Params(mds: bls_mds3(), rounds: bls_rounds3()), a, b)
+        return hash(params(), a, b)
     }
     pub view fn node(height: u32, index: u32) -> Bytes32? {
         let missing = height > get_merkle_depth() || (height == 0 && index >= get_commitment_count())
