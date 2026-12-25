@@ -338,6 +338,23 @@ fn nested_matches_distinguish_outer_payloads_from_inner_bindings() {
 }
 
 #[test]
+fn question_mark_in_a_literal_is_not_a_truncated_principal() {
+    let report = audit(
+        r#"contract Handover {
+        persistent owner[id: Address]: Address key id
+        pub fn set_owner(s: String, a: Address, b: Address) {
+            let selected = if s == "?" { a } else { b }
+            auth read owner[selected] else trap
+            auth selected
+            write owner[selected] = selected
+        }
+    }"#,
+    );
+    assert!(!report.contains("admin-authority"), "{report}");
+    assert!(!report.contains("admin-acceptance"), "{report}");
+}
+
+#[test]
 fn truncated_match_bodies_cannot_establish_acceptance() {
     let nested = |field: &str| {
         let mut body = format!("match p {{ Both(a, b) => {field} }}");
