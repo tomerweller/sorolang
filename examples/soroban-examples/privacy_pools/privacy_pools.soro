@@ -189,7 +189,10 @@ contract PrivacyPools {
     }
     view fn signal(acc: Signals, i: u32) -> Signals {
         let start = 4 + i * 32
-        return Signals(inputs: push(acc.inputs, from_be(slice(acc.data, start, start + 32))), ..acc)
+        // The verifier reads a signal modulo the BLS12-381 scalar order. Reduce it
+        // first, or a spent nullifier plus that order would count as a new one.
+        let order = from_be(bytes(hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")))
+        return Signals(inputs: push(acc.inputs, from_be(slice(acc.data, start, start + 32)) % order), ..acc)
     }
     // Checks that need no decoding come first, in withdraw below.
     fn redeem(to: Address, token: Address, association_root: Bytes32, proof_bytes: Bytes, pub_signals_bytes: Bytes) -> [String] {
