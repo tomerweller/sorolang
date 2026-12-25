@@ -134,8 +134,8 @@ def scenarios(history):
         yield history, sparse(), expected + ["mint"] + [account] * 3 + [supply] * 3
 
 
-def check_inventory(path, label, methods):
-    run, = read_runs(path, NATIVE, CASE, local=label)
+def check_inventory(path, label, methods, work):
+    run, = read_runs(path, NATIVE, CASE, local=label, root=work)
     rows = [(c.case, c.deployment, c.ordinal, c.method) for c in run.calls if c.scenario == label]
     expected = [(CASE, i == 0, i, op) for i, op in enumerate(methods)]
     if rows != expected:
@@ -182,7 +182,7 @@ def main():
                 cwd=work, check=True,
                 env=dict(os.environ, SORO_STRICT_PARITY="1", SORO_METER_CASE=CASE,
                          SORO_METER_LOCAL=label, RUST_TEST_THREADS="1", SORO_METER_EVIDENCE=str(path)))
-            check_inventory(path, label, methods)
+            check_inventory(path, label, methods, work)
 
 
 if __name__ == "__main__":

@@ -163,13 +163,68 @@ APPROVED_TRACES = {
 }
 
 
-def expected_modules(suites, selection, root):
+NATIVE = ("oz", "stellar")
+NATIVE_MINIMUM = 3596
+# CPU-only mode omits deployments. These tests have no other calls on
+# distinct root implementations: they inspect setup or invoke dependencies.
+DEPLOYMENT_ONLY = {
+    "examples/fungible-governor/token::test::initialization",
+    "examples/multisig-smart-account/account::test::create_account",
+    "examples/multisig-smart-account/spending-limit-policy::test::spending_history_past_the_cap_exceeds_the_ledger_entry_limit",
+    "examples/sac-admin-generic::test::test_sac_generic_e2e_mint_and_clawback",
+    "token::test::decimal_is_over_eighteen",
+    # The account callback is measured inside the probe only in strict mode.
+    "modular_account::test::test",
+    "modular_account::test::test_empty_delegates_is_rejected",
+    "modular_account::test::test_unknown_delegate_is_rejected",
+    # Both hosts use the same v1 deployment and v2 upgrade fixtures in CPU mode.
+    "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate",
+    "examples/upgradeable/v2::test::test_upgrade_and_migrate",
+}
+
+
+def test_titles(path):
+    """Read the inventory's single-line Soro declarations independently of meter output."""
+    for source in (path, path.with_suffix(".test.soro")):
+        for line in source.read_text().splitlines():
+            line = line.strip()
+            if not line.startswith("test "):
+                continue
+            head, quote, rest = line.partition('"')
+            name, end, tail = rest.partition('"')
+            require(head.strip() == "test" and quote and name and end, f"bad test title: {line}")
+            if tail.strip().startswith(("with ", "(")):  # Fixture or parameterized test.
+                continue
+            require(tail.strip().startswith("{"), f"unsupported test declaration: {line}")
+            yield name
+
+
+def expected_inventory(suites, selection, root, strict, local):
+    modules, traces = [], []
     for suite in suites:
         for line in (root / f"conformance/{suite}-tests.txt").read_text().splitlines():
             if not line.startswith(" ") and line:
-                case, _, count = line.split("\t")
-                if count != "dependency" and selection in case:
-                    yield suite, case
+                case, file, count = line.split("\t")
+                if count == "dependency" or selection not in case:
+                    continue
+                modules.append((suite, case))
+                selected = 0
+                for name in test_titles(root / "examples" / file):
+                    if name.startswith("local::"):
+                        if (case, name) != (selection, local):
+                            continue
+                    elif suite in NATIVE and not name.startswith(case + "::"):
+                        continue
+                    selected += 1
+                    # The Votes facade is a shared fixture in CPU mode and a
+                    # separate pair of implementations in strict comparisons.
+                    package = name.startswith("examples/fungible-votes::package_votes::")
+                    if not strict and (package or name in DEPLOYMENT_ONLY):
+                        continue
+                    traces.append((VOTES if package else case, name))
+                require(selected, f"no selected scenarios: {case}")
+    require(len(traces) == len(set(traces)), "duplicate expected scenario")
+    return modules, traces
 
 
 def check_modules(inventory, expected):
@@ -204,7 +259,7 @@ def check_modules(inventory, expected):
     return targets
 
 
-def check_run(run, expected):
+def check_run(run, expected, scenarios):
     inv = run.inventory
     targets = check_modules(inv, expected)
     required = {key for key in APPROVALS if key[0] in targets and (key != DEPOSIT or inv.local == key[1])}
@@ -219,6 +274,8 @@ def check_run(run, expected):
         previous = trace
         start = last.get(trace, -1) + 1
         require(call.ordinal == start if inv.strict else call.ordinal >= start, f"wrong ordinal {label}")
+        if inv.strict and not start:
+            require(call.deployment, f"missing initial deployment {label}")
         last[trace] = call.ordinal
         require(not call.deployment or inv.strict and call.method == "__constructor", f"bad deployment {label}")
         a, b = map(digest, call.implementations)
@@ -240,6 +297,9 @@ def check_run(run, expected):
         else:
             require(call.disposition == ("EXACT" if inv.strict else "CPU_ONLY"), f"wrong disposition {label}")
             call.costs.check(label, 16 if inv.strict else 1)
+    require(list(last) == scenarios,
+            f"wrong scenario inventory or order: missing {set(scenarios) - last.keys()}, "
+            f"extra {last.keys() - set(scenarios)}")
     require(required == approved, f"missing approved differences: {required - approved}")
     for key in required:
         trace = [(c.deployment, c.method) for c in run.calls if c.identity[:2] == key[:2]]
@@ -254,7 +314,7 @@ def check_run(run, expected):
 
 
 def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, local=None, root=ROOT):
-    expected = list(expected_modules(suites, selection, root))
+    expected, scenarios = expected_inventory(suites, selection, root, strict, local)
     rows = iter(enumerate(records(path)))
 
     def next_record():
@@ -277,7 +337,9 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
             kind, row = next_record()
         require(kind == "summary", f"missing summary: {profile}")
         run = Run(inv, calls, decode(Summary, row))
-        check_run(run, expected)
+        check_run(run, expected, scenarios)
+        if tuple(suites) == NATIVE and not strict and not selection:
+            require(len(calls) >= NATIVE_MINIMUM, "incomplete paired native test measurements")
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
     return result
@@ -314,7 +376,6 @@ def reflector(run):
     require(run.summary.constructors >= 49 and len(methods) >= 238, "missing Reflector calls")
 
 
-NATIVE = ("oz", "stellar")
 SUPPLEMENTAL = {
     "alloc-boundaries": ("alloc", "local::allocation_boundaries"),
     "alloc-growth": ("alloc", "local::capacity_growth"),

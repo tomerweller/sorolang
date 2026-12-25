@@ -117,8 +117,6 @@ def native_calls():
         calls[label] = pair
         if key not in worst or pair[0] * worst[key][1] > worst[key][0] * pair[1]:
             worst[key] = pair
-    if len(calls) < 3596:
-        raise SystemExit("Incomplete paired native test measurements")
     print("Native calls", len(calls), "entry points", len(worst))
     return calls, worst
 

@@ -141,8 +141,12 @@ has a `version`, zero-based `sequence` and `kind`:
   validation with the appropriate inventory checker.
 
 The [reader](paired.py) checks framing, types, inventories, ordinals,
-implementations, individual costs and totals before reporting. Console
-output is for people. These journals cover costs and inventory; the host
+implementations, individual costs and totals before reporting. It checks
+the ordered scenario list against the contract and companion declarations
+in the selected inventory. The native CPU report requires at least 3,596
+methods. It excludes deployment-only scenarios and shared fixtures, including
+the Votes facade and the v1-to-v2 upgrade; strict runs require these traces.
+Console output is for people. These journals cover costs and inventory; the host
 comparisons and dedicated [decision checks](PARITY.md) remain required for
 inputs, outcomes, effects and rollback.
 
