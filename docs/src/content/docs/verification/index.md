@@ -7,7 +7,7 @@ description: Verify compiled Soro WebAssembly contracts with Certora Prover and 
 
 When `increment` succeeds, does it require permission for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) records both properties under the host model. Two related requirements need host tests: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
 
-Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
+Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
 ## 1. Choose the property
 
@@ -23,12 +23,17 @@ The companion test checks specific calls and inspects the recorded authorization
 
 ## 2. Prove the inferred guarantees
 
-From the repository root, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0 JAR](https://github.com/Certora/CertoraProver/releases/tag/8.22.0), then point `SORO_CERTORA_JAR` at it:
+Soro pins a [fork of Certora Prover](https://github.com/tomerweller/CertoraProver/tree/7c549f318ecf78325329bd39c2014f6413847a74)
+and checks the JAR's SHA-256 before starting Java. The fork gives Z3 more
+time to solve eligible queries before splitting them.
+
+From the repository root, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0-soro.1 JAR](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.1), then point `SORO_CERTORA_JAR` at it:
 
 ```sh
 cargo build --locked
+gh release download 8.22.0-soro.1 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.1.jar -D target
 export PATH="$PWD/target/debug:$PATH"
-export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0.jar"
+export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.1.jar"
 soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```

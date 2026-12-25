@@ -28,7 +28,7 @@ pub fn lock_metadata(protocol: u32) -> guarantees::BackendMeta {
     guarantees::BackendMeta {
         protocol,
         name: "Certora",
-        assumptions: "8.22.0; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]",
+        assumptions: "8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]",
     }
 }
 /// Rule-only static symbol bytes near the top of linear memory page 0.

@@ -1,18 +1,18 @@
 # Formal verification with Certora Prover
 
-Soro verifies compiled Soroban WebAssembly directly using Certora Prover 8.22.0
+Soro verifies compiled Soroban WebAssembly directly using Certora Prover 8.22.0-soro.1
 (Sunbeam Soroban backend, `-smt_useBV`). Ordinary `soro build`, `soro test` and
 `soro verify --quick` runs require no proof tools.
 
 ## Quick workflow
 
 From the repository root, with Java 21, `z3`, `cvc5` on `PATH` and
-`SORO_CERTORA_JAR` pointing to `certora-prover-8.22.0.jar`:
+`SORO_CERTORA_JAR` pointing to `certora-prover-8.22.0-soro.1.jar`:
 
 ```sh
 cargo build --locked
 export PATH="$PWD/target/debug:$PATH"
-export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0.jar"
+export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.1.jar"
 soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 soro verify examples/tallies/tallies.soro --lock
@@ -68,7 +68,7 @@ substitute for a prover reachability check.
      Missing entries or an unproved domain-closure condition limit coverage.
 3. **Prover execution and lock comparison (`src/certora/runner.rs`, `src/test_runner/verification.rs`):**
    marks claims whose symbolic inputs or stored state include `i128` as partial under the bounded `[-2^48, 2^48]` domain unless `--bounded-i128` explicitly accepts that assumption. It
-   runs `java -jar certora-prover-8.22.0.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
+   runs `java -Dcvt.soroban.wholeQuery=true -jar certora-prover-8.22.0-soro.1.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
    in an isolated temporary directory, rejects duplicate `rules` fields and
    repeated rule names in `Reports/output.json`, and checks
    that every safety rule and native `satisfy` witness returns `SUCCESS`. Legacy

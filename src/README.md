@@ -47,7 +47,7 @@ two modules. The report shows the effects of the functions after expansion.
    rendering and host runtime observations.
 6. [Certora integration](certora/mod.rs) attaches Certora Prover WASM verification rules and
    reachability witnesses to the unmodified release WASM module (verifying
-   section and body preservation) and runs Certora Prover 8.22.0 (`-smt_useBV`).
+   section and body preservation) and runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`).
 
 The backend reads [the Poseidon tables](poseidon.rs). The standalone
 [constant emitter](backend/constant.rs) demonstrates the Rust API without the parser.

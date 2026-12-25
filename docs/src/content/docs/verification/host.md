@@ -5,7 +5,7 @@ sidebar:
 description: Understand what Certora Prover 8.22.0 models directly on Soroban WASM and which claims remain host-checked or unmodeled.
 ---
 
-Soro checks the compiled contract instructions in a verification bundle with Certora Prover 8.22.0 (Sunbeam Soroban backend, `-smt_useBV`). Inspect the generated assumptions and any skipped claims for a contract with:
+Soro checks the compiled contract instructions in a verification bundle with Certora Prover 8.22.0-soro.1 (Sunbeam Soroban backend, `-smt_useBV`). Inspect the generated assumptions and any skipped claims for a contract with:
 
 ```sh
 soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
