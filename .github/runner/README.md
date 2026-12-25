@@ -66,8 +66,11 @@ sets five Cargo build jobs. Rust tests and Rayon default to three threads.
 The two long token proofs use three JVM processors each. Allow
 tens of minutes for a full run, potentially over three hours with queues
 and cold caches. Proof jobs retain their 25/195-minute limits.
-All suites restore the shared Cargo cache. Only `pausable` saves it on a
-miss, keeping large uploads out of the short proof jobs. Cache saves run
+PRs restore caches from `main` and skip uploads because a PR cache is
+visible only to reruns on its merge ref. A cold rerun may rebuild dependencies.
+The test job on `main` populates the debug Cargo cache shared by all proof
+suites, even when the push reuses PR proof results. When proofs run on `main`,
+only `pausable` saves the prover tools on a miss. Cache saves run
 after required checks and artifact uploads. They are optional, with at most
 five minutes of step timeouts per job. When less than seven minutes remain
 on the job clock, CI skips the saves to leave time for cleanup. The launcher sets
