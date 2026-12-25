@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from benchmark import BLEND, blend_measurements, stellar_measurements
+from benchmark import BLEND, BLEND_SIGNATURES, blend_measurements, stellar_measurements
 from measurements import RESOURCE_FIELDS, soro_sources
 
 
@@ -77,6 +77,7 @@ class CostGates(unittest.TestCase):
                 stellar_measurements(self.write(loads + pair, "atomic_swap"), ["atomic_swap"])
 
     @patch.dict(BLEND, {"blend::pool_setup": ("pool", [("pool", 2)])}, clear=True)
+    @patch.dict(BLEND_SIGNATURES, pool="816558707023879713522c17eb549d779d981af5fd663bed8132f6ddb3994348")
     def test_rejected_blend_operation(self):
         trace = dict(kind="trace", method="submit", ok=False, cpu=10, memory=10)
         call = dict(kind="call", scenario="pool", input="c"*64, soro=[1]*16, sdk=[10]*16)
@@ -94,4 +95,10 @@ class CostGates(unittest.TestCase):
             changed = rows.copy()
             changed[index] = rows[index] | change
             with self.subTest(index=index, change=change), self.assertRaises(ValueError):
+                blend_measurements(self.write(changed, "blend::pool_setup"))
+        for indices, change in (((1, 2, 4), dict(method="swap")), ((4,), dict(input="a"*64)),
+                                ((3,), dict(outcome="ok:" + "a"*64)), ((4,), dict(outcome="error:garbage")),
+                                ((4,), dict(outcome="error:Contract(2)"))):
+            changed = [row | change if i in indices else row for i, row in enumerate(rows)]
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "changed Blend scenario"):
                 blend_measurements(self.write(changed, "blend::pool_setup"))

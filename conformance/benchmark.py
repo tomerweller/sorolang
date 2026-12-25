@@ -1,5 +1,7 @@
 """Check the Stellar and Blend test journals against their independent inventories."""
 from dataclasses import asdict, dataclass
+from hashlib import sha256
+import json
 import os
 import subprocess
 
@@ -113,6 +115,16 @@ BLEND = {
     "blend::backstop_lifecycle": ("backstop", [("backstop", 20), ("rewards", 22)]),
 }
 
+# SHA-256 of each ordered [method, input, outcome] list from
+# 3f957aeb:conformance/blend-costs.jsonl. A report refresh cannot update these.
+BLEND_SIGNATURES = {
+    "factory": "695d46be67a483907343c3da9e10831512df8d97ecf093f939b54c00d455b9e5",
+    "pool": "ec8f8c4b290398e6d9f2a961e2c24653936434748b8e766584619baf9ca6ed0f",
+    "pool_caps": "d47a45ac43148d8f0505b9b395f9b35e97f85b0d6b9406a543c01f53be3f6734",
+    "backstop": "7fb2a349dc15a66ae9f63c77ba79061b548bd51fdbe08f6d775daa4e7083de7d",
+    "rewards": "92065bac8d87bc231c1f2d9976a5b695efa27e2e4fbd904b89d8587553ff752b",
+}
+
 
 def blend_measurements(path):
     journal = Journal(path)
@@ -126,6 +138,7 @@ def blend_measurements(path):
         artifacts[name] = artifact
         calls[name] = []
         for scenario, count in scenarios:
+            sequence = []
             # trace() samples the active implementation and meter before capture().
             rust, local = ([journal.take(test, "trace", Trace) for _ in range(count - 1)]
                            for _ in range(2))
@@ -147,5 +160,8 @@ def blend_measurements(path):
                             and rust[i-1] == Trace(sdk, call.method, ok, *call.sdk[:2]),
                             f"unpaired invocation: {label}")
                 calls[name].append(dict(contract=name, sha256=artifact.sha256, **asdict(call)))
+                sequence.append([call.method, call.input, call.outcome])
+            actual = sha256(json.dumps(sequence, separators=(",", ":")).encode()).hexdigest()
+            require(actual == BLEND_SIGNATURES[scenario], f"changed Blend scenario: {scenario}")
     journal.finish()
     return artifacts, [row for name, _ in BLEND.values() for row in calls[name]]

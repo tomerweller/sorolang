@@ -110,7 +110,12 @@ after checking each separately. Blend tests gate the same 16
 [resource fields](../src/test_runner/meter/resources.rs) per invocation,
 including rejected calls and five deployments. `status.py` checks the
 ordered records against the CPU and memory traces for the 203 calls
-after deployment. Run `python3 -m unittest discover -s conformance`
+after deployment. For each scenario, [the checker](benchmark.py) also pins
+the SHA-256 of the ordered `[method, input, outcome]` triples, including
+deployment, encoded as a compact JSON array. The pins come from
+[`3f957aeb`](https://github.com/tomerweller/sorolang/blob/3f957aeb/conformance/blend-costs.jsonl);
+regenerating the report leaves them unchanged.
+Run `python3 -m unittest discover -s conformance`
 for negative controls.
 
 The [native comparison](../src/test_runner/meter.rs) runs the same test
