@@ -686,7 +686,10 @@ contract Pool {
         emit(topics: ['repay', r.asset, a.user], data: (used, burn))
         return Actions(pos: Positions(liabilities: debt, ..pos), incoming: add(a.incoming, r.asset, n), outgoing: out, pending: stage(a, r, d), ..a)
     }
+    // Pool status: 0-1 active, 2-3 on ice, 4-5 frozen, 6 setup.
     fn require_status(limit: u32) { check get_config().status <= limit else InvalidPoolStatus }
+    // Requests: 0 supply, 1 withdraw, 2 supply collateral, 3 withdraw collateral,
+    // 4 borrow, 5 repay, 6-8 fill an auction, 9 cancel the user's own liquidation.
     fn apply(a: Actions, request: Request, i: u32) -> Actions {
         let k = request.request_type
         let n = request.amount
