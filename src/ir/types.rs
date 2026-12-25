@@ -9,27 +9,45 @@ pub enum Type {
     Unit,
     /// A dynamic value, spelled `Any` in source.
     Val,
+    /// A Boolean value.
     Bool,
+    /// An unsigned 32-bit integer.
     U32,
+    /// A signed 32-bit integer.
     I32,
+    /// An unsigned 64-bit integer.
     U64,
+    /// A signed 64-bit integer.
     I64,
+    /// An unsigned 128-bit integer.
     U128,
+    /// A signed 128-bit integer.
     I128,
+    /// An unsigned 256-bit integer.
     U256,
+    /// A signed 256-bit integer.
     I256,
+    /// An account or contract address.
     Address,
+    /// An address that can carry a multiplexed account ID.
     MuxedAddress,
+    /// A Soroban symbol.
     Symbol,
+    /// A Soroban string.
     String,
+    /// A variable-length byte string.
     Bytes,
     /// A declared record, enum or schema.
     Named(String),
     /// A byte string with a statically known length.
     Fixed(u32),
+    /// A homogeneous vector `[T]`.
     Vector(Box<Type>),
+    /// A value of type `T` or no value, written `T?`.
     Optional(Box<Type>),
+    /// A map `[K: V]` with key and value types in that order.
     Map(Box<Type>, Box<Type>),
+    /// An anonymous tuple in field order.
     Tuple(Vec<Type>),
 }
 
@@ -56,12 +74,14 @@ impl Type {
             _ => Self::Fixed(byte_length(name)?),
         })
     }
+    /// The declaration name of a user-defined type.
     pub fn name(&self) -> Option<&str> {
         match self {
             Self::Named(name) => Some(name),
             _ => None,
         }
     }
+    /// Width in bits for built-in integer types.
     pub fn integer_bits(&self) -> Option<usize> {
         match self {
             Self::U32 | Self::I32 => Some(32),
@@ -71,15 +91,19 @@ impl Type {
             _ => None,
         }
     }
+    /// Whether this is a built-in integer type.
     pub fn is_integer(&self) -> bool {
         self.integer_bits().is_some()
     }
+    /// Whether this is a signed integer type.
     pub fn is_signed(&self) -> bool {
         matches!(self, Self::I32 | Self::I64 | Self::I128 | Self::I256)
     }
+    /// Construct the map type `[key: value]`.
     pub fn map(key: Type, value: Type) -> Self {
         Self::Map(Box::new(key), Box::new(value))
     }
+    /// Immediate component types in source order. Named types are leaves.
     pub fn children(&self) -> impl Iterator<Item = &Type> {
         let (first, rest): (Option<&Type>, &[Type]) = match self {
             Self::Vector(item) | Self::Optional(item) => (Some(item), &[]),
@@ -101,12 +125,15 @@ impl Type {
             _ => None,
         }
     }
+    /// Construct a vector type with this element type.
     pub fn vector(self) -> Self {
         Self::Vector(Box::new(self))
     }
+    /// Construct the optional form of this type.
     pub fn optional(self) -> Self {
         Self::Optional(Box::new(self))
     }
+    /// The element type of a vector.
     pub fn item(&self) -> Option<&Type> {
         if let Self::Vector(t) = self {
             Some(t)
@@ -114,6 +141,7 @@ impl Type {
             None
         }
     }
+    /// The key and value types of a map.
     pub fn entries(&self) -> Option<(&Type, &Type)> {
         if let Self::Map(k, v) = self {
             Some((k, v))
