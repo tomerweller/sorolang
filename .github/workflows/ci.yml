@@ -112,9 +112,7 @@ jobs:
                   return readme_benchmarks_changed()
               if p.suffix == ".md":
                   return False
-              if p.parts[0] == "src":
-                  return path not in {"src/certora.rs"}
-              if p.parts[0] == "stdlib":
+              if p.parts[0] in {"src", "stdlib"}:
                   return True
               if p.parts[0] in {"examples", "packages"}:
                   return p.suffix == ".soro" or p.name == "soro.build.json"
