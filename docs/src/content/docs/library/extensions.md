@@ -27,6 +27,11 @@ Use `fixed_roles` when the constructor assigns all roles and callers only need m
 ```soro api=openzeppelin/fee_forwarder_permissioned
 ```
 
+Both fee forwarders share these errors, events and token client:
+
+```soro api=openzeppelin/fee_abstraction
+```
+
 ## Tokens
 
 The [contract composition guide](/composition/#worked-example-openzeppelin-voting-token) puts an allowlist and pause guard in front of `openzeppelin/voting_fungible`. Its mint and burn functions use the ledger's untracked operations because voting checkpoints already track supply. Use `get_total_supply()` to read that supply. Holders need to delegate, including to themselves, before their units count toward a delegate's votes.
@@ -75,6 +80,16 @@ The fungible and NFT examples publish the error types and events their interface
 ```
 
 ```soro api=openzeppelin/nft_burn
+```
+
+`nft_base` holds the metadata, balances and approvals that the standard and consecutive NFTs share. Each of them records token ownership in its own way.
+
+```soro api=openzeppelin/nft_base
+```
+
+`nft_sequential` hands out token IDs 0, 1, 2 and so on for contracts that mint one token at a time.
+
+```soro api=openzeppelin/nft_sequential
 ```
 
 The Merkle airdrop examples share errors and events for setting a root and marking a claim.
@@ -151,9 +166,27 @@ The multisig extension uses the SDK account schemas and signer checks. The const
 ```soro api=openzeppelin/compliance
 ```
 
-The compliance extensions share the following policy errors:
+The compliance contract and its extensions take the same hook arguments:
+
+```soro api=openzeppelin/compliance_types
+```
+
+The extensions share the following policy errors. `privileged` identifies issuer seizures and recoveries, which bypass investor policy:
 
 ```soro api=openzeppelin/compliance_module
+```
+
+`compliance_dispatcher` records the one compliance contract that may run a token's hooks. Changing it requires the admin.
+
+```soro api=openzeppelin/compliance_dispatcher
+```
+
+Extensions that limit investors rather than wallets look up identities through `compliance_registry`. `compliance_preset` lets the manager seed existing state until it ends the preset phase. In both, the parent defines `authorize` to protect the changes.
+
+```soro api=openzeppelin/compliance_registry
+```
+
+```soro api=openzeppelin/compliance_preset
 ```
 
 ```soro api=openzeppelin/compliance_initial_lockup_period
