@@ -109,7 +109,10 @@ journal. Console output supplies only the test statuses.
 `report.py` compares all 16 counters for each measured Stellar operation.
 The [raw vectors](benchmarks.json) are in `resources`, Soro first, in
 `resourceFields` order. The summary combines memory and disk reads only
-after checking each separately. Blend tests gate the same 16
+after checking each separately. Before computing the combined median,
+`status.py` requires exactly the 20 expected Stellar operations in both
+`operations` and `resources` and checks each CPU pair against its vectors.
+Blend tests gate the same 16
 [resource fields](../src/test_runner/meter/resources.rs) per invocation,
 including rejected calls and five deployments. `status.py` checks the
 ordered records against the CPU and memory traces for the 203 calls

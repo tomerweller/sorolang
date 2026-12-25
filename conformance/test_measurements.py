@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from benchmark import BLEND, BLEND_SIGNATURES, blend_measurements, stellar_measurements
+from benchmark import BLEND, BLEND_SIGNATURES, blend_measurements, stellar_cpu, stellar_measurements
 from measurements import RESOURCE_FIELDS, soro_sources
 
 
@@ -18,6 +18,39 @@ class SourceAccounting(unittest.TestCase):
         self.assertEqual(soro_sources([numbered, sibling]), [numbered, helper, sibling])
         matcher = Path("examples/soroban-examples/atomic_multiswap/atomic_multiswap.soro")
         self.assertEqual(soro_sources([matcher]), [matcher])
+
+
+class StellarSnapshot(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = json.loads(Path(__file__).with_name("benchmarks.json").read_text())
+
+    def test_exact_operation_inventory(self):
+        self.assertEqual(len(stellar_cpu(self.snapshot)), 20)
+        for field in ("operations", "resources"):
+            ops = self.snapshot[field]["token"]
+            row = ops.pop("mint")
+            with self.assertRaisesRegex(ValueError, "operation inventory"):
+                stellar_cpu(self.snapshot)
+            ops["other"] = row
+            with self.assertRaisesRegex(ValueError, "operation inventory"):
+                stellar_cpu(self.snapshot)
+            ops["mint"] = ops.pop("other")
+        for field in ("operations", "resources"):
+            ops = self.snapshot[field]["token"]
+            ops["other"] = ops.pop("mint")
+        with self.assertRaisesRegex(ValueError, "operation inventory"):
+            stellar_cpu(self.snapshot)
+
+    def test_cpu_must_match_full_vectors(self):
+        for side in (0, 1):
+            cpu = self.snapshot["operations"]["token"]["mint"]["cpu"]
+            cpu[side] += 1
+            with self.assertRaisesRegex(ValueError, "CPU differs"):
+                stellar_cpu(self.snapshot)
+            cpu[side] -= 1
+        self.snapshot["resourceFields"].reverse()
+        with self.assertRaisesRegex(ValueError, "resource order"):
+            stellar_cpu(self.snapshot)
 
 
 class CostGates(unittest.TestCase):

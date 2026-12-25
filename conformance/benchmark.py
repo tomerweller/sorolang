@@ -5,9 +5,10 @@ import json
 import os
 import subprocess
 
+from measurements import RESOURCE_FIELDS
 from paired import Costs, decode, digest, records, require
 from sizes import Artifact
-from upstream import ROOT
+from upstream import PINS, ROOT
 
 
 def benchmark(suite, tests, *args, **env):
@@ -63,6 +64,8 @@ DEPENDENCIES = {
 }
 OPERATIONS = {
     "account": [], "deployer": [], "old_contract": [],
+    "auth": ["last"], "contract_b": ["last"], "custom_types": ["last"], "errors": ["last"],
+    "events": ["last"], "hello_world": ["last"], "increment": ["last"],
     "atomic_swap": ["swap"], "atomic_multiswap": ["multi_swap"], "timelock": ["deposit", "claim"],
     "liquidity_pool": ["deposit", "swap", "withdraw"], "ttl": ["extend_temporary"],
     "token": ["mint", "transfer", "approve", "burn", "balance"],
@@ -78,7 +81,7 @@ def stellar_measurements(path, scenarios):
             artifact.check(module)
             require(artifacts.setdefault(module, artifact) == artifact, f"changed artifact: {module}")
         for rust, lang in enumerate(("soro", "rust")):
-            for op in OPERATIONS.get(case, ["last"]):
+            for op in OPERATIONS[case]:
                 label = f"{case}.{op}"
                 row = journal.take(case, "measurement", Measurement)
                 require((row.case, row.operation, row.rust) == (case, op, bool(rust)),
@@ -92,6 +95,28 @@ def stellar_measurements(path, scenarios):
                     check_costs(label, Costs(pair["soro"][1:], row.costs))
     journal.finish()
     return artifacts, metrics
+
+
+def stellar_cpu(snapshot):
+    """Check the published operation inventory and recover CPU from the full vectors."""
+    require(snapshot.get("revision") == PINS["stellar"][1], "wrong Stellar revision")
+    require(snapshot.get("resourceFields") == list(RESOURCE_FIELDS), "wrong Stellar resource order")
+    operations, resources = snapshot["operations"], snapshot["resources"]
+    expected = {case for case, ops in OPERATIONS.items() if ops}
+    require(operations.keys() == resources.keys() == expected, "wrong Stellar case inventory")
+    result = {}
+    for case, stats in operations.items():
+        require(stats.keys() == resources[case].keys() == set(OPERATIONS[case]),
+                f"{case}: wrong Stellar operation inventory")
+        for op, row in stats.items():
+            label = f"{case}.{op}"
+            soro, sdk = decode(list[list[int]], resources[case][op])
+            check_costs(label, Costs(soro, sdk))
+            pair = [soro[0], sdk[0]]
+            require(decode(list[int], row.get("cpu")) == pair, f"{label}: CPU differs from resources")
+            result[label] = pair
+    require(len(result) == 20, "expected 20 Stellar operations")
+    return result
 
 
 @dataclass

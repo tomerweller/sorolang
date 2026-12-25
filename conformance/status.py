@@ -6,10 +6,10 @@ from statistics import median
 import subprocess
 import sys
 
-from benchmark import BLEND, benchmark, blend_measurements
+from benchmark import BLEND, benchmark, blend_measurements, stellar_cpu
 from build_times import SNAPSHOT, summarize
 from measurements import soro_sources
-from paired import NATIVE, read_runs
+from paired import NATIVE, read_runs, unique
 from sizes import TABLE, build_tools, matched, replay_sizes, table_row
 from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
@@ -81,6 +81,8 @@ if len(sys.argv) != 1:
 modules, counts, cpu, memory = {}, {}, {}, {}
 artifacts, core = {}, {}
 os.chdir(ROOT)
+stellar = json.loads(Path("conformance/benchmarks.json").read_text(), object_pairs_hook=unique)
+operations = stellar_cpu(stellar)
 build_tools()
 for key in REPOS:
     sizes = replay_sizes(ROOT / f"target/replay-{key}.jsonl")
@@ -94,13 +96,10 @@ for key in REPOS:
     if sizes:
         raise SystemExit(f"Unexpected sizes: {list(sizes)}")
 blend()
-stellar = json.loads(Path("conformance/benchmarks.json").read_text())
 for case in STELLAR_MODULES:
     if stellar["artifacts"][Path(case).name] != artifacts[case]:
         raise SystemExit(f"{case}: benchmark and replay artifacts differ")
-operations = {f"{case}.{op}": stats["cpu"] for case, calls in stellar["operations"].items()
-              for op, stats in calls.items()}
-if len(cpu) != 203 or len(operations) < 19:
+if len(cpu) != 203:
     raise SystemExit("Incomplete host measurements")
 native, worst = native_calls()
 metrics = {"modules": modules, "lines": counts, "cpu": cpu | operations | native}
