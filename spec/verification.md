@@ -268,7 +268,10 @@ then commit `FILE.spec.lock` via `--lock` to lock reviewed behavior against drif
 The digest includes storage names, key encodings, durability, index types and value
 types, so changing a physical key invalidates the lock even if a getter keeps its name.
 The versioned digest also binds the protocol, prover profile, policy predicate
-bodies and numeric error mappings. `--lock` runs the prover, not the host;
+bodies and numeric error mappings. A predicate includes the helpers it calls,
+their parameter order, iteration callbacks and the discriminants of numeric
+enum variants it uses. Review changes to these bindings before replacing a
+lock. `--lock` runs the prover and skips host execution.
 The `guarantees` block records formal claims and coverage gaps. The
 `requirements` block records runtime and static obligations separately. The
 digest binds both blocks. Only a run report records observed host evidence.

@@ -753,17 +753,15 @@ impl Lower<'_> {
                 }
                 return Ok(());
             }
+            Kind::NumericVariant(value) => {
+                self.push(I::I64Const((i64::from(value) << 32) | 4));
+                return Ok(());
+            }
             Kind::Variant => {
                 let field = &op[1..];
                 let base = &a[0];
                 if let Some(Schema::Union(_)) = self.contract.schemas.get(base.ty.as_str()) {
                     return self.variant(field, &a[1..]);
-                }
-                if let Some(Schema::Numeric(variants)) = self.contract.schemas.get(base.ty.as_str())
-                {
-                    let (_, value) = variants.iter().find(|(n, _)| n == field).unwrap();
-                    self.push(I::I64Const((i64::from(*value) << 32) | 4));
-                    return Ok(());
                 }
                 return self.variant(field, &[]);
             }

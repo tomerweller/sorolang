@@ -1216,6 +1216,9 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
         }
         // Preserve the v2 storage tags independently of source spellings.
         let op = match e.kind {
+            Kind::NumericVariant(value) => {
+                return serde_json::json!(["$numeric", e.ty, e.op, value]);
+            }
             Kind::Default => "@read_or",
             Kind::Builtin(crate::ir::Op::Optional) => "@optional",
             Kind::Builtin(crate::ir::Op::Present) => "@present",
@@ -1469,6 +1472,7 @@ pub(crate) fn skippable(e: &Expr) -> bool {
             | Kind::Construct
             | Kind::Field(_)
             | Kind::Variant
+            | Kind::NumericVariant(_)
             | Kind::Checked(_)
             | Kind::Compare(_)
             | Kind::Logic(_)

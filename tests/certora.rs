@@ -594,6 +594,24 @@ const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
 #[test]
+fn policy_lock_tracks_numeric_variant_values() {
+    let (root, good, _) = named_policy_sources("numeric");
+    let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
+    let guard = good.replace(
+        "view fn blocked() -> bool { return read stop ?? false }",
+        "enum Mode: u32 { A = 1, B = 2, C = 3 }
+         view fn blocked() -> bool { return Mode.A < Mode.B }",
+    );
+    let original = lock(&guard);
+    assert_ne!(
+        original,
+        lock(&guard.replace("A = 1, B = 2", "A = 2, B = 1"))
+    );
+    assert_eq!(original, lock(&guard.replace("C = 3", "C = 4")));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn policy_lock_tracks_iteration_callback_bodies() {
     let (root, good, _) = named_policy_sources("callbacks");
     let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();

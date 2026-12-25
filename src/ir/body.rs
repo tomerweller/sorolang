@@ -55,6 +55,7 @@ pub enum Kind {
     Construct,
     Field(usize),
     Variant,
+    NumericVariant(u32),
     Match,
     Branch,
     Compare(Comparison),

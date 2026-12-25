@@ -762,6 +762,7 @@ impl Checker<'_> {
         use Kind::{Builtin, Field, TypeName, Variant};
         let (base, payload) = a.split_first_mut().unwrap();
         let is_local = self.locals.contains_key(&base.op);
+        let mut kind = Variant;
         if !is_local && let Some(Schema::Union(cases)) = self.c.schemas.get(&base.op) {
             let (_, types) = cases
                 .iter()
@@ -776,9 +777,11 @@ impl Checker<'_> {
         } else if !payload.is_empty() {
             return Err((at, "only union variants take payloads".into()));
         } else if !is_local && let Some(Schema::Numeric(v)) = self.c.schemas.get(&base.op) {
-            if !v.iter().any(|(n, _)| n == field) {
-                return Err((at, "unknown numeric variant".into()));
-            }
+            let (_, value) = v
+                .iter()
+                .find(|(n, _)| n == field)
+                .ok_or((at, "unknown numeric variant".into()))?;
+            kind = Kind::NumericVariant(*value);
         } else if !is_local && let Some(v) = self.c.enums.get(&base.op) {
             if !v.iter().any(|n| n == field) {
                 return Err((at, "unknown variant".into()));
@@ -801,7 +804,7 @@ impl Checker<'_> {
             0,
             Expr::new(base.at, &base.op, TypeName, ty.clone(), vec![]),
         );
-        Ok((Variant, ty))
+        Ok((kind, ty))
     }
 
     fn named(
