@@ -7,7 +7,7 @@ contract SacAdminGeneric {
         MintingLimitExceeded = 3
     }
     use "openzeppelin/fungible_errors"
-    module types = "openzeppelin/account_types"()
+    use "stellar/auth"
     struct Signature { public_key: Bytes32, signature: Bytes64 }
     struct Limit(i128, i128)
     instance asset: Address key ['Sac']
@@ -54,14 +54,13 @@ contract SacAdminGeneric {
         check read operators[caller] ?? false else Unauthorized
         if ctx.fn_name == 'mint' { charge(caller, arg as i128) }
     }
-    fn chief_call(caller: Bytes32) {
-        check caller == (read controller else trap) else Unauthorized
-    }
     fn authorize(caller: Bytes32, ctx: ContractContext) -> Bytes32 {
         check ctx.contract == get_sac_address() else SACAddressMismatch
         let method = ctx.fn_name
         let delegated = method == 'mint' || method == 'clawback' || method == 'set_authorized'
-        _ = if delegated { operator_call(caller, ctx) } else { chief_call(caller) }
+        if delegated { operator_call(caller, ctx) } else {
+            check caller == (read controller else trap) else Unauthorized
+        }
         return caller
     }
     fn verify_context(caller: Bytes32, context: Context, i: u32) -> Bytes32 {
