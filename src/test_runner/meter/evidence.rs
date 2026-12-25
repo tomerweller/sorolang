@@ -403,7 +403,7 @@ impl Journal {
 #[test]
 fn call_schema_keeps_names_and_counters_separate() {
     let root = Path::new(".");
-    let (contract, _) = syntax::parse_suite("contract Sample { init() {} }", root).unwrap();
+    let contract = syntax::parse("contract Sample { init() {} }", root).unwrap();
     let p = compile_contract(contract, 30).unwrap();
     let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
     t.invoke(&t.current.clone(), None, &[], CallMode::Normal)
