@@ -382,17 +382,16 @@
     }
     // Circuit inputs are big-endian field elements; reject noncanonical
     // coordinates before the proof backend can reduce them modulo r.
-    view fn append(out: Bytes, block: Bytes, i: u32) -> Bytes {
+    local struct Inputs { data: Bytes, prime: Bytes }
+    view fn canonical(s: Inputs, i: u32) -> Inputs {
         // Fixed-width big-endian order is also unsigned numeric order.
-        let prime = bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))
-        let single = len(block) == 32
-        check (if single { block } else { slice(block, 0, 32) }) < prime else NonCanonicalEncoding
-        check single || slice(block, 32, 64) < prime else NonCanonicalEncoding
-        return concat(out, block)
+        check slice(s.data, i * 32, i * 32 + 32) < s.prime else NonCanonicalEncoding
+        return s
     }
-    fn verify(kind: u32, inputs: [Bytes], proof: Bytes) {
-        let pi = fold(inputs, empty_bytes(), append)
-        check call Verifier(read backend else VerifierNotSet).verify_proof(kind, pi, proof) else InvalidProof
+    fn verify(kind: u32, inputs: Bytes, proof: Bytes) {
+        let prime = bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))
+        _ = repeat(len(inputs) / 32, Inputs(data: inputs, prime: prime), canonical)
+        check call Verifier(read backend else VerifierNotSet).verify_proof(kind, inputs, proof) else InvalidProof
     }
     fn key(id: u32) -> Bytes { return bytes(call Auditor(read audit else AuditorNotSet).get_key(id)) }
     view fn separator() -> Bytes { return bytes(read domain else AddressAsFieldNotSet) }
@@ -427,7 +426,7 @@
         let d = envelope(data) as RegisterData
         on_register(account)
         let auditor_key = key(auditor_id)
-        verify(0, [bytes(d.payload.y), bytes(d.payload.pvk), separator(), bytes(address_field(account))], d.proof)
+        verify(0, bytes(d.payload.y) ++ bytes(d.payload.pvk) ++ separator() ++ bytes(address_field(account)), d.proof)
         check !exists accounts[account] else AccountAlreadyRegistered
         write accounts[account] = ConfidentialAccount(spending_public_key: d.payload.y, viewing_public_key: d.payload.pvk, spendable_commitment: identity(), receiving_commitment: identity(), auditor_id: auditor_id)
         emit Register(account, auditor_id)
@@ -526,9 +525,9 @@
         on_move(from, to)
         check amount >= 0i128 else NegativeAmount
         let a = confidential_balance(from)
-        verify(1, [bytes(a.spendable_commitment), bytes(a.spending_public_key), separator(), key(a.auditor_id),
-            word(amount), bytes(p.c_spend_new), bytes(p.sigma), bytes(p.b_tilde), bytes(p.r_e_point),
-            bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)], d.proof)
+        verify(1, bytes(a.spendable_commitment) ++ bytes(a.spending_public_key) ++ separator() ++ key(a.auditor_id) ++
+            word(amount) ++ bytes(p.c_spend_new) ++ bytes(p.sigma) ++ bytes(p.b_tilde) ++ bytes(p.r_e_point) ++
+            bytes(p.b_tilde_aud_s) ++ bytes(p.r_tilde_aud_s), d.proof)
         save(from, a, p.c_spend_new, a.receiving_commitment)
         pay(to, amount)
         emit Withdraw(from, to, amount, p.r_e_point, p.sigma, p.b_tilde, p.b_tilde_aud_s, p.r_tilde_aud_s)
@@ -565,10 +564,11 @@
         on_move(from, to)
         let a = confidential_balance(from)
         let b = confidential_balance(to)
-        verify(2, [bytes(a.spendable_commitment), bytes(a.spending_public_key), bytes(b.viewing_public_key),
-            separator(), key(b.auditor_id), key(a.auditor_id), bytes(p.c_spend_new), bytes(p.c_transfer),
-            bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.b_tilde), bytes(p.sigma), bytes(p.v_tilde_aud_r),
-            bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s)], d.proof)
+        verify(2, bytes(a.spendable_commitment) ++ bytes(a.spending_public_key) ++ bytes(b.viewing_public_key) ++
+            separator() ++ key(b.auditor_id) ++ key(a.auditor_id) ++ bytes(p.c_spend_new) ++
+            bytes(p.c_transfer) ++ bytes(p.r_e_point) ++ bytes(p.v_tilde) ++ bytes(p.b_tilde) ++
+            bytes(p.sigma) ++ bytes(p.v_tilde_aud_r) ++ bytes(p.r_tilde_aud_r) ++ bytes(p.v_tilde_aud_s) ++
+            bytes(p.b_tilde_aud_s) ++ bytes(p.r_tilde_aud_s), d.proof)
         save(from, a, p.c_spend_new, a.receiving_commitment)
         let spend = if from == to { p.c_spend_new } else { b.spendable_commitment }
         save(to, b, spend, add(b.receiving_commitment, p.c_transfer))
@@ -614,11 +614,11 @@
         let a = confidential_balance(account)
         let s = confidential_balance(spender)
         let auditor_key = key(a.auditor_id)
-        verify(4, [bytes(a.spendable_commitment), bytes(a.spending_public_key), bytes(s.spending_public_key),
-            bytes(address_field(spender)), separator(), auditor_key, bytes(p.c_spend_new), bytes(p.c_a),
-            bytes(p.escrowed_dvk), bytes(p.b_tilde), bytes(p.a_tilde), bytes(p.sigma), bytes(p.sigma_a),
-            bytes(p.r_e_point), bytes(p.v_tilde_aud_s), bytes(p.b_tilde_aud_s), bytes(p.r_tilde_aud_s),
-            bytes(p.r_a_tilde_aud_s)], d.proof)
+        verify(4, bytes(a.spendable_commitment) ++ bytes(a.spending_public_key) ++ bytes(s.spending_public_key) ++
+            bytes(address_field(spender)) ++ separator() ++ auditor_key ++ bytes(p.c_spend_new) ++
+            bytes(p.c_a) ++ bytes(p.escrowed_dvk) ++ bytes(p.b_tilde) ++ bytes(p.a_tilde) ++ bytes(p.sigma) ++
+            bytes(p.sigma_a) ++ bytes(p.r_e_point) ++ bytes(p.v_tilde_aud_s) ++ bytes(p.b_tilde_aud_s) ++
+            bytes(p.r_tilde_aud_s) ++ bytes(p.r_a_tilde_aud_s), d.proof)
         save(account, a, p.c_spend_new, a.receiving_commitment)
         check !exists allowances[account, spender] else DelegationAlreadyExists
         write allowances[account, spender] = SpenderDelegation(allowance_commitment: p.c_a, a_tilde: p.a_tilde, escrowed_dvk: p.escrowed_dvk, allowance_salt: p.sigma_a, live_until_ledger: live_until_ledger)
@@ -664,10 +664,11 @@
         let a = confidential_balance(from)
         let s = confidential_balance(spender)
         let b = confidential_balance(to)
-        verify(3, [bytes(old.allowance_commitment), bytes(old.allowance_salt), bytes(s.spending_public_key),
-            bytes(b.viewing_public_key), key(b.auditor_id), key(a.auditor_id), bytes(p.c_a_new), bytes(p.c_transfer),
-            bytes(p.r_e_point), bytes(p.v_tilde), bytes(p.a_tilde_new), bytes(p.sigma_a_new), bytes(p.v_tilde_aud_r),
-            bytes(p.r_tilde_aud_r), bytes(p.v_tilde_aud_s), bytes(p.a_tilde_aud_s), bytes(p.r_tilde_aud_s)], d.proof)
+        verify(3, bytes(old.allowance_commitment) ++ bytes(old.allowance_salt) ++ bytes(s.spending_public_key) ++
+            bytes(b.viewing_public_key) ++ key(b.auditor_id) ++ key(a.auditor_id) ++ bytes(p.c_a_new) ++
+            bytes(p.c_transfer) ++ bytes(p.r_e_point) ++ bytes(p.v_tilde) ++ bytes(p.a_tilde_new) ++
+            bytes(p.sigma_a_new) ++ bytes(p.v_tilde_aud_r) ++ bytes(p.r_tilde_aud_r) ++ bytes(p.v_tilde_aud_s) ++
+            bytes(p.a_tilde_aud_s) ++ bytes(p.r_tilde_aud_s), d.proof)
         write allowances[from, spender] = SpenderDelegation(allowance_commitment: p.c_a_new, a_tilde: p.a_tilde_new, allowance_salt: p.sigma_a_new, ..old)
         save(to, b, b.spendable_commitment, add(b.receiving_commitment, p.c_transfer))
         emit SpenderTransfer(spender, from, to, p.r_e_point, p.v_tilde, p.sigma_a_new, p.v_tilde_aud_r, p.r_tilde_aud_r, p.v_tilde_aud_s, p.a_tilde_aud_s, p.r_tilde_aud_s)
@@ -733,9 +734,8 @@
         let auditor_key = key(a.auditor_id)
         let dest = if is_some(destination) { address_field((require destination else trap)) } else { zero() }
         let n = clawback_nonce(account)
-        let counter = concat(slice(bytes(zero()), 0, 28), slice(interop::to_xdr(n), 4, 8))
-        verify(100, [bytes(a.spendable_commitment), bytes(a.receiving_commitment), auditor_key,
-            word(amount), separator(), bytes(address_field(account)), bytes(dest), counter], d.proof)
+        verify(100, bytes(a.spendable_commitment) ++ bytes(a.receiving_commitment) ++ auditor_key ++ word(amount) ++
+            separator() ++ bytes(address_field(account)) ++ bytes(dest) ++ word(wide(n)), d.proof)
         let seized = coordinates(commitment(amount))
         let total = add(a.spendable_commitment, a.receiving_commitment)
         save(account, a, add(total, encode(seized.x, neg(seized.y))), identity())
