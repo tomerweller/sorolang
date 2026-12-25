@@ -918,6 +918,12 @@ against the pinned inventory and `calls.jsonl` before comparing observations.
 lock. Run `oz_gate.py --historical` to also fail on historical differences.
 See [fixture derivation](oz-fixtures/README.md) for the real circuit inputs.
 
+CI retains `oz-registry-journals` for one day. After downloading the artifact
+with `gh run download RUN_ID -n oz-registry-journals`, extract it in an empty
+directory with `tar --zstd -xf oz-registry-journals.tar.zst`. The archive
+preserves the run and suite directories, including each journal and its seal.
+The separate `oz-registry-costs` artifact contains the summaries and seals.
+
 ### Supplemental governor token histories
 
 After the OpenZeppelin replay, run the strict comparisons separately:

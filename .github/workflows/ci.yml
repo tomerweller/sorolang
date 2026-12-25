@@ -199,17 +199,19 @@ jobs:
         run: |
           key=$(rustc -V | sha256sum | cut -c1-12)
           echo "key=$key" >> "$GITHUB_OUTPUT"
-      - uses: *restore
+      # The test job warms this cache on main even when proofs are reused.
+      - &restore-debug
+        uses: *restore
         id: cargo-cache
         with:
-          path: &proof-cache-paths |
+          path: &test-paths |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target/debug/deps
             target/debug/build
             target/debug/.fingerprint
-          key: cargo-proofs-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-test-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
       - name: Run Certora suite
         run: |
           export PATH="$PWD/certora-tools/bin:$PATH"
@@ -265,37 +267,25 @@ jobs:
           path: target/verification/
           if-no-files-found: error
           overwrite: true
-      - name: Prune test binaries before cache save
-        if: steps.cargo-cache.outputs.cache-hit != 'true'
-        run: |
-          if [ -d target/debug/deps ]; then
-            find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
-          fi
       - id: budget
         env:
           MINUTES: *proof-limit
         run: &check-budget |
-          if (( $(date +%s) - ${{ steps.clock.outputs.start }} <= (MINUTES - 7) * 60 )); then
+          # PR merge-ref caches are invisible to main and other PRs.
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::notice::Only main publishes shared caches"
+          elif (( $(date +%s) - ${{ steps.clock.outputs.start }} <= (MINUTES - 7) * 60 )); then
             echo "save=true" >> "$GITHUB_OUTPUT"
           else
             echo "::notice::Skipping optional cache saves near job deadline"
           fi
       - uses: &save actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        if: steps.budget.outputs.save == 'true' && steps.certora-cache.outputs.cache-hit != 'true'
+        if: steps.budget.outputs.save == 'true' && matrix.suite == 'pausable' && steps.certora-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 1
         with:
           path: *tool-path
           key: ${{ steps.certora-cache.outputs.cache-primary-key }}
-      # The four suites share a key. Keep the large cold upload off the
-      # 25-minute jobs and avoid racing to reserve the same cache.
-      - uses: *save
-        if: steps.budget.outputs.save == 'true' && matrix.suite == 'pausable' && steps.cargo-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        timeout-minutes: 4
-        with:
-          path: *proof-cache-paths
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   proofs:
     timeout-minutes: 10
@@ -656,11 +646,16 @@ jobs:
             target/oz-runs/*/*/seal.json
             target/oz-runs/*/historical.json
           if-no-files-found: error
+      - name: Compress sealed registry journals together
+        if: matrix.suite == 'oz' && success()
+        working-directory: target/oz-runs
+        run: tar -I 'zstd -5 -T2' -cf ../oz-registry-journals.tar.zst -- */*/*
       - uses: *upload
         if: matrix.suite == 'oz' && success()
         with:
           name: oz-registry-journals
-          path: target/oz-runs/*/*/*
+          path: target/oz-registry-journals.tar.zst
+          compression-level: 0
           if-no-files-found: error
           retention-days: 1
       - uses: *upload
@@ -876,17 +871,7 @@ jobs:
         run: |
           key=$(rustc -V | sha256sum | cut -c1-12)
           echo "key=$key" >> "$GITHUB_OUTPUT"
-      - uses: *restore
-        id: cargo-cache
-        with:
-          path: &test-paths |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target/debug/deps
-            target/debug/build
-            target/debug/.fingerprint
-          key: cargo-test-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
+      - *restore-debug
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
