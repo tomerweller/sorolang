@@ -23,12 +23,12 @@ contract WebauthnVerifier {
     pub view fn verify(signature_payload: Bytes, key_data: Bytes, sig_data: Bytes) -> bool {
         let raw = interop::from_xdr(sig_data)
         // Reject extra fields too, as the SDK does when it decodes a struct.
-        check is_map(raw) && len(raw as [Symbol: Any]) == 3 else trap
+        check is_map(raw) && len(raw as [Symbol: Any]) == 3 else "WebAuthnSigData with correct format"
         let sig = raw as WebAuthnSigData
         let signature = sig.signature
         let auth_data = sig.authenticator_data
         let client = sig.client_data
-        check len(key_data) >= 65 else trap
+        check len(key_data) >= 65 else "65-byte public key to be extracted"
         let key = slice(key_data, 0, 65) as Bytes65
         verify_client(client, signature_payload)
         check len(auth_data) >= 37 else AuthDataFormatInvalid
