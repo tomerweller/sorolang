@@ -217,17 +217,14 @@ contract StableSwap {
         // Round against the user.
         let burned = n+1u128
         check burned <= max_burn_amount else TooManySharesBurned
-        redeem(user,amounts,burned,max_burn_amount)
-        return burned
-    }
-    // Burn up to the caller's limit, return the excess, then pay the coins out.
-    fn redeem(user: Address, amounts: [u128], n: u128, limit: u128) {
         let h = holder_of(user)
-        call Token(h.token).burn(user,as_i128(limit))
-        if limit > n { call Share(h.token).mint(user,as_i128(limit-n)) }
-        let flow = Flow(user: user,amounts: amounts,reserves: get_reserves(),skip_zero: true)
+        // Burn the caller's limit, then return the excess.
+        call Token(h.token).burn(user,as_i128(max_burn_amount))
+        if max_burn_amount > burned { call Share(h.token).mint(user,as_i128(max_burn_amount-burned)) }
         let tokens = get_tokens()
-        settle(h,tokens,amounts,n,fold(tokens,flow,send).reserves,false)
+        let flow = Flow(user: user,amounts: amounts,reserves: get_reserves(),skip_zero: true)
+        settle(h,tokens,amounts,burned,fold(tokens,flow,send).reserves,false)
+        return burned
     }
     pub fn calc_withdraw_one_coin(share_amount: u128, i: u32) -> u128 {
         let m = cache_factors()
@@ -245,8 +242,14 @@ contract StableSwap {
         auth user
         let n = calc_withdraw_one_coin(share_amount,i)
         check n >= min_amount else InMinNotSatisfied
-        let amounts = vec_set(fold(get_tokens(),[],zeros),i,n)
-        redeem(user,amounts,share_amount,share_amount)
+        let tokens = get_tokens()
+        let amounts = vec_set(fold(tokens,[],zeros),i,n)
+        let h = holder_of(user)
+        call Token(h.token).burn(user,as_i128(share_amount))
+        // Only the chosen coin moves, even if its amount rounds down to zero.
+        call Token(get(tokens,i)).transfer(self,user,as_i128(n))
+        let r = get_reserves()
+        settle(h,tokens,amounts,share_amount,vec_set(r,i,get(r,i)-n),false)
         return amounts
     }
 }
