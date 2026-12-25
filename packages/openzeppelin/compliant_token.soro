@@ -192,9 +192,19 @@
         emit AddressAsFieldSet(addr)
     }
 
+    // Reverse a limb a word at a time. A word stays in guest memory, while
+    // appending single bytes would copy the whole limb for each of them.
+    local struct Limb { part: Bytes, reversed: Bytes }
+    view fn shift_in(word: u32, byte: u32, i: u32) -> u32 { return shift_right(word, 8) + shift_left(byte, 24) }
+    view fn append_word(s: Limb, i: u32) -> Limb {
+        let word = fold(slice(s.part, 24 - i * 4, 28 - i * 4), 0, shift_in)
+        return Limb(reversed: s.reversed ++ slice(interop::to_xdr(word), 4, 8), ..s)
+    }
+    view fn limb(part: Bytes) -> u256 {
+        return from_be(repeat(7, Limb(part: part, reversed: bytes(hex("00000000"))), append_word).reversed)
+    }
     // Hash two little-endian 28-byte StrKey limbs with the address separator
     // and the length IV in the capacity lane of the width-four sponge.
-    view fn limb(part: Bytes) -> u256 { return from_be(concat(bytes(hex("00000000")), reverse(part))) }
     view fn address_field(account: Address) -> Bytes32 {
         let s = bytes(strkey(account))
         let one = 1u256
