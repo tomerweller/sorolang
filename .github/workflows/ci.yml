@@ -655,6 +655,13 @@ jobs:
             target/oz-runs/*/historical.json
           if-no-files-found: error
       - uses: *upload
+        if: matrix.suite == 'oz' && success()
+        with:
+          name: oz-registry-journals
+          path: target/oz-runs/*/*/*
+          if-no-files-found: error
+          retention-days: 1
+      - uses: *upload
         with:
           name: replay-${{ matrix.suite }}
           path: |
