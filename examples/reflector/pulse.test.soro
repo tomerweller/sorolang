@@ -100,10 +100,10 @@ test "prices::timestamp validation and fetch_prices::skipped rounds" {
 }
 
 fixture internals {
-    expose normalize
     expose distance
     expose available
     expose marked
+    pub view fn normalize(ms: i128) -> i128 { return floor_time(ms,step()) }
     pub fn old_config(a: Address) {
         write owner = a
         write denom = Asset.Other('USD')
