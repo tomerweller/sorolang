@@ -283,6 +283,10 @@ fn literals_and_contract_interop_are_not_implicit_functions() {
         ),
         ("let x: u32? = none", "let x: u32? = none()"),
         ("upgrade hash", "host::upgrade(hash)"),
+        (
+            "let x = host::deploy(hash, hash, args)",
+            "let x = deploy(hash, hash, args)",
+        ),
         ("let x = interop::values(1)", "let x = values(1)"),
         ("let x = interop::void_val()", "let x = void_val()"),
         ("let x = interop::to_xdr(1)", "let x = to_xdr(1)"),
@@ -301,6 +305,17 @@ fn literals_and_contract_interop_are_not_implicit_functions() {
         compile(&source(native)).unwrap();
         assert!(compile(&source(obsolete)).is_err(), "{obsolete}");
     }
+}
+
+#[test]
+fn deployment_reference_names_the_host_operation() {
+    let names: Vec<_> = soro::builtin_signatures()
+        .filter(|name| name.contains("deploy"))
+        .collect();
+    assert_eq!(
+        names,
+        ["host::deploy", "deployed_address(Bytes32) → Address"]
+    );
 }
 
 #[test]
@@ -457,6 +472,18 @@ fn test_options_apply_context_before_erasing_the_wrapper() {
             .unwrap_err()
             .contains("expected [i128?]")
     );
+}
+
+#[test]
+fn option_context_does_not_retype_arguments_to_a_public_some_method() {
+    let source = r#"contract Options {
+        pub view fn some(n: u32) -> u64? { return none }
+    }
+    test "typed method call" {
+        let values: [u64?] = [some(1)]
+        assert values == [unit]
+    }"#;
+    run_tests(source).unwrap();
 }
 
 #[test]
@@ -732,6 +759,7 @@ fn malformed_constructors_and_capture_are_rejected() {
         "contract C { fn v() {} pub fn bad() { _ = (v(),) } }",
         "contract C { const LIMIT = 9; pub fn bad(n:u32?) -> u32 { return match n { Some(LIMIT) => LIMIT, None => 0 } } }",
         "contract C { fn len(x:Bytes)->u32 { return 4 } pub fn bad(x:Bytes)->u32 { return len(x) } }",
+        "contract C { fn get(m:[u32:u32], i:u32)->u32? { return none } pub fn bad(m:[u32:u32])->u32 { return get(m, 1) ?? 0 } }",
         "contract C { group mint { mint } pub fn mint() {} }",
     ] {
         assert!(compile(source).is_err(), "{source}");

@@ -62,6 +62,34 @@ fn audit(src: &str) -> String {
 }
 
 #[test]
+fn audit_lock_uses_source_syntax_for_storage_types() {
+    let src = "contract Batch {
+        instance rows: [Address: (Bytes32, Any)]?
+        pub fn empty() {}
+    }";
+    let (_, baseline) = Source::new(src, Path::new("."))
+        .audit_with_baseline()
+        .unwrap();
+    assert!(baseline.contains("instance rows[]: [Address: (Bytes32, Any)]? key"));
+}
+
+#[test]
+fn audit_tracks_ttl_literals_through_helpers_and_bindings() {
+    let report = audit(
+        r#"contract Renewal {
+        fn limit(n:u32) -> u32 { return n }
+        pub fn renew() {
+            let target = limit(50u32)
+            extend instance to target threshold 51
+        }
+    }"#,
+    );
+    assert!(report.contains("renew instance threshold 51 target 50"));
+    assert!(report.contains("ineffective-ttl"));
+    assert!(!report.contains("dynamic-ttl"));
+}
+
+#[test]
 fn environment_reads_are_distinct_from_storage_through_helpers() {
     let src = "contract Reads {
         instance sequence: u32
@@ -104,6 +132,37 @@ fn current_contract_address_is_a_transitive_environment_read() {
     let (report, baseline) = source.audit_with_baseline().unwrap();
     for text in [report, baseline] {
         assert!(text.contains("may { env(self) }"), "{text}");
+    }
+}
+
+#[test]
+fn deployment_uses_the_current_contract_as_deployer_through_helpers() {
+    let src = "contract Factory {
+        view fn predict(salt: Bytes32) -> Address { return deployed_address(salt) }
+        pub view fn preview(salt: Bytes32) -> Address { return predict(salt) }
+        pub view fn other(id: Address, salt: Bytes32) -> Address { return contract_id(id, salt) }
+        fn create(hash: Bytes32, salt: Bytes32, args: [Any]) -> Address {
+            return host::deploy(hash, salt, args)
+        }
+        pub fn deploy(hash: Bytes32, salt: Bytes32, args: [Any]) -> Address {
+            return create(hash, salt, args)
+        }
+    }";
+    let source = Source::new(src, Path::new("."));
+    assert_eq!(
+        source.analyze().unwrap(),
+        "create: deploy, env:self\ndeploy: deploy, env:self\nother: \npredict: env:self\npreview: env:self\n"
+    );
+    let (report, baseline) = source.audit_with_baseline().unwrap();
+    assert!(report.contains("review deployment:"));
+    for text in [report, baseline] {
+        assert!(text.contains("may { env(self) }"), "{text}");
+        assert!(text.contains("may { deploy, env(self) }"), "{text}");
+        assert!(
+            text.contains("deploy (hash, salt, args) after unknown"),
+            "{text}"
+        );
+        assert_eq!(text.matches("env(self)").count(), 2, "{text}");
     }
 }
 
@@ -237,6 +296,101 @@ fn distinguish_handover_from_self_appointment() {
     assert!(audit(&src.replace("auth read owner else trap", "")).contains("admin-authority"));
     let reset = src.replace("set_owner", "initialize");
     assert!(audit(&reset).contains("public-initialization"));
+}
+
+#[test]
+fn handover_matches_payload_positions_across_renames() {
+    let src = "contract Handover {
+        union Pair { Both(Address, Address) }
+        instance owner: Address
+        pub fn set_owner(p: Pair) {
+            auth read owner else trap
+            auth match p { Both(a, b) => a }
+            let next = p
+            write owner = match next { Both(b, a) => a }
+        }
+    }";
+    let swapped = audit(src);
+    assert!(swapped.contains("admin-acceptance"), "{swapped}");
+    let renamed = audit(&src.replace("Both(b, a) => a", "Both(x, y) => x"));
+    assert!(!renamed.contains("admin-acceptance"), "{renamed}");
+}
+
+#[test]
+fn nested_matches_distinguish_outer_payloads_from_inner_bindings() {
+    let src = "contract Handover {
+        union Pair { Both(Address, Address) }
+        instance owner: Address
+        view fn choose(pair: Pair, outer: Address) -> Address {
+            return match pair { Both(a, b) => outer }
+        }
+        pub fn set_owner(p: Pair, q: Pair) {
+            auth read owner else trap
+            auth match p { Both(a, b) => choose(q, a) }
+            write owner = match p { Both(a, b) => match q { Both(c, d) => a } }
+        }
+    }";
+    let outer = audit(src);
+    assert!(!outer.contains("admin-acceptance"), "{outer}");
+    // The helper's `a` and the caller's `a` are both first fields.
+    let inner = audit(&src.replace("=> outer", "=> a"));
+    assert!(inner.contains("admin-acceptance"), "{inner}");
+}
+
+#[test]
+fn question_mark_in_a_literal_is_not_a_truncated_principal() {
+    let report = audit(
+        r#"contract Handover {
+        persistent owner[id: Address]: Address key id
+        pub fn set_owner(s: String, a: Address, b: Address) {
+            let selected = if s == "?" { a } else { b }
+            auth read owner[selected] else trap
+            auth selected
+            write owner[selected] = selected
+        }
+    }"#,
+    );
+    assert!(!report.contains("admin-authority"), "{report}");
+    assert!(!report.contains("admin-acceptance"), "{report}");
+}
+
+#[test]
+fn truncated_match_bodies_cannot_establish_acceptance() {
+    let nested = |field: &str| {
+        let mut body = format!("match p {{ Both(a, b) => {field} }}");
+        for _ in 0..12 {
+            body = format!("match p {{ Both(..) => {body} }}");
+        }
+        body
+    };
+    let report = audit(&format!(
+        "contract Handover {{
+            union Pair {{ Both(Address, Address) }}
+            instance owner: Address
+            pub fn set_owner(p: Pair) {{
+                auth read owner else trap
+                auth {}
+                write owner = {}
+            }}
+        }}",
+        nested("a"),
+        nested("b")
+    ));
+    assert!(report.contains("admin-acceptance"), "{report}");
+    let keyed = audit(&format!(
+        "contract Handover {{
+            union Pair {{ Both(Address, Address) }}
+            persistent owner[key_id: Address]: Address key key_id
+            pub fn set_owner(p: Pair, next: Address) {{
+                auth read owner[{}] else trap
+                auth next
+                write owner[{}] = next
+            }}
+        }}",
+        nested("a"),
+        nested("b")
+    ));
+    assert!(keyed.contains("admin-authority"), "{keyed}");
 }
 
 #[test]

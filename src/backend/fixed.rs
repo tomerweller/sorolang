@@ -29,7 +29,7 @@ impl Lower<'_> {
         let d = self.slot();
         // Only the original shared fast path used a WASM divide by zero.
         // Smaller contracts must take the Object/ArithDomain path instead.
-        if self.arithmetic["product"] < 12 {
+        if self.arithmetic.products < 12 {
             self.seq([I::LocalGet(2), I::I64Const(11), I::I64Eq, I::BrIf(0)]);
         }
         self.seq([

@@ -145,6 +145,19 @@ test "order" {
 }
 
 #[test]
+fn public_inspect_and_storage_inspection_are_distinct() {
+    let source = r#"contract Example {
+        instance count: u32
+        pub fn inspect(n: u32) -> u32 { write count = n; return n + 1 }
+    }
+    test "inspect" {
+        assert inspect(2) == 3
+        assert env::inspect(count) == 2
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
 fn formatter_preserves_literals_and_comments() {
     let src = "contract C {\n// }\n/*\n  keep  spacing\n}\n*/\npub fn s() -> String {\nreturn \"{  // \"\n}\n}";
     let text = soro::format_source(src).unwrap();

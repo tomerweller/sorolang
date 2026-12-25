@@ -309,7 +309,9 @@ impl Parser<'_> {
                 if args.len() != 2 {
                     return Err((at, "expected one index".into()));
                 }
-                lhs = Expr::node(at, if self.testing { "@env::get" } else { "@get" }, args);
+                // As with scoped module calls, `$@` keeps operators bound to
+                // their built-ins even when a helper shares the name.
+                lhs = Expr::node(at, if self.testing { "@env::get" } else { "$@get" }, args);
                 chain += 1;
                 if chain > MAX_DEPTH {
                     return Err((at, "expression too long".into()));
@@ -384,9 +386,9 @@ impl Parser<'_> {
             lhs = match op {
                 "authorizes" => self.authorization(at, lhs, rhs)?,
                 "in" if self.testing => Expr::node(at, "in:", vec![lhs, rhs]),
-                "in" => Expr::node(at, "@contains", vec![rhs, lhs]),
+                "in" => Expr::node(at, "$@contains", vec![rhs, lhs]),
                 "++" if self.testing => Expr::node(at, "++", vec![lhs, rhs]),
-                "++" => Expr::node(at, "@concat", vec![lhs, rhs]),
+                "++" => Expr::node(at, "$@concat", vec![lhs, rhs]),
                 "??" if lhs.op == "read:" => {
                     Expr::node(at, "read-default:", vec![lhs.args.remove(0), rhs])
                 }

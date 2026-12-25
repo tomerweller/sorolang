@@ -215,7 +215,7 @@ contract SoroswapFactory {
         let b = get(key, 1)
         let hash = read code else FactoryError.NotInitialized
         extend code to PAIR_TTL threshold PAIR_THRESHOLD
-        let pair = deploy(hash, sha256(concat(interop::to_xdr(a), interop::to_xdr(b))), [] as [Any])
+        let pair = host::deploy(hash, sha256(concat(interop::to_xdr(a), interop::to_xdr(b))), [] as [Any])
         call PairContract(pair).initialize(self, a, b)
         let n = read count else FactoryError.NotInitialized
         write pairs[key] = pair

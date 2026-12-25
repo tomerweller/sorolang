@@ -51,16 +51,19 @@ pub struct Expr {
     pub annotation: Option<Box<Type>>,
 }
 
-#[derive(Clone, Debug)]
-pub struct Stmt<E = Expr, S = String, T = S> {
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct Stmt<E = Expr, S = String, T = S, F = String> {
+    #[serde(skip)]
     pub at: usize,
-    pub kind: StmtKind<E, S, T>,
+    pub kind: StmtKind<E, S, T, F>,
 }
 
-#[derive(Clone, Debug)]
-pub enum StmtKind<E = Expr, S = String, T = S> {
+#[derive(Clone, Debug, serde::Serialize)]
+pub enum StmtKind<E = Expr, S = String, T = S, F = String> {
     Let {
+        #[serde(skip)] // Checked references use lexical slots.
         name: String,
+        #[serde(skip)] // The checked value carries the resolved type.
         annotation: Option<Type>,
         value: E,
     },
@@ -69,13 +72,13 @@ pub enum StmtKind<E = Expr, S = String, T = S> {
     Return(E),
     If {
         condition: E,
-        then_body: Vec<Stmt<E, S, T>>,
+        then_body: Vec<Stmt<E, S, T, F>>,
         // An explicit empty else still has a WASM instruction and a policy lock entry.
-        else_body: Option<Vec<Stmt<E, S, T>>>,
+        else_body: Option<Vec<Stmt<E, S, T, F>>>,
     },
     Check {
         condition: E,
-        error: String,
+        error: F,
     },
     Auth {
         principal: E,
@@ -108,7 +111,7 @@ pub struct Guard {
     pub error: String,
 }
 
-impl<E, S, T> Stmt<E, S, T> {
+impl<E, S, T, F> Stmt<E, S, T, F> {
     /// Direct operands in source order. For an if this is just the condition.
     pub fn expressions(&self) -> impl Iterator<Item = &E> {
         use StmtKind::*;
@@ -151,7 +154,7 @@ impl<E, S, T> Stmt<E, S, T> {
 }
 
 /// A body consisting solely of an unconditional return.
-pub fn single_return<E, S, T>(body: &[Stmt<E, S, T>]) -> Option<&E> {
+pub fn single_return<E, S, T, F>(body: &[Stmt<E, S, T, F>]) -> Option<&E> {
     let [stmt] = body else { return None };
     match &stmt.kind {
         StmtKind::Return(value) => Some(value),
@@ -160,7 +163,9 @@ pub fn single_return<E, S, T>(body: &[Stmt<E, S, T>]) -> Option<&E> {
 }
 
 /// Visit every statement in source order, including both arms of each if.
-pub fn statements<E, S, T>(body: &[Stmt<E, S, T>]) -> impl Iterator<Item = &Stmt<E, S, T>> {
+pub fn statements<E, S, T, F>(
+    body: &[Stmt<E, S, T, F>],
+) -> impl Iterator<Item = &Stmt<E, S, T, F>> {
     let mut blocks = vec![body.iter()];
     std::iter::from_fn(move || {
         loop {
@@ -277,10 +282,19 @@ pub struct Export {
     pub doc: Option<Doc>,
 }
 
+impl Export {
+    pub fn methods<'a>(&'a self, groups: &'a BTreeMap<String, Vec<String>>) -> &'a [String] {
+        groups
+            .get(&self.item)
+            .map_or(std::slice::from_ref(&self.item), Vec::as_slice)
+    }
+}
+
 #[derive(Default, Clone)]
 pub struct Contract {
     pub sdk_linker: bool,
-    pub boundaries: BTreeMap<String, Vec<(String, Option<Guard>)>>,
+    // One leading check in the expanded method per guarded path, in order.
+    pub boundaries: BTreeMap<String, Vec<(String, bool)>>,
     pub spec: Option<Spec>,
     pub exports_sep41: bool,
     pub constants: BTreeMap<String, String>,
@@ -401,7 +415,7 @@ impl Contract {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
 pub enum Schema {
     Tuple(Vec<Type>),
     Union(Vec<(String, Vec<Type>)>),
@@ -418,16 +432,17 @@ impl Schema {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum BareIndex {
     Address,
     U64,
     U128,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum StorageKey {
     /// Only implicit symbols are prefixed during module expansion.
+    #[serde(rename = "Symbol")] // Both encode the same symbol after expansion.
     ImplicitSymbol(String),
     Symbol(String),
     String(String),
@@ -463,7 +478,7 @@ impl StorageKey {
         }
     }
 
-    /// Published audit and v2 spec locks use these spellings. They are
+    /// Published audit locks use these spellings. They are
     /// output only; ledger operations use the key variants directly.
     pub fn lock_name(&self) -> String {
         match self {
@@ -696,12 +711,20 @@ fn parse_suite(src: &str, dir: &std::path::Path, contract_len: Option<usize>) ->
     })
 }
 
-const MAX_TYPE_DEPTH: u8 = 8;
+const MAX_TYPE_DEPTH: usize = 8;
 
 // The parser bounds recursion, but inferred types can also grow across
 // statements. In particular, (x, x) doubles the expanded type of x.
 pub fn check_type_limits(ty: &Type, at: usize) -> Result<()> {
-    if ty.len() > 4096 {
+    // Count the canonical source spelling without allocating an unbounded string.
+    struct Budget(usize);
+    impl std::fmt::Write for Budget {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 = self.0.checked_sub(s.len()).ok_or(std::fmt::Error)?;
+            Ok(())
+        }
+    }
+    if std::fmt::write(&mut Budget(4096), format_args!("{ty}")).is_err() {
         return Err((at, "expanded type exceeds 4096 bytes".into()));
     }
     if ty.depth() > MAX_TYPE_DEPTH {
@@ -808,7 +831,7 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         Ok(s.into())
     }
-    fn item_type(&mut self, depth: u8) -> Result<Type> {
+    fn item_type(&mut self, depth: usize) -> Result<Type> {
         if depth >= MAX_TYPE_DEPTH {
             return Err((self.at(), "collection type nested too deeply".into()));
         }
@@ -832,12 +855,11 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            Type::tuple(fields)
+            Type::Tuple(fields)
         } else {
             let at = self.at();
             let name = self.udt_name()?;
             match name.as_str() {
-                "Any" => "Val".into(),
                 "Val" => return Err((at, "use `Any` for a dynamic value".into())),
                 "Map" | "Vec" | "Option" | "Tuple" => {
                     return Err((
@@ -845,7 +867,7 @@ impl<'a> Parser<'a> {
                         "use `[K: V]`, `[T]`, `T?` or `(A, B)` for collection types".into(),
                     ));
                 }
-                _ => Type::named(name),
+                _ => Type::builtin(&name).unwrap_or(Type::Named(name)),
             }
         };
         Ok(if self.eat("?") { ty.optional() } else { ty })
@@ -1087,7 +1109,7 @@ impl<'a> Parser<'a> {
                         op: "empty-map:".into(),
                         args: vec![],
                         at,
-                        annotation: Some(Box::new(Type::map("Symbol".into(), "Val".into()))),
+                        annotation: Some(Box::new(Type::map(Type::Symbol, Type::Val))),
                     });
                 }
                 self.need(")")?;

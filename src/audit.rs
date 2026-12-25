@@ -1,7 +1,7 @@
 //! The checked call graph supplies the conservative effect set. A separate,
 //! bounded traversal explains individual sites; it never certifies authority.
 use crate::{
-    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Typed},
+    ir::{Arithmetic, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Type, Typed},
     syntax::{StmtKind, StorageClass},
 };
 use std::{
@@ -9,18 +9,26 @@ use std::{
     fmt::Write,
 };
 
-type Env = BTreeMap<LocalId, String>;
-
-fn field(c: &Contract, n: &str) -> String {
-    c.storage
-        .get(n)
-        .map_or_else(|| n.into(), |s| s.path.clone())
+// Keep knowledge about a value separate from its human-readable label.
+#[derive(Clone, Copy, Default)]
+struct Facts {
+    number: Option<u32>,
+    unknown: bool,
+}
+type Value = (String, Facts);
+fn unknown() -> Value {
+    (
+        "?".into(),
+        Facts {
+            unknown: true,
+            number: None,
+        },
+    )
 }
 
-fn site(c: &Contract, n: &str, keys: &[String]) -> String {
-    let path = field(c, n);
+fn site(path: &str, keys: &[String]) -> String {
     if keys.is_empty() {
-        path
+        path.into()
     } else {
         format!("{path}[{}]", keys.join(", "))
     }
@@ -59,8 +67,10 @@ fn footprint(ir: &Typed, f: &Func) -> String {
 
 #[derive(Default, Clone)]
 struct Context {
-    vars: Env,
+    vars: BTreeMap<LocalId, Value>,
+    match_depth: usize,
     auth: Vec<String>,
+    invocation: BTreeSet<String>,
     checks: Vec<String>,
     loops: Vec<String>,
 }
@@ -99,12 +109,23 @@ impl Review<'_> {
     fn review(&mut self, rule: &str, msg: impl AsRef<str>) {
         self.findings.insert(format!("{rule}: {}", msg.as_ref()));
     }
-    fn expr(&mut self, e: &Expr, ctx: &mut Context) -> String {
+    fn expr(&mut self, e: &Expr, ctx: &mut Context) -> Value {
         if self.budget == 0 {
-            return "?".into();
+            return unknown();
         }
         self.budget -= 1;
-        let op = e.op.trim_start_matches('@');
+        if let Kind::Arm { label, bindings } = &e.kind {
+            // Each arm receives its own context. Identify payloads by lexical
+            // depth and position, independent of spelling or prior locals.
+            let depth = ctx.match_depth;
+            ctx.match_depth += 1;
+            for (i, id) in bindings.iter().enumerate() {
+                ctx.vars
+                    .insert(*id, (format!("${depth}[{i}]"), Facts::default()));
+            }
+            let (body, facts) = self.expr(&e.args[0], ctx);
+            return (format!("{}({body})", label.name()), facts);
+        }
         if let Kind::Builtin(Op::Bind(id)) = e.kind {
             let value = self.expr(&e.args[0], ctx);
             ctx.vars.insert(id, value);
@@ -112,11 +133,12 @@ impl Review<'_> {
             ctx.vars.remove(&id);
             return result;
         }
-        if matches!(
-            e.kind,
-            Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange)
-        ) {
-            let n = self.expr(&e.args[0], ctx);
+        if let Kind::Builtin(
+            operation @ (Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange),
+        ) = e.kind
+        {
+            let op = operation.name().trim_start_matches('@');
+            let (n, facts) = self.expr(&e.args[0], ctx);
             self.expr(&e.args[1], ctx);
             let bound = if e.kind == Kind::Builtin(Op::Fold) {
                 format!("len({n})")
@@ -125,7 +147,7 @@ impl Review<'_> {
             };
             self.note(format!("iterations <= {bound} per {op}"));
             let nested = !ctx.loops.is_empty();
-            if bound.parse::<u32>().is_err() || nested {
+            if facts.number.is_none() || nested {
                 self.review(
                     "resource-growth",
                     format!("check work per iteration and nesting: {bound}"),
@@ -136,47 +158,53 @@ impl Review<'_> {
                 inner.loops.push(bound.clone());
                 self.expr(cb, &mut inner);
             }
-            return "?".into();
+            return unknown();
         }
-        let conditional = matches!(
-            e.kind,
-            Kind::Branch | Kind::Arm { .. } | Kind::Logic(_) | Kind::Match
-        );
+        let conditional = matches!(e.kind, Kind::Branch | Kind::Logic(_) | Kind::Match);
         let mut args = vec![];
+        let mut facts = vec![];
         for (index, arg) in e.args.iter().enumerate() {
             // A fallback runs only on a miss. Visit its sites without
             // crediting its permissions or checks to the continuation.
-            args.push(
-                if conditional
-                    || matches!(
-                        (&e.kind, index),
-                        (Kind::Default | Kind::Builtin(Op::OrElse), 1)
-                            | (Kind::Builtin(Op::LookupOr), 2)
-                    )
-                {
-                    self.expr(arg, &mut ctx.clone())
-                } else {
-                    self.expr(arg, ctx)
-                },
-            );
+            let (label, info) = if conditional
+                || matches!(
+                    (&e.kind, index),
+                    (Kind::Default | Kind::Builtin(Op::OrElse), 1)
+                        | (Kind::Builtin(Op::LookupOr), 2)
+                ) {
+                self.expr(arg, &mut ctx.clone())
+            } else {
+                self.expr(arg, ctx)
+            };
+            args.push(label);
+            facts.push(info);
         }
         let joined = args.join(", ");
         let result = match e.kind {
-            Kind::Local(id) => ctx.vars.get(&id).cloned().unwrap_or_else(|| op.into()),
-            Kind::Literal | Kind::Binding(_) | Kind::TypeName => op.into(),
-            Kind::Read { ref name, .. } => {
+            Kind::Local(id) => return ctx.vars.get(&id).cloned().unwrap_or_else(unknown),
+            Kind::Literal(ref v) if e.ty.is_integer() && e.ty != Type::U32 => {
+                format!("{v}{}", e.ty)
+            }
+            Kind::Literal(ref v) => v.to_string(),
+            Kind::Bytes(ref bytes) => format!(
+                "\"{}\"",
+                bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
+            ),
+            Kind::Read { ref slot, .. } => {
                 self.count("reads", ctx);
-                let path = site(&self.ir.contract, name, &args);
+                let path = site(&slot.path, &args);
                 self.note(format!("read {path}"));
                 format!("stored({path})")
             }
+            Kind::Project { index, .. } => format!("get({joined}, {index})"),
             Kind::Field(index) => format!(
                 "{}.{}",
                 args[0],
-                self.ir.contract.records[e.args[0].ty.as_str()][index].0
+                self.ir.contract.record(&e.args[0].ty).unwrap()[index].0
             ),
-            Kind::Require => args[0].clone(),
-            Kind::Builtin(Op::AuthorizeCalls | Op::DelegateAuth) => {
+            Kind::Require(_) => args[0].clone(),
+            Kind::Builtin(operation @ (Op::AuthorizeCalls | Op::DelegateAuth)) => {
+                let op = operation.name().trim_start_matches('@');
                 self.note(format!("{op}({joined})"));
                 self.review(
                     "delegated-authority",
@@ -191,7 +219,9 @@ impl Review<'_> {
                     .map(|i| {
                         (
                             LocalId(i),
-                            args.get(i).cloned().unwrap_or_else(|| "?".into()),
+                            args.get(i)
+                                .map(|s| (s.clone(), facts[i]))
+                                .unwrap_or_else(unknown),
                         )
                     })
                     .collect();
@@ -201,11 +231,16 @@ impl Review<'_> {
                     && !f.body.iter().any(|s| matches!(s.kind, StmtKind::If { .. }))
                 {
                     ctx.auth = local.auth;
+                    ctx.invocation = local.invocation;
                     ctx.checks = local.checks;
                 }
-                value
+                return value;
             }
             Kind::Call(_) | Kind::TryCall(_) | Kind::Builtin(Op::Invoke) => {
+                let op = match &e.kind {
+                    Kind::Call(m) | Kind::TryCall(m) => &m.qualified,
+                    _ => Op::Invoke.name().trim_start_matches('@'),
+                };
                 self.count("calls", ctx);
                 let mode = if matches!(e.kind, Kind::TryCall(_)) {
                     "recover"
@@ -228,7 +263,7 @@ impl Review<'_> {
                     "external-dependency",
                     format!("{op}: {origin} target, behavior unverified"),
                 );
-                if op.ends_with(".transfer_from")
+                if matches!(&e.kind, Kind::Call(m) | Kind::TryCall(m) if m.wire == "transfer_from")
                     && args
                         .get(2)
                         .is_some_and(|x| self.entry.params.iter().any(|(n, _)| n == x))
@@ -250,11 +285,7 @@ impl Review<'_> {
                         "upgrade-authority",
                         "unknown; check governance or missing authorization",
                     )
-                } else if !ctx
-                    .auth
-                    .iter()
-                    .any(|x| x.starts_with("stored(") && x.ends_with(" for invocation"))
-                {
+                } else if !ctx.invocation.iter().any(|x| x.starts_with("stored(")) {
                     self.review(
                         "upgrade-authority",
                         "check principal provenance and hash scope",
@@ -267,7 +298,8 @@ impl Review<'_> {
                 self.review("deployment", "review code hash, salt and initialization");
                 "deployed_address".into()
             }
-            Kind::Checked(_) | Kind::Compare(_) if args.len() == 2 => {
+            Kind::Checked(op) => {
+                let op = op.token();
                 if e.kind == Kind::Checked(Arithmetic::Mul)
                     && args.iter().any(|x| x.contains(" / "))
                 {
@@ -278,34 +310,55 @@ impl Review<'_> {
                 }
                 format!("({} {op} {})", args[0], args[1])
             }
-            _ => format!("{op}({joined})"),
+            Kind::Compare(op) => format!("({} {} {})", args[0], op.token(), args[1]),
+            Kind::Logic(op) => format!("{}({joined})", op.token()),
+            Kind::Builtin(op) => format!("{}({joined})", op.name().trim_start_matches('@')),
+            Kind::Fail(ref error) => format!("fail:{error}()"),
+            Kind::Construct if matches!(e.ty, Type::Tuple(_)) => {
+                format!("tuple:({joined})")
+            }
+            Kind::Construct => format!("{}({joined})", e.ty),
+            Kind::Variant(ref label) => format!("{}.{}({joined})", e.ty, label.name()),
+            Kind::Branch => format!("if:({joined})"),
+            Kind::Match => format!("match:({joined})"),
+            Kind::Default => format!("read-default:({joined})"),
+            Kind::Arm { .. } => unreachable!(),
         };
         if result.len() > 180 {
-            "?".into()
+            unknown()
         } else {
-            result
+            (
+                result,
+                Facts {
+                    number: e.u32_literal(),
+                    unknown: facts.iter().any(|f| f.unknown)
+                        || matches!(
+                            e.kind,
+                            Kind::Call(_)
+                                | Kind::TryCall(_)
+                                | Kind::Builtin(Op::Invoke | Op::Deploy)
+                        ),
+                },
+            )
         }
     }
 
-    fn walk(&mut self, f: &Func, ctx: &mut Context) -> String {
-        self.block(&f.body, ctx).unwrap_or_else(|| "unit".into())
+    fn walk(&mut self, f: &Func, ctx: &mut Context) -> Value {
+        self.block(&f.body, ctx)
+            .unwrap_or_else(|| ("unit".into(), Facts::default()))
     }
 
     // A return on any conditional path makes the overall result unknown.
-    // Keep the original traversal budget, including else and join boundaries.
-    fn block(&mut self, body: &[Stmt], ctx: &mut Context) -> Option<String> {
+    fn block(&mut self, body: &[Stmt], ctx: &mut Context) -> Option<Value> {
         use StmtKind::*;
         let mut result = None;
         let mut branch_return = false;
         for s in body {
             if self.budget == 0 {
-                return Some("?".into());
+                return Some(unknown());
             }
             self.budget -= 1;
-            let a = s
-                .expressions()
-                .map(|e| self.expr(e, ctx))
-                .collect::<Vec<_>>();
+            let (a, facts): (Vec<_>, Vec<_>) = s.expressions().map(|e| self.expr(e, ctx)).unzip();
             match &s.kind {
                 If {
                     then_body,
@@ -314,15 +367,14 @@ impl Review<'_> {
                 } => {
                     branch_return |= self.block(then_body, &mut ctx.clone()).is_some();
                     if let Some(otherwise) = else_body {
-                        self.budget = self.budget.saturating_sub(1);
                         branch_return |= self.block(otherwise, &mut ctx.clone()).is_some();
                     }
-                    self.budget = self.budget.saturating_sub(1);
                 }
                 Let { .. } => {
-                    ctx.vars.insert(LocalId(ctx.vars.len()), a[0].clone());
+                    ctx.vars
+                        .insert(LocalId(ctx.vars.len()), (a[0].clone(), facts[0]));
                 }
-                Return(_) => result = Some(a[0].clone()),
+                Return(_) => result = Some((a[0].clone(), facts[0])),
                 Check { .. } => {
                     if ctx.checks.len() < 12 {
                         ctx.checks.push(a[0].clone());
@@ -347,6 +399,9 @@ impl Review<'_> {
                         );
                         format!("({})", a[1..].join(", "))
                     } else {
+                        if !facts[0].unknown {
+                            ctx.invocation.insert(a[0].clone());
+                        }
                         "invocation".into()
                     };
                     let principal = format!("{} for {scope}", a[0]);
@@ -354,12 +409,11 @@ impl Review<'_> {
                     ctx.auth.push(principal);
                 }
                 Write { target, keys, .. } | Delete { target, keys } => {
-                    let n = &target.name;
                     let write = matches!(s.kind, Write { .. });
                     let action = if write { "write" } else { "delete" };
                     self.count(if write { "writes" } else { "deletes" }, ctx);
                     let keys = &a[..keys.len()];
-                    let path = site(&self.ir.contract, n, keys);
+                    let path = site(&target.slot.path, keys);
                     let init = self.entry.name == "__constructor";
                     let authority = if init {
                         "construction".into()
@@ -393,9 +447,7 @@ impl Review<'_> {
                         && keys
                             .iter()
                             .any(|k| self.entry.params.iter().any(|(p, _)| p == k))
-                        && !keys
-                            .iter()
-                            .any(|k| ctx.auth.contains(&format!("{k} for invocation")))
+                        && !keys.iter().any(|k| ctx.invocation.contains(k))
                     {
                         self.review(
                             "mapping-authority",
@@ -404,13 +456,15 @@ impl Review<'_> {
                     }
                     let storage = &target.slot;
                     if !init
-                        && storage.ty == "Address"
+                        && storage.ty == Type::Address
                         && matches!(
                             storage.path.rsplit('.').next(),
                             Some("admin" | "owner" | "next_owner")
                         )
                     {
-                        if !ctx.auth.contains(&format!("stored({path}) for invocation")) {
+                        if facts[..keys.len()].iter().any(|f| f.unknown)
+                            || !ctx.invocation.contains(&format!("stored({path})"))
+                        {
                             self.review(
                                 "admin-authority",
                                 format!("{path}: check outgoing authority or pending handover"),
@@ -421,9 +475,8 @@ impl Review<'_> {
                                 "admin-removal",
                                 format!("{path}: check recovery or intentional renunciation"),
                             );
-                        } else if !ctx
-                            .auth
-                            .contains(&format!("{} for invocation", a.last().unwrap()))
+                        } else if facts[keys.len()].unknown
+                            || !ctx.invocation.contains(&a[keys.len()])
                         {
                             self.review(
                                 "admin-acceptance",
@@ -433,18 +486,17 @@ impl Review<'_> {
                     }
                 }
                 Extend { target, keys, .. } => {
-                    let n = target.as_ref().map_or("instance", |t| t.name.as_str());
+                    let n = target.as_ref().map_or("instance", |t| t.slot.path.as_str());
                     let i = keys.len();
-                    let path = site(&self.ir.contract, n, &a[..i]);
+                    let path = site(n, &a[..i]);
                     self.note(format!(
                         "renew {path} threshold {} target {}",
                         a[i + 1],
                         a[i]
                     ));
-                    let number = |v: &str| v.trim_end_matches("u32").parse::<u32>();
-                    match (number(&a[i + 1]), number(&a[i])) {
-                        (Ok(t), Ok(u)) if t >= u => self.review("ineffective-ttl", path),
-                        (Ok(_), Ok(_)) => (),
+                    match (facts[i + 1].number, facts[i].number) {
+                        (Some(t), Some(u)) if t >= u => self.review("ineffective-ttl", path),
+                        (Some(_), Some(_)) => (),
                         _ => {
                             self.review("dynamic-ttl", format!("{path}: check threshold < target"))
                         }
@@ -461,7 +513,7 @@ impl Review<'_> {
             }
         }
         if branch_return {
-            Some("?".into())
+            Some(unknown())
         } else {
             result
         }
@@ -482,7 +534,7 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
             .params
             .iter()
             .enumerate()
-            .map(|(i, (name, _))| (LocalId(i), name.clone()))
+            .map(|(i, (name, _))| (LocalId(i), (name.clone(), Facts::default())))
             .collect(),
         ..Context::default()
     };
@@ -567,7 +619,7 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
     );
     // Both lock checks compare the entire snapshot. Bump the header when
     // effect semantics change: an old body can match after a read disappears.
-    let mut baseline = format!("// soro-audit-lock v2\naudit {} {{\n", ir.contract.name);
+    let mut baseline = format!("// soro-audit-lock v3\naudit {} {{\n", ir.contract.name);
     for (key, chain) in &ir.contract.boundaries {
         for (path, rule) in chain {
             let status = if !ir.effects.contains_key(key) {
@@ -609,7 +661,7 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
             st.path,
             st.indices
                 .iter()
-                .map(|ty| ty.as_str())
+                .map(Type::to_string)
                 .collect::<Vec<_>>()
                 .join(", "),
             st.ty,
@@ -623,7 +675,7 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
             writers.join(", ")
         )
         .unwrap();
-        if st.class == StorageClass::Temporary && st.ty == "Address" {
+        if st.class == StorageClass::Temporary && st.ty == Type::Address {
             writeln!(
                 out,
                 "  review temporary-authority: check behavior after expiry"

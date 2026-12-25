@@ -371,18 +371,11 @@ impl Parser<'_> {
     fn check_type_name(c: &Contract, n: &str, at: usize) -> Result<()> {
         if c.has_type(n)
             || c.error_groups.contains_key(n)
-            || crate::ir::builtin_type(n)
+            || Type::builtin(n).is_some()
+            || n == crate::ir::OUTCOME
             || matches!(
                 n,
-                "Map"
-                    | "Vec"
-                    | "Option"
-                    | "Tuple"
-                    | "Outcome"
-                    | "Error"
-                    | "void"
-                    | "Any"
-                    | "HostError"
+                "Map" | "Vec" | "Option" | "Tuple" | "Error" | "Val" | "HostError"
             )
         {
             return Err((at, "duplicate or reserved type".into()));
@@ -431,10 +424,10 @@ impl Parser<'_> {
         }
         match (tag, vector, types) {
             (Some(tag), _, _) => Ok(StorageKey::Tagged(tag)),
-            (None, true, [ty]) if ty == "Address" => Ok(StorageKey::WrappedAddress),
-            (None, false, [ty]) if ty == "Address" => Ok(StorageKey::Bare(BareIndex::Address)),
-            (None, false, [ty]) if ty == "u64" => Ok(StorageKey::Bare(BareIndex::U64)),
-            (None, false, [ty]) if ty == "u128" => Ok(StorageKey::Bare(BareIndex::U128)),
+            (None, true, [Type::Address]) => Ok(StorageKey::WrappedAddress),
+            (None, false, [Type::Address]) => Ok(StorageKey::Bare(BareIndex::Address)),
+            (None, false, [Type::U64]) => Ok(StorageKey::Bare(BareIndex::U64)),
+            (None, false, [Type::U128]) => Ok(StorageKey::Bare(BareIndex::U128)),
             _ => Err((at, "expected a symbol-prefixed vector, a single Address in brackets, or a bare Address, u64 or u128 index".into())),
         }
     }
@@ -602,7 +595,7 @@ impl Parser<'_> {
                     let output = if self.eat("->") {
                         self.type_name()?
                     } else {
-                        "void".into()
+                        Type::Void
                     };
                     let method = format!("{interface}.{name}");
                     let f = Func {
@@ -889,7 +882,7 @@ impl Parser<'_> {
                 }
                 self.type_name()?
             } else {
-                "void".into()
+                Type::Void
             };
             let throws = if self.eat("throws") {
                 if !public {
@@ -928,7 +921,7 @@ impl Parser<'_> {
             let tuple_success = self.eat("abi");
             if tuple_success {
                 self.need("tuple")?;
-                if throws.is_none() || output != "void" || init {
+                if throws.is_none() || output != Type::Void || init {
                     return Err((
                         at,
                         "abi tuple requires a fallible method with no return value".into(),

@@ -69,6 +69,14 @@ directory, use `soro::Source::new(&text, directory).compile(30)` or call
 `analyze`, `format`, `guarantees`, `emit_certora` or `certora_assumptions`
 on the same `Source`.
 
+`Source::guarantees()` exposes method parameters, results and invariant binders
+as [`soro::Type`](ir/types.rs). Match `Type::Named(name)` for a declared type
+and `Type::Fixed(32)` for `Bytes32`. Use `children()` to walk nested collections
+and tuples. `Type::Void` means a method has no result; `Type::Unit` is a value.
+Formatting a type uses Soro syntax, such as `[Address: (Bytes32, Any)]?`,
+in diagnostics and lock files. Serde preserves the enum variants and their
+fields so obligation digests can distinguish types with identical spellings.
+
 ## Extending the language
 
 Register a built-in's spelling and operation in [the signature table](ir/signatures.rs),
@@ -84,6 +92,6 @@ default build alone does not establish protocol 28 compatibility.
 Internal replay can also target older contract protocols. Before protocol
 23, `bytes(String)` and `utf8(Bytes)` copy the original octets through
 reusable guest memory, without validating UTF-8. Before protocol 22,
-`deploy` uses `create_contract` only for `[] as [Any]`.
+`host::deploy` uses `create_contract` only for `[] as [Any]`.
 Dynamic or nonempty constructor arguments still require protocol 22.
 These replay targets do not change the protocols accepted by the CLI.

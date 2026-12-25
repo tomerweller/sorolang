@@ -102,7 +102,7 @@ Inspect authorization and event results immediately after the call of interest. 
 
 ## Storage and ledger
 
-Use a declared storage name to avoid encoding keys by hand. After deployment, `setup count = 4` and `setup totals[alice] = 7` seed storage without calling the contract. The runner checks index and value types. Read them with `inspect(count)` and `totals[alice]`. For example:
+Use a declared storage name to avoid encoding keys by hand. After deployment, `setup count = 4` and `setup totals[alice] = 7` seed storage without calling the contract. The runner checks index and value types. Use `helper:inspect` for a singleton and `totals[alice]` for indexed storage. If the contract exports `inspect`, read the singleton with `env::inspect(count)`. For example:
 
 ```soro companion=tallies/tallies.soro
 test "increment an existing tally" {
@@ -153,7 +153,8 @@ test "rejects a Boolean response" {
 `helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments, including calls from a deployed dependency's constructor. A mismatch fails the test at the invocation even if `fails`, `try_call` or the contract catches the error. To test how a caller handles rejection, queue a matching call that returns an error.
 
 - `helper:init_at` selects an address and installs the contract under test there. `helper:target` changes the current target without installing code.
-- `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. `helper:invoke_at` calls a deployed contract without switching targets.
+- `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. If the contract exports `deploy`, call the test helper as `env::deploy`. [Deployment in contract code](/library/builtins/#invocations-and-lifecycle) uses `host::deploy` with an uploaded WASM hash.
+- `helper:invoke_at` calls a deployed contract without switching targets.
 - `helper:adversary` installs a dependency that returns unit without effects (`'noop'`), returns contract error 1 (`'reject'`), traps (`'trap'`) or returns false (`'malformed'`). Choose a response that violates your interface: false is valid for a Boolean result.
 - `helper:wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:asset` to create a Stellar asset contract from an XDR-encoded asset, optionally with issuer flags.
 

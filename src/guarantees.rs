@@ -1,10 +1,14 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Arithmetic, Contract, Expr, Func, Kind, Logic, Op as B, Stmt, Type, Typed, integer},
+    ir::{
+        Arithmetic, Contract, Expr, Failure, Func, Kind, Label, Literal, Logic, Op as B, Type,
+        Typed,
+    },
     spec::{RuleValue, Scenario, Term},
-    syntax::{RuleGoal, RuleStep, StmtKind, Storage, StorageClass, StorageKey, single_return},
+    syntax::{RuleGoal, RuleStep, Schema, StmtKind, StorageClass, StorageKey, single_return},
 };
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
@@ -134,7 +138,7 @@ enum PolicyFacet {
 }
 
 /// Module-boundary policy guard guarantee.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct PolicyGuarantee {
     /// Lowered contract function guarded by this policy.
     pub function: String,
@@ -146,11 +150,11 @@ pub struct PolicyGuarantee {
     pub display_pred: String,
     /// Whether the policy requires the negated predicate (`!pred()`).
     pub negated: bool,
-    /// Error label or `"trap"` returned when the guard fails.
+    /// Contract error name, `"trap"`, or quoted diagnostic message.
     pub error_label: String,
     /// Policy guard index on the function.
     pub index: usize,
-    binding: Vec<u8>,
+    error_code: Option<u32>,
 }
 
 impl PolicyGuarantee {
@@ -177,15 +181,15 @@ impl PolicyGuarantee {
 
     /// Whether the policy names a contract error rather than an untyped trap.
     pub fn names_error(&self) -> bool {
-        self.error_label != "trap"
+        self.error_code.is_some()
     }
 }
 
 /// Contract-wide invariant preserved across public entry points.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Invariant {
     /// Universal quantifiers `(name, type)` over storage keys, if any.
-    pub binders: Vec<(String, String)>,
+    pub binders: Vec<(String, Type)>,
     /// Invariant predicate term.
     pub(crate) term: Term,
     /// Human-readable invariant statement.
@@ -195,11 +199,11 @@ pub struct Invariant {
 }
 
 /// Structured semantics of a method-level guarantee claim.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(crate) enum ClaimKind {
     Predicate(Term),
     Fits {
-        ty: String,
+        ty: Type,
         expr: Term,
     },
     Store {
@@ -214,7 +218,7 @@ pub(crate) enum ClaimKind {
     Authorized {
         principal: Term,
         optional: bool,
-        scoped: Option<Vec<(String, Term)>>,
+        scoped: Option<Vec<(Type, Term)>>,
     },
     Unchanged {
         field: String,
@@ -248,7 +252,7 @@ pub(crate) enum ClaimKind {
 }
 
 /// Distinguish a permission from the stronger request or ordering condition.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub(crate) enum ClaimFacet {
     Whole,
     Native,
@@ -257,7 +261,7 @@ pub(crate) enum ClaimFacet {
 }
 
 /// One guarantee claim attached to a public method.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Claim {
     /// Human-readable claim statement (without leading `ensures `).
     pub text: String,
@@ -268,14 +272,15 @@ pub struct Claim {
 }
 
 /// Guarantees extracted for a single public contract method.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct MethodGuarantees {
     /// Generated postconditions whose storage layout or types require host checks.
+    #[serde(skip)] // The report binds the channel, not diagnostic wording.
     pub runtime_reasons: BTreeMap<String, &'static str>,
     /// Public parameter `(name, type)` list.
-    pub params: Vec<(String, String)>,
-    /// Public return type name.
-    pub output: String,
+    pub params: Vec<(String, Type)>,
+    /// Public return type.
+    pub output: Type,
     /// Postcondition claims for this method.
     pub claims: Vec<Claim>,
     /// Principal checked by an allow-list denial rejection claim, if any.
@@ -285,7 +290,7 @@ pub struct MethodGuarantees {
 }
 
 /// Complete backend-independent guarantee set extracted from a Soro contract.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Guarantees {
     /// Contract name.
     pub contract: String,
@@ -294,8 +299,8 @@ pub struct Guarantees {
     pub(crate) rules: BTreeMap<String, Scenario>,
     /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
-    // Include the physical ledger schema even when the displayed term uses a getter.
-    storage_schema: BTreeMap<String, std::sync::Arc<Storage>>,
+    // Bind the checked dependencies while the IR is still available.
+    dependencies: [u8; 32],
     /// Module-boundary policy guard guarantees.
     pub policies: Vec<PolicyGuarantee>,
     /// Contract-wide invariants (explicit, standard, and inferred).
@@ -360,7 +365,6 @@ impl Scenario {
             match step {
                 RuleStep::Assume(value) => write!(out, "assume {}; ", value.render()).unwrap(),
                 RuleStep::Symbolic { name, ty } => {
-                    let ty = crate::ir::source_name(ty);
                     write!(out, "let {name} = symbolic<{ty}>(); ").unwrap()
                 }
                 RuleStep::Let { name, ty, value } => {
@@ -613,7 +617,7 @@ impl Guarantees {
                 .map(|(n, t)| format!("{n}: {t}"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let result = if method.output == "void" {
+            let result = if method.output == Type::Void {
                 String::new()
             } else {
                 format!(" -> {}", method.output)
@@ -663,271 +667,142 @@ impl Guarantees {
     }
 
     fn obligations_digest(&self, rendered: &str) -> String {
-        let mut h = Sha256::new();
-        h.update(b"soro-spec-lock-v2\0");
-        h.update(rendered.as_bytes());
-        h.update(b"\0");
-        h.update(self.contract.as_bytes());
-        h.update([u8::from(self.checked), u8::from(self.fungible)]);
-        // Preserve the v2 tuple layout and omit source positions and paths.
-        let schema: Vec<_> = self
-            .storage_schema
-            .iter()
-            .map(|(name, st)| {
-                (
-                    name,
-                    st.key.lock_name(),
-                    st.class as u64,
-                    &st.indices,
-                    &st.ty,
-                )
-            })
-            .collect();
-        h.update(serde_json::to_vec(&schema).expect("serializable ledger schema"));
-        for p in &self.policies {
-            h.update(b"P:");
-            h.update(p.function.as_bytes());
-            h.update(b":");
-            h.update(p.path.as_bytes());
-            h.update(b":");
-            h.update(p.predicate.as_bytes());
-            h.update([u8::from(p.negated)]);
-            h.update(p.error_label.as_bytes());
-            h.update((p.index as u64).to_le_bytes());
-            h.update(&p.binding);
-        }
-        if !self.rules.is_empty() {
-            // Include resolved getter bodies even inside arguments and branches.
-            h.update(serde_json::to_vec(&self.rules).unwrap());
-        }
-        for inv in &self.invariants {
-            h.update(b"I:");
-            h.update(inv.origin.label().as_bytes());
-            for (n, t) in &inv.binders {
-                h.update(n.as_bytes());
-                h.update(b":");
-                h.update(t.as_bytes());
-            }
-            hash_term(&mut h, &inv.term);
-        }
-        for (name, m) in &self.methods {
-            h.update(b"M:");
-            h.update(name.as_bytes());
-            h.update(b":");
-            h.update(m.output.as_bytes());
-            h.update([u8::from(m.partial)]);
-            for (n, t) in &m.params {
-                h.update(n.as_bytes());
-                h.update(b":");
-                h.update(t.as_bytes());
-            }
-            if let Some(who) = &m.denial_auth {
-                h.update(b"D:");
-                h.update(who.as_bytes());
-            }
-            for c in &m.claims {
-                h.update(b"C:");
-                h.update(c.origin.label().as_bytes());
-                h.update(b":");
-                h.update(c.text.as_bytes());
-                hash_claim_kind(&mut h, &c.kind);
-            }
-        }
-        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+        let bytes = serde_json::to_vec(&("soro-spec-lock-v3", rendered, self))
+            .expect("serializable guarantees");
+        format!("{:x}", Sha256::digest(bytes))
     }
 }
 
-fn hash_term(h: &mut Sha256, term: &Term) {
-    match term {
-        Term::Literal(s) => {
-            h.update(b"L:");
-            h.update(s.as_bytes());
-        }
-        Term::Param(s) => {
-            h.update(b"V:");
-            h.update(s.as_bytes());
-        }
-        Term::Result => h.update(b"R"),
-        Term::If(c, a, b) => {
-            h.update(b"If:");
-            for t in [c, a, b] {
-                hash_term(h, t);
-            }
-        }
-        Term::Present { old, name, keys } => {
-            h.update(b"Present:");
-            h.update([u8::from(*old)]);
-            h.update(name.as_bytes());
-            h.update([keys.len() as u8]);
-            for key in keys {
-                hash_term(h, key);
-            }
-        }
-        Term::AddressField { storage, field } => {
-            h.update(format!("Field:{storage}.{field}").as_bytes());
-        }
-        Term::OldAddressField { storage, field } => {
-            h.update(b"F:");
-            h.update(storage.as_bytes());
-            h.update(b".");
-            h.update(field.as_bytes());
-        }
-        Term::Read {
-            old,
+// Keep one copy of each reachable predicate/helper, regardless of how many
+// policies share it. Maps use checked names; vectors preserve semantic order.
+fn dependencies(c: &Contract) -> [u8; 32] {
+    #[derive(Serialize)]
+    enum Layout<'a> {
+        Record(&'a [(String, Type)], bool),
+        Schema(&'a Schema),
+        Symbols(&'a [String]),
+        NumericDomain(Vec<u32>),
+    }
+    let mut layouts = BTreeMap::new();
+    let mut types = vec![];
+    let mut storage = BTreeMap::new();
+    for (name, slot) in &c.storage {
+        types.extend(&slot.indices);
+        types.push(&slot.ty);
+        storage.insert(
             name,
-            getter,
-            keys,
-            default,
-        } => {
-            h.update(b"S:");
-            h.update([u8::from(*old)]);
-            h.update(name.as_bytes());
-            if let Some(g) = getter {
-                h.update(b"G:");
-                h.update(g.as_bytes());
-            }
-            for k in keys {
-                hash_term(h, k);
-            }
-            if let Some(d) = default {
-                h.update(b"D:");
-                hash_term(h, d);
-            }
-        }
-        Term::Authorized(who, opt) => {
-            h.update(b"A:");
-            h.update([u8::from(*opt)]);
-            hash_term(h, who);
-        }
-        Term::Unary(op, inner) => {
-            h.update(b"U:");
-            h.update(op.as_bytes());
-            hash_term(h, inner);
-        }
-        Term::Binary(op, a, b) => {
-            h.update(b"B:");
-            h.update(op.as_bytes());
-            hash_term(h, a);
-            hash_term(h, b);
-        }
+            (&slot.key, slot.class as u64, &slot.indices, &slot.ty),
+        );
     }
-}
+    for f in c.functions.iter().filter(|f| f.public) {
+        types.extend(f.params.iter().map(|(_, t)| t));
+        types.push(&f.output);
+    }
 
-fn hash_claim_kind(h: &mut Sha256, kind: &ClaimKind) {
-    match kind {
-        ClaimKind::Predicate(t) => {
-            h.update(b"Pred:");
-            hash_term(h, t);
+    let mut pending = vec![];
+    let mut guarded = BTreeMap::new();
+    for (_, guard) in c.boundaries.values().flatten() {
+        let Some(guard) = guard else { continue };
+        // The rule quantifies over the target's arguments even if expansion
+        // made the guarded function private.
+        let target = &c.functions[guard.method.0];
+        let params = target.params.iter().map(|(_, ty)| ty).collect::<Vec<_>>();
+        types.extend(params.iter().copied());
+        guarded.insert(&target.name, params);
+        pending.push(&c.functions[guard.predicate.0]);
+    }
+    let mut validated = vec![];
+    let mut functions = BTreeMap::new();
+    while let Some(f) = pending.pop() {
+        if functions.contains_key(&f.name) {
+            continue;
         }
-        ClaimKind::Fits { ty, expr } => {
-            h.update(b"Fits:");
-            h.update(ty.as_bytes());
-            hash_term(h, expr);
-        }
-        ClaimKind::Store { field, keys, value } => {
-            h.update(b"Store:");
-            h.update(field.as_bytes());
-            for k in keys {
-                hash_term(h, k);
-            }
-            hash_term(h, value);
-        }
-        ClaimKind::Present { field, keys } => {
-            h.update(b"Present:");
-            h.update(field.as_bytes());
-            for k in keys {
-                hash_term(h, k);
-            }
-        }
-        ClaimKind::Authorized {
-            principal,
-            optional,
-            scoped,
-        } => {
-            h.update(b"Auth:");
-            h.update([u8::from(*optional)]);
-            hash_term(h, principal);
-            if let Some(args) = scoped {
-                for (ty, arg) in args {
-                    h.update(ty.as_bytes());
-                    hash_term(h, arg);
+        // Each call or callback in preorder consumes one resolved name.
+        // This preserves call sites even when two helpers have the same type.
+        let mut targets = vec![];
+        for root in f.expressions() {
+            let mut work = vec![root];
+            while let Some(e) = work.pop() {
+                match e.kind {
+                    Kind::LocalCall(id) | Kind::Callback(id) => {
+                        let callee = &c.functions[id.0];
+                        targets.push(&callee.name);
+                        pending.push(callee);
+                    }
+                    // Constructing or projecting a record uses its field
+                    // layout without validating the values again.
+                    Kind::Construct | Kind::Field(_) => {
+                        let ty = if e.kind == Kind::Construct {
+                            &e.ty
+                        } else {
+                            &e.args[0].ty
+                        };
+                        if let Some(name) = ty.name()
+                            && let Some(fields) = c.records.get(name)
+                        {
+                            layouts.insert(
+                                name,
+                                Layout::Record(fields, c.local_records.contains(name)),
+                            );
+                        }
+                    }
+                    Kind::Call(_)
+                    | Kind::TryCall(_)
+                    | Kind::Builtin(B::Decode | B::Fixed | B::Get | B::LookupOr) => {
+                        validated.push(&e.ty)
+                    }
+                    Kind::Builtin(B::Unpack) => validated.push(&e.args[0].ty),
+                    Kind::Builtin(B::Fold) => validated.extend(e.args[0].ty.item()),
+                    Kind::Project { ref fields, .. }
+                    | Kind::Arm {
+                        label: Label::Union(_, ref fields),
+                        ..
+                    } => validated.extend(fields),
+                    _ => {}
                 }
+                work.extend(e.args.iter().rev());
             }
         }
-        ClaimKind::Unchanged { field, except } => {
-            h.update(b"Unchanged:");
-            h.update(field.as_bytes());
-            if let Some(ex) = except {
-                hash_term(h, ex);
+        let params = f.params.iter().map(|(_, ty)| ty).collect::<Vec<_>>();
+        functions.insert(&f.name, (params, &f.output, &f.body, targets));
+    }
+
+    // Bind complete storage and ABI layouts first. For private validation
+    // the host checks a vector or map tag, leaving element checks to lookup.
+    let mut seen = BTreeSet::new();
+    for (full, mut work) in [(true, types), (false, validated)] {
+        while let Some(ty) = work.pop() {
+            if !full && matches!(ty, Type::Map(..) | Type::Vector(_)) {
+                continue;
             }
-        }
-        ClaimKind::Monotone {
-            field,
-            keys,
-            op,
-            when,
-        } => {
-            h.update(b"Mono:");
-            h.update(field.as_bytes());
-            h.update(op.as_bytes());
-            for k in keys {
-                hash_term(h, k);
+            work.extend(ty.children());
+            let Some(name) = ty.name() else {
+                continue;
+            };
+            if !seen.insert(name) {
+                continue;
             }
-            if let Some(w) = when {
-                hash_term(h, w);
-            }
-        }
-        ClaimKind::AuthCount(n) => {
-            h.update(b"AuthCount:");
-            h.update((*n as u64).to_le_bytes());
-        }
-        ClaimKind::EventCount(n) => {
-            h.update(b"EventCount:");
-            h.update((*n as u64).to_le_bytes());
-        }
-        ClaimKind::SingleEventTopics(topics) => {
-            h.update(b"Topics:");
-            for t in topics {
-                h.update(t.as_bytes());
-                h.update(b"\0");
-            }
-        }
-        ClaimKind::TokenEvent {
-            start,
-            amount_index,
-            payload,
-        } => {
-            h.update(b"TokenEvent:");
-            h.update((*start as u64).to_le_bytes());
-            h.update((*amount_index as u64).to_le_bytes());
-            h.update([u8::from(*payload)]);
-        }
-        ClaimKind::ExternalCallsZero => h.update(b"Ext0"),
-        ClaimKind::Upgrade {
-            hash_param,
-            owner_field,
-        } => {
-            h.update(b"Upgrade:");
-            h.update(hash_param.as_bytes());
-            h.update(b":");
-            h.update(owner_field.as_bytes());
-        }
-        ClaimKind::Allowance {
-            field,
-            owner,
-            spender,
-            amount,
-        } => {
-            h.update(b"Allowance:");
-            h.update(field.as_bytes());
-            h.update(b":");
-            h.update(owner.as_bytes());
-            h.update(b":");
-            h.update(spender.as_bytes());
-            h.update(b":");
-            h.update(amount.as_bytes());
+            let layout = if let Some(fields) = c.records.get(name) {
+                work.extend(fields.iter().map(|(_, t)| t));
+                Layout::Record(fields, c.local_records.contains(name))
+            } else if let Some(Schema::Numeric(cases)) = c.schemas.get(name)
+                && !full
+            {
+                Layout::NumericDomain(cases.iter().map(|(_, value)| *value).collect())
+            } else if let Some(schema) = c.schemas.get(name) {
+                work.extend(schema.types());
+                Layout::Schema(schema)
+            } else if let Some(symbols) = c.enums.get(name) {
+                Layout::Symbols(symbols)
+            } else {
+                continue;
+            };
+            layouts.insert(name, layout);
         }
     }
+    let bytes = serde_json::to_vec(&(storage, layouts, guarded, functions))
+        .expect("serializable checked dependencies");
+    Sha256::digest(bytes).into()
 }
 
 /// Render a checked `Term` in canonical Soro specification notation.
@@ -1054,7 +929,7 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
             (vec![], vec![], format!("read_or({}, 0) >= 0", storage.path))
         } else {
             (
-                vec![("account".into(), "Address".into())],
+                vec![("account".into(), Type::Address)],
                 vec![Term::Param("account".into())],
                 format!(
                     "forall account: Address => read_or({}[account], 0) >= 0",
@@ -1167,17 +1042,12 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                 unique.push(claim);
             }
         }
-        let params = f
-            .params
-            .iter()
-            .map(|(name, ty)| (name.clone(), ty.to_string()))
-            .collect::<Vec<_>>();
         let mut runtime_reasons = BTreeMap::new();
         for claim in &unique {
             if claim.origin != ClaimOrigin::Explicit
                 && claim.channel() == Channel::Formal
                 && let Err(why) =
-                    crate::certora::support::method_support(c, &params, &f.output, claim)
+                    crate::certora::support::method_support(c, &f.params, &f.output, claim)
             {
                 runtime_reasons.insert(claim.text.clone(), why);
             }
@@ -1186,8 +1056,8 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
             f.name.clone(),
             MethodGuarantees {
                 runtime_reasons,
-                params,
-                output: f.output.to_string(),
+                params: f.params.clone(),
+                output: f.output.clone(),
                 claims: unique,
                 denial_auth,
                 partial,
@@ -1200,108 +1070,11 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         checked,
         rules: ir.spec.rules.clone(),
         fungible: ir.spec.fungible,
-        storage_schema: c.storage.clone(),
+        dependencies: dependencies(&ir.contract),
         policies,
         invariants,
         methods,
     }
-}
-
-// Fingerprint the resolved predicate and its helper bodies without source
-// positions. A guard can change semantics without changing its public name.
-fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
-    fn expr(c: &Contract, e: &Expr, pending: &mut BTreeSet<String>) -> serde_json::Value {
-        if let Kind::LocalCall(id) | Kind::Callback(id) = e.kind {
-            pending.insert(c.functions[id.0].name.clone());
-        }
-        // Preserve the v2 storage tags independently of source spellings.
-        let op = match e.kind {
-            Kind::NumericVariant(value) => {
-                return serde_json::json!(["$numeric", e.ty, e.op, value]);
-            }
-            Kind::Default => "@read_or",
-            Kind::Builtin(crate::ir::Op::Optional) => "@optional",
-            Kind::Builtin(crate::ir::Op::Present) => "@present",
-            _ => &e.op,
-        };
-        let args = e
-            .args
-            .iter()
-            .map(|a| expr(c, a, pending))
-            .collect::<Vec<_>>();
-        if let Kind::Arm {
-            discriminant: Some(value),
-        } = e.kind
-        {
-            serde_json::json!(["$numeric_arm", op, value, args])
-        } else {
-            serde_json::json!([op, args])
-        }
-    }
-    // The v2 lock format uses one entry per branch boundary. Keep those
-    // wire tags here, including the distinction between absent and empty else.
-    fn block(
-        c: &Contract,
-        body: &[Stmt],
-        pending: &mut BTreeSet<String>,
-        out: &mut Vec<serde_json::Value>,
-    ) {
-        use StmtKind::*;
-        for stmt in body {
-            let (tag, name): (&str, &str) = match &stmt.kind {
-                Let { name, .. } => ("let", name),
-                Discard(_) => ("discard", ""),
-                Do(_) => ("do", ""),
-                Return(_) => ("return", ""),
-                If { .. } => ("$if", ""),
-                Check { error, .. } => ("check", error),
-                Auth { scope, .. } => ("auth", if scope.is_some() { "scoped" } else { "" }),
-                Write { target, .. } => ("write", &target.name),
-                Delete { target, .. } => ("delete", &target.name),
-                Extend { target, .. } => (
-                    "extend",
-                    target.as_ref().map_or("instance", |t| t.name.as_str()),
-                ),
-                Emit { event, .. } => ("emit", event.as_deref().unwrap_or_default()),
-            };
-            let args = stmt
-                .expressions()
-                .map(|e| expr(c, e, pending))
-                .collect::<Vec<_>>();
-            out.push(serde_json::json!([tag, name, args]));
-            if let If {
-                then_body,
-                else_body,
-                ..
-            } = &stmt.kind
-            {
-                block(c, then_body, pending, out);
-                if let Some(otherwise) = else_body {
-                    out.push(serde_json::json!(["$else", "", []]));
-                    block(c, otherwise, pending, out);
-                }
-                out.push(serde_json::json!(["$end", "", []]));
-            }
-        }
-    }
-    let mut pending = BTreeSet::from([pred.to_owned()]);
-    let mut bodies = BTreeMap::new();
-    while let Some(name) = pending.pop_first() {
-        if bodies.contains_key(&name) {
-            continue;
-        }
-        if let Some(f) = c.functions.iter().find(|f| f.name == name) {
-            let mut body = vec![];
-            // Reordering parameters can change which value an unchanged
-            // expression reads. Keep the v2 encoding for nullary functions.
-            if !f.params.is_empty() {
-                body.push(serde_json::json!(["$params", f.params]));
-            }
-            block(c, &f.body, &mut pending, &mut body);
-            bodies.insert(name, body);
-        }
-    }
-    serde_json::to_vec(&(c.errors.get(error), bodies)).expect("serializable policy")
 }
 
 #[test]
@@ -1341,69 +1114,28 @@ fn checked_in_lock_digests_match_current_obligations() {
     assert!(check(Path::new("examples")) >= 7);
 }
 
-#[test]
-fn policy_binding_preserves_storage_defaults_and_distinguishes_other_reads() {
-    let binding = |body: &str| {
-        let source = format!(
-            "contract Guard {{
-            instance stopped: bool
-            instance other: bool
-            errors {{ Disabled = 1000 }}
-            pub view fn paused() -> bool {{ {body} }}
-        }}"
-        );
-        crate::Source::new(&source, std::path::Path::new("."))
-            .process(|ir| Ok(policy_binding(&ir.contract, "paused", "Disabled")))
-            .unwrap()
-    };
-    let original = binding("return read stopped ?? false");
-    assert_eq!(
-        original,
-        br#"[1000,{"paused":[["return","",[["@read_or",[["stopped",[]],["false",[]]]]]]]}]"#
-    );
-    assert_eq!(
-        binding("if true { if false {} else {} } else { return false }; return true"),
-        br#"[1000,{"paused":[["$if","",[["true",[]]]],["$if","",[["false",[]]]],["$else","",[]],["$end","",[]],["$else","",[]],["return","",[["false",[]]]],["$end","",[]],["return","",[["true",[]]]]]}]"#
-    );
-    for other in [
-        "return read stopped ?? true",
-        "return read other ?? false",
-        "let flag = read stopped; return flag ?? false",
-        "let flags = [0: true]; return flags[0] ?? false",
-    ] {
-        assert_ne!(original, binding(other), "{other}");
-    }
-}
-
 fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
     let mut out = vec![];
     for (key, chain) in &c.boundaries {
         for (i, (path, rule)) in chain.iter().enumerate() {
-            if !c.functions.iter().any(|f| &f.name == key) {
-                continue;
-            }
             let Some(check) = rule else {
                 continue;
             };
-            let e = &check.condition;
-            let negated = e.op == "!";
-            let predicate = if negated { &e.args[0] } else { e };
-            let pred = predicate.op.trim_start_matches('@');
+            let pred = &c.functions[check.predicate.0].name;
             let display_pred = pred.trim_start_matches('$').replace('$', ".");
-            let error_label = if check.error == "trap" || check.error.is_empty() {
-                "trap".into()
-            } else {
-                check.error.clone()
-            };
+            let error_label = check.error.to_string();
             out.push(PolicyGuarantee {
                 function: key.clone(),
                 path: path.clone(),
                 predicate: pred.into(),
                 display_pred,
-                negated,
+                negated: check.negated,
                 error_label,
                 index: i,
-                binding: policy_binding(c, pred, &check.error),
+                error_code: match check.error {
+                    Failure::Contract { code, .. } => Some(code),
+                    _ => None,
+                },
             });
         }
     }
@@ -1463,27 +1195,21 @@ struct Summary {
     monotone: bool,
 }
 
-fn typ(e: &Expr) -> &str {
-    e.ty.as_str()
-}
-
 pub(crate) fn skippable(e: &Expr) -> bool {
     matches!(
         e.kind,
-        Kind::Literal
+        Kind::Literal(_)
             | Kind::Local(_)
             | Kind::Builtin(B::SelfAddress | B::EmptyMap | B::EmptyVec)
             | Kind::Read { .. }
-            | Kind::TypeName
             | Kind::Construct
             | Kind::Field(_)
-            | Kind::Variant
-            | Kind::NumericVariant(_)
+            | Kind::Variant(_)
             | Kind::Checked(_)
             | Kind::Compare(_)
             | Kind::Logic(_)
             | Kind::Default
-            | Kind::Require
+            | Kind::Require(_)
     ) && e.args.iter().all(skippable)
 }
 
@@ -1499,24 +1225,23 @@ impl Summary {
 
     fn expr(&mut self, c: &Contract, env: &Env, e: &Expr) -> Option<Value> {
         self.budget = self.budget.checked_sub(1)?;
-        let op = e.op.as_str();
         let args = &e.args;
         let value = match e.kind {
             Kind::Local(id) => env.get(id.0)?.clone(),
-            Kind::Literal if integer(typ(e)) => {
-                let n = op.trim_end_matches(typ(e));
-                Value {
-                    term: Term::Literal(n.into()),
-                    text: n.into(),
-                    origin: if n.starts_with('-') {
-                        Origin::Other
-                    } else {
-                        Origin::Constant(n != "0")
+            Kind::Literal(ref lit) => {
+                let origin = match lit {
+                    Literal::Bool(_) => Origin::Other,
+                    _ => match lit.sign()? {
+                        std::cmp::Ordering::Less => Origin::Other,
+                        sign => Origin::Constant(sign.is_gt()),
                     },
+                };
+                let text = lit.to_string();
+                Value {
+                    term: Term::Literal(text.clone()),
+                    text,
+                    origin,
                 }
-            }
-            Kind::Literal if matches!(op, "true" | "false") => {
-                Value::new(Term::Literal(op.into()), op.into())
             }
             Kind::Logic(Logic::Not) => {
                 let x = self.expr(c, env, &args[0])?;
@@ -1525,7 +1250,7 @@ impl Summary {
                     format!("!{}", x.text),
                 )
             }
-            Kind::Require if self.write.is_none() && typ(e) == "Address" => {
+            Kind::Require(_) if self.write.is_none() && e.ty == Type::Address => {
                 let key = &args[0];
                 let (field, slot) = key.storage();
                 if slot.class == StorageClass::Temporary {
@@ -1568,7 +1293,7 @@ impl Summary {
                         default: Some(Box::new(d.term)),
                     },
                     text: format!("old(read_or({label}, {}))", d.text),
-                    origin: if d.text == "0" {
+                    origin: if matches!(d.origin, Origin::Constant(false)) {
                         Origin::ZeroDefault(loc)
                     } else {
                         Origin::Other
@@ -1579,14 +1304,19 @@ impl Summary {
             | Kind::Compare(_) => {
                 let x = self.expr(c, env, &args[0])?;
                 let y = self.expr(c, env, &args[1])?;
+                let op = match e.kind {
+                    Kind::Checked(op) => op.token(),
+                    Kind::Compare(op) => op.token(),
+                    _ => unreachable!(),
+                };
                 let text = format!("({} {op} {})", x.text, y.text);
                 let term = Term::Binary(op.into(), Box::new(x.term), Box::new(y.term.clone()));
                 if matches!(e.kind, Kind::Checked(_)) {
-                    let t = typ(e);
+                    let t = &e.ty;
                     self.add(
                         format!("fits({t}, {text})"),
                         ClaimKind::Fits {
-                            ty: t.into(),
+                            ty: t.clone(),
                             expr: term.clone(),
                         },
                     );
@@ -1645,7 +1375,7 @@ impl Summary {
                 },
                 path.into(),
             )),
-            [k] if typ(k) == "Address" && skippable(k) => {
+            [k] if k.ty == Type::Address && skippable(k) => {
                 let key = self.expr(c, env, k)?;
                 Some((
                     Location {
@@ -1682,7 +1412,7 @@ impl Summary {
                         for e in args {
                             let x = self.expr(c, &env, e)?;
                             labels.push(x.text);
-                            terms.push((typ(e).to_string(), x.term));
+                            terms.push((e.ty.clone(), x.term));
                         }
                     }
                     let label = if scope.is_some() {
@@ -1797,10 +1527,9 @@ impl Summary {
                 Emit { args: a, .. } if a.iter().all(skippable) => {
                     self.events += 1;
                     if let [topic, _] = a.as_slice()
-                        && typ(topic) == "Symbol"
-                        && topic.op.starts_with('\'')
+                        && let Kind::Literal(lit @ Literal::Symbol(_)) = &topic.kind
                     {
-                        self.event_topics.push(topic.op.clone());
+                        self.event_topics.push(lit.to_string());
                     }
                 }
                 Extend { target: None, .. } if stmt.expressions().all(Expr::is_atom) => {}
@@ -1822,13 +1551,13 @@ impl Summary {
 fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
     let mut env = Env::new();
     for (p, t) in &f.params {
-        if !integer(t) && !matches!(t.as_str(), "Address" | "bool") {
+        if !t.is_integer() && !matches!(t, Type::Address | Type::Bool) {
             return None;
         }
         env.push(Value {
             term: Term::Param(p.clone()),
             text: requirement(&Term::Param(p.clone()), false),
-            origin: if t.starts_with('u') {
+            origin: if t.is_integer() && !t.is_signed() {
                 Origin::Nonnegative
             } else {
                 Origin::Other
@@ -1840,7 +1569,7 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         ..Default::default()
     };
     let result = summary.body(c, f, env)?;
-    if f.output != "void" {
+    if f.output != Type::Void {
         let eq = Term::Binary(
             "==".into(),
             Box::new(Term::Result),
@@ -1903,17 +1632,17 @@ struct Profile {
 }
 
 fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
-    if !f.public || f.output != "void" {
+    if !f.public || f.output != Type::Void {
         return None;
     }
     let c = &ir.contract;
     let mut claims = vec![];
-    let types = f.params.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>();
+    let types = f.params.iter().map(|(_, t)| t).collect::<Vec<_>>();
     let arg = |i: usize| f.params[i].0.as_str();
     let authority = || {
         let mut candidates = c.storage.iter().filter(|(n, s)| {
             matches!(n.as_str(), "admin" | "owner" | "next_owner")
-                && s.ty == "Address"
+                && s.ty == Type::Address
                 && s.class != StorageClass::Temporary
                 && s.indices.is_empty()
         });
@@ -1921,7 +1650,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
         candidates.next().is_none().then_some(n)
     };
     match (f.name.as_str(), types.as_slice()) {
-        ("set_admin" | "set_owner", ["Address"]) | ("upgrade", ["Bytes32"]) => {
+        ("set_admin" | "set_owner", [Type::Address]) | ("upgrade", [Type::Fixed(32)]) => {
             let owner = authority()?;
             let upgrade = f.name == "upgrade";
             let origin = if upgrade {
@@ -1979,9 +1708,9 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 });
             }
         }
-        ("pause" | "unpause", [] | ["Address"]) => {
+        ("pause" | "unpause", [] | [Type::Address]) => {
             let getter = c.functions.iter().find(|g| {
-                g.public && g.name == "paused" && g.params.is_empty() && g.output == "bool"
+                g.public && g.name == "paused" && g.params.is_empty() && g.output == Type::Bool
             })?;
             let result = single_return(&getter.body)?;
             if result.kind != Kind::Default {
@@ -1991,7 +1720,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let (n, storage) = read[0].storage();
             if !storage.indices.is_empty()
                 || storage.class == StorageClass::Temporary
-                || read[1].op != "false"
+                || read[1].kind != Kind::Literal(Literal::Bool(false))
             {
                 return None;
             }
@@ -2023,12 +1752,19 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             }
         }
         _ if !ir.spec.fungible => return None,
-        ("transfer_from", ["Address", "Address", "Address", "i128"])
-        | ("burn_from", ["Address", "Address", "i128"])
-        | ("burn", ["Address", "i128"])
-        | ("approve", ["Address", "Address", "i128", "u32"])
-        | ("transfer", ["Address", "MuxedAddress" | "Address", "i128"])
-        | ("mint", ["Address", "i128"]) => {
+        ("transfer_from", [Type::Address, Type::Address, Type::Address, Type::I128])
+        | ("burn_from", [Type::Address, Type::Address, Type::I128])
+        | ("burn", [Type::Address, Type::I128])
+        | ("approve", [Type::Address, Type::Address, Type::I128, Type::U32])
+        | (
+            "transfer",
+            [
+                Type::Address,
+                Type::MuxedAddress | Type::Address,
+                Type::I128,
+            ],
+        )
+        | ("mint", [Type::Address, Type::I128]) => {
             let method = f.name.as_str();
             let delegated = method.ends_with("_from");
             let burn = method.starts_with("burn");
@@ -2089,45 +1825,40 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let start = usize::from(delegated);
             let mut labels = vec![format!("'{action}'")];
             for (j, t) in types.iter().enumerate().take(i).skip(start) {
-                labels.push(if *t == "MuxedAddress" {
+                labels.push(if **t == Type::MuxedAddress {
                     format!("address({})", arg(j))
                 } else {
                     arg(j).into()
                 });
             }
             let payload_label = match method {
-                "mint" | "burn" | "burn_from"
-                    if schema(c, "Amount", &[("amount", "i128".into())]) =>
-                {
+                "mint" | "burn" | "burn_from" if schema(c, "Amount", &[("amount", Type::I128)]) => {
                     Some(format!("Amount({})", arg(i)))
                 }
                 "approve"
                     if schema(
                         c,
                         "AllowanceData",
-                        &[
-                            ("amount", "i128".into()),
-                            ("live_until_ledger", "u32".into()),
-                        ],
+                        &[("amount", Type::I128), ("live_until_ledger", Type::U32)],
                     ) =>
                 {
                     Some(format!("AllowanceData({}, {})", arg(i), arg(3)))
                 }
                 "transfer"
-                    if types[1] == "MuxedAddress"
+                    if *types[1] == Type::MuxedAddress
                         && schema(
                             c,
                             "Payment",
                             &[
-                                ("amount", "i128".into()),
-                                ("to_muxed_id", Type::from("u64").optional()),
+                                ("amount", Type::I128),
+                                ("to_muxed_id", Type::U64.optional()),
                             ],
                         )
-                        && schema(c, "Amount", &[("amount", "i128".into())]) =>
+                        && schema(c, "Amount", &[("amount", Type::I128)]) =>
                 {
                     Some(format!("payment({}, muxed_id({}))", arg(i), arg(1)))
                 }
-                "transfer_from" if schema(c, "Amount", &[("amount", "i128".into())]) => {
+                "transfer_from" if schema(c, "Amount", &[("amount", Type::I128)]) => {
                     Some(arg(i).into())
                 }
                 _ => None,
@@ -2148,25 +1879,21 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 },
                 facet: ClaimFacet::Whole,
             });
-            if delegated
-                && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
-                    s.class == StorageClass::Temporary
-                        && matches!(&s.key, StorageKey::Tagged(tag) if tag == "Allowance")
-                        && s.indices == ["AllowanceKey"]
-                        && s.ty == "AllowanceData"
-                })
+            if delegated && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
+                s.class == StorageClass::Temporary
+                    && matches!(&s.key, StorageKey::Tagged(tag) if tag == "Allowance")
+                    && matches!(s.indices.as_slice(), [Type::Named(key)] if key == "AllowanceKey")
+                    && s.ty.name() == Some("AllowanceData")
+            })
                 && schema(
                     c,
                     "AllowanceKey",
-                    &[("owner", "Address".into()), ("spender", "Address".into())],
+                    &[("owner", Type::Address), ("spender", Type::Address)],
                 )
                 && schema(
                     c,
                     "AllowanceData",
-                    &[
-                        ("amount", "i128".into()),
-                        ("live_until_ledger", "u32".into()),
-                    ],
+                    &[("amount", Type::I128), ("live_until_ledger", Type::U32)],
                 )
             {
                 claims.push(Claim {

@@ -35,7 +35,9 @@ soro verify examples/tallies/tallies.soro --infer
 
 For contracts whose symbolic inputs or stored state include `i128`, pass `--bounded-i128` to accept Certora's `[-2^48, 2^48]` domain; otherwise those claims remain `partial`. This includes `i128` rule parameters and fresh symbolic bindings, even when the contract's public methods and storage use other types.
 
-The second command prints the proof baseline. `guarantees Tallies` contains `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. The separate `requirements` block includes `ensures authorized(user) for invocation` and `on_failure rollback`. Permission for a principal does not establish the arguments of an authorization request. The checksum covers both blocks. Replacing a lock checks no runtime behavior.
+The second command prints the proof baseline. `guarantees Tallies` contains `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. The separate `requirements` block includes `ensures authorized(user) for invocation` and `on_failure rollback`. Permission for a principal does not establish the arguments of an authorization request. Replacing a lock checks no runtime behavior.
+
+The `obligations` checksum covers both blocks, the storage schema and the checked policy predicates, including helpers and callbacks. If only the checksum changes, review field layouts, casts and error codes too. For example, a predicate can still read `flags.a` after a record edit changes which value occupies that field.
 
 `standard Core_v1` records rollback at contract scope (verified by the host runner on every failed call; traps abort Certora TAC execution). The `.spec.lock` records reviewed guarantees and highlights coverage gaps. Static observations live in `soro audit`, and `soro audit FILE --lock` saves a separate `.audit.lock`.
 

@@ -13,6 +13,45 @@ const TALLIES: &str = "contract Counts {
 }";
 
 #[test]
+fn guarantees_keep_nested_signatures_typed_until_rendering() {
+    use soro::Type;
+    let source = soro::Source::new(
+        "contract Batch {
+            record Bytes032 { index: u32 }
+            pub fn echo(rows: [Address: [(Bytes032, Bytes32, Any)]?]) -> [Address: [(Bytes032, Bytes32, Any)]?] {
+                return rows
+            }
+            pub fn empty() {}
+            pub fn value() -> Unit { return unit }
+        }",
+        Path::new("."),
+    );
+    let guarantees = source.guarantees().unwrap();
+    let echo = &guarantees.methods["echo"];
+    let row = Type::Tuple(vec![
+        Type::Named("Bytes032".into()),
+        Type::Fixed(32),
+        Type::Val,
+    ]);
+    let rows = Type::map(Type::Address, row.vector().optional());
+    assert_eq!(echo.params[0].1, rows);
+    assert_eq!(echo.output, rows);
+    assert_eq!(guarantees.methods["empty"].output, Type::Void);
+    assert_eq!(guarantees.methods["value"].output, Type::Unit);
+    let lock = guarantees.render_lock();
+    let ty = "[Address: [(Bytes032, Bytes32, Any)]?]";
+    assert!(lock.contains(&format!("echo(rows: {ty}) -> {ty}")));
+    assert!(lock.contains("empty() {"));
+    assert!(lock.contains("value() -> Unit {"));
+    // The visible signature alone cannot distinguish a name from a primitive.
+    let mut changed = guarantees;
+    changed.methods.get_mut("value").unwrap().output = Type::Named("Unit".into());
+    let other = changed.render_lock();
+    assert!(other.contains("value() -> Unit {"));
+    assert_ne!(lock.lines().last(), other.lines().last());
+}
+
+#[test]
 fn specifications_are_erased() {
     for text in [
         TALLIES,
@@ -155,6 +194,29 @@ fn invariant_covers_unspecified_entries() {
     ] {
         assert!(names.contains(&name), "missing {name} in {names:?}");
     }
+}
+
+#[test]
+fn getter_defaults_treat_signed_zero_as_zero() {
+    let source = "contract Counter {
+        instance n: i32
+        pub view fn get() -> i32 { return read n ?? -0i32 }
+        spec { get() { ensures result == get() } }
+    }";
+    let zero = source.replace("-0i32", "0i32");
+    assert_eq!(
+        soro::compile(source).unwrap(),
+        soro::compile(&zero).unwrap()
+    );
+    let lock = |src: &str| {
+        soro::Source::new(src, Path::new("."))
+            .guarantees()
+            .unwrap()
+            .render_lock()
+    };
+    assert_eq!(lock(source), lock(&zero));
+    let error = soro::compile(&source.replace("-0i32", "-1i32")).unwrap_err();
+    assert!(error.contains("expected a public getter"), "{error}");
 }
 
 #[test]

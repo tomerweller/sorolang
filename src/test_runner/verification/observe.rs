@@ -117,7 +117,7 @@ impl Value {
             _ => return Err(format!("unsupported observation {v:?}")),
         })
     }
-    fn wire(self, ty: &str) -> Result<ScVal> {
+    fn wire(self, ty: &Type) -> Result<ScVal> {
         match self {
             Self::Int(n) => {
                 let v = values::number(ty, &n)?;
@@ -279,7 +279,7 @@ impl Frame<'_> {
                         && n <= available
                         && after
                             == Some(&record(&[
-                                ("amount", &values::number("i128", &(available - n))?),
+                                ("amount", &values::number(&Type::I128, &(available - n))?),
                                 ("live_until_ledger", &expiry.val),
                             ])?)
                 }
@@ -289,10 +289,10 @@ impl Frame<'_> {
                 let Value::Int(n) = self.eval(t)? else {
                     return Err("expected integer".into());
                 };
-                let width: usize = ty[1..].parse().map_err(err)?;
-                let max = BigInt::from(1) << (width - usize::from(ty.starts_with('i')));
+                let width = ty.integer_bits().ok_or("expected integer type")?;
+                let max = BigInt::from(1) << (width - usize::from(ty.is_signed()));
                 n < max
-                    && if ty.starts_with('i') {
+                    && if ty.is_signed() {
                         n >= -max
                     } else {
                         n >= 0.into()

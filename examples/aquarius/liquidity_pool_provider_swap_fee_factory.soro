@@ -23,7 +23,7 @@ contract ProviderSwapFeeFactory {
         extend nonce[operator] to 3110400 threshold 2592000
         let salt = sha256(concat(interop::to_xdr(operator), interop::to_xdr(n)))
         let args = (read router_id else ValueNotInitialized, operator, fee_destination, max_max_swap_fee_fraction)
-        let id = deploy(read code else ValueNotInitialized, salt, args)
+        let id = host::deploy(read code else ValueNotInitialized, salt, args)
         emit(topics: ['deploy'], data: (operator, fee_destination, max_max_swap_fee_fraction, id))
         return id
     }

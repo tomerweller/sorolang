@@ -2,19 +2,17 @@
 //! lowering so the backend sees the same operations as for named built-ins.
 use super::*;
 
-pub(crate) fn context(e: &mut syntax::Expr, want: &Type) {
-    if integer(want) && want != "u32" {
-        if e.op == "neg:"
-            && want.starts_with('i')
-            && e.args[0].op.bytes().all(|b| b.is_ascii_digit())
-        {
+pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
+    if want.is_integer() && *want != Type::U32 {
+        if e.op == "neg:" && want.is_signed() && e.args[0].op.bytes().all(|b| b.is_ascii_digit()) {
             e.op = format!("-{}{want}", e.args.remove(0).op);
         } else if e.op.bytes().all(|b| b.is_ascii_digit()) && !e.op.is_empty() {
-            e.op.push_str(want);
+            use std::fmt::Write;
+            write!(e.op, "{want}").unwrap();
         }
     }
     match e.op.trim_start_matches('$') {
-        "none" if matches!(want.shape, Shape::Optional(_)) => {
+        "none" if matches!(want, Type::Optional(_)) => {
             e.op = "none:".into();
             e.annotation = Some(Box::new(want.clone()));
         }
@@ -24,28 +22,30 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type) {
         }
         "test-map:" if let Some((key, value)) = want.entries() => {
             for [k, v] in e.args.as_chunks_mut::<2>().0 {
-                context(k, key);
-                context(v, value);
+                context(k, key, some_is_method);
+                context(v, value, some_is_method);
             }
         }
         "vec:" if let Some(t) = want.item() => {
             for a in &mut e.args {
-                context(a, t)
+                context(a, t, some_is_method)
             }
         }
-        "tuple:" if let Shape::Tuple(fields) = &want.shape => {
+        "tuple:" if let Type::Tuple(fields) = want => {
             for (a, t) in e.args.iter_mut().zip(fields) {
-                context(a, t)
+                context(a, t, some_is_method)
             }
         }
-        "@some" if let Shape::Optional(t) = &want.shape => {
-            for a in &mut e.args {
-                context(a, t)
-            }
+        "@some"
+            if !some_is_method
+                && e.args.len() == 1
+                && let Type::Optional(t) = want =>
+        {
+            context(&mut e.args[0], t, some_is_method)
         }
         "if:" => {
             for a in e.args.iter_mut().skip(1) {
-                context(a, want)
+                context(a, want, some_is_method)
             }
         }
         _ => (),
@@ -102,21 +102,10 @@ impl Checker<'_> {
             self.locals.remove(name);
             return Ok(Some(Expr::new(
                 at,
-                &e.op,
                 Kind::Builtin(Op::Bind(id)),
                 body.ty.clone(),
                 vec![value, body],
             )));
-        }
-        if e.op == "@deploy"
-            && e.args.len() == 3
-            && !self
-                .c
-                .functions
-                .iter()
-                .any(|f| f.name == "deploy" && f.params.len() == 3)
-        {
-            e.op = "@host::deploy".into()
         }
         if e.op == "authorize:" {
             self.authorization(e)?
@@ -125,9 +114,8 @@ impl Checker<'_> {
             let args = self.args(&mut e.args, &self.c.interfaces[name].params, at)?;
             return Ok(Some(Expr::new(
                 at,
-                "@interop::values",
                 Kind::Builtin(Op::Values),
-                Type::from("Val").vector(),
+                Type::Val.vector(),
                 args,
             )));
         }
@@ -138,7 +126,14 @@ impl Checker<'_> {
             e.args.insert(0, syntax::Expr::node(at, name, vec![]));
             e.op = "@get".into();
         }
-        if e.op == ".append" && e.args.len() == 2 && !self.c.schemas.contains_key(&e.args[0].op) {
+        // A parent schema cannot turn a local collection into a variant.
+        if matches!(e.op.as_str(), ".append" | ".with")
+            && !self.locals.contains_key(&e.args[0].op)
+            && self.c.schemas.contains_key(&e.args[0].op)
+        {
+            return Ok(None);
+        }
+        if e.op == ".append" && e.args.len() == 2 {
             e.op = "@push".into()
         }
         if e.op == "map:" {
@@ -162,29 +157,16 @@ impl Checker<'_> {
                 return Err((at, "invalid map entry type".into()));
             }
             let (key, value) = map.entries().unwrap();
-            let mut m = Expr::new(
-                at,
-                "empty-map:",
-                Kind::Builtin(Op::EmptyMap),
-                map.clone(),
-                vec![],
-            );
+            let mut m = Expr::new(at, Kind::Builtin(Op::EmptyMap), map.clone(), vec![]);
             let rest = entries.map(|[k, v]| Ok([self.typed(k, key)?, self.typed(v, value)?]));
             for pair in first.into_iter().map(Ok).chain(rest) {
                 let [k, v] = pair?;
-                m = Expr::new(
-                    at,
-                    "@put",
-                    Kind::Builtin(Op::Put),
-                    map.clone(),
-                    vec![m, k, v],
-                );
+                m = Expr::new(at, Kind::Builtin(Op::Put), map.clone(), vec![m, k, v]);
             }
             return Ok(Some(m));
         }
         if e.op == "cast:" {
             let ty = *e.annotation.take().expect("cast target");
-            let to = ty.as_str();
             if matches!(
                 e.args[0].op.trim_start_matches('$'),
                 "empty-vec:" | "empty-map:" | "none" | "map:"
@@ -194,68 +176,51 @@ impl Checker<'_> {
             let mut operand = self.value(&mut e.args[0])?;
             // Reuse the checked i128 conversions. Widening first is exact
             // even for u64::MAX, and keeps the operand single-evaluation.
-            if matches!(operand.ty.as_str(), "i32" | "u32" | "i64" | "u64")
-                && integer(to)
-                && operand.ty.as_str() != to
-                && to != "i128"
+            if matches!(operand.ty, Type::I32 | Type::U32 | Type::I64 | Type::U64)
+                && ty.is_integer()
+                && operand.ty != ty
+                && ty != Type::I128
             {
-                operand = Expr::new(at, "@wide", Kind::Builtin(Op::Wide), "i128", vec![operand]);
-                if to == "u256" {
-                    operand = Expr::new(
-                        at,
-                        "@as_u128",
-                        Kind::Builtin(Op::AsU128),
-                        "u128",
-                        vec![operand],
-                    );
+                operand = Expr::new(at, Kind::Builtin(Op::Wide), Type::I128, vec![operand]);
+                if ty == Type::U256 {
+                    operand = Expr::new(at, Kind::Builtin(Op::AsU128), Type::U128, vec![operand]);
                     self.effects.insert(Effect::Trap(Trap::Arithmetic));
                 }
             }
             let from = &operand.ty;
-            let op = match (from.as_str(), to) {
-                ("i32" | "u32" | "i64" | "u64", "i128") => Op::Wide,
-                ("u256", "u128") => Op::NarrowU128,
-                ("i256", "i128") => Op::NarrowI128,
-                ("Bytes", _) if matches!(ty.shape, Shape::Fixed(_)) => Op::Fixed,
-                ("Val", _) if ty.valid(self.c) => Op::Decode,
-                _ => Op::parse(&format!("@as_{to}"))
-                    .filter(|op| {
-                        signatures::signature(*op)
-                            .is_some_and(|(p, _, _)| p.as_slice() == std::slice::from_ref(from))
-                    })
-                    .ok_or_else(|| {
-                        (
-                            at,
-                            format!(
-                                "unsupported conversion from {} to {}",
-                                source_name(from),
-                                source_name(&ty)
-                            ),
-                        )
-                    })?,
+            let op = match (from, &ty) {
+                (Type::I32 | Type::U32 | Type::I64 | Type::U64, Type::I128) => Op::Wide,
+                (Type::U256, Type::U128) => Op::NarrowU128,
+                (Type::I256, Type::I128) => Op::NarrowI128,
+                (Type::Bytes, Type::Fixed(_)) => Op::Fixed,
+                (Type::Val, _) if ty.valid(self.c) => Op::Decode,
+                (Type::I128, Type::U32) => Op::AsU32,
+                (Type::I128, Type::I32) => Op::AsI32,
+                (Type::I128, Type::U64) => Op::AsU64,
+                (Type::I128, Type::I64) => Op::AsI64,
+                (Type::I128, Type::U128) => Op::AsU128,
+                (Type::U128, Type::I128) => Op::AsI128,
+                (Type::I128, Type::I256) => Op::AsI256,
+                (Type::U128, Type::U256) => Op::AsU256,
+                _ => {
+                    return Err((at, format!("unsupported conversion from {from} to {ty}")));
+                }
             };
             if matches!(op, Op::Fixed | Op::Decode) {
                 self.effects.insert(Effect::Trap(Trap::Decode));
             } else if let Some((_, _, Some(effect))) = signatures::signature(op) {
                 self.effects.insert(effect);
             }
-            let name = Op::ALL.iter().find(|(_, v)| *v == op).unwrap().0;
-            return Ok(Some(Expr::new(
-                at,
-                name,
-                Kind::Builtin(op),
-                ty,
-                vec![operand],
-            )));
+            return Ok(Some(Expr::new(at, Kind::Builtin(op), ty, vec![operand])));
         }
-        if e.op == ".with" && e.args.len() == 3 && !self.c.schemas.contains_key(&e.args[0].op) {
+        if e.op == ".with" && e.args.len() == 3 {
             let base = self.value(&mut e.args[0])?;
             let t = &base.ty;
-            let index = Type::from("u32");
-            let (op, k, v) = match &t.shape {
-                Shape::Map(k, v) => (Op::Put, k.as_ref(), v.as_ref()),
-                Shape::Vector(v) => (Op::VecSet, &index, v.as_ref()),
-                _ if t == "Bytes" => (Op::SetByte, &index, &index),
+            let index = Type::U32;
+            let (op, k, v) = match t {
+                Type::Map(k, v) => (Op::Put, k.as_ref(), v.as_ref()),
+                Type::Vector(v) => (Op::VecSet, &index, v.as_ref()),
+                Type::Bytes => (Op::SetByte, &index, &index),
                 _ => return Err((at, "with requires a map, vector or bytes".into())),
             };
             let key = self.typed(&mut e.args[1], k)?;
@@ -265,68 +230,66 @@ impl Checker<'_> {
             }
             return Ok(Some(Expr::new(
                 at,
-                &e.op,
                 Kind::Builtin(op),
                 t.clone(),
                 vec![base, key, value],
             )));
         }
         if e.op == "default:" || e.op.starts_with("demand:") {
-            let failure = e.op.strip_prefix("demand:").map(str::to_owned);
+            let failure = e.op.strip_prefix("demand:");
             let mut source = e.args.remove(0);
-            let (op, t, mut args) =
-                if source.op.starts_with('#') || matches!(source.op.as_str(), "@get" | "$@get") {
-                    if source.op.starts_with('#') {
-                        source
-                            .args
-                            .insert(0, syntax::Expr::node(at, &source.op[1..], vec![]));
-                    }
-                    let [mut map, mut key]: [syntax::Expr; 2] = source
+            let (op, t, mut args) = if source.op.starts_with('#')
+                || matches!(source.op.as_str(), "@get" | "$@get") && source.args.len() == 2
+            {
+                // The lookup shortcut bypasses normal call resolution.
+                if source.op == "@get" {
+                    self.check_builtin_name(source.at, "get", 2)?;
+                }
+                if source.op.starts_with('#') {
+                    source
                         .args
-                        .try_into()
-                        .map_err(|_| (at, "expected one map index".to_owned()))?;
-                    let map = self.value(&mut map)?;
-                    if let Some((k, v)) = map.ty.entries() {
-                        let key = self.typed(&mut key, k)?;
-                        (Op::LookupOr, v.clone(), vec![map, key])
-                    } else {
-                        let key = self.typed(&mut key, &"u32".into())?;
-                        let (projection, item) = self.projection(&map.ty, &key, at)?;
-                        let Shape::Optional(v) = &item.shape else {
-                            return Err((at, "expected an optional element".into()));
-                        };
-                        let get = Expr::new(
-                            at,
-                            "@get",
-                            Kind::Builtin(projection),
-                            item.clone(),
-                            vec![map, key],
-                        );
-                        (Op::OrElse, (**v).clone(), vec![get])
-                    }
+                        .insert(0, syntax::Expr::node(at, &source.op[1..], vec![]));
+                }
+                let [mut map, mut key]: [syntax::Expr; 2] = source
+                    .args
+                    .try_into()
+                    .map_err(|_| (at, "expected one map index".to_owned()))?;
+                let map = self.value(&mut map)?;
+                if let Some((k, v)) = map.ty.entries() {
+                    let key = self.typed(&mut key, k)?;
+                    (Op::LookupOr, v.clone(), vec![map, key])
                 } else {
-                    let source = self.value(&mut source)?;
-                    let Shape::Optional(v) = &source.ty.shape else {
-                        return Err((at, "expected an option, map index or storage read".into()));
+                    let key = self.typed(&mut key, &Type::U32)?;
+                    let mut operands = vec![map, key];
+                    let (projection, item) = self.projection(&mut operands, at)?;
+                    let Type::Optional(v) = &item else {
+                        return Err((at, "expected an optional element".into()));
                     };
-                    (Op::OrElse, (**v).clone(), vec![source])
+                    let get = Expr::new(at, projection, item.clone(), operands);
+                    (Op::OrElse, (**v).clone(), vec![get])
+                }
+            } else {
+                let source = self.value(&mut source)?;
+                let Type::Optional(v) = &source.ty else {
+                    return Err((at, "expected an option, map index or storage read".into()));
                 };
+                (Op::OrElse, (**v).clone(), vec![source])
+            };
             if let Some(error) = failure {
                 if op == Op::OrElse && error == "trap" {
                     self.effects.insert(Effect::Trap(Trap::Unwrap));
-                    return Ok(Some(Expr::new(
-                        at,
-                        &e.op,
-                        Kind::Builtin(Op::Unwrap),
-                        t,
-                        args,
-                    )));
+                    return Ok(Some(Expr::new(at, Kind::Builtin(Op::Unwrap), t, args)));
                 }
-                e.args
-                    .push(syntax::Expr::node(at, format!("fail:{error}"), vec![]));
+                args.push(Expr::new(
+                    at,
+                    Kind::Fail(self.error(error, at)?),
+                    t.clone(),
+                    vec![],
+                ));
+            } else {
+                args.push(self.typed(&mut e.args[0], &t)?);
             }
-            args.push(self.typed(e.args.last_mut().unwrap(), &t)?);
-            return Ok(Some(Expr::new(at, &e.op, Kind::Builtin(op), t, args)));
+            return Ok(Some(Expr::new(at, Kind::Builtin(op), t, args)));
         }
         Ok(None)
     }

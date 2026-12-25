@@ -2,16 +2,19 @@ use super::{builtins::val, *};
 
 impl Lower<'_> {
     pub(super) fn needs_validator(&self, ty: &Type) -> bool {
-        if let Shape::Optional(inner) = &ty.shape {
-            return self.needs_validator(inner);
+        match ty {
+            Type::Optional(inner) => self.needs_validator(inner),
+            Type::Tuple(_) => true,
+            Type::Named(name) => {
+                self.contract.records.contains_key(name)
+                    || self.contract.enums.contains_key(name)
+                    || matches!(
+                        self.contract.schemas.get(name),
+                        Some(Schema::Tuple(_) | Schema::Union(_))
+                    )
+            }
+            _ => false,
         }
-        self.contract.records.contains_key(ty.as_str())
-            || self.contract.enums.contains_key(ty.as_str())
-            || matches!(
-                self.contract.schemas.get(ty.as_str()),
-                Some(Schema::Tuple(_) | Schema::Union(_))
-            )
-            || matches!(ty.shape, Shape::Tuple(_))
     }
 
     // Records with required non-aggregate fields are cheaper to validate with
@@ -19,24 +22,22 @@ impl Lower<'_> {
     // key returns an Error value, which every included field type rejects.
     pub(super) fn simple_record(&self, ty: &Type) -> bool {
         self.protocol >= 28
-            && self
-                .contract
-                .records
-                .get(ty.as_str())
-                .is_some_and(|fields| {
-                    !fields.is_empty()
-                        && fields.iter().all(|(_, field)| {
-                            !self.needs_validator(field)
-                                && !matches!(field.shape, Shape::Optional(_))
-                                && !matches!(field.as_str(), "Val" | "Any" | "Unit" | "void")
-                        })
-                })
+            && self.contract.record(ty).is_some_and(|fields| {
+                !fields.is_empty()
+                    && fields.iter().all(|(_, field)| {
+                        !self.needs_validator(field)
+                            && !matches!(
+                                field,
+                                Type::Optional(_) | Type::Val | Type::Unit | Type::Void
+                            )
+                    })
+            })
     }
 
     // Consume a host value. Only fixed-shape aggregates need a traversal;
     // Vec and Map keep the usual lazy element checks.
     pub(super) fn validate_argument(&mut self, ty: &Type) {
-        if let Shape::Optional(inner) = &ty.shape {
+        if let Type::Optional(inner) = ty {
             let slot = self.slot();
             self.seq([
                 I::LocalTee(slot),
@@ -82,7 +83,7 @@ impl Lower<'_> {
     pub(super) fn argument_body(&mut self, ty: &Type) {
         self.push(I::LocalGet(0));
         self.validate(ty);
-        if let Some(fields) = self.contract.records.get(ty.as_str()) {
+        if let Some(fields) = self.contract.record(ty) {
             if self.simple_record(ty) {
                 let mut sorted = fields.iter().collect::<Vec<_>>();
                 sorted.sort();
@@ -115,10 +116,6 @@ impl Lower<'_> {
             self.check_fields(0, fields);
         } else {
             let variants = self.contract.variants(ty).unwrap();
-            let cases = match self.contract.schemas.get(ty.as_str()) {
-                Some(Schema::Union(cases)) => cases.as_slice(),
-                _ => &[],
-            };
             let len = self.slot();
             self.push(I::LocalGet(0));
             self.host("vec_len");
@@ -127,14 +124,15 @@ impl Lower<'_> {
             self.seq([I::LocalGet(0), val(0)]);
             self.host("vec_get");
             self.push(I::LocalSet(tag));
-            for (i, name) in variants.iter().enumerate() {
+            for label in &variants {
                 self.push(I::LocalGet(tag));
-                self.symbol(name);
-                self.compare(&"Symbol".into(), Comparison::Eq);
+                self.symbol(label.name());
+                self.compare(&Type::Symbol, Comparison::Eq);
                 self.push(I::If(BlockType::Empty));
-                let fields = cases
-                    .get(i)
-                    .map_or(&[][..], |(_, fields)| fields.as_slice());
+                let fields: &[Type] = match label {
+                    Label::Union(_, fields) => fields,
+                    _ => &[],
+                };
                 self.seq([I::LocalGet(len), val(1 + fields.len()), I::I64Ne]);
                 self.trap_if();
                 for (i, field) in fields.iter().enumerate() {

@@ -39,7 +39,7 @@ test "two items" { assert fee(2) == 50i128 }
 
 Use [records, tuple structs, enums and unions](/language/data/) for named types. Write `[T]` for a vector, `[K: V]` for a map, `(A, B)` for a tuple and `T?` for an option. [Collections](/language/collections/) can nest, for example `[(Address, i128)]`. An option cannot wrap `Unit`, `Any` or another option because absence is encoded as void.
 
-Declared and inferred types allow up to seven nested collection layers around a value. The compiler's expanded type name can occupy at most 4,096 bytes. For example, `(x, x)` includes the full type of `x` twice. Use a named record to refer to a large structure by name.
+Declared and inferred types allow up to seven nested collection layers around a value. The expanded type can occupy at most 4,096 bytes in canonical Soro syntax, including delimiters and spaces after commas and colons. For example, `(x, x)` includes the full type of `x` twice. Use a named record to refer to a large structure by name.
 
 ## ABI boundary
 

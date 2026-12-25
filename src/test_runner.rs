@@ -6,6 +6,7 @@ mod meter;
 pub mod verification;
 use crate::{
     Source,
+    ir::Type,
     syntax::{self, Expr, test_helpers::helper},
 };
 use sha2::{Digest, Sha256};
@@ -111,32 +112,32 @@ fn reserved_var(name: &str) -> bool {
         "true" | "false" | "unit" | "self" | "events" | "auths" | "none"
     )
 }
-fn scalar_type(value: &ScVal) -> Option<&'static str> {
+fn scalar_type(value: &ScVal) -> Option<Type> {
     use ScVal::*;
     Some(match value {
-        U32(_) => "u32",
-        I32(_) => "i32",
-        U64(_) => "u64",
-        I64(_) => "i64",
-        U128(_) => "u128",
-        I128(_) => "i128",
-        U256(_) => "u256",
-        I256(_) => "i256",
-        Bool(_) => "bool",
-        Address(ScAddress::MuxedAccount(_)) => "MuxedAddress",
-        Address(_) => "Address",
-        Symbol(_) => "Symbol",
-        Bytes(_) => "Bytes",
-        String(_) => "String",
-        Void => "Unit",
+        U32(_) => Type::U32,
+        I32(_) => Type::I32,
+        U64(_) => Type::U64,
+        I64(_) => Type::I64,
+        U128(_) => Type::U128,
+        I128(_) => Type::I128,
+        U256(_) => Type::U256,
+        I256(_) => Type::I256,
+        Bool(_) => Type::Bool,
+        Address(ScAddress::MuxedAccount(_)) => Type::MuxedAddress,
+        Address(_) => Type::Address,
+        Symbol(_) => Type::Symbol,
+        Bytes(_) => Type::Bytes,
+        String(_) => Type::String,
+        Void => Type::Unit,
         _ => return None,
     })
 }
 fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
     if let (Some(x), Some(y)) = (scalar_type(a), scalar_type(b))
         && x != y
-        && crate::ir::integer(x)
-        && crate::ir::integer(y)
+        && x.is_integer()
+        && y.is_integer()
     {
         return Err(format!(
             "cannot compare {x} and {y}; use env::same_value for exact host equality"
@@ -147,39 +148,36 @@ fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
 
 // Tests can construct raw XDR. Check the actual shape, including every
 // element, rather than trusting the name of the constructor or helper.
-fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &crate::ir::Type) -> bool {
-    use crate::ir::{Shape, Type};
+fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
     let tuple = |items: &[ScVal], fields: &[Type]| {
         items.len() == fields.len() && items.iter().zip(fields).all(|(v, t)| matches_type(c, v, t))
     };
-    match (&ty.shape, v) {
-        (Shape::Fixed(n), ScVal::Bytes(b)) => b.len() == *n as usize,
-        (Shape::Optional(inner), _) => *v == ScVal::Void || matches_type(c, v, inner),
-        (Shape::Vector(inner), ScVal::Vec(Some(items))) => {
+    match (ty, v) {
+        (Type::Fixed(n), ScVal::Bytes(b)) => b.len() == *n as usize,
+        (Type::Optional(inner), _) => *v == ScVal::Void || matches_type(c, v, inner),
+        (Type::Vector(inner), ScVal::Vec(Some(items))) => {
             items.iter().all(|v| matches_type(c, v, inner))
         }
-        (Shape::Map(k, t), ScVal::Map(Some(items))) => items
+        (Type::Map(k, t), ScVal::Map(Some(items))) => items
             .iter()
             .all(|e| matches_type(c, &e.key, k) && matches_type(c, &e.val, t)),
-        (Shape::Tuple(fields), ScVal::Vec(Some(items))) => tuple(items, fields),
-        (Shape::Atom, _) if ty.as_str() == "Val" || scalar_type(v) == Some(ty.as_str()) => true,
-        (Shape::Atom, ScVal::Address(_)) => ty.as_str() == "MuxedAddress",
-        (Shape::Atom, ScVal::Map(Some(items))) => {
-            c.records.get(ty.as_str()).is_some_and(|fields| {
-                fields.len() == items.len()
-                    && fields.iter().all(|(name, t)| {
-                        items.iter().any(|e| {
-                            matches!(&e.key, ScVal::Symbol(s) if s.to_utf8_string_lossy()==*name)
-                                && matches_type(c, &e.val, t)
-                        })
+        (Type::Tuple(fields), ScVal::Vec(Some(items))) => tuple(items, fields),
+        (Type::Val, _) | (Type::MuxedAddress, ScVal::Address(_)) => true,
+
+        (Type::Named(name), ScVal::Map(Some(items))) => c.records.get(name).is_some_and(|fields| {
+            fields.len() == items.len()
+                && fields.iter().all(|(name, t)| {
+                    items.iter().any(|e| {
+                        matches!(&e.key, ScVal::Symbol(s) if s.to_utf8_string_lossy()==*name)
+                            && matches_type(c, &e.val, t)
                     })
-            })
+                })
+        }),
+        (Type::Named(name), ScVal::U32(n)) => {
+            matches!(c.schemas.get(name), Some(syntax::Schema::Numeric(cases)) if cases.iter().any(|(_,code)| code==n))
         }
-        (Shape::Atom, ScVal::U32(n)) => {
-            matches!(c.schemas.get(ty.as_str()), Some(syntax::Schema::Numeric(cases)) if cases.iter().any(|(_,code)| code==n))
-        }
-        (Shape::Atom, ScVal::Vec(Some(items))) => {
-            let schema = c.schemas.get(ty.as_str());
+        (Type::Named(name), ScVal::Vec(Some(items))) => {
+            let schema = c.schemas.get(name);
             if let Some(syntax::Schema::Tuple(fields)) = schema {
                 return tuple(items, fields);
             }
@@ -192,13 +190,10 @@ fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &crate::ir::Type) -> boo
                     .iter()
                     .any(|(name, fields)| *name == tag && tuple(&items[1..], fields))
             } else {
-                items.len() == 1
-                    && c.enums
-                        .get(ty.as_str())
-                        .is_some_and(|cases| cases.contains(&tag))
+                items.len() == 1 && c.enums.get(name).is_some_and(|cases| cases.contains(&tag))
             }
         }
-        _ => false,
+        _ => scalar_type(v).as_ref() == Some(ty),
     }
 }
 fn instance_key(id: &ContractId) -> Rc<LedgerKey> {
@@ -919,10 +914,7 @@ impl<'a> Test<'a> {
             if let Some(ty) = &s.annotation
                 && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
             {
-                return Err(format!(
-                    "expected {}, found {v:?}",
-                    crate::ir::source_name(ty)
-                ));
+                return Err(format!("expected {ty}, found {v:?}"));
             }
             if reserved_var(name)
                 || self.schema.constants.contains_key(name)

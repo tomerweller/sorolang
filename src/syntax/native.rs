@@ -125,10 +125,17 @@ impl Parser<'_> {
 // A contract method wins a name collision. Explicit env:: remains unambiguous.
 pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
     let at = e.at;
-    if e.op == "@inspect" && e.args.len() == 1 && e.args[0].args.is_empty() {
-        e.op = format!("@inspect:{}", e.args.remove(0).op);
-        return;
-    }
+    let public_method = |name: &str| {
+        c.functions.iter().any(|f| f.public && f.name == name)
+            || c.exports.iter().any(|export| {
+                c.modules.get(&export.module).is_some_and(|(module, _, _)| {
+                    export
+                        .methods(&module.groups)
+                        .iter()
+                        .any(|method| method == name)
+                })
+            })
+    };
     if let Some(slot) = e.op.strip_prefix('#') {
         if c.storage.contains_key(slot) {
             e.op = format!("@inspect:{slot}");
@@ -138,23 +145,30 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
         }
     } else if let Some(name) = e.op.strip_prefix('@')
         && let Some(helper) = super::test_helpers::test_helper(name)
-        && !c.functions.iter().any(|f| f.name == name && f.public)
-        && !c.exports.iter().any(|export| export.item == name)
+        && !public_method(name)
     {
         e.op = helper.into();
     }
+    if e.op == super::test_helpers::helper::inspect
+        && e.args.len() == 1
+        && e.args[0].args.is_empty()
+    {
+        e.op = format!("@inspect:{}", e.args.remove(0).op);
+        return;
+    }
     // Apply the outer type while `some` still identifies the optional layer.
     // The test host receives just the wrapped value (or Void for `none`).
+    let context = |arg: &mut Expr, ty: &Type| crate::ir::context(arg, ty, public_method("some"));
     match e.op.as_str() {
         op if op.starts_with("let:") => {
             if let Some(ty) = &e.annotation {
-                crate::ir::context(&mut e.args[0], ty);
+                context(&mut e.args[0], ty);
             }
         }
         op if op.starts_with("@setup:") || op.starts_with("@inspect:") => {
             if let Some(st) = c.storage.get(op.split_once(':').unwrap().1) {
                 for (arg, ty) in e.args.iter_mut().zip(st.indices.iter().chain([&st.ty])) {
-                    crate::ir::context(arg, ty);
+                    context(arg, ty);
                 }
             }
         }
@@ -165,16 +179,14 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
     }
     match e.op.as_str() {
         "none" | "none:" if e.args.is_empty() => *e = Expr::node(at, "unit", vec![]),
-        "@some" if e.args.len() == 1 && !c.functions.iter().any(|f| f.name == "some") => {
-            *e = e.args.remove(0)
-        }
+        "@some" if e.args.len() == 1 && !public_method("some") => *e = e.args.remove(0),
         "@env::ledger"
             if e.args.len() == 2 && e.args[0].op == ":sequence" && e.args[1].op == ":timestamp" =>
         {
             for arg in &mut e.args {
                 *arg = arg.args.remove(0)
             }
-            crate::ir::context(&mut e.args[1], &"u64".into());
+            context(&mut e.args[1], &Type::U64);
         }
         _ => (),
     }

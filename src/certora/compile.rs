@@ -11,7 +11,7 @@ use crate::{
         self, Claim, ClaimId, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
         PolicyGuarantee,
     },
-    ir::{Contract, Expr, Kind, Stmt, Type, Typed, integer},
+    ir::{Contract, Expr, Kind, Literal, Stmt, Type, Typed},
     spec::{RuleValue, Scenario, Term},
     syntax::{RuleGoal, RuleStep, StmtKind, Storage, StorageKey},
 };
@@ -58,24 +58,31 @@ pub(super) enum ValSort {
     Address,
 }
 
-pub(super) fn val_sort(ty: &str) -> Option<ValSort> {
+pub(super) fn val_sort(ty: &Type) -> Option<ValSort> {
     match ty {
-        "u32" => Some(ValSort::U32),
-        "i32" => Some(ValSort::I32),
-        "u64" => Some(ValSort::U64),
-        "i64" => Some(ValSort::I64),
-        "i128" => Some(ValSort::I128),
-        "bool" => Some(ValSort::Bool),
-        "Address" | "MuxedAddress" => Some(ValSort::Address),
+        Type::U32 => Some(ValSort::U32),
+        Type::I32 => Some(ValSort::I32),
+        Type::U64 => Some(ValSort::U64),
+        Type::I64 => Some(ValSort::I64),
+        Type::I128 => Some(ValSort::I128),
+        Type::Bool => Some(ValSort::Bool),
+        Type::Address | Type::MuxedAddress => Some(ValSort::Address),
         _ => None,
     }
 }
 
-pub(super) fn param_wasm_type(ty: &str) -> Option<ValType> {
+pub(super) fn param_wasm_type(ty: &Type) -> Option<ValType> {
     match ty {
-        "u32" | "i32" | "bool" => Some(ValType::I32),
-        "u64" | "i64" | "i128" | "Address" | "MuxedAddress" | "Bytes" | "Bytes32" | "String"
-        | "Symbol" => Some(ValType::I64),
+        Type::U32 | Type::I32 | Type::Bool => Some(ValType::I32),
+        Type::U64
+        | Type::I64
+        | Type::I128
+        | Type::Address
+        | Type::MuxedAddress
+        | Type::Bytes
+        | Type::Fixed(32)
+        | Type::String
+        | Type::Symbol => Some(ValType::I64),
         _ => None,
     }
 }
@@ -84,8 +91,8 @@ pub(super) fn param_wasm_type(ty: &str) -> Option<ValType> {
 // as raw WASM parameters. Keep the import order stable.
 pub(super) fn symbolic_object_imports() -> [(Type, &'static str); 2] {
     [
-        (Type::fixed(32), "CVT_nondet_bytes_n_32"),
-        (Type::map("Val".into(), "Val".into()), "CVT_nondet_map"),
+        (Type::Fixed(32), "CVT_nondet_bytes_n_32"),
+        (Type::map(Type::Val, Type::Val), "CVT_nondet_map"),
     ]
 }
 
@@ -104,7 +111,7 @@ pub(super) struct RuleBuilder<'a> {
     locals: Vec<ValType>,
     ops: Vec<I<'static>>,
     /// Encoded Soroban `Val` local (i64) for each named contract parameter.
-    param_vals: BTreeMap<String, (u32, String)>,
+    param_vals: BTreeMap<String, (u32, Type)>,
     call_results: BTreeSet<u32>,
     /// Pre-state cached `old(...)` reads keyed by `(field, keys, default)`.
     old_reads: BTreeMap<OldReadKey, OldReadSlot>,
@@ -112,7 +119,7 @@ pub(super) struct RuleBuilder<'a> {
     old_addresses: BTreeMap<(String, String), (u32, u32)>,
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
     old_unchanged: Vec<(String, Option<u32>, u32, u32)>,
-    result_local: Option<(u32, String)>,
+    result_local: Option<(u32, Type)>,
     /// Accumulated `i32` (0/1) flag for internal checks (post-state tag checks,
     /// bare storage presence, and integer overflow checks) folded into each
     /// top-level claim's single `CERTORA_assert_c`.
@@ -230,10 +237,10 @@ impl<'a> RuleBuilder<'a> {
 
     /// Encode a rule parameter into a canonical Soroban `Val` local and emit
     /// its validity assumptions.
-    fn bind_param(&mut self, name: &str, ty: &str, raw_param: u32) -> Option<u32> {
+    fn bind_param(&mut self, name: &str, ty: &Type, raw_param: u32) -> Option<u32> {
         let val = self.local(ValType::I64);
         match ty {
-            "u32" => {
+            Type::U32 => {
                 self.seq(&[
                     I::LocalGet(raw_param),
                     I::I64ExtendI32U,
@@ -244,7 +251,7 @@ impl<'a> RuleBuilder<'a> {
                     I::LocalSet(val),
                 ]);
             }
-            "i32" => {
+            Type::I32 => {
                 self.seq(&[
                     I::LocalGet(raw_param),
                     I::I64ExtendI32U,
@@ -255,12 +262,12 @@ impl<'a> RuleBuilder<'a> {
                     I::LocalSet(val),
                 ]);
             }
-            "bool" => {
+            Type::Bool => {
                 self.seq(&[I::LocalGet(raw_param), I::I32Const(1), I::I32LeU]);
                 self.assume_i32();
                 self.seq(&[I::LocalGet(raw_param), I::I64ExtendI32U, I::LocalSet(val)]);
             }
-            "Address" | "MuxedAddress" => {
+            Type::Address | Type::MuxedAddress => {
                 self.seq(&[
                     I::LocalGet(raw_param),
                     I::I64Const(255),
@@ -268,7 +275,7 @@ impl<'a> RuleBuilder<'a> {
                     I::I64Const(77),
                     I::I64Eq,
                 ]);
-                if ty == "MuxedAddress" {
+                if *ty == Type::MuxedAddress {
                     self.seq(&[
                         I::LocalGet(raw_param),
                         I::I64Const(255),
@@ -281,7 +288,7 @@ impl<'a> RuleBuilder<'a> {
                 self.assume_i32();
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
-            "Bytes" | "Bytes32" => {
+            Type::Bytes | Type::Fixed(32) => {
                 self.seq(&[
                     I::LocalGet(raw_param),
                     I::I64Const(255),
@@ -292,7 +299,7 @@ impl<'a> RuleBuilder<'a> {
                 self.assume_i32();
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
-            "String" => {
+            Type::String => {
                 self.seq(&[
                     I::LocalGet(raw_param),
                     I::I64Const(255),
@@ -303,7 +310,7 @@ impl<'a> RuleBuilder<'a> {
                 self.assume_i32();
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
-            "Symbol" => {
+            Type::Symbol => {
                 self.seq(&[
                     I::LocalGet(raw_param),
                     I::I64Const(255),
@@ -320,23 +327,23 @@ impl<'a> RuleBuilder<'a> {
                 self.assume_i32();
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
-            "i128" => {
+            Type::I128 => {
                 self.emit_assume_small_i128(raw_param);
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
-            "u64" | "i64" => {
+            Type::U64 | Type::I64 => {
                 self.assume_integer_tag(ty, raw_param);
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
             _ => return None,
         }
-        self.param_vals.insert(name.into(), (val, ty.into()));
+        self.param_vals.insert(name.into(), (val, ty.clone()));
         Some(val)
     }
 
     // Both immediate and object encodings occur on the real Soroban host.
-    fn assume_integer_tag(&mut self, ty: &str, local: u32) {
-        let (small, object) = if ty == "u64" { (6, 64) } else { (7, 65) };
+    fn assume_integer_tag(&mut self, ty: &Type, local: u32) {
+        let (small, object) = if *ty == Type::U64 { (6, 64) } else { (7, 65) };
         for tag in [small, object] {
             self.seq(&[
                 I::LocalGet(local),
@@ -377,21 +384,21 @@ impl<'a> RuleBuilder<'a> {
         self.assume_i32();
     }
 
-    fn emit_assume_stored_valid(&mut self, ty: &str, local: u32) -> bool {
+    fn emit_assume_stored_valid(&mut self, ty: &Type, local: u32) -> bool {
         match ty {
-            "u32" => {
+            Type::U32 => {
                 self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(4), I::I32Eq]);
                 self.assume_i32();
             }
-            "i32" => {
+            Type::I32 => {
                 self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(5), I::I32Eq]);
                 self.assume_i32();
             }
-            "bool" => {
+            Type::Bool => {
                 self.seq(&[I::LocalGet(local), I::I64Const(1), I::I64LeU]);
                 self.assume_i32();
             }
-            "Address" => {
+            Type::Address => {
                 self.seq(&[
                     I::LocalGet(local),
                     I::I64Const(255),
@@ -401,10 +408,10 @@ impl<'a> RuleBuilder<'a> {
                 ]);
                 self.assume_i32();
             }
-            "i128" => {
+            Type::I128 => {
                 self.emit_assume_small_i128(local);
             }
-            "u64" | "i64" => {
+            Type::U64 | Type::I64 => {
                 self.assume_integer_tag(ty, local);
             }
             _ => return false,
@@ -540,34 +547,26 @@ impl<'a> RuleBuilder<'a> {
     }
 
     pub(super) fn encode_literal_val(lit: &str, sort: ValSort) -> Option<i64> {
-        match sort {
-            ValSort::Bool => match lit {
-                "true" => Some(1),
-                "false" => Some(0),
-                _ => None,
-            },
-            ValSort::U32 => {
-                let n: u32 = lit.parse().ok()?;
-                Some(((n as i64) << 32) | 4)
-            }
-            ValSort::I32 => {
-                let n: i32 = lit.parse().ok()?;
-                Some((((n as u32) as i64) << 32) | 5)
-            }
-            ValSort::U64 => {
-                let n: u64 = lit.parse().ok()?;
-                (n < (1u64 << 56)).then_some(((n as i64) << 8) | 6)
-            }
-            ValSort::I64 => {
-                let n: i64 = lit.parse().ok()?;
-                ((-SMALL_I128_BOUND..=SMALL_I128_BOUND).contains(&n)).then_some((n << 8) | 7)
-            }
-            ValSort::I128 => {
-                let n: i64 = lit.parse().ok()?;
-                ((-SMALL_I128_BOUND..=SMALL_I128_BOUND).contains(&n)).then_some((n << 8) | 11)
-            }
-            ValSort::Address => None,
+        Self::literal_word(&match sort {
+            ValSort::Bool => Literal::Bool(lit.parse().ok()?),
+            ValSort::U32 => Literal::U32(lit.parse().ok()?),
+            ValSort::I32 => Literal::I32(lit.parse().ok()?),
+            ValSort::U64 => Literal::U64(lit.parse().ok()?),
+            ValSort::I64 => Literal::I64(lit.parse().ok()?),
+            ValSort::I128 => Literal::I128(lit.parse().ok()?),
+            ValSort::Address => return None,
+        })
+    }
+
+    fn literal_word(lit: &Literal) -> Option<i64> {
+        let domain = -SMALL_I128_BOUND..=SMALL_I128_BOUND;
+        match *lit {
+            Literal::Bool(_) | Literal::U32(_) | Literal::I32(_) | Literal::U64(_) => (),
+            Literal::I64(n) if domain.contains(&n) => (),
+            Literal::I128(n) if domain.contains(&i64::try_from(n).ok()?) => (),
+            _ => return None,
         }
+        crate::backend::immediate(lit)
     }
 
     fn storage_indices(&mut self, st: &Storage, keys: &[Term]) -> Option<Vec<u32>> {
@@ -599,7 +598,7 @@ impl<'a> RuleBuilder<'a> {
         #[derive(Clone, Ord, PartialOrd, Eq, PartialEq)]
         enum SlotArg {
             Local(u32),
-            Literal(String),
+            Literal(i64),
         }
 
         type Actuals = Vec<Option<SlotArg>>;
@@ -615,12 +614,8 @@ impl<'a> RuleBuilder<'a> {
                 let resolve = |e: &Expr| -> Option<SlotArg> {
                     match e.kind {
                         Kind::Local(id) => env.get(id.0)?.clone(),
-                        Kind::Literal
-                            if matches!(e.op.as_str(), "true" | "false")
-                                || e.op
-                                    .starts_with(|ch: char| ch.is_ascii_digit() || ch == '-') =>
-                        {
-                            Some(SlotArg::Literal(e.op.clone()))
+                        Kind::Literal(ref lit) => {
+                            RuleBuilder::literal_word(lit).map(SlotArg::Literal)
                         }
                         _ => None,
                     }
@@ -700,12 +695,9 @@ impl<'a> RuleBuilder<'a> {
             }
             let key_locals = key_args
                 .iter()
-                .zip(&st.indices)
-                .map(|(arg, ty)| match arg {
-                    SlotArg::Local(local) => Some(*local),
-                    SlotArg::Literal(lit) => {
-                        let raw = lit.strip_suffix(ty.as_str()).unwrap_or(lit);
-                        let word = Self::encode_literal_val(raw, val_sort(ty)?)?;
+                .map(|arg| match *arg {
+                    SlotArg::Local(local) => Some(local),
+                    SlotArg::Literal(word) => {
                         let local = self.local(ValType::I64);
                         self.seq(&[I::I64Const(word), I::LocalSet(local)]);
                         Some(local)
@@ -792,7 +784,7 @@ impl<'a> RuleBuilder<'a> {
         self.emit_symbol(field)?;
         self.seq(&[I::Call(self.imp.map_get_fn?), I::LocalSet(address)]);
         if before {
-            self.emit_assume_stored_valid("Address", address);
+            self.emit_assume_stored_valid(&Type::Address, address);
         } else {
             self.seq(&[
                 I::LocalGet(address),
@@ -884,7 +876,7 @@ impl<'a> RuleBuilder<'a> {
 
     fn immediate_i128_param(&self, name: &str) -> Option<u32> {
         let (local, ty) = self.param_vals.get(name)?;
-        (ty == "i128" && !self.call_results.contains(local)).then_some(*local)
+        (*ty == Type::I128 && !self.call_results.contains(local)).then_some(*local)
     }
 
     // Each immediate i128 has a signed 56-bit payload. With at most 128
@@ -1585,7 +1577,9 @@ pub(crate) fn build_bundle(
         let mut reads = vec![];
         collect_reads(&inv.term, &mut reads);
         if inv.origin != ClaimOrigin::Explicit
-            && reads.iter().any(|(name, _)| c.storage[name].ty == "i128")
+            && reads
+                .iter()
+                .any(|(name, _)| c.storage[name].ty == Type::I128)
         {
             skipped.push(SkippedClaim {
                 id: inv_claim.clone(),
@@ -1716,7 +1710,7 @@ pub(crate) fn build_bundle(
 }
 
 fn type_uses_i128(ty: &Type) -> bool {
-    ty == "i128" || ty.children().any(type_uses_i128)
+    *ty == Type::I128 || ty.children().any(type_uses_i128)
 }
 
 fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
@@ -1794,7 +1788,7 @@ impl RuleBuilder<'_> {
 
     // Produce a tagged Val. Checks stay inside the selected branch and must
     // succeed before the next release call can trap or constrain execution.
-    fn scenario_value(&mut self, value: &RuleValue, ty: &str) -> Option<u32> {
+    fn scenario_value(&mut self, value: &RuleValue, ty: &Type) -> Option<u32> {
         let out = self.local(ValType::I64);
         match value {
             RuleValue::Word { binding, high } => {
@@ -1835,7 +1829,7 @@ impl RuleBuilder<'_> {
                     self.seq(&[I::LocalGet(has), I::If(BlockType::Empty)]);
                     if !pre {
                         self.decode_val_local(val, val_sort(ty)?, false);
-                        if integer(ty) {
+                        if ty.is_integer() {
                             self.integer_fits(ty)?;
                             self.record_check();
                         } else {
@@ -1860,15 +1854,15 @@ impl RuleBuilder<'_> {
             RuleValue::Expr(t) => {
                 self.eval_term(t)?;
                 match ty {
-                    "bool" => self.emit(I::I64ExtendI32U),
-                    "Address" => (),
+                    Type::Bool => self.emit(I::I64ExtendI32U),
+                    Type::Address => (),
                     _ => {
                         let (min, max, shift, tag) = match ty {
-                            "u32" => (0, u32::MAX as i64, 32, 4),
-                            "i32" => (i32::MIN as i64, i32::MAX as i64, 32, 5),
-                            "u64" => (0, (1 << 56) - 1, 8, 6),
-                            "i64" => (-(1 << 55), (1 << 55) - 1, 8, 7),
-                            "i128" => (-SMALL_I128_BOUND, SMALL_I128_BOUND, 8, 11),
+                            Type::U32 => (0, u32::MAX as i64, 32, 4),
+                            Type::I32 => (i32::MIN as i64, i32::MAX as i64, 32, 5),
+                            Type::U64 => (0, (1 << 56) - 1, 8, 6),
+                            Type::I64 => (-(1 << 55), (1 << 55) - 1, 8, 7),
+                            Type::I128 => (-SMALL_I128_BOUND, SMALL_I128_BOUND, 8, 11),
                             _ => return None,
                         };
                         // Check the full mathematical value before packing its low bits.
@@ -1898,7 +1892,7 @@ impl RuleBuilder<'_> {
         Some(out)
     }
 
-    fn checked_value(&mut self, value: &RuleValue, ty: &str, witness: bool) -> Option<u32> {
+    fn checked_value(&mut self, value: &RuleValue, ty: &Type, witness: bool) -> Option<u32> {
         self.begin_checks();
         let val = self.scenario_value(value, ty)?;
         if self.checks_dirty {
@@ -1995,7 +1989,7 @@ fn build_scenario(
                 if let Some(&import) = rb.imp.symbolic_objects.get(ty) {
                     let local = rb.local(ValType::I64);
                     rb.seq(&[I::Call(import), I::LocalSet(local)]);
-                    rb.param_vals.insert(name.clone(), (local, ty.to_string()));
+                    rb.param_vals.insert(name.clone(), (local, ty.clone()));
                 } else {
                     rb.bind_param(name, ty, fresh[name])?;
                 }
@@ -2016,10 +2010,10 @@ fn build_scenario(
             }
             RuleStep::Let { name, ty, value } => {
                 let local = rb.checked_value(value, ty, witness)?;
-                if ty != "i128" || !rb.immediate_i128(value) {
+                if *ty != Type::I128 || !rb.immediate_i128(value) {
                     rb.call_results.insert(local);
                 }
-                rb.param_vals.insert(name.clone(), (local, ty.to_string()));
+                rb.param_vals.insert(name.clone(), (local, ty.clone()));
                 continue;
             }
             RuleStep::Call {
@@ -2047,7 +2041,7 @@ fn build_scenario(
         for arg in inputs {
             rb.emit(I::LocalGet(arg));
         }
-        let output = f.output.to_string();
+        let output = f.output.clone();
         let result = rb.local(ValType::I64);
         rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
         if let Some(name) = binding {
@@ -2302,7 +2296,7 @@ fn build_method_rule(
     }
     let res = rb.local(ValType::I64);
     rb.seq(&[I::Call(target_idx), I::LocalSet(res)]);
-    if method.output != "void" {
+    if method.output != Type::Void {
         rb.result_local = Some((res, method.output.clone()));
     }
 

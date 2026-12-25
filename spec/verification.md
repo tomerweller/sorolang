@@ -52,6 +52,7 @@ substitute for a prover reachability check.
      record error identities under `requirements`, reports
      list the two claims as separate rows, and only the non-return row counts
      as proven. Error identity rests on static policy lowering and host tests.
+     `else trap` and quoted diagnostic messages have only a non-return claim.
    - `__certora_method_<fn>`: constrains input encodings (object tags alone
      do not guarantee live handles or fixed-length byte contents), snapshots
      `old(...)` storage reads, calls `<fn>` and asserts every supported claim.
@@ -267,11 +268,27 @@ Inference describes the implementation, including mistakes. Review `soro verify 
 then commit `FILE.spec.lock` via `--lock` to lock reviewed behavior against drift.
 The digest includes storage names, key encodings, durability, index types and value
 types, so changing a physical key invalidates the lock even if a getter keeps its name.
-The versioned digest also binds the protocol, prover profile, policy predicate
-bodies and numeric error mappings. A predicate includes the helpers it calls,
-their parameter order, iteration callbacks and the discriminants of numeric
-enum variants it uses. Review changes to these bindings before replacing a
-lock. `--lock` runs the prover and skips host execution.
+Implicit and explicit symbols with the same key after module expansion are equivalent.
+The `soro-spec-lock-v3` digest covers the rendered report (including protocol
+and prover profile) and a deterministic JSON encoding of the checked guarantees
+and their dependencies. It uses sorted maps for declarations and preserves
+the order of parameters, statements, operands and match arms. Source file
+paths, positions and function table indices are excluded.
+
+Each policy binds the guarded method's ordered argument types and layouts,
+including those of private module targets. It also binds the checked predicate,
+its transitive helpers and iteration callbacks. Renaming a local or a private
+helper parameter preserves its binding. The digest includes resolved operations,
+argument and result types, cast targets, record layouts and field indices,
+numeric variant values and the error codes used by the guard or its callees.
+For example, a `repeat` accumulator initialized to `Mode.A` uses that variant's
+value. Constructing a private record containing `Mode.A` also binds the record's
+field layout. Reading a `Mode` from a vector validates it against all declared
+values. The validator does not use their names. Storage and exported signatures
+bind the complete declaration, including those names.
+Review these dependencies before replacing a lock, even if only the digest line
+changed or you're upgrading from an older digest format.
+`--lock` runs the prover and skips host execution.
 The `guarantees` block records formal claims and coverage gaps. The
 `requirements` block records runtime and static obligations separately. The
 digest binds both blocks. Only a run report records observed host evidence.
@@ -305,8 +322,9 @@ there when they never leave the contract, so a rule that needs memory can
 report this for a contract without a `local struct`.
 
 The compiler can merge or inline internal functions. Rules find exported
-methods by name. Functions that a policy guards or calls as its condition
-always keep their own body, so policy rules can call them.
+methods by name. Each reachable policy keeps its guarded method and predicate
+as separate functions for proof rules to call. An unreachable guard does
+not prevent inlining its predicate elsewhere.
 
 See [host assumptions and verification scope](../docs/src/content/docs/verification/host.md)
 for supported calls, arithmetic domains, partial invariants and host-only evidence.

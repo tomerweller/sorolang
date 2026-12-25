@@ -7,7 +7,7 @@ pub(super) enum Unpack {
 }
 
 fn voidable(ty: &Type) -> bool {
-    matches!(ty.as_str(), "Unit" | "Val") || matches!(ty.shape, Shape::Optional(_))
+    matches!(ty, Type::Unit | Type::Val | Type::Optional(_))
 }
 fn omits_void(name: &str, fields: &[(String, Type)]) -> bool {
     name.starts_with("$event_") && fields.iter().any(|(_, t)| voidable(t))
@@ -17,9 +17,9 @@ fn omits_void(name: &str, fields: &[(String, Type)]) -> bool {
 fn cheap(e: &Expr) -> bool {
     use crate::ir::Kind;
     match e.kind {
-        Kind::Literal | Kind::Local(_) => true,
+        Kind::Literal(_) | Kind::Local(_) => true,
         Kind::Compare(_) => {
-            matches!(e.args[0].ty.as_str(), "u32" | "i32" | "bool")
+            matches!(e.args[0].ty, Type::U32 | Type::I32 | Type::Bool)
                 && e.args.iter().all(Expr::is_atom)
         }
         Kind::Logic(Logic::Not) => cheap(&e.args[0]),
@@ -296,8 +296,7 @@ impl Lower<'_> {
         }
     }
     // obj_cmp requires at least one host object. Small values compare inline.
-    pub(super) fn compare(&mut self, ty: &Type, op: Comparison) {
-        let t = ty.as_str();
+    pub(super) fn compare(&mut self, t: &Type, op: Comparison) {
         let signed = match op {
             Comparison::Eq => I::I64Eq,
             Comparison::Ne => I::I64Ne,
@@ -306,12 +305,12 @@ impl Lower<'_> {
             Comparison::Le => I::I64LeS,
             Comparison::Ge => I::I64GeS,
         };
-        if t == "i32" {
+        if *t == Type::I32 {
             self.push(signed);
             return;
         }
-        if matches!(t, "u32" | "bool" | "Unit")
-            || matches!(self.contract.schemas.get(t), Some(Schema::Numeric(_)))
+        if matches!(t, Type::U32 | Type::Bool | Type::Unit)
+            || matches!(self.contract.schema(t), Some(Schema::Numeric(_)))
         {
             self.push(match op {
                 Comparison::Lt => I::I64LtU,
@@ -322,16 +321,12 @@ impl Lower<'_> {
             });
             return;
         }
-        let mixed = matches!(ty.shape, Shape::Optional(_))
-            || matches!(
-                t,
-                "Val" | "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256"
-            );
+        let numeric = t.is_integer();
+        let mixed = numeric || matches!(t, Type::Optional(_) | Type::Val | Type::Symbol);
         // `obj_cmp` returns -1, 0 or 1. Adding it to the right operand gives a
         // word that relates to it as the values do, so one comparison serves
         // both cases without a join. No Val is close enough to wrap.
         let ordered = !matches!(op, Comparison::Eq | Comparison::Ne);
-        let numeric = matches!(t, "i128" | "i64" | "u128" | "u64" | "u256" | "i256");
         if mixed && (numeric || !ordered) {
             let l = self.slot();
             let rhs = if let Some(Op::Wasm(I::I64Const(n))) = self.ops.last()
@@ -354,7 +349,7 @@ impl Lower<'_> {
                 I::LocalGet(l),
                 rhs.clone(),
             ]);
-            self.host(if t == "i128" {
+            self.host(if *t == Type::I128 {
                 "obj_cmp:i128"
             } else {
                 "obj_cmp"
@@ -366,11 +361,11 @@ impl Lower<'_> {
                 I::End,
                 I::LocalGet(l),
                 rhs,
-                match (t, op) {
-                    ("u64" | "u128" | "u256", Comparison::Lt) => I::I64LtU,
-                    ("u64" | "u128" | "u256", Comparison::Gt) => I::I64GtU,
-                    ("u64" | "u128" | "u256", Comparison::Le) => I::I64LeU,
-                    ("u64" | "u128" | "u256", Comparison::Ge) => I::I64GeU,
+                match op {
+                    Comparison::Lt if !t.is_signed() => I::I64LtU,
+                    Comparison::Gt if !t.is_signed() => I::I64GtU,
+                    Comparison::Le if !t.is_signed() => I::I64LeU,
+                    Comparison::Ge if !t.is_signed() => I::I64GeU,
                     _ => signed,
                 },
             ]);
@@ -378,7 +373,7 @@ impl Lower<'_> {
         }
         // Only ordering two symbols is left. Small ones need their own order.
         if mixed {
-            debug_assert_eq!(t, "Symbol");
+            debug_assert_eq!(*t, Type::Symbol);
             let (l, r) = (self.slot(), self.slot());
             self.seq([
                 I::LocalSet(r),
@@ -550,25 +545,20 @@ impl Lower<'_> {
             }
         }
     }
-    pub(super) fn fail(&mut self, name: &str, at: usize) -> Result<()> {
-        if name.starts_with('"') {
-            self.diagnostic(&name[1..name.len() - 1], None)?;
-            self.seq([I::Drop, I::Unreachable]);
-            return Ok(());
+    pub(super) fn fail(&mut self, failure: &Failure) -> Result<()> {
+        match failure {
+            Failure::Message(text) => {
+                self.diagnostic(text, None)?;
+                self.push(I::Drop);
+            }
+            Failure::Trap => (),
+            Failure::Contract { code, .. } => {
+                let v: soroban_env_common::Val =
+                    soroban_env_common::Error::from_contract_error(*code).into();
+                self.push(I::I64Const(v.get_payload() as i64));
+                self.host("fail_with_error");
+            }
         }
-        if name == "trap" {
-            self.push(I::Unreachable);
-            return Ok(());
-        }
-        let code = self
-            .contract
-            .errors
-            .get(name)
-            .ok_or((at, format!("unknown error `{name}`")))?;
-        let v: soroban_env_common::Val =
-            soroban_env_common::Error::from_contract_error(*code).into();
-        self.push(I::I64Const(v.get_payload() as i64));
-        self.host("fail_with_error");
         self.push(I::Unreachable);
         Ok(())
     }
@@ -613,15 +603,8 @@ impl Lower<'_> {
     }
     pub(super) fn data_expr(&mut self, e: &Expr) -> Result<()> {
         let a = &e.args;
-        let op = e.op.as_str();
         use crate::ir::Kind;
         match e.kind {
-            Kind::Literal if e.ty == "Symbol" => {
-                self.symbol(&op[1..op.len() - 1]);
-            }
-            Kind::Literal if e.ty == "String" => {
-                self.literal(&op[1..op.len() - 1], "string_new_from_linear_memory");
-            }
             Kind::Logic(Logic::Not) => {
                 self.expr(&a[0])?;
                 self.seq([I::I64Eqz, I::I64ExtendI32U]);
@@ -662,26 +645,25 @@ impl Lower<'_> {
             }
             Kind::Match => {
                 // A nonescaping receipt needs neither a host vector nor symbol allocation.
-                let direct = matches!(a[0].kind, crate::ir::Kind::TryCall(_))
-                    && a[0].ty.as_str() == "Outcome";
-                let t = a[0].ty.as_str();
+                let direct = matches!(a[0].kind, Kind::TryCall(_))
+                    && a[0].ty.name() == Some(crate::ir::OUTCOME);
                 if direct {
                     self.invoke(&a[0], true)?
                 } else {
                     self.expr(&a[0])?
                 };
-                let variants = self.contract.variants(&a[0].ty).unwrap();
                 let tag = self.slot();
-                let union = if let Some(Schema::Union(cases)) = self.contract.schemas.get(t) {
+                let Kind::Arm { label, .. } = &a[1].kind else {
+                    unreachable!()
+                };
+                let union = if matches!(label, Label::Union(..)) {
                     let value = self.slot();
                     self.push(I::LocalTee(value));
-                    Some((value, cases))
+                    Some(value)
                 } else {
                     None
                 };
-                let optional = matches!(a[0].ty.shape, Shape::Optional(_));
-                let numeric = matches!(self.contract.schemas.get(t), Some(Schema::Numeric(_)));
-                if !direct && !optional && !numeric {
+                if !direct && matches!(label, Label::Enum(..) | Label::Union(..)) {
                     if union.is_none() {
                         let value = self.slot();
                         self.push(I::LocalTee(value));
@@ -696,31 +678,38 @@ impl Lower<'_> {
                 self.push(I::LocalSet(tag));
                 for arm in &a[1..] {
                     self.push(I::LocalGet(tag));
-                    if optional {
-                        self.seq([
-                            I::I64Const(2),
-                            if arm.op == "Some" { I::I64Ne } else { I::I64Eq },
-                        ]);
-                        if let Some(Kind::Binding(id)) = arm.args.get(1).map(|b| &b.kind) {
-                            self.locals.insert(*id, tag);
+                    let Kind::Arm { label, bindings } = &arm.kind else {
+                        unreachable!()
+                    };
+                    match label {
+                        Label::Some | Label::None => {
+                            self.seq([
+                                I::I64Const(2),
+                                if *label == Label::Some {
+                                    I::I64Ne
+                                } else {
+                                    I::I64Eq
+                                },
+                            ]);
+                            if let Some(id) = bindings.first() {
+                                self.locals.insert(*id, tag);
+                            }
                         }
-                    } else if let Kind::Arm {
-                        discriminant: Some(number),
-                    } = arm.kind
-                    {
-                        self.seq([I::I64Const(((number as i64) << 32) | 4), I::I64Eq]);
-                    } else if direct {
-                        let index = variants.iter().position(|name| name == &arm.op).unwrap();
-                        self.seq([I::I64Const(index as i64), I::I64Eq]);
-                    } else {
-                        self.symbol(&arm.op);
-                        self.compare(&"Symbol".into(), Comparison::Eq);
+                        Label::Numeric(_, number) => {
+                            self.seq([I::I64Const(((*number as i64) << 32) | 4), I::I64Eq])
+                        }
+                        Label::Enum(_, index) if direct => {
+                            self.seq([I::I64Const(*index as i64), I::I64Eq])
+                        }
+                        Label::Enum(name, _) | Label::Union(name, _) => {
+                            self.symbol(name);
+                            self.compare(&Type::Symbol, Comparison::Eq);
+                        }
                     }
                     self.push(I::If(BlockType::Result(I64)));
                     // A matching symbol alone must not select a privileged
                     // branch if the encoded case has the wrong payload.
-                    if let Some((value, cases)) = union {
-                        let (_, fields) = cases.iter().find(|(n, _)| n == &arm.op).unwrap();
+                    if let (Some(value), Label::Union(_, fields)) = (union, label) {
                         self.push(I::LocalGet(value));
                         self.host("vec_len");
                         self.seq([I::I64Const(((1 + fields.len() as i64) << 32) | 4), I::I64Ne]);
@@ -728,7 +717,7 @@ impl Lower<'_> {
                         for (i, field) in fields.iter().enumerate() {
                             self.seq([I::LocalGet(value), I::I64Const(((1 + i as i64) << 32) | 4)]);
                             self.host("vec_get");
-                            if let Some(Kind::Binding(id)) = arm.args.get(i + 1).map(|b| &b.kind) {
+                            if let Some(id) = bindings.get(i) {
                                 let slot = self.slot();
                                 self.push(I::LocalTee(slot));
                                 self.locals.insert(*id, slot);
@@ -737,11 +726,8 @@ impl Lower<'_> {
                         }
                     }
                     self.expr(&arm.args[0])?;
-                    for binding in &arm.args[1..] {
-                        let Kind::Binding(id) = binding.kind else {
-                            unreachable!()
-                        };
-                        self.locals.remove(&id);
+                    for id in bindings {
+                        self.locals.remove(id);
                     }
                     self.push(I::Else);
                 }
@@ -751,22 +737,38 @@ impl Lower<'_> {
                 }
                 return Ok(());
             }
-            Kind::NumericVariant(value) => {
+            Kind::Variant(Label::Numeric(_, value)) => {
                 self.push(I::I64Const((i64::from(value) << 32) | 4));
                 return Ok(());
             }
-            Kind::Variant => {
-                let field = &op[1..];
-                let base = &a[0];
-                if let Some(Schema::Union(_)) = self.contract.schemas.get(base.ty.as_str()) {
-                    return self.variant(field, &a[1..]);
+            Kind::Variant(ref label) => return self.variant(label.name(), a),
+            Kind::Project { index, ref fields } => {
+                // A host tuple is a vector. Check its arity and all fields,
+                // including those the caller does not project.
+                use builtins::val;
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.push(I::LocalTee(v));
+                self.host("vec_len");
+                self.seq([val(fields.len()), I::I64Ne]);
+                self.trap_if();
+                for (i, ty) in fields.iter().enumerate() {
+                    self.seq([I::LocalGet(v), val(i)]);
+                    self.host("vec_get");
+                    if i == index {
+                        let field = self.slot();
+                        self.push(I::LocalTee(field));
+                        self.validate_argument(ty);
+                        self.push(I::LocalGet(field));
+                    } else {
+                        self.validate_argument(ty);
+                    }
                 }
-                return self.variant(field, &[]);
             }
             Kind::Field(index) => {
                 let base = &a[0];
                 self.expr(base)?;
-                let record = base.ty.as_str();
+                let record = base.ty.name().unwrap();
                 let field = self.contract.records[record][index].0.as_str();
                 if self.contract.local_records.contains(record) {
                     self.seq([
@@ -833,17 +835,9 @@ impl Lower<'_> {
                 }
                 return Ok(());
             }
-            Kind::Construct
-                if matches!(e.ty.shape, crate::ir::Shape::Tuple(_))
-                    || matches!(
-                        self.contract.schemas.get(e.ty.as_str()),
-                        Some(Schema::Tuple(_))
-                    ) =>
-            {
-                self.vector_of(a)?
-            }
+            Kind::Construct if e.ty.tuple_fields(self.contract).is_some() => self.vector_of(a)?,
             Kind::Construct => {
-                let record = e.ty.as_str();
+                let record = e.ty.name().unwrap();
                 let fields = &self.contract.records[record];
                 let sparse = "sparse_map_new_from_linear_memory";
                 if self.contract.local_records.contains(record)

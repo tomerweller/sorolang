@@ -17,7 +17,7 @@ guarantees MintLock {
         partial // Inference did not cover the entire method.
     }
 
-    minter(contract: Address, minter: Address) -> Tuple<MinterConfig,u32,MinterStats> {
+    minter(contract: Address, minter: Address) -> (MinterConfig, u32, MinterStats) {
         partial // Inference did not cover the entire method.
     }
 
@@ -50,4 +50,4 @@ requirements { // Evidence collected separately from proofs.
     runtime set_admin: ensures event_count() == 0 // inferred
     runtime set_admin: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:5e4bd69ea4ace91cf2c47ab379874189e5066c866f3fdd532bc6503172098426
+// obligations: sha256:210c73025e2d410ee848b21c2b118da74ce40edda4f7a2c0c8aa735f1a53c6bc

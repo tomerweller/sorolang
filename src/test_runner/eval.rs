@@ -169,10 +169,7 @@ impl Test<'_> {
                 for (i, ((field, ty), arg)) in event.fields.iter().zip(&e.args).enumerate() {
                     let value = self.eval(arg, false)?;
                     if !matches_type(self.schema, &value, ty) {
-                        return Err(format!(
-                            "expected {} for {name}.{field}",
-                            crate::ir::source_name(ty)
-                        ));
+                        return Err(format!("expected {ty} for {name}.{field}"));
                     }
                     if i < event.topics {
                         topics.push(value)
@@ -399,10 +396,7 @@ impl Test<'_> {
             let key = verification::observe::storage_key(slot, args)?;
             if let Some(value) = value {
                 if !matches_type(self.schema, &value, &slot.ty) {
-                    return Err(format!(
-                        "expected {} for {name}",
-                        crate::ir::source_name(&slot.ty)
-                    ));
+                    return Err(format!("expected {} for {name}", slot.ty));
                 }
                 return self.storage_op(helper::store, slot.class, &key, Some(&value), catch);
             }
@@ -433,18 +427,15 @@ impl Test<'_> {
             {
                 return Err(format!("invalid arguments for {name}"));
             }
-            let ty = if f.output == "void" {
-                unit = "Unit".into();
+            let ty = if f.output == Type::Void {
+                unit = Type::Unit;
                 &unit
             } else {
                 &f.output
             };
             if let Some(v) = response {
                 if !matches_type(self.schema, &v, ty) {
-                    return Err(format!(
-                        "expected {} from {name}",
-                        crate::ir::source_name(ty)
-                    ));
+                    return Err(format!("expected {ty} from {name}"));
                 }
                 args = vec![id, symbol(&f.name)?, vector(args)?, v];
                 op = helper::mock;
@@ -906,10 +897,7 @@ impl Test<'_> {
                     && let Some(ty) = result_type
                     && !matches_type(self.schema, &v, ty)
                 {
-                    return Err(format!(
-                        "expected {} from interface call",
-                        crate::ir::source_name(ty)
-                    ));
+                    return Err(format!("expected {ty} from interface call"));
                 }
                 Ok(v)
             }

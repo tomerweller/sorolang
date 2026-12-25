@@ -4,23 +4,21 @@
 use super::*;
 
 fn contains(c: &Contract, ty: &Type) -> bool {
-    c.local_records.contains(ty.as_str()) || ty.children().any(|child| contains(c, child))
+    c.is_local(ty) || ty.children().any(|child| contains(c, child))
 }
 
 fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
-    let local = c.local_records.contains(e.ty.as_str());
+    let local = c.is_local(&e.ty);
     let producer = matches!(
         e.kind,
         Kind::Construct
             | Kind::LocalCall(_)
             | Kind::Callback(_)
             | Kind::Arm { .. }
-            | Kind::Binding(_)
-            | Kind::TypeName
             | Kind::Field(_)
             | Kind::Branch
             | Kind::Local(_)
-            | Kind::Fail
+            | Kind::Fail(_)
             | Kind::Builtin(
                 Op::Bind(_) | Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange
             )
@@ -49,7 +47,7 @@ pub(super) fn check(c: &Contract) -> Result<()> {
         return Ok(());
     }
     let wire = |t: &Type| !contains(c, t);
-    let internal = |t: &Type| wire(t) || c.local_records.contains(t.as_str());
+    let internal = |t: &Type| wire(t) || c.is_local(t);
     if c.local_records
         .iter()
         .any(|n| !(1..=32).contains(&c.records[n].len()))

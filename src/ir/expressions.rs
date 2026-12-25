@@ -1,112 +1,77 @@
 use super::*;
-pub(super) fn signed_literal(op: &str) -> bool {
-    op.strip_prefix('-')
+use Literal as Lit;
+
+pub(crate) fn integer_literal(op: &str, at: usize) -> Result<Option<(Literal, Type)>> {
+    if !op
+        .strip_prefix('-')
         .unwrap_or(op)
         .starts_with(|c: char| c.is_ascii_digit())
-}
-pub(crate) fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
-    if !signed_literal(op) {
+    {
         return Ok(None);
     }
-    let unsigned = op.as_bytes()[0].is_ascii_digit();
-    let check = |ok: bool, ty: &str| {
-        if ok {
-            Ok(Some(Type::from(ty)))
-        } else {
-            Err((at, format!("invalid {ty} literal")))
+    let (digits, suffix) = op.split_at(op.find(['u', 'i']).unwrap_or(op.len()));
+    let suffix = if suffix.is_empty() { "u32" } else { suffix };
+    let invalid = || (at, format!("invalid {suffix} literal"));
+    let ty = Type::builtin(suffix).ok_or_else(invalid)?;
+    let value = match ty {
+        Type::U32 if op.starts_with('-') => return Ok(None),
+        Type::U32 => Lit::U32(digits.parse().map_err(|_| invalid())?),
+        Type::I32 => Lit::I32(digits.parse().map_err(|_| invalid())?),
+        Type::U64 => Lit::U64(digits.parse().map_err(|_| invalid())?),
+        Type::I64 => Lit::I64(digits.parse().map_err(|_| invalid())?),
+        Type::U128 => Lit::U128(digits.parse().map_err(|_| invalid())?),
+        Type::I128 => Lit::I128(digits.parse().map_err(|_| invalid())?),
+        Type::U256 if !op.starts_with('-') => Lit::U256(digits.parse().map_err(|_| invalid())?),
+        Type::I256 => Lit::I256(digits.parse().map_err(|_| invalid())?),
+        _ => return Err(invalid()),
+    };
+    Ok(Some((value, ty)))
+}
+
+macro_rules! operators {
+    ($ty:ident, $($variant:ident => $token:literal),*) => {
+        impl $ty {
+            fn parse(op: &str) -> Option<Self> {
+                match op { $($token => Some(Self::$variant),)* _ => None }
+            }
+            pub fn token(self) -> &'static str {
+                match self { $(Self::$variant => $token,)* }
+            }
         }
     };
-    if let Some(d) = op.strip_suffix("u256") {
-        check(
-            unsigned && d.parse::<soroban_env_common::U256>().is_ok(),
-            "u256",
-        )
-    } else if let Some(d) = op.strip_suffix("i256") {
-        check(d.parse::<soroban_env_common::I256>().is_ok(), "i256")
-    } else if let Some(d) = op.strip_suffix("u128") {
-        check(unsigned && d.parse::<u128>().is_ok(), "u128")
-    } else if let Some(d) = op.strip_suffix("i128") {
-        check(d.parse::<i128>().is_ok(), "i128")
-    } else if let Some(d) = op.strip_suffix("u64") {
-        check(unsigned && d.parse::<u64>().is_ok(), "u64")
-    } else if let Some(d) = op.strip_suffix("i64") {
-        check(d.parse::<i64>().is_ok(), "i64")
-    } else if let Some(d) = op.strip_suffix("i32") {
-        check(d.parse::<i32>().is_ok(), "i32")
-    } else if unsigned {
-        check(
-            op.strip_suffix("u32").unwrap_or(op).parse::<u32>().is_ok(),
-            "u32",
-        )
-    } else {
-        Ok(None)
-    }
 }
-impl Arithmetic {
-    fn parse(op: &str) -> Option<Self> {
-        Some(match op {
-            "+" => Self::Add,
-            "-" => Self::Sub,
-            "*" => Self::Mul,
-            "/" => Self::Div,
-            "%" => Self::Rem,
-            _ => return None,
-        })
-    }
-}
-
-impl Comparison {
-    fn parse(op: &str) -> Option<Self> {
-        Some(match op {
-            "==" => Self::Eq,
-            "!=" => Self::Ne,
-            "<" => Self::Lt,
-            "<=" => Self::Le,
-            ">" => Self::Gt,
-            ">=" => Self::Ge,
-            _ => return None,
-        })
-    }
-}
-
-impl Logic {
-    fn parse(op: &str) -> Option<Self> {
-        Some(match op {
-            "!" => Self::Not,
-            "&&" => Self::And,
-            "||" => Self::Or,
-            _ => return None,
-        })
-    }
-}
+operators!(Arithmetic, Add => "+", Sub => "-", Mul => "*", Div => "/", Rem => "%");
+operators!(Comparison, Eq => "==", Ne => "!=", Lt => "<", Le => "<=", Gt => ">", Ge => ">=");
+operators!(Logic, Not => "!", And => "&&", Or => "||");
 
 impl Checker<'_> {
-    pub(super) fn projection(
-        &mut self,
-        base: &Type,
-        index: &Expr,
-        at: usize,
-    ) -> Result<(Op, Type)> {
+    pub(super) fn projection(&mut self, args: &mut Vec<Expr>, at: usize) -> Result<(Kind, Type)> {
+        let base = &args[0].ty;
         if let Some(item) = base.item() {
             self.effects.insert(Effect::Trap(Trap::Bounds));
-            return Ok((Op::Get, item.clone()));
+            return Ok((Kind::Builtin(Op::Get), item.clone()));
         }
-        if base.as_str() == "Bytes" {
+        if *base == Type::Bytes {
             self.effects.insert(Effect::Trap(Trap::Bounds));
-            return Ok((Op::ByteAt, "u32".into()));
+            return Ok((Kind::Builtin(Op::ByteAt), Type::U32));
         }
         let fields = base
             .tuple_fields(self.c)
             .ok_or((at, "expected vector or tuple".to_owned()))?;
-        let i = index
-            .op
-            .parse::<usize>()
-            .map_err(|_| (at, "tuple field requires a literal index".to_string()))?;
+        let i = args[1]
+            .u32_literal()
+            .ok_or((at, "tuple field requires a literal index".to_string()))?
+            as usize;
         let t = fields
             .get(i)
             .cloned()
             .ok_or((at, "tuple index out of range".to_owned()))?;
-        Ok((Op::Project(i), t))
+        let kind = Kind::Project {
+            index: i,
+            fields: fields.to_vec(),
+        };
+        args.pop(); // The index is part of the checked projection.
+        Ok((kind, t))
     }
     // Retain operands in evaluation order while inferring the result type.
     fn operand(&mut self, e: &mut syntax::Expr, args: &mut Vec<Expr>) -> Result<Type> {
@@ -117,8 +82,11 @@ impl Checker<'_> {
     }
     pub(super) fn expr(&mut self, e: &mut syntax::Expr) -> Result<Expr> {
         use Kind::*;
-        let scoped = e.op.starts_with("$@");
-        if scoped {
+        // Only explicit calls can be ambiguous. Indexing and `.append`
+        // acquire their built-in names during native expression checking.
+        let named_call = e.op.starts_with('@');
+        let module_call = e.op.starts_with("@@");
+        if module_call || e.op.starts_with("$@") {
             e.op.remove(0);
         }
         if let Some(expr) = self.native(e)? {
@@ -135,23 +103,21 @@ impl Checker<'_> {
         {
             e.op = value.clone();
         }
-        // Keep an explicit suffix until contextual inference has finished.
-        // The backend and tuple projections expect canonical u32 digits.
-        if e.op.ends_with("u32") && signed_literal(&e.op) {
-            e.op.truncate(e.op.len() - 3);
-        }
         if e.op == "neg:" {
             let at = e.at;
             let operand = self.expr(&mut e.args[0])?;
-            if !matches!(operand.ty.as_str(), "i32" | "i64" | "i128" | "i256") {
-                return Err((at, "negation requires a signed integer".into()));
-            }
+            let value = match operand.ty {
+                Type::I32 => Lit::I32(0),
+                Type::I64 => Lit::I64(0),
+                Type::I128 => Lit::I128(0),
+                Type::I256 => Lit::I256(soroban_env_common::I256::ZERO),
+                _ => return Err((at, "negation requires a signed integer".into())),
+            };
             let ty = operand.ty.clone();
-            let zero = Expr::new(at, format!("0{ty}"), Literal, ty.clone(), vec![]);
+            let zero = Expr::new(at, Literal(value), ty.clone(), vec![]);
             self.effects.insert(Effect::Trap(Trap::Arithmetic));
             return Ok(Expr::new(
                 at,
-                "-",
                 Checked(Arithmetic::Sub),
                 ty,
                 vec![zero, operand],
@@ -160,60 +126,53 @@ impl Checker<'_> {
         let mut args = Vec::with_capacity(e.args.len());
         let at = e.at;
         let op = e.op.as_str();
-        let (kind, t) = if let Some(operation) = Op::parse(op)
-            && let Some((resolved, ty)) = self.builtin(
-                at,
-                op,
-                operation,
-                e.annotation.take(),
-                &mut e.args,
-                &mut args,
-            )? {
-            (Builtin(resolved), ty)
+        let (kind, t) = if !module_call
+            && let Some(operation) = Op::parse(op)
+            && let Some(result) =
+                self.builtin(at, operation, e.annotation.take(), &mut e.args, &mut args)?
+        {
+            result
         } else {
             self.application(at, op, &mut e.args, &mut args)?
         };
         // Imported bodies already passed this check in their defining
         // scope. Parent helpers cannot make those built-ins ambiguous.
-        if !scoped
-            && kind != Builtin(Op::HasKey)
-            && matches!(kind, Builtin(_) | Default | Construct | Field(_))
-            && op.starts_with('@')
-            && self
-                .c
-                .functions
-                .iter()
-                .any(|f| op[1..] == f.name && f.params.len() == e.args.len())
-        {
-            return Err((at, format!("ambiguous builtin call `{}`", &op[1..])));
-        }
-        match kind {
-            Builtin(Op::Len) if op == ".length" => e.op = "@len".into(),
-            Call(_) | TryCall(_) | Require => e.op = op.split_once(':').unwrap().1.into(),
-            _ => {}
+        if named_call && matches!(kind, Builtin(_) | Construct | Project { .. }) {
+            self.check_builtin_name(at, &op[1..], e.args.len())?;
         }
         check_type_limits(&t, at)?;
-        Ok(Expr::new(at, std::mem::take(&mut e.op), kind, t, args))
+        Ok(Expr::new(at, kind, t, args))
+    }
+
+    pub(super) fn check_builtin_name(&self, at: usize, name: &str, arity: usize) -> Result<()> {
+        if self
+            .c
+            .functions
+            .iter()
+            .any(|f| f.name == name && f.params.len() == arity)
+        {
+            return Err((at, format!("ambiguous builtin call `{name}`")));
+        }
+        Ok(())
     }
 
     // A builtin spelling can also denote a user function of a different arity.
     fn builtin(
         &mut self,
         at: usize,
-        op: &str,
         operation: Op,
         mut annotation: Option<Box<Type>>,
         a: &mut [syntax::Expr],
         args: &mut Vec<Expr>,
-    ) -> Result<Option<(Op, Type)>> {
-        let result = match op {
-            "@concat" if a.len() == 2 => {
+    ) -> Result<Option<(Kind, Type)>> {
+        let result = match operation {
+            Op::Concat if a.len() == 2 => {
                 let sequence = self.operand(&mut a[0], args)?;
-                if sequence.as_str() != "Bytes" && sequence.item().is_none() {
+                if sequence != Type::Bytes && sequence.item().is_none() {
                     return Err((at, "concat expects bytes or vectors".into()));
                 }
                 args.push(self.typed(&mut a[1], &sequence)?);
-                (operation, sequence)
+                sequence
             }
             _ if let Some((params, result, effect)) = signatures::signature(operation)
                 && params.len() == a.len() =>
@@ -224,240 +183,242 @@ impl Checker<'_> {
                 if let Some(effect) = effect {
                     self.effects.insert(effect);
                 }
-                (operation, result)
+                result
             }
-            "@hex" if a.len() == 1 && a[0].op.starts_with('"') => {
-                args.push(self.typed(&mut a[0], &"String".into())?);
-                let digits = &args[0].op[1..args[0].op.len() - 1];
+            Op::Hex if a.len() == 1 && a[0].op.starts_with('"') => {
+                let digits = &a[0].op[1..a[0].op.len() - 1];
                 if digits.is_empty()
                     || !digits.len().is_multiple_of(2)
                     || !digits.bytes().all(|b| b.is_ascii_hexdigit())
                 {
                     return Err((at, "expected complete hexadecimal bytes".into()));
                 }
-                (operation, Type::fixed((digits.len() / 2) as u32))
+                let bytes: Vec<_> = (0..digits.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
+                    .collect();
+                let ty = Type::Fixed(bytes.len() as u32);
+                args.push(Expr::new(a[0].at, Kind::Bytes(bytes), ty.clone(), vec![]));
+                ty
             }
-            "@log" if a.len() == 2 && a[0].op.starts_with('"') => {
-                args.push(self.typed(&mut a[0], &"String".into())?);
+            Op::Log if a.len() == 2 && a[0].op.starts_with('"') => {
+                args.push(self.typed(&mut a[0], &Type::String)?);
                 args.push(self.value(&mut a[1])?);
                 self.effects.insert(Effect::Log);
-                (operation, "void".into())
+                Type::Void
             }
-            "@some" if a.len() == 1 => {
+            Op::Some if a.len() == 1 => {
                 let t = self.operand(&mut a[0], args)?;
                 if !t.option_element(self.c) {
                     return Err((at, "unsupported option element".into()));
                 }
-                (operation, t.optional())
+                t.optional()
             }
-            "none:" if let Some(ty) = annotation.take() => {
+            Op::None if let Some(ty) = annotation.take() => {
                 if !ty.valid(self.c) {
                     return Err((at, "unsupported option element".into()));
                 }
-                (operation, *ty)
+                *ty
             }
-            "@interop::to_xdr" if a.len() == 1 => {
+            Op::ToXdr if a.len() == 1 => {
                 args.push(self.value(&mut a[0])?);
-                (operation, "Bytes".into())
+                Type::Bytes
             }
-            "empty-map:" if let Some(ty) = annotation.take() => {
+            Op::EmptyMap if let Some(ty) = annotation.take() => {
                 if !ty.valid(self.c) {
                     return Err((at, "invalid map entry type".into()));
                 }
-                (operation, *ty)
+                *ty
             }
-            "@is_some" if a.len() == 1 => {
+            Op::IsSome if a.len() == 1 => {
                 let opt = self.operand(&mut a[0], args)?;
-                let Shape::Optional(_) = opt.shape else {
+                let Type::Optional(_) = opt else {
                     return Err((at, "expected option".into()));
                 };
-                (operation, "bool".into())
+                Type::Bool
             }
-            "@keys" if a.len() == 1 => {
+            Op::Keys if a.len() == 1 => {
                 let map = self.operand(&mut a[0], args)?;
                 let (key, _) = map.entries().ok_or((at, "expected map".into()))?;
-                (operation, key.clone().vector())
+                key.clone().vector()
             }
-            "@interop::values" => {
+            Op::Values => {
                 for arg in a.iter_mut() {
                     args.push(self.value(arg)?);
                 }
-                (operation, Type::from("Val").vector())
+                Type::Val.vector()
             }
-            "@wide" if a.len() == 1 => {
+            Op::Wide if a.len() == 1 => {
                 if !matches!(
-                    self.operand(&mut a[0], args)?.as_str(),
-                    "u32" | "u64" | "i32" | "i64"
+                    self.operand(&mut a[0], args)?,
+                    Type::U32 | Type::U64 | Type::I32 | Type::I64
                 ) {
                     return Err((at, "wide expects a 32-bit or 64-bit integer".into()));
                 }
-                (operation, "i128".into())
+                Type::I128
             }
-            "empty-vec:" if let Some(ty) = annotation.take() => {
+            Op::EmptyVec if let Some(ty) = annotation.take() => {
                 if !ty.valid(self.c) {
                     return Err((at, "unsupported vector element".into()));
                 }
-                (operation, *ty)
+                *ty
             }
-            "@unpack" if a.len() == 1 => {
+            Op::Unpack if a.len() == 1 => {
                 args.push(self.value(&mut a[0])?);
                 let row = &args[0].ty;
-                if !self.c.records.contains_key(row.as_str())
-                    || self.c.local_records.contains(row.as_str())
-                {
+                if self.c.record(row).is_none() || self.c.is_local(row) {
                     return Err((at, "expected a contract record".into()));
                 }
                 self.effects.insert(Effect::Trap(Trap::Decode));
-                (operation, "void".into())
+                Type::Void
             }
-            "exists:" | "read:" if a.len() == 1 => {
+            Op::Present | Op::Optional if a.len() == 1 => {
                 let target = self.read(&mut a[0], at)?;
                 let inner = target.storage().1.ty.clone();
                 args.push(target);
-                if op == "exists:" {
-                    (operation, "bool".into())
+                if operation == Op::Present {
+                    Type::Bool
                 } else {
                     if !inner.option_element(self.c) {
                         return Err((at, "unsupported option element".into()));
                     }
-                    (operation, inner.optional())
+                    inner.optional()
                 }
             }
-            "@fold" | "@repeat" | "@repeat_while" | "@buffered_range"
-                if a.len() == if op == "@repeat_while" { 4 } else { 3 } =>
+            Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange
+                if a.len() == if operation == Op::RepeatWhile { 4 } else { 3 } =>
             {
-                (operation, self.iteration(at, op, a, args)?)
+                self.iteration(at, operation, a, args)?
             }
-            "vec:" | "@len" | "@get" | "@remove" | "@host::deploy" | "@verify_ed25519"
-            | "@bytes" | "@slice" | "@g1_add" | "@g1_mul" | "@g1_neg" => {
+            _ if matches!(
+                (operation, a.len()),
+                (Op::Vec | Op::Deploy, _)
+                    | (Op::Len | Op::Bytes | Op::G1Neg, 1)
+                    | (Op::Get | Op::Remove | Op::G1Add | Op::G1Mul, 2)
+                    | (Op::VerifyEd25519 | Op::Slice, 3)
+            ) =>
+            {
                 for arg in a {
                     args.push(self.expr(arg)?);
                 }
-                let mut resolved = operation;
-                let t = match (op, args.as_slice()) {
-                    ("vec:", [first, rest @ ..])
-                        if first.ty != "void" && rest.iter().all(|s| s.ty == first.ty) =>
+                match (operation, args.as_slice()) {
+                    (Op::Vec, [first, rest @ ..])
+                        if first.ty != Type::Void && rest.iter().all(|s| s.ty == first.ty) =>
                     {
                         first.ty.clone().vector()
                     }
-                    ("@len", [a])
-                        if a.ty == "Bytes" || a.ty.item().is_some() || a.ty.entries().is_some() =>
+                    (Op::Len, [a])
+                        if a.ty == Type::Bytes
+                            || a.ty.item().is_some()
+                            || a.ty.entries().is_some() =>
                     {
-                        "u32".into()
+                        Type::U32
                     }
-                    ("@slice", [seq, start, end])
-                        if (seq.ty == "Bytes" || seq.ty.item().is_some())
-                            && start.ty == "u32"
-                            && end.ty == "u32" =>
+                    (Op::Slice, [seq, start, end])
+                        if (seq.ty == Type::Bytes || seq.ty.item().is_some())
+                            && start.ty == Type::U32
+                            && end.ty == Type::U32 =>
                     {
                         self.effects.insert(Effect::Trap(Trap::Bounds));
                         seq.ty.clone()
                     }
-                    ("@g1_add", [x, y])
-                        if x.ty == y.ty && matches!(x.ty.shape, Shape::Fixed(64 | 96)) =>
+                    (Op::G1Add, [x, y]) if x.ty == y.ty && matches!(x.ty, Type::Fixed(64 | 96)) => {
+                        self.effects.insert(Effect::Trap(Trap::Host));
+                        x.ty.clone()
+                    }
+                    (Op::G1Mul, [x, scalar])
+                        if matches!(x.ty, Type::Fixed(64 | 96)) && scalar.ty == Type::U256 =>
                     {
                         self.effects.insert(Effect::Trap(Trap::Host));
                         x.ty.clone()
                     }
-                    ("@g1_mul", [x, scalar])
-                        if matches!(x.ty.shape, Shape::Fixed(64 | 96)) && scalar.ty == "u256" =>
+                    (Op::G1Neg, [x]) if matches!(x.ty, Type::Fixed(64 | 96)) => {
+                        self.effects.insert(Effect::Trap(Trap::Host));
+                        x.ty.clone()
+                    }
+                    (Op::Get, [_, index]) if index.ty == Type::U32 => {
+                        return self.projection(args, at).map(Some);
+                    }
+                    (Op::Remove, [seq, index])
+                        if seq.ty.item().is_some() && index.ty == Type::U32 =>
                     {
-                        self.effects.insert(Effect::Trap(Trap::Host));
-                        x.ty.clone()
-                    }
-                    ("@g1_neg", [x]) if matches!(x.ty.shape, Shape::Fixed(64 | 96)) => {
-                        self.effects.insert(Effect::Trap(Trap::Host));
-                        x.ty.clone()
-                    }
-                    ("@get", [base, index]) if index.ty == "u32" => {
-                        let (op, ty) = self.projection(&base.ty, index, at)?;
-                        resolved = op;
-                        ty
-                    }
-                    ("@remove", [seq, index]) if seq.ty.item().is_some() && index.ty == "u32" => {
                         self.effects.insert(Effect::Trap(Trap::Bounds));
                         seq.ty.clone()
                     }
-                    ("@bytes", [a])
-                        if a.ty == "String" || matches!(a.ty.shape, Shape::Fixed(_)) =>
-                    {
-                        "Bytes".into()
+                    (Op::Bytes, [a]) if a.ty == Type::String || matches!(a.ty, Type::Fixed(_)) => {
+                        Type::Bytes
                     }
-                    ("@host::deploy", [hash, salt, args])
-                        if hash.ty == "Bytes32"
-                            && salt.ty == "Bytes32"
-                            && (args.ty.item().is_some_and(|item| item == "Val")
-                                || matches!(args.ty.shape, Shape::Tuple(_))) =>
+                    (Op::Deploy, [hash, salt, args])
+                        if hash.ty == Type::Fixed(32)
+                            && salt.ty == Type::Fixed(32)
+                            && (args.ty.item().is_some_and(|item| *item == Type::Val)
+                                || matches!(args.ty, Type::Tuple(_))) =>
                     {
                         self.effects.insert(Effect::Deploy);
-                        "Address".into()
+                        self.effects.insert(Effect::Env(Environment::SelfAddress));
+                        Type::Address
                     }
-                    ("@verify_ed25519", [key, msg, sig])
-                        if key.ty == "Bytes32"
-                            && (msg.ty == "Bytes32" || msg.ty == "Bytes")
-                            && sig.ty == "Bytes64" =>
+                    (Op::VerifyEd25519, [key, msg, sig])
+                        if key.ty == Type::Fixed(32)
+                            && (msg.ty == Type::Fixed(32) || msg.ty == Type::Bytes)
+                            && sig.ty == Type::Fixed(64) =>
                     {
                         self.effects.insert(Effect::Trap(Trap::Signature));
-                        "void".into()
+                        Type::Void
                     }
-                    _ => return Err((at, format!("invalid arguments for {op}"))),
-                };
-                (resolved, t)
+                    _ => return Err((at, format!("invalid arguments for {}", operation.name()))),
+                }
             }
-            _ => return self.collection(at, op, operation, a, args),
+            _ => return self.collection(at, operation, a, args),
         };
-        Ok(Some(result))
+        Ok(Some((Kind::Builtin(operation), result)))
     }
 
     fn collection(
         &mut self,
         at: usize,
-        op: &str,
         operation: Op,
         a: &mut [syntax::Expr],
         args: &mut Vec<Expr>,
-    ) -> Result<Option<(Op, Type)>> {
-        let result = match op {
-            "@push" | "@prepend" if a.len() == 2 => {
+    ) -> Result<Option<(Kind, Type)>> {
+        let result = match operation {
+            Op::Push | Op::Prepend if a.len() == 2 => {
                 let vector = self.operand(&mut a[0], args)?;
                 args.push(self.typed(
                     &mut a[1],
                     vector.item().ok_or((at, "expected vector".into()))?,
                 )?);
-                (operation, vector)
+                vector
             }
-            "@vec_set" if a.len() == 3 => {
+            Op::VecSet if a.len() == 3 => {
                 let vector = self.operand(&mut a[0], args)?;
-                args.push(self.typed(&mut a[1], &"u32".into())?);
+                args.push(self.typed(&mut a[1], &Type::U32)?);
                 args.push(self.typed(
                     &mut a[2],
                     vector.item().ok_or((at, "expected vector".into()))?,
                 )?);
                 self.effects.insert(Effect::Trap(Trap::Bounds));
-                (operation, vector)
+                vector
             }
-            "@contains" | "@index_of" if a.len() == 2 => {
+            Op::Contains | Op::IndexOf if a.len() == 2 => {
                 let vector = self.operand(&mut a[0], args)?;
-                if op == "@contains"
+                if operation == Op::Contains
                     && let Some((key, _)) = vector.entries()
                 {
                     args.push(self.typed(&mut a[1], key)?);
-                    return Ok(Some((Op::HasKey, "bool".into())));
+                    return Ok(Some((Kind::Builtin(Op::HasKey), Type::Bool)));
                 }
                 args.push(self.typed(
                     &mut a[1],
                     vector.item().ok_or((at, "expected vector".into()))?,
                 )?);
-                (
-                    operation,
-                    if op == "@contains" {
-                        "bool".into()
-                    } else {
-                        Type::from("u32").optional()
-                    },
-                )
+                if operation == Op::Contains {
+                    Type::Bool
+                } else {
+                    Type::U32.optional()
+                }
             }
-            _ if matches!((op, a.len()), ("@put", 3) | ("@erase", 2)) => {
+            _ if matches!((operation, a.len()), (Op::Put, 3) | (Op::Erase, 2)) => {
                 let map = self.operand(&mut a[0], args)?;
                 let (key, value) = map.entries().ok_or((at, "expected map".into()))?;
                 args.push(self.typed(&mut a[1], key)?);
@@ -466,44 +427,44 @@ impl Checker<'_> {
                 } else {
                     self.effects.insert(Effect::Trap(Trap::Bounds));
                 }
-                (operation, map)
+                map
             }
             _ => return Ok(None),
         };
-        Ok(Some(result))
+        Ok(Some((Kind::Builtin(operation), result)))
     }
 
     fn iteration(
         &mut self,
         at: usize,
-        op: &str,
+        operation: Op,
         a: &mut [syntax::Expr],
         args: &mut Vec<Expr>,
     ) -> Result<Type> {
         use Kind::Callback;
         // Give literals their callback context before checking the
         // arguments. The full callback signature is still checked below.
-        if op == "@fold"
+        if operation == Op::Fold
             && let Some(step) = self.c.functions.iter().find(|f| f.name == a[2].op)
             && let [(.., acc), (.., item), _] = step.params.as_slice()
         {
-            context(&mut a[0], &item.clone().vector());
-            context(&mut a[1], acc);
+            context(&mut a[0], &item.clone().vector(), false);
+            context(&mut a[1], acc, false);
         }
         let vec = self.operand(&mut a[0], args)?;
-        let index = Type::from("u32");
-        let elem = if op != "@fold" {
+        let index = Type::U32;
+        let elem = if operation != Op::Fold {
             expect(&vec, &index, at)?;
             None
-        } else if vec == "Bytes" {
+        } else if vec == Type::Bytes {
             Some(&index)
         } else {
             Some(vec.item().ok_or((at, "expected vector".into()))?)
         };
         let acc = self.operand(&mut a[1], args)?;
         for (i, callback) in a.iter_mut().enumerate().skip(2) {
-            let predicate = i == 2 && op == "@repeat_while";
-            let expected = if predicate { &Type::from("bool") } else { &acc };
+            let predicate = i == 2 && operation == Op::RepeatWhile;
+            let expected = if predicate { &Type::Bool } else { &acc };
             let (id, step) = self
                 .c
                 .functions
@@ -533,7 +494,6 @@ impl Checker<'_> {
             self.calls.insert(step.name.clone());
             args.push(Expr::new(
                 callback.at,
-                step.name.clone(),
                 Callback(FuncId(id)),
                 step.output.clone(),
                 vec![],
@@ -564,7 +524,7 @@ impl Checker<'_> {
                     .collect::<Result<_>>()?;
                 (
                     Construct,
-                    Type::tuple(args.iter().map(|arg| arg.ty.clone()).collect()),
+                    Type::Tuple(args.iter().map(|arg| arg.ty.clone()).collect()),
                 )
             }
             _ if op.starts_with("call:") || op.starts_with("try:") => {
@@ -574,20 +534,24 @@ impl Checker<'_> {
                     .interfaces
                     .get(name)
                     .ok_or((at, format!("unknown interface method {name}")))?;
-                args.push(self.typed(&mut a[0], &"Address".into())?);
+                args.push(self.typed(&mut a[0], &Type::Address)?);
                 args.extend(self.args(&mut a[1..], &f.params, at)?);
+                let method = Method {
+                    qualified: name.into(),
+                    wire: f.name.clone(),
+                };
                 if mode == "try" {
                     self.effects.insert(Effect::TryCall(name.into()));
-                    match f.output.as_str() {
-                        "void" => (TryCall(f.name.clone()), "Outcome".into()),
-                        t if super::types::integer(t) || matches!(t, "Address" | "bool") => {
-                            (TryCall(f.name.clone()), f.output.clone().optional())
+                    match &f.output {
+                        Type::Void => (TryCall(method), Type::Named(OUTCOME.into())),
+                        t if t.is_integer() || matches!(t, Type::Address | Type::Bool) => {
+                            (TryCall(method), f.output.clone().optional())
                         }
                         _ => return Err((at, "unsupported recoverable result type".into())),
                     }
                 } else {
                     self.effects.insert(Effect::Call(name.into()));
-                    (Call(f.name.clone()), f.output.clone())
+                    (Call(method), f.output.clone())
                 }
             }
             _ if (op == "read-default:" && a.len() == 2) || op.starts_with("require:") => {
@@ -598,13 +562,12 @@ impl Checker<'_> {
                     args.push(self.typed(&mut a[1], &t)?);
                     (Default, t)
                 } else {
-                    self.error(&op[8..], at)?;
-                    (Require, t)
+                    (Require(self.error(&op[8..], at)?), t)
                 }
             }
             _ if let Some(op) = Arithmetic::parse(op) => {
                 let t = self.operand(&mut a[0], args)?;
-                if !super::types::integer(t.as_str()) {
+                if !t.is_integer() {
                     return Err((at, "expected integer operands".into()));
                 }
                 args.push(self.typed(&mut a[1], &t)?);
@@ -614,7 +577,7 @@ impl Checker<'_> {
             _ if let Some(op) = Comparison::parse(op) => {
                 args.push(self.value(&mut a[0])?);
                 let t = &args[0].ty;
-                if (matches!(t.shape, Shape::Optional(_)) || t.as_str() == "Val")
+                if matches!(t, Type::Optional(_) | Type::Val)
                     && !matches!(op, Comparison::Eq | Comparison::Ne)
                 {
                     return Err((
@@ -624,16 +587,16 @@ impl Checker<'_> {
                 }
                 let right = self.typed(&mut a[1], t)?;
                 args.push(right);
-                (Compare(op), "bool".into())
+                (Compare(op), Type::Bool)
             }
             _ if let Some(op) = super::Logic::parse(op) => {
                 for arg in a.iter_mut() {
-                    args.push(self.typed(arg, &"bool".into())?);
+                    args.push(self.typed(arg, &Type::Bool)?);
                 }
-                (Logic(op), "bool".into())
+                (Logic(op), Type::Bool)
             }
             "if:" => {
-                args.push(self.typed(&mut a[0], &"bool".into())?);
+                args.push(self.typed(&mut a[0], &Type::Bool)?);
                 let (first, other) = if a[1].op.starts_with("fail:") {
                     (2, 1)
                 } else {
@@ -649,15 +612,20 @@ impl Checker<'_> {
             "match:" => (Match, self.match_expr(at, a, args)?),
             _ if op.starts_with('.') => self.member(at, &op[1..], a, args)?,
             _ if op.starts_with('@') => self.named(at, &op[1..], a, args)?,
-            "true" | "false" => (Literal, "bool".into()),
+            "true" | "false" => (Literal(Lit::Bool(op == "true")), Type::Bool),
             _ if op.starts_with('\'') => {
                 if !valid_symbol(&op[1..op.len() - 1]) {
                     return Err((at, "invalid symbol".into()));
                 }
-                (Literal, "Symbol".into())
+                (
+                    Literal(Lit::Symbol(op[1..op.len() - 1].into())),
+                    Type::Symbol,
+                )
             }
-            _ if op.starts_with('"') => (Literal, "String".into()),
-            _ if let Some(ty) = integer_literal(op, at)? => (Literal, ty),
+            _ if op.starts_with('"') => {
+                (Literal(Lit::Text(op[1..op.len() - 1].into())), Type::String)
+            }
+            _ if let Some((n, ty)) = integer_literal(op, at)? => (Literal(n), ty),
             _ => {
                 let (id, ty) = self
                     .locals
@@ -675,8 +643,6 @@ impl Checker<'_> {
         a: &mut [syntax::Expr],
         args: &mut Vec<Expr>,
     ) -> Result<Type> {
-        use Kind::{Arm, Binding};
-
         let t = self.operand(&mut a[0], args)?;
         let mut variants = self
             .c
@@ -687,17 +653,13 @@ impl Checker<'_> {
         for arm in &mut a[1..] {
             let i = variants
                 .iter()
-                .position(|n| n == &arm.op)
+                .position(|label| label.name() == arm.op)
                 .ok_or((arm.at, "unknown or repeated variant".into()))?;
-            variants.remove(i);
-            let fields = match (&t.shape, self.c.schemas.get(t.as_str())) {
-                (_, Some(Schema::Union(cases))) => {
-                    cases.iter().find(|(n, _)| n == &arm.op).unwrap().1.clone()
-                }
-                (Shape::Optional(inner), _) if arm.op == "Some" => {
-                    vec![(**inner).clone()]
-                }
-                _ => vec![],
+            let label = variants.remove(i);
+            let fields: &[Type] = match (&label, &t) {
+                (Label::Union(_, fields), _) => fields,
+                (Label::Some, Type::Optional(inner)) => std::slice::from_ref(inner),
+                _ => &[],
             };
             let discard = arm.args.get(1).is_some_and(|a| a.op == "..");
             if discard {
@@ -715,10 +677,8 @@ impl Checker<'_> {
                         "bind every payload field or explicitly discard with (..)".into(),
                     ));
                 }
-                for (binding, field) in bindings.iter_mut().zip(fields) {
-                    let n = &binding.op;
-                    let id = self.bind(n, field.clone(), binding.at)?;
-                    bound.push(Expr::new(binding.at, n, Binding(id), field, vec![]));
+                for (binding, field) in bindings.iter().zip(fields) {
+                    bound.push(self.bind(&binding.op, field.clone(), binding.at)?);
                 }
             }
             // Failures are polymorphic. Defer them until all arms have
@@ -735,30 +695,32 @@ impl Checker<'_> {
             for binding in bindings {
                 self.locals.remove(&binding.op);
             }
-            arms.push((arm, checked, bound));
+            arms.push((arm, checked, label, bound));
         }
         if !variants.is_empty() {
-            return Err((at, format!("missing variants: {}", variants.join(", "))));
+            return Err((
+                at,
+                format!(
+                    "missing variants: {}",
+                    variants
+                        .iter()
+                        .map(Label::name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ));
         }
         let result = result.ok_or((at, "match needs a value arm".into()))?;
-        for (arm, checked, mut bound) in arms {
+        for (arm, checked, label, bindings) in arms {
             let value = match checked {
                 Some(value) => value,
                 None => self.typed(&mut arm.args[0], &result)?,
             };
-            bound.insert(0, value);
-            let discriminant = match self.c.schemas.get(t.as_str()) {
-                Some(Schema::Numeric(cases)) => {
-                    Some(cases.iter().find(|(name, _)| *name == arm.op).unwrap().1)
-                }
-                _ => None,
-            };
             args.push(Expr::new(
                 arm.at,
-                &arm.op,
-                Arm { discriminant },
+                Kind::Arm { label, bindings },
                 result.clone(),
-                bound,
+                vec![value],
             ));
         }
         Ok(result)
@@ -771,11 +733,10 @@ impl Checker<'_> {
         a: &mut [syntax::Expr],
         args: &mut Vec<Expr>,
     ) -> Result<(Kind, Type)> {
-        use Kind::{Builtin, Field, TypeName, Variant};
+        use Kind::{Builtin, Field, Variant};
         let (base, payload) = a.split_first_mut().unwrap();
         let is_local = self.locals.contains_key(&base.op);
-        let mut kind = Variant;
-        if !is_local && let Some(Schema::Union(cases)) = self.c.schemas.get(&base.op) {
+        let label = if !is_local && let Some(Schema::Union(cases)) = self.c.schemas.get(&base.op) {
             let (_, types) = cases
                 .iter()
                 .find(|(name, _)| name == field)
@@ -786,6 +747,7 @@ impl Checker<'_> {
             for (arg, ty) in payload.iter_mut().zip(types) {
                 args.push(self.typed(arg, ty)?);
             }
+            Label::Union(field.into(), types.clone())
         } else if !payload.is_empty() {
             return Err((at, "only union variants take payloads".into()));
         } else if !is_local && let Some(Schema::Numeric(v)) = self.c.schemas.get(&base.op) {
@@ -793,30 +755,28 @@ impl Checker<'_> {
                 .iter()
                 .find(|(n, _)| n == field)
                 .ok_or((at, "unknown numeric variant".into()))?;
-            kind = Kind::NumericVariant(*value);
+            Label::Numeric(field.into(), *value)
         } else if !is_local && let Some(v) = self.c.enums.get(&base.op) {
-            if !v.iter().any(|n| n == field) {
-                return Err((at, "unknown variant".into()));
-            }
+            let index = v
+                .iter()
+                .position(|n| n == field)
+                .ok_or((at, "unknown variant".into()))?;
+            Label::Enum(field.into(), index)
         } else {
             let t = self.operand(base, args)?;
-            if field == "length" && (t.item().is_some() || t.entries().is_some() || t == "Bytes") {
-                return Ok((Builtin(Op::Len), "u32".into()));
+            if field == "length"
+                && (t.item().is_some() || t.entries().is_some() || t == Type::Bytes)
+            {
+                return Ok((Builtin(Op::Len), Type::U32));
             }
             let (index, (_, field_ty)) = self
                 .c
-                .records
-                .get(t.as_str())
+                .record(&t)
                 .and_then(|fs| fs.iter().enumerate().find(|(_, (n, _))| n == field))
                 .ok_or((at, "unknown field".into()))?;
             return Ok((Field(index), field_ty.clone()));
-        }
-        let ty = Type::from(base.op.as_str());
-        args.insert(
-            0,
-            Expr::new(base.at, &base.op, TypeName, ty.clone(), vec![]),
-        );
-        Ok((kind, ty))
+        };
+        Ok((Variant(label), Type::Named(base.op.clone())))
     }
 
     fn named(
@@ -835,7 +795,7 @@ impl Checker<'_> {
                     .and_then(|v| v.op.strip_prefix(".."))
                     .map(str::to_owned);
                 if let Some(base) = &base {
-                    if self.locals.get(base).map(|(_, ty)| ty.as_str()) != Some(n) {
+                    if self.locals.get(base).and_then(|(_, ty)| ty.name()) != Some(n) {
                         return Err((at, "record update requires a local of the same type".into()));
                     }
                     values.pop();
@@ -865,7 +825,7 @@ impl Checker<'_> {
                 }
             }
             *args = self.args(a, fields, at)?;
-            (Construct, n.into())
+            (Construct, Type::Named(n.into()))
         } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(n) {
             if fields.len() != a.len() {
                 return Err((at, "wrong tuple field count".into()));
@@ -873,7 +833,7 @@ impl Checker<'_> {
             for (arg, field) in a.iter_mut().zip(fields) {
                 args.push(self.typed(arg, field)?);
             }
-            (Construct, n.into())
+            (Construct, Type::Named(n.into()))
         } else {
             let (id, f) = self
                 .c
