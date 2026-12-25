@@ -134,11 +134,14 @@ pub fn swap(user: Address, in_idx: u32, out_idx: u32, in_amount: u128, out_min: 
 pub fn swap_strict_receive(user: Address, in_idx: u32, out_idx: u32, out_amount: u128, in_max: u128) -> u128 {
     return trade(user,in_idx,out_idx,out_amount,in_max,true)
 }
-// Settle the user's reward before their shares change. Returns those shares.
-fn shares_before(user: Address) -> u128 {
-    let balance = as_u128(call Token(share_id()).balance(user))
+// A user and the pool shares they held when the call began.
+local struct Holder { user: Address, token: Address, balance: u128 }
+// Settle the user's reward before their shares change.
+fn holder_of(user: Address) -> Holder {
+    let token = share_id()
+    let balance = as_u128(call Token(token).balance(user))
     _ = checkpoint(user,balance)
-    return balance
+    return Holder(user: user,token: token,balance: balance)
 }
 struct Flow { user: Address, amounts: [u128], reserves: [u128], skip_zero: bool }
 fn send(f: Flow, token: Address, i: u32) -> Flow {
@@ -148,12 +151,12 @@ fn send(f: Flow, token: Address, i: u32) -> Flow {
 }
 view fn signed_amount(v: [i128], n: u128, i: u32) -> [i128] { return push(v,as_i128(n)) }
 // Record a completed deposit or withdrawal of n shares, minting deposited shares.
-fn settle(user: Address, balance: u128, tokens: [Address], amounts: [u128], n: u128, reserves: [u128], incoming: bool) {
+fn settle(h: Holder, tokens: [Address], amounts: [u128], n: u128, reserves: [u128], incoming: bool) {
     let s = get_total_shares()
     store_reserves(reserves)
     write supply = if incoming { s+n } else { s-n }
-    if incoming { call Share(share_id()).mint(user,as_i128(n)) }
-    _ = working(user,if incoming { balance+n } else { balance-n },boost_of(user))
+    if incoming { call Share(h.token).mint(h.user,as_i128(n)) }
+    _ = working(h.user,if incoming { h.balance+n } else { h.balance-n },boost_of(h.user))
     publish_pool(reserves)
     announce(if incoming { 'deposit_liquidity' } else { 'withdraw_liquidity' },tokens,fold(amounts,[as_i128(n)],signed_amount))
 }
@@ -169,13 +172,13 @@ pub fn withdraw(user: Address, share_amount: u128, min_amounts: [u128]) -> [u128
     check len(min_amounts) == len(tokens) else WrongInputVecSize
     let p = Portion(shares: share_amount,total: get_total_shares(),reserves: get_reserves(),amounts: [] as [u128])
     let amounts = fold(min_amounts,p,portion).amounts
-    let balance = shares_before(user)
+    let h = holder_of(user)
     // Constant-product pools burn the shares before paying out, stable pools after.
     let first = pool_type() == 'constant_product'
-    if first { call Token(share_id()).burn(user,as_i128(share_amount)) }
+    if first { call Token(h.token).burn(user,as_i128(share_amount)) }
     let flow = Flow(user: user,amounts: amounts,reserves: p.reserves,skip_zero: false)
     let next = fold(tokens,flow,send).reserves
-    if !first { call Token(share_id()).burn(user,as_i128(share_amount)) }
-    settle(user,balance,tokens,amounts,share_amount,next,false)
+    if !first { call Token(h.token).burn(user,as_i128(share_amount)) }
+    settle(h,tokens,amounts,share_amount,next,false)
     return amounts
 }

@@ -82,13 +82,13 @@ contract LiquidityPool {
         let n = if u < v { u } else { v }
         check n >= min_shares else OutMinNotSatisfied
         let amounts = [dx,dy]
-        let balance = shares_before(user)
+        let h = holder_of(user)
         let t = get_tokens()
         call Token(get(t,0)).transfer(user,self,as_i128(x))
         call Token(get(t,1)).transfer(user,self,as_i128(y))
         if x > dx { call Token(get(t,0)).transfer(self,user,as_i128(x-dx)) }
         if y > dy { call Token(get(t,1)).transfer(self,user,as_i128(y-dy)) }
-        settle(user,balance,t,amounts,n,[a+dx,b+dy],true)
+        settle(h,t,amounts,n,[a+dx,b+dy],true)
         return (amounts,n)
     }
 }

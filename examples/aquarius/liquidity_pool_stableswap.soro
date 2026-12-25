@@ -205,9 +205,9 @@ contract StableSwap {
         let n = shares_for(amounts,true,true)
         check n > 0u128 else InvalidDepositAmount
         check n >= min_shares else OutMinNotSatisfied
-        let balance = shares_before(user)
+        let h = holder_of(user)
         let flow = Flow(user: user,amounts: amounts,reserves: get_reserves(),skip_zero: true)
-        settle(user,balance,tokens,amounts,n,fold(tokens,flow,receive).reserves,true)
+        settle(h,tokens,amounts,n,fold(tokens,flow,receive).reserves,true)
         return (amounts,n)
     }
     pub fn remove_liquidity_imbalance(user: Address, amounts: [u128], max_burn_amount: u128) -> u128 {
@@ -222,12 +222,12 @@ contract StableSwap {
     }
     // Burn up to the caller's limit, return the excess, then pay the coins out.
     fn redeem(user: Address, amounts: [u128], n: u128, limit: u128) {
-        let balance = shares_before(user)
-        call Token(share_id()).burn(user,as_i128(limit))
-        if limit > n { call Share(share_id()).mint(user,as_i128(limit-n)) }
+        let h = holder_of(user)
+        call Token(h.token).burn(user,as_i128(limit))
+        if limit > n { call Share(h.token).mint(user,as_i128(limit-n)) }
         let flow = Flow(user: user,amounts: amounts,reserves: get_reserves(),skip_zero: true)
         let tokens = get_tokens()
-        settle(user,balance,tokens,amounts,n,fold(tokens,flow,send).reserves,false)
+        settle(h,tokens,amounts,n,fold(tokens,flow,send).reserves,false)
     }
     pub fn calc_withdraw_one_coin(share_amount: u128, i: u32) -> u128 {
         let m = cache_factors()
