@@ -1,0 +1,10 @@
+test "sum doubles the second number" {
+    assert sum(1, 2) == 5
+    assert sum(0, 0) == 0
+}
+
+test "overflow fails instead of wrapping" {
+    assert sum(1, 2147483647) == 4294967295
+    assert fails(sum(2, 2147483647)) != unit
+    assert fails(sum(0, 2147483648)) != unit
+}

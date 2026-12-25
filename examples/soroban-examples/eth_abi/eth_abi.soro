@@ -4,6 +4,7 @@ contract EthAbi {
     /* Solidity static tuples use 32-byte big-endian words. Preserve the
        first word verbatim and add the next two modulo 2^256. */
     pub fn exec(input: Bytes) -> Bytes throws Error {
+        // The upstream contract copies the input into a 128-byte buffer.
         check len(input) <= 128 else trap
         check len(input) >= 96 else Decode
         let b = from_be(slice(input, 32, 64))

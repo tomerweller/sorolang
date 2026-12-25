@@ -1,0 +1,42 @@
+test "save, read and remove an entry" {
+    assert save(7, 25) == unit
+    assert events == [[self, ['entry', 7], 25]]
+    assert amount(7) == 25
+    assert save(7, 30) == unit
+    assert amount(7) == 30
+    assert remove(7) == unit
+    assert amount(7) fails Missing
+}
+
+test "a rejected save keeps the previous entry" {
+    assert save(7, 25) == unit
+    assert save(7, 0) fails Empty
+    assert amount(7) == 25
+    assert amount(8) fails Missing
+}
+
+test "a closed entry has no amount" {
+    init()
+    setup entries[7] = Entry(amount: 25, status: Status.Closed)
+    assert amount(7) == 0
+}
+
+test "saving renews an entry with at most 50 ledgers left" {
+    ttl_limits(16, 16, 1000)
+    ledger(1, 0u64)
+    assert save(7, 25) == unit
+    assert ttl('Temporary', ['entries', 7]) == 100
+
+    ledger(50, 0u64)
+    assert save(7, 25) == unit
+    assert ttl('Temporary', ['entries', 7]) == 51
+
+    ledger(51, 0u64)
+    assert save(7, 25) == unit
+    assert ttl('Temporary', ['entries', 7]) == 100
+
+    ledger(151, 0u64)
+    assert amount(7) == 25
+    ledger(152, 0u64)
+    assert !has('Temporary', ['entries', 7])
+}
