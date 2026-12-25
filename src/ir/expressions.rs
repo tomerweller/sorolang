@@ -9,9 +9,9 @@ pub(crate) fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
         return Ok(None);
     }
     let unsigned = op.as_bytes()[0].is_ascii_digit();
-    let check = |ok: bool, ty: &str| {
+    let check = |ok: bool, ty: Type| {
         if ok {
-            Ok(Some(Type::from(ty)))
+            Ok(Some(ty))
         } else {
             Err((at, format!("invalid {ty} literal")))
         }
@@ -19,24 +19,24 @@ pub(crate) fn integer_literal(op: &str, at: usize) -> Result<Option<Type>> {
     if let Some(d) = op.strip_suffix("u256") {
         check(
             unsigned && d.parse::<soroban_env_common::U256>().is_ok(),
-            "u256",
+            Type::U256,
         )
     } else if let Some(d) = op.strip_suffix("i256") {
-        check(d.parse::<soroban_env_common::I256>().is_ok(), "i256")
+        check(d.parse::<soroban_env_common::I256>().is_ok(), Type::I256)
     } else if let Some(d) = op.strip_suffix("u128") {
-        check(unsigned && d.parse::<u128>().is_ok(), "u128")
+        check(unsigned && d.parse::<u128>().is_ok(), Type::U128)
     } else if let Some(d) = op.strip_suffix("i128") {
-        check(d.parse::<i128>().is_ok(), "i128")
+        check(d.parse::<i128>().is_ok(), Type::I128)
     } else if let Some(d) = op.strip_suffix("u64") {
-        check(unsigned && d.parse::<u64>().is_ok(), "u64")
+        check(unsigned && d.parse::<u64>().is_ok(), Type::U64)
     } else if let Some(d) = op.strip_suffix("i64") {
-        check(d.parse::<i64>().is_ok(), "i64")
+        check(d.parse::<i64>().is_ok(), Type::I64)
     } else if let Some(d) = op.strip_suffix("i32") {
-        check(d.parse::<i32>().is_ok(), "i32")
+        check(d.parse::<i32>().is_ok(), Type::I32)
     } else if unsigned {
         check(
             op.strip_suffix("u32").unwrap_or(op).parse::<u32>().is_ok(),
-            "u32",
+            Type::U32,
         )
     } else {
         Ok(None)
@@ -91,9 +91,9 @@ impl Checker<'_> {
             self.effects.insert(Effect::Trap(Trap::Bounds));
             return Ok((Op::Get, item.clone()));
         }
-        if base.as_str() == "Bytes" {
+        if *base == Type::Bytes {
             self.effects.insert(Effect::Trap(Trap::Bounds));
-            return Ok((Op::ByteAt, "u32".into()));
+            return Ok((Op::ByteAt, Type::U32));
         }
         let fields = base
             .tuple_fields(self.c)
@@ -145,7 +145,7 @@ impl Checker<'_> {
         if e.op == "neg:" {
             let at = e.at;
             let operand = self.expr(&mut e.args[0])?;
-            if !matches!(operand.ty.as_str(), "i32" | "i64" | "i128" | "i256") {
+            if !operand.ty.is_signed() {
                 return Err((at, "negation requires a signed integer".into()));
             }
             let ty = operand.ty.clone();
@@ -214,7 +214,7 @@ impl Checker<'_> {
         let result = match op {
             "@concat" if a.len() == 2 => {
                 let sequence = self.operand(&mut a[0], args)?;
-                if sequence.as_str() != "Bytes" && sequence.item().is_none() {
+                if sequence != Type::Bytes && sequence.item().is_none() {
                     return Err((at, "concat expects bytes or vectors".into()));
                 }
                 args.push(self.typed(&mut a[1], &sequence)?);
@@ -232,7 +232,7 @@ impl Checker<'_> {
                 (operation, result)
             }
             "@hex" if a.len() == 1 && a[0].op.starts_with('"') => {
-                args.push(self.typed(&mut a[0], &"String".into())?);
+                args.push(self.typed(&mut a[0], &Type::String)?);
                 let digits = &args[0].op[1..args[0].op.len() - 1];
                 if digits.is_empty()
                     || !digits.len().is_multiple_of(2)
@@ -240,13 +240,13 @@ impl Checker<'_> {
                 {
                     return Err((at, "expected complete hexadecimal bytes".into()));
                 }
-                (operation, Type::fixed((digits.len() / 2) as u32))
+                (operation, Type::Fixed((digits.len() / 2) as u32))
             }
             "@log" if a.len() == 2 && a[0].op.starts_with('"') => {
-                args.push(self.typed(&mut a[0], &"String".into())?);
+                args.push(self.typed(&mut a[0], &Type::String)?);
                 args.push(self.value(&mut a[1])?);
                 self.effects.insert(Effect::Log);
-                (operation, "void".into())
+                (operation, Type::Void)
             }
             "@some" if a.len() == 1 => {
                 let t = self.operand(&mut a[0], args)?;
@@ -263,7 +263,7 @@ impl Checker<'_> {
             }
             "@interop::to_xdr" if a.len() == 1 => {
                 args.push(self.value(&mut a[0])?);
-                (operation, "Bytes".into())
+                (operation, Type::Bytes)
             }
             "empty-map:" if let Some(ty) = annotation.take() => {
                 if !ty.valid(self.c) {
@@ -273,10 +273,10 @@ impl Checker<'_> {
             }
             "@is_some" if a.len() == 1 => {
                 let opt = self.operand(&mut a[0], args)?;
-                let Shape::Optional(_) = opt.shape else {
+                let Type::Optional(_) = opt else {
                     return Err((at, "expected option".into()));
                 };
-                (operation, "bool".into())
+                (operation, Type::Bool)
             }
             "@keys" if a.len() == 1 => {
                 let map = self.operand(&mut a[0], args)?;
@@ -287,16 +287,16 @@ impl Checker<'_> {
                 for arg in a.iter_mut() {
                     args.push(self.value(arg)?);
                 }
-                (operation, Type::from("Val").vector())
+                (operation, Type::Val.vector())
             }
             "@wide" if a.len() == 1 => {
                 if !matches!(
-                    self.operand(&mut a[0], args)?.as_str(),
-                    "u32" | "u64" | "i32" | "i64"
+                    self.operand(&mut a[0], args)?,
+                    Type::U32 | Type::U64 | Type::I32 | Type::I64
                 ) {
                     return Err((at, "wide expects a 32-bit or 64-bit integer".into()));
                 }
-                (operation, "i128".into())
+                (operation, Type::I128)
             }
             "empty-vec:" if let Some(ty) = annotation.take() => {
                 if !ty.valid(self.c) {
@@ -307,20 +307,18 @@ impl Checker<'_> {
             "@unpack" if a.len() == 1 => {
                 args.push(self.value(&mut a[0])?);
                 let row = &args[0].ty;
-                if !self.c.records.contains_key(row.as_str())
-                    || self.c.local_records.contains(row.as_str())
-                {
+                if self.c.record(row).is_none() || self.c.is_local(row) {
                     return Err((at, "expected a contract record".into()));
                 }
                 self.effects.insert(Effect::Trap(Trap::Decode));
-                (operation, "void".into())
+                (operation, Type::Void)
             }
             "exists:" | "read:" if a.len() == 1 => {
                 let target = self.read(&mut a[0], at)?;
                 let inner = target.storage().1.ty.clone();
                 args.push(target);
                 if op == "exists:" {
-                    (operation, "bool".into())
+                    (operation, Type::Bool)
                 } else {
                     if !inner.option_element(self.c) {
                         return Err((at, "unsupported option element".into()));
@@ -347,70 +345,70 @@ impl Checker<'_> {
                 let mut resolved = operation;
                 let t = match (op, args.as_slice()) {
                     ("vec:", [first, rest @ ..])
-                        if first.ty != "void" && rest.iter().all(|s| s.ty == first.ty) =>
+                        if first.ty != Type::Void && rest.iter().all(|s| s.ty == first.ty) =>
                     {
                         first.ty.clone().vector()
                     }
                     ("@len", [a])
-                        if a.ty == "Bytes" || a.ty.item().is_some() || a.ty.entries().is_some() =>
+                        if a.ty == Type::Bytes
+                            || a.ty.item().is_some()
+                            || a.ty.entries().is_some() =>
                     {
-                        "u32".into()
+                        Type::U32
                     }
                     ("@slice", [seq, start, end])
-                        if (seq.ty == "Bytes" || seq.ty.item().is_some())
-                            && start.ty == "u32"
-                            && end.ty == "u32" =>
+                        if (seq.ty == Type::Bytes || seq.ty.item().is_some())
+                            && start.ty == Type::U32
+                            && end.ty == Type::U32 =>
                     {
                         self.effects.insert(Effect::Trap(Trap::Bounds));
                         seq.ty.clone()
                     }
-                    ("@g1_add", [x, y])
-                        if x.ty == y.ty && matches!(x.ty.shape, Shape::Fixed(64 | 96)) =>
-                    {
+                    ("@g1_add", [x, y]) if x.ty == y.ty && matches!(x.ty, Type::Fixed(64 | 96)) => {
                         self.effects.insert(Effect::Trap(Trap::Host));
                         x.ty.clone()
                     }
                     ("@g1_mul", [x, scalar])
-                        if matches!(x.ty.shape, Shape::Fixed(64 | 96)) && scalar.ty == "u256" =>
+                        if matches!(x.ty, Type::Fixed(64 | 96)) && scalar.ty == Type::U256 =>
                     {
                         self.effects.insert(Effect::Trap(Trap::Host));
                         x.ty.clone()
                     }
-                    ("@g1_neg", [x]) if matches!(x.ty.shape, Shape::Fixed(64 | 96)) => {
+                    ("@g1_neg", [x]) if matches!(x.ty, Type::Fixed(64 | 96)) => {
                         self.effects.insert(Effect::Trap(Trap::Host));
                         x.ty.clone()
                     }
-                    ("@get", [base, index]) if index.ty == "u32" => {
+                    ("@get", [base, index]) if index.ty == Type::U32 => {
                         let (op, ty) = self.projection(&base.ty, index, at)?;
                         resolved = op;
                         ty
                     }
-                    ("@remove", [seq, index]) if seq.ty.item().is_some() && index.ty == "u32" => {
+                    ("@remove", [seq, index])
+                        if seq.ty.item().is_some() && index.ty == Type::U32 =>
+                    {
                         self.effects.insert(Effect::Trap(Trap::Bounds));
                         seq.ty.clone()
                     }
-                    ("@bytes", [a])
-                        if a.ty == "String" || matches!(a.ty.shape, Shape::Fixed(_)) =>
-                    {
-                        "Bytes".into()
+                    ("@bytes", [a]) if a.ty == Type::String || matches!(a.ty, Type::Fixed(_)) => {
+                        Type::Bytes
                     }
                     ("@host::deploy", [hash, salt, args])
-                        if hash.ty == "Bytes32"
-                            && salt.ty == "Bytes32"
-                            && (args.ty.item().is_some_and(|item| item == "Val")
-                                || matches!(args.ty.shape, Shape::Tuple(_))) =>
+                        if hash.ty == Type::Fixed(32)
+                            && salt.ty == Type::Fixed(32)
+                            && (args.ty.item().is_some_and(|item| *item == Type::Val)
+                                || matches!(args.ty, Type::Tuple(_))) =>
                     {
                         self.effects.insert(Effect::Deploy);
                         self.effects.insert(Effect::Env(Environment::SelfAddress));
-                        "Address".into()
+                        Type::Address
                     }
                     ("@verify_ed25519", [key, msg, sig])
-                        if key.ty == "Bytes32"
-                            && (msg.ty == "Bytes32" || msg.ty == "Bytes")
-                            && sig.ty == "Bytes64" =>
+                        if key.ty == Type::Fixed(32)
+                            && (msg.ty == Type::Fixed(32) || msg.ty == Type::Bytes)
+                            && sig.ty == Type::Fixed(64) =>
                     {
                         self.effects.insert(Effect::Trap(Trap::Signature));
-                        "void".into()
+                        Type::Void
                     }
                     _ => return Err((at, format!("invalid arguments for {op}"))),
                 };
@@ -440,7 +438,7 @@ impl Checker<'_> {
             }
             "@vec_set" if a.len() == 3 => {
                 let vector = self.operand(&mut a[0], args)?;
-                args.push(self.typed(&mut a[1], &"u32".into())?);
+                args.push(self.typed(&mut a[1], &Type::U32)?);
                 args.push(self.typed(
                     &mut a[2],
                     vector.item().ok_or((at, "expected vector".into()))?,
@@ -454,7 +452,7 @@ impl Checker<'_> {
                     && let Some((key, _)) = vector.entries()
                 {
                     args.push(self.typed(&mut a[1], key)?);
-                    return Ok(Some((Op::HasKey, "bool".into())));
+                    return Ok(Some((Op::HasKey, Type::Bool)));
                 }
                 args.push(self.typed(
                     &mut a[1],
@@ -463,9 +461,9 @@ impl Checker<'_> {
                 (
                     operation,
                     if op == "@contains" {
-                        "bool".into()
+                        Type::Bool
                     } else {
-                        Type::from("u32").optional()
+                        Type::U32.optional()
                     },
                 )
             }
@@ -503,11 +501,11 @@ impl Checker<'_> {
             context(&mut a[1], acc);
         }
         let vec = self.operand(&mut a[0], args)?;
-        let index = Type::from("u32");
+        let index = Type::U32;
         let elem = if op != "@fold" {
             expect(&vec, &index, at)?;
             None
-        } else if vec == "Bytes" {
+        } else if vec == Type::Bytes {
             Some(&index)
         } else {
             Some(vec.item().ok_or((at, "expected vector".into()))?)
@@ -515,7 +513,7 @@ impl Checker<'_> {
         let acc = self.operand(&mut a[1], args)?;
         for (i, callback) in a.iter_mut().enumerate().skip(2) {
             let predicate = i == 2 && op == "@repeat_while";
-            let expected = if predicate { &Type::from("bool") } else { &acc };
+            let expected = if predicate { &Type::Bool } else { &acc };
             let (id, step) = self
                 .c
                 .functions
@@ -576,7 +574,7 @@ impl Checker<'_> {
                     .collect::<Result<_>>()?;
                 (
                     Construct,
-                    Type::tuple(args.iter().map(|arg| arg.ty.clone()).collect()),
+                    Type::Tuple(args.iter().map(|arg| arg.ty.clone()).collect()),
                 )
             }
             _ if op.starts_with("call:") || op.starts_with("try:") => {
@@ -586,13 +584,13 @@ impl Checker<'_> {
                     .interfaces
                     .get(name)
                     .ok_or((at, format!("unknown interface method {name}")))?;
-                args.push(self.typed(&mut a[0], &"Address".into())?);
+                args.push(self.typed(&mut a[0], &Type::Address)?);
                 args.extend(self.args(&mut a[1..], &f.params, at)?);
                 if mode == "try" {
                     self.effects.insert(Effect::TryCall(name.into()));
-                    match f.output.as_str() {
-                        "void" => (TryCall(f.name.clone()), "Outcome".into()),
-                        t if super::types::integer(t) || matches!(t, "Address" | "bool") => {
+                    match &f.output {
+                        Type::Void => (TryCall(f.name.clone()), Type::Named("Outcome".into())),
+                        t if t.is_integer() || matches!(t, Type::Address | Type::Bool) => {
                             (TryCall(f.name.clone()), f.output.clone().optional())
                         }
                         _ => return Err((at, "unsupported recoverable result type".into())),
@@ -616,7 +614,7 @@ impl Checker<'_> {
             }
             _ if let Some(op) = Arithmetic::parse(op) => {
                 let t = self.operand(&mut a[0], args)?;
-                if !super::types::integer(t.as_str()) {
+                if !t.is_integer() {
                     return Err((at, "expected integer operands".into()));
                 }
                 args.push(self.typed(&mut a[1], &t)?);
@@ -626,7 +624,7 @@ impl Checker<'_> {
             _ if let Some(op) = Comparison::parse(op) => {
                 args.push(self.value(&mut a[0])?);
                 let t = &args[0].ty;
-                if (matches!(t.shape, Shape::Optional(_)) || t.as_str() == "Val")
+                if (matches!(t, Type::Optional(_)) || *t == Type::Val)
                     && !matches!(op, Comparison::Eq | Comparison::Ne)
                 {
                     return Err((
@@ -636,16 +634,16 @@ impl Checker<'_> {
                 }
                 let right = self.typed(&mut a[1], t)?;
                 args.push(right);
-                (Compare(op), "bool".into())
+                (Compare(op), Type::Bool)
             }
             _ if let Some(op) = super::Logic::parse(op) => {
                 for arg in a.iter_mut() {
-                    args.push(self.typed(arg, &"bool".into())?);
+                    args.push(self.typed(arg, &Type::Bool)?);
                 }
-                (Logic(op), "bool".into())
+                (Logic(op), Type::Bool)
             }
             "if:" => {
-                args.push(self.typed(&mut a[0], &"bool".into())?);
+                args.push(self.typed(&mut a[0], &Type::Bool)?);
                 let (first, other) = if a[1].op.starts_with("fail:") {
                     (2, 1)
                 } else {
@@ -661,14 +659,14 @@ impl Checker<'_> {
             "match:" => (Match, self.match_expr(at, a, args)?),
             _ if op.starts_with('.') => self.member(at, &op[1..], a, args)?,
             _ if op.starts_with('@') => self.named(at, &op[1..], a, args)?,
-            "true" | "false" => (Literal, "bool".into()),
+            "true" | "false" => (Literal, Type::Bool),
             _ if op.starts_with('\'') => {
                 if !valid_symbol(&op[1..op.len() - 1]) {
                     return Err((at, "invalid symbol".into()));
                 }
-                (Literal, "Symbol".into())
+                (Literal, Type::Symbol)
             }
-            _ if op.starts_with('"') => (Literal, "String".into()),
+            _ if op.starts_with('"') => (Literal, Type::String),
             _ if let Some(ty) = integer_literal(op, at)? => (Literal, ty),
             _ => {
                 let (id, ty) = self
@@ -702,11 +700,11 @@ impl Checker<'_> {
                 .position(|n| n == &arm.op)
                 .ok_or((arm.at, "unknown or repeated variant".into()))?;
             variants.remove(i);
-            let fields = match (&t.shape, self.c.schemas.get(t.as_str())) {
+            let fields = match (&t, self.c.schema(&t)) {
                 (_, Some(Schema::Union(cases))) => {
                     cases.iter().find(|(n, _)| n == &arm.op).unwrap().1.clone()
                 }
-                (Shape::Optional(inner), _) if arm.op == "Some" => {
+                (Type::Optional(inner), _) if arm.op == "Some" => {
                     vec![(**inner).clone()]
                 }
                 _ => vec![],
@@ -759,7 +757,7 @@ impl Checker<'_> {
                 None => self.typed(&mut arm.args[0], &result)?,
             };
             bound.insert(0, value);
-            let discriminant = match self.c.schemas.get(t.as_str()) {
+            let discriminant = match self.c.schema(&t) {
                 Some(Schema::Numeric(cases)) => {
                     Some(cases.iter().find(|(name, _)| *name == arm.op).unwrap().1)
                 }
@@ -812,18 +810,19 @@ impl Checker<'_> {
             }
         } else {
             let t = self.operand(base, args)?;
-            if field == "length" && (t.item().is_some() || t.entries().is_some() || t == "Bytes") {
-                return Ok((Builtin(Op::Len), "u32".into()));
+            if field == "length"
+                && (t.item().is_some() || t.entries().is_some() || t == Type::Bytes)
+            {
+                return Ok((Builtin(Op::Len), Type::U32));
             }
             let (index, (_, field_ty)) = self
                 .c
-                .records
-                .get(t.as_str())
+                .record(&t)
                 .and_then(|fs| fs.iter().enumerate().find(|(_, (n, _))| n == field))
                 .ok_or((at, "unknown field".into()))?;
             return Ok((Field(index), field_ty.clone()));
         }
-        let ty = Type::from(base.op.as_str());
+        let ty = Type::Named(base.op.clone());
         args.insert(
             0,
             Expr::new(base.at, &base.op, TypeName, ty.clone(), vec![]),
@@ -847,7 +846,7 @@ impl Checker<'_> {
                     .and_then(|v| v.op.strip_prefix(".."))
                     .map(str::to_owned);
                 if let Some(base) = &base {
-                    if self.locals.get(base).map(|(_, ty)| ty.as_str()) != Some(n) {
+                    if self.locals.get(base).and_then(|(_, ty)| ty.name()) != Some(n) {
                         return Err((at, "record update requires a local of the same type".into()));
                     }
                     values.pop();
@@ -877,7 +876,7 @@ impl Checker<'_> {
                 }
             }
             *args = self.args(a, fields, at)?;
-            (Construct, n.into())
+            (Construct, Type::Named(n.into()))
         } else if let Some(Schema::Tuple(fields)) = self.c.schemas.get(n) {
             if fields.len() != a.len() {
                 return Err((at, "wrong tuple field count".into()));
@@ -885,7 +884,7 @@ impl Checker<'_> {
             for (arg, field) in a.iter_mut().zip(fields) {
                 args.push(self.typed(arg, field)?);
             }
-            (Construct, n.into())
+            (Construct, Type::Named(n.into()))
         } else {
             let (id, f) = self
                 .c

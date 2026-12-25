@@ -2,7 +2,7 @@
 //! digits and a signed extension word (0 or -1), all stored in i64s.
 //! Keep a symmetric range so negation and absolute value are always exact.
 //! No division, trapping instructions or assumptions in the arithmetic.
-use super::{I, RuleBuilder, ValSort, ValType};
+use super::{I, RuleBuilder, Type, ValSort, ValType};
 
 const MASK: i64 = u32::MAX as i64;
 type Words = [u32; 5]; // WASM local indices
@@ -104,17 +104,11 @@ impl RuleBuilder<'_> {
         }
     }
 
-    pub(super) fn integer_fits(&mut self, ty: &str) -> Option<()> {
-        let (signed, bits) = match ty {
-            "u32" => (false, 32),
-            "i32" => (true, 32),
-            "u64" => (false, 64),
-            "i64" => (true, 64),
-            "i128" => (true, 128),
-            _ => return None,
-        };
+    pub(super) fn integer_fits(&mut self, ty: &Type) -> Option<()> {
+        let signed = ty.is_signed();
+        let magnitude_bits = ty.integer_bits()? - usize::from(signed);
+        let end = 1u128.checked_shl(magnitude_bits as u32)?;
         let x = self.pop_integer();
-        let end = 1u128 << (bits - i32::from(signed));
         self.push_integer(signed, if signed { end } else { 0 });
         let min = self.pop_integer();
         self.compare(min, x, "<=");

@@ -104,8 +104,8 @@ impl Lower<'_> {
             self.seq([I::LocalSet(p.lo), I::End]);
         }
         // Exactly one operation; see `native_op`.
-        let has = |k: &str| self.arithmetic.contains_key(k);
-        let (add, sub, mul) = (has("i128+"), has("i128-"), has("i128*"));
+        let [add, sub, mul] =
+            [Arithmetic::Add, Arithmetic::Sub, Arithmetic::Mul].map(|op| self.arithmetic.uses(op));
         if add {
             self.combine(a, b, r, true);
             self.less_unsigned(r, a);
@@ -461,22 +461,22 @@ impl Lower<'_> {
         self.unpack_signed(0, a);
         self.unpack_signed(1, b);
         self.push(I::Block(BlockType::Empty));
-        for (op, key) in [(b'+', "i128+"), (b'-', "i128-")] {
-            if !self.arithmetic.contains_key(key) {
+        for op in [Arithmetic::Add, Arithmetic::Sub] {
+            if !self.arithmetic.uses(op) {
                 continue;
             }
-            let only = self.arithmetic.contains_key("single");
+            let only = self.arithmetic.helper_signed.is_some();
             if !only {
-                self.opcode(op);
+                self.opcode(op as u8);
                 self.push(I::If(BlockType::Empty));
             }
-            self.combine(a, b, r, op == b'+');
+            self.combine(a, b, r, op == Arithmetic::Add);
             self.seq([
                 I::LocalGet(a.hi),
                 I::LocalGet(r.hi),
                 I::I64Xor,
                 I::LocalGet(b.hi),
-                I::LocalGet(if op == b'+' { r.hi } else { a.hi }),
+                I::LocalGet(if op == Arithmetic::Add { r.hi } else { a.hi }),
                 I::I64Xor,
                 I::I64And,
                 I::I64Const(0),
@@ -487,7 +487,8 @@ impl Lower<'_> {
                 self.seq([I::Br(1), I::End]);
             }
         }
-        let [mul, div, rem] = ["i128*", "i128/", "i128%"].map(|k| self.arithmetic.contains_key(k));
+        let [mul, div, rem] =
+            [Arithmetic::Mul, Arithmetic::Div, Arithmetic::Rem].map(|op| self.arithmetic.uses(op));
         if mul || div || rem {
             self.signed_product_or_quotient(a, b, r, mul, div || rem);
         }
@@ -503,8 +504,8 @@ impl Lower<'_> {
             I::I64Xor,
             I::LocalSet(sign),
         ]);
-        if self.arithmetic.contains_key("i128%") {
-            if !self.arithmetic.contains_key("i128/") {
+        if self.arithmetic.uses(Arithmetic::Rem) {
+            if !self.arithmetic.uses(Arithmetic::Div) {
                 self.seq([I::LocalGet(a.hi), I::LocalSet(sign)]);
             } else {
                 self.opcode(b'%');
@@ -679,8 +680,8 @@ impl Lower<'_> {
 
     fn divide_magnitudes(&mut self, a: Pair, b: Pair, r: Pair) {
         self.check_divisor(b, false);
-        let div = self.arithmetic.contains_key("i128/");
-        let rem = self.arithmetic.contains_key("i128%");
+        let div = self.arithmetic.uses(Arithmetic::Div);
+        let rem = self.arithmetic.uses(Arithmetic::Rem);
         self.seq([
             I::LocalGet(a.hi),
             I::LocalGet(b.hi),
@@ -922,9 +923,15 @@ impl Lower<'_> {
             I::I64Eqz,
             I::If(BlockType::Empty),
         ]);
-        if !product && self.arithmetic.get("i128/").is_some_and(|&n| n >= 8) {
+        if !product
+            && self
+                .arithmetic
+                .wide
+                .get(&(Arithmetic::Div, true))
+                .is_some_and(|&n| n >= 8)
+        {
             // The former shared immediate division trapped in WASM.
-            if self.arithmetic.contains_key("single") && !self.arithmetic.contains_key("i128%") {
+            if self.arithmetic.helper_signed.is_some() && !self.arithmetic.uses(Arithmetic::Rem) {
                 self.seq([I::LocalGet(0), I::I64Const(64), I::I64And, I::I64Eqz]);
             } else {
                 self.opcode(b'/');
@@ -938,7 +945,7 @@ impl Lower<'_> {
             }
             self.push(I::BrIf(0));
         }
-        if self.arithmetic.contains_key("unsigned") {
+        if self.arithmetic.helper_signed == Some(false) {
             self.seq([I::I64Const(12), I::I64Const(268)]);
             self.host("u256_sub");
         } else {

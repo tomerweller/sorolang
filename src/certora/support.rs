@@ -2,7 +2,7 @@
 use super::compile::{RuleBuilder, literal, val_sort};
 use crate::{
     guarantees::{Claim, ClaimKind},
-    ir::{Contract, integer},
+    ir::{Contract, Type},
     spec::Term,
     syntax::{Storage, StorageClass, StorageKey},
 };
@@ -35,8 +35,8 @@ limits! {
 
 pub(crate) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
 
-pub(crate) fn unsupported_integer(ty: &str) -> bool {
-    integer(ty) && val_sort(ty).is_none()
+pub(crate) fn unsupported_integer(ty: &Type) -> bool {
+    ty.is_integer() && val_sort(ty).is_none()
 }
 
 pub(crate) fn uses_result(t: &Term) -> bool {
@@ -55,8 +55,8 @@ pub(crate) fn uses_result(t: &Term) -> bool {
 
 pub(crate) fn method_support(
     c: &Contract,
-    params: &[(String, String)],
-    output: &str,
+    params: &[(String, Type)],
+    output: &Type,
     claim: &Claim,
 ) -> std::result::Result<(), &'static str> {
     if params.iter().any(|(_, ty)| unsupported_integer(ty))
@@ -68,7 +68,7 @@ pub(crate) fn method_support(
     match &claim.kind {
         ClaimKind::Predicate(t) => term_support(c, t),
         ClaimKind::Fits { ty, expr } => {
-            if !matches!(ty.as_str(), "u32" | "i32" | "u64" | "i64" | "i128") {
+            if !ty.is_integer() || val_sort(ty).is_none() {
                 return Err(WIDE_ABI);
             }
             term_support(c, expr)
@@ -87,7 +87,7 @@ pub(crate) fn method_support(
         ClaimKind::Unchanged { field, except } => {
             let st = c.storage.get(field).ok_or("unknown storage field")?;
             key_shape_support(st)?;
-            if st.indices.len() > 1 || (st.indices.len() == 1 && st.indices[0] != "Address") {
+            if !matches!(st.indices.as_slice(), [] | [Type::Address]) {
                 return Err("only unindexed or Address-indexed unchanged checks supported");
             }
             if let Some(ex) = except {
@@ -243,7 +243,7 @@ fn term_support_inner(
             {
                 storage_key_support(c, name, keys)?;
                 let st = c.storage.get(name).ok_or("unknown storage field")?;
-                if st.ty != "Address" {
+                if st.ty != Type::Address {
                     return Err("authorized principal storage field must be Address");
                 }
                 return Ok(());

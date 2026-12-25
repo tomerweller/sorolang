@@ -36,8 +36,7 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
 mod local;
 pub(crate) use local::infer as infer_local;
 mod types;
-pub use types::{Shape, Type};
-pub use types::{builtin_type, integer};
+pub use types::Type;
 pub(crate) use types::{reserved, source_name};
 
 mod body;
@@ -149,12 +148,22 @@ impl Contract {
     pub fn doc(&self, key: &str) -> Doc {
         self.docs.get(key).cloned().unwrap_or_default()
     }
+    pub(crate) fn record(&self, ty: &Type) -> Option<&[(String, Type)]> {
+        self.records.get(ty.name()?).map(Vec::as_slice)
+    }
+    pub(crate) fn schema(&self, ty: &Type) -> Option<&Schema> {
+        self.schemas.get(ty.name()?)
+    }
+    fn is_local(&self, ty: &Type) -> bool {
+        ty.name()
+            .is_some_and(|name| self.local_records.contains(name))
+    }
     // Matching inspects the leading symbol without binding the payload.
     pub fn variants(&self, ty: &Type) -> Option<Vec<String>> {
-        if matches!(ty.shape, Shape::Optional(_)) {
+        if matches!(ty, Type::Optional(_)) {
             return Some(vec!["Some".into(), "None".into()]);
         }
-        let name = ty.as_str();
+        let name = ty.name()?;
         match self.schemas.get(name) {
             Some(Schema::Numeric(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
             Some(Schema::Union(cases)) => Some(cases.iter().map(|(n, _)| n.clone()).collect()),
@@ -271,7 +280,7 @@ impl Checker<'_> {
     }
     fn value(&mut self, e: &mut syntax::Expr) -> Result<Expr> {
         let value = self.expr(e)?;
-        if value.ty == "void" {
+        if value.ty == Type::Void {
             return Err((e.at, "void is not a value".into()));
         }
         Ok(value)
@@ -289,7 +298,7 @@ impl Checker<'_> {
                 && (self.c.constants.contains_key(n) || self.c.storage.contains_key(n)))
     }
     fn typed(&mut self, e: &mut syntax::Expr, want: &Type) -> Result<Expr> {
-        if want == "Val" && e.op == "unit" {
+        if *want == Type::Val && e.op == "unit" {
             e.op = "@interop::void_val".into()
         }
         native::context(e, want);
@@ -320,7 +329,13 @@ impl Checker<'_> {
         args.splice(
             ..0,
             event.prefix.iter().map(|symbol| {
-                Expr::new(at, format!("'{symbol}'"), Kind::Literal, "Symbol", vec![])
+                Expr::new(
+                    at,
+                    format!("'{symbol}'"),
+                    Kind::Literal,
+                    Type::Symbol,
+                    vec![],
+                )
             }),
         );
         let (op, kind, ty) = match event.format {
@@ -329,29 +344,29 @@ impl Checker<'_> {
                     args.push(value);
                     return Ok(args);
                 }
-                ("unit".into(), Kind::Builtin(Op::Unit), "Unit".into())
+                ("unit".into(), Kind::Builtin(Op::Unit), Type::Unit)
             }
             EventFormat::Map if data.is_empty() => (
                 "empty-map:".into(),
                 Kind::Builtin(Op::EmptyMap),
-                Type::map("Symbol".into(), "Val".into()),
+                Type::map(Type::Symbol, Type::Val),
             ),
             EventFormat::Map => (
                 format!("@$event_{name}"),
                 Kind::Construct,
-                Type::named(format!("$event_{name}")),
+                Type::Named(format!("$event_{name}")),
             ),
             EventFormat::Vec if data.is_empty() => (
                 "empty-vec:".into(),
                 Kind::Builtin(Op::EmptyVec),
-                Type::from("Val").vector(),
+                Type::Val.vector(),
             ),
             EventFormat::Vec => {
                 let fields = event.fields[event.topics..]
                     .iter()
                     .map(|(_, t)| t.clone())
                     .collect::<Vec<_>>();
-                ("tuple:".into(), Kind::Construct, Type::tuple(fields))
+                ("tuple:".into(), Kind::Construct, Type::Tuple(fields))
             }
         };
         args.push(Expr::new(at, op, kind, ty, data));
@@ -382,7 +397,7 @@ impl Checker<'_> {
                 then_body,
                 else_body,
             } => {
-                let condition = self.typed(&mut condition, &"bool".into())?;
+                let condition = self.typed(&mut condition, &Type::Bool)?;
                 let locals = self.locals.clone();
                 let (then_body, yes) = self.block(then_body, f)?;
                 let else_body = if let Some(otherwise) = else_body {
@@ -413,7 +428,7 @@ impl Checker<'_> {
                 } else {
                     self.expr(&mut value)?
                 };
-                if value.ty == "void" {
+                if value.ty == Type::Void {
                     return Err((at, "cannot bind void; use a statement".into()));
                 }
                 self.bind(&name, value.ty.clone(), at)?;
@@ -424,7 +439,7 @@ impl Checker<'_> {
                 }
             }
             Discard(mut value) => Discard(self.expr(&mut value)?),
-            Do(mut value) => Do(self.typed(&mut value, &"void".into())?),
+            Do(mut value) => Do(self.typed(&mut value, &Type::Void)?),
             Return(mut value) => {
                 if f.name == "__constructor" {
                     return Err((at, "constructors cannot return early".into()));
@@ -474,8 +489,8 @@ impl Checker<'_> {
                     (Some(StorageRef { name, slot }), keys)
                 };
                 let ttl = [
-                    self.typed(&mut ttl[0], &"u32".into())?,
-                    self.typed(&mut ttl[1], &"u32".into())?,
+                    self.typed(&mut ttl[0], &Type::U32)?,
+                    self.typed(&mut ttl[1], &Type::U32)?,
                 ];
                 Extend { target, keys, ttl }
             }
@@ -494,7 +509,7 @@ impl Checker<'_> {
                 mut condition,
                 error,
             } => {
-                let condition = self.typed(&mut condition, &"bool".into())?;
+                let condition = self.typed(&mut condition, &Type::Bool)?;
                 self.error(&error, at)?;
                 Check { condition, error }
             }
@@ -502,7 +517,7 @@ impl Checker<'_> {
                 mut principal,
                 scope,
             } => {
-                let principal = self.typed(&mut principal, &"Address".into())?;
+                let principal = self.typed(&mut principal, &Type::Address)?;
                 let scope = if let Some(scope) = scope {
                     let mut args = Vec::with_capacity(scope.len());
                     for mut arg in scope {
@@ -599,7 +614,7 @@ pub fn check(source: syntax::Contract) -> Result<Typed> {
     for f in c.interfaces.values() {
         if f.params.len() > 32
             || f.params.iter().any(|(_, t)| !valid(t))
-            || f.output != "void" && !valid(&f.output)
+            || f.output != Type::Void && !valid(&f.output)
         {
             return Err((f.at, "invalid interface signature".into()));
         }
@@ -625,12 +640,11 @@ pub fn check(source: syntax::Contract) -> Result<Typed> {
         if f.name == "__check_auth"
             && (!f.public
                 || f.params.len() != 3
-                || f.params[0].1 != "Bytes32"
-                || !f.params[2]
-                    .1
-                    .item()
-                    .is_some_and(|t| t == "Val" || c.has_auth_context && t == "Context")
-                || !(f.output == "void" || f.output == "Unit" && f.throws.is_some()))
+                || f.params[0].1 != Type::Fixed(32)
+                || !f.params[2].1.item().is_some_and(|t| {
+                    *t == Type::Val || c.has_auth_context && t.name() == Some("Context")
+                })
+                || !(f.output == Type::Void || f.output == Type::Unit && f.throws.is_some()))
         {
             return Err((
                 f.at,
@@ -643,7 +657,7 @@ pub fn check(source: syntax::Contract) -> Result<Typed> {
             (reserved(n) && n != "auth")
                 || (!f.imported && (c.constants.contains_key(n) || c.storage.contains_key(n)))
                 || !valid(t)
-        }) || f.output != "void" && !valid(&f.output)
+        }) || f.output != Type::Void && !valid(&f.output)
         {
             return Err((f.at, "invalid signature or shadowed storage".into()));
         }
@@ -660,7 +674,7 @@ pub fn check(source: syntax::Contract) -> Result<Typed> {
             calls: Set::new(),
         };
         let (body, done) = checker.block(source, f)?;
-        if !done && f.output != "void" {
+        if !done && f.output != Type::Void {
             return Err((f.at, "missing return".into()));
         }
         if f.view

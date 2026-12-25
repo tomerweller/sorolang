@@ -1,5 +1,4 @@
 use super::*;
-use crate::ir::{Shape, Type, integer};
 use num_bigint::BigInt;
 
 // Edge rows are deterministic, followed by seeded full-width and small values.
@@ -7,18 +6,18 @@ pub(super) fn bits(seed: u64, row: usize, column: usize) -> [u8; 32] {
     Sha256::digest(format!("soro-v1:{seed}:{row}:{column}")).into()
 }
 
-pub(super) fn number(t: &str, n: &BigInt) -> Result<ScVal> {
+pub(super) fn number(t: &Type, n: &BigInt) -> Result<ScVal> {
     let b = n.to_string();
     Ok(match t {
-        "u32" => ScVal::U32(b.parse().map_err(err)?),
-        "i32" => ScVal::I32(b.parse().map_err(err)?),
-        "u64" => ScVal::U64(b.parse().map_err(err)?),
-        "i64" => ScVal::I64(b.parse().map_err(err)?),
-        "i128" | "u128" | "i256" | "u256" => {
+        Type::U32 => ScVal::U32(b.parse().map_err(err)?),
+        Type::I32 => ScVal::I32(b.parse().map_err(err)?),
+        Type::U64 => ScVal::U64(b.parse().map_err(err)?),
+        Type::I64 => ScVal::I64(b.parse().map_err(err)?),
+        Type::I128 | Type::U128 | Type::I256 | Type::U256 => {
             let mut data = match t {
-                "i128" => ScVal::I128(Default::default()),
-                "u128" => ScVal::U128(Default::default()),
-                "i256" => ScVal::I256(Default::default()),
+                Type::I128 => ScVal::I128(Default::default()),
+                Type::U128 => ScVal::U128(Default::default()),
+                Type::I256 => ScVal::I256(Default::default()),
                 _ => ScVal::U256(Default::default()),
             }
             .to_xdr(Limits::none())
@@ -59,14 +58,13 @@ pub(super) fn args(
 }
 fn sample(
     c: &crate::ir::Contract,
-    ty: &Type,
+    t: &Type,
     seed: u64,
     row: usize,
     col: usize,
     depth: u8,
     remaining: &mut usize,
 ) -> Result<ScVal> {
-    let t = ty.as_str();
     if depth > 8 || *remaining == 0 {
         return Err("generator shape limit".into());
     }
@@ -83,9 +81,8 @@ fn sample(
             remaining,
         )
     };
-    if integer(t) {
-        let width: usize = t[1..].parse().map_err(err)?;
-        let signed = t.starts_with('i');
+    if let Some(width) = t.integer_bits() {
+        let signed = t.is_signed();
         let max: BigInt = (BigInt::from(1) << (width - usize::from(signed))) - 1;
         let min = if signed {
             -(&max + BigInt::from(1))
@@ -111,43 +108,37 @@ fn sample(
         _ => bytes[1] as usize % 5,
     };
     Ok(match t {
-        "bool" => ScVal::Bool(match row {
+        Type::Bool => ScVal::Bool(match row {
             0 => false,
             1 => true,
             _ => bytes[0] % 2 == 1,
         }),
-        "Address" | "MuxedAddress" => address(&addr(match row {
+        Type::Address | Type::MuxedAddress => address(&addr(match row {
             0 => 1,
             1 => 1 + (col % 4) as u8,
             _ => 1 + bytes[2] % 4,
         })),
-        "String" => ScVal::String(ScString("soro"[..len].try_into().map_err(err)?)),
-        "Symbol" => symbol(if row == 0 { "A" } else { "token" })?,
-        "Bytes" => ScVal::Bytes(bytes[..len].to_vec().try_into().map_err(err)?),
-        "Val" => ScVal::U32(bytes[1].into()),
-        "Unit" => ScVal::Void,
-        _ if let Shape::Fixed(n) = ty.shape
-            && n <= 65536 =>
-        {
-            ScVal::Bytes(
-                (0..n as usize)
-                    .map(|i| bytes[i % 32])
-                    .collect::<Vec<_>>()
-                    .try_into()
-                    .map_err(err)?,
-            )
-        }
-        _ if let Shape::Optional(ty) = &ty.shape => {
+        Type::String => ScVal::String(ScString("soro"[..len].try_into().map_err(err)?)),
+        Type::Symbol => symbol(if row == 0 { "A" } else { "token" })?,
+        Type::Bytes => ScVal::Bytes(bytes[..len].to_vec().try_into().map_err(err)?),
+        Type::Val => ScVal::U32(bytes[1].into()),
+        Type::Unit => ScVal::Void,
+        Type::Fixed(n) if *n <= 65536 => ScVal::Bytes(
+            (0..*n as usize)
+                .map(|i| bytes[i % 32])
+                .collect::<Vec<_>>()
+                .try_into()
+                .map_err(err)?,
+        ),
+        Type::Optional(ty) => {
             if row == 0 {
                 ScVal::Void
             } else {
                 next(ty, 0)?
             }
         }
-        _ if let Shape::Vector(ty) = &ty.shape => {
-            vector((0..len).map(|i| next(ty, i)).collect::<Result<_>>()?)?
-        }
-        _ if let Shape::Map(k, v) = &ty.shape => {
+        Type::Vector(ty) => vector((0..len).map(|i| next(ty, i)).collect::<Result<_>>()?)?,
+        Type::Map(k, v) => {
             let mut pairs = BTreeMap::new();
             for i in 0..len {
                 pairs.insert(next(k, i * 2)?, next(v, i * 2 + 1)?);
@@ -161,14 +152,14 @@ fn sample(
                     .map_err(err)?,
             ))
         }
-        _ if let Shape::Tuple(fields) = &ty.shape => vector(
+        Type::Tuple(fields) => vector(
             fields
                 .iter()
                 .enumerate()
                 .map(|(i, x)| next(x, i))
                 .collect::<Result<_>>()?,
         )?,
-        _ if let Some(fields) = c.records.get(t) => {
+        Type::Named(t) if let Some(fields) = c.records.get(t) => {
             let mut entries = vec![];
             for (i, (n, ty)) in fields.iter().enumerate() {
                 entries.push(ScMapEntry {
@@ -179,12 +170,13 @@ fn sample(
             entries.sort_by(|a, b| a.key.cmp(&b.key));
             ScVal::Map(Some(entries.try_into().map_err(err)?))
         }
-        _ if let Some(tags) = c.enums.get(t)
-            && !tags.is_empty() =>
+        Type::Named(t)
+            if let Some(tags) = c.enums.get(t)
+                && !tags.is_empty() =>
         {
             vector(vec![symbol(&tags[row % tags.len()])?])?
         }
-        _ if let Some(schema) = c.schemas.get(t) => match schema {
+        Type::Named(t) if let Some(schema) = c.schemas.get(t) => match schema {
             syntax::Schema::Tuple(xs) => vector(
                 xs.iter()
                     .enumerate()

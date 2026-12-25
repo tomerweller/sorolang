@@ -433,8 +433,8 @@ impl Test<'_> {
             {
                 return Err(format!("invalid arguments for {name}"));
             }
-            let ty = if f.output == "void" {
-                unit = "Unit".into();
+            let ty = if f.output == Type::Void {
+                unit = Type::Unit;
                 &unit
             } else {
                 &f.output

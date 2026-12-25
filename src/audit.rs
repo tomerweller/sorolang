@@ -1,7 +1,7 @@
 //! The checked call graph supplies the conservative effect set. A separate,
 //! bounded traversal explains individual sites; it never certifies authority.
 use crate::{
-    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Typed},
+    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Type, Typed},
     syntax::{StmtKind, StorageClass},
 };
 use std::{
@@ -173,7 +173,7 @@ impl Review<'_> {
             Kind::Field(index) => format!(
                 "{}.{}",
                 args[0],
-                self.ir.contract.records[e.args[0].ty.as_str()][index].0
+                self.ir.contract.record(&e.args[0].ty).unwrap()[index].0
             ),
             Kind::Require => args[0].clone(),
             Kind::Builtin(Op::AuthorizeCalls | Op::DelegateAuth) => {
@@ -404,7 +404,7 @@ impl Review<'_> {
                     }
                     let storage = &target.slot;
                     if !init
-                        && storage.ty == "Address"
+                        && storage.ty == Type::Address
                         && matches!(
                             storage.path.rsplit('.').next(),
                             Some("admin" | "owner" | "next_owner")
@@ -609,7 +609,7 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
             st.path,
             st.indices
                 .iter()
-                .map(|ty| ty.as_str())
+                .map(Type::to_string)
                 .collect::<Vec<_>>()
                 .join(", "),
             st.ty,
@@ -623,7 +623,7 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
             writers.join(", ")
         )
         .unwrap();
-        if st.class == StorageClass::Temporary && st.ty == "Address" {
+        if st.class == StorageClass::Temporary && st.ty == Type::Address {
             writeln!(
                 out,
                 "  review temporary-authority: check behavior after expiry"

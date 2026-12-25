@@ -711,7 +711,7 @@ const MAX_TYPE_DEPTH: u8 = 8;
 // The parser bounds recursion, but inferred types can also grow across
 // statements. In particular, (x, x) doubles the expanded type of x.
 pub fn check_type_limits(ty: &Type, at: usize) -> Result<()> {
-    if ty.len() > 4096 {
+    if ty.expanded_len() > 4096 {
         return Err((at, "expanded type exceeds 4096 bytes".into()));
     }
     if ty.depth() > MAX_TYPE_DEPTH {
@@ -842,12 +842,11 @@ impl<'a> Parser<'a> {
                     break;
                 }
             }
-            Type::tuple(fields)
+            Type::Tuple(fields)
         } else {
             let at = self.at();
             let name = self.udt_name()?;
             match name.as_str() {
-                "Any" => "Val".into(),
                 "Val" => return Err((at, "use `Any` for a dynamic value".into())),
                 "Map" | "Vec" | "Option" | "Tuple" => {
                     return Err((
@@ -855,7 +854,7 @@ impl<'a> Parser<'a> {
                         "use `[K: V]`, `[T]`, `T?` or `(A, B)` for collection types".into(),
                     ));
                 }
-                _ => Type::named(name),
+                _ => Type::builtin(&name).unwrap_or(Type::Named(name)),
             }
         };
         Ok(if self.eat("?") { ty.optional() } else { ty })
@@ -1097,7 +1096,7 @@ impl<'a> Parser<'a> {
                         op: "empty-map:".into(),
                         args: vec![],
                         at,
-                        annotation: Some(Box::new(Type::map("Symbol".into(), "Val".into()))),
+                        annotation: Some(Box::new(Type::map(Type::Symbol, Type::Val))),
                     });
                 }
                 self.need(")")?;

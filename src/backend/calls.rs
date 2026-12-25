@@ -2,7 +2,7 @@ use super::*;
 
 impl Lower<'_> {
     pub(super) fn invoke(&mut self, e: &Expr, immediate_match: bool) -> Result<()> {
-        use crate::ir::{Kind, Shape};
+        use crate::ir::Kind;
         let (Kind::Call(method) | Kind::TryCall(method)) = &e.kind else {
             unreachable!("expected an interface call")
         };
@@ -20,7 +20,7 @@ impl Lower<'_> {
         // A successful non-void result for a void interface is NOT a failed child.
         self.host("try_call");
         self.push(I::LocalSet(result));
-        if let Shape::Optional(result_ty) = &e.ty.shape {
+        if let Type::Optional(result_ty) = &e.ty {
             // A failed sub-invocation is None. A successful call with the
             // wrong return type must trap, not silently take the fallback.
             self.seq([

@@ -1,6 +1,6 @@
 use crate::{
     Result,
-    ir::{Arithmetic, Comparison, Contract, Expr, Func, FuncId, LocalId, Logic, Shape, Stmt, Type},
+    ir::{Arithmetic, Comparison, Contract, Expr, Func, FuncId, LocalId, Logic, Stmt, Type},
     syntax::*,
 };
 use soroban_env_common::{meta, xdr::*};
@@ -49,7 +49,7 @@ enum Conversion {
     Word64(Arithmetic, bool),
     NativeSigned,
     /// One checked operation, signed or not, on 128-bit values.
-    Native(u8, bool),
+    Native(Arithmetic, bool),
     /// Division or remainder, chosen by a third argument.
     Divide(bool),
     StringToBytes,
@@ -74,6 +74,31 @@ struct Memory {
     required: bool,
 }
 
+#[derive(Clone, Default)]
+struct OperationCounts {
+    wide: BTreeMap<(Arithmetic, bool), usize>,
+    products: usize,
+    buffered: bool,
+    hot: bool,
+    // A specialized helper sees only the operations it implements.
+    helper_signed: Option<bool>,
+}
+
+impl OperationCounts {
+    fn uses(&self, op: Arithmetic) -> bool {
+        self.wide
+            .contains_key(&(op, self.helper_signed.unwrap_or(true)))
+    }
+
+    fn helper(&self, signed: bool, ops: &[Arithmetic]) -> Self {
+        let mut only = self.clone();
+        only.helper_signed = Some(signed);
+        only.wide
+            .retain(|(op, sign), _| *sign == signed && ops.contains(op));
+        only
+    }
+}
+
 struct Lower<'a> {
     protocol: u32,
     contract: &'a Contract,
@@ -88,7 +113,7 @@ struct Lower<'a> {
     literals: &'a mut Vec<u8>,
     memory: &'a mut Memory,
     records: &'a BTreeMap<String, usize>,
-    arithmetic: &'a BTreeMap<String, usize>,
+    arithmetic: &'a OperationCounts,
     /// Reachable from a loop body: prefer speed to size.
     hot: bool,
     choices: Choices,
@@ -173,9 +198,8 @@ impl Lower<'_> {
         self.seq([I::If(BlockType::Empty), I::Unreachable, I::End])
     }
     fn validate(&mut self, ty: &Type) {
-        let t = ty.as_str();
-        match t {
-            _ if let Shape::Optional(inner) = &ty.shape => {
+        match ty {
+            Type::Optional(inner) => {
                 let tmp = self.slot();
                 self.seq([
                     I::LocalTee(tmp),
@@ -188,29 +212,29 @@ impl Lower<'_> {
                 self.push(I::End);
                 return;
             }
-            _ if matches!(ty.shape, Shape::Map(..)) => self.tags(76, 76),
-            "Bytes" => self.tags(72, 72),
-            "Val" => {
+            Type::Map(..) => self.tags(76, 76),
+            Type::Bytes => self.tags(72, 72),
+            Type::Val => {
                 self.push(I::Drop);
                 return;
             }
-            "i32" => self.seq([I::I32WrapI64, I::I32Const(5), I::I32Ne]),
-            "u64" => self.tags(6, 64),
-            "Unit" => self.seq([I::I64Const(2), I::I64Ne]),
-            _ if matches!(ty.shape, Shape::Tuple(_) | Shape::Vector(_)) => self.tags(75, 75),
-            _ if let Shape::Fixed(n) = ty.shape => {
+            Type::I32 => self.seq([I::I32WrapI64, I::I32Const(5), I::I32Ne]),
+            Type::U64 => self.tags(6, 64),
+            Type::Unit | Type::Void => self.seq([I::I64Const(2), I::I64Ne]),
+            Type::Tuple(_) | Type::Vector(_) => self.tags(75, 75),
+            Type::Fixed(n) => {
                 self.host("bytes_len");
-                self.seq([I::I64Const(((n as i64) << 32) | 4), I::I64Ne])
+                self.seq([I::I64Const(((*n as i64) << 32) | 4), I::I64Ne])
             }
-            "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
-            "bool" => self.seq([I::I64Const(1), I::I64GtU]),
-            "i128" => self.tags(11, 69),
-            "u256" => self.tags(12, 70),
-            "i256" => self.tags(13, 71),
-            "i64" => self.tags(7, 65),
-            "u128" => self.tags(10, 68),
-            _ if self.contract.schemas.contains_key(t) => match &self.contract.schemas[t] {
-                Schema::Numeric(cases) => {
+            Type::U32 => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
+            Type::Bool => self.seq([I::I64Const(1), I::I64GtU]),
+            Type::I128 => self.tags(11, 69),
+            Type::U256 => self.tags(12, 70),
+            Type::I256 => self.tags(13, 71),
+            Type::I64 => self.tags(7, 65),
+            Type::U128 => self.tags(10, 68),
+            Type::Named(name) => match self.contract.schemas.get(name) {
+                Some(Schema::Numeric(cases)) => {
                     let slot = self.slot();
                     self.push(I::LocalSet(slot));
                     for (i, (_, value)) in cases.iter().enumerate() {
@@ -224,16 +248,15 @@ impl Lower<'_> {
                         }
                     }
                 }
-                _ => self.tags(75, 75),
+                Some(_) => self.tags(75, 75),
+                None if self.contract.enums.contains_key(name) => self.tags(75, 75),
+                None if self.contract.records.contains_key(name) => self.tags(76, 76),
+                None => unreachable!("unknown checked type"),
             },
-            "MuxedAddress" => self.tags(77, 78),
-            "void" => self.seq([I::I64Const(2), I::I64Ne]),
-            "Address" => self.tags(77, 77),
-            "Symbol" => self.tags(14, 74),
-            "String" => self.tags(73, 73),
-            _ if self.contract.enums.contains_key(t) => self.tags(75, 75),
-            _ if self.contract.records.contains_key(t) => self.tags(76, 76),
-            _ => unreachable!(),
+            Type::MuxedAddress => self.tags(77, 78),
+            Type::Address => self.tags(77, 77),
+            Type::Symbol => self.tags(14, 74),
+            Type::String => self.tags(73, 73),
         }
         self.trap_if()
     }
@@ -293,14 +316,14 @@ impl Lower<'_> {
     fn expr(&mut self, e: &Expr) -> Result<()> {
         use crate::ir::Kind;
         match e.kind {
-            Kind::Literal if e.ty == "i32" => {
+            Kind::Literal if e.ty == Type::I32 => {
                 let v = e.op[..e.op.len() - 3].parse::<i32>().unwrap();
                 self.push(I::I64Const(((v as i64) << 32) | 5));
                 return Ok(());
             }
-            Kind::Literal if matches!(e.ty.as_str(), "u64" | "i64") => {
+            Kind::Literal if matches!(e.ty, Type::U64 | Type::I64) => {
                 let digits = &e.op[..e.op.len() - 3];
-                if e.ty == "u64" {
+                if e.ty == Type::U64 {
                     let n = digits.parse::<u64>().unwrap();
                     if n < (1u64 << 56) {
                         self.push(I::I64Const(((n as i64) << 8) | 6));
@@ -343,28 +366,28 @@ impl Lower<'_> {
             | Kind::Read { .. } => {
                 unreachable!("non-value operand")
             }
-            Kind::Literal if matches!(e.ty.as_str(), "u256" | "i256") => {
-                self.literal256(&e.op, e.ty == "i256");
+            Kind::Literal if matches!(e.ty, Type::U256 | Type::I256) => {
+                self.literal256(&e.op, e.ty == Type::I256);
                 return Ok(());
             }
-            Kind::Checked(op) if matches!(e.ty.as_str(), "u64" | "i64") => {
+            Kind::Checked(op) if matches!(e.ty, Type::U64 | Type::I64) => {
                 self.expr(&e.args[0])?;
                 self.expr(&e.args[1])?;
                 self.ops
-                    .push(Op::Convert(Conversion::Word64(op, e.ty == "i64")));
+                    .push(Op::Convert(Conversion::Word64(op, e.ty == Type::I64)));
                 return Ok(());
             }
-            Kind::Checked(op) if e.ty == "i256" => {
+            Kind::Checked(op) if e.ty == Type::I256 => {
                 self.expr(&e.args[0])?;
                 self.expr(&e.args[1])?;
                 self.signed256(op);
                 return Ok(());
             }
-            Kind::Checked(op) if matches!(e.ty.as_str(), "u128" | "u256") => {
-                if e.ty == "u128" && self.pack_unsigned(e)? {
+            Kind::Checked(op) if matches!(e.ty, Type::U128 | Type::U256) => {
+                if e.ty == Type::U128 && self.pack_unsigned(e)? {
                     return Ok(());
                 }
-                if e.ty == "u128" {
+                if e.ty == Type::U128 {
                     return self.wide_op(e, op, false);
                 }
                 for arg in &e.args {
@@ -379,10 +402,10 @@ impl Lower<'_> {
                 });
                 return Ok(());
             }
-            Kind::Checked(op) if e.ty == "i128" => {
+            Kind::Checked(op) if e.ty == Type::I128 => {
                 return self.wide_op(e, op, true);
             }
-            Kind::Checked(op) if e.ty == "i32" => {
+            Kind::Checked(op) if e.ty == Type::I32 => {
                 // Sign-extend before arithmetic so MIN / -1 is checked just
                 // like other results outside the representable i32 range.
                 for arg in &e.args {
@@ -415,9 +438,9 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Checked(op) => return self.tagged32(op, &e.args),
-            Kind::Literal if matches!(e.ty.as_str(), "i128" | "u128") => {
+            Kind::Literal if matches!(e.ty, Type::I128 | Type::U128) => {
                 let digits = &e.op[..e.op.len() - 4];
-                if e.ty == "i128" {
+                if e.ty == Type::I128 {
                     let v = digits.parse::<i128>().unwrap();
                     if (-(1i128 << 55)..(1i128 << 55)).contains(&v) {
                         self.push(I::I64Const(((v as i64) << 8) | 11));
@@ -437,8 +460,8 @@ impl Lower<'_> {
                 }
                 return Ok(());
             }
-            Kind::Literal if e.ty == "bool" => self.push(I::I64Const((e.op == "true") as i64)),
-            Kind::Literal if e.ty == "u32" => {
+            Kind::Literal if e.ty == Type::Bool => self.push(I::I64Const((e.op == "true") as i64)),
+            Kind::Literal if e.ty == Type::U32 => {
                 let v = e.op.parse::<u32>().unwrap();
                 self.push(I::I64Const(((v as i64) << 32) | 4));
             }
@@ -531,12 +554,11 @@ impl Lower<'_> {
         }
         // One helper per operation is faster but larger than a shared one.
         // Without wide arithmetic in a loop, only share.
-        let shared = signed && !self.arithmetic.contains_key("wide:hot");
+        let shared = signed && !self.arithmetic.hot;
         // Quotient and remainder come from the same long division.
-        let both = [b'/', b'%'].iter().all(|&op| {
-            let key = format!("{}{}", if signed { "i128" } else { "u128" }, op as char);
-            self.arithmetic.contains_key(&key)
-        });
+        let both = [Arithmetic::Div, Arithmetic::Rem]
+            .iter()
+            .all(|&op| self.arithmetic.wide.contains_key(&(op, signed)));
         let call = |lower: &mut Self| {
             if shared {
                 lower.push(I::I64Const(op.into()));
@@ -545,7 +567,9 @@ impl Lower<'_> {
                 lower.push(I::I64Const(op.into()));
                 lower.ops.push(Op::Convert(Conversion::Divide(signed)));
             } else {
-                lower.ops.push(Op::Convert(Conversion::Native(op, signed)));
+                lower
+                    .ops
+                    .push(Op::Convert(Conversion::Native(operation, signed)));
             }
         };
         if !self.hot {
@@ -698,7 +722,7 @@ impl Lower<'_> {
             if f.public {
                 self.push(I::LocalGet(i));
                 if self.bulk_records
-                    && let Some(fields) = self.contract.records.get(t.as_str())
+                    && let Some(fields) = self.contract.record(t)
                 {
                     self.validate(t);
                     self.unpack(fields, data::Unpack::Parameter(i));
@@ -780,7 +804,8 @@ pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
 /// Whether a loop can reach signed 128-bit arithmetic.
 fn hot_arithmetic(c: &Contract, hot: &std::collections::BTreeSet<FuncId>) -> bool {
     fn wide(e: &Expr) -> bool {
-        (matches!(e.kind, crate::ir::Kind::Checked(_)) && e.ty == "i128") || e.args.iter().any(wide)
+        (matches!(e.kind, crate::ir::Kind::Checked(_)) && e.ty == Type::I128)
+            || e.args.iter().any(wide)
     }
     let looped = hot.iter().map(|id| &c.functions[id.0]);
     looped.flat_map(Func::expressions).any(wide)
@@ -948,55 +973,53 @@ fn emit_module(
     layout: Memory,
     limit: u64,
 ) -> Result<Emitted> {
-    fn count_ops(
-        e: &Expr,
-        counts: &mut BTreeMap<String, usize>,
+    fn count_ops<'a>(
+        e: &'a Expr,
+        counts: &mut OperationCounts,
+        constructors: &mut BTreeMap<&'a str, usize>,
         records: &mut BTreeMap<String, usize>,
     ) {
         use crate::ir::Kind;
-        let key = match e.kind {
-            Kind::Construct => Some(format!("@{}", e.ty)),
-            Kind::Builtin(crate::ir::Op::BufferedRange) => Some("range:buffer".into()),
-            Kind::Checked(op) if matches!(e.ty.as_str(), "i128" | "u128") => {
-                Some(format!("{}{}", e.ty, op as u8 as char))
+        match e.kind {
+            Kind::Construct if let Type::Named(name) = &e.ty => {
+                *constructors.entry(name).or_default() += 1;
             }
-            Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => Some("product".into()),
-            Kind::Builtin(crate::ir::Op::Fold) if e.args[0].ty.as_str() == "Bytes" => {
-                records.insert(e.ty.to_string(), 0);
-                None
+            Kind::Builtin(crate::ir::Op::BufferedRange) => counts.buffered = true,
+            Kind::Checked(op) if matches!(e.ty, Type::I128 | Type::U128) => {
+                *counts.wide.entry((op, e.ty.is_signed())).or_default() += 1;
             }
-            _ => None,
-        };
-        if let Some(key) = key {
-            *counts.entry(key).or_default() += 1;
+            Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => counts.products += 1,
+            Kind::Builtin(crate::ir::Op::Fold)
+                if e.args[0].ty == Type::Bytes
+                    && let Type::Named(name) = &e.ty =>
+            {
+                records.insert(name.clone(), 0);
+            }
+            _ => {}
         }
         for arg in &e.args {
-            count_ops(arg, counts, records);
+            count_ops(arg, counts, constructors, records);
         }
     }
-    let mut arithmetic = BTreeMap::new();
+    let mut arithmetic = OperationCounts::default();
+    let mut constructors = BTreeMap::new();
     let mut records = BTreeMap::new();
     for f in &c.functions {
         for expr in f.expressions() {
-            count_ops(expr, &mut arithmetic, &mut records);
+            count_ops(expr, &mut arithmetic, &mut constructors, &mut records);
         }
     }
     let hot = hot_functions(c);
-    if hot_arithmetic(c, &hot) {
-        arithmetic.insert("wide:hot".into(), 1);
-    }
+    arithmetic.hot = hot_arithmetic(c, &hot);
     // Contracts with a local record arena already use linear memory. When
     // they also unpack public records, use the same scratch area for record
     // construction and retain validated fields for direct projections.
     // This can eliminate map_new, map_put and long-symbol imports, whose
     // instantiation costs apply even to calls that never touch a record.
     let bulk_records = choices.bulk_records
-        && c.functions.iter().any(|f| {
-            f.public
-                && f.params
-                    .iter()
-                    .any(|(_, t)| c.records.contains_key(t.as_str()))
-        });
+        && c.functions
+            .iter()
+            .any(|f| f.public && f.params.iter().any(|(_, t)| c.record(t).is_some()));
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut functions = FunctionSection::new();
@@ -1014,7 +1037,7 @@ fn emit_module(
     records.retain(|name, offset| {
         if let Some(fields) = c.records.get(name)
             && (4..=32).contains(&fields.len())
-            && arithmetic.get(&format!("@{name}")).is_some_and(|&n| n >= 3)
+            && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
         {
             // A map handle is never zero, so the cache starts out empty.
             *offset = memory.buffers.next_multiple_of(8);
@@ -1113,24 +1136,12 @@ fn emit_module(
     for kind in ordered {
         // A helper sees only the operations it implements.
         let visible = match kind {
-            Conversion::Native(op, signed) => Some((vec![op], signed)),
-            Conversion::Divide(signed) => Some((vec![b'/', b'%'], signed)),
+            Conversion::Native(op, signed) => Some(arithmetic.helper(signed, &[op])),
+            Conversion::Divide(signed) => {
+                Some(arithmetic.helper(signed, &[Arithmetic::Div, Arithmetic::Rem]))
+            }
             _ => None,
-        }
-        .map(|(ops, signed)| {
-            let mut only = arithmetic.clone();
-            only.retain(|k, _| !k.starts_with("i128"));
-            for op in ops {
-                let key = format!("i128{}", op as char);
-                let uses = arithmetic.get(&key).copied().filter(|_| signed);
-                only.insert(key, uses.unwrap_or(1));
-            }
-            only.insert("single".into(), 1);
-            if !signed {
-                only.insert("unsigned".into(), 1);
-            }
-            only
-        });
+        };
         let arity = match kind {
             Conversion::Word64(..) | Conversion::SymbolCmp | Conversion::Native(..) => 2,
             Conversion::Product => 4,
@@ -1174,7 +1185,7 @@ fn emit_module(
         }
         helpers.insert(kind, bodies.len() as u32);
         if let Conversion::Native(op, signed) = kind {
-            lower.native_op(op, signed);
+            lower.native_op(op as u8, signed);
         } else if let Conversion::Divide(signed) = kind {
             lower.native_divide(signed);
         } else if kind == Conversion::NativeSigned {
@@ -1258,7 +1269,7 @@ fn emit_module(
     program.simplify();
     let hosts = program.hosts();
     let has_data = !data.is_empty();
-    let arena = !c.local_records.is_empty() || arithmetic.contains_key("range:buffer");
+    let arena = !c.local_records.is_empty() || arithmetic.buffered;
     // The host resolves the memory even for an empty range.
     memory.required |= arena
         || has_data

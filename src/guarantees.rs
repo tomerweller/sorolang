@@ -1,7 +1,7 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, Logic, Op as B, Type, Typed, integer},
+    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, Logic, Op as B, Type, Typed},
     spec::{RuleValue, Scenario, Term},
     syntax::{RuleGoal, RuleStep, StmtKind, StorageClass, StorageKey, single_return},
 };
@@ -186,7 +186,7 @@ impl PolicyGuarantee {
 #[derive(Clone, Debug, Serialize)]
 pub struct Invariant {
     /// Universal quantifiers `(name, type)` over storage keys, if any.
-    pub binders: Vec<(String, String)>,
+    pub binders: Vec<(String, Type)>,
     /// Invariant predicate term.
     pub(crate) term: Term,
     /// Human-readable invariant statement.
@@ -200,7 +200,7 @@ pub struct Invariant {
 pub(crate) enum ClaimKind {
     Predicate(Term),
     Fits {
-        ty: String,
+        ty: Type,
         expr: Term,
     },
     Store {
@@ -215,7 +215,7 @@ pub(crate) enum ClaimKind {
     Authorized {
         principal: Term,
         optional: bool,
-        scoped: Option<Vec<(String, Term)>>,
+        scoped: Option<Vec<(Type, Term)>>,
     },
     Unchanged {
         field: String,
@@ -275,9 +275,9 @@ pub struct MethodGuarantees {
     #[serde(skip)] // The report binds the channel, not diagnostic wording.
     pub runtime_reasons: BTreeMap<String, &'static str>,
     /// Public parameter `(name, type)` list.
-    pub params: Vec<(String, String)>,
-    /// Public return type name.
-    pub output: String,
+    pub params: Vec<(String, Type)>,
+    /// Public return type.
+    pub output: Type,
     /// Postcondition claims for this method.
     pub claims: Vec<Claim>,
     /// Principal checked by an allow-list denial rejection claim, if any.
@@ -615,7 +615,7 @@ impl Guarantees {
                 .map(|(n, t)| format!("{n}: {t}"))
                 .collect::<Vec<_>>()
                 .join(", ");
-            let result = if method.output == "void" {
+            let result = if method.output == Type::Void {
                 String::new()
             } else {
                 format!(" -> {}", method.output)
@@ -753,11 +753,13 @@ fn dependencies(ir: &Typed, policies: &[PolicyGuarantee]) -> [u8; 32] {
     let mut layouts = BTreeMap::new();
     let mut seen = BTreeSet::new();
     while let Some(ty) = types.pop() {
-        let name = ty.as_str();
+        types.extend(ty.children());
+        let Some(name) = ty.name() else {
+            continue;
+        };
         if !seen.insert(name) {
             continue;
         }
-        types.extend(ty.children());
         let record = c.records.get(name);
         let schema = c.schemas.get(name);
         let variants = c.enums.get(name);
@@ -903,7 +905,7 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
             (vec![], vec![], format!("read_or({}, 0) >= 0", storage.path))
         } else {
             (
-                vec![("account".into(), "Address".into())],
+                vec![("account".into(), Type::Address)],
                 vec![Term::Param("account".into())],
                 format!(
                     "forall account: Address => read_or({}[account], 0) >= 0",
@@ -1016,17 +1018,12 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                 unique.push(claim);
             }
         }
-        let params = f
-            .params
-            .iter()
-            .map(|(name, ty)| (name.clone(), ty.to_string()))
-            .collect::<Vec<_>>();
         let mut runtime_reasons = BTreeMap::new();
         for claim in &unique {
             if claim.origin != ClaimOrigin::Explicit
                 && claim.channel() == Channel::Formal
                 && let Err(why) =
-                    crate::certora::support::method_support(c, &params, &f.output, claim)
+                    crate::certora::support::method_support(c, &f.params, &f.output, claim)
             {
                 runtime_reasons.insert(claim.text.clone(), why);
             }
@@ -1035,8 +1032,8 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
             f.name.clone(),
             MethodGuarantees {
                 runtime_reasons,
-                params,
-                output: f.output.to_string(),
+                params: f.params.clone(),
+                output: f.output.clone(),
                 claims: unique,
                 denial_auth,
                 partial,
@@ -1181,10 +1178,6 @@ struct Summary {
     monotone: bool,
 }
 
-fn typ(e: &Expr) -> &str {
-    e.ty.as_str()
-}
-
 pub(crate) fn skippable(e: &Expr) -> bool {
     matches!(
         e.kind,
@@ -1221,8 +1214,8 @@ impl Summary {
         let args = &e.args;
         let value = match e.kind {
             Kind::Local(id) => env.get(id.0)?.clone(),
-            Kind::Literal if integer(typ(e)) => {
-                let n = op.trim_end_matches(typ(e));
+            Kind::Literal if e.ty.is_integer() => {
+                let n = op.split(['u', 'i']).next().unwrap();
                 Value {
                     term: Term::Literal(n.into()),
                     text: n.into(),
@@ -1243,7 +1236,7 @@ impl Summary {
                     format!("!{}", x.text),
                 )
             }
-            Kind::Require if self.write.is_none() && typ(e) == "Address" => {
+            Kind::Require if self.write.is_none() && e.ty == Type::Address => {
                 let key = &args[0];
                 let (field, slot) = key.storage();
                 if slot.class == StorageClass::Temporary {
@@ -1300,11 +1293,11 @@ impl Summary {
                 let text = format!("({} {op} {})", x.text, y.text);
                 let term = Term::Binary(op.into(), Box::new(x.term), Box::new(y.term.clone()));
                 if matches!(e.kind, Kind::Checked(_)) {
-                    let t = typ(e);
+                    let t = &e.ty;
                     self.add(
                         format!("fits({t}, {text})"),
                         ClaimKind::Fits {
-                            ty: t.into(),
+                            ty: t.clone(),
                             expr: term.clone(),
                         },
                     );
@@ -1363,7 +1356,7 @@ impl Summary {
                 },
                 path.into(),
             )),
-            [k] if typ(k) == "Address" && skippable(k) => {
+            [k] if k.ty == Type::Address && skippable(k) => {
                 let key = self.expr(c, env, k)?;
                 Some((
                     Location {
@@ -1400,7 +1393,7 @@ impl Summary {
                         for e in args {
                             let x = self.expr(c, &env, e)?;
                             labels.push(x.text);
-                            terms.push((typ(e).to_string(), x.term));
+                            terms.push((e.ty.clone(), x.term));
                         }
                     }
                     let label = if scope.is_some() {
@@ -1515,7 +1508,7 @@ impl Summary {
                 Emit { args: a, .. } if a.iter().all(skippable) => {
                     self.events += 1;
                     if let [topic, _] = a.as_slice()
-                        && typ(topic) == "Symbol"
+                        && topic.ty == Type::Symbol
                         && topic.op.starts_with('\'')
                     {
                         self.event_topics.push(topic.op.clone());
@@ -1540,13 +1533,13 @@ impl Summary {
 fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
     let mut env = Env::new();
     for (p, t) in &f.params {
-        if !integer(t) && !matches!(t.as_str(), "Address" | "bool") {
+        if !t.is_integer() && !matches!(t, Type::Address | Type::Bool) {
             return None;
         }
         env.push(Value {
             term: Term::Param(p.clone()),
             text: requirement(&Term::Param(p.clone()), false),
-            origin: if t.starts_with('u') {
+            origin: if t.is_integer() && !t.is_signed() {
                 Origin::Nonnegative
             } else {
                 Origin::Other
@@ -1558,7 +1551,7 @@ fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         ..Default::default()
     };
     let result = summary.body(c, f, env)?;
-    if f.output != "void" {
+    if f.output != Type::Void {
         let eq = Term::Binary(
             "==".into(),
             Box::new(Term::Result),
@@ -1621,17 +1614,17 @@ struct Profile {
 }
 
 fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
-    if !f.public || f.output != "void" {
+    if !f.public || f.output != Type::Void {
         return None;
     }
     let c = &ir.contract;
     let mut claims = vec![];
-    let types = f.params.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>();
+    let types = f.params.iter().map(|(_, t)| t).collect::<Vec<_>>();
     let arg = |i: usize| f.params[i].0.as_str();
     let authority = || {
         let mut candidates = c.storage.iter().filter(|(n, s)| {
             matches!(n.as_str(), "admin" | "owner" | "next_owner")
-                && s.ty == "Address"
+                && s.ty == Type::Address
                 && s.class != StorageClass::Temporary
                 && s.indices.is_empty()
         });
@@ -1639,7 +1632,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
         candidates.next().is_none().then_some(n)
     };
     match (f.name.as_str(), types.as_slice()) {
-        ("set_admin" | "set_owner", ["Address"]) | ("upgrade", ["Bytes32"]) => {
+        ("set_admin" | "set_owner", [Type::Address]) | ("upgrade", [Type::Fixed(32)]) => {
             let owner = authority()?;
             let upgrade = f.name == "upgrade";
             let origin = if upgrade {
@@ -1697,9 +1690,9 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 });
             }
         }
-        ("pause" | "unpause", [] | ["Address"]) => {
+        ("pause" | "unpause", [] | [Type::Address]) => {
             let getter = c.functions.iter().find(|g| {
-                g.public && g.name == "paused" && g.params.is_empty() && g.output == "bool"
+                g.public && g.name == "paused" && g.params.is_empty() && g.output == Type::Bool
             })?;
             let result = single_return(&getter.body)?;
             if result.kind != Kind::Default {
@@ -1741,12 +1734,19 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             }
         }
         _ if !ir.spec.fungible => return None,
-        ("transfer_from", ["Address", "Address", "Address", "i128"])
-        | ("burn_from", ["Address", "Address", "i128"])
-        | ("burn", ["Address", "i128"])
-        | ("approve", ["Address", "Address", "i128", "u32"])
-        | ("transfer", ["Address", "MuxedAddress" | "Address", "i128"])
-        | ("mint", ["Address", "i128"]) => {
+        ("transfer_from", [Type::Address, Type::Address, Type::Address, Type::I128])
+        | ("burn_from", [Type::Address, Type::Address, Type::I128])
+        | ("burn", [Type::Address, Type::I128])
+        | ("approve", [Type::Address, Type::Address, Type::I128, Type::U32])
+        | (
+            "transfer",
+            [
+                Type::Address,
+                Type::MuxedAddress | Type::Address,
+                Type::I128,
+            ],
+        )
+        | ("mint", [Type::Address, Type::I128]) => {
             let method = f.name.as_str();
             let delegated = method.ends_with("_from");
             let burn = method.starts_with("burn");
@@ -1807,45 +1807,40 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let start = usize::from(delegated);
             let mut labels = vec![format!("'{action}'")];
             for (j, t) in types.iter().enumerate().take(i).skip(start) {
-                labels.push(if *t == "MuxedAddress" {
+                labels.push(if **t == Type::MuxedAddress {
                     format!("address({})", arg(j))
                 } else {
                     arg(j).into()
                 });
             }
             let payload_label = match method {
-                "mint" | "burn" | "burn_from"
-                    if schema(c, "Amount", &[("amount", "i128".into())]) =>
-                {
+                "mint" | "burn" | "burn_from" if schema(c, "Amount", &[("amount", Type::I128)]) => {
                     Some(format!("Amount({})", arg(i)))
                 }
                 "approve"
                     if schema(
                         c,
                         "AllowanceData",
-                        &[
-                            ("amount", "i128".into()),
-                            ("live_until_ledger", "u32".into()),
-                        ],
+                        &[("amount", Type::I128), ("live_until_ledger", Type::U32)],
                     ) =>
                 {
                     Some(format!("AllowanceData({}, {})", arg(i), arg(3)))
                 }
                 "transfer"
-                    if types[1] == "MuxedAddress"
+                    if *types[1] == Type::MuxedAddress
                         && schema(
                             c,
                             "Payment",
                             &[
-                                ("amount", "i128".into()),
-                                ("to_muxed_id", Type::from("u64").optional()),
+                                ("amount", Type::I128),
+                                ("to_muxed_id", Type::U64.optional()),
                             ],
                         )
-                        && schema(c, "Amount", &[("amount", "i128".into())]) =>
+                        && schema(c, "Amount", &[("amount", Type::I128)]) =>
                 {
                     Some(format!("payment({}, muxed_id({}))", arg(i), arg(1)))
                 }
-                "transfer_from" if schema(c, "Amount", &[("amount", "i128".into())]) => {
+                "transfer_from" if schema(c, "Amount", &[("amount", Type::I128)]) => {
                     Some(arg(i).into())
                 }
                 _ => None,
@@ -1866,25 +1861,21 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 },
                 facet: ClaimFacet::Whole,
             });
-            if delegated
-                && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
-                    s.class == StorageClass::Temporary
-                        && matches!(&s.key, StorageKey::Tagged(tag) if tag == "Allowance")
-                        && s.indices == ["AllowanceKey"]
-                        && s.ty == "AllowanceData"
-                })
+            if delegated && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
+                s.class == StorageClass::Temporary
+                    && matches!(&s.key, StorageKey::Tagged(tag) if tag == "Allowance")
+                    && matches!(s.indices.as_slice(), [Type::Named(key)] if key == "AllowanceKey")
+                    && s.ty.name() == Some("AllowanceData")
+            })
                 && schema(
                     c,
                     "AllowanceKey",
-                    &[("owner", "Address".into()), ("spender", "Address".into())],
+                    &[("owner", Type::Address), ("spender", Type::Address)],
                 )
                 && schema(
                     c,
                     "AllowanceData",
-                    &[
-                        ("amount", "i128".into()),
-                        ("live_until_ledger", "u32".into()),
-                    ],
+                    &[("amount", Type::I128), ("live_until_ledger", Type::U32)],
                 )
             {
                 claims.push(Claim {

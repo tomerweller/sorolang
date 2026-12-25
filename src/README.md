@@ -69,6 +69,12 @@ directory, use `soro::Source::new(&text, directory).compile(30)` or call
 `analyze`, `format`, `guarantees`, `emit_certora` or `certora_assumptions`
 on the same `Source`.
 
+`Source::guarantees()` exposes method parameters, results and invariant binders
+as [`soro::Type`](ir/types.rs). Match `Type::Named(name)` for a declared type
+and `Type::Fixed(32)` for `Bytes32`. Use `children()` to walk nested collections
+and tuples. `Type::Void` means a method has no result; `Type::Unit` is a value.
+Formatting a type produces its lock spelling, such as `Vec<Val>` for `[Any]`.
+
 ## Extending the language
 
 Register a built-in's spelling and operation in [the signature table](ir/signatures.rs),

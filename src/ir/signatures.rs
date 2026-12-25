@@ -140,141 +140,160 @@ use Builtin as B;
 type Signature = (Vec<Type>, Type, Option<Effect>);
 
 pub(super) fn signature(op: B) -> Option<Signature> {
-    let vector = |t: &str| Type::from(t).vector();
-    let host = Some(Effect::Trap(Trap::Host));
-    Some(match op {
-        B::MuxedId => (
-            vec!["MuxedAddress".into()],
-            Type::from("u64").optional(),
-            None,
-        ),
-        B::BlsMds3 | B::BlsRounds3 | B::BnDiag4 | B::BnRounds4 => (vec![], vector("Val"), None),
-        B::Poseidon | B::Poseidon2 => (
-            vec![
-                vector("u256"),
-                "Symbol".into(),
-                "u32".into(),
-                "u32".into(),
-                "u32".into(),
-                "u32".into(),
-                vector("Val"),
-                vector("Val"),
-            ],
-            vector("u256"),
-            host,
-        ),
-        B::DelegatedSigners => (
-            vec![],
-            vector("Address"),
-            Some(Effect::Env(Environment::DelegatedSigners)),
-        ),
-        B::AuthorizeCalls => (
-            vec![vector("Val")],
-            "void".into(),
-            Some(Effect::AuthorizeCalls),
-        ),
-        B::Invoke => (
-            vec!["Address".into(), "Symbol".into(), vector("Val")],
-            "Val".into(),
-            Some(Effect::Invoke),
-        ),
-        B::BlsPairing => (
-            vec![vector("Bytes96"), vector("Bytes192")],
-            "bool".into(),
-            host,
-        ),
-        B::BnG1Msm => (
-            vec![vector("Bytes64"), vector("u256")],
-            "Bytes64".into(),
-            host,
-        ),
-        B::BnPairing => (
-            vec![vector("Bytes64"), vector("Bytes128")],
-            "bool".into(),
-            host,
-        ),
-        _ => {
-            let (params, result, effect) = scalar_signature(op)?;
-            (
-                params.iter().copied().map(Type::from).collect(),
-                result.into(),
-                effect,
-            )
-        }
-    })
-}
-
-type ScalarSignature = (&'static [&'static str], &'static str, Option<Effect>);
-fn scalar_signature(op: B) -> Option<ScalarSignature> {
     let arithmetic = Some(Effect::Trap(Trap::Arithmetic));
     let bounds = Some(Effect::Trap(Trap::Bounds));
     let host = Some(Effect::Trap(Trap::Host));
     Some(match op {
-        B::Address => (&["MuxedAddress"], "Address", None),
-        B::Timestamp => (&[], "u64", Some(Effect::Env(Environment::LedgerTimestamp))),
-        B::Network => (&[], "Bytes32", Some(Effect::Env(Environment::NetworkId))),
-        B::Unit => (&[], "Unit", None),
-        B::SelfAddress => (&[], "Address", Some(Effect::Env(Environment::SelfAddress))),
-        B::LedgerSequence => (&[], "u32", Some(Effect::Env(Environment::LedgerSequence))),
+        B::MuxedId => (vec![Type::MuxedAddress], Type::U64.optional(), None),
+        B::BlsMds3 | B::BlsRounds3 | B::BnDiag4 | B::BnRounds4 => {
+            (vec![], Type::Val.vector(), None)
+        }
+        B::Poseidon | B::Poseidon2 => (
+            vec![
+                Type::U256.vector(),
+                Type::Symbol,
+                Type::U32,
+                Type::U32,
+                Type::U32,
+                Type::U32,
+                Type::Val.vector(),
+                Type::Val.vector(),
+            ],
+            Type::U256.vector(),
+            host,
+        ),
+        B::DelegatedSigners => (
+            vec![],
+            Type::Address.vector(),
+            Some(Effect::Env(Environment::DelegatedSigners)),
+        ),
+        B::AuthorizeCalls => (
+            vec![Type::Val.vector()],
+            Type::Void,
+            Some(Effect::AuthorizeCalls),
+        ),
+        B::Invoke => (
+            vec![Type::Address, Type::Symbol, Type::Val.vector()],
+            Type::Val,
+            Some(Effect::Invoke),
+        ),
+        B::BlsPairing => (
+            vec![Type::Fixed(96).vector(), Type::Fixed(192).vector()],
+            Type::Bool,
+            host,
+        ),
+        B::BnG1Msm => (
+            vec![Type::Fixed(64).vector(), Type::U256.vector()],
+            Type::Fixed(64),
+            host,
+        ),
+        B::BnPairing => (
+            vec![Type::Fixed(64).vector(), Type::Fixed(128).vector()],
+            Type::Bool,
+            host,
+        ),
+        B::Address => (vec![Type::MuxedAddress], Type::Address, None),
+        B::Timestamp => (
+            vec![],
+            Type::U64,
+            Some(Effect::Env(Environment::LedgerTimestamp)),
+        ),
+        B::Network => (
+            vec![],
+            Type::Fixed(32),
+            Some(Effect::Env(Environment::NetworkId)),
+        ),
+        B::Unit => (vec![], Type::Unit, None),
+        B::SelfAddress => (
+            vec![],
+            Type::Address,
+            Some(Effect::Env(Environment::SelfAddress)),
+        ),
+        B::LedgerSequence => (
+            vec![],
+            Type::U32,
+            Some(Effect::Env(Environment::LedgerSequence)),
+        ),
         B::MaxLiveUntilLedger => (
-            &[],
-            "u32",
+            vec![],
+            Type::U32,
             Some(Effect::Env(Environment::MaxLiveUntilLedger)),
         ),
-        B::BnFrInv => (&["u256"], "u256", arithmetic),
-        B::BnFrMul | B::BnFrSub | B::BnFrAdd => (&["u256", "u256"], "u256", None),
-        B::DelegateAuth => (&["Address"], "void", Some(Effect::DelegateAuth)),
+        B::BnFrInv => (vec![Type::U256], Type::U256, arithmetic),
+        B::BnFrMul | B::BnFrSub | B::BnFrAdd => (vec![Type::U256, Type::U256], Type::U256, None),
+        B::DelegateAuth => (vec![Type::Address], Type::Void, Some(Effect::DelegateAuth)),
         B::VerifySecp256r1 => (
-            &["Bytes65", "Bytes32", "Bytes64"],
-            "void",
+            vec![Type::Fixed(65), Type::Fixed(32), Type::Fixed(64)],
+            Type::Void,
             Some(Effect::Trap(Trap::Signature)),
         ),
         B::VerifyMlDsa65 => (
-            &["Bytes1952", "Bytes32", "Bytes3309", "Bytes"],
-            "void",
+            vec![
+                Type::Fixed(1952),
+                Type::Fixed(32),
+                Type::Fixed(3309),
+                Type::Bytes,
+            ],
+            Type::Void,
             Some(Effect::Trap(Trap::Signature)),
         ),
         B::DeployedAddress => (
-            &["Bytes32"],
-            "Address",
+            vec![Type::Fixed(32)],
+            Type::Address,
             Some(Effect::Env(Environment::SelfAddress)),
         ),
-        B::ContractId => (&["Address", "Bytes32"], "Address", None),
-        B::AsU128 => (&["i128"], "u128", arithmetic),
-        B::AsI128 => (&["u128"], "i128", arithmetic),
-        B::AsU256 => (&["u128"], "u256", None),
-        B::AsI256 => (&["i128"], "i256", None),
-        B::NarrowU128 => (&["u256"], "u128", arithmetic),
-        B::NarrowI128 => (&["i256"], "i128", arithmetic),
-        B::AsU64 => (&["i128"], "u64", arithmetic),
-        B::AsI64 => (&["i128"], "i64", arithmetic),
-        B::AsI32 => (&["i128"], "i32", arithmetic),
-        B::AsU32 => (&["i128"], "u32", arithmetic),
-        B::LeadingZeros => (&["u32"], "u32", None),
-        B::BitOr | B::BitAnd | B::BitXor => (&["u32", "u32"], "u32", None),
-        B::BitNot => (&["u32"], "u32", None),
-        B::ShiftRight | B::ShiftLeft => (&["u32", "u32"], "u32", arithmetic),
-        B::Shl256 | B::Shr256 => (&["u256", "u32"], "u256", arithmetic),
-        B::MulDiv | B::MulRem => (&["i128", "i128", "i128"], "i128", arithmetic),
-        B::PlusSeconds => (&["u64", "u32"], "u64", arithmetic),
-        B::Utf8 => (&["Bytes"], "String", Some(Effect::Trap(Trap::Decode))),
-        B::FromXdr => (&["Bytes"], "Val", Some(Effect::Trap(Trap::Decode))),
-        B::IsMap | B::IsI128 | B::IsBool => (&["Val"], "bool", None),
-        B::Sha256 | B::Keccak256 => (&["Bytes"], "Bytes32", None),
-        B::Reverse => (&["Bytes"], "Bytes", None),
-        B::Base64url32 => (&["Bytes32"], "Bytes", None),
-        B::ByteAt => (&["Bytes", "u32"], "u32", bounds),
-        B::SetByte => (&["Bytes", "u32", "u32"], "Bytes", bounds),
-        B::FromBe => (&["Bytes"], "u256", Some(Effect::Trap(Trap::Decode))),
-        B::ToBe => (&["u256"], "Bytes", None),
-        B::WrappingAdd => (&["u256", "u256"], "u256", None),
-        B::BlsHashG2 => (&["Bytes", "Bytes"], "Bytes192", host),
-        B::BnG1IsOnCurve => (&["Bytes64"], "bool", host),
-        B::Upgrade => (&["Bytes32"], "void", Some(Effect::Upgrade)),
-        B::Strkey => (&["Address"], "String", None),
-        B::Sqrt => (&["i128"], "i128", arithmetic),
-        B::EmptyBytes => (&[], "Bytes", None),
-        B::VoidVal => (&[], "Val", None),
+        B::ContractId => (vec![Type::Address, Type::Fixed(32)], Type::Address, None),
+        B::AsU128 => (vec![Type::I128], Type::U128, arithmetic),
+        B::AsI128 => (vec![Type::U128], Type::I128, arithmetic),
+        B::AsU256 => (vec![Type::U128], Type::U256, None),
+        B::AsI256 => (vec![Type::I128], Type::I256, None),
+        B::NarrowU128 => (vec![Type::U256], Type::U128, arithmetic),
+        B::NarrowI128 => (vec![Type::I256], Type::I128, arithmetic),
+        B::AsU64 => (vec![Type::I128], Type::U64, arithmetic),
+        B::AsI64 => (vec![Type::I128], Type::I64, arithmetic),
+        B::AsI32 => (vec![Type::I128], Type::I32, arithmetic),
+        B::AsU32 => (vec![Type::I128], Type::U32, arithmetic),
+        B::LeadingZeros => (vec![Type::U32], Type::U32, None),
+        B::BitOr | B::BitAnd | B::BitXor => (vec![Type::U32, Type::U32], Type::U32, None),
+        B::BitNot => (vec![Type::U32], Type::U32, None),
+        B::ShiftRight | B::ShiftLeft => (vec![Type::U32, Type::U32], Type::U32, arithmetic),
+        B::Shl256 | B::Shr256 => (vec![Type::U256, Type::U32], Type::U256, arithmetic),
+        B::MulDiv | B::MulRem => (
+            vec![Type::I128, Type::I128, Type::I128],
+            Type::I128,
+            arithmetic,
+        ),
+        B::PlusSeconds => (vec![Type::U64, Type::U32], Type::U64, arithmetic),
+        B::Utf8 => (
+            vec![Type::Bytes],
+            Type::String,
+            Some(Effect::Trap(Trap::Decode)),
+        ),
+        B::FromXdr => (
+            vec![Type::Bytes],
+            Type::Val,
+            Some(Effect::Trap(Trap::Decode)),
+        ),
+        B::IsMap | B::IsI128 | B::IsBool => (vec![Type::Val], Type::Bool, None),
+        B::Sha256 | B::Keccak256 => (vec![Type::Bytes], Type::Fixed(32), None),
+        B::Reverse => (vec![Type::Bytes], Type::Bytes, None),
+        B::Base64url32 => (vec![Type::Fixed(32)], Type::Bytes, None),
+        B::ByteAt => (vec![Type::Bytes, Type::U32], Type::U32, bounds),
+        B::SetByte => (vec![Type::Bytes, Type::U32, Type::U32], Type::Bytes, bounds),
+        B::FromBe => (
+            vec![Type::Bytes],
+            Type::U256,
+            Some(Effect::Trap(Trap::Decode)),
+        ),
+        B::ToBe => (vec![Type::U256], Type::Bytes, None),
+        B::WrappingAdd => (vec![Type::U256, Type::U256], Type::U256, None),
+        B::BlsHashG2 => (vec![Type::Bytes, Type::Bytes], Type::Fixed(192), host),
+        B::BnG1IsOnCurve => (vec![Type::Fixed(64)], Type::Bool, host),
+        B::Upgrade => (vec![Type::Fixed(32)], Type::Void, Some(Effect::Upgrade)),
+        B::Strkey => (vec![Type::Address], Type::String, None),
+        B::Sqrt => (vec![Type::I128], Type::I128, arithmetic),
+        B::EmptyBytes => (vec![], Type::Bytes, None),
+        B::VoidVal => (vec![], Type::Val, None),
         _ => return None,
     })
 }

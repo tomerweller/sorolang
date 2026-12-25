@@ -92,14 +92,14 @@ impl Expr {
         at: usize,
         op: impl Into<String>,
         kind: Kind,
-        ty: impl Into<Type>,
+        ty: Type,
         args: Vec<Expr>,
     ) -> Self {
         Self {
             at,
             op: op.into(),
             kind,
-            ty: ty.into(),
+            ty,
             args,
         }
     }
@@ -274,7 +274,7 @@ mod tests {
         let slot = &ir.contract.storage["batches"];
         assert_eq!(slot.class, syntax::StorageClass::Persistent);
         assert!(matches!(&slot.key, syntax::StorageKey::Tagged(tag) if tag == "Batch"));
-        assert_eq!(slot.ty, Type::from("u64").vector());
+        assert_eq!(slot.ty, Type::U64.vector());
         assert_eq!(f.params[1].1, slot.ty);
         assert_eq!(f.output, slot.ty);
         let Write { target, value, .. } = &f.body[0].kind else {
@@ -373,15 +373,15 @@ mod tests {
         assert_eq!(m.kind, Kind::Match);
         let base = &m.args[0].args[0];
         assert_eq!(base.kind, Kind::TypeName);
-        assert_eq!(base.ty, "U");
+        assert_eq!(base.ty, Type::Named("U".into()));
         assert_eq!(m.args[1].args[0].kind, Kind::Fail);
-        assert_eq!(m.args[1].args[0].ty, "u32");
+        assert_eq!(m.args[1].args[0].ty, Type::U32);
         let arm = &m.args[2];
         assert_eq!(arm.kind, Kind::Arm { discriminant: None });
-        assert_eq!(arm.ty, "u32");
+        assert_eq!(arm.ty, Type::U32);
         assert_eq!(arm.args[0].kind, Kind::Local(LocalId(1)));
         assert_eq!(arm.args[1].kind, Kind::Binding(LocalId(1)));
-        assert_eq!(arm.args[1].ty, "u32");
+        assert_eq!(arm.args[1].ty, Type::U32);
     }
 
     #[test]
@@ -394,7 +394,7 @@ mod tests {
             syntax::single_return(&ir.contract.functions[0].body)
                 .unwrap()
                 .ty,
-            "u32"
+            Type::U32
         );
     }
 }

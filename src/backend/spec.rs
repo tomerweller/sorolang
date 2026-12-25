@@ -1,8 +1,8 @@
 //! Encode public signatures and data types as Soroban XDR.
 use super::*;
 pub(super) fn ty(c: &Contract, t: &Type, at: usize) -> Result<ScSpecTypeDef> {
-    Ok(match &t.shape {
-        Shape::Tuple(fields) => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
+    Ok(match t {
+        Type::Tuple(fields) => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
             value_types: fields
                 .iter()
                 .map(|field| ty(c, field, at))
@@ -10,44 +10,44 @@ pub(super) fn ty(c: &Contract, t: &Type, at: usize) -> Result<ScSpecTypeDef> {
                 .try_into()
                 .map_err(|_| (at, "tuple too large".into()))?,
         })),
-        Shape::Optional(inner) => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
+        Type::Optional(inner) => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
             value_type: Box::new(ty(c, inner, at)?),
         })),
-        Shape::Map(key, value) => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+        Type::Map(key, value) => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
             key_type: Box::new(ty(c, key, at)?),
             value_type: Box::new(ty(c, value, at)?),
         })),
-        Shape::Fixed(n) => ScSpecTypeDef::BytesN(ScSpecTypeBytesN { n: *n }),
-        Shape::Vector(inner) => ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
+        Type::Fixed(n) => ScSpecTypeDef::BytesN(ScSpecTypeBytesN { n: *n }),
+        Type::Vector(inner) => ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
             element_type: Box::new(ty(c, inner, at)?),
         })),
-        Shape::Atom => match t.as_str() {
-            "Unit" => ScSpecTypeDef::Void,
-            "Val" => ScSpecTypeDef::Val,
-            "Bytes" => ScSpecTypeDef::Bytes,
-            "u64" => ScSpecTypeDef::U64,
-            "i32" => ScSpecTypeDef::I32,
-            "u256" => ScSpecTypeDef::U256,
-            "i256" => ScSpecTypeDef::I256,
-            "i64" => ScSpecTypeDef::I64,
-            "u128" => ScSpecTypeDef::U128,
-            "u32" => ScSpecTypeDef::U32,
-            "i128" => ScSpecTypeDef::I128,
-            "MuxedAddress" => ScSpecTypeDef::MuxedAddress,
-            "bool" => ScSpecTypeDef::Bool,
-            "Address" => ScSpecTypeDef::Address,
-            "Symbol" => ScSpecTypeDef::Symbol,
-            "String" => ScSpecTypeDef::String,
-            name if c.records.contains_key(name)
+
+        Type::Unit => ScSpecTypeDef::Void,
+        Type::Val => ScSpecTypeDef::Val,
+        Type::Bytes => ScSpecTypeDef::Bytes,
+        Type::U64 => ScSpecTypeDef::U64,
+        Type::I32 => ScSpecTypeDef::I32,
+        Type::U256 => ScSpecTypeDef::U256,
+        Type::I256 => ScSpecTypeDef::I256,
+        Type::I64 => ScSpecTypeDef::I64,
+        Type::U128 => ScSpecTypeDef::U128,
+        Type::U32 => ScSpecTypeDef::U32,
+        Type::I128 => ScSpecTypeDef::I128,
+        Type::MuxedAddress => ScSpecTypeDef::MuxedAddress,
+        Type::Bool => ScSpecTypeDef::Bool,
+        Type::Address => ScSpecTypeDef::Address,
+        Type::Symbol => ScSpecTypeDef::Symbol,
+        Type::String => ScSpecTypeDef::String,
+        Type::Named(name)
+            if c.records.contains_key(name)
                 || c.enums.contains_key(name)
                 || c.schemas.contains_key(name) =>
-            {
-                ScSpecTypeDef::Udt(ScSpecTypeUdt {
-                    name: name.try_into().unwrap(),
-                })
-            }
-            name => return Err((at, format!("unknown type `{name}`"))),
-        },
+        {
+            ScSpecTypeDef::Udt(ScSpecTypeUdt {
+                name: name.as_str().try_into().unwrap(),
+            })
+        }
+        Type::Named(_) | Type::Void => return Err((at, format!("unknown type `{t}`"))),
     })
 }
 
@@ -68,7 +68,7 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
         // Both return an unwrapped Void at runtime.
         let ok = if f.tuple_success {
             ScSpecTypeDef::Tuple(Box::default())
-        } else if f.output == "void" {
+        } else if f.output == Type::Void {
             ScSpecTypeDef::Void
         } else {
             ty(c, &f.output, f.at)?
@@ -83,7 +83,7 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
             ok_type: Box::new(ok),
             error_type: Box::new(error),
         }))]
-    } else if f.output == "void" {
+    } else if f.output == Type::Void {
         vec![]
     } else {
         vec![ty(c, &f.output, f.at)?]
@@ -102,8 +102,8 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
     // The contract spec describes the public ABI, not compiler temporaries.
     // Follow named types through nested containers, including event-only types.
     fn enqueue<'a>(work: &mut Vec<&'a str>, ty: &'a Type) {
-        if matches!(ty.shape, Shape::Atom) {
-            work.push(ty.as_str());
+        if let Type::Named(name) = ty {
+            work.push(name);
         }
         for child in ty.children() {
             enqueue(work, child);

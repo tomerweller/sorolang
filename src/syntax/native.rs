@@ -182,7 +182,7 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
             for arg in &mut e.args {
                 *arg = arg.args.remove(0)
             }
-            crate::ir::context(&mut e.args[1], &"u64".into());
+            crate::ir::context(&mut e.args[1], &Type::U64);
         }
         _ => (),
     }

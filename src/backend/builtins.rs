@@ -252,17 +252,21 @@ impl Lower<'_> {
             }
             B::Wide => {
                 self.expr(&a[0])?;
-                let t = a[0].ty.as_str();
-                if matches!(t, "u32" | "i32") {
+                let t = &a[0].ty;
+                if matches!(t, Type::U32 | Type::I32) {
                     self.seq([
                         I::I64Const(32),
-                        if t == "i32" { I::I64ShrS } else { I::I64ShrU },
+                        if *t == Type::I32 {
+                            I::I64ShrS
+                        } else {
+                            I::I64ShrU
+                        },
                         I::I64Const(8),
                         I::I64Shl,
                         I::I64Const(11),
                         I::I64Or,
                     ]);
-                } else if t == "i64" {
+                } else if *t == Type::I64 {
                     let v = self.slot();
                     self.push(I::LocalSet(v));
                     self.unbox_word(v, true);
@@ -493,7 +497,7 @@ impl Lower<'_> {
                 self.expr(&a[0])?;
                 let (host, fallback) = if op == B::Utf8 {
                     ("bytes_to_string", Conversion::BytesToString)
-                } else if a[0].ty.as_str() == "String" {
+                } else if a[0].ty == Type::String {
                     ("string_to_bytes", Conversion::StringToBytes)
                 } else {
                     return Ok(());
@@ -559,8 +563,13 @@ impl Lower<'_> {
                     Kind::Literal => {
                         matches!(a[2].op.as_str(), "true" | "false")
                             || (matches!(
-                                a[2].ty.as_str(),
-                                "u32" | "i32" | "u64" | "i64" | "i128" | "u128"
+                                a[2].ty,
+                                Type::U32
+                                    | Type::I32
+                                    | Type::U64
+                                    | Type::I64
+                                    | Type::I128
+                                    | Type::U128
                             ) && a[2]
                                 .op
                                 .split(['i', 'u'])
@@ -635,7 +644,7 @@ impl Lower<'_> {
                 if self.protocol < 28 {
                     self.host("sparse_map_unpack_to_linear_memory");
                 }
-                let name = a[0].ty.as_str();
+                let name = a[0].ty.name().unwrap();
                 let index = self
                     .contract
                     .records
@@ -740,7 +749,7 @@ impl Lower<'_> {
                 self.expr(&a[1])?;
                 self.push(I::LocalSet(acc));
                 // Vectors are immutable; compute the bound once.
-                let bytes = a[0].ty.as_str() == "Bytes";
+                let bytes = a[0].ty == Type::Bytes;
                 let limit = if op == B::Fold {
                     let limit = self.slot();
                     self.push(I::LocalGet(items));
@@ -753,7 +762,7 @@ impl Lower<'_> {
                 let buffer = (op == B::BufferedRange).then(|| self.range_buffer(limit, index));
                 if let Some(base) = buffer {
                     let step = &self.contract.functions[a[2].callback().0];
-                    if step.output == "u32"
+                    if step.output == Type::U32
                         && let Some(sum) = single_return(&step.body)
                         && sum.kind == Kind::Checked(Arithmetic::Add)
                         && sum
@@ -833,7 +842,7 @@ impl Lower<'_> {
                     B::Poseidon2 => "poseidon2_permutation",
                     B::BnFrAdd => "bn254_fr_add",
                     B::BnFrInv => "bn254_fr_inv",
-                    B::Slice if a[0].ty.as_str() == "Bytes" => "bytes_slice",
+                    B::Slice if a[0].ty == Type::Bytes => "bytes_slice",
                     B::Slice => "vec_slice",
                     B::ByteAt => "bytes_get",
                     B::SetByte => "bytes_put",
@@ -847,15 +856,11 @@ impl Lower<'_> {
                     B::BnPairing => "bn254_multi_pairing_check",
                     B::BnFrMul => "bn254_fr_mul",
                     B::BnFrSub => "bn254_fr_sub",
-                    B::G1Mul if matches!(a[0].ty.shape, crate::ir::Shape::Fixed(64)) => {
-                        "bn254_g1_mul"
-                    }
-                    B::G1Add if matches!(a[0].ty.shape, crate::ir::Shape::Fixed(64)) => {
-                        "bn254_g1_add"
-                    }
+                    B::G1Mul if matches!(a[0].ty, Type::Fixed(64)) => "bn254_g1_mul",
+                    B::G1Add if matches!(a[0].ty, Type::Fixed(64)) => "bn254_g1_add",
                     B::G1Mul => "bls12_381_g1_mul",
                     B::G1Add => "bls12_381_g1_add",
-                    B::Len if a[0].ty.as_str() == "Bytes" => "bytes_len",
+                    B::Len if a[0].ty == Type::Bytes => "bytes_len",
                     B::EmptyBytes => "bytes_new",
                     B::DelegatedSigners => "get_delegated_signers_for_current_auth_check",
                     B::DelegateAuth => "delegate_account_auth",
@@ -865,7 +870,7 @@ impl Lower<'_> {
                     B::Keys => "map_keys",
                     B::Erase => "map_del",
                     B::Strkey => "address_to_strkey",
-                    B::Concat if e.ty.as_str() == "Bytes" => "bytes_append",
+                    B::Concat if e.ty == Type::Bytes => "bytes_append",
                     B::Concat => "vec_append",
                     B::Keccak256 => "compute_hash_keccak256",
                     B::Sha256 => "compute_hash_sha256",
@@ -1116,7 +1121,7 @@ impl Lower<'_> {
         self.push(I::LocalSet(size));
         // The argument has already been evaluated. No other guest code runs
         // before the host copies the result, so the buffer can be reused.
-        if self.contract.local_records.is_empty() && !self.arithmetic.contains_key("range:buffer") {
+        if self.contract.local_records.is_empty() && !self.arithmetic.buffered {
             // Any length may follow, so start past all static memory.
             self.ops.push(Op::End);
         } else {
@@ -1273,7 +1278,7 @@ impl Lower<'_> {
     // Pairing still validates the point and its subgroup.
     fn negate_y(&mut self, point: &Expr) -> Result<()> {
         self.expr(point)?;
-        let modulus = if matches!(point.ty.shape, crate::ir::Shape::Fixed(64)) {
+        let modulus = if matches!(point.ty, Type::Fixed(64)) {
             "30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47"
         } else {
             "1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab"

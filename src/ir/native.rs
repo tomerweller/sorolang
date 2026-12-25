@@ -3,18 +3,16 @@
 use super::*;
 
 pub(crate) fn context(e: &mut syntax::Expr, want: &Type) {
-    if integer(want) && want != "u32" {
-        if e.op == "neg:"
-            && want.starts_with('i')
-            && e.args[0].op.bytes().all(|b| b.is_ascii_digit())
-        {
+    if want.is_integer() && *want != Type::U32 {
+        if e.op == "neg:" && want.is_signed() && e.args[0].op.bytes().all(|b| b.is_ascii_digit()) {
             e.op = format!("-{}{want}", e.args.remove(0).op);
         } else if e.op.bytes().all(|b| b.is_ascii_digit()) && !e.op.is_empty() {
-            e.op.push_str(want);
+            use std::fmt::Write;
+            write!(e.op, "{want}").unwrap();
         }
     }
     match e.op.trim_start_matches('$') {
-        "none" if matches!(want.shape, Shape::Optional(_)) => {
+        "none" if matches!(want, Type::Optional(_)) => {
             e.op = "none:".into();
             e.annotation = Some(Box::new(want.clone()));
         }
@@ -33,12 +31,12 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type) {
                 context(a, t)
             }
         }
-        "tuple:" if let Shape::Tuple(fields) = &want.shape => {
+        "tuple:" if let Type::Tuple(fields) = want => {
             for (a, t) in e.args.iter_mut().zip(fields) {
                 context(a, t)
             }
         }
-        "@some" if let Shape::Optional(t) = &want.shape => {
+        "@some" if let Type::Optional(t) = want => {
             for a in &mut e.args {
                 context(a, t)
             }
@@ -117,7 +115,7 @@ impl Checker<'_> {
                 at,
                 "@interop::values",
                 Kind::Builtin(Op::Values),
-                Type::from("Val").vector(),
+                Type::Val.vector(),
                 args,
             )));
         }
@@ -174,7 +172,6 @@ impl Checker<'_> {
         }
         if e.op == "cast:" {
             let ty = *e.annotation.take().expect("cast target");
-            let to = ty.as_str();
             if matches!(
                 e.args[0].op.trim_start_matches('$'),
                 "empty-vec:" | "empty-map:" | "none" | "map:"
@@ -184,45 +181,54 @@ impl Checker<'_> {
             let mut operand = self.value(&mut e.args[0])?;
             // Reuse the checked i128 conversions. Widening first is exact
             // even for u64::MAX, and keeps the operand single-evaluation.
-            if matches!(operand.ty.as_str(), "i32" | "u32" | "i64" | "u64")
-                && integer(to)
-                && operand.ty.as_str() != to
-                && to != "i128"
+            if matches!(operand.ty, Type::I32 | Type::U32 | Type::I64 | Type::U64)
+                && ty.is_integer()
+                && operand.ty != ty
+                && ty != Type::I128
             {
-                operand = Expr::new(at, "@wide", Kind::Builtin(Op::Wide), "i128", vec![operand]);
-                if to == "u256" {
+                operand = Expr::new(
+                    at,
+                    "@wide",
+                    Kind::Builtin(Op::Wide),
+                    Type::I128,
+                    vec![operand],
+                );
+                if ty == Type::U256 {
                     operand = Expr::new(
                         at,
                         "@as_u128",
                         Kind::Builtin(Op::AsU128),
-                        "u128",
+                        Type::U128,
                         vec![operand],
                     );
                     self.effects.insert(Effect::Trap(Trap::Arithmetic));
                 }
             }
             let from = &operand.ty;
-            let op = match (from.as_str(), to) {
-                ("i32" | "u32" | "i64" | "u64", "i128") => Op::Wide,
-                ("u256", "u128") => Op::NarrowU128,
-                ("i256", "i128") => Op::NarrowI128,
-                ("Bytes", _) if matches!(ty.shape, Shape::Fixed(_)) => Op::Fixed,
-                ("Val", _) if ty.valid(self.c) => Op::Decode,
-                _ => Op::parse(&format!("@as_{to}"))
-                    .filter(|op| {
-                        signatures::signature(*op)
-                            .is_some_and(|(p, _, _)| p.as_slice() == std::slice::from_ref(from))
-                    })
-                    .ok_or_else(|| {
-                        (
-                            at,
-                            format!(
-                                "unsupported conversion from {} to {}",
-                                source_name(from),
-                                source_name(&ty)
-                            ),
-                        )
-                    })?,
+            let op = match (from, &ty) {
+                (Type::I32 | Type::U32 | Type::I64 | Type::U64, Type::I128) => Op::Wide,
+                (Type::U256, Type::U128) => Op::NarrowU128,
+                (Type::I256, Type::I128) => Op::NarrowI128,
+                (Type::Bytes, Type::Fixed(_)) => Op::Fixed,
+                (Type::Val, _) if ty.valid(self.c) => Op::Decode,
+                (Type::I128, Type::U32) => Op::AsU32,
+                (Type::I128, Type::I32) => Op::AsI32,
+                (Type::I128, Type::U64) => Op::AsU64,
+                (Type::I128, Type::I64) => Op::AsI64,
+                (Type::I128, Type::U128) => Op::AsU128,
+                (Type::U128, Type::I128) => Op::AsI128,
+                (Type::I128, Type::I256) => Op::AsI256,
+                (Type::U128, Type::U256) => Op::AsU256,
+                _ => {
+                    return Err((
+                        at,
+                        format!(
+                            "unsupported conversion from {} to {}",
+                            source_name(from),
+                            source_name(&ty)
+                        ),
+                    ));
+                }
             };
             if matches!(op, Op::Fixed | Op::Decode) {
                 self.effects.insert(Effect::Trap(Trap::Decode));
@@ -241,11 +247,11 @@ impl Checker<'_> {
         if e.op == ".with" && e.args.len() == 3 && !self.c.schemas.contains_key(&e.args[0].op) {
             let base = self.value(&mut e.args[0])?;
             let t = &base.ty;
-            let index = Type::from("u32");
-            let (op, k, v) = match &t.shape {
-                Shape::Map(k, v) => (Op::Put, k.as_ref(), v.as_ref()),
-                Shape::Vector(v) => (Op::VecSet, &index, v.as_ref()),
-                _ if t == "Bytes" => (Op::SetByte, &index, &index),
+            let index = Type::U32;
+            let (op, k, v) = match t {
+                Type::Map(k, v) => (Op::Put, k.as_ref(), v.as_ref()),
+                Type::Vector(v) => (Op::VecSet, &index, v.as_ref()),
+                Type::Bytes => (Op::SetByte, &index, &index),
                 _ => return Err((at, "with requires a map, vector or bytes".into())),
             };
             let key = self.typed(&mut e.args[1], k)?;
@@ -285,9 +291,9 @@ impl Checker<'_> {
                     let key = self.typed(&mut key, k)?;
                     (Op::LookupOr, v.clone(), vec![map, key])
                 } else {
-                    let key = self.typed(&mut key, &"u32".into())?;
+                    let key = self.typed(&mut key, &Type::U32)?;
                     let (projection, item) = self.projection(&map.ty, &key, at)?;
-                    let Shape::Optional(v) = &item.shape else {
+                    let Type::Optional(v) = &item else {
                         return Err((at, "expected an optional element".into()));
                     };
                     let get = Expr::new(
@@ -301,7 +307,7 @@ impl Checker<'_> {
                 }
             } else {
                 let source = self.value(&mut source)?;
-                let Shape::Optional(v) = &source.ty.shape else {
+                let Type::Optional(v) = &source.ty else {
                     return Err((at, "expected an option, map index or storage read".into()));
                 };
                 (Op::OrElse, (**v).clone(), vec![source])

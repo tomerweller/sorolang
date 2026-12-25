@@ -10,7 +10,7 @@ impl Lower<'_> {
         fn word(arg: &Expr) -> Option<&Expr> {
             if arg.kind == Kind::Builtin(B::AsU128) && arg.args[0].kind == Kind::Builtin(B::Wide) {
                 let value = &arg.args[0].args[0];
-                return matches!(value.ty.as_str(), "u32" | "u64").then_some(value);
+                return matches!(value.ty, Type::U32 | Type::U64).then_some(value);
             }
             None
         }
@@ -26,7 +26,7 @@ impl Lower<'_> {
         };
         for limb in [high, low] {
             self.expr(limb)?;
-            if limb.ty.as_str() == "u32" {
+            if limb.ty == Type::U32 {
                 self.seq([I::I64Const(32), I::I64ShrU]);
             } else {
                 let slot = self.slot();
@@ -84,7 +84,7 @@ impl Lower<'_> {
             I::LocalGet(y),
             I::I64Const((-1 << 8) | 13),
         ]);
-        self.compare(&"i256".into(), Comparison::Eq);
+        self.compare(&Type::I256, Comparison::Eq);
         self.seq([
             I::If(BlockType::Result(I64)),
             I::I64Const(13),

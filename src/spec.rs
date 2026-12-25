@@ -2,7 +2,7 @@
 //! host calls or effects survive this boundary.
 use crate::{
     Result,
-    ir::{Contract, Expr as CheckedExpr, Func, Kind, LocalId, Op, Stmt, StorageRef, Type, integer},
+    ir::{Contract, Expr as CheckedExpr, Func, Kind, LocalId, Op, Stmt, StorageRef, Type},
     syntax::*,
 };
 use std::{borrow::Cow, collections::BTreeMap};
@@ -144,11 +144,11 @@ enum Sort {
     OptionalAddress,
 }
 
-fn sort(t: &str, at: usize) -> Result<Sort> {
+fn sort(t: &Type, at: usize) -> Result<Sort> {
     match t {
-        "bool" => Ok(Sort::Bool),
-        "Address" => Ok(Sort::Address),
-        _ if integer(t) => Ok(Sort::Int),
+        Type::Bool => Ok(Sort::Bool),
+        Type::Address => Ok(Sort::Address),
+        _ if t.is_integer() => Ok(Sort::Int),
         _ => Err((at, format!("unsupported specification type {t}"))),
     }
 }
@@ -225,7 +225,7 @@ impl Context<'_> {
             return Ok(t.clone());
         }
         match (op, e.args.as_slice()) {
-            ("@wasm_low" | "@wasm_high", [_]) => Ok("u32".into()),
+            ("@wasm_low" | "@wasm_high", [_]) => Ok(Type::U32),
             ("result", []) => Ok(scope.output.clone()),
             ("read-default:", [key, _]) => self
                 .contract
@@ -236,9 +236,9 @@ impl Context<'_> {
             ("if:", [_, a, b]) | ("+" | "-" | "*", [a, b]) => {
                 let x = self.inferred_type(a)?;
                 let y = self.inferred_type(b)?;
-                if x == y || b.op.bytes().all(|c| c.is_ascii_digit()) && integer(&x) {
+                if x == y || b.op.bytes().all(|c| c.is_ascii_digit()) && x.is_integer() {
                     Ok(x)
-                } else if a.op.bytes().all(|c| c.is_ascii_digit()) && integer(&y) {
+                } else if a.op.bytes().all(|c| c.is_ascii_digit()) && y.is_integer() {
                     Ok(y)
                 } else {
                     Err(ambiguous())
@@ -249,7 +249,7 @@ impl Context<'_> {
                 "exists:" | "true" | "false" | "!" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&"
                 | "||",
                 _,
-            ) => Ok("bool".into()),
+            ) => Ok(Type::Bool),
             (_, [])
                 if op
                     .trim_start_matches('-')
@@ -269,16 +269,16 @@ impl Context<'_> {
     fn rule_argument(&self, arg: &Expr, ty: &Type) -> Result<RuleValue> {
         // A direct Address binding is already a valid MuxedAddress Val
         // (tag 77). Keep storage keys and local initializers exact-typed.
-        if ty == "MuxedAddress"
+        if *ty == Type::MuxedAddress
             && arg.args.is_empty()
             && self
                 .method
                 .unwrap()
                 .params
                 .iter()
-                .any(|(name, actual)| *name == arg.op && actual == "Address")
+                .any(|(name, actual)| *name == arg.op && *actual == Type::Address)
         {
-            return self.rule_value(arg, &"Address".into());
+            return self.rule_value(arg, &Type::Address);
         }
         self.rule_value(arg, ty)
     }
@@ -287,7 +287,7 @@ impl Context<'_> {
         let mismatch = || (e.at, format!("rule value must have type {ty}"));
         let scope = self.method.unwrap();
         if let ("@wasm_low" | "@wasm_high", [arg]) = (e.op.as_str(), e.args.as_slice()) {
-            if ty != "u32"
+            if *ty != Type::U32
                 || !arg.args.is_empty()
                 || !scope.params.iter().any(|(name, _)| *name == arg.op)
             {
@@ -324,7 +324,7 @@ impl Context<'_> {
             }
             crate::certora::support::key_capacity(field).map_err(|why| (key.at, why.into()))?;
             let fallback = e.args.get(1);
-            if fallback.map_or(ty != "bool", |_| ty != &field.ty) {
+            if fallback.map_or(*ty != Type::Bool, |_| ty != &field.ty) {
                 return Err(mismatch());
             }
             let keys = key
@@ -354,7 +354,7 @@ impl Context<'_> {
         let exact = match &term {
             Term::Result => &scope.output == ty,
             Term::Read { name, .. } => &self.contract.storage[name].ty == ty,
-            Term::Literal(n) if integer(ty) => {
+            Term::Literal(n) if ty.is_integer() => {
                 let suffix = self
                     .contract
                     .constants
@@ -362,13 +362,13 @@ impl Context<'_> {
                     .unwrap_or(&e.op)
                     .strip_prefix(n)
                     .unwrap_or("");
-                (suffix.is_empty() || suffix == ty.as_str())
-                    && match ty.as_str() {
-                        "u32" => n.parse::<u32>().is_ok(),
-                        "i32" => n.parse::<i32>().is_ok(),
-                        "u64" => n.parse::<u64>().is_ok(),
-                        "i64" => n.parse::<i64>().is_ok(),
-                        "i128" => n.parse::<i128>().is_ok(),
+                (suffix.is_empty() || Type::builtin(suffix).as_ref() == Some(ty))
+                    && match ty {
+                        Type::U32 => n.parse::<u32>().is_ok(),
+                        Type::I32 => n.parse::<i32>().is_ok(),
+                        Type::U64 => n.parse::<u64>().is_ok(),
+                        Type::I64 => n.parse::<i64>().is_ok(),
+                        Type::I128 => n.parse::<i128>().is_ok(),
                         _ => false,
                     }
             }
@@ -499,7 +499,11 @@ impl Context<'_> {
         let keys = self.storage_keys(e.at, old, field, &e.args)?;
         // The getter's literal has already been checked against the slot.
         // Specification integers use mathematical digits without a suffix.
-        let literal = fallback.op.trim_end_matches(fallback.ty.as_str());
+        let literal = if fallback.ty.is_integer() {
+            fallback.op.split(['u', 'i']).next().unwrap()
+        } else {
+            &fallback.op
+        };
         Ok((
             sort(&slot.ty, e.at)?,
             Term::Read {
@@ -570,15 +574,11 @@ impl Context<'_> {
                     || self
                         .method
                         .is_some_and(|m| m.params.iter().any(|(p, _)| p == storage))
-                    || !self
-                        .contract
-                        .records
-                        .get(slot.ty.as_str())
-                        .is_some_and(|fields| {
-                            fields
-                                .iter()
-                                .any(|(name, ty)| name == field && ty == "Address")
-                        })
+                    || !self.contract.record(&slot.ty).is_some_and(|fields| {
+                        fields
+                            .iter()
+                            .any(|(name, ty)| name == field && *ty == Type::Address)
+                    })
                 {
                     return Err((
                         at,
@@ -680,12 +680,12 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     let [(from, ty), _, (_, amount)] = transfer.params.as_slice() else {
         return;
     };
-    if ty != "Address"
-        || amount != "i128"
+    if *ty != Type::Address
+        || *amount != Type::I128
         || !c
             .functions
             .iter()
-            .any(|f| f.name == "total_supply" && f.output == "i128")
+            .any(|f| f.name == "total_supply" && f.output == Type::I128)
     {
         return;
     }
@@ -731,19 +731,19 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     let Some(mint) = c
         .functions
         .iter()
-        .find(|f| f.public && f.name == "mint" && f.output == "void")
+        .find(|f| f.public && f.name == "mint" && f.output == Type::Void)
     else {
         return;
     };
     let [(to, recipient_ty), (amount, amount_ty)] = mint.params.as_slice() else {
         return;
     };
-    if recipient_ty != "Address"
-        || amount_ty != "i128"
+    if *recipient_ty != Type::Address
+        || *amount_ty != Type::I128
         || !c.functions.iter().any(|f| {
             f.name == "balance"
-                && f.output == "i128"
-                && matches!(f.params.as_slice(), [(_, t)] if t == "Address")
+                && f.output == Type::I128
+                && matches!(f.params.as_slice(), [(_, t)] if *t == Type::Address)
         })
     {
         return;
@@ -816,8 +816,8 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 return Err((at, format!("rule {id}: {WIDE_ABI}")));
             }
             if !matches!(
-                ty.as_str(),
-                "Bytes" | "Bytes32" | "String" | "Symbol" | "MuxedAddress"
+                ty,
+                Type::Bytes | Type::Fixed(32) | Type::String | Type::Symbol | Type::MuxedAddress
             ) {
                 sort(ty, at)?;
             }
@@ -828,7 +828,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             view: false,
             imported: false,
             params: rule.params.clone(),
-            output: "void".into(),
+            output: Type::Void,
             throws: None,
             tuple_success: false,
             body: vec![],
