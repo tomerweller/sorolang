@@ -136,10 +136,6 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
                 })
             })
     };
-    if e.op == "@inspect" && e.args.len() == 1 && e.args[0].args.is_empty() {
-        e.op = format!("@inspect:{}", e.args.remove(0).op);
-        return;
-    }
     if let Some(slot) = e.op.strip_prefix('#') {
         if c.storage.contains_key(slot) {
             e.op = format!("@inspect:{slot}");
@@ -152,6 +148,13 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
         && !public_method(name)
     {
         e.op = helper.into();
+    }
+    if e.op == super::test_helpers::helper::inspect
+        && e.args.len() == 1
+        && e.args[0].args.is_empty()
+    {
+        e.op = format!("@inspect:{}", e.args.remove(0).op);
+        return;
     }
     // Apply the outer type while `some` still identifies the optional layer.
     // The test host receives just the wrapped value (or Void for `none`).

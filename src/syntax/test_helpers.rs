@@ -21,7 +21,7 @@ helpers! {
     collect("n, i, expression"), sample_i128("seed, index"),
     auth_entries("entry_bytes, …"),
     debug(""), logs(""), diagnostic("\"text\""),
-    store("kind, key, value"), erase("kind, key"), has("kind, key"), read("kind, key"),
+    inspect("slot"), store("kind, key, value"), erase("kind, key"), has("kind, key"), read("kind, key"),
     entry_bytes("key"), ledger("sequence, timestamp"), ttl_limits("persistent, temporary, maximum"),
     ttl("", "kind, key"), resources("field"), unlimited(""), reset(""),
     mock("id, 'method', args_vec, result"), init("args…"), init_at("id, args…"),
