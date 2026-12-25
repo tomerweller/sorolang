@@ -53,16 +53,18 @@ view fn key_points(vk: Bytes) -> Points {
 }
 // Proof coordinates are low 136 bits followed by high 118 bits, each
 // zero-extended to a full word. Reject rather than truncate oversized limbs.
-view fn coord(b: Bytes, pos: u32) -> Bytes {
+// The padding is zero exactly when it does not exceed a longer run of zeros:
+// a prefix orders before the longer bytes, and any other byte after them.
+view fn coord(b: Bytes, pos: u32, zeros: Bytes) -> Bytes {
     let lo = slice(b, pos, pos + 15)
     let hi = slice(b, pos + 32, pos + 49)
-    return if lo != bytes(hex("000000000000000000000000000000")) || hi != bytes(hex("0000000000000000000000000000000000")) {
+    return if lo > zeros || hi > zeros {
         bytes(hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"))
     } else { concat(slice(b, pos + 49, pos + 64), slice(b, pos + 15, pos + 32)) }
 }
 view fn proof_point(s: Points, i: u32) -> Points {
     let pos = if i < 8 { 512 + i * 128 } else { if i < 35 { 9984 + (i - 8) * 128 } else { 14336 + (i - 35) * 128 } }
-    let p = concat(coord(s.data, pos), coord(s.data, pos + 64)) as Bytes64
+    let p = concat(coord(s.data, pos, bytes(s.infinity)), coord(s.data, pos + 64, bytes(s.infinity))) as Bytes64
     return Points(points: push(s.points, p), valid: on_curve(s, p), ..s)
 }
 local struct Scalars { data: Bytes, start: u32, values: [u256], valid: bool }
