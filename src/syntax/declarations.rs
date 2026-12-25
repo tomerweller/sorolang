@@ -141,9 +141,10 @@ impl Parser<'_> {
         Ok(c)
     }
     pub(super) fn test_case(&mut self) -> Result<TestCase> {
+        let title_at = self.at();
         let name = self.token();
         if !name.starts_with('"') {
-            return Err((self.at(), "expected test title".into()));
+            return Err((title_at, "expected test title".into()));
         }
         self.pos += 1;
         let params = if self.token() == "(" {
@@ -162,7 +163,7 @@ impl Parser<'_> {
         let checks = self.test_steps(&mut asserted, 0, !params.is_empty())?;
         self.testing = false;
         if !asserted {
-            return Err((self.at(), "test needs an assertion".into()));
+            return Err((title_at, "test needs an assertion".into()));
         }
         Ok(TestCase {
             name: name.to_string(),

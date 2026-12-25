@@ -201,7 +201,7 @@ fn example(
     p: &Program,
     root: &Path,
     protocol: u32,
-    src: &str,
+    input: &syntax::SuiteSource,
     case: &syntax::TestCase,
     e: &mut Evidence,
 ) -> Result<()> {
@@ -229,12 +229,11 @@ fn example(
             }
             if let Err(msg) = result {
                 e.expectation_failed = t.expectation_failed.is_some();
-                let line = src[..t.step_at].bytes().filter(|b| *b == b'\n').count() + 1;
                 return Err(Failure {
                     id: t
                         .expectation_failed
                         .map(|kind| FailureId::Expectation(Some(t.step_at), kind)),
-                    message: format!("line {line}: {msg}"),
+                    message: input.diagnostic((t.step_at, msg)),
                 });
             }
         }
@@ -298,6 +297,7 @@ fn example(
                     .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a)))
                     .collect::<String>();
                 let start = case.checks[0].at;
+                let src = &input.text;
                 let mut depth = 1;
                 let mut assumptions = vec![];
                 for (tok, at) in syntax::lex(&src[start..]).map_err(err)? {
@@ -347,7 +347,7 @@ impl Suite<'_> {
         p: &Program,
         e: &mut Evidence,
     ) -> Result<()> {
-        example(p, self.root, self.protocol, &self.input.text, case, e)
+        example(p, self.root, self.protocol, self.input, case, e)
     }
     fn examples(&self, e: &mut Evidence, mutant: Option<&Program>) -> Result<()> {
         for selected in self.cases(mutant) {

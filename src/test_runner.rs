@@ -1018,10 +1018,11 @@ impl<'a> Suite<'a> {
         let (program, guarantees) = release(ir, protocol).map_err(diagnostic)?;
         let mut fixtures = BTreeMap::new();
         for (name, fixture) in ast.fixtures {
-            fixtures.insert(
-                name,
-                compile_contract(fixture, protocol).map_err(diagnostic)?,
-            );
+            // Contract-wide errors use offset zero. The base already compiled,
+            // so anchor these errors to the fixture that introduced them.
+            let program = compile_contract(fixture.contract, protocol)
+                .map_err(|(at, msg)| diagnostic((if at == 0 { fixture.at } else { at }, msg)))?;
+            fixtures.insert(name, program);
         }
         Ok((
             Self {

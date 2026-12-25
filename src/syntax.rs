@@ -415,9 +415,14 @@ impl SuiteSource {
     }
 }
 
+pub(crate) struct Fixture {
+    pub at: usize,
+    pub contract: Contract,
+}
+
 pub(crate) struct SuiteAst {
     pub contract: Contract,
-    pub fixtures: BTreeMap<String, Contract>,
+    pub fixtures: BTreeMap<String, Fixture>,
     pub tests: Vec<TestCase>,
     // A suite can parse successfully even if its root alone is not buildable.
     // Verification checks this after acquiring and clearing the report directory.
@@ -427,7 +432,7 @@ pub(crate) struct SuiteAst {
 pub fn parse_suite(
     src: &str,
     dir: &std::path::Path,
-) -> Result<(Contract, BTreeMap<String, Contract>)> {
+) -> Result<(Contract, BTreeMap<String, Fixture>)> {
     let mut suite = parse_suite_inner(src, dir, None)?;
     suite.contract.tests = suite.tests;
     Ok((suite.contract, suite.fixtures))
@@ -466,8 +471,8 @@ fn parse_suite_inner(
             tests.push(parser.test_case()?);
             continue;
         }
-        parser.need("fixture")?;
         let at = parser.at();
+        parser.need("fixture")?;
         let name = parser.ident()?;
         parser.need("{")?;
         let mut profile = base.clone();
@@ -514,7 +519,11 @@ fn parse_suite_inner(
         profile.exports.extend(fixture.exports);
         profile.error_docs.extend(fixture.error_docs);
         profile.docs.extend(fixture.docs);
-        if profiles.insert(name, profile).is_some() {
+        let fixture = Fixture {
+            at,
+            contract: profile,
+        };
+        if profiles.insert(name, fixture).is_some() {
             return Err((at, "duplicate fixture".into()));
         }
     }
@@ -524,6 +533,7 @@ fn parse_suite_inner(
             .fixture
             .as_ref()
             .and_then(|n| profiles.get(n))
+            .map(|fixture| &fixture.contract)
             .unwrap_or(&base);
         for step in &mut test.checks {
             native::resolve_test(step, schema)

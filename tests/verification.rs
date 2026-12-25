@@ -23,6 +23,15 @@ impl Project {
         )
         .unwrap()
     }
+    fn verify_error(&self) -> String {
+        let output = Command::new(env!("CARGO_BIN_EXE_soro"))
+            .current_dir(&self.0)
+            .args(["verify", "--quick"])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        String::from_utf8(output.stderr).unwrap().trim().to_owned()
+    }
     fn replay(&self, src: &str) -> String {
         let test = fs::read_to_string(
             self.0
@@ -333,13 +342,7 @@ fn test_and_verify_require_a_complete_root_file() {
         fs::write(path.with_extension("test.soro"), companion).unwrap();
         let error = soro::run_named_tests(&path).unwrap_err();
         assert!(error.contains(expected), "{error}");
-        let output = Command::new(env!("CARGO_BIN_EXE_soro"))
-            .current_dir(&project.0)
-            .args(["verify", "--quick"])
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert_eq!(String::from_utf8(output.stderr).unwrap().trim(), error);
+        assert_eq!(project.verify_error(), error);
     }
 }
 
@@ -430,13 +433,7 @@ fn compilation_errors_use_original_source_coordinates() {
         error.starts_with("companion:5:12: unknown value"),
         "{error}"
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_soro"))
-        .current_dir(&project.0)
-        .args(["verify", "--quick"])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert_eq!(String::from_utf8(output.stderr).unwrap().trim(), error);
+    assert_eq!(project.verify_error(), error);
     assert!(
         !project
             .0
@@ -448,6 +445,42 @@ fn compilation_errors_use_original_source_coordinates() {
         soro::run_test_file(&path).unwrap_err(),
         "companion:2:3: unexpected character"
     );
+}
+
+#[test]
+fn suite_diagnostics_stay_with_the_declaration_that_failed() {
+    let project = Project::new("suite-declarations", ID);
+    let path = project.0.join("main.soro");
+    for (root, companion, expected) in [
+        (
+            format!("{ID}\ntest \"empty\" {{}}"),
+            "test \"valid\" { assert value(1) == 1 }",
+            "2:6: test needs an assertion",
+        ),
+        (
+            ID.to_owned(),
+            "protocol 28\nfixture good {}\n  fixture bad { group G { missing } }",
+            "companion:3:3: invalid member `missing` in group `G`",
+        ),
+    ] {
+        fs::write(&path, root).unwrap();
+        fs::write(path.with_extension("test.soro"), companion).unwrap();
+        assert_eq!(soro::run_test_file(&path).unwrap_err(), expected);
+        assert_eq!(project.verify_error(), expected);
+    }
+}
+
+#[test]
+fn failed_assertions_use_the_original_companion_line_and_column() {
+    let project = Project::new("suite-assertion", &format!("\n\n\n\n{ID}\n"));
+    fs::write(
+        project.0.join("main.test.soro"),
+        "// test suite\nprotocol 28\n\ntest \"wrong\" {\n    assert value(1) == 2\n}",
+    )
+    .unwrap();
+    let error = soro::run_test_file(&project.0.join("main.soro")).unwrap_err();
+    assert!(error.starts_with("\"wrong\" companion:5:5: "), "{error}");
+    assert_eq!(project.check(&[], false)["errors"][0], error);
 }
 
 #[test]
