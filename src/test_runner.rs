@@ -406,6 +406,8 @@ struct Test<'a> {
     site: usize,
     expectation_failed: Option<ExpectationFailure>,
     calls: Vec<meter::Call>,
+    #[cfg(test)]
+    entries: Option<meter::evidence::Entries>,
     h: Host,
     tracker: Rc<InvocationTracker>,
     protocol: u32,
@@ -463,6 +465,8 @@ impl<'a> Test<'a> {
             site: 0,
             expectation_failed: None,
             calls: vec![],
+            #[cfg(test)]
+            entries: None,
             h,
             protocol,
             root,
@@ -900,6 +904,12 @@ impl<'a> Test<'a> {
                 .map_err(err)?,
                 cpu,
             });
+            #[cfg(test)]
+            if let Some(entries) = &mut self.entries {
+                let call = self.calls.last_mut().unwrap();
+                entries.capture(&mut call.before);
+                entries.capture(&mut call.storage);
+            }
         }
         self.finish_invocation(name, result, mode)
     }

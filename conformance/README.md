@@ -179,8 +179,24 @@ has a `version`, zero-based `sequence` and `kind`:
   identifies the default comparison. Strict comparisons count `EXACT` and
   `APPROVED_DIFFERENCE` separately. The latter retain their real ordinals.
 - `summary` closes each profile after the Rust checks. A failed run may
-  leave a partial journal. Require both a successful test process and
-  validation with the appropriate inventory checker.
+  leave a partial journal. If a scenario panics, the writer still flushes
+  completed scenarios in inventory order and the profile has no summary.
+  Require both a successful test process and validation with the appropriate
+  inventory checker.
+
+Each `call` records four snapshots: `soro.before`, `soro.after`, `sdk.before`
+and `sdk.after`, in that order. A snapshot is either an object containing
+`storage` and `code` or a zero-based index into earlier snapshot objects in
+the same scenario. Each `storage` item is either a `[key, value, TTL]` triple
+with base64 XDR key and value, or a zero-based index into earlier triples.
+`code` lists the code identities and TTLs. Only inline definitions advance
+their respective indices. Both tables restart for each scenario and profile.
+Linker probes and decision observations are self-contained.
+
+The reader resolves references before checking the observations. It compares
+the two sides and verifies each failed call against its own pre-state. A
+call's pre-state can differ from the preceding post-state, for example when
+the test advances the ledger or seeds storage between calls.
 
 The [reader](paired.py) checks framing, types, inventories, ordinals,
 implementations, individual costs and totals before reporting. It checks

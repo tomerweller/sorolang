@@ -535,6 +535,43 @@ class PairedEvidence(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "wrong native protocol"):
                 self.read()
 
+    def test_snapshot_references_preserve_both_sides_and_check_rollback(self):
+        init, failed = self.rows[1:3]
+        init["soro"]["after"].update(storage=[0], code=[[None, 4096]])
+        init["sdk"].update(before=0, after=1)
+        for side in ("soro", "sdk"):
+            failed[side] = dict(observation(success=False, outcome=u32(2) + u32(0) + u32(1)),
+                                before=1, after=1)
+        run = self.read()
+        a, b = run.calls[:2]
+        self.assertIs(a.soro.before.storage[0], a.sdk.after.storage[0])
+        self.assertIs(a.sdk.after, b.soro.before)
+        self.assertIs(b.soro.before, b.sdk.after)
+        self.assertEqual(b.sdk.after.code, [(None, 4096)])
+        init["sdk"]["after"] = 0
+        with self.assertRaisesRegex(ValueError, "different outcomes or effects"):
+            self.read()
+        init["sdk"]["after"] = 1
+        for side in ("soro", "sdk"):
+            failed[side]["after"] = 0
+        with self.assertRaisesRegex(ValueError, "failed rollback"):
+            self.read()
+
+    def test_snapshot_references_are_local_and_backward_only(self):
+        first = self.rows[1]["soro"]
+        for bad in (0, -1, True, 0.0, "0", None):
+            with self.subTest(ref=bad), patch.dict(first, before=bad), self.assertRaises(ValueError):
+                self.read()
+            with self.subTest(entry=bad), patch.dict(first["before"], storage=[bad]), self.assertRaises(ValueError):
+                self.read()
+        self.suite(self.case, self.rows[1]["scenario"], "alloc::second")
+        self.rows[-1:-1] = [dict(deepcopy(row), scenario="alloc::second") for row in self.rows[1:3]]
+        self.rows[-1].update(calls=5, constructors=2)
+        self.read()
+        self.rows[4]["soro"]["before"] = 0
+        with self.assertRaisesRegex(ValueError, "unknown snapshot reference"):
+            self.read()
+
     def test_agreement_on_failed_rollback_is_still_a_failure(self):
         for side in ("soro", "sdk"):
             self.rows[2][side] = observation(success=False, outcome=u32(2) + u32(0) + u32(1))

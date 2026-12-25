@@ -2,7 +2,9 @@
 //! writes the journal, including the completion record after coverage checks.
 use super::*;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::io::{BufWriter, Write};
+use std::sync::Arc;
 
 pub(super) fn revision(suite: &str, case: &str) -> &'static str {
     match suite {
@@ -104,19 +106,111 @@ impl Inputs {
     }
 }
 
+type Entry = (String, String, Option<u32>);
+
+// Long traces retain both hosts until comparison. Keep only the last typed
+// snapshot per host and share unchanged XDR entries across boundaries.
+#[derive(Default)]
+pub(in crate::test_runner) struct Entries(BTreeMap<LedgerKey, (ScVal, Option<u32>, Arc<Entry>)>);
+
+impl Entries {
+    pub(in crate::test_runner) fn capture(&mut self, state: &mut Stored) {
+        let storage = std::mem::take(&mut **state);
+        let mut entries = Vec::with_capacity(storage.len());
+        self.0 = storage
+            .into_iter()
+            .map(|(k, (v, ttl))| {
+                let entry = match self.0.get(&k) {
+                    Some((old, end, entry)) if *old == v && *end == ttl => entry.clone(),
+                    _ => Arc::new((xdr(&k), xdr(&v), ttl)),
+                };
+                entries.push(entry.clone());
+                (k, (v, ttl, entry))
+            })
+            .collect();
+        *state = Stored::Packed(entries, Default::default());
+    }
+}
+
+// Specialized checks (e.g. factory child TTLs) also need typed ledger
+// access. Materialize on demand and invalidate the encoding on mutation.
+#[derive(Debug, Clone)]
+pub(in crate::test_runner) enum Stored {
+    Raw(Storage),
+    Packed(Vec<Arc<Entry>>, std::sync::OnceLock<Storage>),
+}
+
+impl PartialEq for Stored {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Packed(a, _), Self::Packed(b, _)) => a == b,
+            _ => **self == **other,
+        }
+    }
+}
+
+impl std::ops::Deref for Stored {
+    type Target = Storage;
+    fn deref(&self) -> &Storage {
+        match self {
+            Self::Raw(map) => map,
+            Self::Packed(entries, map) => map.get_or_init(|| {
+                entries
+                    .iter()
+                    .map(|entry| {
+                        let (k, v, ttl) = entry.as_ref();
+                        (
+                            LedgerKey::from_xdr_base64(k, Limits::none()).unwrap(),
+                            (ScVal::from_xdr_base64(v, Limits::none()).unwrap(), *ttl),
+                        )
+                    })
+                    .collect()
+            }),
+        }
+    }
+}
+
+impl std::ops::DerefMut for Stored {
+    fn deref_mut(&mut self) -> &mut Storage {
+        if let Self::Packed(..) = self {
+            *self = Self::Raw((**self).clone());
+        }
+        let Self::Raw(map) = self else { unreachable!() };
+        map
+    }
+}
+
+impl Stored {
+    fn entries(&self) -> Vec<Item<Arc<Entry>>> {
+        match self {
+            Self::Packed(entries, _) => entries.iter().cloned().map(Item::Inline).collect(),
+            Self::Raw(storage) => storage
+                .iter()
+                .map(|(k, (v, ttl))| Item::Inline(Arc::new((xdr(k), xdr(v), *ttl))))
+                .collect(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+enum Item<T> {
+    Inline(T),
+    Ref(usize),
+}
+
+type CodeEntries = Vec<(Option<String>, Option<u32>)>;
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct State {
-    storage: Vec<(String, String, Option<u32>)>,
-    code: Vec<(Option<String>, Option<u32>)>,
+    storage: Vec<Item<Arc<Entry>>>,
+    code: CodeEntries,
 }
 
 impl State {
-    fn new(storage: &Storage, code: &Code) -> Self {
+    fn new(storage: &Stored, code: &Code) -> Self {
         Self {
-            storage: storage
-                .iter()
-                .map(|(k, (v, ttl))| (xdr(k), xdr(v), *ttl))
-                .collect(),
+            storage: storage.entries(),
             code: code
                 .iter()
                 .map(|(k, ttl)| (k.as_ref().map(ToString::to_string), *ttl))
@@ -135,8 +229,8 @@ pub(super) struct Observation {
     auth: Vec<[String; 2]>,
     events: Vec<String>,
     upgrade: Option<String>,
-    before: State,
-    after: State,
+    before: Item<State>,
+    after: Item<State>,
     rollback: bool,
 }
 
@@ -173,8 +267,8 @@ impl Observation {
                 .collect(),
             events: call.events.iter().map(xdr).collect(),
             upgrade: call.upgrade.as_ref().map(ToString::to_string),
-            before: State::new(&call.before, &call.before_code),
-            after: State::new(&call.storage, &call.code),
+            before: Item::Inline(State::new(&call.before, &call.before_code)),
+            after: Item::Inline(State::new(&call.storage, &call.code)),
             rollback,
         }
     }
@@ -343,6 +437,43 @@ impl Row {
 
 pub(super) type Comparison = (Vec<Row>, Vec<String>, Vec<String>);
 
+// Number definitions in first-use order, never by hash or worker order.
+// Each boundary is looked up independently, including failed calls.
+#[derive(Default)]
+pub(super) struct Snapshots {
+    entries: HashMap<Arc<Entry>, usize>,
+    states: HashMap<(Vec<usize>, CodeEntries), usize>,
+}
+
+impl Snapshots {
+    pub fn encode(&mut self, row: &mut Row) {
+        for observation in [&mut row.soro, &mut row.sdk] {
+            for item in [&mut observation.before, &mut observation.after] {
+                let Item::Inline(state) = item else {
+                    unreachable!()
+                };
+                let mut ids = Vec::with_capacity(state.storage.len());
+                for entry in &mut state.storage {
+                    let Item::Inline(data) = entry else {
+                        unreachable!()
+                    };
+                    let next = self.entries.len();
+                    let id = *self.entries.entry(data.clone()).or_insert(next);
+                    if id != next {
+                        *entry = Item::Ref(id);
+                    }
+                    ids.push(id);
+                }
+                let next = self.states.len();
+                let id = *self.states.entry((ids, state.code.clone())).or_insert(next);
+                if id != next {
+                    *item = Item::Ref(id);
+                }
+            }
+        }
+    }
+}
+
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum Record<'a> {
@@ -430,6 +561,13 @@ fn call_schema_keeps_names_and_counters_separate() {
     let soro = measured(&resources);
     resources.instructions += 10_000; // Distinguish both sides in the serialized fixture.
     let sdk = measured(&resources);
+    let mut entries = Entries::default();
+    let mut stored = t.calls[0].storage.clone();
+    entries.capture(&mut stored);
+    assert_eq!(stored, t.calls[0].storage);
+    stored.clear();
+    assert!(stored.entries().is_empty());
+    assert!(!t.calls[0].storage.is_empty());
     let row = Row {
         case: "example".into(),
         scenario: "name with #7 and \"quotes\"\n".into(),
@@ -463,4 +601,36 @@ fn call_schema_keeps_names_and_counters_separate() {
             "probe": null, "child": null, "disposition": "EXACT",
         })
     );
+
+    let mut snapshots = Snapshots::default();
+    let mut init = row.clone();
+    snapshots.encode(&mut init);
+    assert_eq!(init.soro, seen);
+    assert_eq!(init.sdk.before, Item::Ref(0));
+    assert_eq!(init.sdk.after, Item::Ref(1));
+
+    // A changed code TTL reuses the data entry but defines a new state.
+    // A changed data TTL also needs a new entry, even on just one side.
+    let mut changed = row;
+    let Item::Inline(left) = &mut changed.soro.after else {
+        panic!()
+    };
+    left.code[0].1 = Some(42);
+    let Item::Inline(right) = &mut changed.sdk.after else {
+        panic!()
+    };
+    let Item::Inline(data) = &mut right.storage[0] else {
+        panic!()
+    };
+    Arc::make_mut(data).2 = Some(43);
+    let mut repeated = changed.clone();
+    snapshots.encode(&mut changed);
+    let value = serde_json::to_value(&changed).unwrap();
+    assert_eq!(value["soro"]["before"], 0);
+    assert_eq!(value["soro"]["after"]["storage"][0], 0);
+    assert_eq!(value["soro"]["after"]["code"][0][1], 42);
+    assert_eq!(value["sdk"]["after"]["storage"][0][2], 43);
+    snapshots.encode(&mut repeated);
+    assert_eq!(repeated.soro.after, Item::Ref(2));
+    assert_eq!(repeated.sdk.after, Item::Ref(3));
 }

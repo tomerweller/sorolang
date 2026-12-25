@@ -12,12 +12,28 @@ from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
 from paired_artifacts import VOTES, check_artifacts, unique
-from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, Decision, Observation,
+from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, Decision, Entry, Observation, State,
                                  check_callback, check_decision, check_pair, digest, encoded, require, vec)
 from upstream import ROOT
 
 
-def decode(cls, value):
+class Snapshots:
+    """Scenario-local definitions, in Soro then SDK, before then after order."""
+    def __init__(self):
+        self.entries = []
+        self.states = []
+
+    def resolve(self, cls, value):
+        table = self.states if cls is State else self.entries
+        if type(value) is int:
+            require(0 <= value < len(table), f"unknown snapshot reference {value}")
+            return table[value]
+        result = decode(cls, value, self if cls is State else None)
+        table.append(result)
+        return result
+
+
+def decode(cls, value, snapshots=None):
     """Exact JSON types and fields, including nested objects. bool isn't a counter."""
     if get_origin(cls) is UnionType:
         inner, null = get_args(cls)
@@ -25,7 +41,10 @@ def decode(cls, value):
         return None if value is None else decode(inner, value)
     if get_origin(cls) is list:
         require(type(value) is list, f"expected {cls}")
-        return [decode(get_args(cls)[0], v) for v in value]
+        item, = get_args(cls)
+        if snapshots is not None and item == Entry:
+            return [snapshots.resolve(Entry, v) for v in value]
+        return [decode(item, v) for v in value]
     if get_origin(cls) is tuple:
         types = get_args(cls)
         require(type(value) is list and len(value) == len(types), f"expected {cls}")
@@ -33,7 +52,8 @@ def decode(cls, value):
     if is_dataclass(cls):
         schema = {f.name: f.type for f in fields(cls)}
         require(type(value) is dict and value.keys() == schema.keys(), f"invalid {cls.__name__} fields")
-        return cls(**{k: decode(t, value[k]) for k, t in schema.items()})
+        return cls(**{k: snapshots.resolve(t, value[k]) if snapshots is not None and t is State
+                      else decode(t, value[k], snapshots) for k, t in schema.items()})
     if type(value) is not cls:
         raise ValueError(f"expected {cls.__name__}, got {value!r}")
     if cls is int:
@@ -493,9 +513,13 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
         require((inv.profile, inv.filter, inv.strict, inv.local) == (profile, selection, strict, local),
                 f"wrong inventory: {profile}")
         calls = []
+        trace = None
         kind, row = next_record()
         while kind == "call":
-            calls.append(decode(Call, row))
+            current = row.get("case"), row.get("scenario")
+            if current != trace:
+                trace, snapshots = current, Snapshots()
+            calls.append(decode(Call, row, snapshots))
             kind, row = next_record()
         require(kind == "summary", f"missing summary: {profile}")
         run = Run(inv, calls, decode(Summary, row))
