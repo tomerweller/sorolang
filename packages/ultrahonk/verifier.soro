@@ -143,18 +143,16 @@ view fn continuing(s: Rounds, i: u32) -> bool { return s.valid }
 view fn round_step(s: Rounds, i: u32) -> Rounds {
     let pos = 1536 + i * 256
     let x = absorb(s.prev, s.proof, pos, pos + 256)
-    // The padding rounds only feed the transcript. validate_head has already
-    // compared their words with the modulus.
-    return if i >= s.logn { Rounds(prev: x, ..s) } else {
-        live_round(s, scalars(s.proof, pos, 8), x, low(x), get(s.gates, i))
-    }
+    // validate_head has already compared every word of the rounds with the
+    // modulus. The padding rounds only feed the transcript.
+    return if i >= s.logn { Rounds(prev: x, ..s) } else { live_round(s, pos, x, low(x), get(s.gates, i)) }
 }
-view fn live_round(s: Rounds, row: Scalars, x: Bytes, u: u256, g: u256) -> Rounds {
-    return if !row.valid { Rounds(valid: false, ..s) } else {
-        Rounds(prev: x, challenges: push(s.challenges, u),
-            domain: bn_fr_mul(s.domain, bn_fr_add(1u256, bn_fr_mul(u, bn_fr_sub(g, 1u256)))),
-            target: interpolate(row.values, u), valid: bn_fr_add(get(row.values, 0), get(row.values, 1)) == s.target, ..s)
-    }
+view fn live_round(s: Rounds, pos: u32, x: Bytes, u: u256, g: u256) -> Rounds {
+    let y0 = word(s.proof, pos)
+    let y1 = word(s.proof, pos + 32)
+    return Rounds(prev: x, challenges: push(s.challenges, u),
+        domain: bn_fr_mul(s.domain, bn_fr_add(1u256, bn_fr_mul(u, bn_fr_sub(g, 1u256)))),
+        target: interpolate(s.proof, pos, y0, y1, u), valid: bn_fr_add(y0, y1) == s.target, ..s)
 }
 view fn transcript(vk: Bytes, keys: [Bytes64], inputs: Bytes, proof: Bytes, logn: u32, ps: [Bytes64], ev: [u256], gem: [u256], pi: [u256]) -> bool {
     let n = header(vk, 0)
