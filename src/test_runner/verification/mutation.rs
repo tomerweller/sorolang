@@ -24,7 +24,58 @@ fn edit(stmt: &syntax::Stmt) -> Option<Edit> {
     }
 }
 
-pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) -> Result<Json> {
+pub(super) struct Run {
+    pub rows: Vec<Row>,
+    pub scopes: BTreeMap<&'static str, Counts>,
+}
+
+#[derive(Serialize)]
+pub(super) struct Counts {
+    pub eligible: usize,
+    pub attempted: usize,
+}
+
+#[derive(Serialize)]
+pub(super) struct Row {
+    method: String,
+    statement: usize,
+    scope: &'static str,
+    mutation: String,
+    #[serde(flatten)]
+    pub outcome: Outcome,
+    reason: String,
+}
+
+#[derive(Serialize, Clone, Copy)]
+#[serde(into = "Verdict")]
+pub(super) enum Outcome {
+    Test,
+    Spec,
+    Inferred,
+    Survived,
+    Inconclusive,
+}
+
+#[derive(Serialize)]
+struct Verdict {
+    status: &'static str,
+    source: Option<&'static str>,
+}
+
+impl From<Outcome> for Verdict {
+    fn from(outcome: Outcome) -> Self {
+        let (status, source) = match outcome {
+            Outcome::Test => ("detected", Some("test")),
+            Outcome::Spec => ("detected", Some("spec")),
+            Outcome::Inferred => ("inferred_only", Some("inferred")),
+            Outcome::Survived => ("survived", None),
+            Outcome::Inconclusive => ("inconclusive", None),
+        };
+        Self { status, source }
+    }
+}
+
+pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) -> Result<Run> {
     let (mut source, _) = syntax::parse_suite(&s.src, s.root).map_err(err)?;
     source.tests.clear();
     let source = crate::modules::expand(source).map_err(err)?;
@@ -52,13 +103,12 @@ pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) 
 
     // Share the budget so a large wrapper cannot crowd out its dependencies.
     let mut rows = vec![];
-    let eligible: usize = sites.iter().map(Vec::len).sum();
-    let mut counts = json!({});
-    for (scope, group) in SCOPES.iter().zip(&sites) {
-        counts[scope] = json!({"eligible":group.len(), "attempted":0});
-    }
+    let mut counts = sites.each_ref().map(|group| Counts {
+        eligible: group.len(),
+        attempted: 0,
+    });
     'sample: for index in 0..LIMIT {
-        for (scope, group) in SCOPES.iter().zip(&sites) {
+        for ((scope, group), count) in SCOPES.into_iter().zip(&sites).zip(&mut counts) {
             let Some(&(i, j, ref change)) = group.get(index) else {
                 continue;
             };
@@ -71,34 +121,34 @@ pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) 
                     format!("{old} to {op}")
                 }
             };
-            let (status, detector, reason) = match evaluate(s, corpus, baseline, changed) {
-                Ok(outcome) => outcome,
-                Err(msg) => ("inconclusive", None, msg),
-            };
-            counts[scope]["attempted"] = json!(index + 1);
-            rows.push(json!({"method":source.functions[i].name,"statement":j+1,
-                "scope":scope,"mutation":kind,"status":status,"source":detector,"reason":reason}));
+            let (outcome, reason) = evaluate(s, corpus, baseline, changed)
+                .unwrap_or_else(|msg| (Outcome::Inconclusive, msg));
+            count.attempted += 1;
+            rows.push(Row {
+                method: source.functions[i].name.clone(),
+                statement: j + 1,
+                scope,
+                mutation: kind,
+                outcome,
+                reason,
+            });
             if rows.len() == LIMIT {
                 break 'sample;
             }
         }
     }
-    Ok(json!({"rows":rows, "summary":{
-        "eligible":eligible, "attempted":rows.len(), "limit":LIMIT,
-        "truncated":eligible > LIMIT, "scopes":counts,
-        "selection":"Round-robin across expanded root, imported and policy guard sites. Remove auth/emit/check/write/delete/extend, otherwise replace +, -, <, >, == or != on the first argument only.",
-        "exclusions":"No nested expression search, fixture tests or external contract mutations."
-    }}))
+    Ok(Run {
+        rows,
+        scopes: SCOPES.into_iter().zip(counts).collect(),
+    })
 }
-
-type Outcome = (&'static str, Option<&'static str>, String);
 
 fn evaluate(
     s: &Suite,
     corpus: &[explore::Sequence],
     baseline: &Evidence,
     changed: syntax::Contract,
-) -> Result<Outcome> {
+) -> Result<(Outcome, String)> {
     let ir = crate::ir::check(changed).map_err(err)?;
     let wasm = crate::backend::emit(&ir, s.protocol).map_err(err)?;
     let hash = digest(&wasm);
@@ -122,10 +172,10 @@ fn evaluate(
     let mut e = evidence();
     if let Err(msg) = s.examples(&p, &mut e, true) {
         if e.refuted.is_some() {
-            return Ok(("detected", Some("spec"), msg));
+            return Ok((Outcome::Spec, msg));
         }
         if e.expectation_failed {
-            return Ok(("detected", Some("test"), msg));
+            return Ok((Outcome::Test, msg));
         }
         return Err(msg);
     }
@@ -133,7 +183,7 @@ fn evaluate(
         && let Err(msg) = explore::replay(s, &p, corpus, &mut e)
     {
         return if e.refuted.is_some() {
-            Ok(("detected", Some("spec"), msg))
+            Ok((Outcome::Spec, msg))
         } else {
             Err(msg)
         };
@@ -144,8 +194,8 @@ fn evaluate(
         .examples(&p, &mut e, true)
         .and_then(|_| explore::replay(s, &p, corpus, &mut e))
     {
-        Ok(()) => Ok(("survived", None, String::new())),
-        Err(msg) if e.refuted.is_some() => Ok(("inferred_only", Some("inferred"), msg)),
+        Ok(()) => Ok((Outcome::Survived, String::new())),
+        Err(msg) if e.refuted.is_some() => Ok((Outcome::Inferred, msg)),
         Err(msg) => Err(msg),
     }
 }

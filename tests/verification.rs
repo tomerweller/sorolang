@@ -111,6 +111,13 @@ fn public_verification_validates_settings_before_opening_inputs() {
 fn quick_mode_separates_runtime_evidence_from_proof_status() {
     let project = Project::new("channels", ID);
     let report = project.check(&[], true);
+    assert_eq!(report["assumptions"], "Certora Prover skipped (--quick)");
+    assert_eq!(
+        report["certora"],
+        serde_json::json!({
+            "release_sha256": report["compiled_sha256"], "rules": {}, "skipped": []
+        })
+    );
     assert_eq!(report["host_auth"], "recording");
     assert!(
         report["host_observation_scope"]
@@ -142,6 +149,59 @@ fn quick_mode_separates_runtime_evidence_from_proof_status() {
         .find(|r| r["claim"] == "ensures external_calls() == 0")
         .unwrap();
     assert_eq!(external["host"], "not observed");
+}
+
+#[test]
+fn failed_stages_preserve_evidence_and_skip_unearned_lock_checks() {
+    let p = Project::new("stage-errors", ID);
+    fs::write(p.0.join("main.audit.lock"), "stale").unwrap();
+    fs::write(p.0.join("main.spec.lock"), "stale").unwrap();
+    fs::write(p.0.join("bad.wasm"), "invalid").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&p.0)
+        .env("SORO_CERTORA_JAR", p.0.join("missing.jar"))
+        .args(["verify", "--deep", "--reference", "bad.wasm"])
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let dir = p.0.join("target/verification/Example");
+    let report: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("report.json")).unwrap()).unwrap();
+    assert_eq!(report["audit_lock"], "changed");
+    assert_eq!(report["artifacts"]["wasm"], "validated");
+    assert_eq!(report["reference"], "incomplete");
+    assert!(report.get("reference_sha256").is_none());
+    assert_eq!(report["host"], "not run");
+    assert_eq!(report["mutation_status"], "not run");
+    assert!(report.get("mutation_summary").is_none());
+    assert_eq!(report["mutations"], serde_json::json!([]));
+    assert_eq!(report["proof"], "incomplete");
+    assert_eq!(report["spec_lock"], "not checked");
+    assert_eq!(report["certora"]["rules"], serde_json::json!({}));
+    assert_eq!(
+        report["certora"]["entries"]["value"]["postconditions"][0],
+        "__certora_method_value"
+    );
+    assert!(
+        report["assumptions"]
+            .as_str()
+            .unwrap()
+            .contains("i128_domain:")
+    );
+    let errors = report["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 3, "{errors:?}");
+    assert!(
+        errors[0]
+            .as_str()
+            .unwrap()
+            .contains("static effects changed")
+    );
+    assert!(errors[2].as_str().unwrap().contains("missing.jar"));
+    assert!(
+        fs::read_to_string(dir.join("report.html"))
+            .unwrap()
+            .contains("Example · Failed")
+    );
 }
 
 #[test]
@@ -834,8 +894,13 @@ fn compare_compiled_artifacts_and_snapshot_identity() {
         soro::compile(&ID.replace("return n", "return n + 1")).unwrap(),
     )
     .unwrap();
-    p.check(&["--artifact", "code.wasm"], false);
+    let report = p.check(&["--artifact", "code.wasm"], false);
+    assert!(report.get("artifacts").is_none());
+    assert_eq!(report["host"], "not run");
     let report = p.check(&["--reference", "code.wasm"], false);
+    assert_eq!(report["host"], "incomplete");
+    assert_eq!(report["reference"], "incomplete");
+    assert!(report["reference_sha256"].is_string());
     assert!(
         report["errors"][0]
             .as_str()
