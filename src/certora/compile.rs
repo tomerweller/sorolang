@@ -13,7 +13,7 @@ use crate::{
     },
     ir::{Kind, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{Contract, Expr, RuleGoal, RuleStep, Storage},
+    syntax::{Contract, Expr, RuleGoal, RuleStep, Stmt, StmtKind, Storage},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
@@ -608,6 +608,76 @@ impl<'a> RuleBuilder<'a> {
             Literal(String),
         }
 
+        type Actuals = Vec<Option<SlotArg>>;
+        fn block<'a>(
+            body: &'a [Stmt],
+            mut env: BTreeMap<&'a str, Option<SlotArg>>,
+            pending: &mut Vec<(&'a str, Actuals)>,
+            slots: &mut BTreeSet<(&'a str, Vec<SlotArg>)>,
+        ) -> Option<()> {
+            for stmt in body {
+                // The checker forbids shadowing visible names. Only parameters
+                // and statement lets in this lexical scope can supply aliases;
+                // expression lets and match payloads remain unresolved.
+                let resolve = |e: &Expr| -> Option<SlotArg> {
+                    if e.info.as_ref()?.kind != Kind::Value {
+                        return None;
+                    }
+                    if let Some(bound) = env.get(e.op.as_str()) {
+                        return bound.clone();
+                    }
+                    if matches!(e.op.as_str(), "true" | "false")
+                        || e.op
+                            .starts_with(|ch: char| ch.is_ascii_digit() || ch == '-')
+                    {
+                        return Some(SlotArg::Literal(e.op.clone()));
+                    }
+                    None
+                };
+                let mut exprs: Vec<_> = stmt.expressions().collect();
+                while let Some(e) = exprs.pop() {
+                    exprs.extend(&e.args);
+                    match e.info.as_ref().map(|i| i.kind) {
+                        Some(Kind::Read) => {
+                            let field = e.op.trim_start_matches('#');
+                            slots.insert((
+                                field,
+                                e.args.iter().map(resolve).collect::<Option<Vec<_>>>()?,
+                            ));
+                        }
+                        Some(Kind::LocalCall) => pending.push((
+                            e.op.trim_start_matches('@'),
+                            e.args.iter().map(resolve).collect(),
+                        )),
+                        _ => {}
+                    }
+                }
+                if let StmtKind::Extend { name, keys, .. } = &stmt.kind
+                    && name != "instance"
+                {
+                    slots.insert((
+                        name.as_str(),
+                        keys.iter().map(resolve).collect::<Option<Vec<_>>>()?,
+                    ));
+                }
+                if let StmtKind::Let { name, value, .. } = &stmt.kind {
+                    env.insert(name, resolve(value));
+                }
+                if let StmtKind::If {
+                    then_body,
+                    else_body,
+                    ..
+                } = &stmt.kind
+                {
+                    block(then_body, env.clone(), pending, slots)?;
+                    if let Some(otherwise) = else_body {
+                        block(otherwise, env.clone(), pending, slots)?;
+                    }
+                }
+            }
+            Some(())
+        }
+
         let c = self.contract;
         let mut pending = vec![(
             "__constructor",
@@ -626,59 +696,13 @@ impl<'a> RuleBuilder<'a> {
                 return None;
             }
             let f = c.functions.iter().find(|f| f.name == name)?;
-            let mut env: BTreeMap<&str, Option<SlotArg>> = f
+            let env = f
                 .params
                 .iter()
                 .zip(actual)
                 .map(|((name, _), val)| (name.as_str(), val))
                 .collect();
-            for stmt in &f.body {
-                let resolve = |e: &Expr| -> Option<SlotArg> {
-                    if e.info.as_ref()?.kind != Kind::Value {
-                        return None;
-                    }
-                    if let Some(bound) = env.get(e.op.as_str()) {
-                        return bound.clone();
-                    }
-                    if matches!(e.op.as_str(), "true" | "false")
-                        || e.op
-                            .starts_with(|ch: char| ch.is_ascii_digit() || ch == '-')
-                    {
-                        return Some(SlotArg::Literal(e.op.clone()));
-                    }
-                    None
-                };
-                let mut exprs: Vec<_> = stmt.args.iter().collect();
-                while let Some(e) = exprs.pop() {
-                    exprs.extend(&e.args);
-                    match e.info.as_ref().map(|i| i.kind) {
-                        Some(Kind::Read) => {
-                            let field = e.op.trim_start_matches('#');
-                            slots.insert((
-                                field,
-                                e.args.iter().map(resolve).collect::<Option<Vec<_>>>()?,
-                            ));
-                        }
-                        Some(Kind::LocalCall) => pending.push((
-                            e.op.trim_start_matches('@'),
-                            e.args.iter().map(resolve).collect(),
-                        )),
-                        _ => {}
-                    }
-                }
-                if stmt.op == "extend" && stmt.name != "instance" {
-                    slots.insert((
-                        stmt.name.as_str(),
-                        stmt.args[..stmt.args.len() - 2]
-                            .iter()
-                            .map(resolve)
-                            .collect::<Option<Vec<_>>>()?,
-                    ));
-                }
-                if stmt.op == "let" {
-                    env.insert(&stmt.name, resolve(&stmt.args[0]));
-                }
-            }
+            block(&f.body, env, &mut pending, &mut slots)?;
         }
         for (field, key_args) in &slots {
             let st = c.storage.get(*field)?;

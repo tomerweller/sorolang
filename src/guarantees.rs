@@ -3,7 +3,7 @@
 use crate::{
     ir::{Kind, Op as B, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{Contract, Expr, Func, RuleGoal, RuleStep},
+    syntax::{Contract, Expr, Func, RuleGoal, RuleStep, Stmt, StmtKind, single_return, statements},
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1106,13 +1106,14 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
             }
         }
         let denial_auth = summary.as_ref().and_then(|_| {
-            let first = f.body.first()?;
-            if first.op == "auth"
-                && first.name != "scoped"
-                && first.args[0].kind() == Kind::Value
-                && f.params.iter().any(|(n, _)| n == &first.args[0].op)
+            if let StmtKind::Auth {
+                principal,
+                scope: None,
+            } = &f.body.first()?.kind
+                && principal.kind() == Kind::Value
+                && f.params.iter().any(|(n, _)| n == &principal.op)
             {
-                Some(first.args[0].op.clone())
+                Some(principal.op.clone())
             } else {
                 None
             }
@@ -1207,11 +1208,13 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
 // positions. A guard can change semantics without changing its public name.
 fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
     fn expr(e: &Expr, pending: &mut BTreeSet<String>) -> serde_json::Value {
-        if let Some(name) = e.op.strip_prefix('@') {
-            pending.insert(name.into());
+        let kind = e.info.as_ref().map(|info| info.kind);
+        // Iteration callbacks are local calls with bare names.
+        if kind == Some(Kind::LocalCall) {
+            pending.insert(e.op.trim_start_matches('@').into());
         }
         // Preserve the v2 storage tags independently of source spellings.
-        let op = match e.info.as_ref().map(|info| info.kind) {
+        let op = match kind {
             Some(Kind::Default) => "@read_or",
             Some(Kind::Builtin(crate::ir::Op::Optional)) => "@optional",
             Some(Kind::Builtin(crate::ir::Op::Present)) => "@present",
@@ -1222,6 +1225,44 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
             e.args.iter().map(|a| expr(a, pending)).collect::<Vec<_>>()
         ])
     }
+    // The v2 lock format uses one entry per branch boundary. Keep those
+    // wire tags here, including the distinction between absent and empty else.
+    fn block(body: &[Stmt], pending: &mut BTreeSet<String>, out: &mut Vec<serde_json::Value>) {
+        use StmtKind::*;
+        for stmt in body {
+            let (tag, name): (&str, &str) = match &stmt.kind {
+                Let { name, .. } => ("let", name),
+                Discard(_) => ("discard", ""),
+                Do(_) => ("do", ""),
+                Return(_) => ("return", ""),
+                If { .. } => ("$if", ""),
+                Check { error, .. } => ("check", error),
+                Auth { scope, .. } => ("auth", if scope.is_some() { "scoped" } else { "" }),
+                Write { name, .. } => ("write", name),
+                Delete { name, .. } => ("delete", name),
+                Extend { name, .. } => ("extend", name),
+                Emit { event, .. } => ("emit", event.as_deref().unwrap_or_default()),
+            };
+            let args = stmt
+                .expressions()
+                .map(|e| expr(e, pending))
+                .collect::<Vec<_>>();
+            out.push(serde_json::json!([tag, name, args]));
+            if let If {
+                then_body,
+                else_body,
+                ..
+            } = &stmt.kind
+            {
+                block(then_body, pending, out);
+                if let Some(otherwise) = else_body {
+                    out.push(serde_json::json!(["$else", "", []]));
+                    block(otherwise, pending, out);
+                }
+                out.push(serde_json::json!(["$end", "", []]));
+            }
+        }
+    }
     let mut pending = BTreeSet::from([pred.to_owned()]);
     let mut bodies = BTreeMap::new();
     while let Some(name) = pending.pop_first() {
@@ -1229,24 +1270,54 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
             continue;
         }
         if let Some(f) = c.functions.iter().find(|f| f.name == name) {
-            let body = f
-                .body
-                .iter()
-                .map(|stmt| {
-                    serde_json::json!([
-                        stmt.op,
-                        stmt.name,
-                        stmt.args
-                            .iter()
-                            .map(|e| expr(e, &mut pending))
-                            .collect::<Vec<_>>()
-                    ])
-                })
-                .collect::<Vec<_>>();
+            let mut body = vec![];
+            // Reordering parameters can change which value an unchanged
+            // expression reads. Keep the v2 encoding for nullary functions.
+            if !f.params.is_empty() {
+                body.push(serde_json::json!(["$params", f.params]));
+            }
+            block(&f.body, &mut pending, &mut body);
             bodies.insert(name, body);
         }
     }
     serde_json::to_vec(&(c.errors.get(error), bodies)).expect("serializable policy")
+}
+
+#[test]
+fn checked_in_lock_digests_match_current_obligations() {
+    use std::{fs, path::Path};
+
+    // Reuse the recorded coverage text. This checks the obligation identities
+    // independently of running the prover to verify the coverage itself.
+    fn check(dir: &Path) -> usize {
+        let mut count = 0;
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if entry.file_type().unwrap().is_dir() {
+                count += check(&path);
+            } else if let Some(name) = entry
+                .file_name()
+                .to_str()
+                .unwrap()
+                .strip_suffix(".spec.lock")
+            {
+                let source = fs::read_to_string(dir.join(format!("{name}.soro"))).unwrap();
+                let guarantees = crate::Source::new(&source, dir).guarantees().unwrap();
+                let lock = fs::read_to_string(&path).unwrap();
+                let (text, digest) = lock.rsplit_once("// obligations: sha256:").unwrap();
+                assert_eq!(
+                    guarantees.obligations_digest(text),
+                    digest.trim_end(),
+                    "{}",
+                    path.display()
+                );
+                count += 1;
+            }
+        }
+        count
+    }
+    assert!(check(Path::new("examples")) > 0);
 }
 
 #[test]
@@ -1269,6 +1340,10 @@ fn policy_binding_preserves_storage_defaults_and_distinguishes_other_reads() {
         original,
         br#"[1000,{"paused":[["return","",[["@read_or",[["stopped",[]],["false",[]]]]]]]}]"#
     );
+    assert_eq!(
+        binding("if true { if false {} else {} } else { return false }; return true"),
+        br#"[1000,{"paused":[["$if","",[["true",[]]]],["$if","",[["false",[]]]],["$else","",[]],["$end","",[]],["$else","",[]],["return","",[["false",[]]]],["$end","",[]],["return","",[["true",[]]]]]}]"#
+    );
     for other in [
         "return read stopped ?? true",
         "return read other ?? false",
@@ -1289,15 +1364,15 @@ fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
             let Some(check) = rule else {
                 continue;
             };
-            let e = &check.args[0];
+            let e = &check.condition;
             let negated = e.op == "!";
             let predicate = if negated { &e.args[0] } else { e };
             let pred = predicate.op.trim_start_matches('@');
             let display_pred = pred.trim_start_matches('$').replace('$', ".");
-            let error_label = if check.name == "trap" || check.name.is_empty() {
+            let error_label = if check.error == "trap" || check.error.is_empty() {
                 "trap".into()
             } else {
-                check.name.clone()
+                check.error.clone()
             };
             out.push(PolicyGuarantee {
                 function: key.clone(),
@@ -1307,7 +1382,7 @@ fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
                 negated,
                 error_label,
                 index: i,
-                binding: policy_binding(c, pred, &check.name),
+                binding: policy_binding(c, pred, &check.error),
             });
         }
     }
@@ -1561,43 +1636,44 @@ impl Summary {
         let mut body = crate::spec::without_renewal(&f.body);
         // Only drop a renewal whose key and lifetime have no effects.
         let dropped = &f.body[..f.body.len() - body.len()];
-        if !dropped.iter().all(|s| match s.op.as_str() {
-            "extend" => s.args.iter().all(skippable),
-            _ => s.args.iter().flat_map(|e| &e.args).all(skippable),
+        use StmtKind::*;
+        if !statements(dropped).all(|s| match &s.kind {
+            Extend { .. } => s.expressions().all(skippable),
+            If { condition, .. } => condition.args.iter().all(skippable),
+            Let { value, .. } => value.args.iter().all(skippable),
+            _ => false,
         }) {
             body = f.body.as_slice().into();
         }
         for stmt in body.iter() {
             self.budget = self.budget.checked_sub(1)?;
-            let a = &stmt.args;
-            let n = &stmt.name;
-            match stmt.op.as_str() {
-                "let" => {
-                    let x = self.expr(c, &env, &a[0])?;
-                    env.insert(n.clone(), x);
+            match &stmt.kind {
+                Let { name, value, .. } => {
+                    let x = self.expr(c, &env, value)?;
+                    env.insert(name.clone(), x);
                 }
-                "return" => return self.expr(c, &env, &a[0]),
-                "check" => {
-                    let x = self.expr(c, &env, &a[0])?;
+                Return(value) => return self.expr(c, &env, value),
+                Check { condition, .. } => {
+                    let x = self.expr(c, &env, condition)?;
                     self.add(x.text, ClaimKind::Predicate(x.term.clone()));
                 }
-                "auth" => {
-                    let who = self.expr(c, &env, &a[0])?;
+                Auth { principal, scope } => {
+                    let who = self.expr(c, &env, principal)?;
                     let mut labels = vec![];
                     let mut terms = vec![];
-                    if n == "scoped" {
-                        for e in &a[1..] {
+                    if let Some(args) = scope {
+                        for e in args {
                             let x = self.expr(c, &env, e)?;
                             labels.push(x.text);
                             terms.push((typ(e).to_string(), x.term));
                         }
                     }
-                    let label = if n == "scoped" {
+                    let label = if scope.is_some() {
                         format!("({})", labels.join(", "))
                     } else {
                         "invocation".into()
                     };
-                    let scoped = (n == "scoped").then_some(terms);
+                    let scoped = scope.is_some().then_some(terms);
                     let optional = matches!(&who.term, Term::Read { default: None, .. });
                     self.add(
                         format!("authorized({}) for {label}", who.text),
@@ -1609,8 +1685,11 @@ impl Summary {
                     );
                     self.auth_count += 1;
                 }
-                "write" if self.write.is_none() && c.storage[n].class != 0 => {
-                    let (rhs, keys) = a.split_last()?;
+                Write {
+                    name: n,
+                    keys,
+                    value: rhs,
+                } if self.write.is_none() && c.storage[n].class != 0 => {
                     let (loc, label) = self.location(c, &env, n, keys)?;
                     let x = self.expr(c, &env, rhs)?;
                     if self.write.is_some() {
@@ -1697,7 +1776,7 @@ impl Summary {
                     self.stored = Some((index, label, loc, x.term));
                     self.write = Some(n.clone());
                 }
-                "emit" if a.iter().all(skippable) => {
+                Emit { args: a, .. } if a.iter().all(skippable) => {
                     self.events += 1;
                     if let [topic, _] = a.as_slice()
                         && typ(topic) == "Symbol"
@@ -1706,12 +1785,14 @@ impl Summary {
                         self.event_topics.push(topic.op.clone());
                     }
                 }
-                "extend" if n == "instance" && a.iter().all(|x| x.kind() == Kind::Value) => {}
-                "do" | "discard" if a[0].kind() == Kind::LocalCall => {
-                    self.expr(c, &env, &a[0])?;
+                Extend { name, .. }
+                    if name == "instance"
+                        && stmt.expressions().all(|x| x.kind() == Kind::Value) => {}
+                Do(value) | Discard(value) if value.kind() == Kind::LocalCall => {
+                    self.expr(c, &env, value)?;
                 }
-                "do" | "discard"
-                    if a[0].kind() == Kind::Call && a[0].args.iter().all(skippable) =>
+                Do(value) | Discard(value)
+                    if value.kind() == Kind::Call && value.args.iter().all(skippable) =>
                 {
                     self.external = true
                 }
@@ -1889,13 +1970,11 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let getter = c.functions.iter().find(|g| {
                 g.public && g.name == "paused" && g.params.is_empty() && g.output == "bool"
             })?;
-            let [ret] = getter.body.as_slice() else {
-                return None;
-            };
-            if ret.op != "return" || ret.args[0].op != "read-default:" {
+            let result = single_return(&getter.body)?;
+            if result.op != "read-default:" {
                 return None;
             }
-            let read = &ret.args[0].args;
+            let read = &result.args;
             let n = read[0].op.trim_start_matches('#');
             let storage = c.storage.get(n)?;
             if !storage.indices.is_empty() || storage.class == 0 || read[1].op != "false" {

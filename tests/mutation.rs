@@ -66,6 +66,49 @@ fn inference_is_not_an_authored_detection() {
 }
 
 #[test]
+fn nested_sites_keep_source_order_and_report_numbers() {
+    let data = deep(
+        "Branches",
+        r#"contract Branches {
+            instance value: u32
+            pub fn go(n: u32) -> u32 {
+                if n < 1 { write value = 1 }
+                else if n == 1 { write value = 2 }
+                else { write value = 3 }
+                return (read value ?? 0) + 1
+            }
+        }
+        test "all paths" {
+            assert go(0) == 2
+            assert go(1) == 3
+            assert go(2) == 4
+        }"#,
+    );
+    let rows = data["mutations"].as_array().unwrap();
+    let sites = rows
+        .iter()
+        .map(|row| {
+            assert_eq!(row["status"], "detected", "{row}");
+            (
+                row["statement"].as_u64().unwrap(),
+                row["mutation"].as_str().unwrap(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sites,
+        [
+            (1, "< to <="),
+            (2, "remove write"),
+            (4, "== to !="),
+            (5, "remove write"),
+            (7, "remove write"),
+            (10, "+ to -"),
+        ]
+    );
+}
+
+#[test]
 fn authored_checks_take_precedence_over_inference() {
     let data = deep(
         "Authored",

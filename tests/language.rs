@@ -453,6 +453,45 @@ fn conditional_statements_scope_bindings_and_check_both_branches() {
 }
 
 #[test]
+fn nested_returns_require_all_paths_and_stop_at_the_join() {
+    let src = "contract C {
+        pub fn choose(n: u32) -> u32 {
+            if n == 0 { return 10 }
+            else if n == 1 { let v = 11; return v }
+            else { let v = 12; return v }
+        }
+    }";
+    let c = Contract::new(src);
+    for n in 0..=2u32 {
+        assert_eq!(c.number("choose", &[n.into()]), 10 + n);
+    }
+    for (body, expected) in [
+        ("", "missing return"),
+        ("else {}", "missing return"),
+        ("else { return v }", "unknown value `v`"),
+        ("else { return 12 }; return 13", "unreachable statement"),
+    ] {
+        let error = soro::compile(&src.replace("else { let v = 12; return v }", body)).unwrap_err();
+        assert!(error.contains(expected), "{body}: {error}");
+    }
+}
+
+#[test]
+fn local_records_cannot_escape_through_a_conditional_event() {
+    let src = "contract C {
+        local struct State { n: u32 }
+        pub fn send(b: bool) {
+            if b {} else { if !b { emit(topics: [], data: State(n: 1)) } }
+        }
+    }";
+    let error = soro::compile(src).unwrap_err();
+    assert!(
+        error.contains("local record cannot cross a host boundary"),
+        "{error}"
+    );
+}
+
+#[test]
 fn inferred_collections_cannot_bypass_type_limits_across_bindings() {
     let infer = |levels: usize, width: usize| {
         let mut src = String::from("contract C { pub fn f() { let x0 = 1;");

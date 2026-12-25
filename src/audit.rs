@@ -198,7 +198,8 @@ impl Review<'_> {
                     .collect();
                 let value = self.walk(f, &mut local);
                 // A bare LocalCall is an iteration callback, possibly run zero times.
-                if e.op.starts_with('@') && !f.body.iter().any(|s| s.op == "$if" || s.op == "$else")
+                if e.op.starts_with('@')
+                    && !f.body.iter().any(|s| matches!(s.kind, StmtKind::If { .. }))
                 {
                     ctx.auth = local.auth;
                     ctx.checks = local.checks;
@@ -286,28 +287,42 @@ impl Review<'_> {
     }
 
     fn walk(&mut self, f: &Func, ctx: &mut Context) -> String {
-        let mut stack = vec![];
-        let mut result = "unit".to_string();
+        self.block(&f.body, ctx).unwrap_or_else(|| "unit".into())
+    }
+
+    // A return on any conditional path makes the overall result unknown.
+    // Keep the original traversal budget, including else and join boundaries.
+    fn block(&mut self, body: &[Stmt], ctx: &mut Context) -> Option<String> {
+        use StmtKind::*;
+        let mut result = None;
         let mut branch_return = false;
-        for s in &f.body {
+        for s in body {
             if self.budget == 0 {
-                return "?".into();
+                return Some("?".into());
             }
             self.budget -= 1;
-            let a = s.args.iter().map(|e| self.expr(e, ctx)).collect::<Vec<_>>();
-            let n = &s.name;
-            match s.op.as_str() {
-                "$if" => stack.push(ctx.clone()),
-                "$else" => *ctx = stack.last().unwrap().clone(),
-                "$end" => *ctx = stack.pop().unwrap(),
-                "let" => {
-                    ctx.vars.insert(n.clone(), a[0].clone());
+            let a = s
+                .expressions()
+                .map(|e| self.expr(e, ctx))
+                .collect::<Vec<_>>();
+            match &s.kind {
+                If {
+                    then_body,
+                    else_body,
+                    ..
+                } => {
+                    branch_return |= self.block(then_body, &mut ctx.clone()).is_some();
+                    if let Some(otherwise) = else_body {
+                        self.budget = self.budget.saturating_sub(1);
+                        branch_return |= self.block(otherwise, &mut ctx.clone()).is_some();
+                    }
+                    self.budget = self.budget.saturating_sub(1);
                 }
-                "return" => {
-                    branch_return |= !stack.is_empty();
-                    result = a[0].clone();
+                Let { name, .. } => {
+                    ctx.vars.insert(name.clone(), a[0].clone());
                 }
-                "check" => {
+                Return(_) => result = Some(a[0].clone()),
+                Check { .. } => {
                     if ctx.checks.len() < 12 {
                         ctx.checks.push(a[0].clone());
                     }
@@ -315,8 +330,8 @@ impl Review<'_> {
                         self.note(format!("check {}", a[0]));
                     }
                 }
-                "auth" => {
-                    let scope = if n == "scoped" {
+                Auth { scope, .. } => {
+                    let scope = if scope.is_some() {
                         let excluded = self
                             .entry
                             .params
@@ -337,9 +352,11 @@ impl Review<'_> {
                     self.note(format!("auth {principal}"));
                     ctx.auth.push(principal);
                 }
-                "write" | "delete" => {
-                    self.count(if s.op == "write" { "writes" } else { "deletes" }, ctx);
-                    let keys = &a[..a.len() - usize::from(s.op == "write")];
+                Write { name: n, keys, .. } | Delete { name: n, keys } => {
+                    let write = matches!(s.kind, Write { .. });
+                    let action = if write { "write" } else { "delete" };
+                    self.count(if write { "writes" } else { "deletes" }, ctx);
+                    let keys = &a[..keys.len()];
                     let path = site(&self.ir.contract, n, keys);
                     let init = self.entry.name == "__constructor";
                     let authority = if init {
@@ -352,8 +369,8 @@ impl Review<'_> {
                     } else {
                         ctx.authority()
                     };
-                    self.note(format!("{} {path} after {authority}", s.op));
-                    if !keys.is_empty() && s.op == "write" {
+                    self.note(format!("{action} {path} after {authority}"));
+                    if !keys.is_empty() && write {
                         self.count(
                             if self.ir.contract.storage[n].class == 0 {
                                 "temporary_keys"
@@ -397,7 +414,7 @@ impl Review<'_> {
                                 format!("{path}: check outgoing authority or pending handover"),
                             );
                         }
-                        if s.op == "delete" {
+                        if !write {
                             self.review(
                                 "admin-removal",
                                 format!("{path}: check recovery or intentional renunciation"),
@@ -413,8 +430,8 @@ impl Review<'_> {
                         }
                     }
                 }
-                "extend" => {
-                    let i = a.len() - 2;
+                Extend { name: n, keys, .. } => {
+                    let i = keys.len();
                     let path = site(&self.ir.contract, n, &a[..i]);
                     self.note(format!(
                         "renew {path} threshold {} target {}",
@@ -430,17 +447,21 @@ impl Review<'_> {
                         }
                     }
                 }
-                "emit" => {
+                Emit { .. } => {
                     self.count("events", ctx);
                     self.note(format!("emit ({})", a.join(", ")))
                 }
-                "discard" if s.args[0].kind() == Kind::TryCall => {
+                Discard(value) if value.kind() == Kind::TryCall => {
                     self.review("ignored-outcome", "recoverable call result discarded")
                 }
-                _ => (),
+                Do(_) | Discard(_) => (),
             }
         }
-        if branch_return { "?".into() } else { result }
+        if branch_return {
+            Some("?".into())
+        } else {
+            result
+        }
     }
 }
 

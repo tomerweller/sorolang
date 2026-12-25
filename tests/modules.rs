@@ -238,6 +238,19 @@ fn reject_incomplete_policies_and_hidden_access() {
 }
 
 #[test]
+fn module_initialization_must_be_unconditional_even_in_nested_else() {
+    let src = HARBOR.replace(
+        "control.init(admin)",
+        "if false {} else if true { control.init(admin) }",
+    );
+    let error = soro::compile(&src).unwrap_err();
+    assert!(
+        error.contains("module initialization only once in init"),
+        "{error}"
+    );
+}
+
+#[test]
 fn existing_modules_require_constructorless_contracts() {
     let upgrade = include_str!("../examples/openzeppelin/upgradeable/lazy_v2.soro");
     assert!(soro::compile(&upgrade.replace("(existing)", "()")).is_err());

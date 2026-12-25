@@ -508,6 +508,41 @@ const NAMED_POLICY: &str = "policy inner.enable when !blocked() else Disabled";
 const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
+#[test]
+fn policy_lock_tracks_iteration_callback_bodies() {
+    let (root, good, _) = named_policy_sources("callbacks");
+    let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
+    for (call, params) in [
+        ("repeat(1, 1, step)", "acc: u32, i: u32"),
+        (
+            r#"fold(bytes("a"), 0, step)"#,
+            "acc: u32, item: u32, i: u32",
+        ),
+    ] {
+        let source = good.replace(
+            "view fn blocked() -> bool { return read stop ?? false }",
+            &format!(
+                "view fn step({params}) -> u32 {{ return acc + 1 }}
+                      view fn blocked() -> bool {{ return {call} == 0 }}"
+            ),
+        );
+        let original = lock(&source);
+        let changed = lock(&source.replace("acc + 1", "acc + 0"));
+        let (text, digest) = original.rsplit_once("// obligations: ").unwrap();
+        let (other_text, other_digest) = changed.rsplit_once("// obligations: ").unwrap();
+        assert_eq!(text, other_text, "{call}");
+        assert_ne!(digest, other_digest, "{call}");
+        let rebound = source.replace(params, &params.rsplit(", ").collect::<Vec<_>>().join(", "));
+        assert_ne!(original, lock(&rebound), "{call}");
+        let unused = source.replace(
+            "view fn step(",
+            "view fn unused() -> u32 { return 1 } view fn step(",
+        );
+        assert_eq!(original, lock(&unused), "{call}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Named-error identity is a separate, never-proven claim: the bundle lists it
 /// as a runtime requirement and the lock preserves both facets.
 #[test]
@@ -1773,6 +1808,62 @@ fn unused_permission_is_not_an_auth_request() {
 }
 
 #[test]
+fn constructor_freshness_uses_only_in_scope_aliases() {
+    let source = |body: &str| {
+        format!(
+            r#"contract ScopedInit {{
+        persistent gates[id: u32]: u32 key ['G', id]
+        instance n: u32 key 'N'
+        view fn load(slot: u32) -> u32 {{ return read gates[slot] else trap }}
+        init(k: u32) {{ {body} }}
+        pub view fn value() -> u32 {{ return read n ?? 0 }}
+        spec {{ invariant read n ?? 0 >= 0 }}
+    }}"#
+        )
+    };
+    for body in [
+        "if false { let x = k }; write n = (let x = k + 1; read gates[x] else trap)",
+        "if k == 0 { let x = k } else { write n = (let x = k + 1; load(x)) }",
+        "if false {} else { let x = k }; write n = (let x = k + 1; load(x))",
+    ] {
+        let bundle = soro::emit_certora(&source(body)).unwrap();
+        assert!(
+            !bundle
+                .rules()
+                .iter()
+                .any(|r| r.name.starts_with("__certora_inv_0_init")),
+            "{body}"
+        );
+        assert!(
+            bundle.skipped().iter().any(|s| s.required
+                && s.id.method == "*"
+                && s.reason
+                    == "partial invariant preservation only; uncovered entries: __constructor"),
+            "{body}: {:?}",
+            bundle.skipped()
+        );
+    }
+    let nested = source(
+        "let outer = k
+         if k > 0 {
+             let x = outer
+             if k == 1 { write n = load(x) }
+         } else {
+             let x = outer
+             write n = read gates[x] else trap
+         }",
+    );
+    let bundle = soro::emit_certora(&nested).unwrap();
+    for name in ["__certora_inv_0_init", "__certora_inv_0_init_reach"] {
+        assert!(
+            bundle.rules().iter().any(|r| r.name == name),
+            "{name}: {:?}",
+            bundle.skipped()
+        );
+    }
+}
+
+#[test]
 fn constructor_computed_storage_reads_fail_closed() {
     let computed = r#"contract ComputedInit {
         persistent gates[id: u32]: u32 key ['G', id]
@@ -1785,6 +1876,15 @@ fn constructor_computed_storage_reads_fail_closed() {
     assert!(!b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
     assert!(b.skipped().iter().any(|s| s.required));
     assert!(prove_bundle(&b, &ProveOptions::default()).is_err());
+
+    // The constructor witness must account for reads on every path.
+    let nested = computed.replace(
+        "let v = read gates[k + 1] else trap; write n = v",
+        "if k == 0 { write n = 0 } else { if k > 1 { write n = read gates[k + 1] else trap } }",
+    );
+    let b = soro::emit_certora(&nested).unwrap();
+    assert!(!b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
+    assert!(b.skipped().iter().any(|s| s.required));
 
     let resolvable = r#"contract ResolvableInit {
         persistent gates[account: Address]: u32 key ['G', account]

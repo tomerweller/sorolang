@@ -238,19 +238,15 @@ impl Lower<'_> {
     // Only a whole let initializer dominates the next statement. With no
     // scope boundary or intervening statement, these local loads still refer
     // to the same slots after binding the result.
-    fn extends_read(&self, binding: &Stmt, next: &Stmt) -> bool {
+    fn extends_read(&self, binding: &str, read: &Expr, name: &str, indices: &[Expr]) -> bool {
         use crate::ir::{Kind, Op};
-        let read = &binding.args[0];
-        if next.op != "extend"
-            || !matches!(read.kind(), Kind::Require | Kind::Builtin(Op::Optional))
-        {
+        if !matches!(read.kind(), Kind::Require | Kind::Builtin(Op::Optional)) {
             return false;
         }
         let target = &read.args[0];
-        let indices = &next.args[..next.args.len() - 2];
         !indices.is_empty()
-            && target.op.trim_start_matches('#') == next.name
-            && !self.contract.storage[&next.name].key.starts_with('!')
+            && target.op.trim_start_matches('#') == name
+            && !self.contract.storage[name].key.starts_with('!')
             && target.args.len() == indices.len()
             && target.args.iter().zip(indices).all(|(a, b)| {
                 a.kind() == Kind::Value
@@ -258,7 +254,7 @@ impl Lower<'_> {
                     && a.args.is_empty()
                     && b.args.is_empty()
                     && a.op == b.op
-                    && a.op != binding.name
+                    && a.op != binding
                     && self.locals.contains_key(&a.op)
             })
     }
@@ -630,6 +626,102 @@ impl Lower<'_> {
             I::I64Or,
         ]);
     }
+    fn block(&mut self, body: &[Stmt], nested: bool) -> Result<()> {
+        use StmtKind::*;
+        let mut body = body.iter().peekable();
+        while let Some(s) = body.next() {
+            match &s.kind {
+                If {
+                    condition,
+                    then_body,
+                    else_body,
+                } => {
+                    self.expr(condition)?;
+                    self.seq([I::I32WrapI64, I::If(BlockType::Empty)]);
+                    let locals = self.locals.clone();
+                    self.block(then_body, true)?;
+                    if let Some(otherwise) = else_body {
+                        self.locals.clone_from(&locals);
+                        self.push(I::Else);
+                        self.block(otherwise, true)?;
+                    }
+                    self.locals = locals;
+                    self.push(I::End);
+                }
+                Do(value) | Discard(value) => {
+                    self.expr(value)?;
+                    self.push(I::Drop);
+                }
+                Check { condition, error } => {
+                    self.expr(condition)?;
+                    self.seq([I::I64Eqz, I::If(BlockType::Empty)]);
+                    self.fail(error, s.at)?;
+                    self.push(I::End);
+                }
+                Emit { args, .. } => {
+                    let (payload, topics) = args.split_last().unwrap();
+                    self.vector_of(topics)?;
+                    self.expr(payload)?;
+                    self.host("contract_event");
+                    self.push(I::Drop);
+                }
+                Delete { name, keys } => {
+                    self.key(name, keys)?;
+                    self.push(I::I64Const(self.contract.storage[name].class));
+                    self.host("del_contract_data");
+                    self.push(I::Drop);
+                }
+                Extend { name, keys, ttl } => self.extend(name, keys, ttl, None)?,
+                Auth { principal, scope } => {
+                    self.expr(principal)?;
+                    if let Some(args) = scope {
+                        self.vector_of(args)?;
+                        self.host("require_auth_for_args");
+                    } else {
+                        self.host("require_auth")
+                    }
+                    self.push(I::Drop);
+                }
+                Write { name, keys, value } => {
+                    self.key(name, keys)?;
+                    let st = &self.contract.storage[name];
+                    self.expr(value)?;
+                    self.push(I::I64Const(st.class));
+                    self.host("put_contract_data");
+                    self.push(I::Drop);
+                }
+                Let { name, value, .. } => {
+                    let renewal = match body.peek().map(|next| &next.kind) {
+                        Some(Extend {
+                            name: slot,
+                            keys,
+                            ttl,
+                        }) if self.extends_read(name, value, slot, keys) => {
+                            Some((slot, keys, ttl, self.read_data(value, true)?))
+                        }
+                        _ => {
+                            self.expr(value)?;
+                            None
+                        }
+                    };
+                    let i = self.slot();
+                    self.locals.insert(name.clone(), i);
+                    self.push(I::LocalSet(i));
+                    if let Some((slot, keys, ttl, key)) = renewal {
+                        self.extend(slot, keys, ttl, Some(key))?;
+                        body.next();
+                    }
+                }
+                Return(value) => {
+                    self.expr(value)?;
+                    if nested {
+                        self.push(I::Return);
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
     fn lower(mut self) -> Result<(u32, Vec<Op>)> {
         let f = self.func;
         self.slots = f.params.len() as u32;
@@ -649,68 +741,8 @@ impl Lower<'_> {
                 }
             }
         }
-        let mut scopes = Vec::new();
-        let mut body = f.body.iter().peekable();
-        while let Some(s) = body.next() {
-            match s.op.as_str() {
-                "$if" => {
-                    self.expr(&s.args[0])?;
-                    self.seq([I::I32WrapI64, I::If(BlockType::Empty)]);
-                    scopes.push(self.locals.clone());
-                }
-                "$else" => {
-                    self.locals = scopes.last().unwrap().clone();
-                    self.push(I::Else);
-                }
-                "$end" => {
-                    self.locals = scopes.pop().unwrap();
-                    self.push(I::End);
-                }
-                "do" | "discard" => self.expr(&s.args[0]).map(|_| self.push(I::Drop))?,
-                "check" | "extend" | "delete" | "emit" => self.data_stmt(s, None)?,
-                "auth" => {
-                    self.expr(&s.args[0])?;
-                    if s.name == "scoped" {
-                        self.vector_of(&s.args[1..])?;
-                        self.host("require_auth_for_args");
-                    } else {
-                        self.host("require_auth")
-                    }
-                    self.push(I::Drop);
-                }
-                "write" => {
-                    let (value, args) = s.args.split_last().unwrap();
-                    self.key(&s.name, args)?;
-                    let st = &self.contract.storage[&s.name];
-                    self.expr(value)?;
-                    self.push(I::I64Const(st.class));
-                    self.host("put_contract_data");
-                    self.push(I::Drop);
-                }
-                "let" => {
-                    let key = if body.peek().is_some_and(|next| self.extends_read(s, next)) {
-                        Some(self.read_data(&s.args[0], true)?)
-                    } else {
-                        self.expr(&s.args[0])?;
-                        None
-                    };
-                    let i = self.slot();
-                    self.locals.insert(s.name.clone(), i);
-                    self.push(I::LocalSet(i));
-                    if key.is_some() {
-                        self.data_stmt(body.next().unwrap(), key)?;
-                    }
-                }
-                "return" => {
-                    self.expr(&s.args[0])?;
-                    if !scopes.is_empty() {
-                        self.push(I::Return);
-                    }
-                }
-                _ => unreachable!(),
-            }
-        }
-        if f.body.last().is_none_or(|s| s.op != "return") {
+        self.block(&f.body, false)?;
+        if !matches!(f.body.last().map(|s| &s.kind), Some(StmtKind::Return(_))) {
             // log_from_linear_memory already returns the canonical Void.
             if matches!(
                 self.ops.as_slice(),
@@ -752,7 +784,7 @@ fn hot_functions(c: &Contract) -> std::collections::BTreeSet<&str> {
     let mut pending = vec![];
     for f in &c.functions {
         let mut called = vec![];
-        for e in f.body.iter().flat_map(|s| &s.args) {
+        for e in f.expressions() {
             if e.info.is_some() {
                 visit(e, &mut pending, &mut called);
             }
@@ -775,7 +807,7 @@ pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
     let mut names = std::collections::BTreeSet::new();
     for (method, chain) in &c.boundaries {
         for guard in chain.iter().filter_map(|(_, rule)| rule.as_ref()) {
-            let e = &guard.args[0];
+            let e = &guard.condition;
             let predicate = if e.op == "!" { &e.args[0] } else { e };
             names.insert(method.as_str());
             names.insert(predicate.op.trim_start_matches('@'));
@@ -797,7 +829,7 @@ fn hot_arithmetic(c: &Contract, hot: &std::collections::BTreeSet<&str>) -> bool 
             || e.args.iter().any(wide)
     }
     let looped = c.functions.iter().filter(|f| hot.contains(f.name.as_str()));
-    looped.flat_map(|f| &f.body).flat_map(|s| &s.args).any(wide)
+    looped.flat_map(Func::expressions).any(wide)
 }
 
 /// Materialize structured if results in fresh locals before the join. This is
@@ -995,10 +1027,8 @@ fn emit_module(
     let mut arithmetic = BTreeMap::new();
     let mut records = BTreeMap::new();
     for f in &c.functions {
-        for stmt in &f.body {
-            for expr in &stmt.args {
-                count_ops(expr, &mut arithmetic, &mut records);
-            }
+        for expr in f.expressions() {
+            count_ops(expr, &mut arithmetic, &mut records);
         }
     }
     let hot = hot_functions(c);
