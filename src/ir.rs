@@ -23,15 +23,8 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
         };
         Some(match signatures::signature(op) {
             Some((args, result, _)) => {
-                let args = args
-                    .iter()
-                    .map(|t| types::source_name(t))
-                    .collect::<Vec<_>>();
-                format!(
-                    "{name}({}) → {}",
-                    args.join(", "),
-                    types::source_name(result)
-                )
+                let args = args.iter().map(source_name).collect::<Vec<_>>();
+                format!("{name}({}) → {}", args.join(", "), source_name(&result))
             }
             None => name.to_owned(),
         })
@@ -40,11 +33,8 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
 mod local;
 pub(crate) use local::infer as infer_local;
 mod types;
-use types::valid_type;
 pub use types::{Shape, Type};
-pub use types::{
-    builtin_type, byte_length, element, integer, map_types, option_inner, tuple_fields,
-};
+pub use types::{builtin_type, integer};
 pub(crate) use types::{reserved, source_name};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -117,7 +107,7 @@ struct Checker<'a> {
     effects: Set<Effect>,
     calls: Set<String>,
 }
-fn expect(t: &str, want: &str, at: usize) -> Result<()> {
+fn expect(t: &Type, want: &Type, at: usize) -> Result<()> {
     if t == want {
         Ok(())
     } else {
@@ -145,7 +135,7 @@ impl Checker<'_> {
         self.effects.insert(Effect::Fail(n.into()));
         Ok(())
     }
-    fn args(&mut self, args: &mut [Expr], params: &[(String, String)], at: usize) -> Result<()> {
+    fn args(&mut self, args: &mut [Expr], params: &[(String, Type)], at: usize) -> Result<()> {
         if args.len() != params.len() {
             return Err((at, "wrong argument count".into()));
         }
@@ -154,7 +144,7 @@ impl Checker<'_> {
         }
         Ok(())
     }
-    fn key(&mut self, name: &str, args: &mut [Expr], at: usize) -> Result<String> {
+    fn key(&mut self, name: &str, args: &mut [Expr], at: usize) -> Result<Type> {
         let st = self
             .c
             .storage
@@ -180,14 +170,14 @@ impl Checker<'_> {
             || (!self.imported
                 && (self.c.constants.contains_key(n) || self.c.storage.contains_key(n)))
     }
-    fn typed(&mut self, e: &mut Expr, want: &str) -> Result<()> {
+    fn typed(&mut self, e: &mut Expr, want: &Type) -> Result<()> {
         if want == "Val" && e.op == "unit" {
             e.op = "@interop::void_val".into()
         }
         native::context(e, want);
         if let Some(error) = e.op.strip_prefix("fail:") {
             self.error(error, e.at)?;
-            mark(e, Kind::Fail, want);
+            mark(e, Kind::Fail, want.clone());
             return Ok(());
         }
         let t = self.expr(e)?;
@@ -209,6 +199,7 @@ impl Checker<'_> {
                 op: format!("'{symbol}'"),
                 args: vec![],
                 at,
+                annotation: None,
                 info: None,
             };
             mark(&mut e, Kind::Value, "Symbol");
@@ -226,37 +217,34 @@ impl Checker<'_> {
             EventFormat::Map if data.is_empty() => (
                 "empty-map:".into(),
                 Kind::Builtin(Op::EmptyMap),
-                "Map<Symbol,Val>".into(),
+                Type::map("Symbol".into(), "Val".into()),
             ),
             EventFormat::Map => (
                 format!("@$event_{name}"),
                 Kind::Construct,
-                format!("$event_{name}"),
+                Type::named(format!("$event_{name}")),
             ),
             EventFormat::Vec if data.is_empty() => (
                 "empty-vec:".into(),
                 Kind::Builtin(Op::EmptyVec),
-                "Vec<Val>".into(),
+                Type::from("Val").vector(),
             ),
             EventFormat::Vec => {
                 let fields = event.fields[event.topics..]
                     .iter()
-                    .map(|(_, t)| t.as_str())
+                    .map(|(_, t)| t.clone())
                     .collect::<Vec<_>>();
-                (
-                    "tuple:".into(),
-                    Kind::Construct,
-                    format!("Tuple<{}>", fields.join(",")),
-                )
+                ("tuple:".into(), Kind::Construct, Type::tuple(fields))
             }
         };
         let mut payload = Expr {
             op,
             args: data,
             at,
+            annotation: None,
             info: None,
         };
-        mark(&mut payload, kind, ty.as_str());
+        mark(&mut payload, kind, ty);
         args.push(payload);
         Ok(())
     }
@@ -281,7 +269,7 @@ impl Checker<'_> {
                 then_body,
                 else_body,
             } => {
-                self.typed(condition, "bool")?;
+                self.typed(condition, &"bool".into())?;
                 let locals = self.locals.clone();
                 let yes = self.block(then_body, f)?;
                 let no = if let Some(otherwise) = else_body {
@@ -299,11 +287,11 @@ impl Checker<'_> {
                 value,
             } => {
                 let t = if let Some(ty) = annotation {
-                    if !valid_type(self.c, ty) {
+                    if !ty.valid(self.c) {
                         return Err((at, format!("invalid binding type {}", source_name(ty))));
                     }
                     self.typed(value, ty)?;
-                    Type::from(ty.as_str())
+                    ty.clone()
                 } else {
                     self.expr(value)?
                 };
@@ -317,7 +305,7 @@ impl Checker<'_> {
             Discard(value) => {
                 self.expr(value)?;
             }
-            Do(value) => self.typed(value, "void")?,
+            Do(value) => self.typed(value, &"void".into())?,
             Return(value) => {
                 if f.name == "__constructor" {
                     return Err((at, "constructors cannot return early".into()));
@@ -339,13 +327,13 @@ impl Checker<'_> {
                     Effect::ExtendInstance
                 } else {
                     self.key(name, keys, at)?;
-                    if self.c.storage[name].class == 2 {
+                    if self.c.storage[name].class == StorageClass::Instance {
                         return Err((at, "use extend instance".into()));
                     }
                     Effect::Extend(name.clone())
                 };
                 for arg in ttl {
-                    self.typed(arg, "u32")?
+                    self.typed(arg, &"u32".into())?
                 }
                 self.effects.insert(effect);
             }
@@ -360,11 +348,11 @@ impl Checker<'_> {
                 self.effects.insert(Effect::Emit);
             }
             Check { condition, error } => {
-                self.typed(condition, "bool")?;
+                self.typed(condition, &"bool".into())?;
                 self.error(error, at)?;
             }
             Auth { principal, scope } => {
-                self.typed(principal, "Address")?;
+                self.typed(principal, &"Address".into())?;
                 for arg in scope.iter_mut().flatten() {
                     self.value(arg)?;
                     let literal = expressions::signed_literal(&arg.op)
@@ -403,6 +391,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             op: value.clone(),
             args: vec![],
             at: 0,
+            annotation: None,
             info: None,
         })?;
     }
@@ -425,7 +414,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             || c.enums.contains_key(name)
             || c.schemas.contains_key(name)
             || name == "Error"
-            || event.fields.iter().any(|(_, ty)| !valid_type(&c, ty))
+            || event.fields.iter().any(|(_, ty)| !ty.valid(&c))
         {
             return Err((
                 event.at,
@@ -439,7 +428,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             );
         }
     }
-    let valid = |t: &str| valid_type(&c, t);
+    let valid = |t: &Type| t.valid(&c);
     for schema in c.schemas.values() {
         if schema.types().iter().any(|t| !valid(t)) {
             return Err((0, "invalid ABI schema field type".into()));
@@ -447,10 +436,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
     }
     let mut graph = Map::new();
     for (n, st) in &c.storage {
-        if reserved(n)
-            || !valid(&st.ty)
-            || st.indices.iter().any(|t| !valid(t))
-            || !valid_storage_key(&st.key)
+        if reserved(n) || !valid(&st.ty) || st.indices.iter().any(|t| !valid(t)) || !st.key.valid()
         {
             return Err((st.at, "invalid storage declaration".into()));
         }
@@ -490,8 +476,10 @@ pub fn check(mut c: Contract) -> Result<Typed> {
             && (!f.public
                 || f.params.len() != 3
                 || f.params[0].1 != "Bytes32"
-                || !(f.params[2].1 == "Vec<Val>"
-                    || c.has_auth_context && f.params[2].1 == "Vec<Context>")
+                || !f.params[2]
+                    .1
+                    .item()
+                    .is_some_and(|t| t == "Val" || c.has_auth_context && t == "Context")
                 || !(f.output == "void" || f.output == "Unit" && f.throws.is_some()))
         {
             return Err((
@@ -512,11 +500,7 @@ pub fn check(mut c: Contract) -> Result<Typed> {
         let mut checker = Checker {
             c: &c,
             imported: f.imported,
-            locals: f
-                .params
-                .iter()
-                .map(|(n, t)| (n.clone(), Type::from(t.as_str())))
-                .collect(),
+            locals: f.params.iter().cloned().collect(),
             effects: Set::new(),
             calls: Set::new(),
         };

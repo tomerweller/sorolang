@@ -133,20 +133,85 @@ operations! {
     LedgerSequence => "ledger_sequence",
     MaxLiveUntilLedger => "max_live_until_ledger",
 }
-use super::{Effect, Environment, Trap};
+use super::{Effect, Environment, Trap, Type};
 use Builtin as B;
 
 // Fixed signatures share argument checking and effect tracking. Keep
 // polymorphic operations and literal constraints in the expression checker.
-type Signature = (&'static [&'static str], &'static str, Option<Effect>);
+type Signature = (Vec<Type>, Type, Option<Effect>);
 
 pub(super) fn signature(op: B) -> Option<Signature> {
+    let vector = |t: &str| Type::from(t).vector();
+    let host = Some(Effect::Trap(Trap::Host));
+    Some(match op {
+        B::MuxedId => (
+            vec!["MuxedAddress".into()],
+            Type::from("u64").optional(),
+            None,
+        ),
+        B::BlsMds3 | B::BlsRounds3 | B::BnDiag4 | B::BnRounds4 => (vec![], vector("Val"), None),
+        B::Poseidon | B::Poseidon2 => (
+            vec![
+                vector("u256"),
+                "Symbol".into(),
+                "u32".into(),
+                "u32".into(),
+                "u32".into(),
+                "u32".into(),
+                vector("Val"),
+                vector("Val"),
+            ],
+            vector("u256"),
+            host,
+        ),
+        B::DelegatedSigners => (
+            vec![],
+            vector("Address"),
+            Some(Effect::Env(Environment::DelegatedSigners)),
+        ),
+        B::AuthorizeCalls => (
+            vec![vector("Val")],
+            "void".into(),
+            Some(Effect::AuthorizeCalls),
+        ),
+        B::Invoke => (
+            vec!["Address".into(), "Symbol".into(), vector("Val")],
+            "Val".into(),
+            Some(Effect::Invoke),
+        ),
+        B::BlsPairing => (
+            vec![vector("Bytes96"), vector("Bytes192")],
+            "bool".into(),
+            host,
+        ),
+        B::BnG1Msm => (
+            vec![vector("Bytes64"), vector("u256")],
+            "Bytes64".into(),
+            host,
+        ),
+        B::BnPairing => (
+            vec![vector("Bytes64"), vector("Bytes128")],
+            "bool".into(),
+            host,
+        ),
+        _ => {
+            let (params, result, effect) = scalar_signature(op)?;
+            (
+                params.iter().copied().map(Type::from).collect(),
+                result.into(),
+                effect,
+            )
+        }
+    })
+}
+
+type ScalarSignature = (&'static [&'static str], &'static str, Option<Effect>);
+fn scalar_signature(op: B) -> Option<ScalarSignature> {
     let arithmetic = Some(Effect::Trap(Trap::Arithmetic));
     let bounds = Some(Effect::Trap(Trap::Bounds));
     let host = Some(Effect::Trap(Trap::Host));
     Some(match op {
         B::Address => (&["MuxedAddress"], "Address", None),
-        B::MuxedId => (&["MuxedAddress"], "Option<u64>", None),
         B::Timestamp => (&[], "u64", Some(Effect::Env(Environment::LedgerTimestamp))),
         B::Network => (&[], "Bytes32", Some(Effect::Env(Environment::NetworkId))),
         B::Unit => (&[], "Unit", None),
@@ -159,26 +224,6 @@ pub(super) fn signature(op: B) -> Option<Signature> {
         ),
         B::BnFrInv => (&["u256"], "u256", arithmetic),
         B::BnFrMul | B::BnFrSub | B::BnFrAdd => (&["u256", "u256"], "u256", None),
-        B::BlsMds3 | B::BlsRounds3 | B::BnDiag4 | B::BnRounds4 => (&[], "Vec<Val>", None),
-        B::Poseidon | B::Poseidon2 => (
-            &[
-                "Vec<u256>",
-                "Symbol",
-                "u32",
-                "u32",
-                "u32",
-                "u32",
-                "Vec<Val>",
-                "Vec<Val>",
-            ],
-            "Vec<u256>",
-            host,
-        ),
-        B::DelegatedSigners => (
-            &[],
-            "Vec<Address>",
-            Some(Effect::Env(Environment::DelegatedSigners)),
-        ),
         B::DelegateAuth => (&["Address"], "void", Some(Effect::DelegateAuth)),
         B::VerifySecp256r1 => (
             &["Bytes65", "Bytes32", "Bytes64"],
@@ -189,12 +234,6 @@ pub(super) fn signature(op: B) -> Option<Signature> {
             &["Bytes1952", "Bytes32", "Bytes3309", "Bytes"],
             "void",
             Some(Effect::Trap(Trap::Signature)),
-        ),
-        B::AuthorizeCalls => (&["Vec<Val>"], "void", Some(Effect::AuthorizeCalls)),
-        B::Invoke => (
-            &["Address", "Symbol", "Vec<Val>"],
-            "Val",
-            Some(Effect::Invoke),
         ),
         B::DeployedAddress => (&["Bytes32"], "Address", None),
         B::ContractId => (&["Address", "Bytes32"], "Address", None),
@@ -227,10 +266,7 @@ pub(super) fn signature(op: B) -> Option<Signature> {
         B::ToBe => (&["u256"], "Bytes", None),
         B::WrappingAdd => (&["u256", "u256"], "u256", None),
         B::BlsHashG2 => (&["Bytes", "Bytes"], "Bytes192", host),
-        B::BlsPairing => (&["Vec<Bytes96>", "Vec<Bytes192>"], "bool", host),
         B::BnG1IsOnCurve => (&["Bytes64"], "bool", host),
-        B::BnG1Msm => (&["Vec<Bytes64>", "Vec<u256>"], "Bytes64", host),
-        B::BnPairing => (&["Vec<Bytes64>", "Vec<Bytes128>"], "bool", host),
         B::Upgrade => (&["Bytes32"], "void", Some(Effect::Upgrade)),
         B::Strkey => (&["Address"], "String", None),
         B::Sqrt => (&["i128"], "i128", arithmetic),

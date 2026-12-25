@@ -1,38 +1,42 @@
 use super::{builtins::val, *};
 
 impl Lower<'_> {
-    pub(super) fn needs_validator(&self, ty: &str) -> bool {
-        if let Some(inner) = crate::ir::option_inner(ty) {
+    pub(super) fn needs_validator(&self, ty: &Type) -> bool {
+        if let Shape::Optional(inner) = &ty.shape {
             return self.needs_validator(inner);
         }
-        self.contract.records.contains_key(ty)
-            || self.contract.enums.contains_key(ty)
+        self.contract.records.contains_key(ty.as_str())
+            || self.contract.enums.contains_key(ty.as_str())
             || matches!(
-                self.contract.schemas.get(ty),
+                self.contract.schemas.get(ty.as_str()),
                 Some(Schema::Tuple(_) | Schema::Union(_))
             )
-            || crate::ir::tuple_fields(ty).is_some()
+            || matches!(ty.shape, Shape::Tuple(_))
     }
 
     // Records with required non-aggregate fields are cheaper to validate with
     // map_get than by preparing a sparse unpack into scratch memory. A missing
     // key returns an Error value, which every included field type rejects.
-    pub(super) fn simple_record(&self, ty: &str) -> bool {
+    pub(super) fn simple_record(&self, ty: &Type) -> bool {
         self.protocol >= 28
-            && self.contract.records.get(ty).is_some_and(|fields| {
-                !fields.is_empty()
-                    && fields.iter().all(|(_, field)| {
-                        !self.needs_validator(field)
-                            && crate::ir::option_inner(field).is_none()
-                            && !matches!(field.as_str(), "Val" | "Any" | "Unit" | "void")
-                    })
-            })
+            && self
+                .contract
+                .records
+                .get(ty.as_str())
+                .is_some_and(|fields| {
+                    !fields.is_empty()
+                        && fields.iter().all(|(_, field)| {
+                            !self.needs_validator(field)
+                                && !matches!(field.shape, Shape::Optional(_))
+                                && !matches!(field.as_str(), "Val" | "Any" | "Unit" | "void")
+                        })
+                })
     }
 
     // Consume a host value. Only fixed-shape aggregates need a traversal;
     // Vec and Map keep the usual lazy element checks.
-    pub(super) fn validate_argument(&mut self, ty: &str) {
-        if let Some(inner) = crate::ir::option_inner(ty) {
+    pub(super) fn validate_argument(&mut self, ty: &Type) {
+        if let Shape::Optional(inner) = &ty.shape {
             let slot = self.slot();
             self.seq([
                 I::LocalTee(slot),
@@ -61,7 +65,7 @@ impl Lower<'_> {
         }
     }
 
-    fn check_fields(&mut self, offset: usize, fields: &[String]) {
+    fn check_fields(&mut self, offset: usize, fields: &[Type]) {
         self.push(I::LocalGet(0));
         self.host("vec_len");
         self.seq([val(offset + fields.len()), I::I64Ne]);
@@ -75,10 +79,10 @@ impl Lower<'_> {
 
     // The host accessors enforce the outer object type. Keep the original
     // value intact; the common WASM helper signature has one i64 result.
-    pub(super) fn argument_body(&mut self, ty: &str) {
+    pub(super) fn argument_body(&mut self, ty: &Type) {
         self.push(I::LocalGet(0));
         self.validate(ty);
-        if let Some(fields) = self.contract.records.get(ty) {
+        if let Some(fields) = self.contract.records.get(ty.as_str()) {
             if self.simple_record(ty) {
                 let mut sorted = fields.iter().collect::<Vec<_>>();
                 sorted.sort();
@@ -107,13 +111,11 @@ impl Lower<'_> {
             self.unpack(fields, data::Unpack::Validator);
             self.push(I::End);
             return;
-        } else if let Some(Schema::Tuple(fields)) = self.contract.schemas.get(ty) {
+        } else if let Some(fields) = ty.tuple_fields(self.contract) {
             self.check_fields(0, fields);
-        } else if let Some(fields) = crate::ir::tuple_fields(ty) {
-            self.check_fields(0, &fields.map(String::from).collect::<Vec<_>>());
         } else {
             let variants = self.contract.variants(ty).unwrap();
-            let cases = match self.contract.schemas.get(ty) {
+            let cases = match self.contract.schemas.get(ty.as_str()) {
                 Some(Schema::Union(cases)) => cases.as_slice(),
                 _ => &[],
             };
@@ -128,7 +130,7 @@ impl Lower<'_> {
             for (i, name) in variants.iter().enumerate() {
                 self.push(I::LocalGet(tag));
                 self.symbol(name);
-                self.compare("Symbol", "==");
+                self.compare(&"Symbol".into(), "==");
                 self.push(I::If(BlockType::Empty));
                 let fields = cases
                     .get(i)

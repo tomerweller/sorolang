@@ -11,8 +11,11 @@ pub(crate) use compile::{build_bundle, emit_bundle};
 pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness};
 pub use wasm::{HarnessImport, HarnessRule, instrument_sunbeam};
 
-pub(crate) fn supports_input(ty: &str) -> bool {
+pub(crate) fn supports_input(ty: &crate::ir::Type) -> bool {
     compile::param_wasm_type(ty).is_some()
+        || compile::symbolic_object_imports()
+            .iter()
+            .any(|(object, _)| object == ty)
 }
 
 /// Bound small `i128` rule inputs/reads to `[-2^48, 2^48]` so linear sums and
@@ -32,6 +35,8 @@ pub fn lock_metadata(protocol: u32) -> guarantees::BackendMeta {
 const RULE_DATA_BASE: i32 = 65536 - 1024;
 /// Rule-only scratch region at the top of linear memory page 0 (8-byte aligned).
 const RULE_SCRATCH: i32 = 65536 - 256;
+/// A rule builds one vector of 64-bit Soroban Vals in the scratch region.
+const RULE_KEY_CAPACITY: usize = (65536 - RULE_SCRATCH) as usize / 8;
 
 /// Category of a compiled Certora verification rule.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

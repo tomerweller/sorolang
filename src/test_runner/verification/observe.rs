@@ -3,6 +3,7 @@
 use super::*;
 use crate::guarantees::{ClaimFacet, ClaimKind, Guarantees, requirement};
 use crate::spec::Term;
+use crate::syntax::{StorageClass, StorageKey};
 use meter::{Call, Storage};
 use num_bigint::BigInt;
 
@@ -135,25 +136,19 @@ pub(in crate::test_runner) fn storage_key(
     s: &syntax::Storage,
     mut indices: Vec<ScVal>,
 ) -> Result<ScVal> {
-    let key = &s.key;
-    if key.starts_with('!') {
-        return indices.pop().ok_or("missing raw key".into());
+    match &s.key {
+        StorageKey::Bare(_) => indices.pop().ok_or("missing raw key".into()),
+        StorageKey::WrappedAddress => vector(indices),
+        StorageKey::String(text) => Ok(ScVal::String(ScString(
+            text.as_str().try_into().map_err(err)?,
+        ))),
+        StorageKey::U32(n) => Ok(ScVal::U32(*n)),
+        StorageKey::ImplicitSymbol(s) | StorageKey::Symbol(s) => symbol(s),
+        StorageKey::Singleton(tag) | StorageKey::Tagged(tag) => {
+            indices.insert(0, symbol(tag)?);
+            vector(indices)
+        }
     }
-    if key == "@" {
-        return vector(indices);
-    }
-    if let Some(text) = key.strip_prefix('"') {
-        return Ok(ScVal::String(ScString(text.try_into().map_err(err)?)));
-    }
-    if let Some(n) = key.strip_prefix(':') {
-        return Ok(ScVal::U32(n.parse().map_err(err)?));
-    }
-    let tag = symbol(key.trim_start_matches('#'))?;
-    if !key.starts_with('#') && indices.is_empty() {
-        return Ok(tag);
-    }
-    indices.insert(0, tag);
-    vector(indices)
 }
 fn read<'a>(
     storage: &'a Storage,
@@ -162,7 +157,7 @@ fn read<'a>(
     keys: Vec<ScVal>,
 ) -> Result<Option<&'a ScVal>> {
     let key = storage_key(st, keys)?;
-    if st.class == 2 {
+    if st.class == StorageClass::Instance {
         let Some((ScVal::ContractInstance(x), _)) = storage.get(instance_key(id).as_ref()) else {
             return Ok(None);
         };
@@ -175,11 +170,7 @@ fn read<'a>(
     let k = LedgerKey::ContractData(LedgerKeyContractData {
         contract: ScAddress::Contract(id.clone()),
         key,
-        durability: if st.class == 0 {
-            ContractDataDurability::Temporary
-        } else {
-            ContractDataDurability::Persistent
-        },
+        durability: st.class.try_into().map_err(err)?,
     });
     Ok(storage.get(&k).map(|(v, _)| v))
 }
@@ -365,26 +356,31 @@ impl Frame<'_> {
                     read(&call.before, &call.id, st, vec![])?
                         == read(&call.storage, &call.id, st, vec![])?
                 } else {
-                    if st.class == 2 || matches!(st.key.as_str(), "@") || st.key.starts_with('!') {
+                    let StorageKey::Tagged(tag) = &st.key else {
                         return Ok(None);
-                    }
+                    };
+                    let Ok(durability) = ContractDataDurability::try_from(st.class) else {
+                        return Ok(None);
+                    };
                     let exception = except
                         .as_ref()
                         .map(|k| storage_key(st, vec![self.eval(k)?.wire(&st.indices[0])?]))
                         .transpose()?;
-                    let tag = symbol(st.key.trim_start_matches('#'))?;
+                    let tag = symbol(tag)?;
                     call.before.keys().chain(call.storage.keys()).all(|k| {
                         let LedgerKey::ContractData(key) = k else {
                             return true;
                         };
                         if key.contract != ScAddress::Contract(call.id.clone())
                             || Some(&key.key) == exception.as_ref()
-                            || (key.durability == ContractDataDurability::Temporary)
-                                != (st.class == 0)
+                            || key.durability != durability
                         {
                             return true;
                         }
-                        if !matches!(&key.key,ScVal::Vec(Some(v)) if v.first()==Some(&tag)) {
+                        // A singleton ['K'] can coexist with ['K', index].
+                        if !matches!(&key.key, ScVal::Vec(Some(v))
+                            if v.len() == st.indices.len() + 1 && v.first() == Some(&tag))
+                        {
                             return true;
                         }
                         call.before.get(k).map(|x| &x.0) == call.storage.get(k).map(|x| &x.0)

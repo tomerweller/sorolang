@@ -372,7 +372,7 @@ impl Review<'_> {
                     self.note(format!("{action} {path} after {authority}"));
                     if !keys.is_empty() && write {
                         self.count(
-                            if self.ir.contract.storage[n].class == 0 {
+                            if self.ir.contract.storage[n].class == StorageClass::Temporary {
                                 "temporary_keys"
                             } else {
                                 "persistent_keys"
@@ -575,7 +575,7 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
         let mut renewed = false;
         let write = Effect::Write(n.clone());
         let delete = Effect::Delete(n.clone());
-        let renewal = if st.class == 2 {
+        let renewal = if st.class == StorageClass::Instance {
             Effect::ExtendInstance
         } else {
             Effect::Extend(n.clone())
@@ -588,17 +588,21 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
             renewed |= fx.contains(&renewal);
         }
         let class = match st.class {
-            0 => "temporary",
-            1 => "persistent",
-            _ => "instance",
+            StorageClass::Temporary => "temporary",
+            StorageClass::Persistent => "persistent",
+            StorageClass::Instance => "instance",
         };
         writeln!(
             baseline,
             "    {class} {}[{}]: {} key {:?}",
             st.path,
-            st.indices.join(", "),
+            st.indices
+                .iter()
+                .map(|ty| ty.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
             st.ty,
-            st.key
+            st.key.lock_name()
         )
         .unwrap();
         writeln!(
@@ -608,14 +612,14 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
             writers.join(", ")
         )
         .unwrap();
-        if st.class == 0 && st.ty == "Address" {
+        if st.class == StorageClass::Temporary && st.ty == "Address" {
             writeln!(
                 out,
                 "  review temporary-authority: check behavior after expiry"
             )
             .unwrap();
         }
-        if !renewed && st.class != 2 && !writers.is_empty() {
+        if !renewed && st.class != StorageClass::Instance && !writers.is_empty() {
             writeln!(
                 out,
                 "  review lifetime: check external renewal, restoration or intended expiry"

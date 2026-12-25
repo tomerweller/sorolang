@@ -87,7 +87,7 @@ impl Lower<'_> {
             I::LocalGet(y),
             I::I64Const((-1 << 8) | 13),
         ]);
-        self.compare("i256", "==");
+        self.compare(&"i256".into(), "==");
         self.seq([
             I::If(BlockType::Result(I64)),
             I::I64Const(13),

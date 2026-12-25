@@ -44,6 +44,91 @@ fn unsupported_indices_fail_at_the_source_clause() {
 }
 
 #[test]
+fn tagged_key_capacity_includes_the_symbol() {
+    let source = |count: usize| {
+        let names = (0..count).map(|i| format!("k{i}")).collect::<Vec<_>>();
+        let params = names
+            .iter()
+            .map(|n| format!("{n}: u32"))
+            .collect::<Vec<_>>();
+        let indices = vec!["0"; count].join(", ");
+        format!(
+            "contract Keys {{
+            persistent n[{}]: u32 key ['K', {}]
+            pub fn get() -> u32 {{ return read n[{indices}] ?? 0 }}
+            spec {{ get() {{
+                ensures read n[{indices}] ?? 0 == 0
+            }} }}
+        }}",
+            params.join(", "),
+            names.join(", ")
+        )
+    };
+    let valid = soro::emit_certora(&source(31)).unwrap();
+    assert!(
+        valid
+            .rules()
+            .iter()
+            .any(|r| r.name == "__certora_method_get")
+    );
+    let too_large = source(32);
+    let scenario = too_large
+        .replace("spec { get() {", "spec { rule check_key() {")
+        .replace("ensures read", "let value: u32 = read")
+        .replace("?? 0 == 0", "?? 0; call get(); assert result == value");
+    let nested = scenario
+        .replace("= read n", "= if exists n")
+        .replace("?? 0; call", "{ 1 } else { 0 }; call");
+    for error in [
+        soro::compile(&too_large).unwrap_err(),
+        soro::emit_certora(&too_large).unwrap_err(),
+        soro::compile(&scenario).unwrap_err(),
+        soro::compile(&nested).unwrap_err(),
+    ] {
+        assert!(error.starts_with("5:"), "{error}");
+        assert!(error.contains("at most 31 indices"), "{error}");
+    }
+    // Executable storage accesses can exceed the proof scratch space.
+    let executable = format!("{}}}", too_large.split_once("spec").unwrap().0);
+    soro::compile(&executable).unwrap();
+}
+
+#[test]
+fn rule_keys_distinguish_ledger_shapes_without_changing_release_code() {
+    let rule = |declaration: &str, field: &str| {
+        let src = format!(
+            "contract Keys {{
+                persistent {declaration}
+                pub fn get(user: Address) -> u32 {{ return 0 }}
+                spec {{ get(user) {{ ensures read {field} ?? 0 == 0 }} }}
+            }}"
+        );
+        soro::emit_certora(&src)
+    };
+    let numeric = rule("n: u32 key 007", "n").unwrap();
+    assert_eq!(numeric.wasm(), rule("n: u32 key 7", "n").unwrap().wasm());
+    let mut seen = std::collections::BTreeSet::new();
+    for (declaration, field) in [
+        ("n: u32 key 7", "n"),
+        ("n: u32 key '7'", "n"),
+        ("n: u32 key ['7']", "n"),
+        ("n[a: Address]: u32 key a", "n[user]"),
+        ("n[a: Address]: u32 key [a]", "n[user]"),
+        ("n[a: Address]: u32 key ['7', a]", "n[user]"),
+    ] {
+        let bundle = rule(declaration, field).unwrap();
+        assert_eq!(bundle.release_sha256(), numeric.release_sha256());
+        assert!(bundle.skipped().is_empty());
+        assert!(seen.insert(bundle.wasm().to_vec()), "{declaration}");
+    }
+    assert!(
+        rule(r#"n: u32 key "7""#, "n")
+            .unwrap_err()
+            .contains("storage key shape not supported in Certora rule")
+    );
+}
+
+#[test]
 #[ignore = "requires Certora Prover"]
 fn literal_indices_detect_mutations_at_the_declared_tag() {
     let src = r#"contract Key {
@@ -1582,6 +1667,30 @@ const OBJECTS: &str = r#"contract Objects {
         }
     }
 }"#;
+
+#[test]
+fn symbolic_object_types_match_host_imports_and_lock_spelling() {
+    let source = Source::new(OBJECTS, Path::new("."));
+    let bundle = source.emit_certora(30).unwrap();
+    let lock = source.guarantees().unwrap().render_lock();
+    assert!(lock.contains("let b = symbolic<Bytes32>(); let m = symbolic<[Any: Any]>();"));
+    let imports = wasmparser::Parser::new(0)
+        .parse_all(bundle.wasm())
+        .find_map(|payload| match payload.unwrap() {
+            wasmparser::Payload::ImportSection(section) => Some(section),
+            _ => None,
+        })
+        .unwrap()
+        .into_imports()
+        .map(|import| import.unwrap().name)
+        .filter(|name| name.starts_with("CVT_nondet_"))
+        .collect::<Vec<_>>();
+    assert_eq!(imports, ["CVT_nondet_bytes_n_32", "CVT_nondet_map"]);
+    for other in ["[Any: u32]", "[u32: Any]", "[Any: [Any: Any]]"] {
+        let err = soro::compile(&OBJECTS.replace("[Any: Any]", other)).unwrap_err();
+        assert!(err.contains("unsupported symbolic input type"), "{err}");
+    }
+}
 
 #[test]
 #[ignore = "requires Certora Prover"]

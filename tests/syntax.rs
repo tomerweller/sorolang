@@ -414,6 +414,66 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
 }
 
 #[test]
+fn nested_declarations_propagate_context_and_keep_source_spelling() {
+    let source = r#"contract Values {
+        struct Batch { rows: [(u64, bool): [i128?]] }
+        persistent saved[k: (u64, bool)]: Batch key ['saved', k]
+        fn rows(b: Batch) -> [(u64, bool): [i128?]] { return b.rows }
+        pub fn save() -> [(u64, bool): [i128?]] {
+            let b = Batch(rows: [(1, true): [some(2), none], (3, false): []])
+            write saved[(1, true)] = b
+            return rows(read saved[(1, true)] else trap)
+        }
+    }
+    test "nested literals" {
+        let expected: [(u64, bool): [i128?]] = [(1, true): [some(2), none], (3, false): []]
+        assert save() == expected
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+    let bad = source.replace("return b.rows", "return [:] as [(u64, bool): [(Any,)]]");
+    assert!(
+        compile(&bad)
+            .unwrap_err()
+            .contains("expected [(u64, bool): [i128?]], found [(u64, bool): [(Any,)]]")
+    );
+}
+
+#[test]
+fn test_options_apply_context_before_erasing_the_wrapper() {
+    let source = r#"contract Options {
+        persistent saved[k: u64?]: [i128?] key ['saved', k]
+        pub fn noop() {}
+    }
+    test "typed option literals" {
+        let values: [i128?] = [some(2), none]
+        assert values == [2i128, unit]
+        noop()
+        setup saved[some(3)] = [some(-4), none]
+        assert saved[some(3)] == [-4i128, unit]
+    }"#;
+    run_tests(source).unwrap();
+    assert!(
+        run_tests(&source.replace("some(2)", "some(2u32)"))
+            .unwrap_err()
+            .contains("expected [i128?]")
+    );
+}
+
+#[test]
+fn optional_suffixes_count_toward_depth_on_both_sides_of_a_map() {
+    let ty = "[[[[[u32]]]]]";
+    for map in [format!("[{ty}: bool]"), format!("[bool: {ty}]")] {
+        let source = format!("contract C {{ pub fn f(x: {map}?) {{}} }}");
+        compile(&source).unwrap();
+        assert!(
+            compile(&source.replace("u32", "u32?"))
+                .unwrap_err()
+                .contains("collection type nested too deeply")
+        );
+    }
+}
+
+#[test]
 fn native_collections_are_typed_and_fallbacks_are_lazy() {
     let source = r#"contract Inventory {
         record Quote { amount: i128, id: u32 }

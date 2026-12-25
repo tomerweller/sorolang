@@ -11,9 +11,9 @@ use crate::{
         self, Claim, ClaimId, ClaimKind, ClaimOrigin, Guarantees, Invariant, MethodGuarantees,
         PolicyGuarantee,
     },
-    ir::{Kind, Typed, integer},
+    ir::{Kind, Type, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{Contract, Expr, RuleGoal, RuleStep, Stmt, StmtKind, Storage},
+    syntax::{Contract, Expr, RuleGoal, RuleStep, Stmt, StmtKind, Storage, StorageKey},
 };
 use sha2::{Digest, Sha256};
 use soroban_env_common::Symbol;
@@ -22,12 +22,16 @@ use wasm_encoder::{BlockType, Function, Instruction as I, MemArg, MemArgTarget, 
 use wasmparser::ExternalKind;
 #[path = "arithmetic.rs"]
 mod arithmetic;
+#[cfg(test)]
+#[path = "storage_tests.rs"]
+mod storage_tests;
 pub(super) use arithmetic::literal;
 
 type OldReadKey = (String, Vec<String>, Option<String>);
 type OldReadSlot = (u32, Option<u32>, ValSort);
+#[cfg_attr(test, derive(Default))]
 struct Imports {
-    symbolic_objects: BTreeMap<&'static str, u32>,
+    symbolic_objects: BTreeMap<Type, u32>,
     satisfy_fn: Option<u32>,
     assert_fn: u32,
     assume_fn: u32,
@@ -75,6 +79,15 @@ pub(super) fn param_wasm_type(ty: &str) -> Option<ValType> {
         | "Symbol" => Some(ValType::I64),
         _ => None,
     }
+}
+
+// These symbolic bindings are allocated by Sunbeam instead of being passed
+// as raw WASM parameters. Keep the import order stable.
+pub(super) fn symbolic_object_imports() -> [(Type, &'static str); 2] {
+    [
+        (Type::fixed(32), "CVT_nondet_bytes_n_32"),
+        (Type::map("Val".into(), "Val".into()), "CVT_nondet_map"),
+    ]
 }
 
 fn symbol_small(s: &str) -> Option<i64> {
@@ -433,71 +446,53 @@ impl<'a> RuleBuilder<'a> {
     /// and evaluated key `Val` locals.
     fn emit_storage_key(&mut self, st: &Storage, key_locals: &[u32]) -> Option<u32> {
         let key_val = self.local(ValType::I64);
-        if st.key.starts_with('!') {
-            let &[k] = key_locals else { return None };
-            self.seq(&[I::LocalGet(k), I::LocalSet(key_val)]);
-            return Some(key_val);
-        }
-        if st.key == "@" {
-            let &[k] = key_locals else { return None };
-            self.needs_memory = true;
-            self.seq(&[
-                I::I32Const(RULE_SCRATCH),
-                I::LocalGet(k),
-                I::I64Store(MemArg {
-                    offset: 0,
-                    align: 3,
-                    target: MemArgTarget::Memory(0),
-                    ordering: None,
-                }),
-                I::I64Const(((RULE_SCRATCH as i64) << 32) | 4),
-                I::I64Const((1i64 << 32) | 4),
-                I::Call(self.imp.vec_from_mem_fn),
-                I::LocalSet(key_val),
-            ]);
-            return Some(key_val);
-        }
-        if let Some(num) = st.key.strip_prefix(':') {
-            let value = num.parse::<u32>().ok()?;
-            self.seq(&[
-                I::I64Const(((value as i64) << 32) | 4),
-                I::LocalSet(key_val),
-            ]);
-            return Some(key_val);
-        }
-        if st.key.starts_with('"') {
+        if st.indices.len() != key_locals.len() {
             return None;
         }
-        let sym_name = st.key.trim_start_matches('#');
-        let is_tuple = st.key.starts_with('#') || !key_locals.is_empty();
-        if !is_tuple {
-            self.emit_symbol(sym_name)?;
-            self.emit(I::LocalSet(key_val));
-            return Some(key_val);
-        }
-        let arity = key_locals.len() + 1;
-        if arity > 32 {
+        let tag = match &st.key {
+            StorageKey::String(_) => return None,
+            StorageKey::Bare(_) => {
+                let &[k] = key_locals else { return None };
+                self.seq(&[I::LocalGet(k), I::LocalSet(key_val)]);
+                return Some(key_val);
+            }
+            StorageKey::U32(value) => {
+                self.seq(&[
+                    I::I64Const((i64::from(*value) << 32) | 4),
+                    I::LocalSet(key_val),
+                ]);
+                return Some(key_val);
+            }
+            StorageKey::ImplicitSymbol(s) | StorageKey::Symbol(s) => {
+                self.emit_symbol(s)?;
+                self.emit(I::LocalSet(key_val));
+                return Some(key_val);
+            }
+            StorageKey::WrappedAddress => None,
+            StorageKey::Singleton(s) | StorageKey::Tagged(s) => Some(s),
+        };
+        let prefix = usize::from(tag.is_some());
+        let arity = key_locals.len() + prefix;
+        if arity > super::RULE_KEY_CAPACITY {
             return None;
         }
         self.needs_memory = true;
-        self.emit(I::I32Const(RULE_SCRATCH));
-        self.emit_symbol(sym_name)?;
-        self.emit(I::I64Store(MemArg {
+        let store = I::I64Store(MemArg {
             offset: 0,
             align: 3,
             target: MemArgTarget::Memory(0),
             ordering: None,
-        }));
+        });
+        if let Some(tag) = tag {
+            self.emit(I::I32Const(RULE_SCRATCH));
+            self.emit_symbol(tag)?;
+            self.emit(store.clone());
+        }
         for (i, &kl) in key_locals.iter().enumerate() {
             self.seq(&[
-                I::I32Const(RULE_SCRATCH + ((i + 1) * 8) as i32),
+                I::I32Const(RULE_SCRATCH + ((i + prefix) * 8) as i32),
                 I::LocalGet(kl),
-                I::I64Store(MemArg {
-                    offset: 0,
-                    align: 3,
-                    target: MemArgTarget::Memory(0),
-                    ordering: None,
-                }),
+                store.clone(),
             ]);
         }
         self.seq(&[
@@ -525,13 +520,13 @@ impl<'a> RuleBuilder<'a> {
         let val = self.local(ValType::I64);
         self.seq(&[
             I::LocalGet(key),
-            I::I64Const(st.class),
+            I::I64Const(st.class as i64),
             I::Call(self.imp.has_data_fn),
             I::I32WrapI64,
             I::LocalTee(has),
             I::If(BlockType::Empty),
             I::LocalGet(key),
-            I::I64Const(st.class),
+            I::I64Const(st.class as i64),
             I::Call(self.imp.get_data_fn),
             I::LocalSet(val),
         ]);
@@ -726,7 +721,7 @@ impl<'a> RuleBuilder<'a> {
             let key = self.emit_storage_key(st, &key_locals)?;
             self.seq(&[
                 I::LocalGet(key),
-                I::I64Const(st.class),
+                I::I64Const(st.class as i64),
                 I::Call(self.imp.has_data_fn),
                 I::I64Eqz,
             ]);
@@ -739,7 +734,7 @@ impl<'a> RuleBuilder<'a> {
             {
                 self.seq(&[
                     I::LocalGet(key),
-                    I::I64Const(st.class),
+                    I::I64Const(st.class as i64),
                     I::Call(self.imp.has_data_fn),
                     I::I64Eqz,
                 ]);
@@ -775,7 +770,7 @@ impl<'a> RuleBuilder<'a> {
         let key = self.emit_storage_key(st, &indices)?;
         self.seq(&[
             I::LocalGet(key),
-            I::I64Const(st.class),
+            I::I64Const(st.class as i64),
             I::Call(self.imp.has_data_fn),
             I::I32WrapI64,
         ]);
@@ -1402,15 +1397,12 @@ pub(crate) fn build_bundle(
     let (i64_m, i64_n, _) = crate::abi::import("obj_to_i64");
     let (map_m, map_n, _) = crate::abi::import("map_get");
     let mut symbolic_objects = BTreeMap::new();
-    for (ty, import) in [
-        ("Bytes32", "CVT_nondet_bytes_n_32"),
-        ("Map<Val,Val>", "CVT_nondet_map"),
-    ] {
+    for (ty, import) in symbolic_object_imports() {
         if guarantees
             .rules
             .values()
             .flat_map(|r| &r.steps)
-            .any(|s| matches!(s, RuleStep::Symbolic {ty: t, ..} if t == ty))
+            .any(|s| matches!(s, RuleStep::Symbolic {ty: t, ..} if t == &ty))
         {
             symbolic_objects.insert(ty, ensure_import("env", import, vec![], vec![ValType::I64]));
         }
@@ -1792,22 +1784,30 @@ pub(crate) fn build_bundle(
         release_sha256,
         rules,
         skipped,
-        bounded_i128: uses_bounded_i128(c),
+        bounded_i128: uses_bounded_i128(c, guarantees),
     })
 }
 
-fn type_uses_i128(ty: &str) -> bool {
-    ty.split(|ch: char| !ch.is_ascii_alphanumeric())
-        .any(|part| part == "i128")
+fn type_uses_i128(ty: &Type) -> bool {
+    ty == "i128" || ty.children().any(type_uses_i128)
 }
 
-fn uses_bounded_i128(c: &Contract) -> bool {
-    c.functions
+fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
+    // build_scenario binds both declared parameters and fresh symbolic values
+    // even when no contract signature or storage declaration mentions them.
+    guarantees.rules.values().any(|rule| {
+        rule.params.iter().any(|(_, ty)| type_uses_i128(ty))
+            || rule
+                .steps
+                .iter()
+                .any(|step| matches!(step, RuleStep::Symbolic { ty, .. } if type_uses_i128(ty)))
+    }) || c
+        .functions
         .iter()
         .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
         || c.storage
             .values()
-            .any(|st| type_uses_i128(&st.ty) || st.indices.iter().any(|ty| type_uses_i128(ty)))
+            .any(|st| type_uses_i128(&st.ty) || st.indices.iter().any(type_uses_i128))
         || c.records
             .values()
             .any(|fields| fields.iter().any(|(_, ty)| type_uses_i128(ty)))
@@ -1922,7 +1922,7 @@ impl RuleBuilder<'_> {
                     let key = self.emit_storage_key(st, &indices)?;
                     self.seq(&[
                         I::LocalGet(key),
-                        I::I64Const(st.class),
+                        I::I64Const(st.class as i64),
                         I::Call(self.imp.has_data_fn),
                         I::LocalSet(out),
                     ]);
@@ -2004,9 +2004,7 @@ fn build_scenario(
         .steps
         .iter()
         .filter_map(|step| match step {
-            RuleStep::Symbolic { name, ty } if !objects.contains_key(ty.as_str()) => {
-                Some((name, ty))
-            }
+            RuleStep::Symbolic { name, ty } if !objects.contains_key(ty) => Some((name, ty)),
             _ => None,
         })
         .map(|(name, ty)| Some((name, rb.add_param(param_wasm_type(ty)?))))
@@ -2028,7 +2026,7 @@ fn build_scenario(
             let key = rb.emit_storage_key(st, &[])?;
             rb.seq(&[
                 I::LocalGet(key),
-                I::I64Const(st.class),
+                I::I64Const(st.class as i64),
                 I::Call(rb.imp.has_data_fn),
                 I::I64Eqz,
             ]);
@@ -2067,10 +2065,10 @@ fn build_scenario(
     for (idx, step) in rule.steps.iter().enumerate() {
         let (method, args, binding) = match step {
             RuleStep::Symbolic { name, ty } => {
-                if let Some(&import) = rb.imp.symbolic_objects.get(ty.as_str()) {
+                if let Some(&import) = rb.imp.symbolic_objects.get(ty) {
                     let local = rb.local(ValType::I64);
                     rb.seq(&[I::Call(import), I::LocalSet(local)]);
-                    rb.param_vals.insert(name.clone(), (local, ty.clone()));
+                    rb.param_vals.insert(name.clone(), (local, ty.to_string()));
                 } else {
                     rb.bind_param(name, ty, fresh[name])?;
                 }
@@ -2094,7 +2092,7 @@ fn build_scenario(
                 if ty != "i128" || !rb.immediate_i128(value) {
                     rb.call_results.insert(local);
                 }
-                rb.param_vals.insert(name.clone(), (local, ty.clone()));
+                rb.param_vals.insert(name.clone(), (local, ty.to_string()));
                 continue;
             }
             RuleStep::Call {
@@ -2122,7 +2120,7 @@ fn build_scenario(
         for arg in inputs {
             rb.emit(I::LocalGet(arg));
         }
-        let output = f.output.clone();
+        let output = f.output.to_string();
         let result = rb.local(ValType::I64);
         rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
         if let Some(name) = binding {
@@ -2574,7 +2572,7 @@ fn build_invariant_init_rule(
         let key_val = rb.emit_storage_key(st, &key_locals)?;
         rb.seq(&[
             I::LocalGet(key_val),
-            I::I64Const(st.class),
+            I::I64Const(st.class as i64),
             I::Call(rb.imp.has_data_fn),
             I::I64Eqz,
         ]);

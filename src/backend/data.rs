@@ -6,10 +6,10 @@ pub(super) enum Unpack {
     Parameter(u32),
 }
 
-fn voidable(ty: &str) -> bool {
-    matches!(ty, "Unit" | "Val") || ty.starts_with("Option<")
+fn voidable(ty: &Type) -> bool {
+    matches!(ty.as_str(), "Unit" | "Val") || matches!(ty.shape, Shape::Optional(_))
 }
-fn omits_void(name: &str, fields: &[(String, String)]) -> bool {
+fn omits_void(name: &str, fields: &[(String, Type)]) -> bool {
     name.starts_with("$event_") && fields.iter().any(|(_, t)| voidable(t))
 }
 
@@ -122,7 +122,7 @@ impl Lower<'_> {
             })
     }
     // The host reads map keys as (address, length) pairs in symbol order.
-    fn key_table(&mut self, sorted: &[&(String, String)]) -> I<'static> {
+    fn key_table(&mut self, sorted: &[&(String, Type)]) -> I<'static> {
         let mut table = Vec::new();
         for (name, _) in sorted {
             let offset = self.intern(name.as_bytes());
@@ -160,7 +160,7 @@ impl Lower<'_> {
     pub(super) fn vector_of(&mut self, items: &[Expr]) -> Result<()> {
         self.vector(items.len(), |lower, i| lower.expr(&items[i]))
     }
-    pub(super) fn unpack(&mut self, fields: &[(String, String)], mode: Unpack) {
+    pub(super) fn unpack(&mut self, fields: &[(String, Type)], mode: Unpack) {
         let mut sorted = fields.iter().collect::<Vec<_>>();
         sorted.sort();
         let keys = self.key_table(&sorted);
@@ -188,8 +188,7 @@ impl Lower<'_> {
             // A sparse missing key is void. A direct projection must
             // still perform map_get when void is a valid field value.
             if let Unpack::Parameter(source) = mode
-                && !matches!(ty.as_str(), "Unit" | "Val")
-                && crate::ir::option_inner(ty).is_none()
+                && !voidable(ty)
             {
                 let saved = self.slot();
                 self.push(I::LocalTee(saved));
@@ -205,7 +204,7 @@ impl Lower<'_> {
     }
     // Build large records in one host call instead of copying a growing
     // immutable map for every field.
-    pub(super) fn record(&mut self, name: &str, fields: &[(String, String)]) {
+    pub(super) fn record(&mut self, name: &str, fields: &[(String, Type)]) {
         if self.contract.local_records.contains(name) {
             // Immutable allocations live until this invocation returns. The
             // next-free pointer starts after all static memory. One page
@@ -296,7 +295,8 @@ impl Lower<'_> {
         }
     }
     // obj_cmp requires at least one host object. Small values compare inline.
-    pub(super) fn compare(&mut self, t: &str, op: &str) {
+    pub(super) fn compare(&mut self, ty: &Type, op: &str) {
+        let t = ty.as_str();
         let signed = match op {
             "==" => I::I64Eq,
             "!=" => I::I64Ne,
@@ -321,7 +321,7 @@ impl Lower<'_> {
             });
             return;
         }
-        let mixed = t.starts_with("Option<")
+        let mixed = matches!(ty.shape, Shape::Optional(_))
             || matches!(
                 t,
                 "Val" | "Symbol" | "i128" | "i64" | "u128" | "u64" | "u256" | "i256"
@@ -588,7 +588,7 @@ impl Lower<'_> {
                 self.key(name, args)?;
             }
             let st = &self.contract.storage[name];
-            self.push(I::I64Const(st.class));
+            self.push(I::I64Const(st.class as i64));
             "extend_contract_data_ttl"
         };
         // The host takes threshold first. A literal or local can be
@@ -666,7 +666,7 @@ impl Lower<'_> {
                 } else {
                     self.expr(&a[0])?
                 };
-                let variants = self.contract.variants(t).unwrap();
+                let variants = self.contract.variants(a[0].ty()).unwrap();
                 let tag = self.slot();
                 let union = if let Some(Schema::Union(cases)) = self.contract.schemas.get(t) {
                     let value = self.slot();
@@ -675,7 +675,7 @@ impl Lower<'_> {
                 } else {
                     None
                 };
-                let optional = crate::ir::option_inner(t).is_some();
+                let optional = matches!(a[0].ty().shape, Shape::Optional(_));
                 let numeric = if let Some(Schema::Numeric(cases)) = self.contract.schemas.get(t) {
                     Some(cases)
                 } else {
@@ -712,7 +712,7 @@ impl Lower<'_> {
                         self.seq([I::I64Const(index as i64), I::I64Eq]);
                     } else {
                         self.symbol(&arm.op);
-                        self.compare("Symbol", "==");
+                        self.compare(&"Symbol".into(), "==");
                     }
                     self.push(I::If(BlockType::Result(I64)));
                     // A matching symbol alone must not select a privileged

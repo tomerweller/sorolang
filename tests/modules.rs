@@ -713,6 +713,15 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
     let main = root.join("main.soro");
     fs::write(&main, parent).unwrap();
     assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    for field in [
+        "instance m_step: u32",
+        "instance by_id[id: u32]: u32 key ['m_step', id]",
+        "instance other: u32 key ['abcdefghijklmnopqrstuvwxyz123456']",
+    ] {
+        let source = parent.replace("instance amount: u32", field);
+        let error = soro::Source::new(&source, &root).compile(30).unwrap_err();
+        assert!(error.contains("aliased or oversized module key"), "{error}");
+    }
     let wrapper = root.join("wrapper.soro");
     fs::write(
         &wrapper,

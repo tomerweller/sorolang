@@ -1,60 +1,53 @@
 //! Encode public signatures and data types as Soroban XDR.
 use super::*;
-pub(super) fn ty(c: &Contract, name: &str, at: usize) -> Result<ScSpecTypeDef> {
-    Ok(match name {
-        _ if let Some(fields) = crate::ir::tuple_fields(name) => {
-            ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
-                value_types: fields
-                    .map(|field| ty(c, field, at))
-                    .collect::<Result<Vec<_>>>()?
-                    .try_into()
-                    .map_err(|_| (at, "tuple too large".into()))?,
-            }))
-        }
-        _ if let Some(inner) = crate::ir::option_inner(name) => {
-            ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
-                value_type: Box::new(ty(c, inner, at)?),
-            }))
-        }
-        _ if let Some((key, value)) = crate::ir::map_types(name) => {
-            ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
-                key_type: Box::new(ty(c, key, at)?),
-                value_type: Box::new(ty(c, value, at)?),
-            }))
-        }
-        "Unit" => ScSpecTypeDef::Void,
-        "Val" => ScSpecTypeDef::Val,
-        "Bytes" => ScSpecTypeDef::Bytes,
-        "u64" => ScSpecTypeDef::U64,
-        "i32" => ScSpecTypeDef::I32,
-        "u256" => ScSpecTypeDef::U256,
-        "i256" => ScSpecTypeDef::I256,
-        "i64" => ScSpecTypeDef::I64,
-        "u128" => ScSpecTypeDef::U128,
-        _ if let Some(n) = crate::ir::byte_length(name) => {
-            ScSpecTypeDef::BytesN(ScSpecTypeBytesN { n })
-        }
-        _ if let Some(inner) = crate::ir::element(name) => {
-            ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
-                element_type: Box::new(ty(c, inner, at)?),
-            }))
-        }
-        "u32" => ScSpecTypeDef::U32,
-        "i128" => ScSpecTypeDef::I128,
-        "MuxedAddress" => ScSpecTypeDef::MuxedAddress,
-        "bool" => ScSpecTypeDef::Bool,
-        "Address" => ScSpecTypeDef::Address,
-        "Symbol" => ScSpecTypeDef::Symbol,
-        "String" => ScSpecTypeDef::String,
-        _ if c.records.contains_key(name)
-            || c.enums.contains_key(name)
-            || c.schemas.contains_key(name) =>
-        {
-            ScSpecTypeDef::Udt(ScSpecTypeUdt {
-                name: name.try_into().unwrap(),
-            })
-        }
-        _ => return Err((at, format!("unknown type `{name}`"))),
+pub(super) fn ty(c: &Contract, t: &Type, at: usize) -> Result<ScSpecTypeDef> {
+    Ok(match &t.shape {
+        Shape::Tuple(fields) => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
+            value_types: fields
+                .iter()
+                .map(|field| ty(c, field, at))
+                .collect::<Result<Vec<_>>>()?
+                .try_into()
+                .map_err(|_| (at, "tuple too large".into()))?,
+        })),
+        Shape::Optional(inner) => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
+            value_type: Box::new(ty(c, inner, at)?),
+        })),
+        Shape::Map(key, value) => ScSpecTypeDef::Map(Box::new(ScSpecTypeMap {
+            key_type: Box::new(ty(c, key, at)?),
+            value_type: Box::new(ty(c, value, at)?),
+        })),
+        Shape::Fixed(n) => ScSpecTypeDef::BytesN(ScSpecTypeBytesN { n: *n }),
+        Shape::Vector(inner) => ScSpecTypeDef::Vec(Box::new(ScSpecTypeVec {
+            element_type: Box::new(ty(c, inner, at)?),
+        })),
+        Shape::Atom => match t.as_str() {
+            "Unit" => ScSpecTypeDef::Void,
+            "Val" => ScSpecTypeDef::Val,
+            "Bytes" => ScSpecTypeDef::Bytes,
+            "u64" => ScSpecTypeDef::U64,
+            "i32" => ScSpecTypeDef::I32,
+            "u256" => ScSpecTypeDef::U256,
+            "i256" => ScSpecTypeDef::I256,
+            "i64" => ScSpecTypeDef::I64,
+            "u128" => ScSpecTypeDef::U128,
+            "u32" => ScSpecTypeDef::U32,
+            "i128" => ScSpecTypeDef::I128,
+            "MuxedAddress" => ScSpecTypeDef::MuxedAddress,
+            "bool" => ScSpecTypeDef::Bool,
+            "Address" => ScSpecTypeDef::Address,
+            "Symbol" => ScSpecTypeDef::Symbol,
+            "String" => ScSpecTypeDef::String,
+            name if c.records.contains_key(name)
+                || c.enums.contains_key(name)
+                || c.schemas.contains_key(name) =>
+            {
+                ScSpecTypeDef::Udt(ScSpecTypeUdt {
+                    name: name.try_into().unwrap(),
+                })
+            }
+            name => return Err((at, format!("unknown type `{name}`"))),
+        },
     })
 }
 
@@ -107,29 +100,45 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
 
 pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
     // The contract spec describes the public ABI, not compiler temporaries.
-    let mut visible = std::collections::BTreeSet::new();
-    let mut work = Vec::new();
-    for f in c.functions.iter().filter(|f| f.public) {
-        work.push(f.output.as_str());
-        work.extend(f.params.iter().map(|(_, t)| t.as_str()));
+    // Follow named types through nested containers, including event-only types.
+    fn enqueue<'a>(work: &mut Vec<&'a str>, ty: &'a Type) {
+        if matches!(ty.shape, Shape::Atom) {
+            work.push(ty.as_str());
+        }
+        for child in ty.children() {
+            enqueue(work, child);
+        }
     }
-    work.extend(c.public_types.iter().map(String::as_str));
+    let mut visible = std::collections::BTreeSet::new();
+    let mut work = c
+        .public_types
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>();
+    for f in c.functions.iter().filter(|f| f.public) {
+        enqueue(&mut work, &f.output);
+        for (_, t) in &f.params {
+            enqueue(&mut work, t);
+        }
+    }
     for event in c.events.values() {
-        work.extend(event.fields.iter().map(|(_, t)| t.as_str()));
+        for (_, t) in &event.fields {
+            enqueue(&mut work, t);
+        }
     }
     while let Some(t) = work.pop() {
         if !visible.insert(t) {
             continue;
         }
-        if let Some(inner) = t.split_once('<').and_then(|(_, s)| s.strip_suffix('>')) {
-            // Nested containers may refer to types that are only used in events.
-            work.extend(inner.split(['<', '>', ',']).filter(|s| !s.is_empty()));
-        }
         if let Some(fields) = c.records.get(t) {
-            work.extend(fields.iter().map(|(_, ty)| ty.as_str()));
+            for (_, ty) in fields {
+                enqueue(&mut work, ty);
+            }
         }
         if let Some(schema) = c.schemas.get(t) {
-            work.extend(schema.types());
+            for ty in schema.types() {
+                enqueue(&mut work, ty);
+            }
         }
     }
     let mut entries = vec![];

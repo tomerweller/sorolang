@@ -1,9 +1,12 @@
 //! Backend-independent contract guarantees: authored specs, standard profiles,
 //! module policies, and bounded straight-line symbolic inference.
 use crate::{
-    ir::{Kind, Op as B, Typed, integer},
+    ir::{Kind, Op as B, Type, Typed, integer},
     spec::{RuleValue, Scenario, Term},
-    syntax::{Contract, Expr, Func, RuleGoal, RuleStep, Stmt, StmtKind, single_return, statements},
+    syntax::{
+        Contract, Expr, Func, RuleGoal, RuleStep, Stmt, StmtKind, Storage, StorageClass,
+        StorageKey, single_return, statements,
+    },
 };
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -295,7 +298,7 @@ pub struct Guarantees {
     /// True when the contract implements the Fungible/SEP-41 profile.
     pub fungible: bool,
     // Include the physical ledger schema even when the displayed term uses a getter.
-    storage_schema: Vec<(String, String, i64, Vec<String>, String)>,
+    storage_schema: BTreeMap<String, Storage>,
     /// Module-boundary policy guard guarantees.
     pub policies: Vec<PolicyGuarantee>,
     /// Contract-wide invariants (explicit, standard, and inferred).
@@ -360,11 +363,7 @@ impl Scenario {
             match step {
                 RuleStep::Assume(value) => write!(out, "assume {}; ", value.render()).unwrap(),
                 RuleStep::Symbolic { name, ty } => {
-                    let ty = if ty == "Map<Val,Val>" {
-                        "[Any: Any]"
-                    } else {
-                        ty
-                    };
+                    let ty = crate::ir::source_name(ty);
                     write!(out, "let {name} = symbolic<{ty}>(); ").unwrap()
                 }
                 RuleStep::Let { name, ty, value } => {
@@ -673,7 +672,21 @@ impl Guarantees {
         h.update(b"\0");
         h.update(self.contract.as_bytes());
         h.update([u8::from(self.checked), u8::from(self.fungible)]);
-        h.update(serde_json::to_vec(&self.storage_schema).expect("serializable ledger schema"));
+        // Preserve the v2 tuple layout and omit source positions and paths.
+        let schema: Vec<_> = self
+            .storage_schema
+            .iter()
+            .map(|(name, st)| {
+                (
+                    name,
+                    st.key.lock_name(),
+                    st.class as u64,
+                    &st.indices,
+                    &st.ty,
+                )
+            })
+            .collect();
+        h.update(serde_json::to_vec(&schema).expect("serializable ledger schema"));
         for p in &self.policies {
             h.update(b"P:");
             h.update(p.function.as_bytes());
@@ -1157,12 +1170,17 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
                 unique.push(claim);
             }
         }
+        let params = f
+            .params
+            .iter()
+            .map(|(name, ty)| (name.clone(), ty.to_string()))
+            .collect::<Vec<_>>();
         let mut runtime_reasons = BTreeMap::new();
         for claim in &unique {
             if claim.origin != ClaimOrigin::Explicit
                 && claim.channel() == Channel::Formal
                 && let Err(why) =
-                    crate::certora::support::method_support(c, &f.params, &f.output, claim)
+                    crate::certora::support::method_support(c, &params, &f.output, claim)
             {
                 runtime_reasons.insert(claim.text.clone(), why);
             }
@@ -1171,8 +1189,8 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
             f.name.clone(),
             MethodGuarantees {
                 runtime_reasons,
-                params: f.params.clone(),
-                output: f.output.clone(),
+                params,
+                output: f.output.to_string(),
                 claims: unique,
                 denial_auth,
                 partial,
@@ -1185,19 +1203,7 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
         checked,
         rules: ir.spec.rules.clone(),
         fungible: ir.spec.fungible,
-        storage_schema: c
-            .storage
-            .iter()
-            .map(|(name, st)| {
-                (
-                    name.clone(),
-                    st.key.clone(),
-                    st.class,
-                    st.indices.clone(),
-                    st.ty.clone(),
-                )
-            })
-            .collect(),
+        storage_schema: c.storage.clone(),
         policies,
         invariants,
         methods,
@@ -1317,7 +1323,7 @@ fn checked_in_lock_digests_match_current_obligations() {
         }
         count
     }
-    assert!(check(Path::new("examples")) > 0);
+    assert!(check(Path::new("examples")) >= 7);
 }
 
 #[test]
@@ -1506,7 +1512,7 @@ impl Summary {
             Kind::Require if self.write.is_none() && typ(e) == "Address" => {
                 let key = &args[0];
                 let field = key.op.trim_start_matches('#');
-                if c.storage.get(field)?.class == 0 {
+                if c.storage.get(field)?.class == StorageClass::Temporary {
                     return None;
                 }
                 let (loc, label) = self.location(c, env, field, &key.args)?;
@@ -1532,7 +1538,7 @@ impl Summary {
                 }
                 let key = &args[0];
                 let field = key.op.trim_start_matches('#');
-                if c.storage.get(field)?.class == 0 {
+                if c.storage.get(field)?.class == StorageClass::Temporary {
                     return None;
                 }
                 let (loc, label) = self.location(c, env, field, &key.args)?;
@@ -1689,7 +1695,7 @@ impl Summary {
                     name: n,
                     keys,
                     value: rhs,
-                } if self.write.is_none() && c.storage[n].class != 0 => {
+                } if self.write.is_none() && c.storage[n].class != StorageClass::Temporary => {
                     let (loc, label) = self.location(c, &env, n, keys)?;
                     let x = self.expr(c, &env, rhs)?;
                     if self.write.is_some() {
@@ -1901,7 +1907,7 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
         let mut candidates = c.storage.iter().filter(|(n, s)| {
             matches!(n.as_str(), "admin" | "owner" | "next_owner")
                 && s.ty == "Address"
-                && s.class != 0
+                && s.class != StorageClass::Temporary
                 && s.indices.is_empty()
         });
         let (n, _) = candidates.next()?;
@@ -1977,7 +1983,10 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             let read = &result.args;
             let n = read[0].op.trim_start_matches('#');
             let storage = c.storage.get(n)?;
-            if !storage.indices.is_empty() || storage.class == 0 || read[1].op != "false" {
+            if !storage.indices.is_empty()
+                || storage.class == StorageClass::Temporary
+                || read[1].op != "false"
+            {
                 return None;
             }
             let next = f.name == "pause";
@@ -2081,14 +2090,19 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                 });
             }
             let payload_label = match method {
-                "mint" | "burn" | "burn_from" if schema(c, "Amount", &[("amount", "i128")]) => {
+                "mint" | "burn" | "burn_from"
+                    if schema(c, "Amount", &[("amount", "i128".into())]) =>
+                {
                     Some(format!("Amount({})", arg(i)))
                 }
                 "approve"
                     if schema(
                         c,
                         "AllowanceData",
-                        &[("amount", "i128"), ("live_until_ledger", "u32")],
+                        &[
+                            ("amount", "i128".into()),
+                            ("live_until_ledger", "u32".into()),
+                        ],
                     ) =>
                 {
                     Some(format!("AllowanceData({}, {})", arg(i), arg(3)))
@@ -2098,13 +2112,16 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
                         && schema(
                             c,
                             "Payment",
-                            &[("amount", "i128"), ("to_muxed_id", "Option<u64>")],
+                            &[
+                                ("amount", "i128".into()),
+                                ("to_muxed_id", Type::from("u64").optional()),
+                            ],
                         )
-                        && schema(c, "Amount", &[("amount", "i128")]) =>
+                        && schema(c, "Amount", &[("amount", "i128".into())]) =>
                 {
                     Some(format!("payment({}, muxed_id({}))", arg(i), arg(1)))
                 }
-                "transfer_from" if schema(c, "Amount", &[("amount", "i128")]) => {
+                "transfer_from" if schema(c, "Amount", &[("amount", "i128".into())]) => {
                     Some(arg(i).into())
                 }
                 _ => None,
@@ -2127,20 +2144,23 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
             });
             if delegated
                 && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
-                    s.class == 0
-                        && s.key == "Allowance"
+                    s.class == StorageClass::Temporary
+                        && matches!(&s.key, StorageKey::Tagged(tag) if tag == "Allowance")
                         && s.indices == ["AllowanceKey"]
                         && s.ty == "AllowanceData"
                 })
                 && schema(
                     c,
                     "AllowanceKey",
-                    &[("owner", "Address"), ("spender", "Address")],
+                    &[("owner", "Address".into()), ("spender", "Address".into())],
                 )
                 && schema(
                     c,
                     "AllowanceData",
-                    &[("amount", "i128"), ("live_until_ledger", "u32")],
+                    &[
+                        ("amount", "i128".into()),
+                        ("live_until_ledger", "u32".into()),
+                    ],
                 )
             {
                 claims.push(Claim {
@@ -2161,10 +2181,10 @@ fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
     Some(Profile { claims })
 }
 
-fn schema(c: &Contract, name: &str, types: &[(&str, &str)]) -> bool {
+fn schema(c: &Contract, name: &str, types: &[(&str, Type)]) -> bool {
     c.records.get(name).is_some_and(|xs| {
         xs.iter()
-            .map(|(n, t)| (n.as_str(), t.as_str()))
-            .eq(types.iter().copied())
+            .map(|(n, t)| (n.as_str(), t))
+            .eq(types.iter().map(|(n, t)| (*n, t)))
     })
 }

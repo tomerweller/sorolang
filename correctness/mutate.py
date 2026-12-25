@@ -27,7 +27,9 @@ mutants = [
     ("backend.rs", "self.vector_of(args)?", "self.vector_of(&args.iter().rev().cloned().collect::<Vec<_>>())?", "signed_swaps", "left == right"),
     ("backend.rs", "self.vector_of(topics)?", "self.vector_of(&topics.iter().rev().cloned().collect::<Vec<_>>())?", "trace_examples", "events events"),
     ("backend/data.rs", 'self.host(host);', 'self.push(I::Drop); self.push(I::I64Const((4000i64<<32)|4)); self.host(host);', "trace_examples", "ttl ledger"),
-    ("backend.rs", "self.push(I::I64Const(st.class));", "self.push(I::I64Const(if st.class==1 {0} else {st.class}));", "trace_examples", "ttl ledger"),
+    ("backend.rs", "self.push(I::I64Const(st.class as i64));",
+     "self.push(I::I64Const(match st.class { StorageClass::Persistent => StorageClass::Temporary, other => other } as i64));",
+     "trace_examples", "ttl ledger"),
     ("backend/calls.rs", '"DecodeError"', '"Ok"', "recoverable_call_outcomes", "left == right"),
 ]
 

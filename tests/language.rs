@@ -81,6 +81,92 @@ fn numeric_storage_keys_are_bare_u32s() {
 }
 
 #[test]
+fn storage_keys_reserve_names_per_class_across_declarations_and_fixtures() {
+    for (first, second) in [
+        ("a: u32", "b: u32 key 'a'"),
+        ("a: u32", "b[n: u32]: u32 key ['a', n]"),
+        ("a[n: u32]: u32 key ['K', n]", "b: u32 key 'K'"),
+        (
+            "a[n: u32]: u32 key ['K', n]",
+            "b[x: Address]: u32 key ['K', x]",
+        ),
+        ("a[x: Address]: u32 key [x]", "b[y: Address]: u32 key [y]"),
+        ("a[x: u128]: u32 key x", "b[y: u128]: u32 key y"),
+        ("a: u32 key 007", "b: u32 key 7"),
+    ] {
+        let contract = format!("contract C {{ persistent {first} pub fn f() {{}}");
+        let source = format!("{contract} persistent {second} }}");
+        assert!(
+            soro::compile(&source)
+                .unwrap_err()
+                .contains("duplicate storage name or key"),
+            "{source}"
+        );
+        let suite = format!("{contract} }} fixture extra {{ persistent {second} }}");
+        assert!(
+            soro::run_tests(&suite)
+                .unwrap_err()
+                .contains("duplicate storage name or key in fixture"),
+            "{suite}"
+        );
+        soro::compile(&format!("{contract} temporary {second} }}")).unwrap();
+    }
+}
+
+#[test]
+fn storage_helpers_and_wasm_agree_on_distinct_ledger_keys() {
+    let suite = r#"contract Keys {
+        persistent shared: u32
+        temporary short: u32 key 'shared'
+        instance local: u32 key 'shared'
+        persistent wrapped: u32 key ['shared']
+        persistent text: u32 key "!Address\n\""
+        persistent number: u32 key 007
+        persistent owner[x: Address]: u32 key x
+        persistent account[x: Address]: u32 key [x]
+        persistent timestamp[t: u64]: u32 key t
+        persistent amount[n: u128]: u32 key n
+        persistent grant[x: Address, n: u32]: u32 key ['Grant', x, n]
+        pub fn update(a: Address) -> u32 {
+            write wrapped = 4
+            write text = 5
+            write number = 6
+            write owner[a] = 7
+            write account[a] = 8
+            write timestamp[7u64] = 9
+            write amount[7u128] = 10
+            write grant[a, 7] = 11
+            return (read shared else trap) * 100 + (read short else trap) * 10 + (read local else trap)
+        }
+    }
+    test "keys" {
+        init()
+        let user = address(1)
+        setup shared = 1
+        setup short = 2
+        setup local = 3
+        assert update(user) == 123
+        assert inspect(wrapped) == 4 && env::read('Persistent', ['shared']) == 4
+        assert inspect(text) == 5 && env::read('Persistent', "!Address\n\"") == 5
+        assert inspect(number) == 6 && env::read('Persistent', 7) == 6
+        assert owner[user] == 7 && env::read('Persistent', user) == 7
+        assert account[user] == 8 && env::read('Persistent', [user]) == 8
+        assert timestamp[7u64] == 9 && env::read('Persistent', 7u64) == 9
+        assert amount[7u128] == 10 && env::read('Persistent', 7u128) == 10
+        assert grant[user, 7] == 11 && env::read('Persistent', ['Grant', user, 7]) == 11
+    }"#;
+    assert_eq!(soro::run_tests(suite).unwrap(), 1);
+    // The v2 digest covers every physical key and class, including the
+    // normalized decimal key, the escaped string and all bare index types.
+    let source = soro::Source::new(suite, std::path::Path::new("."));
+    let lock = source.guarantees().unwrap().render_lock();
+    assert_eq!(
+        lock.lines().last().unwrap(),
+        "// obligations: sha256:fe8cdba47ad611c92f95aa296c6292cc31b7fea398bceea018e5907a7939d446"
+    );
+}
+
+#[test]
 fn logical_shifts_cross_limbs_and_trap_on_overshift() {
     let c = Contract::new(
         r#"contract Shift {

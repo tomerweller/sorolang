@@ -1,4 +1,8 @@
-use crate::{Result, syntax::*};
+use crate::{
+    Result,
+    ir::{Shape, Type},
+    syntax::*,
+};
 use soroban_env_common::{meta, xdr::*};
 use std::collections::BTreeMap;
 use wasm_encoder::{Instruction as I, ValType::I64, *};
@@ -73,7 +77,7 @@ struct Memory {
 struct Lower<'a> {
     protocol: u32,
     contract: &'a Contract,
-    validators: &'a mut Vec<String>,
+    validators: &'a mut Vec<Type>,
     /// Build host aggregates from linear memory. The module has some anyway.
     bulk: bool,
     bulk_records: bool,
@@ -108,23 +112,26 @@ impl Lower<'_> {
     }
     fn key(&mut self, name: &str, args: &[Expr]) -> Result<()> {
         let st = &self.contract.storage[name];
-        if st.key.starts_with('!') {
-            return self.expr(&args[0]);
-        }
-        if st.key == "@" {
-            return self.aggregate(Conversion::Key(1), |lower, _| lower.expr(&args[0]));
-        }
-        if let Some(text) = st.key.strip_prefix('"') {
-            self.literal(text, "string_new_from_linear_memory");
-            return Ok(());
-        }
-        if let Some(number) = st.key.strip_prefix(':') {
-            let value = number.parse::<u32>().unwrap();
-            self.push(I::I64Const(((value as i64) << 32) | 4));
-            return Ok(());
-        }
+        let tag = match &st.key {
+            StorageKey::Bare(_) => return self.expr(&args[0]),
+            StorageKey::WrappedAddress => {
+                return self.aggregate(Conversion::Key(1), |lower, _| lower.expr(&args[0]));
+            }
+            StorageKey::String(text) => {
+                self.literal(text, "string_new_from_linear_memory");
+                return Ok(());
+            }
+            StorageKey::U32(value) => {
+                self.push(I::I64Const((i64::from(*value) << 32) | 4));
+                return Ok(());
+            }
+            StorageKey::ImplicitSymbol(s) | StorageKey::Symbol(s) => {
+                self.symbol(s);
+                return Ok(());
+            }
+            StorageKey::Singleton(tag) | StorageKey::Tagged(tag) => tag,
+        };
         let arity = args.len() + 1;
-        let tuple = st.key.starts_with('#') || !args.is_empty();
         // One host allocation builds vector keys in a single call and gives
         // verifiers the complete key value. Incremental vec_push_back leaves
         // the key's digest unconstrained in Certora's Soroban model, even
@@ -133,11 +140,10 @@ impl Lower<'_> {
             if i > 0 {
                 return lower.expr(&args[i - 1]);
             }
-            lower.symbol(st.key.trim_start_matches('#'));
+            lower.symbol(tag);
             Ok(())
         };
         match arity {
-            _ if !tuple => item(self, 0),
             1..=32 => self.aggregate(Conversion::Key(arity as u32), item),
             _ => self.vector(arity, item),
         }
@@ -167,9 +173,10 @@ impl Lower<'_> {
     fn trap_if(&mut self) {
         self.seq([I::If(BlockType::Empty), I::Unreachable, I::End])
     }
-    fn validate(&mut self, t: &str) {
+    fn validate(&mut self, ty: &Type) {
+        let t = ty.as_str();
         match t {
-            _ if t.starts_with("Option<") => {
+            _ if let Shape::Optional(inner) = &ty.shape => {
                 let tmp = self.slot();
                 self.seq([
                     I::LocalTee(tmp),
@@ -178,11 +185,11 @@ impl Lower<'_> {
                     I::If(BlockType::Empty),
                     I::LocalGet(tmp),
                 ]);
-                self.validate(&t[7..t.len() - 1]);
+                self.validate(inner);
                 self.push(I::End);
                 return;
             }
-            name if crate::ir::map_types(name).is_some() => self.tags(76, 76),
+            _ if matches!(ty.shape, Shape::Map(..)) => self.tags(76, 76),
             "Bytes" => self.tags(72, 72),
             "Val" => {
                 self.push(I::Drop);
@@ -191,14 +198,10 @@ impl Lower<'_> {
             "i32" => self.seq([I::I32WrapI64, I::I32Const(5), I::I32Ne]),
             "u64" => self.tags(6, 64),
             "Unit" => self.seq([I::I64Const(2), I::I64Ne]),
-            _ if t.starts_with("Tuple<") => self.tags(75, 75),
-            _ if crate::ir::element(t).is_some() => self.tags(75, 75),
-            _ if crate::ir::byte_length(t).is_some() => {
+            _ if matches!(ty.shape, Shape::Tuple(_) | Shape::Vector(_)) => self.tags(75, 75),
+            _ if let Shape::Fixed(n) = ty.shape => {
                 self.host("bytes_len");
-                self.seq([
-                    I::I64Const(((crate::ir::byte_length(t).unwrap() as i64) << 32) | 4),
-                    I::I64Ne,
-                ])
+                self.seq([I::I64Const(((n as i64) << 32) | 4), I::I64Ne])
             }
             "u32" => self.seq([I::I32WrapI64, I::I32Const(4), I::I32Ne]),
             "bool" => self.seq([I::I64Const(1), I::I64GtU]),
@@ -246,7 +249,7 @@ impl Lower<'_> {
         let target = &read.args[0];
         !indices.is_empty()
             && target.op.trim_start_matches('#') == name
-            && !self.contract.storage[name].key.starts_with('!')
+            && !matches!(self.contract.storage[name].key, StorageKey::Bare(_))
             && target.args.len() == indices.len()
             && target.args.iter().zip(indices).all(|(a, b)| {
                 a.kind() == Kind::Value
@@ -265,13 +268,13 @@ impl Lower<'_> {
         self.key(name, &target.args)?;
         let st = &self.contract.storage[name];
         let key = self.slot();
-        self.seq([I::LocalTee(key), I::I64Const(st.class)]);
+        self.seq([I::LocalTee(key), I::I64Const(st.class as i64)]);
         self.host("has_contract_data");
         self.seq([
             I::I32WrapI64,
             I::If(BlockType::Result(I64)),
             I::LocalGet(key),
-            I::I64Const(st.class),
+            I::I64Const(st.class as i64),
         ]);
         self.host("get_contract_data");
         // Optional reads normally recycle the key slot for the value.
@@ -667,7 +670,7 @@ impl Lower<'_> {
                 }
                 Delete { name, keys } => {
                     self.key(name, keys)?;
-                    self.push(I::I64Const(self.contract.storage[name].class));
+                    self.push(I::I64Const(self.contract.storage[name].class as i64));
                     self.host("del_contract_data");
                     self.push(I::Drop);
                 }
@@ -686,7 +689,7 @@ impl Lower<'_> {
                     self.key(name, keys)?;
                     let st = &self.contract.storage[name];
                     self.expr(value)?;
-                    self.push(I::I64Const(st.class));
+                    self.push(I::I64Const(st.class as i64));
                     self.host("put_contract_data");
                     self.push(I::Drop);
                 }
@@ -731,7 +734,7 @@ impl Lower<'_> {
             if f.public {
                 self.push(I::LocalGet(i));
                 if self.bulk_records
-                    && let Some(fields) = self.contract.records.get(t)
+                    && let Some(fields) = self.contract.records.get(t.as_str())
                 {
                     self.validate(t);
                     self.unpack(fields, data::Unpack::Parameter(i));
@@ -1041,9 +1044,12 @@ fn emit_module(
     // This can eliminate map_new, map_put and long-symbol imports, whose
     // instantiation costs apply even to calls that never touch a record.
     let bulk_records = choices.bulk_records
-        && c.functions
-            .iter()
-            .any(|f| f.public && f.params.iter().any(|(_, t)| c.records.contains_key(t)));
+        && c.functions.iter().any(|f| {
+            f.public
+                && f.params
+                    .iter()
+                    .any(|(_, t)| c.records.contains_key(t.as_str()))
+        });
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut functions = FunctionSection::new();

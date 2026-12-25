@@ -1,5 +1,5 @@
 use super::*;
-use crate::ir::{byte_length, element, integer, map_types, option_inner, tuple_fields};
+use crate::ir::{Shape, Type, integer};
 use num_bigint::BigInt;
 
 // Edge rows are deterministic, followed by seeded full-width and small values.
@@ -46,7 +46,7 @@ pub(super) fn addr(i: u8) -> ContractId {
 
 pub(super) fn args(
     c: &syntax::Contract,
-    params: &[(String, String)],
+    params: &[(String, Type)],
     seed: u64,
     row: usize,
 ) -> Result<Vec<ScVal>> {
@@ -59,19 +59,20 @@ pub(super) fn args(
 }
 fn sample(
     c: &syntax::Contract,
-    t: &str,
+    ty: &Type,
     seed: u64,
     row: usize,
     col: usize,
     depth: u8,
     remaining: &mut usize,
 ) -> Result<ScVal> {
+    let t = ty.as_str();
     if depth > 8 || *remaining == 0 {
         return Err("generator shape limit".into());
     }
     *remaining -= 1;
     let bytes = bits(seed, row, col);
-    let mut next = |ty: &str, i: usize| {
+    let mut next = |ty: &Type, i: usize| {
         sample(
             c,
             ty,
@@ -125,7 +126,7 @@ fn sample(
         "Bytes" => ScVal::Bytes(bytes[..len].to_vec().try_into().map_err(err)?),
         "Val" => ScVal::U32(bytes[1].into()),
         "Unit" => ScVal::Void,
-        _ if let Some(n) = byte_length(t)
+        _ if let Shape::Fixed(n) = ty.shape
             && n <= 65536 =>
         {
             ScVal::Bytes(
@@ -136,17 +137,17 @@ fn sample(
                     .map_err(err)?,
             )
         }
-        _ if let Some(ty) = option_inner(t) => {
+        _ if let Shape::Optional(ty) = &ty.shape => {
             if row == 0 {
                 ScVal::Void
             } else {
                 next(ty, 0)?
             }
         }
-        _ if let Some(ty) = element(t) => {
+        _ if let Shape::Vector(ty) = &ty.shape => {
             vector((0..len).map(|i| next(ty, i)).collect::<Result<_>>()?)?
         }
-        _ if let Some((k, v)) = map_types(t) => {
+        _ if let Shape::Map(k, v) = &ty.shape => {
             let mut pairs = BTreeMap::new();
             for i in 0..len {
                 pairs.insert(next(k, i * 2)?, next(v, i * 2 + 1)?);
@@ -160,8 +161,9 @@ fn sample(
                     .map_err(err)?,
             ))
         }
-        _ if let Some(fields) = tuple_fields(t) => vector(
+        _ if let Shape::Tuple(fields) = &ty.shape => vector(
             fields
+                .iter()
                 .enumerate()
                 .map(|(i, x)| next(x, i))
                 .collect::<Result<_>>()?,

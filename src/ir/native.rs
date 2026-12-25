@@ -2,7 +2,7 @@
 //! lowering so the backend sees the same operations as for named built-ins.
 use super::*;
 
-pub(crate) fn context(e: &mut Expr, want: &str) {
+pub(crate) fn context(e: &mut Expr, want: &Type) {
     if integer(want) && want != "u32" {
         if e.op == "neg:"
             && want.starts_with('i')
@@ -14,27 +14,31 @@ pub(crate) fn context(e: &mut Expr, want: &str) {
         }
     }
     match e.op.trim_start_matches('$') {
-        "none" if let Some(t) = option_inner(want) => e.op = format!("none:${t}"),
-        "empty-vec:" if let Some(t) = element(want) => e.op = format!("empty-vec:${t}"),
-        "empty-map:" if map_types(want).is_some() => e.op = format!("empty-map:${want}"),
-        "map:" if map_types(want).is_some() => e.op = format!("map:{want}"),
-        "test-map:" if let Some((key, value)) = map_types(want) => {
+        "none" if matches!(want.shape, Shape::Optional(_)) => {
+            e.op = "none:".into();
+            e.annotation = Some(Box::new(want.clone()));
+        }
+        "empty-vec:" if want.item().is_some() => e.annotation = Some(Box::new(want.clone())),
+        "empty-map:" | "map:" if want.entries().is_some() => {
+            e.annotation = Some(Box::new(want.clone()))
+        }
+        "test-map:" if let Some((key, value)) = want.entries() => {
             for [k, v] in e.args.as_chunks_mut::<2>().0 {
                 context(k, key);
                 context(v, value);
             }
         }
-        "vec:" if let Some(t) = element(want) => {
+        "vec:" if let Some(t) = want.item() => {
             for a in &mut e.args {
                 context(a, t)
             }
         }
-        "tuple:" if let Some(fields) = tuple_fields(want) => {
+        "tuple:" if let Shape::Tuple(fields) = &want.shape => {
             for (a, t) in e.args.iter_mut().zip(fields) {
                 context(a, t)
             }
         }
-        "@some" if let Some(t) = option_inner(want) => {
+        "@some" if let Shape::Optional(t) = &want.shape => {
             for a in &mut e.args {
                 context(a, t)
             }
@@ -117,8 +121,9 @@ impl Checker<'_> {
         if let Some(name) = e.op.strip_prefix("auth-args:") {
             self.args(&mut e.args, &self.c.interfaces[name].params, at)?;
             e.op = "@interop::values".into();
-            mark(e, Kind::Builtin(Op::Values), "Vec<Val>");
-            return Ok(Some("Vec<Val>".into()));
+            let ty = Type::from("Val").vector();
+            mark(e, Kind::Builtin(Op::Values), ty.clone());
+            return Ok(Some(ty));
         }
         if let Some(name) = e.op.strip_prefix('#')
             && self.locals.contains_key(name)
@@ -130,19 +135,18 @@ impl Checker<'_> {
         if e.op == ".append" && e.args.len() == 2 && !self.c.schemas.contains_key(&e.args[0].op) {
             e.op = "@push".into()
         }
-        if let Some(target) = e.op.strip_prefix("map:") {
+        if e.op == "map:" {
             if e.args.len() > 96 {
                 return Err((at, "at most 48 map entries per literal".into()));
             }
-            let ty = if target.is_empty() {
+            let map = if let Some(target) = e.annotation.take() {
+                *target
+            } else {
                 let k = self.value(&mut e.args[0])?;
                 let v = self.value(&mut e.args[1])?;
-                format!("Map<{k},{v}>")
-            } else {
-                target.to_owned()
+                Type::map(k, v)
             };
-            check_type_limits(&ty, at)?;
-            let map = Type::from(ty.as_str());
+            check_type_limits(&map, at)?;
             if !map.valid(self.c) {
                 return Err((at, "invalid map entry type".into()));
             }
@@ -162,12 +166,13 @@ impl Checker<'_> {
             *e = m;
             return Ok(Some(map));
         }
-        if let Some(to) = e.op.strip_prefix("cast:") {
+        if e.op == "cast:" {
+            let ty = *e.annotation.take().expect("cast target");
+            let to = ty.as_str();
             if matches!(
                 e.args[0].op.trim_start_matches('$'),
                 "empty-vec:" | "empty-map:" | "none" | "map:"
             ) {
-                let ty = Type::from(to);
                 self.typed(&mut e.args[0], &ty)?;
                 *e = e.args.remove(0);
                 return Ok(Some(ty));
@@ -197,11 +202,12 @@ impl Checker<'_> {
                 ("i32" | "u32" | "i64" | "u64", "i128") => Op::Wide,
                 ("u256", "u128") => Op::NarrowU128,
                 ("i256", "i128") => Op::NarrowI128,
-                ("Bytes", t) if byte_length(t).is_some() => Op::Fixed,
-                ("Val", t) if valid_type(self.c, t) => Op::Decode,
+                ("Bytes", _) if matches!(ty.shape, Shape::Fixed(_)) => Op::Fixed,
+                ("Val", _) if ty.valid(self.c) => Op::Decode,
                 _ => Op::parse(&format!("@as_{to}"))
                     .filter(|op| {
-                        signatures::signature(*op).is_some_and(|(p, _, _)| p == [from.as_str()])
+                        signatures::signature(*op)
+                            .is_some_and(|(p, _, _)| p.as_slice() == std::slice::from_ref(&from))
                     })
                     .ok_or_else(|| {
                         (
@@ -209,7 +215,7 @@ impl Checker<'_> {
                             format!(
                                 "unsupported conversion from {} to {}",
                                 source_name(&from),
-                                source_name(to)
+                                source_name(&ty)
                             ),
                         )
                     })?,
@@ -219,17 +225,17 @@ impl Checker<'_> {
             } else if let Some((_, _, Some(effect))) = signatures::signature(op) {
                 self.effects.insert(effect);
             }
-            let ty = Type::from(to);
             e.op = Op::ALL.iter().find(|(_, v)| *v == op).unwrap().0.into();
             mark(e, Kind::Builtin(op), ty.clone());
             return Ok(Some(ty));
         }
         if e.op == ".with" && e.args.len() == 3 && !self.c.schemas.contains_key(&e.args[0].op) {
             let t = self.value(&mut e.args[0])?;
+            let index = Type::from("u32");
             let (op, k, v) = match &t.shape {
-                Shape::Map(k, v) => (Op::Put, k.as_str(), v.as_str()),
-                Shape::Vector(v) => (Op::VecSet, "u32", v.as_str()),
-                _ if t == "Bytes" => (Op::SetByte, "u32", "u32"),
+                Shape::Map(k, v) => (Op::Put, k.as_ref(), v.as_ref()),
+                Shape::Vector(v) => (Op::VecSet, &index, v.as_ref()),
+                _ if t == "Bytes" => (Op::SetByte, &index, &index),
                 _ => return Err((at, "with requires a map, vector or bytes".into())),
             };
             self.typed(&mut e.args[1], k)?;
@@ -260,7 +266,7 @@ impl Checker<'_> {
                         e.args.splice(..0, [map, key]);
                         (Op::LookupOr, v.clone())
                     } else {
-                        self.typed(&mut key, "u32")?;
+                        self.typed(&mut key, &"u32".into())?;
                         let (projection, item) = self.projection(&m, &key, at)?;
                         let Shape::Optional(v) = &item.shape else {
                             return Err((at, "expected an optional element".into()));

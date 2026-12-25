@@ -3,9 +3,8 @@
 //! equality, raw events, auth arguments and polymorphic container operations.
 use super::*;
 
-fn contains(c: &Contract, ty: &str) -> bool {
-    ty.split(['<', '>', ','])
-        .any(|t| c.local_records.contains(t))
+fn contains(c: &Contract, ty: &Type) -> bool {
+    c.local_records.contains(ty.as_str()) || ty.children().any(|child| contains(c, child))
 }
 
 fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
@@ -46,8 +45,8 @@ pub(super) fn check(c: &Contract) -> Result<()> {
     if c.local_records.is_empty() {
         return Ok(());
     }
-    let wire = |t: &str| !contains(c, t);
-    let internal = |t: &str| wire(t) || c.local_records.contains(t);
+    let wire = |t: &Type| !contains(c, t);
+    let internal = |t: &Type| wire(t) || c.local_records.contains(t.as_str());
     if c.local_records
         .iter()
         .any(|n| !(1..=32).contains(&c.records[n].len()))
@@ -81,7 +80,7 @@ pub(super) fn check(c: &Contract) -> Result<()> {
         .map(|f| (f, f.public))
         .chain(c.interfaces.values().map(|f| (f, true)))
     {
-        let valid = |t: &str| if exported { wire(t) } else { internal(t) };
+        let valid = |t: &Type| if exported { wire(t) } else { internal(t) };
         if !valid(&f.output) || f.params.iter().any(|(_, t)| !valid(t)) {
             return Err((
                 f.at,

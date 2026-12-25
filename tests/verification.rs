@@ -697,6 +697,25 @@ fn repeated_obligations_count_each_invocation_once() {
 }
 
 #[test]
+fn writing_a_singleton_does_not_change_indexed_entries_with_the_same_tag() {
+    let src = "contract Example {
+        persistent singleton: u32 key ['K']
+        persistent indexed[user: Address]: u32 key ['K', user]
+        pub fn put(n: u32) { write singleton = n }
+    }";
+    let report = Project::new("singleton", src).check(&[], true);
+    let successes = report["coverage"]["put"]["success"].as_u64().unwrap();
+    assert!(successes > 0);
+    let claim = report["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["claim"] == "ensures unchanged(indexed)")
+        .unwrap();
+    assert_eq!(claim["observations"], successes);
+}
+
+#[test]
 fn reads_use_the_state_after_the_index_is_evaluated() {
     let src = r#"contract Example {
         persistent x[account: Address]: u32 key ['x', account]

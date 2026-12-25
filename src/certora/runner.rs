@@ -649,6 +649,62 @@ mod tests {
     }
 
     #[test]
+    fn rule_only_i128_inputs_require_opt_in_for_checked_coverage_and_locks() {
+        for (params, binding) in [("x: i128", ""), ("", "let x = symbolic<i128>();")] {
+            let text = format!(
+                "contract Inputs {{
+                    pub fn ping() -> u32 {{ return 1 }}
+                    spec {{ rule bound({params}) {{
+                        {binding}
+                        call ping()
+                        assert x <= 281474976710656
+                    }} }}
+                }}"
+            );
+            let source = crate::Source::new(&text, std::path::Path::new("."));
+            let bundle = source.emit_certora(30).unwrap();
+            assert!(bundle.bounded_i128());
+            assert!(bundle.skipped().is_empty());
+            let ordinary = crate::emit_certora(&text.replace("i128", "u64")).unwrap();
+            assert!(!ordinary.bounded_i128());
+            let guarantees = source.guarantees().unwrap();
+            let claim = &bundle
+                .rules
+                .iter()
+                .find(|r| r.name == "__certora_rule_bound")
+                .unwrap()
+                .claims[0];
+            let lock = |report: &ProveReport| {
+                guarantees.render_lock_with_coverage(
+                    crate::certora::lock_metadata(30),
+                    &report.checked_claims,
+                    &report.partial_claims,
+                )
+            };
+            // Test classification after successful rule execution, independently
+            // of the prover. The assertion depends on the input restriction.
+            let default = coverage(
+                &bundle,
+                BTreeMap::new(),
+                String::new(),
+                ProveOptions::default().accept_bounded_i128,
+            );
+            assert_eq!(default.status, ProofStatus::Partial);
+            assert!(default.partial_claims.contains(claim));
+            assert!(!default.checked_claims.contains(claim));
+            assert!(
+                lock(&default).contains(&format!("{} // explicit; partial\n", claim.statement()))
+            );
+
+            let accepted = coverage(&bundle, BTreeMap::new(), String::new(), true);
+            assert_eq!(accepted.status, ProofStatus::Checked);
+            assert!(accepted.checked_claims.contains(claim));
+            assert!(!accepted.partial_claims.contains(claim));
+            assert!(lock(&accepted).contains(&format!("{} // explicit\n", claim.statement())));
+        }
+    }
+
+    #[test]
     fn bounded_i128_claims_are_partial_without_explicit_opt_in() {
         let id = ClaimId::ensures("f", "ensures result == x");
         let default = coverage(
