@@ -205,50 +205,51 @@
     }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
     view fn identity() -> Bytes64 { return hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000") }
-    view fn modulus() -> u256 { return 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001u256 }
-    struct Point { x: u256, y: u256 }
-    view fn coordinates(p: Bytes64) -> Point {
-        return Point(x: from_be(slice(bytes(p), 0, 32)), y: from_be(slice(bytes(p), 32, 64)))
+    // Affine Grumpkin arithmetic: y^2 = x^3 - 17. No point of the curve has
+    // y = 0, so y = 0 marks the identity, encoded as (0, 0).
+    local struct Point { x: u256, y: u256 }
+    view fn coordinates(data: Bytes, start: u32) -> Point {
+        return Point(x: from_be(slice(data, start, start + 32)), y: from_be(slice(data, start + 32, start + 64)))
     }
-    view fn encode(x: u256, y: u256) -> Bytes64 { return concat(to_be(x), to_be(y)) as Bytes64 }
-    view fn valid(p: Bytes64) {
-        let a = coordinates(p)
-        let b = 17u256
-        check a.x < modulus() && a.y < modulus() else InvalidPoint
-        check p == identity() || bn_fr_mul(a.y, a.y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(a.x, a.x), a.x), b) else InvalidPoint
+    view fn point(encoded: Bytes64) -> Point {
+        let r = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001u256
+        let p = coordinates(bytes(encoded), 0)
+        check p.x < r && p.y < r else InvalidPoint
+        check (p.x == 0u256 && p.y == 0u256) || bn_fr_mul(p.y, p.y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(p.x, p.x), p.x), 17u256) else InvalidPoint
+        return p
     }
-    view fn neg(y: u256) -> u256 { return bn_fr_sub(0u256, y) }
-    view fn tangent(p: Point) -> u256 {
-        let xx = bn_fr_mul(p.x, p.x)
-        return bn_fr_mul(bn_fr_add(xx, bn_fr_add(xx, xx)), bn_fr_inv(bn_fr_add(p.y, p.y)))
-    }
-    view fn affine(p: Point, q: Point) -> Bytes64 {
-        let slope = if p.x == q.x { tangent(p) } else { bn_fr_mul(bn_fr_sub(q.y, p.y), bn_fr_inv(bn_fr_sub(q.x, p.x))) }
+    view fn encode(p: Point) -> Bytes64 { return concat(to_be(p.x), to_be(p.y)) as Bytes64 }
+    view fn chord(p: Point, q: Point, slope: u256) -> Point {
         let x = bn_fr_sub(bn_fr_sub(bn_fr_mul(slope, slope), p.x), q.x)
-        return encode(x, bn_fr_sub(bn_fr_mul(slope, bn_fr_sub(p.x, x)), p.y))
+        return Point(x: x, y: bn_fr_sub(bn_fr_mul(slope, bn_fr_sub(p.x, x)), p.y))
     }
-    view fn combine(a: Bytes64, b: Bytes64) -> Bytes64 {
-        let p = coordinates(a)
-        let q = coordinates(b)
-        return if a == identity() { b } else { if b == identity() { a } else {
-            if p.x == q.x && p.y == neg(q.y) { identity() } else { affine(p, q) }
+    view fn double(p: Point) -> Point {
+        return chord(p, p, bn_fr_mul(bn_fr_mul(3u256, bn_fr_mul(p.x, p.x)), bn_fr_inv(bn_fr_mul(2u256, p.y))))
+    }
+    view fn combine(p: Point, q: Point) -> Point {
+        return if p.y == 0u256 { q } else { if q.y == 0u256 { p } else {
+            if p.x != q.x { chord(p, q, bn_fr_mul(bn_fr_sub(q.y, p.y), bn_fr_inv(bn_fr_sub(q.x, p.x)))) } else {
+                if p.y == q.y { double(p) } else { Point(x: 0u256, y: 0u256) }
+            }
         } }
     }
-    view fn add(a: Bytes64, b: Bytes64) -> Bytes64 {
-        valid(a)
-        valid(b)
-        return combine(a, b)
+    view fn add(a: Bytes64, b: Bytes64) -> Bytes64 { return encode(combine(point(a), point(b))) }
+    local struct Comb { scalar: Bytes, table: Bytes, mask: u32, sum: Point }
+    view fn add_entry(s: Comb, byte: u32, k: u32) -> Comb {
+        return if bit_and(byte, s.mask) == 0 { s } else { Comb(sum: combine(s.sum, coordinates(s.table, k * 64)), ..s) }
     }
-    struct Product { scalar: i128, base: Bytes64, result: Bytes64 }
-    view fn bit(s: Product, i: u32) -> Product {
-        let half = s.scalar / 2i128
-        let result = if s.scalar != half * 2i128 { combine(s.result, s.base) } else { s.result }
-        return Product(scalar: half, base: if half > 0i128 { combine(s.base, s.base) } else { s.base }, result: result)
+    view fn add_column(s: Comb, i: u32) -> Comb {
+        let doubled = if s.sum.y == 0u256 { s.sum } else { double(s.sum) }
+        return fold(s.scalar, Comb(mask: shift_right(128, i), sum: doubled, ..s), add_entry)
     }
-    view fn has_bits(s: Product, i: u32) -> bool { return s.scalar > 0i128 }
-    view fn commitment(amount: i128) -> Bytes64 {
-        let g = hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d")
-        return repeat_while(127, Product(scalar: amount, base: g, result: identity()), has_bits, bit).result
+    // The commitment to a public amount: amount * G, with no blinding. The
+    // table holds 2^120 * G, 2^112 * G, ..., G, one point for each byte of the
+    // amount. Adding one bit of every byte at a time, highest first, takes at
+    // most seven doublings instead of one for every bit.
+    view fn commitment(amount: i128) -> Point {
+        let table = bytes(hex("008c80622fe48efcbee493b4fc35af0bfdb30a24ce6607e5395660fcc308e8441907a9602f48ea0420c711f6b4d8c53445992241ac32bf3aa4ec0d0aec68d87313c02671209702e11ff45327477248b826fd3ca2606df5d71d957ce0ff434e471d41c754ce5ddb3f14058d68cdaa650f0d3fd405066c95f720ac05cecfa7d18d00576f411421f62366ef949b6168f083b672239df0510250ac0168f67689b7ba258434e6718e9751b8e727ad935a711480d349401adff205283f22afa4a36ec90b245f2cb2987c25b406ef6af622243ace021da46dca5b08141c76ed73965446068718d6e70818587c30b8046505ba436de33da3dfac08c7adac85218c541e43112fd35cef084851db142f7f8bffd7c99baa50988c36c09c369c45b5ada671e81c9c78ddcd7b9e42f51ae6596a6bea9251250280f122580717dac53e6681243d03c39046f9135b742c3e1cdbffb5fde9e1d6ef52b76ed283268543cf766583b512fdbb19d7822fccabc92b9e2348e9a4a2f6e5629b659c472acf687124cda2df164405ae7e107636a168a13aae05d722df62de89729be17eff503395f61d7cfe221ac7df7fbee440872359fbb9b786e4cf8cd9a850f73272e7e6ad0394a883fc0b74a0a457893f12d0c262a32936e49c947aefe223f4a02a66bbe1bca9f07a1f2ae630d4856b8c572031950fdaae9052b6b5ec8e97dcc3c7b209c99cd408a0f521db8cf4cff24c597376d3fe6c9c9d5f6288bc427f9882656706cffebe8d7bd22f2c6092e8bc4a5e002d01b9779cb832208529e0423983f4bdeecd03cb5d9ef1220307b68b45a9a2d836b82399bdde313b2e0d7b9d9a11ca11be13ef847ce20e2aa6500b2c27d7f1ee0c7b2f4aebc9668377df452236890f89600399248a01d103c080fde0758d67145ddbb4badf1e76a366ebb85cb95bbad447b2a682dc3df42dd08e898d1242882e9e703d53f3b4ec8e81d7a1e9c307fb4e8ae424fe8d64ca17284048d7d3520974ea05cae4b7e82d6464a174da727dd06af814cb942d3998078d8c28570a799112b40c5e0a2a3660b145af184ae7484f673a0afe849a9f7d0926c24dd6efcd4ad56c9e360a9515fbbe8cf4aba43f6fdfa8169a3d98f9761d0fea3287f3438b662c8bf30772b8b35749f7ec05b8afff88d0cb4a24d6c8dc2c296a7b7974f8b09040afd25ea8f195d8314ac38c29dbe72bdbf78b37e42d8bc30d5d0327075d6a6a0d46bec0896159b7f3210eeace5b1a0b5ce0b5d6535c45980e50820233e2ffe8d142624366879ea929e7fccc0c3e90354dbd57d72543b21529a21c86737b6300a23c6c5a9794f045bf36421d9221100fe0241fc02e0d37ee083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
+        let start = Comb(scalar: slice(interop::to_xdr(amount), 4, 20), table: table, mask: 0, sum: Point(x: 0u256, y: 0u256))
+        return repeat(8, start, add_column).sum
     }
     /// Event emitted when the compliance configuration is set or rotated.
     event ComplianceConfigChanged('compliance_config_changed') { policy: Address?, sac_passthrough: bool }
@@ -460,7 +461,7 @@
         check amount >= 0i128 else NegativeAmount
         let recipient = confidential_balance(to)
         call Token(read asset else UnderlyingAssetNotSet).transfer(from, self, amount)
-        save(to, recipient, recipient.spendable_commitment, add(recipient.receiving_commitment, commitment(amount)))
+        save(to, recipient, recipient.spendable_commitment, encode(combine(point(recipient.receiving_commitment), commitment(amount))))
         emit Deposit(from, to, amount)
     }
     /// Folds `account.receiving_commitment` into `account.spendable_commitment`
@@ -736,9 +737,9 @@
         let n = clawback_nonce(account)
         verify(100, bytes(a.spendable_commitment) ++ bytes(a.receiving_commitment) ++ auditor_key ++ word(amount) ++
             separator() ++ bytes(address_field(account)) ++ bytes(dest) ++ word(wide(n)), d.proof)
-        let seized = coordinates(commitment(amount))
-        let total = add(a.spendable_commitment, a.receiving_commitment)
-        save(account, a, add(total, encode(seized.x, neg(seized.y))), identity())
+        let seized = commitment(amount)
+        let total = combine(point(a.spendable_commitment), point(a.receiving_commitment))
+        save(account, a, encode(combine(total, Point(x: seized.x, y: bn_fr_sub(0u256, seized.y)))), identity())
         write nonces[account] = n + 1
         if is_some(destination) { pay(require destination else trap, amount) }
         // As in the SDK, the event map leaves out an absent destination.
