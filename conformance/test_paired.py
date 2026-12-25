@@ -15,8 +15,8 @@ from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
 from paired_fixtures import costs, linker as probe, observation, observations
 from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
                                  SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, call_auth, check_decision,
-                                 deployment_auth, deposit_effects, encoded, instance_key, liquidity_effects,
-                                 migration_reads, opaque, sc_i128, sc_u32, score, u32, vec, xdr)
+                                 delegate_instances, deployment_auth, deposit_effects, encoded, instance_key,
+                                 liquidity_effects, migration_reads, opaque, sc_i128, sc_u32, score, u32, vec, xdr)
 
 
 # One ledger of rent on a 104-byte entry, no write.
@@ -831,6 +831,10 @@ class PairedEvidence(unittest.TestCase):
             call["inputs"].update(target=probe, auth_mode="enforcing", auth_entries=[entry])
             call.update(before=deepcopy(deploy["after"]), after=deepcopy(deploy["after"]))
             if i == 0:
+                empty, approved = delegate_instances(u32(18) + account, 3)
+                for state in (deploy["before"], deploy["after"], call["before"]):
+                    state["storage"].insert(0, empty)
+                call["after"]["storage"].insert(0, approved)
                 # Use the measured vectors: the outer invocation writes a
                 # temporary nonce in addition to the callback's own work.
                 row["costs"] = dict(
@@ -890,6 +894,18 @@ class PairedEvidence(unittest.TestCase):
             with self.subTest(metric=metric), patch.dict(row["costs"], sdk=child):
                 with self.assertRaisesRegex(ValueError, "callback outside probe"):
                     self.read()
+
+    def test_callback_must_record_and_pay_for_the_delegates_write(self):
+        self.callbacks()
+        row = self.rows[2]
+        # A rejected invocation's fee-consistent vector omits the delegate write.
+        with patch.dict(row["costs"], soro=self.rows[4]["costs"]["soro"]):
+            with self.assertRaisesRegex(ValueError, "unmetered storage writes"):
+                self.read()
+        for side in ("soro", "sdk"):
+            row[side]["after"]["storage"][0] = row[side]["before"]["storage"][0]
+        with self.assertRaisesRegex(ValueError, "wrong delegate contexts"):
+            self.read()
 
     def test_matching_hosts_cannot_substitute_probe_or_credentials(self):
         self.callbacks()
@@ -1252,7 +1268,7 @@ class PairedEvidence(unittest.TestCase):
             with patch.dict(call["after"], storage=rest + bad), self.assertRaisesRegex(ValueError, "nonce"):
                 self.read()
         with patch.dict(call["after"], storage=rest + [[key, encoded(addr(1)), ttl]]):
-            with self.assertRaisesRegex(ValueError, "temporary rent"):
+            with self.assertRaisesRegex(ValueError, "unmetered storage writes"):
                 self.read()
         call["before"]["storage"].append(nonce)
         for side in ("soro", "sdk"):

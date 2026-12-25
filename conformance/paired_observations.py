@@ -258,6 +258,15 @@ CALLBACKS = {
 }
 
 
+def delegate_instances(account, probe):
+    """The approving account stores the protected invocation in ApprovedContexts."""
+    executable = "ed8bcc041e499fb15e969372c81e9ed5a1a50e85f275bea6af5760249eeeaa93"
+    context = (u32(17) + u32(1) + u32(3) + opaque(15, b"args") + vec(account)
+               + opaque(15, b"contract") + addr(probe) + opaque(15, b"fn_name") + opaque(15, b"protected"))
+    field = vec(opaque(15, b"ApprovedContexts")), vec(vec(opaque(15, b"Contract"), context))
+    return mock_instance(1, executable, 4095), mock_instance(1, executable, 4095, field)
+
+
 def check_callback(deployment, callback):
     label = callback.identity
     target, probe, delegate = CALLBACKS[callback.scenario]
@@ -287,6 +296,17 @@ def check_callback(deployment, callback):
     require(not any(xdr(key).startswith(prefix) for key, _, _ in call.before.storage)
             and [e for e in call.after.storage if xdr(e[0]).startswith(prefix)] == expected,
             f"wrong protected nonce or expiry: {label}")
+    if call.success:
+        # The nonce belongs to the enclosing call. The delegate write happens
+        # inside __check_auth and must fit both hosts' callback meters as well.
+        empty, approved = delegate_instances(account, probe)
+        stored = [approved if e == empty else e for e in call.before.storage]
+        after = State(stored, call.before.code)
+        require(empty in call.before.storage and call.after == State(stored + expected, after.code),
+                f"wrong delegate contexts: {label}")
+        child = replace(call, after=after)
+        for costs in (callback.costs.soro, callback.costs.sdk):
+            child.check_storage_costs(label, costs, instance_key(target), False)
 
 
 # Construct the reviewed ScVals independently of the Soro tests and runner.
@@ -426,13 +446,13 @@ def check_upgrade(calls, destination):
                     f"wrong rejected burn {label}")
 
 
-def instance(ttl, *fields):
+def instance(ttl, *fields, target=TARGET, code="00" * 32):
     storage = u32(1) + u32(len(fields)) + b"".join(k + v for k, v in fields) if fields else u32(0)
-    return instance_key(TARGET), encoded(u32(19) + bytes(36) + storage), ttl
+    return instance_key(target), encoded(u32(19) + u32(0) + bytes.fromhex(code) + storage), ttl
 
 
-def mock_instance(n, code, ttl):
-    return instance_key(f"{n:064x}"), encoded(u32(19) + u32(0) + bytes.fromhex(code) + u32(0)), ttl
+def mock_instance(n, code, ttl, *fields):
+    return instance(ttl, *fields, target=f"{n:064x}", code=code)
 
 
 def recording_nonce(signer, nonce, ttl):

@@ -284,7 +284,8 @@ against `probe`. Each host's callback must use strictly less CPU and memory
 than its enclosing invocation and fit within every other counter. Shared
 ledger accesses count once. The reader checks the probe target, deployed account,
 delegated credentials and authenticated invocation for the success and
-both rejections.
+both rejections. The successful callback must pay for the delegate's
+`ApprovedContexts` write. The enclosing invocation also pays for the nonce.
 
 The [observation checker](paired_observations.py) independently constructs
 the arguments, mock responses, ledger settings, authorizations, initial and
