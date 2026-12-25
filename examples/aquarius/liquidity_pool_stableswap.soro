@@ -77,11 +77,10 @@ contract StableSwap {
         let a1 = read target_amp else trap
         return if ledger_timestamp as u128 >= t1 { a1 } else { ramp(read initial else trap,(read start_time else trap) as u128,a1,t1) }
     }
+    struct Info { pool_type: Symbol, fee: u32, a: u128, n_tokens: u32 }
     pub view fn get_info() -> [Symbol: Any] {
-        let m = put([:] as [Symbol: Any],'pool_type',get(interop::values(pool_type()),0))
-        let f = put(m,'fee',get(interop::values(get_fee_fraction()),0))
-        let p = put(f,'a',get(interop::values(a()),0))
-        return put(p,'n_tokens',get(interop::values(len(get_tokens())),0))
+        let info = Info(pool_type: pool_type(),fee: get_fee_fraction(),a: a(),n_tokens: len(get_tokens()))
+        return interop::values(info)[0] as [Symbol: Any]
     }
     pub fn ramp_a(admin: Address, future_a: u128, future_time: u64) {
         operate(admin)

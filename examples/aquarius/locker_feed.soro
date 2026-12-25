@@ -25,7 +25,6 @@ contract LockerFeed {
     }
     pub fn get_privileged_addrs() -> [Symbol: [Address]] {
         bump()
-        let roles = put([:] as [Symbol: [Address]], 'Admin', [read owner else RoleNotFound])
-        return put(roles, 'OperationsAdmin', [read operations else RoleNotFound])
+        return ['Admin': [read owner else RoleNotFound], 'OperationsAdmin': [read operations else RoleNotFound]]
     }
 }

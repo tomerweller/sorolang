@@ -168,27 +168,30 @@ fn current(user: Address) -> UserRewardData {
     return checkpoint(user,as_u128(call Token(share_id()).balance(user)))
 }
 pub fn get_user_reward(user: Address) -> u128 { return current(user).to_claim }
+struct RewardsInfo {
+    tps: i128, exp_at: i128, supply: i128, working_balance: i128, working_supply: i128,
+    boost_balance: i128, boost_supply: i128, acc: i128, last_time: i128, pool_acc: i128,
+    block: i128, usr_block: i128, new_working_balance: i128, new_working_supply: i128, to_claim: i128
+}
 pub fn get_rewards_info(user: Address) -> [Symbol: i128] {
     let config = config_now()
-    let m = put([:] as [Symbol: i128],'tps',as_i128(config.tps))
-    let e = put(m,'exp_at',wide(config.expired_at))
-    let s = put(e,'supply',as_i128(get_total_shares()))
-    let w = put(s,'working_balance',as_i128(read weights[user] ?? 0u128))
-    let t = put(w,'working_supply',as_i128(read weight ?? 0u128))
+    // Settling the user below updates both of these.
+    let old_balance = read weights[user] ?? 0u128
+    let old_supply = read weight ?? 0u128
     let locked = boost_balance(user)
     let total = boost_supply()
-    let b = put(t,'boost_balance',as_i128(locked))
-    let l = put(b,'boost_supply',as_i128(total))
     let account = current(user)
     let pool = pool_now()
-    let a = put(l,'acc',as_i128(pool.accumulated))
-    let d = put(a,'last_time',wide(pool.last_time))
-    let p = put(d,'pool_acc',as_i128(account.pool_accumulated))
-    let h = put(p,'block',wide(pool.block))
-    let u = put(h,'usr_block',wide(account.last_block))
-    let c = put(u,'new_working_balance',as_i128(read weights[user] ?? 0u128))
-    let v = put(c,'new_working_supply',as_i128(read weight ?? 0u128))
-    return put(v,'to_claim',as_i128(account.to_claim))
+    // A record is a map from its field names, built in one step.
+    return interop::values(RewardsInfo(
+        tps: as_i128(config.tps),exp_at: wide(config.expired_at),supply: as_i128(get_total_shares()),
+        working_balance: as_i128(old_balance),working_supply: as_i128(old_supply),
+        boost_balance: as_i128(locked),boost_supply: as_i128(total),
+        acc: as_i128(pool.accumulated),last_time: wide(pool.last_time),
+        pool_acc: as_i128(account.pool_accumulated),block: wide(pool.block),usr_block: wide(account.last_block),
+        new_working_balance: as_i128(read weights[user] ?? 0u128),new_working_supply: as_i128(read weight ?? 0u128),
+        to_claim: as_i128(account.to_claim)
+    ))[0] as [Symbol: i128]
 }
 pub fn claim(user: Address) -> u128 {
     check !get_is_killed_claim() else PoolClaimKilled

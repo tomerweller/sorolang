@@ -27,10 +27,10 @@ pub fn set_reward_boost_config(admin: Address, reward_boost_token: Address, rewa
     write boost = reward_boost_token
     write feed = reward_boost_feed
 }
+struct RewardsInfo { tps: i128, exp_at: i128 }
 pub view fn get_rewards_config() -> [Symbol: i128] {
     let config = read global ?? GlobalRewardsConfig(tps: 0u128,expired_at: 0u64)
-    let m = put([:] as [Symbol: i128],'tps',as_i128(config.tps))
-    return put(m,'exp_at',wide(config.expired_at))
+    return interop::values(RewardsInfo(tps: as_i128(config.tps),exp_at: wide(config.expired_at)))[0] as [Symbol: i128]
 }
 pub fn get_rewards_info(user: Address, tokens: [Address], pool_index: Bytes32) -> [Symbol: i128] {
     return call Rewards(get_pool(tokens,pool_index)).get_rewards_info(user)

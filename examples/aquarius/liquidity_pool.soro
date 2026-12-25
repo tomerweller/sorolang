@@ -39,9 +39,9 @@ contract LiquidityPool {
     fn publish_pool(r: [u128]) {
         call Plane(get_pools_plane()).update(self,'standard',[get_fee_fraction() as u128],r)
     }
+    struct Info { pool_type: Symbol, fee: u32 }
     pub view fn get_info() -> [Symbol: Any] {
-        let m = put([:] as [Symbol: Any],'pool_type',get(interop::values(pool_type()),0))
-        return put(m,'fee',get(interop::values(get_fee_fraction()),0))
+        return interop::values(Info(pool_type: pool_type(),fee: get_fee_fraction()))[0] as [Symbol: Any]
     }
     pub view fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 {
         _ = traded(in_idx,out_idx)
