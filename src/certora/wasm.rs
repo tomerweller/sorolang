@@ -47,33 +47,47 @@ fn i32_initializer(expr: wasmparser::ConstExpr<'_>, context: &str) -> Result<i32
     }
 }
 
+// Assembly retains only parameter and result types. Reject declarations whose
+// other properties would disappear before the preservation check.
+fn plain_function(ty: &wasmparser::SubType) -> Result<&wasmparser::FuncType, String> {
+    match ty {
+        wasmparser::SubType {
+            is_final: true,
+            supertype_idxs,
+            composite_type:
+                wasmparser::CompositeType {
+                    inner: wasmparser::CompositeInnerType::Func(func),
+                    shared: false,
+                    descriptor_idx: None,
+                    describes_idx: None,
+                },
+        } if supertype_idxs.is_empty() => Ok(func),
+        _ => Err(format!("unsupported WASM type declaration: {ty:?}")),
+    }
+}
+
 pub(super) fn parse_module(bytes: &[u8]) -> Result<ParsedModule<'_>, String> {
     let mut parsed = ParsedModule::default();
     for payload in Parser::new(0).parse_all(bytes) {
         match payload.map_err(|e| e.to_string())? {
             Payload::TypeSection(reader) => {
+                let convert = |types: &[wasmparser::ValType]| {
+                    types
+                        .iter()
+                        .copied()
+                        .map(convert_valtype)
+                        .collect::<Result<Vec<_>, _>>()
+                };
                 for group in reader {
-                    for ty in group.map_err(|e| e.to_string())?.into_types() {
-                        match ty.composite_type.inner {
-                            wasmparser::CompositeInnerType::Func(func) => {
-                                let params = func
-                                    .params()
-                                    .iter()
-                                    .copied()
-                                    .map(convert_valtype)
-                                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                                let results = func
-                                    .results()
-                                    .iter()
-                                    .copied()
-                                    .map(convert_valtype)
-                                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                                parsed.types.push((params, results));
-                            }
-                            other => {
-                                return Err(format!("unsupported composite type: {other:?}"));
-                            }
-                        }
+                    let group = group.map_err(|e| e.to_string())?;
+                    if group.is_explicit_rec_group() {
+                        return Err("unsupported explicit WASM recursion group".into());
+                    }
+                    for ty in group.types() {
+                        let func = plain_function(ty)?;
+                        parsed
+                            .types
+                            .push((convert(func.params())?, convert(func.results())?));
                     }
                 }
             }
@@ -931,6 +945,7 @@ mod tests {
         let mut types = TypeSection::new();
         types.ty().function([], []);
         types.ty().function([], [ValType::I32, ValType::I32]);
+        types.ty().function([ValType::I32], []);
         let mut imports = ImportSection::new();
         imports.import("env", "original", EntityType::Function(0));
         if extra_import {
@@ -1053,16 +1068,70 @@ mod tests {
         }
     }
 
-    #[test]
-    fn rejects_lossy_memory_and_initializer_conversion() {
-        let mut module = Module::new();
-        module.section(MemorySection::new().memory(MemoryType {
-            memory64: true,
-            ..MEMORY
-        }));
+    fn assert_unsupported(module: Module, expected: &str) {
         let bytes = module.finish();
         wasmparser::validate(&bytes).unwrap();
-        assert!(matches!(parse_module(&bytes), Err(e) if e.contains("unsupported WASM memory")));
+        let Err(err) = parse_module(&bytes) else {
+            panic!("expected {expected}");
+        };
+        assert!(err.contains(expected), "{err}");
+    }
+
+    #[test]
+    fn rejects_subtypes_and_explicit_recursion_groups() {
+        use wasm_encoder::{CompositeInnerType, CompositeType, FuncType, SubType};
+        let function = SubType {
+            is_final: true,
+            supertype_idxs: vec![],
+            composite_type: CompositeType {
+                inner: CompositeInnerType::Func(FuncType::new([], [])),
+                shared: false,
+                descriptor: None,
+                describes: None,
+            },
+        };
+        let mut types = TypeSection::new();
+        types.ty().subtype(&SubType {
+            is_final: false,
+            ..function.clone()
+        });
+        let mut module = Module::new();
+        module.section(&types);
+        assert_unsupported(module, "unsupported WASM type declaration");
+
+        // A valid module would fail on the non-final parent before reaching its child.
+        let mut child = wasmparser::SubType::func(wasmparser::FuncType::new([], []), false);
+        child
+            .supertype_idxs
+            .push(wasmparser::PackedIndex::from_module_index(0).unwrap());
+        assert!(plain_function(&child).is_err());
+
+        for count in [1, 2] {
+            let mut types = TypeSection::new();
+            types.ty().rec(vec![function.clone(); count]);
+            let mut module = Module::new();
+            module.section(&types);
+            assert_unsupported(module, "unsupported explicit WASM recursion group");
+        }
+    }
+
+    #[test]
+    fn rejects_lossy_memory_and_initializer_conversion() {
+        for memory in [
+            MemoryType {
+                memory64: true,
+                ..MEMORY
+            },
+            MemoryType {
+                shared: true,
+                maximum: Some(1),
+                ..MEMORY
+            },
+        ] {
+            let mut module = Module::new();
+            module.section(MemorySection::new().memory(memory));
+            assert_unsupported(module, "unsupported WASM memory");
+        }
 
         let offset = ConstExpr::i32_const(0)
             .with_i32_const(RULE_DATA_BASE)
@@ -1071,9 +1140,34 @@ mod tests {
         module
             .section(MemorySection::new().memory(MEMORY))
             .section(DataSection::new().active(0, &offset, [1]));
-        let bytes = module.finish();
-        wasmparser::validate(&bytes).unwrap();
-        assert!(matches!(parse_module(&bytes), Err(e) if e.contains("unsupported data offset")));
+        assert_unsupported(module, "unsupported data offset");
+
+        let mut module = Module::new();
+        module.section(GlobalSection::new().global(
+            GlobalType {
+                val_type: ValType::I32,
+                mutable: false,
+                shared: false,
+            },
+            &offset,
+        ));
+        assert_unsupported(module, "unsupported global init");
+    }
+
+    #[test]
+    fn isolation_rejects_parameterized_blocks() {
+        let bytes = fixture(
+            false,
+            &[
+                I::I32Const(0),
+                I::Block(BlockType::FunctionType(2)),
+                I::Drop,
+                I::End,
+            ],
+        );
+        let parsed = parse_module(&bytes).unwrap();
+        let err = verify_rule_memory_isolation(&parsed, &[]).unwrap_err();
+        assert!(err.contains("unsupported block type 2"), "{err}");
     }
 
     #[test]
