@@ -145,33 +145,40 @@ class Run:
     summary: Summary
 
 
-COMPANIONS = {
-    "examples/fungible-votes": VOTES,
-    "upgradeable_contract/old_contract": "upgradeable_contract/new_contract",
+STELLAR = {
+    "modular-account": "modular_account",
+    "stellar-upgrade": "upgradeable_contract/old_contract",
+}
+UPGRADE_COMPANIONS = {
+    STELLAR["stellar-upgrade"]: "upgradeable_contract/new_contract",
     "examples/upgradeable/lazy-v1": "examples/upgradeable/lazy-v2",
     "examples/upgradeable/v2": "examples/upgradeable/v1",
 }
-# Each scenario's first upgrade installs its second implementation. The
-# Stellar case also exercises rejection and a later same-version upgrade.
-UPGRADES = {
-    "upgradeable_contract/old_contract::test::test":
-        "__constructor version upgrade version new_v2_fn upgrade handle_upgrade upgrade",
-    "examples/upgradeable/lazy-v1::test::test_lazy_migration":
-        "__constructor set_score set_score get_score grant_role upgrade get_score get_score "
-        "set_score get_score get_score",
-    "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate":
-        "__constructor grant_role grant_role grant_role upgrade mint total_supply migrate total_supply",
-    "examples/upgradeable/v2::test::test_upgrade_and_migrate":
-        "__constructor grant_role grant_role grant_role mint burn total_supply upgrade total_supply "
-        "burn balance balance migrate total_supply mint burn total_supply migrate",
-}
+COMPANIONS = {"examples/fungible-votes": VOTES, **UPGRADE_COMPANIONS}
 APPROVALS = {
     DEPOSIT: "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3",
     LIQUIDITY: "01972d66068825157dd553a14efefee157c560437e829f41b8ae3c8af31dcef6",
 }
-APPROVED_TRACES = {
-    DEPOSIT: ["__constructor", "deposit", "deposit"],
-    LIQUIDITY: ["__constructor", "init_admin", "set_pools_plane", "get_liquidity", "get_pools_plane"],
+CALLBACKS = (
+    "modular_account::test::test",
+    "modular_account::test::test_empty_delegates_is_rejected",
+    "modular_account::test::test_unknown_delegate_is_rejected",
+)
+# A matching edit to the journal and paired-calls.txt must not drop an
+# approval's setup or recovery, a callback, or any post-upgrade operation.
+REQUIRED_TRACES = {
+    DEPOSIT[:2]: "@ deposit deposit",
+    LIQUIDITY[:2]: "@ init_admin set_pools_plane get_liquidity get_pools_plane",
+    **{(STELLAR["modular-account"], name): "@ __check_auth" for name in CALLBACKS},
+    (STELLAR["stellar-upgrade"], "upgradeable_contract/old_contract::test::test"):
+        "@ version upgrade version new_v2_fn upgrade handle_upgrade upgrade",
+    ("examples/upgradeable/lazy-v1", "examples/upgradeable/lazy-v1::test::test_lazy_migration"):
+        "@ set_score set_score get_score grant_role upgrade get_score get_score set_score get_score get_score",
+    ("examples/upgradeable/v2", "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate"):
+        "@ grant_role grant_role grant_role upgrade mint total_supply migrate total_supply",
+    ("examples/upgradeable/v2", "examples/upgradeable/v2::test::test_upgrade_and_migrate"):
+        "@ grant_role grant_role grant_role mint burn total_supply upgrade total_supply "
+        "burn balance balance migrate total_supply mint burn total_supply migrate",
 }
 
 
@@ -187,9 +194,7 @@ DEPLOYMENT_ONLY = {
 }
 SHARED_FIXTURES = {
     # The account callback is measured inside the probe only in strict mode.
-    "modular_account::test::test",
-    "modular_account::test::test_empty_delegates_is_rejected",
-    "modular_account::test::test_unknown_delegate_is_rejected",
+    *CALLBACKS,
     # Both hosts use the same v1 deployment and v2 upgrade fixtures in CPU mode.
     "examples/upgradeable/v2::test::test_mint_between_upgrade_and_migrate",
     "examples/upgradeable/v2::test::test_upgrade_and_migrate",
@@ -265,6 +270,10 @@ def call_inventory():
 def expected_calls(trace, strict):
     pins = call_inventory()
     require(trace in pins, f"missing call inventory: {trace}")
+    if trace[0] in UPGRADE_COMPANIONS or trace[0] == STELLAR["modular-account"]:
+        require(trace in REQUIRED_TRACES, f"unreviewed upgrade or callback: {trace}")
+    if trace in REQUIRED_TRACES:
+        require(pins[trace] == REQUIRED_TRACES[trace].split(), f"call inventory differs from required trace: {trace}")
     for i, op in enumerate(pins[trace]):
         if op == "@":
             if strict:
@@ -272,7 +281,7 @@ def expected_calls(trace, strict):
         else:
             yield i, op.removeprefix("+"), False, op.startswith("+")
             # Both CPU-only hosts run the same fixture after the first upgrade.
-            if not strict and trace[1] in UPGRADES and op == "upgrade":
+            if not strict and trace[0] in UPGRADE_COMPANIONS and op == "upgrade":
                 break
 
 
@@ -316,22 +325,14 @@ def check_modules(inventory, expected):
     return targets
 
 
-def check_roles(calls, targets):
-    first = calls[0]
-    pairs = targets[first.case]
+def check_roles(trace, calls, pairs):
+    switch = len(calls)
     if len(pairs) == 2:
-        require(first.scenario in UPGRADES, f"unknown upgrade scenario {first.scenario}")
-        methods = UPGRADES[first.scenario].split()
-        require([c.method for c in calls] == methods and not any(c.deployment for c in calls[1:]),
-                f"wrong upgrade sequence {first.scenario}")
-        switch = methods.index("upgrade") + 1
-    else:
-        switch = len(calls)
-    if first.case == "modular_account":
-        require([c.method for c in calls] == ["__constructor", "__check_auth"],
-                f"wrong callback sequence {first.scenario}")
-    if first.scenario not in DEPLOYMENT_ONLY:
-        require(any(not c.deployment for c in calls), f"missing methods: {first.scenario}")
+        # The first upgrade installs the second implementation. A rejected
+        # retry or same-version upgrade must keep using the installed pair.
+        switch = REQUIRED_TRACES[trace].split().index("upgrade") + 1
+    if trace[1] not in DEPLOYMENT_ONLY:
+        require(any(not c.deployment for c in calls), f"missing methods: {trace}")
     for i, call in enumerate(calls):
         pair = pairs[0] if i < switch else pairs[1]
         require(pair[0] != pair[1] and call.implementations == pair, f"wrong implementation {call.identity}")
@@ -360,7 +361,7 @@ def check_run(run, expected, scenarios):
         calls.append(call)
         require(not call.deployment or inv.strict and call.method == "__constructor", f"bad deployment {label}")
         require(len(call.implementations) == 2, f"incomplete implementations {label}")
-        probe = inv.strict and call.case == "modular_account" and call.method == "__check_auth"
+        probe = inv.strict and call.case == STELLAR["modular-account"] and call.method == "__check_auth"
         require((call.probe is not None) == probe, f"wrong probe coverage {label}")
         if call.probe:
             call.probe.check(f"{label} protected")
@@ -382,17 +383,14 @@ def check_run(run, expected, scenarios):
             f"wrong scenario inventory or order: missing {set(scenarios) - traces.keys()}, "
             f"extra {traces.keys() - set(scenarios)}")
     for trace, calls in traces.items():
-        check_roles(calls, targets)
         actual = ((c.ordinal, c.method, c.deployment, c.child is not None) for c in calls)
         for want, got in zip_longest(expected_calls(trace, inv.strict), actual):
             if want != got:
                 raise ValueError(f"{inv.profile} {trace}: wrong call (ordinal, method, deployment, child): "
                                  f"expected {want}, got {got}")
+        check_roles(trace, calls, targets[trace[0]])
     require(required == approved, f"missing approved differences: {required - approved}")
     for key in required:
-        trace = [(c.deployment, c.method) for c in traces[key[:2]]]
-        expected_trace = [(i == 0, op) for i, op in enumerate(APPROVED_TRACES[key]) if i or inv.strict]
-        require(trace == expected_trace, f"wrong approved trace: {key}")
         check_decision(key, traces[key[:2]])
     if inv.local:
         require((inv.filter, inv.local) in traces, "missing local comparison")
@@ -405,6 +403,11 @@ def check_run(run, expected, scenarios):
 def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, local=None, root=ROOT,
               native_artifacts=None):
     expected, scenarios = expected_inventory(suites, selection, root, strict, local)
+    if strict and selection in STELLAR.values():
+        pinned = [trace for trace in call_inventory() if trace[0] == selection]
+        required = [trace for trace in REQUIRED_TRACES if trace[0] == selection]
+        require(expected == [("stellar", selection)] and scenarios == pinned == required,
+                f"incomplete Stellar scenario inventory: {selection}")
     rows = iter(enumerate(records(path, version=2)))
 
     def next_record():
@@ -450,6 +453,8 @@ def report(run, details=False):
         for c in run.calls:
             print(f"{c.costs.soro[0]:9,} / {c.costs.sdk[0]:9,}   {c.case} · {c.scenario} "
                   f"#{c.ordinal} {c.method} ({c.disposition})")
+            if c.probe:
+                print(f"{c.probe.soro[0]:9,} / {c.probe.sdk[0]:9,}     Probe.protected (includes callback)")
 
 
 def reflector(run):
@@ -481,7 +486,8 @@ SUPPLEMENTAL = {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["reflector", "oz", "deposits", "aquarius", "native", "supplemental"])
+    parser.add_argument("suite", choices=["reflector", "oz", *STELLAR, "deposits", "aquarius",
+                                         "native", "supplemental"])
     parser.add_argument("path", type=Path)
     parser.add_argument("--details", action="store_true")
     args = parser.parse_args()
@@ -498,6 +504,8 @@ def main():
         verifier = [c for c in run.calls if c.case == "examples/confidential/verifier"]
         require(len(verifier) == 62 and sum(c.deployment for c in verifier) == 15,
                 "expected 15 verifier deployments and 47 methods")
+    elif args.suite in STELLAR:
+        run, = read_runs(args.path, NATIVE, STELLAR[args.suite])
     elif args.suite == "deposits":
         run, = read_runs(args.path, NATIVE, DEPOSIT[0], local=DEPOSIT[1])
     elif args.suite == "aquarius":

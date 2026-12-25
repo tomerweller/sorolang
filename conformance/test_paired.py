@@ -7,12 +7,12 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, VOTES, call_inventory, expected_calls,
-                    expected_inventory, read_runs)
+from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES, call_inventory,
+                    expected_calls, expected_inventory, read_runs)
 from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
 from paired_fixtures import linker as probe, observation, observations
 from paired_observations import (EXHAUSTED, POOL, ROOT as MERKLE_ROOT, STOCK, TRACES, VOID,
-                                 addr, deposit_instance, encoded, opaque, u32, vec)
+                                 addr, deposit_instance, encoded, opaque, u32, vec, xdr)
 
 
 class CallInventory(unittest.TestCase):
@@ -33,8 +33,11 @@ class PairedEvidence(unittest.TestCase):
         (self.root / "conformance").mkdir()
         (self.root / "conformance/oz-tests.txt").write_text("")
         artifacts = {case: {"sha256": [["a" * 64], "b" * 64]} for case in
-                     ("alloc", "counter", "modular_account", "examples/upgradeable/v2", "examples/fungible-votes")}
+                     ("alloc", "counter", *STELLAR.values(), "examples/upgradeable/v2", "examples/fungible-votes")}
         artifacts[DEPOSIT[0]] = {"sha256": [["a" * 64], APPROVALS[DEPOSIT]]}
+        artifacts["upgradeable_contract/new_contract"] = {"sha256": [["c" * 64], "d" * 64]}
+        artifacts["examples/upgradeable/lazy-v1"] = {"sha256": [["a" * 64], "b" * 64]}
+        artifacts["examples/upgradeable/lazy-v2"] = {"sha256": [["c" * 64], "d" * 64]}
         artifacts["examples/upgradeable/v1"] = {"sha256": [["e" * 64], "d" * 64]}
         (self.root / "conformance/status.json").write_text(json.dumps({"artifacts": artifacts}))
         (self.root / "conformance/paired-soro.txt").write_text(
@@ -63,6 +66,11 @@ class PairedEvidence(unittest.TestCase):
         (self.root / "examples/fixture.test.soro").write_text(
             "".join(f'test "{name}" {{ assert true }}\n' for name in names))
 
+    def oz_suite(self, scenario):
+        (self.root / "conformance/stellar-tests.txt").write_text("")
+        self.suite(self.case, scenario, suite="oz")
+        self.module.update(suite="oz", revision=revision("oz", self.case), protocol=28, sdk_protocol=28)
+
     def call(self, index, method):
         return dict(kind="call", case=self.case, scenario="alloc::test::space # · and punctuation",
                     ordinal=index, method=method, deployment=index == 0,
@@ -84,8 +92,23 @@ class PairedEvidence(unittest.TestCase):
         self.read(suites=suites)
         for key in keys:
             lines = [line.replace(module[key], "f" * 64) for line in self.lines()]
+            # Keep upgrade inputs consistent with the substitution so the
+            # independent artifact pin is what rejects the changed module.
+            for i, row in enumerate(self.rows[1:-1], 1):
+                if row["method"] == "upgrade":
+                    args = row[key]["inputs"]["args"]
+                    changed = xdr(args).replace(bytes.fromhex(module[key]), b"\xff" * 32)
+                    lines[i] = lines[i].replace(args, encoded(changed))
             with self.subTest(case=module["case"], side=key), self.assertRaisesRegex(ValueError, "wrong .*hash"):
                 self.read(lines, suites)
+
+    def reject_matching_inventory(self, scenario, suites=NATIVE):
+        """Make the inventory agree with a damaged journal; independent checks must still fail."""
+        ops = ["@" if row["deployment"] else row["method"]
+               for row in self.rows[1:-1] if row["scenario"] == scenario]
+        with patch.dict(call_inventory(), {(self.case, scenario): ops}):
+            with self.assertRaisesRegex(ValueError, "differs from required trace"):
+                self.read(suites=suites)
 
     def test_strict_and_supplemental_bind_both_native_hashes(self):
         self.reject_substitutions(self.module)
@@ -104,8 +127,7 @@ class PairedEvidence(unittest.TestCase):
         self.case = self.rows[0]["filter"] = self.module["case"] = "examples/fungible-votes"
         scenario = self.case + "::package_votes::checkpoint"
         self.enterContext(patch.dict(call_inventory(), {(VOTES, scenario): ["@", "sum", "sum"]}))
-        self.suite(self.case, scenario)
-        self.module.update(protocol=28, sdk_protocol=28)
+        self.oz_suite(scenario)
         self.module["companion"] = dict(case=VOTES, protocol=28, soro="c" * 64, sdk="d" * 64)
         for row in self.rows[1:-1]:
             row.update(case=VOTES, scenario=scenario, implementations=["c" * 64, "d" * 64])
@@ -148,7 +170,7 @@ class PairedEvidence(unittest.TestCase):
             self.read()
         self.rows.insert(-1, dict(self.rows[1], scenario="alloc::second"))
         self.rows[-1].update(calls=4, constructors=2)
-        with self.assertRaisesRegex(ValueError, "missing methods"):
+        with self.assertRaisesRegex(ValueError, "sum.*got None"):
             self.read()
         self.rows.insert(-1, dict(self.rows[2], scenario="alloc::second"))
         self.rows[-1]["calls"] = 5
@@ -255,6 +277,8 @@ class PairedEvidence(unittest.TestCase):
         for row in self.rows[1:-1]:
             row["disposition"] = "CPU_ONLY"
         self.read()
+        with patch.dict(self.module, sdk_protocol=28), self.assertRaisesRegex(ValueError, "protocol mismatch"):
+            self.read()
         for index, key in enumerate(("soro", "sdk")):
             original = self.module[key]
             self.rows[1]["implementations"][index] = "c" * 64
@@ -267,31 +291,106 @@ class PairedEvidence(unittest.TestCase):
             for row in self.rows[1:-1]:
                 row["implementations"][index] = original
 
+    def upgrade_calls(self, scenario, methods, old, new, *args):
+        switch = methods.index("upgrade") + 1
+        self.rows[1:-1] = [dict(self.call(i, op), scenario=scenario, implementations=old if i < switch else new)
+                           for i, op in enumerate(methods)]
+        for row in self.rows[1:-1]:
+            if row["method"] == "upgrade":
+                for side, code in zip(("soro", "sdk"), new, strict=True):
+                    row[side]["inputs"]["args"] = encoded(vec(opaque(13, bytes.fromhex(code)), *args))
+        self.rows[-1]["calls"] = len(methods)
+
     def test_companion_starts_v2_and_switches_only_after_upgrade(self):
         self.case = "examples/upgradeable/v2"
         scenario = self.case + "::test::test_mint_between_upgrade_and_migrate"
-        self.suite(self.case, scenario)
+        self.oz_suite(scenario)
         self.module["case"] = self.rows[0]["filter"] = self.case
-        self.module.update(protocol=28, sdk_protocol=28)
         self.module["companion"] = dict(case="examples/upgradeable/v1", protocol=26,
                                         soro="c" * 64, sdk="d" * 64)
         methods = ["__constructor", "grant_role", "grant_role", "grant_role", "upgrade",
                    "mint", "total_supply", "migrate", "total_supply"]
         v1, v2 = ["c" * 64, "d" * 64], ["a" * 64, "b" * 64]
-        self.rows[1:-1] = [dict(self.call(i, method), scenario=scenario, implementations=v1 if i < 5 else v2)
-                           for i, method in enumerate(methods)]
-        for side, code in zip(("soro", "sdk"), v2):
-            self.rows[5][side]["inputs"]["args"] = encoded(vec(opaque(13, bytes.fromhex(code))))
-        self.rows[-1]["calls"] = len(methods)
+        self.upgrade_calls(scenario, methods, v1, v2, addr(3))
         self.reject_substitutions(self.module)
         self.reject_substitutions(self.module["companion"])
+        with patch.dict(self.rows[5]["sdk"]["inputs"], args=encoded(vec(opaque(13, bytes.fromhex(v2[1])), addr(2)))):
+            with self.assertRaisesRegex(ValueError, "different upgrade arguments"):
+                self.read()
         for i, row in enumerate(self.rows[1:-1]):
             row["implementations"] = v2 if i < 5 else v1
             with self.subTest(ordinal=i), self.assertRaisesRegex(ValueError, "wrong implementation"):
                 self.read()
             row["implementations"] = v1 if i < 5 else v2
         self.rows[5]["method"] = "grant_role"
-        with self.assertRaisesRegex(ValueError, "wrong upgrade sequence"):
+        with self.assertRaisesRegex(ValueError, "upgrade.*grant_role"):
+            self.read()
+
+    def test_oz_upgrade_cannot_drop_last_read_or_rejected_migrate_from_both_inputs(self):
+        for version, test, companion in [
+            ("lazy-v1", "test_lazy_migration", "lazy-v2"),
+            ("v2", "test_mint_between_upgrade_and_migrate", "v1"),
+            ("v2", "test_upgrade_and_migrate", "v1"),
+        ]:
+            with self.subTest(test=test):
+                self.case = self.rows[0]["filter"] = self.module["case"] = "examples/upgradeable/" + version
+                scenario = self.case + "::test::" + test
+                self.oz_suite(scenario)
+                self.module["companion"] = dict(case="examples/upgradeable/" + companion,
+                                                protocol=26 if companion == "v1" else 28, soro="c" * 64, sdk="d" * 64)
+                old, new = ["a" * 64, "b" * 64], ["c" * 64, "d" * 64]
+                if version == "v2":
+                    old, new = new, old
+                methods = [op for _, op, _, _ in expected_calls((self.case, scenario), True)]
+                self.upgrade_calls(scenario, methods, old, new, addr(3 if version == "v2" else 2))
+                if test == "test_upgrade_and_migrate":
+                    for side in ("soro", "sdk"):
+                        self.rows[-2][side] = observation(args=vec(addr(4)), success=False,
+                                                         outcome=u32(2) + u32(1) + u32(6))
+                self.read()
+                self.rows.pop(-2)
+                self.rows[-1]["calls"] -= 1
+                self.reject_matching_inventory(scenario)
+
+    def test_stellar_upgrade_requires_both_versions_rejection_and_recovery(self):
+        self.case = self.rows[0]["filter"] = self.module["case"] = STELLAR["stellar-upgrade"]
+        scenario = self.case + "::test::test"
+        self.suite(self.case, scenario)
+        self.module["companion"] = dict(case="upgradeable_contract/new_contract", protocol=30,
+                                        soro="c" * 64, sdk="d" * 64)
+        old, new = ["a" * 64, "b" * 64], ["c" * 64, "d" * 64]
+        methods = ["__constructor", "version", "upgrade", "version", "new_v2_fn",
+                   "upgrade", "handle_upgrade", "upgrade"]
+        self.upgrade_calls(scenario, methods, old, new)
+        for side in ("soro", "sdk"):
+            args = xdr(self.rows[6][side]["inputs"]["args"])
+            self.rows[6][side] = observation(args=args, success=False, outcome=u32(2) + u32(1) + u32(6))
+        self.reject_substitutions(self.module)
+        self.reject_substitutions(self.module["companion"])
+        with patch.dict(self.module["companion"], protocol=28), self.assertRaisesRegex(ValueError, "protocol"):
+            self.read()
+        original = deepcopy(self.rows)
+        for i in range(2, len(methods)):
+            with self.subTest(ordinal=i):
+                self.rows = deepcopy(original)
+                if methods[i] == "upgrade":
+                    inputs = self.rows[i + 1]["sdk"]["inputs"]
+                    with patch.dict(inputs, args=self.rows[i + 1]["soro"]["inputs"]["args"]):
+                        with self.assertRaisesRegex(ValueError, "wrong upgrade hash argument"):
+                            self.read()
+                self.rows[i + 1]["implementations"] = new if i == 2 else old
+                with self.assertRaisesRegex(ValueError, "wrong implementation"):
+                    self.read()
+                self.rows.pop(i + 1)
+                for j, row in enumerate(self.rows[1:-1]):
+                    row["ordinal"] = j
+                self.rows[-1]["calls"] -= 1
+                with self.assertRaisesRegex(ValueError, "wrong call"):
+                    self.read()
+                self.reject_matching_inventory(scenario)
+        self.rows = original
+        self.rows[6]["costs"]["soro"][15] = 3
+        with self.assertRaisesRegex(ValueError, "upgrade.*exceeds"):
             self.read()
 
     def test_framing_and_order(self):
@@ -368,28 +467,52 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "failed rollback"):
             self.read()
 
-    def test_envelope_is_required_and_gated_separately(self):
-        self.case = "modular_account"
-        self.suite(self.case, "modular_account::test::test")
-        self.module["case"] = self.rows[0]["filter"] = self.case
-        for row in self.rows[1:4]:
-            row.update(case=self.case, scenario="modular_account::test::test")
-        self.rows.pop(3)
-        self.rows[-1]["calls"] = 2
-        self.rows[2]["method"] = "__check_auth"
-        with self.assertRaisesRegex(ValueError, "probe coverage"):
-            self.read()
-        self.rows[2]["probe"] = dict(soro=[2] * 16, sdk=[2] * 16)
+    def test_each_callback_and_envelope_including_both_rejections(self):
+        self.case = self.rows[0]["filter"] = self.module["case"] = STELLAR["modular-account"]
+        names = [self.case + "::test::test" + suffix for suffix in
+                 ("", "_empty_delegates_is_rejected", "_unknown_delegate_is_rejected")]
+        self.suite(self.case, *names)
+        self.rows[1:-1] = [
+            dict(self.call(i, op), scenario=name, probe=dict(soro=[2] * 16, sdk=[2] * 16) if i else None)
+            for name in names for i, op in enumerate(("__constructor", "__check_auth"))
+        ]
+        for row in self.rows[4:-1:2]:
+            for side in ("soro", "sdk"):
+                row[side] = observation(success=False, outcome=u32(2) + u32(9) + u32(6))
+        self.rows[-1].update(calls=6, constructors=3)
         self.read()
-        self.rows[2]["probe"]["soro"][15] += 1
-        with self.assertRaisesRegex(ValueError, "protected"):
+        with patch.dict(self.module, protocol=28, sdk_protocol=28), self.assertRaisesRegex(ValueError, "protocol"):
             self.read()
-        self.rows[2].update(method="protected", probe=None)
-        with self.assertRaisesRegex(ValueError, "callback sequence"):
+        for row in self.rows[2:-1:2]:
+            with self.subTest(scenario=row["scenario"]):
+                for field in ("costs", "probe"):
+                    counters = row[field]["soro"]
+                    previous, counters[15] = counters[15], 3
+                    with self.assertRaisesRegex(ValueError, "exceeds"):
+                        self.read()
+                    counters[15] = previous
+                probe, row["probe"] = row["probe"], None
+                with self.assertRaisesRegex(ValueError, "probe coverage"):
+                    self.read()
+                row["method"] = "protected"
+                with self.assertRaisesRegex(ValueError, "__check_auth.*protected"):
+                    self.read()
+                self.reject_matching_inventory(row["scenario"])
+                row.update(method="__check_auth", probe=probe)
+        self.rows.pop(-2)
+        self.rows[-1]["calls"] = 5
+        with self.assertRaisesRegex(ValueError, "__check_auth.*got None"):
             self.read()
-        self.rows.pop(2)
-        self.rows[-1]["calls"] = 1
-        with self.assertRaisesRegex(ValueError, "callback sequence"):
+        self.reject_matching_inventory(names[-1])
+        self.rows.pop(-2)
+        self.rows[-1].update(calls=4, constructors=2)
+        with self.assertRaisesRegex(ValueError, "scenario inventory"):
+            self.read()
+        self.suite(self.case, *names[:2])
+        with self.assertRaisesRegex(ValueError, "incomplete Stellar scenario inventory"):
+            self.read()
+        del call_inventory()[self.case, names[-1]]
+        with self.assertRaisesRegex(ValueError, "incomplete Stellar scenario inventory"):
             self.read()
 
     def deposit(self):
@@ -455,6 +578,8 @@ class PairedEvidence(unittest.TestCase):
         self.deposit()
         self.rows[3]["costs"]["soro"][4] = 3  # Successful write after SDK budget exhaustion.
         self.read()
+        with patch.dict(self.rows[2], method="get_merkle_root"):
+            self.reject_matching_inventory(DEPOSIT[1])
         self.rows[2]["costs"]["soro"][4] = 3
         with self.assertRaises(ValueError):
             self.read()
@@ -464,10 +589,18 @@ class PairedEvidence(unittest.TestCase):
             self.read()
         self.rows.pop(3)
         self.rows[-1].update(calls=2, approved=0)
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "wrong call"):
+            self.read()
+        # A changed call inventory cannot move the approval or make it optional.
+        call_inventory()[DEPOSIT[:2]] = ["@", "deposit"]
+        with self.assertRaisesRegex(ValueError, "required trace"):
+            self.read()
+        self.rows[2]["disposition"] = "APPROVED_DIFFERENCE"
+        self.rows[-1]["approved"] = 1
+        with self.assertRaisesRegex(ValueError, "wrong disposition"):
             self.read()
 
-    def test_approved_liquidity_requires_the_exact_pool_and_raised_reference(self):
+    def liquidity(self):
         self.case, scenario, _, _ = LIQUIDITY
         self.suite(self.case, scenario, suite="amm")
         for name in ("paired-soro.txt", "aquarius-markers.txt"):
@@ -493,6 +626,17 @@ class PairedEvidence(unittest.TestCase):
             costs=[STOCK[0] + 1] + [1] * 15, recording_nonce=None))
         self.rows[-1].update(calls=5, approved=1)
         self.read(suites=("amm",))
+        return row
+
+    def test_aquarius_cannot_drop_recovery_from_both_inputs(self):
+        self.liquidity()
+        self.rows.pop(-2)
+        self.rows[-1]["calls"] -= 1
+        self.reject_matching_inventory(LIQUIDITY[1], ("amm",))
+
+    def test_approved_liquidity_requires_the_exact_pool_and_raised_reference(self):
+        row = self.liquidity()
+        raised = row["decision"]["observation"]
         raised["inputs"]["limits"][0] = STOCK[0]
         with self.assertRaisesRegex(ValueError, "limits"):
             self.read(suites=("amm",))

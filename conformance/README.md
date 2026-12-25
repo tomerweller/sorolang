@@ -253,11 +253,18 @@ operations starting at ordinal zero. `@` means deployment of `__constructor`,
 `+create_pair` requires child evidence, and `a,b*4` repeats `a b` four times.
 Native comparisons skip deployments and calls after the first upgrade in
 the pinned upgrade scenarios, preserving the original ordinals.
+For upgrades, modular account callbacks and the two budget decisions,
+the reader first checks the full inventory row against `REQUIRED_TRACES`
+in [paired.py](paired.py). Changing both the inventory and the journal
+cannot remove a rejection, setup call or recovery read. Strict comparisons
+require the second pair of implementations after the first upgrade.
+The reader checks approved differences separately by case, scenario,
+ordinal, method and SDK hash. The [decision checks](PARITY.md) enforce
+the expected outcomes.
 
 For Stellar cases with only native measurements, the test sources supply
 the deployments (including three for `deep_contract_auth` and 100 resets
-for `fuzzing`), callback and deployment-only cases. The upgrade sequences
-are also specified in `paired.py`. The optional PageBook sequences come
+for `fuzzing`) and deployment-only cases. The optional PageBook sequences come
 from [its tests](../examples/pagebook/pagebook.test.soro) and the
 [24 generated histories](../examples/pagebook/compare.py).
 
@@ -287,6 +294,29 @@ Both costs are gated independently; they overlap and must not be added.
 The host's detailed invocation tree must show exactly one direct callback
 at the account address. The approving delegate's `contexts` getter is an
 assertion helper, not an account operation.
+
+CI retains two strict protocol 30 journals in `stellar-paired-costs`,
+including partial output on failure. To reproduce them after Stellar replay:
+
+```sh
+dir=$(mktemp -d target/stellar.XXXXXXXX)
+SORO_STRICT_PARITY=1 SORO_METER_CASE=modular_account \
+  SORO_METER_EVIDENCE="$dir/modular-account.jsonl" \
+  cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored &&
+  python3 conformance/paired.py modular-account "$dir/modular-account.jsonl" --details
+SORO_STRICT_PARITY=1 SORO_METER_CASE=upgradeable_contract/old_contract \
+  SORO_METER_EVIDENCE="$dir/stellar-upgrade.jsonl" \
+  cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored &&
+  python3 conformance/paired.py stellar-upgrade "$dir/stellar-upgrade.jsonl" --details
+```
+
+The [account tests](../examples/soroban-examples/modular_account/modular_account.test.soro)
+require three deployments and three callbacks: approval, rejection of an
+empty delegate list and rejection of an unknown delegate. The
+[upgrade test](../examples/soroban-examples/upgrade/old_contract.test.soro)
+deploys v1, reads its version and upgrades to v2. Both hosts must then run
+their own v2 for the version read, `new_v2_fn`, a rejected upgrade,
+`handle_upgrade` and the successful retry. All 14 observations must be exact.
 
 After preparing both inventories, run the production dependency comparisons
 in addition to the fixed-child root checks:
