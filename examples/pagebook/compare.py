@@ -5,7 +5,11 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
+from paired import read_runs, report
 
 
 def sparse():
@@ -77,19 +81,21 @@ def main():
         (work / "conformance/protocol-tests.txt").write_text(
             f"pagebook\tpagebook/pagebook.soro\t{count}\n"
         )
-        run = subprocess.run(
+        path = root / "target/pagebook-local.jsonl"
+        path.unlink(missing_ok=True)
+        subprocess.run(
             [runner, "test_runner::meter::protocol_invocations", "--exact", "--ignored", "--nocapture"],
-            cwd=work, text=True, stdout=subprocess.PIPE,
-            env={**os.environ, "SORO_STRICT_PARITY": "1"},
+            cwd=work, check=True,
+            env={**os.environ, "SORO_STRICT_PARITY": "1", "SORO_METER_EVIDENCE": str(path)},
         )
-        print(run.stdout, end="")
-        run.check_returncode()
-        paired = {line.split()[2] for line in run.stdout.splitlines() if line.startswith("PAIRED pagebook ")}
+        run, = read_runs(path, ("protocol",), "", root=work)
+        rows = [c for c in run.calls if not c.deployment and c.case == "pagebook"]
+        paired = {c.scenario for c in rows}
         if not count or len(paired) != count:
             raise SystemExit(f"Expected {count} PageBook cases, compared {len(paired)}")
-        rows = [line for line in run.stdout.splitlines() if line.startswith("PAIRED pagebook ")]
-        if len(rows) < 1605 or sum('"pagebook::random' in row for row in rows) != 1320:
+        if len(rows) < 1605 or sum(c.scenario.startswith("pagebook::random") for c in rows) != 1320:
             raise SystemExit("Missing PageBook invocations")
+        report(run)
 
 
 if __name__ == "__main__":

@@ -91,9 +91,9 @@ fn paired_sdk_sibling() {
         &run(&sibling.sdk),
         true,
     );
-    assert!(rows.iter().any(|(_, row)| row.contains(" swap ")));
-    for (_, row) in rows {
-        println!("NUMBERED {row}");
+    assert!(rows.iter().any(|row| row.method == "swap"));
+    for row in rows {
+        println!("NUMBERED {row:?}");
     }
     gaps.extend(regressions);
     gaps.extend(missing);

@@ -1,9 +1,9 @@
 """Check that the strict Governor run covered every scenario and linker probe."""
 from collections import Counter
 from pathlib import Path
-import re
 import sys
 
+from paired import read_runs, report
 from protocols import inventory
 
 
@@ -25,25 +25,26 @@ SCENARIOS = {
 }
 
 
-def check(log):
+def check(run):
     cases = Counter(case for case, _, _ in inventory("governor"))
-    probes = Counter(re.findall(r"^LINKER_COST (\w+) _ WasmVm\(UnexpectedSize\) ", log, re.M))
+    probes = Counter(m.case for m in run.inventory.modules if m.linker)
     if cases != Counter(SCENARIOS.keys()) or probes != cases:
         raise SystemExit(f"Unexpected Governor profiles or linker probes: {cases}, {probes}")
     calls = {}
-    for kind, case, name, index, method in re.findall(
-        r'^(CONSTRUCTOR|PAIRED) (\w+) (".*") #(\d+) (\w+) ', log, re.M
-    ):
+    for call in run.calls:
+        case, name, index, method = call.identity
         trace = calls.setdefault((case, name), [])
-        if int(index) != len(trace) or (kind == "CONSTRUCTOR") != (index == "0"):
+        if index != len(trace) or call.deployment != (index == 0):
             raise SystemExit(f"Unexpected Governor call: {case} {name} #{index} {method}")
         trace.append(method)
     actual = Counter((case, " ".join(trace)) for (case, _), trace in calls.items())
     expected = Counter((case, "__constructor " + methods)
                        for case, scenarios in SCENARIOS.items() for methods in scenarios)
-    if actual != expected or "Measured 70 calls, 0 regressions" not in log:
+    if actual != expected or run.summary.calls != 70:
         raise SystemExit(f"Incomplete Governor comparison: missing {expected-actual}, extra {actual-expected}")
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]).read_text())
+    run, = read_runs(Path(sys.argv[1]), ("protocol",), "governor_")
+    check(run)
+    report(run)

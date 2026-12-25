@@ -10,6 +10,10 @@ pub(super) mod children;
 #[cfg(test)]
 mod deposits;
 #[cfg(test)]
+mod evidence;
+#[cfg(test)]
+use evidence::{Comparison, Costs, Disposition, Journal, Record, Row};
+#[cfg(test)]
 mod liquidity;
 #[cfg(test)]
 mod roles;
@@ -610,7 +614,7 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     let (rows, regressions, missing) = compare_trace("pair", "t", &a_light, &b_heavy, true);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(regressions.is_empty(), "{regressions:?}");
-    assert!(rows.iter().any(|(deploy, _)| *deploy));
+    assert!(rows.iter().any(|row| row.deployment));
     // Reversed (heavier Soro vs lighter reference) must flag a strict deployment regression.
     let (_, bad, missing) = compare_trace("pair", "t", &b_heavy, &a_light, true);
     assert!(missing.is_empty(), "{missing:?}");
@@ -618,6 +622,11 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         bad.iter().any(|row| row.contains(" #0 __constructor ")),
         "{bad:?}"
     );
+    // A segment following an approved call must retain its original ordinals
+    // in both the journal and any failure diagnostics.
+    let (rows, bad, _) = compare_trace_at("pair", "t", &b_heavy, &a_light, true, 4);
+    assert_eq!(rows[0].ordinal, 4);
+    assert!(bad.iter().any(|row| row.contains(" #4 __constructor ")));
     // Identical WASMs must be rejected even on __constructor in strict mode.
     let (_, _, same) = compare_trace("pair", "t", &a_light, &a_light, true);
     assert!(
@@ -795,8 +804,8 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     assert!(missing.is_empty(), "{missing:?}");
     assert!(regressions.is_empty(), "{regressions:?}");
     assert_eq!(rows.len(), 4);
-    assert!(rows[0].0);
-    assert!(!rows[1].0 && !rows[2].0 && !rows[3].0);
+    assert!(rows[0].deployment);
+    assert!(rows[1..].iter().all(|row| !row.deployment));
 
     // Negative control: deployment flag divergence fails compare_trace even with the same name.
     let mut mismatched = a;
@@ -912,18 +921,24 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
 }
 
 #[cfg(test)]
-fn compare_trace(
+fn compare_trace(case: &str, name: &str, a: &[Call], b: &[Call], strict: bool) -> Comparison {
+    compare_trace_at(case, name, a, b, strict, 0)
+}
+
+#[cfg(test)]
+fn compare_trace_at(
     case: &str,
     name: &str,
     a: &[Call],
     b: &[Call],
     strict: bool,
-) -> (Vec<(bool, String)>, Vec<String>, Vec<String>) {
+    start: usize,
+) -> Comparison {
     assert_eq!(a.len(), b.len());
     let mut rows = vec![];
     let mut regressions = vec![];
     let mut missing = vec![];
-    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+    for (i, (x, y)) in (start..).zip(a.iter().zip(b)) {
         assert_effects(case, name, i, x, y);
         // After an upgrade both sides can be running the same
         // fixture. That is not a Rust/Soro comparison.
@@ -951,46 +966,45 @@ fn compare_trace(
             }
             continue;
         }
+        let measured = Costs {
+            soro: costs(x.resources.as_ref().expect("missing Soro meter")),
+            sdk: costs(y.resources.as_ref().expect("missing SDK meter")),
+        };
+        assert_eq!([x.cpu, y.cpu], [measured.soro[0], measured.sdk[0]]);
+        let mut row = Row::new(
+            case,
+            name,
+            i,
+            x,
+            y.implementation.as_ref().expect("SDK code"),
+            measured,
+        );
         if x.callback.is_some() || y.callback.is_some() {
             let (Some(left), Some(right)) = (&x.callback, &y.callback) else {
                 panic!("asymmetric callback trace");
             };
-            let a = costs(left);
-            let b = costs(right);
-            let row = format!(
-                "{case} {name} #{i} __check_auth {} {} {a:?} {b:?}",
-                a[0], b[0]
-            );
-            if a.iter().zip(b).any(|(&v, limit)| v > limit) {
-                regressions.push(row.clone());
-            }
-            rows.push((false, row));
-            let a = costs(x.resources.as_ref().unwrap());
-            let b = costs(y.resources.as_ref().unwrap());
-            let envelope = format!(
-                "PROBE {case} {name} #{i} protected {} {} {a:?} {b:?}",
-                a[0], b[0]
-            );
-            if a.iter().zip(b).any(|(&v, limit)| v > limit) {
-                regressions.push(envelope.clone());
-            }
-            println!("{envelope}");
-            continue;
+            assert!(!x.deployment);
+            row.method = "__check_auth".into();
+            row.probe = Some(row.costs);
+            row.costs = Costs {
+                soro: costs(left),
+                sdk: costs(right),
+            };
         }
-        let mut row = format!("{case} {name} #{i} {} {} {}", x.name, x.cpu, y.cpu);
-        let higher = if strict {
-            let a = costs(x.resources.as_ref().unwrap());
-            let b = costs(y.resources.as_ref().unwrap());
-            row.push_str(&format!(" {a:?} {b:?}"));
-            a.iter().zip(b).any(|(&v, limit)| v > limit)
-        } else {
-            x.cpu > y.cpu
-        };
-        if higher {
-            regressions.push(row.clone());
+        if !strict {
+            row.disposition = Disposition::CpuOnly;
         }
-        // Keep method inventory counts independent of setup.
-        rows.push((x.deployment, row));
+        if row.costs.higher(strict || row.probe.is_some()) {
+            row.disposition = Disposition::Mismatch;
+            regressions.push(format!("{case} {name} #{i} {} {:?}", row.method, row.costs));
+        }
+        if let Some(probe) = &row.probe
+            && probe.higher(true)
+        {
+            row.disposition = Disposition::Mismatch;
+            regressions.push(format!("{case} {name} #{i} protected {probe:?}"));
+        }
+        rows.push(row);
     }
     (rows, regressions, missing)
 }
@@ -999,14 +1013,23 @@ fn compare_trace(
 fn compare(inventories: &[&str], enforce_cost: bool) {
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
     let strict = std::env::var_os("SORO_STRICT_PARITY").is_some();
-    if strict && inventories == ["amm"] && filter == "soroswap_" {
-        for profile in ["reference", "first", "second"] {
-            println!("SOROSWAP_INVENTORY {profile}");
-            compare_inventory(inventories, enforce_cost, &filter, strict, profile);
-        }
+    let mut journal = Journal::open();
+    let profiles: &[&str] = if strict && inventories == ["amm"] && filter == "soroswap_" {
+        &["reference", "first", "second"]
     } else {
-        compare_inventory(inventories, enforce_cost, &filter, strict, "reference");
+        &["reference"]
+    };
+    for profile in profiles {
+        compare_inventory(
+            inventories,
+            enforce_cost,
+            &filter,
+            strict,
+            profile,
+            &mut journal,
+        );
     }
+    journal.flush();
 }
 
 #[cfg(test)]
@@ -1016,6 +1039,7 @@ fn compare_inventory(
     filter: &str,
     strict: bool,
     profile: &str,
+    journal: &mut Journal,
 ) {
     use std::sync::{
         Mutex,
@@ -1030,6 +1054,7 @@ fn compare_inventory(
     }
     let mut included_extra = false;
     let mut prepared = vec![];
+    let mut modules = vec![];
     let mut work = vec![];
     let mut gaps = vec![];
     for inventory in inventories {
@@ -1068,7 +1093,18 @@ fn compare_inventory(
             let case_idx = prepared.len();
             let hash = abi::sha256(&rust);
             children::oz_upgrade::check_pair(case, &hash, &soro.wasm);
-            println!("REFERENCE {case} sha256={hash}");
+            let mut module = evidence::Module {
+                suite: (*inventory).into(),
+                case: (*case).into(),
+                protocol,
+                sdk_protocol: reference_protocol,
+                soro: abi::sha256(&soro.wasm),
+                sdk: hash.clone(),
+                full: None,
+                core: None,
+                linker: None,
+                companion: None,
+            };
             // These inventories also target older protocols. Measure the
             // actual invocation bytes, not a rebuild at the CLI default.
             if matches!(*inventory, "amm" | "protocol") {
@@ -1078,19 +1114,17 @@ fn compare_inventory(
                     "{case}/{profile} full={}/{} core={}/{} sha256={}/{}",
                     a.full, b.full, a.core, b.core, a.sha256, b.sha256
                 );
-                println!("WASM_BYTES {pair}");
+                module.full = Some([a.full, b.full]);
+                module.core = Some([a.core, b.core]);
                 if a.full > b.full || a.core > b.core {
                     gaps.push(format!("Soro exceeds SDK: {pair}"));
                 }
-            }
-            if strict && case.starts_with("soroswap_") {
-                println!("SORO_HASH {case} {protocol} {}", abi::sha256(&soro.wasm));
             }
             if strict {
                 if protocol == reference_protocol && wasm_protocol(&soro.wasm) != Ok(protocol) {
                     gaps.push(format!("{case}: protocol mismatch"));
                 }
-                if let Err(message) = abi::check_inventory(
+                match abi::check_inventory(
                     case,
                     &soro,
                     &rust,
@@ -1099,7 +1133,8 @@ fn compare_inventory(
                     protocol,
                     profile,
                 ) {
-                    gaps.push(format!("{case}: {message}"));
+                    Ok(linker) => module.linker = linker,
+                    Err(message) => gaps.push(format!("{case}: {message}")),
                 }
             }
             let prefix = format!("{case}::");
@@ -1113,6 +1148,13 @@ fn compare_inventory(
             } else {
                 None
             };
+            if let Some(p) = &package {
+                module.companion = Some(evidence::Companion::new(roles::VOTES, &p.soro, &p.sdk));
+            }
+            if let Some(u) = &upgrade {
+                module.companion = Some(u.companion());
+            }
+            modules.push(module);
             prepared.push((
                 (*case).to_string(),
                 path.parent().unwrap().to_path_buf(),
@@ -1154,6 +1196,13 @@ fn compare_inventory(
         extra.is_none() || included_extra,
         "no matching local comparison"
     );
+    journal.write(Record::Inventory {
+        profile,
+        strict,
+        filter,
+        local: extra.as_deref(),
+        modules: &modules,
+    });
     let workers = std::thread::available_parallelism()
         .map_or(4, usize::from)
         .min(
@@ -1217,22 +1266,11 @@ fn compare_inventory(
                     if let Some(p) = package {
                         p.check(&a, &b);
                     }
+                    let mut comparison = compare_trace(case, name, &a, &b, strict);
                     if strict && case == "soroswap_factory" {
-                        factory::check(root, *protocol, name, &a, &b);
+                        factory::check(root, *protocol, name, &a, &b, &mut comparison.0);
                     }
-                    if upgrade.is_some()
-                        || package.is_some()
-                        || strict && case.starts_with("soroswap_")
-                    {
-                        for (i, (x, y)) in a.iter().zip(&b).enumerate() {
-                            println!(
-                                "IMPLEMENTATION {case} {name} #{i} {} {}",
-                                x.implementation.as_ref().expect("Soro code"),
-                                y.implementation.as_ref().expect("SDK code")
-                            );
-                        }
-                    }
-                    results.lock().unwrap()[idx] = Some(compare_trace(case, name, &a, &b, strict));
+                    results.lock().unwrap()[idx] = Some(comparison);
                 }
             });
         }
@@ -1240,21 +1278,23 @@ fn compare_inventory(
     let mut regressions = vec![];
     let mut total = 0;
     let mut constructors = 0;
+    let mut approved = 0;
     for slot in results.into_inner().unwrap() {
         let (rows, bad, missing) = slot.unwrap();
         gaps.extend(missing);
-        for (deployment, row) in rows {
-            if deployment {
-                println!("CONSTRUCTOR {row}");
-                constructors += 1;
-            } else {
-                println!("PAIRED {row}");
-            }
+        for row in rows {
+            journal.write(Record::Call(&row));
+            constructors += usize::from(row.deployment);
+            approved += usize::from(row.disposition == Disposition::ApprovedDifference);
             total += 1;
         }
         regressions.extend(bad);
     }
-    println!("Measured {total} calls, {} regressions", regressions.len());
+    let failures = regressions.len();
+    println!(
+        "{filter} [{profile}]: {constructors} deployments, {} methods, {approved} approved differences, {failures} regressions",
+        total - constructors
+    );
     let coverage = match filter {
         "aquarius_" => Some((10, 34, 260)),
         "soroswap_" => Some((5, 18, 158)),
@@ -1274,13 +1314,19 @@ fn compare_inventory(
             "{filter} probe coverage"
         );
         assert!(
-            constructors >= deployments && total - constructors >= methods,
+            constructors >= deployments && total - constructors - approved >= methods,
             "{filter} call coverage"
         );
     }
-    assert!(total > constructors, "no matching method calls");
+    assert!(total > constructors + approved, "no matching method calls");
     if enforce_cost || strict {
         gaps.extend(regressions);
     }
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+    journal.write(Record::Summary {
+        calls: total,
+        constructors,
+        approved,
+        regressions: failures,
+    });
 }

@@ -38,7 +38,7 @@ pub(super) fn compare(
     protocol: u32,
     checks: &[Expr],
     strict: bool,
-) -> (Vec<(bool, String)>, Vec<String>, Vec<String>) {
+) -> Comparison {
     assert_eq!(abi::sha256(sdk), SDK);
     let deposits = checks
         .iter()
@@ -58,7 +58,7 @@ pub(super) fn compare(
     let names = |t: &Test| t.calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&a), ["__constructor", METHOD]);
     assert_eq!(names(&a), names(&b));
-    let rows = compare_trace("privacy-pools/contract", TEST, &a.calls, &b.calls, strict);
+    let mut rows = compare_trace("privacy-pools/contract", TEST, &a.calls, &b.calls, strict);
 
     for step in &checks[second..] {
         a.step(step).unwrap();
@@ -122,6 +122,18 @@ pub(super) fn compare(
         left[0] < right[0] && left[1] <= right[1],
         "{left:?} vs {right:?}"
     );
-    println!("APPROVED_DIFFERENCE privacy-pools/contract {TEST} #2 {METHOD} {left:?} {right:?}");
+    let mut approved = Row::new(
+        "privacy-pools/contract",
+        TEST,
+        2,
+        x,
+        before.implementation.as_ref().unwrap(),
+        Costs {
+            soro: left,
+            sdk: right,
+        },
+    );
+    approved.disposition = Disposition::ApprovedDifference;
+    rows.0.push(approved);
     rows
 }

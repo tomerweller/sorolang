@@ -401,48 +401,53 @@ jobs:
           SORO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: soroswap_
+          SORO_METER_EVIDENCE: target/soroswap.jsonl
+          SORO_TRADE_EVIDENCE: target/soroswap-trades.jsonl
         run: |
           python3 -m unittest discover -s conformance -p test_soroswap.py
-          cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap.log
-          cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored --nocapture --test-threads=1 | tee target/soroswap-trades.log
+          python3 -m unittest discover -s conformance -p test_paired.py
+          cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored --nocapture --test-threads=1
+          cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored --nocapture --test-threads=1
           python3 conformance/check_soroswap.py
       - uses: *upload
-        if: always() && hashFiles('target/soroswap.log') != ''
+        if: always() && hashFiles('target/soroswap.jsonl') != ''
         with:
           name: soroswap-costs
           path: |
-            target/soroswap*.log
+            target/soroswap*.jsonl
             target/soroswap-costs.json
             target/reference/matched/soroswap_*/*.revision
             conformance/soroswap-markers.txt
             conformance/soroswap-limits.json
       - run: cargo test --locked --release --lib amm_invocations -- --ignored
       - name: Compare pinned Aquarius deployments, calls and linker probes
-        run: cargo test --locked --release --lib amm_invocations -- --ignored --nocapture
+        run: |
+          cargo test --locked --release --lib amm_invocations -- --ignored --nocapture
+          python3 conformance/paired.py aquarius target/aquarius.jsonl
         env:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: aquarius_
+          SORO_METER_EVIDENCE: target/aquarius.jsonl
+      - uses: *upload
+        if: always() && hashFiles('target/aquarius.jsonl') != ''
+        with:
+          name: aquarius-costs
+          path: target/aquarius.jsonl
       - name: Check Reflector specs, behavior and every resource field
         env:
           SORO_STRICT_PARITY: '1'
           SORO_METER_CASE: reflector
+          SORO_METER_EVIDENCE: target/reflector-costs.jsonl
         shell: bash
         run: |
-          cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture | tee target/reflector-costs.log
-          grep -q '^PAIRED reflector_pulse "full 256-asset updates and history boundary"' target/reflector-costs.log
-          grep -q '^PAIRED reflector_beam "full 256-asset subscription" #6 tracked_until ' target/reflector-costs.log
-          grep -q '^PAIRED reflector_beam "full 256-asset subscription" #7 tracked_until ' target/reflector-costs.log
-          grep -q '^PAIRED reflector_beam "independent consumers only increase shared feed expirations" #6 track ' target/reflector-costs.log
-          test "$(grep -c '^PAIRED reflector_pulse "partial chunks' target/reflector-costs.log)" -ge 112
-          test "$(grep -c '^PAIRED reflector_beam "partial chunks' target/reflector-costs.log)" -ge 42
-          test "$(grep -c 'CONSTRUCTOR reflector_' target/reflector-costs.log)" -ge 49
-          test "$(grep -c '^PAIRED reflector_' target/reflector-costs.log)" -ge 238
+          cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture
+          python3 conformance/paired.py reflector target/reflector-costs.jsonl
       - uses: *upload
-        if: always() && hashFiles('target/reflector-costs.log') != ''
+        if: always() && hashFiles('target/reflector-costs.jsonl') != ''
         with:
           name: reflector-costs
           path: |
-            target/reflector-costs.log
+            target/reflector-costs.jsonl
             target/reference/matched/reflector_*/reference.revision
       - run: cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture
       - name: Check Governor interfaces, effects and per-call costs
@@ -450,15 +455,16 @@ jobs:
         env:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: governor_
+          SORO_METER_EVIDENCE: target/governor.jsonl
         run: |
-          cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture --test-threads=1 | tee target/governor.log
-          python3 conformance/governor.py target/governor.log
+          cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture --test-threads=1
+          python3 conformance/governor.py target/governor.jsonl
       - uses: *upload
-        if: always() && hashFiles('target/governor.log') != ''
+        if: always() && hashFiles('target/governor.jsonl') != ''
         with:
           name: governor-costs
           path: |
-            target/governor.log
+            target/governor.jsonl
             target/reference/matched/governor_*/reference.revision
       - name: Check Stellar benchmark snapshots
         if: ${{ !cancelled() }}
@@ -712,18 +718,19 @@ jobs:
         env:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: examples/
+          SORO_METER_EVIDENCE: target/oz-paired.jsonl
           RUST_TEST_THREADS: "1"
         shell: bash
         run: |
-          cargo test --locked -j2 --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture --test-threads=1 > target/oz-paired.log
-          test "$(grep -c '^CONSTRUCTOR examples/confidential/verifier ' target/oz-paired.log)" -eq 15
-          test "$(grep -c '^PAIRED examples/confidential/verifier ' target/oz-paired.log)" -eq 47
-          grep -E '^Measured [0-9]+ calls, 0 regressions$' target/oz-paired.log
+          cargo test --locked -j2 --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture --test-threads=1
+          python3 conformance/paired.py oz target/oz-paired.jsonl
       - uses: *upload
-        if: ${{ !cancelled() && hashFiles('target/oz-paired.log') != '' }}
+        if: ${{ !cancelled() && hashFiles('target/oz-paired.jsonl') != '' }}
         with:
           name: oz-paired-costs
-          path: target/oz-paired.log
+          path: |
+            target/oz-paired.jsonl
+            target/native-costs.jsonl
       - name: Check benchmark snapshots
         if: ${{ !cancelled() }}
         run: |
@@ -756,16 +763,16 @@ jobs:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: alloc
         run: |
-          SORO_METER_LOCAL=local::allocation_boundaries cargo test --locked --lib paired_invocations -- --ignored --nocapture
-          SORO_METER_LOCAL=local::capacity_growth cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/alloc-boundaries.jsonl SORO_METER_LOCAL=local::allocation_boundaries cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/alloc-growth.jsonl SORO_METER_LOCAL=local::capacity_growth cargo test --locked --lib paired_invocations -- --ignored --nocapture
       - name: Compare large first deposits against the Stellar liquidity pool
         if: ${{ !cancelled() }}
         env:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: liquidity_pool
         run: |
-          SORO_METER_LOCAL=local::balanced_1000000000 cargo test --locked --lib paired_invocations -- --ignored --nocapture
-          SORO_METER_LOCAL=local::balanced_13043817825332782212 cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/liquidity-billion.jsonl SORO_METER_LOCAL=local::balanced_1000000000 cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/liquidity-large.jsonl SORO_METER_LOCAL=local::balanced_13043817825332782212 cargo test --locked --lib paired_invocations -- --ignored --nocapture
       - name: Compare later and out-of-range deposits against the Stellar privacy pool
         if: ${{ !cancelled() }}
         shell: bash
@@ -773,10 +780,24 @@ jobs:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: privacy-pools/contract
         run: |
-          SORO_METER_LOCAL='local::a commitment equal to the field order' cargo test --locked --lib paired_invocations -- --ignored --nocapture
-          SORO_METER_LOCAL='local::the largest commitment' cargo test --locked --lib paired_invocations -- --ignored --nocapture
-          SORO_METER_LOCAL='local::later deposits fit the stock budget' cargo test --locked --lib paired_invocations -- --ignored --nocapture | tee target/deposits.log
-          grep -q '^APPROVED_DIFFERENCE privacy-pools/contract "local::later deposits fit the stock budget" #2 deposit ' target/deposits.log
+          SORO_METER_EVIDENCE=target/deposits-order.jsonl SORO_METER_LOCAL='local::a commitment equal to the field order' cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/deposits-largest.jsonl SORO_METER_LOCAL='local::the largest commitment' cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/deposits.jsonl SORO_METER_LOCAL='local::later deposits fit the stock budget' cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          python3 conformance/paired.py deposits target/deposits.jsonl
+      - name: Check supplemental Stellar journals
+        if: ${{ !cancelled() }}
+        run: python3 conformance/paired.py supplemental target
+      - uses: *upload
+        if: ${{ !cancelled() }}
+        with:
+          name: deposits-costs
+          path: |
+            target/alloc-boundaries.jsonl
+            target/alloc-growth.jsonl
+            target/liquidity-billion.jsonl
+            target/liquidity-large.jsonl
+            target/deposits*.jsonl
+          if-no-files-found: error
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |

@@ -4,6 +4,7 @@
 use super::*;
 
 pub(super) struct Upgrade {
+    role: &'static str,
     dependency: Program,
     sdk: Vec<u8>,
     initial_path: Option<&'static str>,
@@ -36,16 +37,20 @@ impl Upgrade {
         let dependency = compile_contract(contract, protocol).unwrap();
         assert_eq!(wasm_protocol(&dependency.wasm), Ok(protocol));
         let hash = abi::sha256(&sdk);
-        println!("REFERENCE {role} sha256={hash}");
         if let Err(message) = abi::check(role, &dependency, &sdk, &hash, root, protocol) {
             gaps.push(format!("{role}: {message}"));
         }
         Some(Self {
+            role,
             dependency,
             sdk,
             initial_path,
             target_path,
         })
+    }
+
+    pub fn companion(&self) -> evidence::Companion {
+        evidence::Companion::new(self.role, &self.dependency, &self.sdk)
     }
 
     pub fn run(

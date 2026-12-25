@@ -68,9 +68,16 @@ fn child(call: &Call, pair: &Hash) -> Result<(u32, u32)> {
     Ok((*instance_ttl, *code_ttl))
 }
 
-pub(super) fn check(root: &Path, protocol: u32, name: &str, a: &[Call], b: &[Call]) {
+pub(super) fn check(
+    root: &Path,
+    protocol: u32,
+    name: &str,
+    a: &[Call],
+    b: &[Call],
+    rows: &mut [Row],
+) {
     let mut created = 0;
-    for (x, y) in a.iter().zip(b) {
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
         if x.name != "create_pair" || !x.success {
             continue;
         }
@@ -86,12 +93,16 @@ pub(super) fn check(root: &Path, protocol: u32, name: &str, a: &[Call], b: &[Cal
                 );
             }
         }
-        println!(
-            "FACTORY_CHILD {name} pair={pair} prior={} instance={} code={}",
-            x.before_code[&Some(pair.clone())].unwrap(),
-            expiry.0,
-            expiry.1
-        );
+        let row = rows
+            .iter_mut()
+            .find(|r| r.ordinal == i)
+            .expect("missing create_pair");
+        row.child = Some(evidence::FactoryChild {
+            pair: pair.to_string(),
+            prior: x.before_code[&Some(pair.clone())].unwrap(),
+            instance: expiry.0,
+            code: expiry.1,
+        });
         created += 1;
     }
     if name.contains("create pair in reverse order") {

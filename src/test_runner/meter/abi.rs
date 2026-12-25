@@ -317,7 +317,7 @@ fn probe_pair(
     rust: &[u8],
     root: &Path,
     protocol: u32,
-) -> Result<()> {
+) -> Result<evidence::Linker> {
     let a = probe(&soro.wasm, &soro.schema, root, protocol, case, policy.setup)?;
     let b = probe(rust, &soro.schema, root, protocol, case, policy.setup)?;
     if a.before != b.before
@@ -338,11 +338,14 @@ fn probe_pair(
             .as_ref()
             .ok_or("missing reference linker meter")?,
     );
-    println!("LINKER_COST {case} _ WasmVm(UnexpectedSize) {x:?} {y:?}");
     if x.iter().zip(y).any(|(&v, limit)| v > limit) {
         return Err(format!("linker cost regression {x:?} vs {y:?}"));
     }
-    Ok(())
+    Ok(evidence::Linker {
+        method: "_",
+        outcome: "WasmVm(UnexpectedSize)",
+        costs: Costs { soro: x, sdk: y },
+    })
 }
 
 pub(super) fn check(
@@ -353,7 +356,7 @@ pub(super) fn check(
     root: &Path,
     protocol: u32,
 ) -> Result<()> {
-    check_inventory(case, soro, rust, hash, root, protocol, "reference")
+    check_inventory(case, soro, rust, hash, root, protocol, "reference").map(|_| ())
 }
 
 pub(super) fn check_inventory(
@@ -364,15 +367,18 @@ pub(super) fn check_inventory(
     root: &Path,
     protocol: u32,
     profile: &str,
-) -> Result<()> {
+) -> Result<Option<evidence::Linker>> {
     let a = Interface::read(&soro.wasm)?;
     let b = Interface::read(rust)?;
     let manifests = soroswap::manifests(soroswap::PINS, profile)?;
     let mut policies = POLICIES.to_vec();
     policies.extend(soroswap::policies(&manifests));
+    let mut linker = None;
     compare_interfaces(&policies, case, &a, &b, hash, |policy| {
-        probe_pair(policy, case, soro, rust, root, protocol)
-    })
+        linker = Some(probe_pair(policy, case, soro, rust, root, protocol)?);
+        Ok(())
+    })?;
+    Ok(linker)
 }
 
 fn compare_interfaces(

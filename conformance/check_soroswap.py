@@ -1,16 +1,16 @@
 """Verify all three independent Soroswap comparisons and their frozen ceilings."""
+from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 import os
-import re
 import subprocess
 
+from paired import Child, decode, digest, read_runs, records, require, unique
 from upstream import PINS, ROOT
 
 
 PROFILES = ("reference", "first", "second")
 PAIR = "soroswap_pair"
-HASH = r"[0-9a-f]{64}"
 CREATE = 'PAIRED soroswap_factory "create pair in reverse order" #2 create_pair'
 # SDK 2adfed2e30cdc37a9d783509be3f89c84b7a1186, host 30.0.1, source-account
 # deployments. Per-field minima from reference/first/second, with the original
@@ -18,17 +18,12 @@ CREATE = 'PAIRED soroswap_factory "create pair in reverse order" #2 create_pair'
 LIMITS_SHA256 = "56b8767d379db6d0eeb0187d14e0600a33178368058559db465ffb95c53f6f28"
 
 
-def require(condition, message):
-    if not condition:
-        raise ValueError(message)
-
-
-def unique(rows):
-    result = {}
-    for key, value in rows:
-        require(key not in result, f"duplicate {key}")
-        result[key] = value
-    return result
+@dataclass
+class Trade:
+    profile: str
+    rust: bool
+    pair: str
+    count: int
 
 
 def frozen_limits(data):
@@ -43,38 +38,32 @@ def vector(values):
     return values
 
 
-def inventory(log, pins, index, limits):
-    refs = unique(re.findall(rf"^REFERENCE (\w+) sha256=({HASH})$", log, re.M))
+def inventory(run, pins, index, limits):
+    modules = run.inventory.modules
+    refs = unique((m.case, m.sdk) for m in modules)
     require(refs == {case: hashes[index] for case, hashes in pins.items()}, "wrong SDK inventory")
-    roots = unique((case, digest) for case, protocol, digest in
-                   re.findall(rf"^SORO_HASH (\w+) (\d+) ({HASH})$", log, re.M)
-                   if protocol == ("22" if case == "soroswap_library" else "20"))
+    roots = unique((m.case, m.soro) for m in modules
+                   if m.protocol == (22 if m.case == "soroswap_library" else 20))
     require(roots.keys() == pins.keys(), "missing Soro build or wrong protocol")
-    actual = unique((key, (a, b)) for key, a, b in
-                    re.findall(rf"^IMPLEMENTATION (.+ #\d+) ({HASH}) ({HASH})$", log, re.M))
-    expected = {}
-    costs = {}
-    for line in log.splitlines():
-        if not line.startswith(("CONSTRUCTOR ", "PAIRED ", "LINKER_COST ")):
-            continue
-        key, a, b = re.fullmatch(r"(.+) (\[.*?\]) (\[.*?\])", line).groups()
-        a, b = vector(json.loads(a)), vector(json.loads(b))
-        if not key.startswith("LINKER_COST "):
-            key, cpu, sdk_cpu = key.rsplit(" ", 2)
-            require((int(cpu), int(sdk_cpu)) == (a[0], b[0]), f"CPU mismatch: {key}")
-            target = key.split(" ", 1)[1].rsplit(" ", 1)[0]
-            case = target.split()[0]
-            require(target not in expected and roots[case] != refs[case], f"bad target: {key}")
-            expected[target] = roots[case], refs[case]
+    # These identifiers belong to the immutable ceiling file. Never reparse
+    # a formatted measurement or regenerate the ceilings from live data.
+    costs = unique((f"LINKER_COST {m.case} {m.linker.method} {m.linker.outcome}",
+                    (m.linker.costs.soro, m.linker.costs.sdk)) for m in modules)
+    children = []
+    for call in run.calls:
+        kind = "CONSTRUCTOR" if call.deployment else "PAIRED"
+        key = f'{kind} {call.case} "{call.scenario}" #{call.ordinal} {call.method}'
         require(key not in costs, f"duplicate operation: {key}")
-        costs[key] = a, b
+        costs[key] = call.costs.soro, call.costs.sdk
+        if call.child:
+            children.append((key, call.child))
     require(costs.keys() == limits.keys(), f"operation mismatch: {costs.keys() ^ limits.keys()}")
-    require(actual == expected and len(actual) == 176, "deployed target mismatch")
-    children = re.findall(r"^FACTORY_CHILD .+ pair=(\w+) prior=(\d+) instance=(\d+) code=(\d+)$",
-                          log, re.M)
-    require(children == [(roots[PAIR], "4095", "518400", "518400")], "pair fixture or TTL drift")
-    require("Measured 176 calls, 0 regressions" in log, "incomplete meter run")
-    return roots, costs
+    for prefix in ("LINKER_COST ", "CONSTRUCTOR ", "PAIRED "):
+        require([k for k in costs if k.startswith(prefix)] == [k for k in limits if k.startswith(prefix)],
+                f"misordered {prefix}operations")
+    require(children == [(CREATE, Child(roots[PAIR], 4095, 518400, 518400))], "pair fixture or TTL drift")
+    require(run.summary.calls == 176 and run.summary.constructors == 18, "incomplete meter run")
+    return roots, costs, asdict(children[0][1])
 
 
 def compare(key, rows, ceiling):
@@ -88,7 +77,7 @@ def compare(key, rows, ceiling):
     return {"soro": soro, "sdk": dict(zip(PROFILES, sdk, strict=True)), "minimum": minimum}
 
 
-def check(log, trades):
+def check(journal, trades):
     revision = PINS["soroswap"][1]
     pins = {}
     for line in (ROOT / "conformance/soroswap-markers.txt").read_text().splitlines():
@@ -99,29 +88,27 @@ def check(log, trades):
         pins[case] = hashes
     limits = frozen_limits((ROOT / "conformance/soroswap-limits.json").read_bytes())
     require(len(pins) == 5 and len(limits) == 181 and CREATE in limits, "wrong fixture count")
-    parts = re.split(r"SOROSWAP_INVENTORY (\w+)\n", log)
-    require(tuple(parts[1::2]) == PROFILES, "wrong inventory order")
-    runs = [inventory(text, pins, i, limits) for i, text in enumerate(parts[2::2])]
+    evidence = read_runs(journal, ("amm",), "soroswap_", profiles=PROFILES)
+    runs = [inventory(run, pins, i, limits) for i, run in enumerate(evidence)]
     roots = runs[0][0]
-    require(all(r == roots for r, _ in runs), "Soro build changed between inventories")
-    operations = {key: compare(key, [rows[key] for _, rows in runs], limit)
+    require(all(r == roots for r, _, _ in runs), "Soro build changed between inventories")
+    operations = {key: compare(key, [rows[key] for _, rows, _ in runs], limit)
                   for key, limit in limits.items()}
-    children = re.findall(rf"TRADE_CHILD (\w+) rust=(true|false) pair=({HASH}) count=2$", trades, re.M)
+    children = [decode(Trade, row) for row in records(trades)]
     require(len(children) == 6, "missing router children")
-    pair = children[0][2]
-    expected = [(profile, side, h) for profile, sdk in zip(PROFILES, pins[PAIR], strict=True)
-                for side, h in [("false", pair), ("true", sdk)]]
+    pair = digest(children[0].pair)
+    expected = [Trade(profile, side, h, 2) for profile, sdk in zip(PROFILES, pins[PAIR], strict=True)
+                for side, h in [(False, pair), (True, sdk)]]
     require(children == expected and pair not in pins[PAIR], "wrong router child inventory")
     return {"upstream": revision, "roots": roots, "references": pins,
             "limits_sha256": LIMITS_SHA256,
-            "factory_children": re.findall(r"^FACTORY_CHILD .+$", log, re.M),
-            "trade_children": children, "operations": operations}
+            "factory_children": {p: child for p, (_, _, child) in zip(PROFILES, runs, strict=True)},
+            "trade_children": [asdict(c) for c in children], "operations": operations}
 
 
 if __name__ == "__main__":
     target = ROOT / "target"
-    report = check((target / "soroswap.log").read_text(),
-                   (target / "soroswap-trades.log").read_text())
+    report = check(target / "soroswap.jsonl", target / "soroswap-trades.jsonl")
     report["revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                                  text=True).strip()
     report["head"] = os.environ.get("SORO_HEAD") or report["revision"]

@@ -9,6 +9,7 @@ import sys
 
 from build_times import SNAPSHOT, summarize
 from measurements import check_costs, soro_sources
+from paired import NATIVE, read_runs
 from sizes import TABLE, build_tools, matched, replay_sizes, table_row
 from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
@@ -97,30 +98,25 @@ def reduction(rows):
 
 def native_calls():
     """Check every call, retaining the least favorable ratio per entry point."""
-    run = subprocess.run(
+    path = ROOT / "target/native-costs.jsonl"
+    path.unlink(missing_ok=True)
+    env = dict(os.environ, SORO_METER_EVIDENCE=str(path))
+    env.pop("SORO_METER_CASE", None)
+    subprocess.run(
         ["cargo", "test", "--locked", "--lib", "paired_invocations", "--",
          "--ignored", "--nocapture", "--test-threads=1"],
-        env={k: v for k, v in os.environ.items() if k != "SORO_METER_CASE"},
-        text=True, stdout=subprocess.PIPE)
-    if run.returncode:
-        print(run.stdout[-4000:])
-        run.check_returncode()
+        env=env, check=True)
+    run, = read_runs(path, NATIVE, "", strict=False, native_artifacts=artifacts)
     calls, worst = {}, {}
-    for line in run.stdout.splitlines():
-        if "PAIRED " not in line:
-            continue
-        case, rest = line.split("PAIRED ", 1)[1].split(" ", 1)
-        test, method, a, b = rest.rsplit(" ", 3)
-        pair = [int(a), int(b)]
-        key = f"{case} · {method}"
-        label = f"{key} {test}"
+    for call in run.calls:
+        pair = [call.costs.soro[0], call.costs.sdk[0]]
+        key = f"{call.case} · {call.method}"
+        label = f'{key} "{call.scenario}" #{call.ordinal}'
         if label in calls:
             raise SystemExit(f"Duplicate paired invocation: {label}")
         calls[label] = pair
         if key not in worst or pair[0] * worst[key][1] > worst[key][0] * pair[1]:
             worst[key] = pair
-    if len(calls) < 3596 or f"Measured {len(calls)} calls, 0 regressions" not in run.stdout:
-        raise SystemExit("Incomplete paired native test measurements")
     print("Native calls", len(calls), "entry points", len(worst))
     return calls, worst
 

@@ -2,16 +2,76 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import shlex
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import soroswap
 import soroswap_rustc
-from check_soroswap import CREATE, compare, frozen_limits
+from check_soroswap import CREATE, PAIR, PROFILES, check, compare, frozen_limits
 
 
 class SoroswapCosts(unittest.TestCase):
+    def test_profile_targets_children_and_linkers_are_binding(self):
+        # Synthetic observations at the independently pinned ceilings.
+        directory = Path(__file__).parent
+        pins = {case: hashes for case, _, _, _, *hashes in
+                (line.split("\t") for line in (directory / "soroswap-markers.txt").read_text().splitlines()
+                 if not line.startswith("#"))}
+        ceilings = frozen_limits((directory / "soroswap-limits.json").read_bytes())
+        roots = {case: sha256(case.encode()).hexdigest() for case in pins}
+        rows, trades = [], []
+        for i, profile in enumerate(PROFILES):
+            modules = {}
+            for case, hashes in pins.items():
+                protocol = 22 if case == "soroswap_library" else 20
+                modules[case] = dict(case=case, suite="amm", protocol=protocol, sdk_protocol=protocol,
+                                     soro=roots[case], sdk=hashes[i], full=[10, 12], core=[8, 9],
+                                     companion=None)
+            rows.append(dict(kind="inventory", profile=profile, strict=True, filter="soroswap_",
+                             local=None, modules=list(modules.values())))
+            traces = {}
+            for key, vector in ceilings.items():
+                tag, case, *fields = shlex.split(key)
+                costs = dict(soro=vector, sdk=vector)
+                if tag == "LINKER_COST":
+                    modules[case]["linker"] = dict(method=fields[0], outcome=fields[1], costs=costs)
+                    continue
+                name, ordinal, method = fields
+                child = dict(pair=roots[PAIR], prior=4095, instance=518400, code=518400) if key == CREATE else None
+                traces.setdefault((case, name), []).append(dict(
+                    kind="call", case=case, scenario=name, ordinal=int(ordinal[1:]), method=method,
+                    deployment=tag == "CONSTRUCTOR", implementations=[roots[case], pins[case][i]],
+                    child=child, costs=costs, probe=None, disposition="EXACT"))
+            rows.extend(row for trace in traces.values() for row in trace)
+            rows.append(dict(kind="summary", calls=176, constructors=18, approved=0, regressions=0))
+            for rust in (False, True):
+                trades.append(dict(version=1, profile=profile, rust=rust, count=2,
+                                   pair=pins[PAIR][i] if rust else "c" * 64))
+
+        with TemporaryDirectory() as tmp:
+            path, trade = Path(tmp) / "costs", Path(tmp) / "trades"
+
+            def validate():
+                path.write_text("".join(json.dumps(dict(version=1, sequence=j, **row)) + "\n"
+                                        for j, row in enumerate(rows)))
+                trade.write_text("".join(json.dumps(row) + "\n" for row in trades))
+                return check(path, trade)
+
+            self.assertEqual(len(validate()["operations"]), 181)
+            child = next(row["child"] for row in rows if row.get("child"))
+            for obj, key, bad in [(child, "prior", 4096), (child, "instance", 518399),
+                                  (child, "pair", "e" * 64), (child, "code", 518401),
+                                  (rows[178], "profile", "second"), (rows[1], "implementations", ["a"*64]*2),
+                                  (modules[PAIR], "linker", None), (trades[1], "pair", pins[PAIR][2]),
+                                  (trades[0], "rust", 0), (trades[5], "count", 1)]:
+                original = obj[key]
+                obj[key] = bad
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    validate()
+                obj[key] = original
+
     def test_rejects_a_single_increased_quote_ceiling(self):
         data = Path(__file__).with_name("soroswap-limits.json").read_bytes()
         expected = frozen_limits(data)

@@ -1,6 +1,19 @@
 use super::*;
 
-fn soroswap(rust: bool, inventory: &str) -> Vec<Trace> {
+#[derive(serde::Serialize)]
+struct TradeChildren<'a> {
+    version: u8,
+    profile: &'a str,
+    rust: bool,
+    pair: String,
+    count: usize,
+}
+
+fn soroswap<'a>(
+    rust: bool,
+    inventory: &'a str,
+    children: &mut Vec<TradeChildren<'a>>,
+) -> Vec<Trace> {
     let e = env();
     e.mock_all_auths();
     let code = |name| {
@@ -115,7 +128,13 @@ fn soroswap(rust: bool, inventory: &str) -> Vec<Trace> {
             assert_eq!(trade_pair(trace, id, &expected).unwrap(), step > index);
         }
     }
-    println!("TRADE_CHILD {inventory} rust={rust} pair={expected} count=2");
+    children.push(TradeChildren {
+        version: 1,
+        profile: inventory,
+        rust,
+        pair: expected.to_string(),
+        count: pairs.len(),
+    });
     log
 }
 
@@ -164,12 +183,21 @@ fn trade_pair(
 #[test]
 #[ignore = "requires conformance/amm.py"]
 fn soroswap_round_trip() {
+    let mut children = vec![];
     for inventory in ["reference", "first", "second"] {
         compare_trades(
             "soroswap",
             inventory,
-            [false, true].map(|rust| soroswap(rust, inventory)),
+            [false, true].map(|rust| soroswap(rust, inventory, &mut children)),
         );
+    }
+    if let Some(path) = std::env::var_os("SORO_TRADE_EVIDENCE") {
+        use std::io::Write;
+        let mut file = std::fs::File::create(path).unwrap();
+        for row in children {
+            serde_json::to_writer(&mut file, &row).unwrap();
+            writeln!(file).unwrap();
+        }
     }
 }
 

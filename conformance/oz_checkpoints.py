@@ -4,11 +4,11 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import tempfile
 
+from paired import NATIVE, read_runs, report
 from replay import CASES
 from upstream import PINS, REFERENCE, ROOT, cache_matches, tool_stamp
 
@@ -134,23 +134,13 @@ def scenarios(history):
         yield history, sparse(), expected + ["mint"] + [account] * 3 + [supply] * 3
 
 
-def check_inventory(output, label, methods):
-    rows = []
-    for line in output.splitlines():
-        if f'"{label}"' not in line:
-            continue
-        match = re.fullmatch(
-            rf'(CONSTRUCTOR|PAIRED) {re.escape(CASE)} "{label}" #(\d+) (\w+) \d+ \d+ '
-            r'(\[.*?\]) (\[.*?\])', line)
-        if not match:
-            raise SystemExit(f"Unexpected measurement: {line}")
-        kind, index, op, a, b = match.groups()
-        if len(json.loads(a)) != 16 or len(json.loads(b)) != 16:
-            raise SystemExit(f"Incomplete cost vectors: {line}")
-        rows.append((kind, int(index), op))
-    expected = [("CONSTRUCTOR" if i == 0 else "PAIRED", i, op) for i, op in enumerate(methods)]
+def check_inventory(path, label, methods, work):
+    run, = read_runs(path, NATIVE, CASE, local=label, root=work)
+    rows = [(c.case, c.deployment, c.ordinal, c.method) for c in run.calls if c.scenario == label]
+    expected = [(CASE, i == 0, i, op) for i, op in enumerate(methods)]
     if rows != expected:
         raise SystemExit(f"{label}: unexpected operation sequence ({len(rows)}/{len(expected)} rows)")
+    report(run)
 
 
 def build_runner():
@@ -185,14 +175,14 @@ def main():
             label = "local::governor_checkpoints_" + name
             body = "\n".join("    " + check for check in checks)
             tests.write_text(original + f'\ntest "{label}" {{\n{body}\n}}\n')
-            result = subprocess.run(
+            path = ROOT / "target" / f"oz-checkpoints-{name}.jsonl"
+            path.unlink(missing_ok=True)
+            subprocess.run(
                 [runner, "paired_invocations", "--ignored", "--nocapture", "--test-threads=1"],
-                cwd=work, stdout=subprocess.PIPE, text=True,
+                cwd=work, check=True,
                 env=dict(os.environ, SORO_STRICT_PARITY="1", SORO_METER_CASE=CASE,
-                         SORO_METER_LOCAL=label, RUST_TEST_THREADS="1"))
-            print(result.stdout, end="")
-            result.check_returncode()
-            check_inventory(result.stdout, label, methods)
+                         SORO_METER_LOCAL=label, RUST_TEST_THREADS="1", SORO_METER_EVIDENCE=str(path)))
+            check_inventory(path, label, methods, work)
 
 
 if __name__ == "__main__":
