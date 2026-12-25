@@ -102,6 +102,31 @@ test "caught" {
 }
 
 #[test]
+fn mock_failures_follow_call_order_across_addresses() {
+    let source = r#"contract Caller {
+    interface Peer { fn first() fn second() }
+    pub fn run(low: Address, high: Address) {
+        _ = try call Peer(high).first()
+        _ = try call Peer(low).second()
+    }
+}
+test "order" {
+    let low = address(1)
+    let high = address(2)
+    env::mock(low, 'expected', [], unit)
+    env::mock(high, 'expected', [], unit)
+    run(low, high)
+    assert true
+}"#;
+    let error = soro::run_tests(source).unwrap_err();
+    assert!(
+        error.contains("unexpected mock call") && error.contains("first"),
+        "{error}"
+    );
+    assert!(!error.contains("second"), "{error}");
+}
+
+#[test]
 fn formatter_preserves_literals_and_comments() {
     let src = "contract C {\n// }\n/*\n  keep  spacing\n}\n*/\npub fn s() -> String {\nreturn \"{  // \"\n}\n}";
     let text = soro::format_source(src).unwrap();

@@ -612,8 +612,8 @@ impl<'a> Test<'a> {
         }
         let path = dependency_path(self.root, name)?;
         let src = read_dependency(&path)?;
-        syntax::parse_suite(&src, path.parent().unwrap())
-            .and_then(|(contract, _)| compile_contract(contract, self.protocol))
+        syntax::parse(&src, path.parent().unwrap())
+            .and_then(|contract| compile_contract(contract, self.protocol))
             .map(|program| program.wasm)
             .map_err(|(at, msg)| format!("{name}:{}", crate::format_error(&src, at, msg)))
     }

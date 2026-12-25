@@ -26,7 +26,7 @@ const CREATE_PAIR_LIMIT: [i64; 16] = [
 
 fn pair_hash(root: &Path, protocol: u32) -> Hash {
     let source = std::fs::read_to_string(root.join("pair.soro")).unwrap();
-    let (contract, _) = syntax::parse_suite(&source, root).unwrap();
+    let contract = syntax::parse(&source, root).unwrap();
     Hash(Sha256::digest(compile_contract(contract, protocol).unwrap().wasm).into())
 }
 

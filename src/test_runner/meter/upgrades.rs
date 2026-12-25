@@ -33,7 +33,7 @@ impl Upgrade {
             .unwrap_or_else(|e| panic!("{role}: {e}"));
         let protocol = wasm_protocol(&sdk).unwrap();
         let src = std::fs::read_to_string(root.join(initial_path.unwrap_or(target_path))).unwrap();
-        let (contract, _) = syntax::parse_suite(&src, root).unwrap();
+        let contract = syntax::parse(&src, root).unwrap();
         let dependency = compile_contract(contract, protocol).unwrap();
         assert_eq!(wasm_protocol(&dependency.wasm), Ok(protocol));
         let hash = abi::sha256(&sdk);

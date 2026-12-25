@@ -35,7 +35,7 @@ fn paired_allocation_limits() {
     let root = Path::new("examples/soroban-examples/alloc");
     let src = std::fs::read_to_string(root.join("alloc.soro")).unwrap();
     let sdk = std::fs::read("target/reference/matched/alloc/reference.wasm").unwrap();
-    let (contract, _) = syntax::parse_suite(&src, root).unwrap();
+    let contract = syntax::parse(&src, root).unwrap();
     let program = compile_contract(contract, 30).unwrap();
     for wasm in [&program.wasm, &sdk] {
         assert_eq!(wasm_protocol(wasm), Ok(30));

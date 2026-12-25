@@ -406,6 +406,29 @@ fn invalid_input_clears_only_its_own_prior_evidence() {
 }
 
 #[test]
+fn a_companion_cannot_claim_another_contracts_report() {
+    let project = Project::new("empty-source-owner", ID);
+    let reports = project.0.join("target/verification");
+    for name in ["A", "B"] {
+        let file = format!("{name}.soro");
+        fs::write(project.0.join(&file), ID.replace("Example", name)).unwrap();
+        assert!(project.quick(&[&file]).status.success());
+    }
+    let previous = fs::read(reports.join("A/report.json")).unwrap();
+    assert!(reports.join("B/report.json").is_file());
+    fs::write(project.0.join("B.soro"), "").unwrap();
+    fs::copy(project.0.join("A.soro"), project.0.join("B.test.soro")).unwrap();
+    let out = project.quick(&["B.soro"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("incomplete contract before companion"),
+        "{out:?}"
+    );
+    assert!(!reports.join("B/report.json").exists());
+    assert_eq!(fs::read(reports.join("A/report.json")).unwrap(), previous);
+}
+
+#[test]
 fn renamed_contract_invalidates_old_name_even_when_compilation_fails() {
     let project = Project::new("renamed-suite", ID);
     let source = project.0.join("main.soro");
@@ -1070,6 +1093,39 @@ fn shrinking_cannot_move_a_rejection_to_another_call_in_the_assertion() {
         "{msg}"
     );
     assert!(p.replay(source).contains("value: Error(Contract"));
+}
+
+#[test]
+fn dependencies_reject_fixtures_in_the_contract_file() {
+    let project = Project::new("dependency-fixture", ID);
+    let child = project.0.join("child.soro");
+    let contract = "contract Child { init() {} }";
+    let fixture = "fixture extra { pub fn helper() {} }";
+    fs::write(&child, format!("{contract}\n{fixture}")).unwrap();
+    let check = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&project.0)
+        .args(["check", "child.soro"])
+        .output()
+        .unwrap();
+    assert!(!check.status.success());
+    let diagnostic = String::from_utf8(check.stderr).unwrap();
+    assert_eq!(
+        diagnostic.trim(),
+        "child.soro:2:1: unexpected tokens after contract"
+    );
+    let main = project.0.join("main.soro");
+    fs::write(
+        main.with_extension("test.soro"),
+        r#"test "upload" { _ = wasm_hash("child.soro"); assert true }
+           test "deploy" { deploy(address(2), "child.soro"); assert true }"#,
+    )
+    .unwrap();
+    let errors = soro::run_test_file(&main).unwrap_err();
+    assert_eq!(errors.matches(diagnostic.trim()).count(), 2, "{errors}");
+
+    fs::write(&child, contract).unwrap();
+    fs::write(child.with_extension("test.soro"), fixture).unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 2);
 }
 
 #[test]

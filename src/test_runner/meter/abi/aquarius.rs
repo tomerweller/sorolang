@@ -60,7 +60,7 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
         let file = Path::new("examples").join(fields.next().unwrap());
         let source = std::fs::read_to_string(&file).unwrap();
         let compile = |remove_marker| {
-            let (mut schema, _) = syntax::parse_suite(&source, root).unwrap();
+            let mut schema = syntax::parse(&source, root).unwrap();
             if remove_marker {
                 schema.sdk_linker = false;
             }

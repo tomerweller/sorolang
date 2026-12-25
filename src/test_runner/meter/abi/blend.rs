@@ -68,7 +68,7 @@ fn blend_rejects_wrong_pins_and_unmatched_markers_before_probing() {
         let name = case.strip_prefix("blend/").unwrap();
         let src = std::fs::read_to_string(root.join(format!("{name}.soro"))).unwrap();
         let variant = |marked| {
-            let (mut c, _) = syntax::parse_suite(&src, root).unwrap();
+            let mut c = syntax::parse(&src, root).unwrap();
             c.sdk_linker = marked;
             Interface::read(&compile_contract(c, 22).unwrap().wasm).unwrap()
         };

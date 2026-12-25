@@ -25,7 +25,7 @@ fn workload(path: &Path, label: &str) -> syntax::TestCase {
 
 fn compile(path: &Path, protocol: u32) -> Program {
     let src = std::fs::read_to_string(path).unwrap();
-    let (contract, _) = syntax::parse_suite(&src, path.parent().unwrap()).unwrap();
+    let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
     compile_contract(contract, protocol).unwrap()
 }
 

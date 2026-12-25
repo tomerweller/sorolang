@@ -291,7 +291,6 @@ pub struct Contract {
     pub error_groups: BTreeMap<String, Vec<String>>,
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
-    pub tests: Vec<TestCase>,
     pub modules: BTreeMap<String, (Contract, usize, bool)>,
     pub groups: BTreeMap<String, Vec<String>>,
     imported: std::collections::BTreeSet<std::path::PathBuf>,
@@ -577,7 +576,7 @@ impl SuiteSource {
     }
 
     pub fn parse(&self, dir: &std::path::Path) -> std::result::Result<SuiteAst, String> {
-        parse_suite_inner(&self.text, dir, self.contract_len).map_err(|e| self.diagnostic(e))
+        parse_suite(&self.text, dir, self.contract_len).map_err(|e| self.diagnostic(e))
     }
 }
 
@@ -592,20 +591,7 @@ pub(crate) struct SuiteAst {
     pub tests: Vec<TestCase>,
 }
 
-pub fn parse_suite(
-    src: &str,
-    dir: &std::path::Path,
-) -> Result<(Contract, BTreeMap<String, Fixture>)> {
-    let mut suite = parse_suite_inner(src, dir, None)?;
-    suite.contract.tests = suite.tests;
-    Ok((suite.contract, suite.fixtures))
-}
-
-fn parse_suite_inner(
-    src: &str,
-    dir: &std::path::Path,
-    contract_len: Option<usize>,
-) -> Result<SuiteAst> {
+fn parse_suite(src: &str, dir: &std::path::Path, contract_len: Option<usize>) -> Result<SuiteAst> {
     let mut parser = Parser::new(src, None)?;
     let mut imports = Imports::new(dir);
     let root_error = |(at, msg)| match contract_len {
