@@ -1,7 +1,7 @@
 //! Give repeated instruction runs one shared body. A call costs 67 fuel, so
 //! this only looks at code that no loop can reach.
 use super::*;
-use optimize::{Body, bytes, encode};
+use optimize::{Body, StackTypes, bytes, encode};
 use std::hash::{DefaultHasher, Hasher};
 
 const LONGEST: usize = 48;
@@ -21,59 +21,16 @@ struct Run {
     hash: u64,
 }
 
-/// Whether each operand and result is an i64, or None for control flow.
-fn types(op: &Op) -> Option<(&'static [bool], Option<bool>)> {
-    const T: bool = true;
-    const F: bool = false;
-    Some(match op {
+fn types(op: &Op) -> Option<StackTypes> {
+    match op {
         Op::Host(n) => {
             const ALL: [bool; 8] = [true; 8];
-            (&ALL[..crate::abi::import(n).2], Some(T))
+            Some((&ALL[..crate::abi::import(n).2], Some(true)))
         }
-        Op::End => (&[], Some(F)),
-        Op::Wasm(i) => match i {
-            I::I64Const(_) | I::LocalGet(_) => (&[], Some(T)),
-            I::I32Const(_) => (&[], Some(F)),
-            I::LocalSet(_) => (&[T], None),
-            I::LocalTee(_) | I::I64Clz | I::I64Extend8S | I::I64ExtendI32S => match i {
-                I::I64ExtendI32S => (&[F], Some(T)),
-                _ => (&[T], Some(T)),
-            },
-            I::I64Eqz | I::I32WrapI64 => (&[T], Some(F)),
-            I::I32Eqz => (&[F], Some(F)),
-            I::I64ExtendI32U => (&[F], Some(T)),
-            I::I64Load(_) => (&[F], Some(T)),
-            I::I64Store(_) => (&[F, T], None),
-            I::I64Eq
-            | I::I64Ne
-            | I::I64LtS
-            | I::I64LtU
-            | I::I64GtS
-            | I::I64GtU
-            | I::I64LeS
-            | I::I64LeU
-            | I::I64GeS
-            | I::I64GeU => (&[T, T], Some(F)),
-            I::I64Add
-            | I::I64Sub
-            | I::I64Mul
-            | I::I64DivS
-            | I::I64DivU
-            | I::I64RemS
-            | I::I64RemU
-            | I::I64And
-            | I::I64Or
-            | I::I64Xor
-            | I::I64Shl
-            | I::I64ShrS
-            | I::I64ShrU => (&[T, T], Some(T)),
-            I::I32Eq | I::I32Ne | I::I32And | I::I32Or | I::I32Add | I::I32Sub => {
-                (&[F, F], Some(F))
-            }
-            _ => return None,
-        },
-        _ => return None,
-    })
+        Op::End => Some((&[], Some(false))),
+        Op::Wasm(i) => optimize::stack_types(i),
+        _ => None,
+    }
 }
 
 /// Whether every address and length a memory function takes is a literal
@@ -125,7 +82,7 @@ impl Run {
 /// What each run that contains an instruction needs to know about it.
 struct Step {
     size: usize,
-    types: Option<(&'static [bool], Option<bool>)>,
+    types: Option<StackTypes>,
     /// Identifies it, except for the locals it names.
     hash: u64,
 }
@@ -434,5 +391,41 @@ pub(super) fn outline(bodies: &mut Vec<Body>) {
             }
         }
         bodies.extend(added);
+    }
+}
+
+#[test]
+fn fact_reuse_tracks_more_instructions_than_outlining() {
+    for (op, can_reuse, can_outline) in [
+        (I::I32Add, true, true),
+        (I::I32Mul, true, false),
+        (I::I32DivU, false, false),
+    ] {
+        let mut body = Body {
+            arity: 0,
+            slots: 0,
+            cold: true,
+            ops: vec![
+                Op::Host("get_ledger_sequence"),
+                Op::Wasm(I::Drop),
+                Op::Wasm(I::I32Const(6)),
+                Op::Wasm(I::I32Const(2)),
+                Op::Wasm(op.clone()),
+                Op::Wasm(I::I64ExtendI32S),
+                Op::Wasm(I::Drop),
+                Op::Host("get_ledger_sequence"),
+                Op::Wasm(I::End),
+            ],
+        };
+        let runs = candidates(0, &body, &[0]);
+        let candidate = runs.iter().any(|r| r.start == 2 && r.end == 5);
+        assert_eq!(candidate, can_outline, "{op:?}");
+
+        facts::reuse(std::slice::from_mut(&mut body), 0, false);
+        let reused = matches!(
+            body.ops.as_slice(),
+            [.., Op::Wasm(I::LocalGet(0)), Op::Wasm(I::End)]
+        );
+        assert_eq!(reused, can_reuse, "{op:?}");
     }
 }
