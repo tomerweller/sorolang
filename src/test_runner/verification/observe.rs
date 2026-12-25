@@ -377,7 +377,10 @@ impl Frame<'_> {
                         {
                             return true;
                         }
-                        if !matches!(&key.key,ScVal::Vec(Some(v)) if v.first()==Some(&tag)) {
+                        // A singleton ['K'] can coexist with ['K', index].
+                        if !matches!(&key.key, ScVal::Vec(Some(v))
+                            if v.len() == st.indices.len() + 1 && v.first() == Some(&tag))
+                        {
                             return true;
                         }
                         call.before.get(k).map(|x| &x.0) == call.storage.get(k).map(|x| &x.0)

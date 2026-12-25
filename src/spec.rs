@@ -280,6 +280,7 @@ impl Context<'_> {
                     "expected non-temporary storage with matching indices".into(),
                 ));
             }
+            crate::certora::support::key_capacity(field).map_err(|why| (key.at, why.into()))?;
             let fallback = e.args.get(1);
             if fallback.map_or(ty != "bool", |_| ty != &field.ty) {
                 return Err(mismatch());

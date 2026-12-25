@@ -35,6 +35,8 @@ pub fn lock_metadata(protocol: u32) -> guarantees::BackendMeta {
 const RULE_DATA_BASE: i32 = 65536 - 1024;
 /// Rule-only scratch region at the top of linear memory page 0 (8-byte aligned).
 const RULE_SCRATCH: i32 = 65536 - 256;
+/// A rule builds one vector of 64-bit Soroban Vals in the scratch region.
+const RULE_KEY_CAPACITY: usize = (65536 - RULE_SCRATCH) as usize / 8;
 
 /// Category of a compiled Certora verification rule.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

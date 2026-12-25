@@ -4,7 +4,7 @@ use crate::{
     guarantees::{Claim, ClaimKind},
     ir::integer,
     spec::Term,
-    syntax::{Contract, StorageClass, StorageKey},
+    syntax::{Contract, Storage, StorageClass, StorageKey},
 };
 
 // The CLI and the reference inventory use the same limitations as the
@@ -86,7 +86,7 @@ pub(crate) fn method_support(
         } => Err(SCOPED.1),
         ClaimKind::Unchanged { field, except } => {
             let st = c.storage.get(field).ok_or("unknown storage field")?;
-            key_shape_support(&st.key)?;
+            key_shape_support(st)?;
             if st.indices.len() > 1 || (st.indices.len() == 1 && st.indices[0] != "Address") {
                 return Err("only unindexed or Address-indexed unchanged checks supported");
             }
@@ -114,9 +114,16 @@ pub(crate) fn method_support(
     }
 }
 
-fn key_shape_support(key: &StorageKey) -> std::result::Result<(), &'static str> {
-    if matches!(key, StorageKey::String(_)) || !key.valid() {
+fn key_shape_support(st: &Storage) -> std::result::Result<(), &'static str> {
+    if matches!(st.key, StorageKey::String(_)) || !st.key.valid() {
         return Err("storage key shape not supported in Certora rule");
+    }
+    key_capacity(st)
+}
+
+pub(crate) fn key_capacity(st: &Storage) -> std::result::Result<(), &'static str> {
+    if matches!(st.key, StorageKey::Tagged(_)) && st.indices.len() >= super::RULE_KEY_CAPACITY {
+        return Err("Certora storage key vectors fit at most 31 indices plus the symbol tag");
     }
     Ok(())
 }
@@ -130,7 +137,7 @@ fn storage_key_support(
     if st.class == StorageClass::Temporary {
         return Err("temporary storage expiry is not modeled in Certora 8.22.0");
     }
-    key_shape_support(&st.key)?;
+    key_shape_support(st)?;
     if keys.len() != st.indices.len() {
         return Err("wrong number of storage indices");
     }

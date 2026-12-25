@@ -22,10 +22,14 @@ use wasm_encoder::{BlockType, Function, Instruction as I, MemArg, MemArgTarget, 
 use wasmparser::ExternalKind;
 #[path = "arithmetic.rs"]
 mod arithmetic;
+#[cfg(test)]
+#[path = "storage_tests.rs"]
+mod storage_tests;
 pub(super) use arithmetic::literal;
 
 type OldReadKey = (String, Vec<String>, Option<String>);
 type OldReadSlot = (u32, Option<u32>, ValSort);
+#[cfg_attr(test, derive(Default))]
 struct Imports {
     symbolic_objects: BTreeMap<Type, u32>,
     satisfy_fn: Option<u32>,
@@ -469,7 +473,7 @@ impl<'a> RuleBuilder<'a> {
         };
         let prefix = usize::from(tag.is_some());
         let arity = key_locals.len() + prefix;
-        if arity > 32 {
+        if arity > super::RULE_KEY_CAPACITY {
             return None;
         }
         self.needs_memory = true;

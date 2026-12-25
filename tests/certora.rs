@@ -44,6 +44,52 @@ fn unsupported_indices_fail_at_the_source_clause() {
 }
 
 #[test]
+fn tagged_key_capacity_includes_the_symbol() {
+    let source = |count: usize| {
+        let names = (0..count).map(|i| format!("k{i}")).collect::<Vec<_>>();
+        let params = names
+            .iter()
+            .map(|n| format!("{n}: u32"))
+            .collect::<Vec<_>>();
+        let indices = vec!["0"; count].join(", ");
+        format!(
+            "contract Keys {{
+            persistent n[{}]: u32 key ['K', {}]
+            pub fn get() -> u32 {{ return read n[{indices}] ?? 0 }}
+            spec {{ get() {{
+                ensures read n[{indices}] ?? 0 == 0
+            }} }}
+        }}",
+            params.join(", "),
+            names.join(", ")
+        )
+    };
+    let valid = soro::emit_certora(&source(31)).unwrap();
+    assert!(
+        valid
+            .rules()
+            .iter()
+            .any(|r| r.name == "__certora_method_get")
+    );
+    let too_large = source(32);
+    let scenario = too_large
+        .replace("spec { get() {", "spec { rule check_key() {")
+        .replace("ensures read", "let value: u32 = read")
+        .replace("?? 0 == 0", "?? 0; call get(); assert result == value");
+    for error in [
+        soro::compile(&too_large).unwrap_err(),
+        soro::emit_certora(&too_large).unwrap_err(),
+        soro::compile(&scenario).unwrap_err(),
+    ] {
+        assert!(error.starts_with("5:"), "{error}");
+        assert!(error.contains("at most 31 indices"), "{error}");
+    }
+    // Executable storage accesses can exceed the proof scratch space.
+    let executable = format!("{}}}", too_large.split_once("spec").unwrap().0);
+    soro::compile(&executable).unwrap();
+}
+
+#[test]
 fn rule_keys_distinguish_ledger_shapes_without_changing_release_code() {
     let rule = |declaration: &str, field: &str| {
         let src = format!(
