@@ -3,7 +3,9 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import subprocess
+import tempfile
 
 from measurements import RESOURCE_FIELDS
 from paired import Costs, decode, digest, records, require
@@ -11,9 +13,21 @@ from sizes import Artifact
 from upstream import PINS, ROOT
 
 
+def journal_path(suite, filename):
+    # Rust creates the file exclusively. Keep its directory through validation
+    # and artifact upload, even when another invocation starts in this checkout.
+    root = ROOT / "target/benchmarks"
+    root.mkdir(parents=True, exist_ok=True)
+    path = Path(tempfile.mkdtemp(prefix=f"{suite}-", dir=root)) / filename
+    print(f"{suite} evidence: {path}", flush=True)
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a") as file:
+            print(f"{suite}={path.relative_to(ROOT)}", file=file)
+    return path
+
+
 def benchmark(suite, tests, *args, **env):
-    path = ROOT / f"target/{suite}-benchmark.jsonl"
-    path.unlink(missing_ok=True)
+    path = journal_path(suite, f"{suite}-benchmark.jsonl")
     result = subprocess.run(
         ["cargo", "test", "--locked", "--test", *args, "--test-threads=1"],
         env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env),
@@ -23,6 +37,17 @@ def benchmark(suite, tests, *args, **env):
     passed = [line.split()[1] for line in result.stdout.splitlines()
               if line.startswith("test ") and line.endswith(" ... ok")]
     require(sorted(passed) == sorted(tests), f"unexpected {suite} tests: {passed}")
+    return path
+
+
+def native_journal():
+    path = journal_path("native", "native-costs.jsonl")
+    env = dict(os.environ, SORO_METER_EVIDENCE=str(path))
+    env.pop("SORO_METER_CASE", None)
+    subprocess.run(
+        ["cargo", "test", "--locked", "--lib", "paired_invocations", "--",
+         "--ignored", "--nocapture", "--test-threads=1"],
+        env=env, check=True)
     return path
 
 

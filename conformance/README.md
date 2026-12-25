@@ -8,8 +8,9 @@ From the repository root, with Python 3.11+, Git, Stellar CLI 30.0.1, wasm-tools
 python3 conformance/build.py
 python3 conformance/report.py
 python3 conformance/blend.py
-python3 conformance/replay.py
-python3 conformance/status.py
+run=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+python3 conformance/replay.py --run "$run"
+python3 conformance/status.py --run "$run"
 ```
 
 Run from a fresh checkout, stopping on any error. The scripts fetch missing
@@ -17,6 +18,10 @@ Run from a fresh checkout, stopping on any error. The scripts fetch missing
 To reuse local checkouts, set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
 to clean Git working trees at the exact pinned revisions. `blend.py` downloads
 published binaries; `status.py` uses the Blend checkout for source counts.
+Use a fresh run ID for each comparison, including retries. If you run `replay.py`
+without `--run`, it generates and prints an ID. Pass that ID to `status.py`.
+Use separate checkouts for concurrent refreshes: the journals are isolated,
+but the reference cache and generated reports are shared.
 
 The Stellar, AMM, protocol and SDK replay builders record SHA-256 digests
 of the reference WASMs in their cache stamps. A missing or changed module
@@ -55,10 +60,13 @@ median, Soro first. `artifacts` includes all measured cases, even outside
 the headlines: `full = core + custom`, with `contractspecv0` reported as a
 subset of `custom`. `sha256` pairs an ordered list of Soro module hashes
 with the Rust file hash. Replay measures production modules before test adaptations
-and writes `target/replay-{stellar,oz}.jsonl` after each suite passes. Each
-version 1 record contains a zero-based `sequence`, `case`, `full` and `sha256`
-(both pairs Soro first). Replay clears every selected journal before building.
-`status.py` takes no arguments and requires both files.
+and atomically publishes `target/replay/<run>/<suite>/sizes.jsonl` after each
+suite passes. It reserves each selected suite directory before building and
+refuses to reuse one. The first version 1 record identifies the run, suite,
+upstream revision and SHA-256 of the test inventory. Subsequent records contain
+a zero-based `sequence`, `case`, `full` and `sha256` (both pairs Soro first).
+`status.py --run <run>` requires both `stellar` and `oz` journals and checks
+their headers before rebuilding. CI uses the workflow run ID across matrix jobs.
 The `wasm_sizes` helper returns one version 1 JSON object with a `modules`
 array in argument order. Status rebuilds production modules, verifies the
 hashes against replay and Blend execution, and checks the overlapping Stellar
@@ -92,10 +100,14 @@ entry is `examples/soroban-examples/atomic_swap/sdk_swap.soro`. OpenZeppelin con
 Repeated spending-history calls therefore have a
 large influence on the median. The result applies to these inputs.
 
-`report.py` and `status.py` run the Rust tests with `SORO_BENCHMARK_EVIDENCE`
-set to fresh `target/stellar-benchmark.jsonl` and `target/blend-benchmark.jsonl`
-files, respectively. The [shared writer](../tests/support/benchmark.rs) lives
-with the tests so isolated mutation builds include it. CI retains both journals.
+`report.py` and `status.py` run the Stellar and Blend tests with
+`SORO_BENCHMARK_EVIDENCE` set to `stellar-benchmark.jsonl` and
+`blend-benchmark.jsonl`, respectively. `status.py` also sets
+`SORO_METER_EVIDENCE` to `native-costs.jsonl` for the native comparison.
+Each test command gets a new directory under `target/benchmarks/` and prints
+its journal path. CI uploads those exact files as `stellar-benchmark`,
+`blend-benchmark` and `native-costs`. The [shared writer](../tests/support/benchmark.rs)
+lives with the tests so isolated mutation builds include it.
 Each version 1 record identifies
 the Cargo `test`, zero-based `sequence` and `kind`. `artifact` records contain
 the module sizes and hashes. Stellar `measurement` records identify the operation,
@@ -145,9 +157,10 @@ The [site data](status.json) retains each entry point's highest Soro/Rust CPU
 ratio. To see individual calls after replay, run:
 
 ```sh
-SORO_METER_EVIDENCE=target/native-costs.jsonl \
-  cargo test --locked --lib paired_invocations -- --ignored
-python3 conformance/paired.py native target/native-costs.jsonl --details
+dir=$(mktemp -d target/native.XXXXXXXX)
+SORO_METER_EVIDENCE="$dir/native-costs.jsonl" \
+  cargo test --locked --lib paired_invocations -- --ignored &&
+  python3 conformance/paired.py native "$dir/native-costs.jsonl" --details
 ```
 
 `SORO_METER_EVIDENCE` selects a fresh output file per test command. The

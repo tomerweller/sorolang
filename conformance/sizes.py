@@ -1,10 +1,12 @@
 """Bind the published byte counts to the actual paired WASMs."""
 from dataclasses import dataclass
+from hashlib import sha256
 import json
+import re
 import subprocess
 
 from paired import decode, digest, records, require, unique
-from upstream import ROOT, STELLAR_PREFIX
+from upstream import PINS, ROOT, STELLAR_PREFIX
 
 
 def build_tools():
@@ -32,9 +34,24 @@ class Artifact:
             digest(value)
 
 
-def replay_sizes(path):
+def replay_path(root, run, key):
+    require(re.fullmatch(r"[A-Za-z0-9_-]+", run), "invalid replay run ID")
+    return root / "target/replay" / run / key / "sizes.jsonl"
+
+
+def replay_header(run, key, inventory):
+    return dict(run=run, suite=key, revision=PINS[key][1],
+                inventory=sha256(inventory.encode()).hexdigest())
+
+
+def replay_sizes(root, run, key):
+    path = replay_path(root, run, key)
+    journal = records(path)
+    inventory = (root / f"conformance/{key}-tests.txt").read_text()
+    require(next(journal, None) == replay_header(run, key, inventory),
+            f"{path}: wrong replay run, suite, revision or test inventory")
     rows = {}
-    for i, record in enumerate(records(path)):
+    for i, record in enumerate(journal):
         require(decode(int, record.pop("sequence", None)) == i, f"{path}: wrong sequence at {i}")
         row = decode(Artifact, record)
         row.check(row.case)

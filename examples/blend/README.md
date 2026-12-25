@@ -16,11 +16,12 @@ The downloader checks each release digest. Tests compare function signatures and
 To inspect the resources for every deployment and call, run:
 
 ```sh
-SORO_BENCHMARK_EVIDENCE=target/blend-benchmark.jsonl \
+dir=$(mktemp -d target/blend.XXXXXXXX)
+SORO_BENCHMARK_EVIDENCE="$dir/blend-benchmark.jsonl" \
   cargo test --locked --test correctness blend:: -- --ignored --test-threads=1
 ```
 
-Choose a fresh output path. In the version 1 JSONL file, `artifact` reports Soro
+In the version 1 JSONL file, `artifact` reports Soro
 and Rust bytes and hashes. `trace` records the implementation hash, method,
 success flag, instructions and memory bytes in invocation order, Rust first
 and then Soro for each scenario.

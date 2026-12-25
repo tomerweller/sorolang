@@ -82,8 +82,9 @@ compiler-derived built-in scopes and Tile Mode token colors for both themes.
 ## Updating Soro vs. Rust
 
 Follow the [full comparison refresh](../conformance/README.md#refresh-the-comparison).
-`report.py` updates the Stellar traces; `status.py` uses the replay size journals to
-update the cross-suite results and root README. Commit the snapshots together.
+`report.py` updates the Stellar traces. Pass the same `--run` ID to `replay.py`
+and `status.py` to update the cross-suite results and root README from both
+replay journals. Commit the snapshots together.
 The site builds from these files without fetching upstream code.
 The [warm rebuild snapshot](../conformance/build_times.json) is measured
 [separately](../conformance/README.md#contract-build-times) on an idle workstation.

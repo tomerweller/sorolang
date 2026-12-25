@@ -3,6 +3,7 @@
 Keep upstream clients, fixtures and expected errors. Replace registrations and
 imports; check the one WASM-specific TTL assertion against both implementations.
 """
+import argparse
 from functools import partial
 from hashlib import sha256
 import json
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from uuid import uuid4
 
 from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
@@ -21,7 +23,7 @@ from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
 import oz_upgrade
 from oz_replay import replay_registry
-from sizes import protocol_for
+from sizes import protocol_for, replay_header, replay_path
 from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
 
@@ -557,22 +559,35 @@ def inventory(tree, key, results):
     return "\n".join(lines) + "\n"
 
 
+def publish(evidence, run_id, key, report, sizes):
+    pending = evidence.with_suffix(".tmp")
+    with pending.open("x") as file:
+        print(json.dumps(dict(version=1, **replay_header(run_id, key, report))), file=file)
+        for row in sizes:
+            print(json.dumps(row), file=file)
+    pending.replace(evidence)
+
+
 def main(args):
-    flags = {"--update", "--rebuild-reference"}
-    update = "--update" in args
-    rebuild_reference = "--rebuild-reference" in args
-    suites = [arg for arg in args if arg not in flags] or REPOS
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--run", default=uuid4().hex, help="fresh ID shared by both replay suites")
+    parser.add_argument("--update", action="store_true")
+    parser.add_argument("--rebuild-reference", action="store_true")
+    parser.add_argument("suites", nargs="*")
+    options = parser.parse_intermixed_args(args)
+    rebuild_reference = options.rebuild_reference
     outputs = {}
-    for key in suites:
+    for key in options.suites or REPOS:
         if key not in REPOS:
             raise SystemExit(f"Unknown replay suite: {key}")
         if key in outputs:
             raise SystemExit(f"Duplicate replay suite: {key}")
-        outputs[key] = ROOT / f"target/replay-{key}.jsonl"
-    # A failed build or interrupted first suite must not leave stale evidence
-    # for any other suite requested by this command.
+        outputs[key] = replay_path(ROOT, options.run, key)
+    # Reserve every suite before building. A retry must use a new run ID;
+    # it cannot replace evidence already being read by status or uploaded.
     for evidence in outputs.values():
-        evidence.unlink(missing_ok=True)
+        evidence.parent.mkdir(parents=True)
+    print(f"Replay run: {options.run}", flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
     run("cargo", "build", "--locked")
     for key, evidence in outputs.items():
@@ -591,11 +606,11 @@ def main(args):
             results, sizes = replay_suite(tree, key, rebuild_reference=rebuild_reference)
             report = inventory(tree, key, results)
             path = ROOT / f"conformance/{key}-tests.txt"
-            if update:
+            if options.update:
                 path.write_text(report)
             elif report != path.read_text():
                 raise SystemExit(f"{key}: upstream coverage changed; review before --update")
-            evidence.write_text("".join(json.dumps(row) + "\n" for row in sizes))
+            publish(evidence, options.run, key, report, sizes)
 
 
 if __name__ == "__main__":
