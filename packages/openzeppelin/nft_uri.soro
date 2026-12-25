@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: MIT
-// A u32 has at most ten digits. Write at least one, even for token zero.
-struct Digits { remaining: u32, text: Bytes, start: u32 }
-view fn more_digits(d: Digits, i: u32) -> bool { return i == 0 || d.remaining != 0 }
-view fn digit(d: Digits, i: u32) -> Digits {
-    let q = d.remaining / 10
-    let ascii = 48 + (d.remaining - q * 10)
-    let start = 9 - i
-    return Digits(remaining: q, text: set_byte(d.text, start, ascii), start: start)
+// Prepend decimal digits from the least significant up. A u32 has at most ten.
+struct Decimal { digits: Bytes, rest: u32, text: Bytes }
+view fn more_digits(d: Decimal, i: u32) -> bool { return d.rest != 0 }
+view fn add_digit(d: Decimal, i: u32) -> Decimal {
+    let n = d.rest % 10
+    return Decimal(rest: d.rest / 10, text: concat(slice(d.digits, n, n + 1), d.text), ..d)
 }
 view fn compose(prefix: Bytes, id: u32) -> String {
-    let digits = repeat_while(10, Digits(remaining: id, text: bytes("0000000000"), start: 10), more_digits, digit)
-    return utf8(concat(prefix, slice(digits.text, digits.start, 10)))
+    let digits = bytes("0123456789")
+    let last = id % 10
+    let start = Decimal(digits: digits, rest: id / 10, text: slice(digits, last, last + 1))
+    return utf8(concat(prefix, repeat_while(9, start, more_digits, add_digit).text))
 }

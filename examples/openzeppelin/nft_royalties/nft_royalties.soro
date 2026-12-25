@@ -3,13 +3,10 @@
 contract NftRoyalties {
     use "openzeppelin/nft_royalties"
     use "openzeppelin/access_control"
+    use "openzeppelin/nft_sequential"
     module nft = "openzeppelin/nft"()
-    policy nft {
-        always: balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all,
-            get_approved, mint_with_id, burn, burn_from
-    }
+    policy nft { always: TokenOperations }
     export NonFungibleToken from nft
-    instance next: u32 key ['TokenIdCounter']
     init(uri: String, name: String, symbol: String, admin: Address, manager: Address) {
         nft.init(uri, name, symbol)
         set_default(admin, 1000)
@@ -21,9 +18,7 @@ contract NftRoyalties {
     }
     pub fn mint(to: Address) -> u32 {
         auth require get_admin() else AdminNotSet
-        let id = read next ?? 0
-        check id < 4294967295 else TokenIDsAreDepleted
-        write next = id + 1
+        let id = take_id()
         nft.mint_with_id(to, id)
         return id
     }

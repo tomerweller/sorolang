@@ -1,16 +1,12 @@
 // SPDX-License-Identifier: MIT
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/nft-consecutive
 contract Consecutive {
-    use "openzeppelin/nft_burn"
     /// Event emitted when consecutive tokens are minted.
     event ConsecutiveMint('consecutive_mint') { topic to: Address, from_token_id: u32, to_token_id: u32 }
     use "openzeppelin/nft_consecutive"
     init(uri: String, name: String, symbol: String, owner: Address) {
         write issuer = owner
-        check len(bytes(uri)) <= 200 else BaseUriMaxLenExceeded
-        check len(bytes(name)) <= 40 else NameMaxLenExceeded
-        check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
-        write metadata = Metadata(base_uri: uri, name: name, symbol: symbol)
+        set_metadata(uri, name, symbol)
     }
     pub fn mint_range(to: Address, amount: u32) -> u32 {
         auth (read issuer else trap)
@@ -18,17 +14,11 @@ contract Consecutive {
         let first = read next ?? 0
         check first <= 4294967295 - amount else TokenIDsAreDepleted
         write next = first + amount
-        credit(to, amount)
+        add_balance(to, amount)
         let last = first + amount - 1
-        mark(last)
+        mark(last, false)
         write owners[last] = to
         emit ConsecutiveMint(to, first, last)
         return last
-    }
-    fn authorize(spender: Address, owner: Address, id: u32) {
-        auth spender
-        let single = get_approved(id)
-        let all = is_approved_for_all(owner, spender)
-        check spender == owner || (is_some(single) && (require single else trap) == spender) || all else InsufficientApproval
     }
 }

@@ -2,37 +2,22 @@
 // OpenZeppelin Stellar Contracts v0.8.0, packages/tokens/src/non_fungible.
 // License: examples/openzeppelin/LICENSE. The caller chooses the mint policy.
 contract OzNft {
-    use "openzeppelin/nft_interface"
+    use "./nft_base"
     /// Event emitted when a token is minted.
     event Mint('mint') { topic to: Address, token_id: u32 }
     group NonFungibleToken { balance, owner_of, transfer, transfer_from, approve, approve_for_all, get_approved, is_approved_for_all, name, symbol, token_uri }
-    struct Metadata { base_uri: String, name: String, symbol: String }
-    struct ApprovalData { approved: Address, live_until_ledger: u32 }
-    struct OperatorData { operator: Address, live_until_ledger: u32 }
+    // Every operation a parent's policy must cover.
+    group TokenOperations { balance, owner_of, token_uri, transfer, transfer_from, approve, approve_for_all, get_approved, mint_with_id, burn, burn_from }
     struct TokenData { token_id: u32 }
-    use "./nft_uri"
-    instance metadata: Metadata key ['Metadata']
     persistent owners[id: u32]: Address key ['Owner', id]
-    persistent balances[user: Address]: u32 key ['Balance', user]
-    temporary approvals[id: u32]: ApprovalData key ['Approval', id]
-    temporary operators[owner: Address, operator: Address]: u32 key ['ApprovalForAll', owner, operator]
-    init(uri: String, name: String, symbol: String) {
-        check len(bytes(uri)) <= 200 else BaseUriMaxLenExceeded
-        check len(bytes(name)) <= 40 else NameMaxLenExceeded
-        check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
-        write metadata = Metadata(base_uri: uri, name: name, symbol: symbol)
-    }
+    init(uri: String, name: String, symbol: String) { set_metadata(uri, name, symbol) }
     /// Returns the number of tokens owned by `account`.
     ///
     /// # Arguments
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `account` - The address for which the balance is being queried.
-    pub fn balance(account: Address) -> u32 {
-        let stored = read balances[account]
-        if is_some(stored) { extend balances[account] to 518400 threshold 501120 }
-        return stored ?? 0
-    }
+    pub fn balance(account: Address) -> u32 { return count_of(account) }
     /// Returns the owner of the token with `token_id`.
     ///
     /// # Arguments
@@ -73,12 +58,8 @@ contract OzNft {
     ///
     /// If the token does not exist, this function is expected to panic.
     pub fn token_uri(token_id: u32) -> String {
-        let owner = owner_of(token_id)
-        let prefix = bytes((read metadata else UnsetMetadata).base_uri)
-        return if len(prefix) == 0 { "" } else { compose(prefix, token_id) }
-    }
-    view fn active(entry: ApprovalData) -> Address? {
-        return if entry.live_until_ledger >= ledger_sequence { some(entry.approved) } else { none as Address? }
+        _ = owner_of(token_id)
+        return uri_of(token_id)
     }
     /// Returns the account approved for the token with `token_id`.
     ///
@@ -95,9 +76,6 @@ contract OzNft {
         _ = owner_of(token_id)
         return approval(token_id)
     }
-    view fn approval(id: u32) -> Address? {
-        return match read approvals[id] { Some(entry) => active(entry), None => none }
-    }
     /// Returns whether the `operator` is allowed to manage all the assets of
     /// `owner`.
     ///
@@ -106,19 +84,7 @@ contract OzNft {
     /// * `e` - Access to the Soroban environment.
     /// * `owner` - Account of the token's owner.
     /// * `operator` - Account to be checked.
-    pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool {
-        return match read operators[owner, operator] { Some(expiry) => expiry >= ledger_sequence, None => false }
-    }
-    view fn lifetime(expiry: u32) -> u32 {
-        check expiry >= ledger_sequence && expiry <= max_live_until_ledger else InvalidLiveUntilLedger
-        return expiry - ledger_sequence
-    }
-    fn grant(id: u32, entry: ApprovalData) {
-        let ttl = lifetime(entry.live_until_ledger)
-        write approvals[id] = entry
-        extend approvals[id] to ttl threshold ttl
-    }
-    fn clear(id: u32) { delete approvals[id] }
+    pub view fn is_approved_for_all(owner: Address, operator: Address) -> bool { return is_operator(owner, operator) }
     /// Gives permission to `approved` to transfer the token with `token_id` to
     /// another account. The approval is cleared when the token is
     /// transferred.
@@ -147,18 +113,8 @@ contract OzNft {
     /// * [`NonFungibleTokenError::InvalidLiveUntilLedger`] - If the ledge
     pub fn approve(approver: Address, approved: Address, token_id: u32, live_until_ledger: u32) {
         auth approver
-        let owner = owner_of(token_id)
-        check approver == owner || is_approved_for_all(owner, approver) else InvalidApprover
-        let entry = ApprovalData(approved: approved, live_until_ledger: live_until_ledger)
-        _ = if live_until_ledger == 0 { clear(token_id) } else { grant(token_id, entry) }
-        emit(topics: ['approve', approver, token_id], data: entry)
+        set_approval(approver, owner_of(token_id), approved, token_id, live_until_ledger)
     }
-    fn grant_all(owner: Address, operator: Address, expiry: u32) {
-        let ttl = lifetime(expiry)
-        write operators[owner, operator] = expiry
-        extend operators[owner, operator] to ttl threshold ttl
-    }
-    fn clear_all(owner: Address, operator: Address) { delete operators[owner, operator] }
     /// Approve or remove `operator` as an operator for the owner.
     ///
     /// Operators can call `transfer_from()` for any token held by `owner`,
@@ -182,25 +138,16 @@ contract OzNft {
     /// * topics - `["approve_for_all", owner: Address]`
     /// * data - `[operator: Address, live_until_ledger: u32]`
     pub fn approve_for_all(owner: Address, operator: Address, live_until_ledger: u32) {
-        auth owner
-        _ = if live_until_ledger == 0 { clear_all(owner, operator) } else { grant_all(owner, operator, live_until_ledger) }
-        emit(topics: ['approve_for_all', owner], data: OperatorData(operator: operator, live_until_ledger: live_until_ledger))
+        set_operator(owner, operator, live_until_ledger)
     }
     fn authorize(spender: Address, owner: Address, id: u32) -> Address {
         auth spender
         let current = owner_of(id)
-        check spender == owner || approval(id) == some(spender) || is_approved_for_all(owner, spender) else InsufficientApproval
+        check spender == owner || approval(id) == some(spender) || is_operator(owner, spender) else InsufficientApproval
         return current
     }
-    fn debit(from: Address, owner: Address, id: u32) {
-        check owner == from else IncorrectOwner
-        let n = balance(from)
-        check n != 0 else MathOverflow
-        write balances[from] = n - 1
-        clear(id)
-    }
     fn credit(to: Address, id: u32) {
-        let n = balance(to)
+        let n = count_of(to)
         check n < 4294967295 else MathOverflow
         write balances[to] = n + 1
         write owners[id] = to
@@ -211,9 +158,9 @@ contract OzNft {
         emit Mint(to, token_id)
     }
     fn move_token(from: Address, to: Address, owner: Address, id: u32) {
-        debit(from, owner, id)
+        release(from, owner, id)
         credit(to, id)
-        emit(topics: ['transfer', from, to], data: TokenData(token_id: id))
+        emit Transfer(from, to, id)
     }
     /// Transfers the token with `token_id` from `from` to `to`.
     ///
@@ -277,7 +224,7 @@ contract OzNft {
         move_token(from, to, authorize(spender, from, token_id), token_id)
     }
     fn destroy(from: Address, owner: Address, id: u32) {
-        debit(from, owner, id)
+        release(from, owner, id)
         delete owners[id]
         emit(topics: ['burn', from], data: TokenData(token_id: id))
     }

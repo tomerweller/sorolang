@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // OpenZeppelin Stellar Contracts v0.8.0
+    use "./nft_sequential"
     struct OwnerTokensKey { owner: Address, index: u32 }
     instance issuer: Address key ['Owner']
-    instance next: u32 key ['TokenIdCounter']
     instance supply: u32 key ['TotalSupply']
     persistent owned[k: OwnerTokensKey]: u32 key ['OwnerTokens', k]
     persistent positions[id: u32]: u32 key ['OwnerTokensIndex', id]
@@ -72,7 +72,6 @@
     // is the last occupied index before we compact the owner's list.
     fn detach(owner: Address, id: u32) {
         let pos = read positions[id] else TokenNotFoundInOwnerList
-        extend positions[id] to 518400 threshold 501120
         let last = balance(owner)
         if pos != last { link(owner, pos, get_owner_token_id(owner, last)) }
         delete owned[OwnerTokensKey(owner: owner, index: last)]
@@ -151,10 +150,12 @@
         let last = count - 1
         write supply = last
         let pos = read indices[id] else TokenNotFoundInGlobalList
-        extend indices[id] to 518400 threshold 501120
-        let moved = get_token_id(last)
-        write tokens[pos] = moved
-        write indices[moved] = pos
+        // Fill the gap with the last token so indices stay contiguous.
+        if pos != last {
+            let moved = read tokens[last] else TokenNotFoundInGlobalList
+            write tokens[pos] = moved
+            write indices[moved] = pos
+        }
         delete tokens[last]
         delete indices[id]
     }
