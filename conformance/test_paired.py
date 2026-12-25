@@ -1,5 +1,6 @@
 """Negative controls for versioned paired-meter evidence, without upstream artifacts."""
 from copy import deepcopy
+from dataclasses import asdict
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -11,8 +12,9 @@ from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES,
                     expected_calls, expected_inventory, read_runs)
 from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
 from paired_fixtures import linker as probe, observation, observations
-from paired_observations import (EXHAUSTED, POOL, ROOT as MERKLE_ROOT, STOCK, TRACES, VOID,
-                                 addr, deposit_instance, encoded, opaque, u32, vec, xdr)
+from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
+                                 SECOND_DEPOSIT_NONCE, STOCK, TRACES, VOID, addr, check_decision,
+                                 deposit_effects, encoded, liquidity_effects, opaque, u32, vec, xdr)
 
 
 class CallInventory(unittest.TestCase):
@@ -530,6 +532,24 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete Stellar scenario inventory"):
             self.read()
 
+    def approved_trace(self, key, effects):
+        for i, (row, (args, mocks, result), (before, after, auth)) in enumerate(
+                zip(self.rows[1:-1], TRACES[key], effects, strict=True)):
+            for side, costs in zip(("soro", "sdk"), REVIEWED_COSTS[key][i], strict=True):
+                row["costs"][side] = costs.copy()
+                failed = side == "sdk" and i == key[2]
+                obs = observation(args=args, outcome=EXHAUSTED if failed else result, success=not failed)
+                obs["inputs"]["mocks"] = list(map(encoded, mocks))
+                if key == LIQUIDITY:
+                    obs["inputs"].update(ledger=1, timestamp=1918465537)
+                    if i == 0:
+                        obs["expected"] = "success"
+                obs["exceeded"][0] = failed and key == DEPOSIT
+                obs.update(auth=auth.copy(), before=asdict(before), after=asdict(before if failed else after))
+                row[side] = obs
+        self.rows[-1].update(calls=len(effects), approved=1)
+        return self.rows[key[2] + 1]
+
     def deposit(self):
         self.case, scenario, _, method = DEPOSIT
         self.suite(self.case, scenario)
@@ -537,30 +557,13 @@ class PairedEvidence(unittest.TestCase):
         self.rows[0].update(filter=self.case, local=scenario)
         self.rows[1:4] = [dict(self.call(i, op), scenario=scenario)
                           for i, op in enumerate(("__constructor", method, method))]
-        for row, (args, mocks, result) in zip(self.rows[1:4], TRACES[DEPOSIT], strict=True):
-            for side in ("soro", "sdk"):
-                row[side] = observation(args=args, outcome=result)
-                row[side]["inputs"]["mocks"] = list(map(encoded, mocks))
-                if mocks:
-                    inv = u32(0) + POOL[4:] + opaque(15, b"deposit")[4:] + args[8:] + u32(0)
-                    row[side]["auth"] = [[encoded(addr(6)[4:]), encoded(inv)]]
-        last = self.rows[3]
-        nonce = [encoded(u32(6) + addr(6)[4:] + u32(21) + bytes(12)), encoded(VOID), 6_311_999]
-        instance = list(deposit_instance())
-        before = [[encoded(addr(i)), encoded(VOID), 4095] for i in (3, 6)] + observation()["before"]["storage"]
-        for side in ("soro", "sdk"):
-            self.rows[2][side]["after"]["storage"] = deepcopy(before)
-            last[side]["before"]["storage"] = deepcopy(before)
-        last["soro"]["after"]["storage"] = before[:2] + [nonce, instance]
-        last["sdk"].update(expected=encoded(EXHAUSTED), outcome=encoded(EXHAUSTED), success=False, rollback=True,
-                           exceeded=[True, False, False, False], after=deepcopy(last["sdk"]["before"]))
+        last = self.approved_trace(DEPOSIT, deposit_effects())
         root = observation(outcome=MERKLE_ROOT)
         root.update(before=deepcopy(last["soro"]["after"]), after=deepcopy(last["soro"]["after"]))
         last.update(disposition="APPROVED_DIFFERENCE", decision=dict(
             method="get_merkle_root",
-            implementation=self.module["soro"], observation=root, costs=[1] * 16, recording_nonce=nonce))
-        last["costs"]["sdk"][0] = STOCK[0] + 1
-        self.rows[-1]["approved"] = 1
+            implementation=self.module["soro"], observation=root, costs=DIAGNOSTIC_COSTS[DEPOSIT].copy(),
+            recording_nonce=SECOND_DEPOSIT_NONCE))
         self.read()
         return last
 
@@ -591,14 +594,17 @@ class PairedEvidence(unittest.TestCase):
 
     def test_approved_deposit_is_required_and_does_not_cover_the_first(self):
         self.deposit()
-        self.rows[3]["costs"]["soro"][4] = 3  # Successful write after SDK budget exhaustion.
-        self.read()
         with patch.dict(self.rows[2], method="get_merkle_root"):
             self.reject_matching_inventory(DEPOSIT[1])
+        # Only the reviewed writes after SDK exhaustion are covered.
+        self.rows[3]["costs"]["soro"][4] = 3
+        with self.assertRaisesRegex(ValueError, "approved costs"):
+            self.read()
+        self.rows[3]["costs"]["soro"][4] = 2
         self.rows[2]["costs"]["soro"][4] = 3
         with self.assertRaises(ValueError):
             self.read()
-        self.rows[2]["costs"]["soro"][4] = 1
+        self.rows[2]["costs"]["soro"][4] = 2
         self.rows[3]["costs"]["soro"][0] = self.rows[3]["costs"]["sdk"][0]
         with self.assertRaises(ValueError):
             self.read()
@@ -615,6 +621,28 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "wrong disposition"):
             self.read()
 
+    def test_first_deposit_cannot_already_contain_both_leaves(self):
+        second = self.deposit()
+        two = second["soro"]["after"]["storage"][-1]
+        for side in ("soro", "sdk"):
+            self.rows[2][side]["after"]["storage"][-1] = two
+            second[side]["before"]["storage"][-1] = two
+        second["sdk"]["after"]["storage"][-1] = two
+        with self.assertRaisesRegex(ValueError, "approved state"):
+            self.read()
+
+    def test_matching_replacement_nonce_does_not_identify_the_reviewed_deposit(self):
+        second = self.deposit()
+        diagnostic = second["decision"]
+        key = u32(6) + addr(6)[4:] + u32(21) + bytes(12)
+        nonce = (encoded(key), encoded(VOID), 6_311_999)
+        diagnostic["recording_nonce"] = nonce
+        root = diagnostic["observation"]
+        for state in (second["soro"]["after"], root["before"], root["after"]):
+            state["storage"][-2] = nonce
+        with self.assertRaises(ValueError):
+            self.read()
+
     def liquidity(self):
         self.case, scenario, _, _ = LIQUIDITY
         self.suite(self.case, scenario, suite="amm")
@@ -627,19 +655,13 @@ class PairedEvidence(unittest.TestCase):
         self.rows[0]["filter"] = self.case
         methods = ["__constructor", "init_admin", "set_pools_plane", "get_liquidity", "get_pools_plane"]
         self.rows[1:-1] = [dict(self.call(i, op), scenario=scenario) for i, op in enumerate(methods)]
-        for row, (args, mocks, result) in zip(self.rows[1:-1], TRACES[LIQUIDITY], strict=True):
-            for side in ("soro", "sdk"):
-                row[side] = observation(args=args, outcome=result)
-                row[side]["inputs"].update(mocks=list(map(encoded, mocks)), ledger=1, timestamp=1918465537)
-        row = self.rows[4]
+        row = self.approved_trace(LIQUIDITY, liquidity_effects())
         raised = deepcopy(row["soro"])
         raised["inputs"]["limits"][0] *= 4
-        row["sdk"].update(expected=encoded(EXHAUSTED), outcome=encoded(EXHAUSTED), success=False, rollback=True)
         row.update(disposition="APPROVED_DIFFERENCE", decision=dict(
             method="get_liquidity",
             implementation=self.module["sdk"], observation=raised,
-            costs=[STOCK[0] + 1] + [1] * 15, recording_nonce=None))
-        self.rows[-1].update(calls=5, approved=1)
+            costs=DIAGNOSTIC_COSTS[LIQUIDITY].copy(), recording_nonce=None))
         self.read(suites=("amm",))
         return row
 
@@ -660,3 +682,71 @@ class PairedEvidence(unittest.TestCase):
             obs["inputs"]["mocks"] = []
         with self.assertRaisesRegex(ValueError, "approved inputs"):
             self.read(suites=("amm",))
+
+    def test_plane_setup_requires_admin_authorization(self):
+        self.liquidity()
+        for side in ("soro", "sdk"):
+            self.rows[3][side]["auth"] = []
+        with self.assertRaisesRegex(ValueError, "approved effects"):
+            self.read(suites=("amm",))
+
+    def test_plane_recovery_cannot_extend_code_ttl(self):
+        self.liquidity()
+        for side in ("soro", "sdk"):
+            self.rows[5][side]["after"]["code"][0] = (None, 3_110_402)
+        with self.assertRaisesRegex(ValueError, "approved state"):
+            self.read(suites=("amm",))
+
+    def test_stock_liquidity_requires_measured_cpu_and_reads(self):
+        row = self.liquidity()
+        for cpu, reads in ((True, False), (False, True), (True, True)):
+            costs = deepcopy(row["costs"])
+            for side, value in (("soro", 1), ("sdk", 2)):
+                if cpu:
+                    row["costs"][side][0] = value
+                if reads:
+                    row["costs"][side][3] = 0
+            with self.subTest(cpu=cpu, reads=reads), self.assertRaisesRegex(ValueError, "approved costs"):
+                self.read(suites=("amm",))
+            row["costs"] = costs
+
+    def check_reviewed_trace(self, key, suites):
+        calls = self.read(suites=suites).calls
+        # Exercise the decision checks independently of pair equality.
+        def check_observation(obs, costs):
+            for j in range(16):
+                costs[j] += 1
+                with self.subTest(counter=j), self.assertRaisesRegex(ValueError, "costs"):
+                    check_decision(key, calls)
+                costs[j] -= 1
+            bad = dict(auth=[] if obs.auth else calls[0].soro.auth, events=[encoded(vec())],
+                       upgrade="a" * 64, expected="test")
+            for field, value in bad.items():
+                with self.subTest(field=field), patch.object(obs, field, value), self.assertRaises(ValueError):
+                    check_decision(key, calls)
+            for phase in ("before", "after"):
+                state = getattr(obs, phase)
+                for field in ("storage", "code"):
+                    entries = getattr(state, field)
+                    for j, entry in enumerate(entries):
+                        entries[j] = (*entry[:-1], entry[-1] + 1)
+                        with self.subTest(phase=phase, field=field, ttl=j), self.assertRaises(ValueError):
+                            check_decision(key, calls)
+                        entries[j] = entry
+
+        for call in calls:
+            with self.subTest(call=call.ordinal, side="soro"):
+                check_observation(call.soro, call.costs.soro)
+            with self.subTest(call=call.ordinal, side="sdk"):
+                check_observation(call.sdk, call.costs.sdk)
+            if call.decision:
+                with self.subTest(call=call.ordinal, side="diagnostic"):
+                    check_observation(call.decision.observation, call.decision.costs)
+
+    def test_deposit_review_covers_setup_effects_ttls_and_all_meters(self):
+        self.deposit()
+        self.check_reviewed_trace(DEPOSIT, NATIVE)
+
+    def test_liquidity_review_covers_setup_effects_ttls_and_all_meters(self):
+        self.liquidity()
+        self.check_reviewed_trace(LIQUIDITY, ("amm",))

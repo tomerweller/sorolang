@@ -190,32 +190,120 @@ TRACES = {
 }
 
 
-def deposit_instance():
-    fields = dict(admin=addr(4), depth=u32(3) + u32(20), g16v=addr(5),
-                  leaves=vec(COMMITMENT, COMMITMENT), root=ROOT, token=addr(3), vk=opaque(13, b"\0"))
-    value = u32(19) + bytes(36) + u32(1) + u32(len(fields))
-    value += b"".join(opaque(15, k.encode()) + v for k, v in fields.items())
-    return instance_key(TARGET), encoded(value), 4095
+# Reviewed vectors in RESOURCE_FIELDS order, by ordinal (Soro, SDK).
+# Keep the measurements exact even where the two executions diverge:
+# the second deposit commits writes only on Soro.
+REVIEWED_COSTS = {
+    DEPOSIT: [
+        ([581344, 365854, 0, 2, 1, 0, 400, 0, 1638000, 1, 0, 0, 23153, 18341, 0, 1528],
+         [22807175, 3173510, 0, 2, 1, 0, 400, 0, 1638000, 1, 0, 0, 38712, 18341, 0, 1528]),
+        ([21185828, 857702, 0, 5, 2, 0, 512, 0, 163800, 1, 454463928, 1, 2221726, 4122, 2194209, 343],
+         [44729508, 2641610, 0, 5, 2, 0, 512, 0, 163800, 1, 454463928, 1, 2238206, 4122, 2194209, 343]),
+        ([21191478, 858662, 0, 5, 2, 0, 552, 0, 163800, 1, 454463928, 1, 2221764, 4122, 2194209, 343],
+         [100000179, 5486777, 0, 4, 1, 0, 72, 0, 0, 0, 454463928, 1, 2268335, 0, 2194209, 0]),
+    ],
+    LIQUIDITY: [
+        ([656098, 359794, 0, 2, 1, 0, 104, 0, 425880, 1, 0, 0, 11262, 6650, 0, 554],
+         [954922, 2464470, 0, 2, 1, 0, 104, 0, 425880, 1, 0, 0, 11471, 6650, 0, 554]),
+        ([337343, 180127, 0, 2, 1, 0, 176, 0, 1396560853485, 2, 0, 0, 13469925174, 13469920723, 0, 1122493393],
+         [534967, 1233393, 0, 2, 1, 0, 176, 0, 1420510465035, 2, 0, 0, 13700920794, 13700916205, 0, 1141743017]),
+        ([362708, 183461, 0, 4, 2, 0, 316, 0, 211507200, 1, 454463928, 1, 4245402, 2042542, 2194209, 170211],
+         [532640, 1236476, 0, 4, 2, 0, 316, 0, 211507200, 1, 454463928, 1, 4245521, 2042542, 2194209, 170211]),
+        ([97994629, 1084520, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 68597, 0, 0, 0],
+         [99999582, 1252437, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 70000, 0, 0, 0]),
+        ([330628, 179759, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 232, 0, 0, 0],
+         [484872, 1232097, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 340, 0, 0, 0]),
+    ],
+}
+DIAGNOSTIC_COSTS = {
+    DEPOSIT: [284136, 182302, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 199, 0, 0, 0],
+    LIQUIDITY: [153533674, 1255180, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 107474, 0, 0, 0],
+}
 
 
-def check_deposit(call, first):
+def deployment_auth(args):
+    signer = bytes(8) + b"\xff" * 32
+    # CreateContractV2: address preimage, salt 150, normalized executable.
+    create = u32(2) + u32(0) + signer + (150).to_bytes(32, "big") + bytes(36)
+    return [(encoded(signer), encoded(create + args[8:] + u32(0)))]
+
+
+def call_auth(signer, method, args):
+    invocation = u32(0) + POOL[4:] + opaque(15, method)[4:] + args[8:] + u32(0)
+    return [(encoded(addr(signer)[4:]), encoded(invocation))]
+
+
+def instance(ttl, *fields):
+    storage = u32(1) + u32(len(fields)) + b"".join(k + v for k, v in fields) if fields else u32(0)
+    return instance_key(TARGET), encoded(u32(19) + bytes(36) + storage), ttl
+
+
+def mock_instance(n, code, ttl):
+    return instance_key(f"{n:064x}"), encoded(u32(19) + u32(0) + bytes.fromhex(code) + u32(0)), ttl
+
+
+def recording_nonce(signer, nonce, ttl):
+    key = u32(6) + addr(signer)[4:] + u32(21) + nonce.to_bytes(8, "big") + u32(0)
+    return encoded(key), encoded(VOID), ttl
+
+
+FIRST_NONCE = 0x0146B070ABDBCAC0
+SECOND_DEPOSIT_NONCE = recording_nonce(6, 0x72B7699A287EC25D, 6_311_999)
+
+
+def deposit_effects():
+    def pool(root, *leaves):
+        fields = dict(admin=addr(4), depth=u32(3) + u32(20), g16v=addr(5),
+                      leaves=vec(*leaves), root=root, token=addr(3), vk=opaque(13, b"\0"))
+        return instance(4095, *((opaque(15, k.encode()), v) for k, v in fields.items()))
+
+    empty = pool(opaque(13, bytes.fromhex("276b3bddf0aaccd173fcb1b7d167d34d10680f45f6ed6363ab7ce2096874e0b3")))
+    one = pool(opaque(13, bytes.fromhex("5665485c8f86e3e181fe779ad2ca61addee741b683d959ac009ad43678aa1602")),
+               COMMITMENT)
+    two = pool(ROOT, COMMITMENT, COMMITMENT)
+    code = [(None, 4095)]
+    # The transfer mock is installed between deployment and deposit one.
+    token = "36cb30a16206e339600b3e02e18c499ee8ebafd6221bb78473568e1fe0c2db8b"
+    transfer = mock_instance(3, token, 4095)
+    installed = code + [(token, 4095)]
+    first = recording_nonce(6, FIRST_NONCE, 6_311_999)
+    deposited = State([transfer, first, one], installed)
+    auth = call_auth(6, b"deposit", DEPOSIT_ARGS)
+    return [
+        (State([], code), State([empty], code), deployment_auth(TRACES[DEPOSIT][0][0])),
+        (State([transfer, empty], installed), deposited, auth),
+        (deposited, State([transfer, first, SECOND_DEPOSIT_NONCE, two], installed), auth),
+    ]
+
+
+def liquidity_effects():
+    code = [(None, 4096)]
+    deployed = State([instance(4096)], code)
+    renewed = [(None, 3_110_401)]
+    admin = (vec(opaque(15, b"Admin")), addr(1))
+    plane = (vec(opaque(15, b"Plane")), addr(2))
+    initialized = State([instance(3_110_401, admin)], renewed)
+    nonce = recording_nonce(1, FIRST_NONCE, 6_312_000)
+    calculator = instance(3_110_401, admin, plane)
+    configured = State([nonce, calculator], renewed)
+    # The plane mock remains installed through the recovery read.
+    mock = "74beb3d1766e5455fda0dc427f938b1490e614db4e1af37a884e05f94d87a7d6"
+    ready = State([nonce, mock_instance(2, mock, 4096), calculator], renewed + [(mock, 4096)])
+    return [
+        (State([], code), deployed, deployment_auth(vec())),
+        (deployed, initialized, []),
+        (initialized, configured, call_auth(1, b"set_pools_plane", vec(addr(1), addr(2)))),
+        (ready, ready, []),
+        (ready, ready, []),
+    ]
+
+
+def check_deposit(call):
     a, b, d = call.soro, call.sdk, call.decision
-    auth = [(encoded(addr(6)[4:]), encoded(u32(0) + POOL[4:] + opaque(15, b"deposit")[4:]
-                                          + DEPOSIT_ARGS[8:] + u32(0)))]
-    require(a.before == first.soro.after and a.auth == b.auth == first.soro.auth == auth
-            and a.before.code == a.after.code and not a.events and a.upgrade is None
-            and b.exceeded[0], "wrong deposit effects or CPU exhaustion")
     # The exhausted SDK leaves exactly the same temporary recording nonce
     # as the successful transfer. It is reported separately from contract data.
-    nonce = d.recording_nonce
-    require(nonce is not None and nonce[1:] == (encoded(VOID), 6_311_999), "missing recording nonce")
-    key = xdr(nonce[0])
-    require(key[:-12] == u32(6) + addr(6)[4:] + u32(21) and key[-4:] == u32(0)
-            and nonce not in a.before.storage, "wrong recording nonce")
-    instance = deposit_instance()
-    unchanged = {e for e in a.before.storage if e[0] != instance[0]}
-    require(len(unchanged) == 2 and len(a.before.storage) == 3
-            and set(a.after.storage) == unchanged | {nonce, instance}, "wrong second deposit storage")
+    require(b.exceeded[0] and d.recording_nonce == SECOND_DEPOSIT_NONCE,
+            "wrong deposit CPU exhaustion or recording nonce")
     read = d.observation
     read.check(call.identity, d.costs, STOCK)
     require(d.method == "get_merkle_root" and d.implementation == call.implementations[0]
@@ -224,10 +312,9 @@ def check_deposit(call, first):
             and not read.auth and not read.events and read.upgrade is None, "wrong root read")
 
 
-def check_liquidity(call, read):
+def check_liquidity(call):
     a, b, d = call.soro, call.sdk, call.decision
-    require(a.before == a.after == read.soro.before and not a.auth and not b.auth and not a.events
-            and a.upgrade is None and not b.exceeded[0], "wrong calculator effects or budget")
+    require(not b.exceeded[0], "wrong calculator budget")
     raised = [400_000_000, STOCK[1]]
     d.observation.check(call.identity, d.costs, raised)
     require(d.method == call.method and d.implementation == call.implementations[1]
@@ -237,19 +324,30 @@ def check_liquidity(call, read):
 
 
 def check_decision(key, trace):
-    calls = {c.ordinal: c for c in trace}
+    effects = deposit_effects() if key == DEPOSIT else liquidity_effects()
+    require([c.ordinal for c in trace] == list(range(len(effects))), f"incomplete approved trace: {key}")
     ledger, time = (0, 0) if key == DEPOSIT else (1, 1918465537)
-    for i, call in calls.items():
+    for i, call in enumerate(trace):
         args, mocks, result = TRACES[key][i]
         reference = EXHAUSTED if i == key[2] else result
-        require(call.soro.inputs == Inputs(TARGET, ledger, time, 30, STOCK, encoded(args),
-                                           list(map(encoded, mocks))), f"wrong approved inputs: {call.identity}")
+        inputs = Inputs(TARGET, ledger, time, 30, STOCK, encoded(args), list(map(encoded, mocks)))
+        require(call.soro.inputs == call.sdk.inputs == inputs, f"wrong approved inputs: {call.identity}")
         require((call.soro.outcome, call.sdk.outcome) == (encoded(result), encoded(reference)),
                 f"wrong approved results: {call.identity}")
-    call = calls[key[2]]
-    require(call.soro.expected == call.soro.outcome and call.sdk.expected == call.sdk.outcome,
-            f"wrong decision expectations: {key}")
+        before, after, auth = effects[i]
+        sdk_after = before if i == key[2] else after
+        for side, final in ((call.soro, after), (call.sdk, sdk_after)):
+            # Aquarius deploys implicitly; all other outcomes have direct assertions.
+            expected = "success" if key == LIQUIDITY and i == 0 else side.outcome
+            require(side.expected == expected, f"wrong decision expectations: {call.identity}")
+            require(side.auth == auth and not side.events and side.upgrade is None,
+                    f"wrong approved effects: {call.identity}")
+            require(side.before == before and side.after == final, f"wrong approved state: {call.identity}")
+        require((call.costs.soro, call.costs.sdk) == REVIEWED_COSTS[key][i],
+                f"wrong approved costs: {call.identity}")
+    call = trace[key[2]]
+    require(call.decision.costs == DIAGNOSTIC_COSTS[key], f"wrong diagnostic costs: {key}")
     if key == DEPOSIT:
-        check_deposit(call, calls[1])
+        check_deposit(call)
     else:
-        check_liquidity(call, calls[4])
+        check_liquidity(call)
