@@ -1208,11 +1208,13 @@ pub(crate) fn extract(ir: &Typed) -> Guarantees {
 // positions. A guard can change semantics without changing its public name.
 fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
     fn expr(e: &Expr, pending: &mut BTreeSet<String>) -> serde_json::Value {
-        if let Some(name) = e.op.strip_prefix('@') {
-            pending.insert(name.into());
+        let kind = e.info.as_ref().map(|info| info.kind);
+        // Iteration callbacks are local calls with bare names.
+        if kind == Some(Kind::LocalCall) {
+            pending.insert(e.op.trim_start_matches('@').into());
         }
         // Preserve the v2 storage tags independently of source spellings.
-        let op = match e.info.as_ref().map(|info| info.kind) {
+        let op = match kind {
             Some(Kind::Default) => "@read_or",
             Some(Kind::Builtin(crate::ir::Op::Optional)) => "@optional",
             Some(Kind::Builtin(crate::ir::Op::Present)) => "@present",
@@ -1274,6 +1276,43 @@ fn policy_binding(c: &Contract, pred: &str, error: &str) -> Vec<u8> {
         }
     }
     serde_json::to_vec(&(c.errors.get(error), bodies)).expect("serializable policy")
+}
+
+#[test]
+fn checked_in_lock_digests_match_current_obligations() {
+    use std::{fs, path::Path};
+
+    // Reuse the recorded coverage text. This checks the obligation identities
+    // independently of running the prover to verify the coverage itself.
+    fn check(dir: &Path) -> usize {
+        let mut count = 0;
+        for entry in fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            if entry.file_type().unwrap().is_dir() {
+                count += check(&path);
+            } else if let Some(name) = entry
+                .file_name()
+                .to_str()
+                .unwrap()
+                .strip_suffix(".spec.lock")
+            {
+                let source = fs::read_to_string(dir.join(format!("{name}.soro"))).unwrap();
+                let guarantees = crate::Source::new(&source, dir).guarantees().unwrap();
+                let lock = fs::read_to_string(&path).unwrap();
+                let (text, digest) = lock.rsplit_once("// obligations: sha256:").unwrap();
+                assert_eq!(
+                    guarantees.obligations_digest(text),
+                    digest.trim_end(),
+                    "{}",
+                    path.display()
+                );
+                count += 1;
+            }
+        }
+        count
+    }
+    assert!(check(Path::new("examples")) > 0);
 }
 
 #[test]

@@ -508,6 +508,34 @@ const NAMED_POLICY: &str = "policy inner.enable when !blocked() else Disabled";
 const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
+#[test]
+fn policy_lock_tracks_iteration_callback_bodies() {
+    let (root, good, _) = named_policy_sources("callbacks");
+    let lock = |text: &str| Source::new(text, &root).guarantees().unwrap().render_lock();
+    for (call, params) in [
+        ("repeat(1, 0, step)", "acc: u32, i: u32"),
+        (
+            r#"fold(bytes("a"), 0, step)"#,
+            "acc: u32, item: u32, i: u32",
+        ),
+    ] {
+        let source = good.replace(
+            "view fn blocked() -> bool { return read stop ?? false }",
+            &format!(
+                "view fn step({params}) -> u32 {{ return acc + 1 }}
+                      view fn blocked() -> bool {{ return {call} == 0 }}"
+            ),
+        );
+        let original = lock(&source);
+        let changed = lock(&source.replace("acc + 1", "acc + 0"));
+        let (text, digest) = original.rsplit_once("// obligations: ").unwrap();
+        let (other_text, other_digest) = changed.rsplit_once("// obligations: ").unwrap();
+        assert_eq!(text, other_text, "{call}");
+        assert_ne!(digest, other_digest, "{call}");
+    }
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 /// Named-error identity is a separate, never-proven claim: the bundle lists it
 /// as a runtime requirement and the lock preserves both facets.
 #[test]
