@@ -51,7 +51,9 @@ contract SoroswapLibrary {
     ///
     /// Returns `Result<(i128, i128), SoroswapLibraryError>` where `Ok` contains a tuple of sorted reserves, and `Err` indicates an error such as identical tokens or an issue with sorting.
     pub fn get_reserves_with_pair(pair: Address, token_a: Address, token_b: Address) -> (i128,i128) throws SoroswapLibraryError {
-        return reserves(pair, token_a, token_b)
+        check_tokens(token_a != token_b)
+        let m = reserves(pair, token_a, token_b)
+        return (m.a, m.b)
     }
     /// Fetches and sorts the reserves for a pair of tokens using the factory address.
     ///
@@ -66,7 +68,8 @@ contract SoroswapLibrary {
     ///
     /// Returns `Result<(i128, i128), SoroswapLibraryError>` where `Ok` contains a tuple of sorted reserves, and `Err` indicates an error such as identical tokens or an issue with sorting.
     pub fn get_reserves_with_factory(factory: Address, token_a: Address, token_b: Address) -> (i128,i128) throws SoroswapLibraryError {
-        return fetch(factory, token_a, token_b)
+        let m = fetch(factory, token_a, token_b)
+        return (m.a, m.b)
     }
     /// Given some amount of an asset and pair reserves, returns an equivalent amount of the other asset.
     ///
@@ -123,7 +126,7 @@ contract SoroswapLibrary {
     ///
     /// Returns `Result<Vec<i128>, SoroswapLibraryError>` where `Ok` contains a vector of calculated amounts, and `Err` indicates an error such as an invalid path.
     pub fn get_amounts_out(factory: Address, amount_in: i128, path: [Address]) -> [i128] throws SoroswapLibraryError {
-        return outputs(factory, amount_in, path)
+        return outputs(factory, amount_in, path).amounts
     }
     /// Performs chained get_amount_in calculations on any number of pairs.
     ///
@@ -138,6 +141,6 @@ contract SoroswapLibrary {
     ///
     /// Returns `Result<Vec<i128>, SoroswapLibraryError>` where `Ok` contains a vector of calculated amounts, and `Err` indicates an error such as an invalid path.
     pub fn get_amounts_in(factory: Address, amount_out: i128, path: [Address]) -> [i128] throws SoroswapLibraryError {
-        return inputs(factory, amount_out, path)
+        return inputs(factory, amount_out, path).amounts
     }
 }

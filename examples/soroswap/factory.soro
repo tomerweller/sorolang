@@ -24,9 +24,10 @@ contract SoroswapFactory {
     record NewSetterEvent { old: Address, new: Address }
     record NewFeesEnabledEvent { fees_enabled: bool }
 
+    fn renew() { extend instance to 518400 threshold 501120 }
     fn ready() {
         check exists count else FactoryError.NotInitialized
-        extend instance to 518400 threshold 501120
+        renew()
     }
     /// Sets the `fee_to_setter` address and initializes the factory.
     ///
@@ -46,7 +47,7 @@ contract SoroswapFactory {
         write code = pair_wasm_hash
         extend code to 1036800 threshold 1019520
         write count = 0
-        ready()
+        renew()
         emit(topics: ["SoroswapFactory", 'init'], data: InitializedEvent(setter: setter))
     }
     /// Returns the recipient of the fee.
@@ -58,7 +59,7 @@ contract SoroswapFactory {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn fee_to() -> Address throws FactoryError { ready(); return read recipient else FactoryError.NotInitialized }
+    pub fn fee_to() -> Address throws FactoryError { renew(); return read recipient else FactoryError.NotInitialized }
     /// Returns the address allowed to change the fee recipient.
     ///
     /// # Arguments
@@ -68,7 +69,7 @@ contract SoroswapFactory {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn fee_to_setter() -> Address throws FactoryError { ready(); return read setter_key else FactoryError.NotInitialized }
+    pub fn fee_to_setter() -> Address throws FactoryError { renew(); return read setter_key else FactoryError.NotInitialized }
     /// Checks if fees are enabled.
     ///
     /// # Arguments
@@ -88,7 +89,7 @@ contract SoroswapFactory {
     /// # Errors
     ///
     /// Returns an error if the Factory is not yet initialized.
-    pub fn all_pairs_length() -> u32 throws FactoryError { ready(); return read count else FactoryError.NotInitialized }
+    pub fn all_pairs_length() -> u32 throws FactoryError { renew(); return read count else FactoryError.NotInitialized }
     /// Sets the `fee_to` address.
     ///
     /// # Arguments

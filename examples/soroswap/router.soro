@@ -37,7 +37,6 @@ contract SoroswapRouter {
         /// SoroswapRouter: pair does not exist
         PairDoesNotExist = 409
     }
-    use "soroswap/library_errors"
     // The linked library and router expose the same checks under distinct error codes.
     view fn check_amount(ok: bool) { check ok else CombinedRouterError.LibraryInsufficientAmount }
     view fn check_liquidity(ok: bool) { check ok else CombinedRouterError.LibraryInsufficientLiquidity }
@@ -47,37 +46,9 @@ contract SoroswapRouter {
     view fn check_tokens(ok: bool) { check ok else CombinedRouterError.LibrarySortIdenticalTokens }
     // The SDK router also exports the linked 0.3.0 library, with its own
     // error range and an explicit factory parameter.
-    /// Sorts two token addresses in a consistent order.
-    ///
-    /// # Arguments
-    ///
-    /// * `token_a` - The address of the first token.
-    /// * `token_b` - The address of the second token.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Result<(Address, Address), SoroswapLibraryError>` where `Ok` contains a tuple with the sorted token addresses, and `Err` indicates an error such as identical tokens.
-    pub view fn sort_tokens(token_a: Address, token_b: Address) -> (Address,Address) throws SoroswapLibraryError {
-        check token_a != token_b else SoroswapLibraryError.SortIdenticalTokens
-        return ordered_tokens(token_a,token_b)
-    }
-    /// Calculates the deterministic address for a pair without making any external calls.
-    /// check <https://github.com/paltalabs/deterministic-address-soroban>
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - The environment.
-    /// * `factory` - The factory address.
-    /// * `token_a` - The address of the first token.
-    /// * `token_b` - The address of the second token.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Result<Address, SoroswapLibraryError>` where `Ok` contains the deterministic address for the pair, and `Err` indicates an error such as identical tokens or an issue with sorting.
-    pub view fn pair_for(factory: Address, token_a: Address, token_b: Address) -> Address throws SoroswapLibraryError {
-        check token_a != token_b else SoroswapLibraryError.SortIdenticalTokens
-        return pair_address(factory,ordered_tokens(token_a,token_b))
-    }
+    module library = "./library"()
+    policy library { always: get_reserves_with_pair, get_reserves_with_factory, get_amounts_out, get_amounts_in }
+    export sort_tokens, pair_for, quote, get_amount_out, get_amount_in, get_amounts_out, get_amounts_in from library
     /// Fetches and sorts the reserves for a pair of tokens.
     ///
     /// # Arguments
@@ -91,104 +62,7 @@ contract SoroswapRouter {
     ///
     /// Returns `Result<(i128, i128), SoroswapLibraryError>` where `Ok` contains a tuple of sorted reserves, and `Err` indicates an error such as identical tokens or an issue with sorting.
     pub fn get_reserves(factory: Address, token_a: Address, token_b: Address) -> (i128,i128) throws SoroswapLibraryError {
-        check token_a != token_b else SoroswapLibraryError.SortIdenticalTokens
-        let tokens = ordered_tokens(token_a,token_b)
-        return ordered_reserves(pair_address(factory,tokens),token_a,tokens)
-    }
-    /// Given some amount of an asset and pair reserves, returns an equivalent amount of the other asset.
-    ///
-    /// # Arguments
-    ///
-    /// * `amount_a` - The amount of the first asset.
-    /// * `reserve_a` - Reserves of the first asset in the pair.
-    /// * `reserve_b` - Reserves of the second asset in the pair.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Result<i128, SoroswapLibraryError>` where `Ok` contains the calculated equivalent amount, and `Err` indicates an error such as insufficient amount or liquidity
-    pub view fn quote(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 throws SoroswapLibraryError {
-        check amount_a > 0i128 else SoroswapLibraryError.InsufficientAmount
-        check reserve_a > 0i128 && reserve_b > 0i128 else SoroswapLibraryError.InsufficientLiquidity
-        check amount_a <= 170141183460469231731687303715884105727i128 / reserve_b else SoroswapLibraryError.InsufficientLiquidity
-        return ratio(amount_a,reserve_a,reserve_b)
-    }
-    /// Given an input amount of an asset and pair reserves, returns the maximum output amount of the other asset.
-    ///
-    /// # Arguments
-    ///
-    /// * `amount_in` - The input amount of the asset.
-    /// * `reserve_in` - Reserves of the input asset in the pair.
-    /// * `reserve_out` - Reserves of the output asset in the pair.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Result<i128, SoroswapLibraryError>` where `Ok` contains the calculated maximum output amount, and `Err` indicates an error such as insufficient input amount or liquidity.
-    pub view fn get_amount_out(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 throws SoroswapLibraryError {
-        check amount_in > 0i128 else SoroswapLibraryError.InsufficientInputAmount
-        check reserve_in > 0i128 && reserve_out > 0i128 else SoroswapLibraryError.InsufficientLiquidity
-        return net_output(amount_in,reserve_in,reserve_out)
-    }
-    /// Given an output amount of an asset and pair reserves, returns a required input amount of the other asset.
-    ///
-    /// # Arguments
-    ///
-    /// * `amount_out` - The output amount of the asset.
-    /// * `reserve_in` - Reserves of the input asset in the pair.
-    /// * `reserve_out` - Reserves of the output asset in the pair.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Result<i128, SoroswapLibraryError>` where `Ok` contains the required input amount, and `Err` indicates an error such as insufficient output amount or liquidity.
-    pub view fn get_amount_in(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 throws SoroswapLibraryError {
-        check amount_out > 0i128 else SoroswapLibraryError.InsufficientOutputAmount
-        check reserve_in > 0i128 && reserve_out > amount_out else SoroswapLibraryError.InsufficientLiquidity
-        return gross_input(amount_out,reserve_in,reserve_out)
-    }
-    // Each hop must use the library exports so even later failures return 30x.
-    fn library_forward(r: Route, token: Address, i: u32) -> Route {
-        let reserves = get_reserves(r.factory, r.token, token)
-        let out = get_amount_out(get(r.amounts, i), get(reserves, 0), get(reserves, 1))
-        return Route(token: token, amounts: push(r.amounts, out), ..r)
-    }
-    fn library_backward(r: Route, i: u32) -> Route {
-        let token = get(r.path, len(r.path) - 2 - i)
-        let reserves = get_reserves(r.factory, token, r.token)
-        let cost = get_amount_in(get(r.amounts, 0), get(reserves, 0), get(reserves, 1))
-        return Route(token: token, amounts: prepend(r.amounts, cost), ..r)
-    }
-    /// Performs chained get_amount_out calculations on any number of pairs.
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - The environment.
-    /// * `factory` - The factory address.
-    /// * `amount_in` - The input amount.
-    /// * `path` - Vector of token addresses representing the path.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Result<Vec<i128>, SoroswapLibraryError>` where `Ok` contains a vector of calculated amounts, and `Err` indicates an error such as an invalid path.
-    pub fn get_amounts_out(factory: Address, amount_in: i128, path: [Address]) -> [i128] throws SoroswapLibraryError {
-        check len(path) >= 2 else SoroswapLibraryError.InvalidPath
-        let r = Route(factory: factory, token: get(path, 0), amounts: [amount_in], path: path)
-        return fold(slice(path, 1, len(path)), r, library_forward).amounts
-    }
-    /// Performs chained get_amount_in calculations on any number of pairs.
-    ///
-    /// # Arguments
-    ///
-    /// * `e` - The environment.
-    /// * `factory` - The factory address.
-    /// * `amount_out` - The output amount.
-    /// * `path` - Vector of token addresses representing the path.
-    ///
-    /// # Returns
-    ///
-    /// Returns `Result<Vec<i128>, SoroswapLibraryError>` where `Ok` contains a vector of calculated amounts, and `Err` indicates an error such as an invalid path.
-    pub fn get_amounts_in(factory: Address, amount_out: i128, path: [Address]) -> [i128] throws SoroswapLibraryError {
-        check len(path) >= 2 else SoroswapLibraryError.InvalidPath
-        let r = Route(factory: factory, token: get(path, len(path) - 1), amounts: [amount_out], path: path)
-        return repeat(len(path)-1, r, library_backward).amounts
+        return library.get_reserves_with_factory(factory, token_a, token_b)
     }
     use "soroswap/quotes"
     use "stellar/token"
@@ -291,7 +165,7 @@ contract SoroswapRouter {
     ///
     /// Returns `Result<Vec<i128>, SoroswapLibraryError>` where `Ok` contains a vector of calculated amounts, and `Err` indicates an error such as an invalid path.
     pub fn router_get_amounts_out(amount_in: i128, path: [Address]) -> [i128] throws CombinedRouterError {
-        return outputs(get_factory(), amount_in, path)
+        return outputs(get_factory(), amount_in, path).amounts
     }
     /// Performs chained get_amount_in calculations on any number of pairs.
     ///
@@ -305,7 +179,7 @@ contract SoroswapRouter {
     ///
     /// Returns `Result<Vec<i128>, SoroswapLibraryError>` where `Ok` contains a vector of calculated amounts, and `Err` indicates an error such as an invalid path.
     pub fn router_get_amounts_in(amount_out: i128, path: [Address]) -> [i128] throws CombinedRouterError {
-        return inputs(get_factory(), amount_out, path)
+        return inputs(get_factory(), amount_out, path).amounts
     }
     fn validate(to: Address, deadline: u64, valid: bool) -> Address {
         let f = get_factory()
@@ -314,15 +188,17 @@ contract SoroswapRouter {
         check ledger_timestamp < deadline else CombinedRouterError.RouterDeadlineExpired
         return f
     }
-    view fn optimal(r: (i128,i128), a: i128, b: i128, min_a: i128, min_b: i128) -> (i128,i128) {
-        let x = get(r, 0)
-        let y = get(r, 1)
-        let initial = x == 0i128 && y == 0i128
-        let q = if initial { b } else { proportional(a,x,y) }
-        let p = if q <= b { a } else { proportional(b,y,x) }
-        check initial || q > b || q >= min_b else CombinedRouterError.RouterInsufficientBAmount
-        check q <= b || p >= min_a else CombinedRouterError.RouterInsufficientAAmount
-        return (p, if q <= b { q } else { b })
+    local struct Amounts { a: i128, b: i128 }
+    view fn optimal(m: Market, a: i128, b: i128, min_a: i128, min_b: i128) -> Amounts {
+        if m.a == 0i128 && m.b == 0i128 { return Amounts(a: a, b: b) }
+        let q = proportional(a, m.a, m.b)
+        if q <= b {
+            check q >= min_b else CombinedRouterError.RouterInsufficientBAmount
+            return Amounts(a: a, b: q)
+        }
+        let p = proportional(b, m.b, m.a)
+        check p >= min_a else CombinedRouterError.RouterInsufficientAAmount
+        return Amounts(a: p, b: b)
     }
     /// Adds liquidity to a token pair's pool, creating it if it doesn't exist. Ensures that exactly the desired amounts
     /// of both tokens are added, subject to minimum requirements.
@@ -342,15 +218,13 @@ contract SoroswapRouter {
     pub fn add_liquidity(token_a: Address, token_b: Address, amount_a_desired: i128, amount_b_desired: i128, amount_a_min: i128, amount_b_min: i128, to: Address, deadline: u64) -> (i128,i128,i128) throws CombinedRouterError {
         let f = validate(to, deadline, amount_a_desired >= 0i128 && amount_b_desired >= 0i128 && amount_a_min >= 0i128 && amount_b_min >= 0i128)
         if !call Factory(f).pair_exists(token_a,token_b) { _ = call Factory(f).create_pair(token_a,token_b) }
-        let pair = predict(f, token_a, token_b)
-        let q = optimal(reserves(pair,token_a,token_b), amount_a_desired, amount_b_desired, amount_a_min, amount_b_min)
-        let a = get(q,0)
-        let b = get(q,1)
-        call Token(token_a).transfer(to,pair,a)
-        call Token(token_b).transfer(to,pair,b)
-        let shares = call Pool(pair).deposit(to)
-        emit(topics: ["SoroswapRouter", 'add'], data: AddLiquidityEvent(token_a: token_a, token_b: token_b, pair: pair, amount_a: a, amount_b: b, liquidity: shares, to: to))
-        return (a,b,shares)
+        let m = fetch(f, token_a, token_b)
+        let q = optimal(m, amount_a_desired, amount_b_desired, amount_a_min, amount_b_min)
+        call Token(token_a).transfer(to, m.pair, q.a)
+        call Token(token_b).transfer(to, m.pair, q.b)
+        let shares = call Pool(m.pair).deposit(to)
+        emit(topics: ["SoroswapRouter", 'add'], data: AddLiquidityEvent(token_a: token_a, token_b: token_b, pair: m.pair, amount_a: q.a, amount_b: q.b, liquidity: shares, to: to))
+        return (q.a, q.b, shares)
     }
     /// Removes liquidity from a token pair's pool.
     ///
@@ -384,20 +258,20 @@ contract SoroswapRouter {
         return (a,b)
     }
     // Each pair pays the next one directly, and the last pays the recipient.
-    local struct Trade { factory: Address, path: [Address], amounts: [i128], pair: Address, to: Address }
-    fn hop(t: Trade, token: Address, i: u32) -> Trade {
-        let out = get(t.amounts,i+1)
-        let dest = if i+2 < len(t.path) { predict(t.factory,token,get(t.path,i+2)) } else { t.to }
-        let sorted = get(t.path,i) < token
-        call Pool(t.pair).swap(if sorted { 0i128 } else { out }, if sorted { out } else { 0i128 }, dest)
-        return Trade(pair: dest, ..t)
+    local struct Trade { route: Route, to: Address }
+    fn hop(t: Trade, pair: Address, i: u32) -> Trade {
+        let r = t.route
+        let out = get(r.amounts, i+1)
+        let dest = if i+1 < len(r.pairs) { get(r.pairs, i+1) } else { t.to }
+        let sorted = get(r.path, i) < get(r.path, i+1)
+        call Pool(pair).swap(if sorted { 0i128 } else { out }, if sorted { out } else { 0i128 }, dest)
+        return t
     }
-    fn execute(f: Address, path: [Address], amounts: [i128], to: Address) {
-        let first = get(path,0)
-        let pair = predict(f,first,get(path,1))
-        call Token(first).transfer(to,pair,get(amounts,0))
-        _ = fold(slice(path,1,len(path)), Trade(factory: f, path: path, amounts: amounts, pair: pair, to: to), hop)
-        emit(topics: ["SoroswapRouter", 'swap'], data: SwapEvent(path: path, amounts: amounts, to: to))
+    fn execute(r: Route, to: Address) -> [i128] {
+        call Token(get(r.path, 0)).transfer(to, get(r.pairs, 0), get(r.amounts, 0))
+        _ = fold(r.pairs, Trade(route: r, to: to), hop)
+        emit(topics: ["SoroswapRouter", 'swap'], data: SwapEvent(path: r.path, amounts: r.amounts, to: to))
+        return r.amounts
     }
     /// Swaps an exact amount of input tokens for as many output tokens as possible
     /// along the specified trading route. The route is determined by the `path` vector,
@@ -416,10 +290,9 @@ contract SoroswapRouter {
     /// A vector containing the amounts of tokens received at each step of the trading route.
     pub fn swap_exact_tokens_for_tokens(amount_in: i128, amount_out_min: i128, path: [Address], to: Address, deadline: u64) -> [i128] throws CombinedRouterError {
         let f = validate(to, deadline, amount_in >= 0i128 && amount_out_min >= 0i128)
-        let amounts = outputs(f, amount_in, path)
-        check get(amounts,len(amounts)-1) >= amount_out_min else CombinedRouterError.RouterInsufficientOutputAmount
-        execute(f,path,amounts,to)
-        return amounts
+        let r = outputs(f, amount_in, path)
+        check get(r.amounts, len(r.pairs)) >= amount_out_min else CombinedRouterError.RouterInsufficientOutputAmount
+        return execute(r, to)
     }
     /// Swaps tokens for an exact amount of output token, following the specified trading route.
     /// The route is determined by the `path` vector, where the first element is the input token,
@@ -437,9 +310,8 @@ contract SoroswapRouter {
     /// A vector containing the amounts of tokens used at each step of the trading route.
     pub fn swap_tokens_for_exact_tokens(amount_out: i128, amount_in_max: i128, path: [Address], to: Address, deadline: u64) -> [i128] throws CombinedRouterError {
         let f = validate(to, deadline, amount_out >= 0i128 && amount_in_max >= 0i128)
-        let amounts = inputs(f, amount_out, path)
-        check get(amounts,0) <= amount_in_max else CombinedRouterError.RouterExcessiveInputAmount
-        execute(f,path,amounts,to)
-        return amounts
+        let r = inputs(f, amount_out, path)
+        check get(r.amounts, 0) <= amount_in_max else CombinedRouterError.RouterExcessiveInputAmount
+        return execute(r, to)
     }
 }

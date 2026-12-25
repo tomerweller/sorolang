@@ -2,81 +2,69 @@
 // Soro port of soroswap/core 2adfed2, contracts/library.
     interface Pair { fn get_reserves() -> (i128,i128) }
 
+    // A pair and its reserves, in the order the caller named the tokens.
+    local struct Market { pair: Address, a: i128, b: i128 }
+
     view fn sorted_pair(token_a: Address, token_b: Address) -> (Address,Address) {
         check_tokens(token_a != token_b)
-        return ordered_tokens(token_a, token_b)
-    }
-    view fn ordered_tokens(token_a: Address, token_b: Address) -> (Address,Address) {
         return if token_a < token_b { (token_a, token_b) } else { (token_b, token_a) }
     }
     view fn predict(factory: Address, token_a: Address, token_b: Address) -> Address {
-        return pair_address(factory, sorted_pair(token_a, token_b))
-    }
-    view fn pair_address(factory: Address, tokens: (Address,Address)) -> Address {
+        let tokens = sorted_pair(token_a, token_b)
         let salt = sha256(concat(interop::to_xdr(get(tokens, 0)), interop::to_xdr(get(tokens, 1))))
         return contract_id(factory, salt)
     }
-    fn reserves(pair: Address, token_a: Address, token_b: Address) -> (i128,i128) {
-        return ordered_reserves(pair, token_a, sorted_pair(token_a, token_b))
-    }
-    fn ordered_reserves(pair: Address, token_a: Address, tokens: (Address,Address)) -> (i128,i128) {
+    fn reserves(pair: Address, token_a: Address, token_b: Address) -> Market {
         let r = call Pair(pair).get_reserves()
-        return if token_a == get(tokens, 0) { r } else { (get(r, 1), get(r, 0)) }
+        let x = get(r, 0)
+        let y = get(r, 1)
+        return if token_a < token_b { Market(pair: pair, a: x, b: y) } else { Market(pair: pair, a: y, b: x) }
     }
-    fn fetch(factory: Address, token_a: Address, token_b: Address) -> (i128,i128) {
-        let tokens = sorted_pair(token_a, token_b)
-        return ordered_reserves(pair_address(factory,tokens),token_a,tokens)
+    fn fetch(factory: Address, token_a: Address, token_b: Address) -> Market {
+        return reserves(predict(factory, token_a, token_b), token_a, token_b)
     }
     view fn proportional(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 {
         check_amount(amount_a > 0i128)
         check_liquidity(reserve_a > 0i128 && reserve_b > 0i128)
+        // Report a product that would overflow as missing liquidity.
         check_liquidity(amount_a <= 170141183460469231731687303715884105727i128 / reserve_b)
-        return ratio(amount_a,reserve_a,reserve_b)
-    }
-    view fn ratio(amount_a: i128, reserve_a: i128, reserve_b: i128) -> i128 {
         return amount_a * reserve_b / reserve_a
     }
-    view fn ceiling(n: i128, d: i128) -> i128 {
-        let q = n / d
-        return if q * d == n { q } else { q + 1i128 }
-    }
+    // Round up. Both operands are positive.
+    view fn ceiling(n: i128, d: i128) -> i128 { return (n - 1i128) / d + 1i128 }
     view fn output(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 {
         check_input(amount_in > 0i128)
         check_liquidity(reserve_in > 0i128 && reserve_out > 0i128)
-        return net_output(amount_in,reserve_in,reserve_out)
-    }
-    view fn net_output(amount_in: i128, reserve_in: i128, reserve_out: i128) -> i128 {
         let net = amount_in - ceiling(amount_in * 3i128, 1000i128)
         return net * reserve_out / (reserve_in + net)
     }
     view fn input(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
         check_output(amount_out > 0i128)
         check_liquidity(reserve_in > 0i128 && reserve_out > amount_out)
-        return gross_input(amount_out,reserve_in,reserve_out)
-    }
-    view fn gross_input(amount_out: i128, reserve_in: i128, reserve_out: i128) -> i128 {
         return ceiling(reserve_in * amount_out * 1000i128, (reserve_out - amount_out) * 997i128) + 1i128
     }
 
-    local struct Route { factory: Address, token: Address, amounts: [i128], path: [Address] }
+    // `pairs[i]` trades `amounts[i]` of `path[i]` for the next token.
+    local struct Route { factory: Address, path: [Address], token: Address, amounts: [i128], pairs: [Address] }
     fn forward(r: Route, token: Address, i: u32) -> Route {
-        let reserves = fetch(r.factory, r.token, token)
-        let out = output(get(r.amounts, i), get(reserves, 0), get(reserves, 1))
-        return Route(token: token, amounts: push(r.amounts, out), ..r)
+        let m = fetch(r.factory, r.token, token)
+        let out = output(get(r.amounts, i), m.a, m.b)
+        return Route(token: token, amounts: push(r.amounts, out), pairs: push(r.pairs, m.pair), ..r)
     }
-    fn outputs(factory: Address, amount_in: i128, path: [Address]) -> [i128] {
+    fn outputs(factory: Address, amount_in: i128, path: [Address]) -> Route {
         check_path(len(path) >= 2)
-        let r = Route(factory: factory, token: get(path, 0), amounts: [amount_in], path: path)
-        return fold(slice(path, 1, len(path)), r, forward).amounts
+        let r = Route(factory: factory, path: path, token: get(path, 0), amounts: [amount_in], pairs: [])
+        return fold(slice(path, 1, len(path)), r, forward)
     }
     fn backward(r: Route, i: u32) -> Route {
         let token = get(r.path, len(r.path) - 2 - i)
-        let reserves = fetch(r.factory, token, r.token)
-        let cost = input(get(r.amounts, 0), get(reserves, 0), get(reserves, 1))
-        return Route(token: token, amounts: prepend(r.amounts, cost), ..r)
+        let m = fetch(r.factory, token, r.token)
+        let cost = input(get(r.amounts, 0), m.a, m.b)
+        return Route(token: token, amounts: prepend(r.amounts, cost), pairs: prepend(r.pairs, m.pair), ..r)
     }
-    fn inputs(factory: Address, amount_out: i128, path: [Address]) -> [i128] {
+    fn inputs(factory: Address, amount_out: i128, path: [Address]) -> Route {
         check_path(len(path) >= 2)
-        let r = Route(factory: factory, token: get(path, len(path) - 1), amounts: [amount_out], path: path)
-        return repeat(len(path)-1, r, backward).amounts
+        let last = len(path) - 1
+        let r = Route(factory: factory, path: path, token: get(path, last), amounts: [amount_out], pairs: [])
+        return repeat(last, r, backward)
     }
