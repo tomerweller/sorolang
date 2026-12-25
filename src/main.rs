@@ -1,5 +1,5 @@
+use soro::publish;
 use std::{env, fs, path::PathBuf, process::ExitCode};
-mod output;
 
 const COMMANDS: &[(&str, &str)] = &[
     (
@@ -189,7 +189,7 @@ fn run() -> Result<(), String> {
             .format()
             .map_err(|msg| format!("{}:{msg}", path.display()))?;
         if text != src {
-            fs::write(&path, text).map_err(|e| e.to_string())?
+            publish(&path, text.as_bytes())?
         }
         return Ok(());
     }
@@ -200,35 +200,10 @@ fn run() -> Result<(), String> {
         print!("{report}");
         let lock = path.with_extension("audit.lock");
         if mode.is_some() {
-            output::publish(&lock, baseline.as_bytes())?;
+            publish(&lock, baseline.as_bytes())?;
             println!("Saved {}", lock.display());
         } else {
-            match fs::read_to_string(&lock) {
-                Ok(old) if old != baseline => {
-                    let common = old
-                        .lines()
-                        .zip(baseline.lines())
-                        .take_while(|(a, b)| a == b)
-                        .count();
-                    if common == 0 {
-                        return Err(format!(
-                            "{}: unsupported audit lock format; run soro audit --lock on the previously reviewed sources",
-                            lock.display()
-                        ));
-                    }
-                    return Err(format!(
-                        "{}:{}: static effects changed; review before audit --lock\n- {}\n+ {}",
-                        lock.display(),
-                        common + 1,
-                        old.lines().nth(common).unwrap_or("<end>"),
-                        baseline.lines().nth(common).unwrap_or("<end>")
-                    ));
-                }
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    return Err(format!("{}: {e}", lock.display()));
-                }
-                _ => (),
-            }
+            soro::verification::check_audit_lock(&lock, &baseline)?;
         }
         return Ok(());
     }
@@ -244,7 +219,7 @@ fn run() -> Result<(), String> {
             .emit_certora(protocol.unwrap_or(soro::DEFAULT_PROTOCOL))
             .map_err(|msg| format!("{}:{msg}", path.display()))?;
         let out = output.unwrap_or_else(|| path.with_extension("certora.wasm"));
-        output::publish(&out, bundle.wasm())?;
+        publish(&out, bundle.wasm())?;
         println!(
             "{} ({} bytes, {} rules, {} skipped)",
             out.display(),
@@ -260,7 +235,7 @@ fn run() -> Result<(), String> {
         .map_err(|msg| format!("{}:{msg}", path.display()))?;
     if cmd == "build" {
         let out = output.unwrap_or_else(|| path.with_extension("wasm"));
-        output::publish(&out, &wasm)?;
+        publish(&out, &wasm)?;
         println!("{} ({} bytes)", out.display(), wasm.len());
     }
     Ok(())

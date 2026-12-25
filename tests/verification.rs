@@ -50,6 +50,35 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn lock_line_endings_are_visible_in_diagnostics() {
+    let p = Project::new("lock-newlines", ID);
+    let (_, lock) = soro::Source::new(ID, &p.0).audit_with_baseline().unwrap();
+    for changed in [lock.replace('\n', "\r\n"), lock.trim_end().to_owned()] {
+        fs::write(p.0.join("main.audit.lock"), changed).unwrap();
+        assert!(p.verify_error().contains("lock line endings changed"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_dangling_lock_is_not_an_absent_baseline() {
+    let p = Project::new("dangling-lock", ID);
+    std::os::unix::fs::symlink("missing", p.0.join("main.audit.lock")).unwrap();
+    let report = p.check(&[], false);
+    assert_eq!(report["audit_lock"], "not checked");
+    let audit = Command::new(env!("CARGO_BIN_EXE_soro"))
+        .current_dir(&p.0)
+        .arg("audit")
+        .output()
+        .unwrap();
+    assert!(!audit.status.success());
+    assert_eq!(
+        String::from_utf8(audit.stderr).unwrap().trim(),
+        report["errors"][0]
+    );
+}
+
+#[test]
 fn public_verification_validates_settings_before_opening_inputs() {
     use soro::verification::{MAX_CASES, Options, infer_lock, verify};
     let missing = std::path::Path::new("missing.soro");

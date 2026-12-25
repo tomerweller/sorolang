@@ -458,30 +458,6 @@ fn validate_artifacts(
     })
 }
 
-fn lock_diff(lock_path: &Path, old: &str, new: &str) -> String {
-    let old_lines: Vec<&str> = old.lines().collect();
-    let new_lines: Vec<&str> = new.lines().collect();
-    let mut out = format!(
-        "{}: inferred guarantees changed; review before verify --lock\n",
-        lock_path.display()
-    );
-    for line in &old_lines {
-        if !new_lines.contains(line) {
-            out.push('-');
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    for line in &new_lines {
-        if !old_lines.contains(line) {
-            out.push('+');
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out
-}
-
 /// Prove the contract's extracted guarantees with Certora Prover and return the
 /// coverage-annotated `.spec.lock` baseline (writing it adjacent to `path` when `write_lock` is true).
 /// Refuses to succeed or write a lock if zero safety rules were generated or any
@@ -676,23 +652,74 @@ enum LockStatus {
     Absent,
 }
 
-fn check_audit_lock(path: &Path, baseline: &str, errors: &mut Vec<String>) -> Option<LockStatus> {
-    match fs::read_to_string(path.with_extension("audit.lock")) {
-        Ok(old) if old == baseline => Some(LockStatus::Matched),
-        Ok(old) => {
-            if old.lines().next() != baseline.lines().next() {
-                errors.push("unsupported audit lock format; run soro audit --lock on the previously reviewed sources".into());
-            } else {
-                errors.push("static effects changed; review with soro audit".into());
-            }
-            Some(LockStatus::Changed)
-        }
-        Err(io) if io.kind() == std::io::ErrorKind::NotFound => Some(LockStatus::Absent),
-        Err(io) => {
-            errors.push(io.to_string());
-            None
-        }
+fn read_lock(path: &Path) -> Result<Option<String>> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+        Ok(m) if !m.is_file() => Err(format!("{}: expected a regular lock file", path.display())),
+        Ok(_) => fs::read_to_string(path)
+            .map(Some)
+            .map_err(|e| format!("{}: {e}", path.display())),
     }
+}
+
+enum Lock {
+    Audit,
+    Spec,
+}
+
+impl Lock {
+    fn check(self, path: &Path, baseline: &str, errors: &mut Vec<String>) -> LockStatus {
+        let old = match read_lock(path) {
+            Ok(None) => return LockStatus::Absent,
+            Ok(Some(old)) if old == baseline => return LockStatus::Matched,
+            Ok(Some(old)) => old,
+            Err(e) => {
+                errors.push(e);
+                return LockStatus::NotChecked;
+            }
+        };
+        let path = path.display();
+        let common = old
+            .lines()
+            .zip(baseline.lines())
+            .take_while(|(a, b)| a == b)
+            .count();
+        errors.push(match self {
+            _ if old.lines().eq(baseline.lines()) => format!("{path}: lock line endings changed"),
+            Lock::Audit if common == 0 => format!(
+                "{path}: unsupported audit lock format; run soro audit --lock on the previously reviewed sources"
+            ),
+            Lock::Audit => format!(
+                "{path}:{}: static effects changed; review before audit --lock\n- {}\n+ {}",
+                common + 1,
+                old.lines().nth(common).unwrap_or("<end>"),
+                baseline.lines().nth(common).unwrap_or("<end>")
+            ),
+            Lock::Spec => {
+                let mut out = format!(
+                    "{path}:{}: inferred guarantees changed; review before verify --lock\n",
+                    common + 1
+                );
+                for (prefix, text) in [('-', old.as_str()), ('+', baseline)] {
+                    for line in text.lines().skip(common) {
+                        out.push(prefix);
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                }
+                out
+            }
+        });
+        LockStatus::Changed
+    }
+}
+
+/// Compare a generated audit baseline against an optional `.audit.lock` file.
+pub fn check_audit_lock(path: &Path, baseline: &str) -> Result<()> {
+    let mut errors = Vec::new();
+    Lock::Audit.check(path, baseline, &mut errors);
+    errors.pop().map_or(Ok(()), Err)
 }
 
 fn check_spec_lock(
@@ -710,19 +737,7 @@ fn check_spec_lock(
         &report.checked_claims,
         &report.partial_claims,
     );
-    let lock = path.with_extension("spec.lock");
-    match fs::read_to_string(&lock) {
-        Ok(old) if old == locked_text => LockStatus::Matched,
-        Ok(old) => {
-            errors.push(lock_diff(&lock, &old, &locked_text));
-            LockStatus::Changed
-        }
-        Err(io) if io.kind() == std::io::ErrorKind::NotFound => LockStatus::Absent,
-        Err(io) => {
-            errors.push(format!("{}: {io}", lock.display()));
-            LockStatus::NotChecked
-        }
-    }
+    Lock::Spec.check(&path.with_extension("spec.lock"), &locked_text, errors)
 }
 
 /// Execute local host checks before invoking Certora Prover on the compiled WASM.
@@ -744,7 +759,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
         })?;
     let suite_hash = hex_hash(&digest(input.text.as_bytes()));
     let mut errors = vec![];
-    let audit_lock = check_audit_lock(path, &baseline, &mut errors);
+    let audit_lock = Lock::Audit.check(&path.with_extension("audit.lock"), &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);
     if let Err(msg) = host.run(&suite, text, o, contract_id) {
         errors.push(msg);

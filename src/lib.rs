@@ -31,6 +31,7 @@ mod test_runner;
 mod tooling;
 pub use backend::constant_contract;
 pub use ir::builtin_signatures;
+pub use output::publish;
 use std::path::Path;
 pub use syntax::STANDARD;
 pub use syntax::test_helpers::TEST_HELPERS;

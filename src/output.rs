@@ -6,7 +6,6 @@ use std::{
 };
 
 /// Create a directory path only through real directory components.
-#[allow(dead_code)]
 pub(crate) fn ensure_dir(path: &Path) -> Result<(), String> {
     let mut current = PathBuf::new();
     for component in path.components() {
@@ -32,7 +31,6 @@ pub(crate) fn ensure_dir(path: &Path) -> Result<(), String> {
 }
 
 /// Remove a regular output file without following a symlink.
-#[allow(dead_code)]
 pub(crate) fn remove_regular(path: &Path) -> Result<(), String> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_file() => {
@@ -45,7 +43,6 @@ pub(crate) fn remove_regular(path: &Path) -> Result<(), String> {
 }
 
 /// Open the writer lock without following an existing symlink.
-#[allow(dead_code)]
 pub(crate) fn open_lock(path: &Path) -> Result<fs::File, String> {
     match fs::symlink_metadata(path) {
         Ok(meta) if !meta.is_file() => {
@@ -64,7 +61,7 @@ pub(crate) fn open_lock(path: &Path) -> Result<fs::File, String> {
 }
 
 /// Publish a generated file without truncating any other name for its inode.
-pub(crate) fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub fn publish(path: &Path, bytes: &[u8]) -> Result<(), String> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let error = |e: std::io::Error| format!("{}: {e}", path.display());
     let permissions = match fs::symlink_metadata(path) {
