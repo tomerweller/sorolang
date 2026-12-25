@@ -17,7 +17,7 @@ const HOST_SCOPE: &str = "Host observations use recording authorization to recor
 
 pub(super) struct Report<'a> {
     pub suite: &'a Suite<'a>,
-    pub source: &'a Path,
+    pub source: &'a str,
     pub suite_sha256: String,
     pub mode: Mode,
     pub audit: String,
@@ -328,7 +328,7 @@ impl Report<'_> {
             summary: &'a Summary<'a>,
             #[serde(flatten)]
             details: Value,
-            source: &'a Path,
+            source: &'a str,
             #[serde(skip_serializing_if = "Option::is_none")]
             artifacts: Option<&'a Artifacts>,
             #[serde(skip_serializing_if = "Option::is_none")]

@@ -69,6 +69,7 @@ fn a_dangling_lock_is_not_an_absent_baseline() {
     let audit = Command::new(env!("CARGO_BIN_EXE_soro"))
         .current_dir(&p.0)
         .arg("audit")
+        .arg(p.0.canonicalize().unwrap().join("main.soro"))
         .output()
         .unwrap();
     assert!(!audit.status.success());
@@ -365,6 +366,66 @@ fn companion_selects_protocol_without_changing_production_inputs() {
             soro::Source::new(source, &project.0).audit().unwrap()
         );
     }
+}
+
+#[test]
+fn unrelated_verifications_can_create_the_report_root_together() {
+    let project = &Project::new("parallel-reports", ID);
+    let mut jobs = Vec::new();
+    for i in 0..8 {
+        let contract = format!("Example{i}");
+        let file = format!("{contract}.soro");
+        fs::write(project.0.join(&file), ID.replace("Example", &contract)).unwrap();
+        jobs.push((file, format!("target/verification/{contract}/report.json")));
+    }
+    let start = &std::sync::Barrier::new(jobs.len());
+    std::thread::scope(|scope| {
+        for (file, report) in jobs {
+            scope.spawn(move || {
+                start.wait();
+                let output = project.quick(&[&file]);
+                assert!(output.status.success(), "{output:?}");
+                assert!(project.0.join(report).is_file());
+            });
+        }
+    });
+}
+
+#[test]
+fn suite_paths_reject_directory_suffixes_before_normalization() {
+    let project = Project::new(
+        "directory-suffix",
+        &format!("{ID}\ntest \"ok\" {{ assert true }}"),
+    );
+    for path in ["main.soro/", "main.soro/.", "main.soro//./"] {
+        let error = soro::run_test_file(&project.0.join(path)).unwrap_err();
+        assert!(error.contains("expected a contract file"), "{error}");
+        let output = project.quick(&[path]);
+        assert!(!output.status.success(), "{path}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("expected a contract file"));
+    }
+    assert!(!project.0.join("target").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn non_utf8_parent_preserves_unrelated_reports() {
+    use std::os::unix::{ffi::OsStrExt, fs::symlink};
+    let project = Project::new("non-utf8-owner", ID);
+    project.check(&[], true);
+    let output = project.0.join("target/verification/Example");
+    let files = ["report.json", "report.html"];
+    let snapshot = || files.map(|name| fs::read(output.join(name)).unwrap());
+    let before = snapshot();
+
+    let dir = project.0.join(std::ffi::OsStr::from_bytes(b"parent-\xff"));
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("main.soro"), ID).unwrap();
+    symlink(&dir, project.0.join("alias")).unwrap();
+    let result = project.quick(&["alias/main.soro"]);
+    assert!(!result.status.success(), "{result:?}");
+    assert!(String::from_utf8_lossy(&result.stderr).contains("UTF-8 source path"));
+    assert_eq!(snapshot(), before);
 }
 
 #[test]

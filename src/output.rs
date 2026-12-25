@@ -10,6 +10,13 @@ pub(crate) fn ensure_dir(path: &Path) -> Result<(), String> {
     let mut current = PathBuf::new();
     for component in path.components() {
         current.push(component);
+        // Another verifier can create a shared parent at the same time.
+        // Check the existing entry without following symlinks.
+        match fs::create_dir(&current) {
+            Ok(()) => continue,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(format!("{}: {e}", current.display())),
+        }
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => {
                 return Err(format!(
@@ -20,9 +27,6 @@ pub(crate) fn ensure_dir(path: &Path) -> Result<(), String> {
             Ok(meta) if meta.is_dir() => {}
             Ok(_) => {
                 return Err(format!("{}: expected a directory", current.display()));
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                fs::create_dir(&current).map_err(|e| format!("{}: {e}", current.display()))?;
             }
             Err(e) => return Err(format!("{}: {e}", current.display())),
         }

@@ -780,6 +780,9 @@ fn check_spec_lock(
 pub fn verify(path: &Path, o: &Options) -> Result<()> {
     o.validate()?;
     let path = &suite_path(path)?;
+    let source = path
+        .to_str()
+        .ok_or("verification reports require a UTF-8 source path")?;
     let _source_lock = destination::lock_source(path)?;
     // The companion can point at the previous replay. Capture it before
     // cleanup, but invalidate stale evidence even if the read failed.
@@ -817,7 +820,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     }
     report::Report {
         suite: &suite,
-        source: path,
+        source,
         suite_sha256: suite_hash,
         mode: o.mode,
         audit,

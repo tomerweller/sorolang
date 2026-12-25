@@ -980,6 +980,16 @@ pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
 // Pin the directory for all reads and adjacent locks. Two links to the same
 // contract may have different companions, so retain the final filename.
 fn suite_path(path: &Path) -> Result<std::path::PathBuf> {
+    // Path components discard trailing separators and `/.`, both of which
+    // require the preceding entry to be a directory.
+    let last = path
+        .as_os_str()
+        .as_encoded_bytes()
+        .rsplit(|&b| std::path::is_separator(char::from(b)))
+        .next();
+    if matches!(last, Some(b"" | b"." | b"..")) {
+        return Err(format!("{}: expected a contract file", path.display()));
+    }
     let path = std::path::absolute(path).map_err(err)?;
     if let (Some(name), Some(parent)) = (path.file_name(), path.parent())
         && let Ok(dir) = parent.canonicalize()
