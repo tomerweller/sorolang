@@ -272,11 +272,16 @@ impl Lower<'_> {
         sorted.sort();
         let keys = self.key_table(&sorted);
         self.scratch(fields.len());
-        self.push(I::LocalGet(match mode {
+        let source = match mode {
             Unpack::Parameter(i) | Unpack::Explicit(i) => i,
             Unpack::Validator => 0,
-        }));
-        self.seq([keys, builtins::val(0), builtins::val(fields.len())]);
+        };
+        self.seq([
+            I::LocalGet(source),
+            keys,
+            builtins::val(0),
+            builtins::val(fields.len()),
+        ]);
         // Sparse unpack checks *all* keys for symbols, even those past the
         // last declared field. Looking up just the declared names cannot.
         self.host(if self.protocol >= 28 {
@@ -284,30 +289,38 @@ impl Lower<'_> {
         } else {
             "map_unpack_to_linear_memory"
         });
-        let read_back = matches!(mode, Unpack::Validator)
-            && self.protocol >= 28
+        // A stored value may be unpacked again through a local or a parameter.
+        // Keep every validation of the same shape visible to the prover.
+        let read_back = self.protocol >= 28
             && !self.choices.cache_reads
             && self.contract.storage.values().any(|s| s.ty == *record)
             && self.flat_required(fields);
         // Nested validators share scratch memory. Read all siblings
         // onto the WASM stack before calling any of them.
-        for i in (0..sorted.len()).rev() {
-            self.scratch_field(i);
+        if !read_back {
+            for i in (0..sorted.len()).rev() {
+                self.scratch_field(i);
+            }
         }
         for (field, ty) in sorted {
-            // Reject a missing field before map_get or bytes_len can raise
-            // their own errors, but only once earlier fields have passed.
-            if read_back || self.protocol >= 28 && matches!(ty, Type::Fixed(_)) {
+            if read_back {
+                // Even a presence check on scratch would let a previous
+                // write of void hide this path from the prover.
+                let key = self.slot();
+                self.push(I::LocalGet(source));
+                self.symbol(field);
+                self.push(I::LocalTee(key));
+                self.host("map_has");
+                self.push(I::I64Eqz);
+                self.trap_if();
+                self.seq([I::LocalGet(source), I::LocalGet(key)]);
+                self.host("map_get");
+            } else if self.protocol >= 28 && matches!(ty, Type::Fixed(_)) {
+                // Reject a missing field before bytes_len raises its own error.
                 let value = self.slot();
                 self.seq([I::LocalTee(value), I::I64Const(2), I::I64Eq]);
                 self.trap_if();
-                if read_back {
-                    self.push(I::LocalGet(0));
-                    self.symbol(field);
-                    self.host("map_get");
-                } else {
-                    self.push(I::LocalGet(value));
-                }
+                self.push(I::LocalGet(value));
             }
             // A sparse missing key is void. A direct projection must
             // still perform map_get when void is a valid field value.

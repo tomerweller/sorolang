@@ -1346,7 +1346,14 @@ fn stored_record_permissions_survive_local_record_allocation() {
             check_owner(other, direct) { ensures authorized(other) }
         }
     }"#;
-    for src in [wrong.as_str(), branch] {
+    let explicit = branch.replace("auth row.owner", "unpack(row); auth row.owner");
+    let stale = branch
+        .replace(
+            "temporary current: Row key ['Current']",
+            "instance current: Row\n        instance state: [u32?]",
+        )
+        .replace("let row =", "write state = [none as u32?]; let row =");
+    for src in [wrong.as_str(), branch, &explicit, &stale] {
         let err = prove(src).unwrap_err();
         assert!(
             err.contains(
