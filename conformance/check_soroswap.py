@@ -12,7 +12,7 @@ from upstream import PINS, ROOT
 
 PAIR = "soroswap_pair"
 # The router round trip compiles at protocol 30, the paired factory at 20.
-TRADE_PAIR = "9c5553480090a52f787bcc94e6c9e5661aeeeec363f1ba72aca9e70a7bbcf2a3"
+TRADE_PAIR = "6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3"
 CREATE = 'PAIRED soroswap_factory "create pair in reverse order" #2 create_pair'
 # SDK 2adfed2e30cdc37a9d783509be3f89c84b7a1186, host 30.0.1, source-account
 # deployments. Per-field minima from reference/first/second, with the original

@@ -1,7 +1,7 @@
 {
   "modules": {
     "account": [
-      5945,
+      5978,
       6957
     ],
     "alloc": [
@@ -9,7 +9,7 @@
       2197
     ],
     "atomic_multiswap": [
-      1498,
+      1521,
       1801
     ],
     "atomic_swap": [
@@ -33,7 +33,7 @@
       688
     ],
     "custom_types": [
-      625,
+      727,
       1164
     ],
     "deep_contract_auth": [
@@ -65,11 +65,11 @@
       3300
     ],
     "groth16_verifier/contracts/bls12_381_verifier": [
-      1553,
+      1610,
       4935
     ],
     "groth16_verifier/contracts/bn254_verifier": [
-      1535,
+      1592,
       3830
     ],
     "hello_world": [
@@ -77,7 +77,7 @@
       626
     ],
     "import_ark_bn254": [
-      1020,
+      1034,
       44911
     ],
     "increment": [
@@ -105,7 +105,7 @@
       3668
     ],
     "mint-lock": [
-      2761,
+      2861,
       4565
     ],
     "ml_dsa_account": [
@@ -117,11 +117,11 @@
       3812
     ],
     "multisig_1_of_n_account/contract": [
-      3149,
+      3163,
       3798
     ],
     "other_custom_types": [
-      5900,
+      5944,
       10181
     ],
     "pause": [
@@ -137,7 +137,7 @@
       3428
     ],
     "single_offer": [
-      3039,
+      3049,
       4404
     ],
     "timelock": [
@@ -145,7 +145,7 @@
       3005
     ],
     "token": [
-      4517,
+      4566,
       6788
     ],
     "ttl": [
@@ -169,15 +169,15 @@
       688
     ],
     "examples/confidential/allowlist-policy": [
-      13861,
+      13814,
       17057
     ],
     "examples/confidential/auditor": [
-      14453,
+      14407,
       19440
     ],
     "examples/confidential/compliant-token": [
-      46796,
+      46490,
       65999
     ],
     "examples/confidential/factory": [
@@ -185,11 +185,11 @@
       7092
     ],
     "examples/confidential/verifier": [
-      28778,
+      28730,
       39701
     ],
     "examples/fee-forwarder-permissioned": [
-      15995,
+      15949,
       20728
     ],
     "examples/fee-forwarder-permissionless": [
@@ -197,31 +197,31 @@
       4428
     ],
     "examples/fungible-allowlist": [
-      23972,
+      23918,
       29162
     ],
     "examples/fungible-blocklist": [
-      23689,
+      23622,
       28508
     ],
     "examples/fungible-capped": [
-      9500,
+      9570,
       12008
     ],
     "examples/fungible-governor/governor": [
-      21137,
+      21192,
       26159
     ],
     "examples/fungible-governor/token": [
-      20063,
+      20206,
       23623
     ],
     "examples/fungible-governor-timelock/governor": [
-      20948,
+      21003,
       27003
     ],
     "examples/fungible-governor-timelock/token": [
-      20063,
+      20206,
       23623
     ],
     "examples/fungible-merkle-airdrop": [
@@ -229,15 +229,15 @@
       4185
     ],
     "examples/fungible-pausable": [
-      7685,
+      7751,
       10940
     ],
     "examples/fungible-vault": [
-      25866,
+      25944,
       34372
     ],
     "examples/fungible-votes": [
-      21918,
+      22050,
       25796
     ],
     "examples/merkle-voting": [
@@ -245,7 +245,7 @@
       4577
     ],
     "examples/multisig-smart-account/account": [
-      34495,
+      34812,
       47601
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -257,43 +257,43 @@
       7159
     ],
     "examples/multisig-smart-account/spending-limit-policy": [
-      13933,
+      13937,
       16423
     ],
     "examples/multisig-smart-account/threshold-policy": [
-      10364,
+      10365,
       13613
     ],
     "examples/multisig-smart-account/webauthn-verifier": [
-      6726,
+      6706,
       12290
     ],
     "examples/multisig-smart-account/weighted-threshold-policy": [
-      11905,
+      11993,
       16289
     ],
     "examples/nft-access-control": [
-      23530,
+      23511,
       28773
     ],
     "examples/nft-consecutive": [
-      9984,
+      10037,
       12835
     ],
     "examples/nft-enumerable": [
-      15246,
+      15299,
       18983
     ],
     "examples/nft-royalties": [
-      25922,
+      25897,
       31580
     ],
     "examples/nft-sequential-minting": [
-      12644,
+      12697,
       15870
     ],
     "examples/ownable": [
-      4412,
+      4465,
       5715
     ],
     "examples/pausable": [
@@ -301,47 +301,47 @@
       2619
     ],
     "examples/rwa/claim-issuer": [
-      8263,
+      8297,
       13439
     ],
     "examples/rwa/claim-topics-and-issuers": [
-      18747,
+      18730,
       24042
     ],
     "examples/rwa/compliance": [
-      23697,
+      23663,
       30223
     ],
     "examples/rwa/compliance-country-allow": [
-      24024,
+      23992,
       28228
     ],
     "examples/rwa/compliance-country-restrict": [
-      24099,
+      24057,
       28296
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      25377,
+      25325,
       30248
     ],
     "examples/rwa/compliance-max-balance": [
-      23044,
+      22969,
       27585
     ],
     "examples/rwa/compliance-supply-limit": [
-      21515,
+      21406,
       25561
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      24652,
+      24729,
       28582
     ],
     "examples/rwa/compliance-transfer-allow": [
-      20855,
+      20781,
       24575
     ],
     "examples/rwa/identity": [
-      7355,
+      7191,
       10589
     ],
     "examples/rwa/identity-registry": [
@@ -349,31 +349,31 @@
       18575
     ],
     "examples/rwa/identity-verifier": [
-      16534,
+      16390,
       19621
     ],
     "examples/rwa/token": [
-      33159,
+      33046,
       41575
     ],
     "examples/sac-admin-generic": [
-      7979,
+      7992,
       10155
     ],
     "examples/sac-admin-wrapper": [
-      14451,
+      14405,
       18005
     ],
     "examples/timelock-controller": [
-      23952,
+      23922,
       29162
     ],
     "examples/upgradeable/lazy-v1": [
-      12715,
+      12688,
       15884
     ],
     "examples/upgradeable/lazy-v2": [
-      12680,
+      12660,
       16409
     ],
     "examples/upgradeable/upgrader": [
@@ -381,29 +381,29 @@
       1819
     ],
     "examples/upgradeable/v1": [
-      18561,
+      18500,
       23425
     ],
     "examples/upgradeable/v2": [
-      22960,
+      22906,
       28429
     ],
     "blend/backstop": [
-      16666,
+      16742,
       30772
     ],
     "blend/factory": [
-      2147,
+      2231,
       3230
     ],
     "blend/pool": [
-      39767,
+      39809,
       57328
     ]
   },
   "core": {
     "account": [
-      3111,
+      3144,
       3925
     ],
     "alloc": [
@@ -411,7 +411,7 @@
       1809
     ],
     "atomic_multiswap": [
-      1188,
+      1211,
       1293
     ],
     "atomic_swap": [
@@ -435,7 +435,7 @@
       357
     ],
     "custom_types": [
-      311,
+      413,
       652
     ],
     "deep_contract_auth": [
@@ -467,11 +467,11 @@
       2664
     ],
     "groth16_verifier/contracts/bls12_381_verifier": [
-      1023,
+      1080,
       4170
     ],
     "groth16_verifier/contracts/bn254_verifier": [
-      1005,
+      1062,
       3065
     ],
     "hello_world": [
@@ -479,7 +479,7 @@
       327
     ],
     "import_ark_bn254": [
-      826,
+      840,
       44519
     ],
     "increment": [
@@ -507,7 +507,7 @@
       2340
     ],
     "mint-lock": [
-      1579,
+      1679,
       3185
     ],
     "ml_dsa_account": [
@@ -519,11 +519,11 @@
       1012
     ],
     "multisig_1_of_n_account/contract": [
-      479,
+      493,
       930
     ],
     "other_custom_types": [
-      2746,
+      2790,
       6829
     ],
     "pause": [
@@ -539,7 +539,7 @@
       740
     ],
     "single_offer": [
-      2393,
+      2403,
       3560
     ],
     "timelock": [
@@ -547,7 +547,7 @@
       2389
     ],
     "token": [
-      2987,
+      3036,
       5060
     ],
     "ttl": [
@@ -571,15 +571,15 @@
       357
     ],
     "examples/confidential/allowlist-policy": [
-      4107,
+      4060,
       7068
     ],
     "examples/confidential/auditor": [
-      4583,
+      4537,
       9335
     ],
     "examples/confidential/compliant-token": [
-      20549,
+      20243,
       39517
     ],
     "examples/confidential/factory": [
@@ -587,11 +587,11 @@
       2531
     ],
     "examples/confidential/verifier": [
-      17308,
+      17260,
       27996
     ],
     "examples/fee-forwarder-permissioned": [
-      5477,
+      5431,
       9975
     ],
     "examples/fee-forwarder-permissionless": [
@@ -599,31 +599,31 @@
       2799
     ],
     "examples/fungible-allowlist": [
-      6681,
+      6627,
       11636
     ],
     "examples/fungible-blocklist": [
-      6534,
+      6467,
       11118
     ],
     "examples/fungible-capped": [
-      2754,
+      2824,
       5027
     ],
     "examples/fungible-governor/governor": [
-      5799,
+      5854,
       10586
     ],
     "examples/fungible-governor/token": [
-      6721,
+      6864,
       10046
     ],
     "examples/fungible-governor-timelock/governor": [
-      5822,
+      5877,
       11642
     ],
     "examples/fungible-governor-timelock/token": [
-      6721,
+      6864,
       10046
     ],
     "examples/fungible-merkle-airdrop": [
@@ -631,15 +631,15 @@
       2792
     ],
     "examples/fungible-pausable": [
-      3227,
+      3293,
       6247
     ],
     "examples/fungible-vault": [
-      6855,
+      6933,
       15126
     ],
     "examples/fungible-votes": [
-      6896,
+      7028,
       10539
     ],
     "examples/merkle-voting": [
@@ -647,7 +647,7 @@
       3124
     ],
     "examples/multisig-smart-account/account": [
-      12308,
+      12625,
       25179
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -659,43 +659,43 @@
       2794
     ],
     "examples/multisig-smart-account/spending-limit-policy": [
-      5399,
+      5403,
       7654
     ],
     "examples/multisig-smart-account/threshold-policy": [
-      3058,
+      3059,
       6072
     ],
     "examples/multisig-smart-account/webauthn-verifier": [
-      4456,
+      4436,
       9785
     ],
     "examples/multisig-smart-account/weighted-threshold-policy": [
-      4287,
+      4375,
       8436
     ],
     "examples/nft-access-control": [
-      6815,
+      6796,
       11823
     ],
     "examples/nft-consecutive": [
-      5158,
+      5211,
       7774
     ],
     "examples/nft-enumerable": [
-      4288,
+      4341,
       7790
     ],
     "examples/nft-royalties": [
-      8311,
+      8286,
       13734
     ],
     "examples/nft-sequential-minting": [
-      3194,
+      3247,
       6185
     ],
     "examples/ownable": [
-      1482,
+      1535,
       2550
     ],
     "examples/pausable": [
@@ -703,47 +703,47 @@
       1630
     ],
     "examples/rwa/claim-issuer": [
-      3633,
+      3667,
       8574
     ],
     "examples/rwa/claim-topics-and-issuers": [
-      6365,
+      6348,
       11425
     ],
     "examples/rwa/compliance": [
-      6766,
+      6732,
       13057
     ],
     "examples/rwa/compliance-country-allow": [
-      8770,
+      8738,
       12739
     ],
     "examples/rwa/compliance-country-restrict": [
-      8801,
+      8759,
       12763
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      8522,
+      8470,
       13158
     ],
     "examples/rwa/compliance-max-balance": [
-      7170,
+      7095,
       11476
     ],
     "examples/rwa/compliance-supply-limit": [
-      6029,
+      5920,
       9840
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      7993,
+      8070,
       11688
     ],
     "examples/rwa/compliance-transfer-allow": [
-      5773,
+      5699,
       9258
     ],
     "examples/rwa/identity": [
-      2785,
+      2621,
       5784
     ],
     "examples/rwa/identity-registry": [
@@ -751,31 +751,31 @@
       13326
     ],
     "examples/rwa/identity-verifier": [
-      5768,
+      5624,
       8620
     ],
     "examples/rwa/token": [
-      11116,
+      11003,
       19297
     ],
     "examples/sac-admin-generic": [
-      3421,
+      3434,
       5362
     ],
     "examples/sac-admin-wrapper": [
-      4173,
+      4127,
       7492
     ],
     "examples/timelock-controller": [
-      7517,
+      7487,
       12492
     ],
     "examples/upgradeable/lazy-v1": [
-      4037,
+      4010,
       6971
     ],
     "examples/upgradeable/lazy-v2": [
-      3714,
+      3694,
       7208
     ],
     "examples/upgradeable/upgrader": [
@@ -783,34 +783,34 @@
       1110
     ],
     "examples/upgradeable/v1": [
-      6371,
+      6310,
       11000
     ],
     "examples/upgradeable/v2": [
-      5865,
+      5811,
       11099
     ],
     "blend/backstop": [
-      12740,
+      12816,
       26652
     ],
     "blend/factory": [
-      1185,
+      1269,
       2074
     ],
     "blend/pool": [
-      32233,
+      32275,
       49600
     ]
   },
   "artifacts": {
     "account": {
       "full": [
-        5945,
+        5978,
         6957
       ],
       "core": [
-        3111,
+        3144,
         3925
       ],
       "custom": [
@@ -823,7 +823,7 @@
       ],
       "sha256": [
         [
-          "d10dacb433bb8c928133c55f07081e95dc92419c80d22b1e72795106c090d09a"
+          "3d0c182dced3e886856f7afdbe2034ebc309440a23edc34ee9bc44215ec65658"
         ],
         "c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f"
       ]
@@ -854,11 +854,11 @@
     },
     "atomic_multiswap": {
       "full": [
-        1498,
+        1521,
         1801
       ],
       "core": [
-        1188,
+        1211,
         1293
       ],
       "custom": [
@@ -871,7 +871,7 @@
       ],
       "sha256": [
         [
-          "048d1c5159f4a589512472abb80f092cc583bd57a62a300437267aeae0e8256f"
+          "a065009bb0a287ab7f33a7a5bee97c8f184f86a20cc84ba322a81e72a271e865"
         ],
         "79b0d6ac9646e53c060141b7b58ec75a13556f2b4ed7fe807e44b0b704d6f5e9"
       ]
@@ -998,11 +998,11 @@
     },
     "custom_types": {
       "full": [
-        625,
+        727,
         1164
       ],
       "core": [
-        311,
+        413,
         652
       ],
       "custom": [
@@ -1015,7 +1015,7 @@
       ],
       "sha256": [
         [
-          "6801e8f605234bf42e855b37ee30e32796dd6c64220cd07d04fa6962ee82f344"
+          "e390ba8d6d7041fa138df3622dd5e2969193e33af2c237147f645f9dcbb157c3"
         ],
         "416dd35a0126d7ec046ddae08f0cad3ae9b35d89684d14f957a4aedd80dbb361"
       ]
@@ -1190,11 +1190,11 @@
     },
     "groth16_verifier/contracts/bls12_381_verifier": {
       "full": [
-        1553,
+        1610,
         4935
       ],
       "core": [
-        1023,
+        1080,
         4170
       ],
       "custom": [
@@ -1207,18 +1207,18 @@
       ],
       "sha256": [
         [
-          "e0d8a61365284d28fc7783bd8882e3f55d4a975e9a3b9d401c905b0f35ebc923"
+          "981ed9aaca1b9786eae8a491f48bb9c8868dd0a14233b474e089e8b99228377e"
         ],
         "c73a1f386451a3c8f424aafeba53c69f72787830c76c720b36182a3a7606a75e"
       ]
     },
     "groth16_verifier/contracts/bn254_verifier": {
       "full": [
-        1535,
+        1592,
         3830
       ],
       "core": [
-        1005,
+        1062,
         3065
       ],
       "custom": [
@@ -1231,7 +1231,7 @@
       ],
       "sha256": [
         [
-          "b492f76832ec48ebcbcf9cce30e048b5b6f639d124e0314f4ef352c4891b0361"
+          "0f248875f501ca4207f3c33ad5b5098953f13a712523c118de20910dcaff9b57"
         ],
         "7ad409a43834df72386a94f0f82a2f0a198c1867d39fa668d412045bd5634df7"
       ]
@@ -1262,11 +1262,11 @@
     },
     "import_ark_bn254": {
       "full": [
-        1020,
+        1034,
         44911
       ],
       "core": [
-        826,
+        840,
         44519
       ],
       "custom": [
@@ -1279,7 +1279,7 @@
       ],
       "sha256": [
         [
-          "a3e1f53323ff06e82abb04ca127bca9c508799d27dca9d204faebbacba3daac1"
+          "dd542766735cca5af66213cdb32324c52cf4f52a7c539826baec9fd463f30702"
         ],
         "c2b7697645b13ffc6bdf2ac3e8774984e2a08fa2e5f9a03f9705fb0eaa982bea"
       ]
@@ -1430,11 +1430,11 @@
     },
     "mint-lock": {
       "full": [
-        2761,
+        2861,
         4565
       ],
       "core": [
-        1579,
+        1679,
         3185
       ],
       "custom": [
@@ -1447,7 +1447,7 @@
       ],
       "sha256": [
         [
-          "9c627cf8e36c15b1cdfc8a7ca3b48024e2761db475487472b39baa7cd5ace584"
+          "5b0a20b9681234d01e4c13749cacb32daea28cd66c3462d5fdd51848cd96504f"
         ],
         "2ea71ac3033244322ef1f64a3d73a66f47352bbd25296759a1981d190ebf5e11"
       ]
@@ -1502,11 +1502,11 @@
     },
     "multisig_1_of_n_account/contract": {
       "full": [
-        3149,
+        3163,
         3798
       ],
       "core": [
-        479,
+        493,
         930
       ],
       "custom": [
@@ -1519,18 +1519,18 @@
       ],
       "sha256": [
         [
-          "1469a3923d42a3cf2a4fed21f617949e2126904c9acd4cc7e38fa7b38b8f8fb6"
+          "8b8e79c396c0b8fefbacc1240eb7c311bd5892bb424849a424c58617b2216be6"
         ],
         "ea3d28cb5455a1c0a8764833b1519a569f0e38d952694862851e126f2d42cf92"
       ]
     },
     "other_custom_types": {
       "full": [
-        5900,
+        5944,
         10181
       ],
       "core": [
-        2746,
+        2790,
         6829
       ],
       "custom": [
@@ -1543,7 +1543,7 @@
       ],
       "sha256": [
         [
-          "a639b42b2b3ecc255f332efb4fd6907a9b8398c70acfe55b2ee9b15147605b57"
+          "c2f3941d188234626d76f18fb1fa362b6b7adee04f75c0c0e39935217e2173e5"
         ],
         "cd1578bdd5d00a9d8d09f5906cccb3c4d8c19bc2be86ac551eba3875b3c1da1c"
       ]
@@ -1622,11 +1622,11 @@
     },
     "single_offer": {
       "full": [
-        3039,
+        3049,
         4404
       ],
       "core": [
-        2393,
+        2403,
         3560
       ],
       "custom": [
@@ -1639,7 +1639,7 @@
       ],
       "sha256": [
         [
-          "645aea57ae94b5cc8d0f5f9e558249b1e19226bd1cd65e9ff316b72116704b5e"
+          "5bf82f8ca9cf62e31cd475fe01efeba7fe92fdf5aa8e41c1946fa3354dd52bb9"
         ],
         "05529b6dcaa4374cac4cf5ac98e981ece0c6bf3bfb62b78896b0fde63d183e54"
       ]
@@ -1670,11 +1670,11 @@
     },
     "token": {
       "full": [
-        4517,
+        4566,
         6788
       ],
       "core": [
-        2987,
+        3036,
         5060
       ],
       "custom": [
@@ -1687,7 +1687,7 @@
       ],
       "sha256": [
         [
-          "2b930a1eb9303745828e60bf95e4487930f2d3ef4dc2661b0156a0da4bba545f"
+          "84521f9e2a7ae99b9ce7d00d371e388b1227ae04fe974e158a86d3388e14b47f"
         ],
         "d111cdc0c1a6e16278f8b97d58b5d00560d305420020b48ac8d27730c2e1575a"
       ]
@@ -1814,11 +1814,11 @@
     },
     "examples/confidential/allowlist-policy": {
       "full": [
-        13861,
+        13814,
         17057
       ],
       "core": [
-        4107,
+        4060,
         7068
       ],
       "custom": [
@@ -1831,18 +1831,18 @@
       ],
       "sha256": [
         [
-          "177599cebf0674ca4fc863a40e5f30cd8b402834a4a6cd759dc2f389ff4cbbd5"
+          "647e40623bc261754d7703f3ef1939a0d510183402a9ab843488b17218daf7da"
         ],
         "9ac60e26cd138ad2ce53adbdc7694ab79a3ecfde499919ace9ac9fc39564cf6c"
       ]
     },
     "examples/confidential/auditor": {
       "full": [
-        14453,
+        14407,
         19440
       ],
       "core": [
-        4583,
+        4537,
         9335
       ],
       "custom": [
@@ -1855,18 +1855,18 @@
       ],
       "sha256": [
         [
-          "38b4dea0867e06daccdfe254d426d25fb4bc6c7f2b1cd0d34893e79d5776d710"
+          "d6eb408339ae4bc7e3866902e3493c4969b64b61ecc8d13d2531f8e0cfd9729b"
         ],
         "243c84069b658c006d0500b156e18baa7537fbd95cfbbd51486667dd675aa901"
       ]
     },
     "examples/confidential/compliant-token": {
       "full": [
-        46796,
+        46490,
         65999
       ],
       "core": [
-        20549,
+        20243,
         39517
       ],
       "custom": [
@@ -1879,7 +1879,7 @@
       ],
       "sha256": [
         [
-          "3cc9e01120f02ca573e4189151922e1051d4afcba617b2a323952a4083735f75"
+          "7d51a4d1e8af389cfb5e8be4fbaecbc60d9a2a21c9843ca235b7d4cfee7f41dc"
         ],
         "132e11c23c901d54adfe46182fc7567a7e14849e8f0ffb902ab7947a75f724c7"
       ]
@@ -1910,11 +1910,11 @@
     },
     "examples/confidential/verifier": {
       "full": [
-        28778,
+        28730,
         39701
       ],
       "core": [
-        17308,
+        17260,
         27996
       ],
       "custom": [
@@ -1927,18 +1927,18 @@
       ],
       "sha256": [
         [
-          "5ef5d9f11f1251dcf79733219c5c7f95bda94d517cf19505c76a684efeccba97"
+          "5ab612ad3087113b0404b001ba92095b65ac23fcf4d188d8b201f71724d8c37e"
         ],
         "554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726"
       ]
     },
     "examples/fee-forwarder-permissioned": {
       "full": [
-        15995,
+        15949,
         20728
       ],
       "core": [
-        5477,
+        5431,
         9975
       ],
       "custom": [
@@ -1951,7 +1951,7 @@
       ],
       "sha256": [
         [
-          "6d322fca2785c03d605cc0fb64aac24fa6c6764de262b6f065e8b27643cf9f19"
+          "fae4e00480c8bde070ab203fdc9822de4dbbb8158cbc8d829385d13651553fcd"
         ],
         "21997de86c1f7372c60c36ce53bea78a0943f6f70474a1f3d275f50343a7bd5b"
       ]
@@ -1982,11 +1982,11 @@
     },
     "examples/fungible-allowlist": {
       "full": [
-        23972,
+        23918,
         29162
       ],
       "core": [
-        6681,
+        6627,
         11636
       ],
       "custom": [
@@ -1999,18 +1999,18 @@
       ],
       "sha256": [
         [
-          "b54718ebd525898d4f4be26409cf2c79d6f1577ac50f4bf9a3d9674d666396ad"
+          "c2f7f626d7e6a7261d37220c8463a1b86549860263b44518e8dc55312e7bf25e"
         ],
         "480aa4a547703f72f8199e2db901534242c962980a2defc38b14b0921905740f"
       ]
     },
     "examples/fungible-blocklist": {
       "full": [
-        23689,
+        23622,
         28508
       ],
       "core": [
-        6534,
+        6467,
         11118
       ],
       "custom": [
@@ -2023,18 +2023,18 @@
       ],
       "sha256": [
         [
-          "1d144c8cb63246a6ed0ed9d1fa8ad0aacc93827ed8bb540dc2389ba52985bc73"
+          "60714ca15915ef81458859efcebd82947955d8e12889dba2d9cfef5dbd50518f"
         ],
         "ce0b9b43dd6eb5757ba6a149d1bc4dec9e3e329aea12521ed74e46edff9d07db"
       ]
     },
     "examples/fungible-capped": {
       "full": [
-        9500,
+        9570,
         12008
       ],
       "core": [
-        2754,
+        2824,
         5027
       ],
       "custom": [
@@ -2047,18 +2047,18 @@
       ],
       "sha256": [
         [
-          "dce834283117dc21aea038a40cf85bfb8d42c33d839d826edf3e38638e73d58c"
+          "eaa40fa3c26ba831480f463340954b160760c920583ef40fb2d3564b90a4f7b6"
         ],
         "8cca422615e11a8ce7c7edd2def2f7a7b183d61b1efe69a5ac21227c97c65bb5"
       ]
     },
     "examples/fungible-governor/governor": {
       "full": [
-        21137,
+        21192,
         26159
       ],
       "core": [
-        5799,
+        5854,
         10586
       ],
       "custom": [
@@ -2071,18 +2071,18 @@
       ],
       "sha256": [
         [
-          "47a4e012ebb2177aef3d4ee9224c5a242a70837566349a7049b8603dad37a1ae"
+          "86bcb7fc113abf2f18d9fa03b26f30628cf635e2f8ce179e996fc3713aa23c45"
         ],
         "992f199a6e243edf0cd9f82c5ec494cc6e5e838e1be2504169c4a7c82de0f32c"
       ]
     },
     "examples/fungible-governor/token": {
       "full": [
-        20063,
+        20206,
         23623
       ],
       "core": [
-        6721,
+        6864,
         10046
       ],
       "custom": [
@@ -2095,18 +2095,18 @@
       ],
       "sha256": [
         [
-          "9982e7942c7cff0ad0eb077fe22d950951c84f7b78b2f9a62918dfdc2ee9cb98"
+          "54d1f360d5b252c82dd1906cd59d9bf6d1ddfbd530606e6d5ddaa84c19378b13"
         ],
         "31797e2a21f3513971872fc2c7135c7d478eca511b4a5757560463b34f371797"
       ]
     },
     "examples/fungible-governor-timelock/governor": {
       "full": [
-        20948,
+        21003,
         27003
       ],
       "core": [
-        5822,
+        5877,
         11642
       ],
       "custom": [
@@ -2119,18 +2119,18 @@
       ],
       "sha256": [
         [
-          "5f13e562c7fe17cc7475093bc1c186f9bf19fcc35c8c8cb82dae49ace6d629af"
+          "91d7e3b094f98f9a9571dae660c0a8346784e4ab1b1db5a4e10c89cfca34bfb3"
         ],
         "824ccb0a0f053f735f964c06f5545c9d32963cf5149fc1255df21385bfa5b5c2"
       ]
     },
     "examples/fungible-governor-timelock/token": {
       "full": [
-        20063,
+        20206,
         23623
       ],
       "core": [
-        6721,
+        6864,
         10046
       ],
       "custom": [
@@ -2143,7 +2143,7 @@
       ],
       "sha256": [
         [
-          "9982e7942c7cff0ad0eb077fe22d950951c84f7b78b2f9a62918dfdc2ee9cb98"
+          "54d1f360d5b252c82dd1906cd59d9bf6d1ddfbd530606e6d5ddaa84c19378b13"
         ],
         "31797e2a21f3513971872fc2c7135c7d478eca511b4a5757560463b34f371797"
       ]
@@ -2174,11 +2174,11 @@
     },
     "examples/fungible-pausable": {
       "full": [
-        7685,
+        7751,
         10940
       ],
       "core": [
-        3227,
+        3293,
         6247
       ],
       "custom": [
@@ -2191,18 +2191,18 @@
       ],
       "sha256": [
         [
-          "a385aee3e6c01d99bdb8cb816284b83e408df84a3fb2b0a1b419ac8c3c7f7087"
+          "7d1379d27d4a506cef69cd5b1bb8de5a3e2204b54fde87facbc2f0f34d0d9271"
         ],
         "19b33d269d1d867661cccb57b78aedc71ac26ab3d8e2c7ed80ff9bc417360bed"
       ]
     },
     "examples/fungible-vault": {
       "full": [
-        25866,
+        25944,
         34372
       ],
       "core": [
-        6855,
+        6933,
         15126
       ],
       "custom": [
@@ -2215,18 +2215,18 @@
       ],
       "sha256": [
         [
-          "778ef0e01ae25edc34573105351c4fa23d55112191fef389942436f67cf8de49"
+          "05cd95e99ae18f053c5df9fba6d91490ebbe4b1ce3f6be0935d3af80864bfd3b"
         ],
         "56235794405a8b454b1e4f2285f3dba53d6a43b5136d4450856df37e9750530c"
       ]
     },
     "examples/fungible-votes": {
       "full": [
-        21918,
+        22050,
         25796
       ],
       "core": [
-        6896,
+        7028,
         10539
       ],
       "custom": [
@@ -2239,7 +2239,7 @@
       ],
       "sha256": [
         [
-          "bb1cdd77d2586a3e55fc469940b05cc6312610b896895a19e510c7ccdf2c5c34"
+          "a6e39ca9de78eda5b92806c7280ef8fe121b48ac7d70b2db1aa782987124e4ba"
         ],
         "f3bcba5811775ba49ab665b1354152d58bd7265e99c39cfebcdf2490f08a6737"
       ]
@@ -2270,11 +2270,11 @@
     },
     "examples/multisig-smart-account/account": {
       "full": [
-        34495,
+        34812,
         47601
       ],
       "core": [
-        12308,
+        12625,
         25179
       ],
       "custom": [
@@ -2287,7 +2287,7 @@
       ],
       "sha256": [
         [
-          "230cd51a2dc5ae005943401acb000cdafd91c81c6903337bd185125c752ebffa"
+          "1c1a5a92e2f94c9543b6dcfc3fb52a7bda3e2476f074f6f0825ea0009600ff7b"
         ],
         "7fc5e8340f2e788f1d3c8935e18a34e9a92e03bc55aefd373877a6f71971b9e1"
       ]
@@ -2342,11 +2342,11 @@
     },
     "examples/multisig-smart-account/spending-limit-policy": {
       "full": [
-        13933,
+        13937,
         16423
       ],
       "core": [
-        5399,
+        5403,
         7654
       ],
       "custom": [
@@ -2359,18 +2359,18 @@
       ],
       "sha256": [
         [
-          "51480f20264d2eb838ab78bed46fe3b271eee02672fb5f686dff9928173016d4"
+          "083658435057ffdf3a45f5ffbae6940d7321aeac1fc8df797ebaf4f52b5fe0b0"
         ],
         "7ac7b7fb44ca804e2d33d44cbabaed3103bc7f5aac0cb6ffc0d443935699a51e"
       ]
     },
     "examples/multisig-smart-account/threshold-policy": {
       "full": [
-        10364,
+        10365,
         13613
       ],
       "core": [
-        3058,
+        3059,
         6072
       ],
       "custom": [
@@ -2383,18 +2383,18 @@
       ],
       "sha256": [
         [
-          "e81ac449d9eb158ec5ab13dacd68fa142cd5605febd82b05964ba134297d5a7e"
+          "4875d5db85d7a8cb7b057dc16338f6c5890c7fcf3f1f0a2663d05833f72d50fb"
         ],
         "eca2601bf0beacf279456a00b542b30228f043bff3f8f0ae82b176ef13a86df5"
       ]
     },
     "examples/multisig-smart-account/webauthn-verifier": {
       "full": [
-        6726,
+        6706,
         12290
       ],
       "core": [
-        4456,
+        4436,
         9785
       ],
       "custom": [
@@ -2407,18 +2407,18 @@
       ],
       "sha256": [
         [
-          "1c1c488147a4b3b25033bcc80d5f273c954056fc00f6c979f997d369ecbc7ca9"
+          "a099d5fc34961b549a489bb2355ff02f98825c9059aa440a4078331fbab597d2"
         ],
         "36d5e67ed9b19dd64e1d1e6f58ebd66d5b73742daa15b46f56354cc3551bd210"
       ]
     },
     "examples/multisig-smart-account/weighted-threshold-policy": {
       "full": [
-        11905,
+        11993,
         16289
       ],
       "core": [
-        4287,
+        4375,
         8436
       ],
       "custom": [
@@ -2431,18 +2431,18 @@
       ],
       "sha256": [
         [
-          "6cf1cbaf0223424d13b21ec6d082213a9b979b374ab00d2f93dd95cf0a4aacf6"
+          "02fe82e1d950078867f11ebcade38191256d659406e1039cc224c8955f1018b7"
         ],
         "d89f507577887adea1adf472bafa7a34a876ecf491bb8b36a159233bd4a94190"
       ]
     },
     "examples/nft-access-control": {
       "full": [
-        23530,
+        23511,
         28773
       ],
       "core": [
-        6815,
+        6796,
         11823
       ],
       "custom": [
@@ -2455,18 +2455,18 @@
       ],
       "sha256": [
         [
-          "281ce81dc38d91e7af47843b2d010077a8a96a944689b6025be1492a1514e48b"
+          "3840cc246cec43402cc8d4b43f86cee0dd1be6d7f4e8e04435a83cd6e95bf78f"
         ],
         "07159d769eab1bd81482fbf5f0fd8252fd4651cd0238f9b2f8ab3b2cc69184bd"
       ]
     },
     "examples/nft-consecutive": {
       "full": [
-        9984,
+        10037,
         12835
       ],
       "core": [
-        5158,
+        5211,
         7774
       ],
       "custom": [
@@ -2479,18 +2479,18 @@
       ],
       "sha256": [
         [
-          "5152f6cda09e7831509189c580d5b2312c11044e236d47ef001cbba1f88fa460"
+          "01326f2352af1ea78b241f56bee843bfe4f9dacff0e36754bf3f031e77d8681a"
         ],
         "16d79ad2ecb4f62b99f00ace033934bcf084d934757d1819b4c6602666efafa8"
       ]
     },
     "examples/nft-enumerable": {
       "full": [
-        15246,
+        15299,
         18983
       ],
       "core": [
-        4288,
+        4341,
         7790
       ],
       "custom": [
@@ -2503,18 +2503,18 @@
       ],
       "sha256": [
         [
-          "7d35393f33ef607b5f3cd62ea390235f208a278eeaa27bcfd0bf38b8eb9a685c"
+          "e9008e06898889cebc80d541a80965d94f45ee30443ccdf253805599fad3e10c"
         ],
         "f4447920dc98c7506892bbf3dbd8fd6a9bdc62ccaae7729e91e652ed6eeef909"
       ]
     },
     "examples/nft-royalties": {
       "full": [
-        25922,
+        25897,
         31580
       ],
       "core": [
-        8311,
+        8286,
         13734
       ],
       "custom": [
@@ -2527,18 +2527,18 @@
       ],
       "sha256": [
         [
-          "f7077b86129f74d123653362689f72fb2aae789edb22cc22db712da91c8ce39d"
+          "bdc4abeaf7dc1da49724b1467c300f7aedd95416d71625706d571fb96dc8dd84"
         ],
         "20721652775792d45dbcc5b7f571ca2fa386129150b1c1c37f14893b5050fc2b"
       ]
     },
     "examples/nft-sequential-minting": {
       "full": [
-        12644,
+        12697,
         15870
       ],
       "core": [
-        3194,
+        3247,
         6185
       ],
       "custom": [
@@ -2551,18 +2551,18 @@
       ],
       "sha256": [
         [
-          "1999142259500bae968cddd7ec1b4995bf2fa90ad4e42a810897528c6dae9314"
+          "fae0ee1a2b4ee0205a84bf80c58a5560bb76e726a76e800324698a62df7fabc1"
         ],
         "c84c772ea9f7b69a5083082a02882930993f4300e90d783f041db8cd7dd7ebfb"
       ]
     },
     "examples/ownable": {
       "full": [
-        4412,
+        4465,
         5715
       ],
       "core": [
-        1482,
+        1535,
         2550
       ],
       "custom": [
@@ -2575,7 +2575,7 @@
       ],
       "sha256": [
         [
-          "1698ccde0cd1422c218a4db05e27b4ebe96171d09d233b53012b5b7c52acc190"
+          "9c4a630661d245b629cb2f0ac83471cb9f50aca279acc120859f467ba01a8426"
         ],
         "13ccfbd2ceb61954683252fe6d4596ee82106bfec8aeb2e297865f3ec14f9002"
       ]
@@ -2606,11 +2606,11 @@
     },
     "examples/rwa/claim-issuer": {
       "full": [
-        8263,
+        8297,
         13439
       ],
       "core": [
-        3633,
+        3667,
         8574
       ],
       "custom": [
@@ -2623,18 +2623,18 @@
       ],
       "sha256": [
         [
-          "7bb69ae22bdeeb030363666a00c886b943cba3ca7fd5626cf97200032db2d0cf"
+          "3d812c0147842a74cf6d1c51741bd549840d91946c988f1076291f02b787b205"
         ],
         "e43a0e93cac86f04dad1a60de0dc3c694f04fbde2a3d777cc0594d901c156c5e"
       ]
     },
     "examples/rwa/claim-topics-and-issuers": {
       "full": [
-        18747,
+        18730,
         24042
       ],
       "core": [
-        6365,
+        6348,
         11425
       ],
       "custom": [
@@ -2647,18 +2647,18 @@
       ],
       "sha256": [
         [
-          "0ff81a70bc24153937e372ad53f57bff5aa0964f25856753a4c420e176122e66"
+          "8eccceaaa4f9cc71a46a85b5dda3014c16421a7ff8d5eb0a9b4df704bbdfcb26"
         ],
         "40893bf8f6220f74ffe16844886f5d0ba07e716f94ea11fad75625f3fee7c765"
       ]
     },
     "examples/rwa/compliance": {
       "full": [
-        23697,
+        23663,
         30223
       ],
       "core": [
-        6766,
+        6732,
         13057
       ],
       "custom": [
@@ -2671,18 +2671,18 @@
       ],
       "sha256": [
         [
-          "fdbc4bbc9b4ebd303b56dfdb1f90f3fe614f6e6819f396844f976dbeae463745"
+          "1c821a440314f2926302d6d4c111f5fe386aa2cdabd13563da3424f1fb2ed0ca"
         ],
         "397f727a7618534d45efa78356662d02d2e708e53058b13e42ddae59f0341cbc"
       ]
     },
     "examples/rwa/compliance-country-allow": {
       "full": [
-        24024,
+        23992,
         28228
       ],
       "core": [
-        8770,
+        8738,
         12739
       ],
       "custom": [
@@ -2695,18 +2695,18 @@
       ],
       "sha256": [
         [
-          "b31d002f6551bb14b51bc626977cf344163333dd8f464f84d7a984513a435b30"
+          "66c93dea7524658a585282c87efd7a1f32dcd38a0ffa1e0043c96c3aa34c3ce8"
         ],
         "8cee4cc682531409f18463f12be147a58ea6ec1641619a346f27ae0a01913c35"
       ]
     },
     "examples/rwa/compliance-country-restrict": {
       "full": [
-        24099,
+        24057,
         28296
       ],
       "core": [
-        8801,
+        8759,
         12763
       ],
       "custom": [
@@ -2719,18 +2719,18 @@
       ],
       "sha256": [
         [
-          "7a0a3683ecc4ce51662bfc6de0f94a9bd56621611057eee60d855ac6fc5e4624"
+          "f01cc14df8beb9cdeacb6c01954ffc64c9c5b6c22626a668a4bb0b9e191bd861"
         ],
         "4ccc195a61a75bebd7dbf9a52cb13f0f6226c0c6b27ff9d64011e57125ca2981"
       ]
     },
     "examples/rwa/compliance-initial-lockup-period": {
       "full": [
-        25377,
+        25325,
         30248
       ],
       "core": [
-        8522,
+        8470,
         13158
       ],
       "custom": [
@@ -2743,18 +2743,18 @@
       ],
       "sha256": [
         [
-          "b4453f5513ec3eb0746cc2ec1e1209d91f266ec469c28d9c5b27ebc409fe3cc2"
+          "5810cd009a6bbde6c0a51eb5f37b1afd3330653502fcfa5279a9756fd45acbf9"
         ],
         "b585bbeb27b4394f39379e2e2a2618522ee7dc13dd55aab26e346529b2409fb5"
       ]
     },
     "examples/rwa/compliance-max-balance": {
       "full": [
-        23044,
+        22969,
         27585
       ],
       "core": [
-        7170,
+        7095,
         11476
       ],
       "custom": [
@@ -2767,18 +2767,18 @@
       ],
       "sha256": [
         [
-          "bb7a3e03ae4b5b9f0f6fab4ef26018c65ddeb5234f6c85c703a29bdccc5f400c"
+          "1bc4bb0059878c4fae72609030a64f1b64b184bc7b5ffdc157df652a06165a61"
         ],
         "f69048fde43ea63ba35095d8250a2a2daa390c8a6397d8b0966d78aa3dd8fe9c"
       ]
     },
     "examples/rwa/compliance-supply-limit": {
       "full": [
-        21515,
+        21406,
         25561
       ],
       "core": [
-        6029,
+        5920,
         9840
       ],
       "custom": [
@@ -2791,18 +2791,18 @@
       ],
       "sha256": [
         [
-          "f4b161691fd32b7523b77573b267d52f8288c8c115441d414b1f0a9f32ed0d0b"
+          "d033ecf638d79302d287d000075264de34fb5f8c20a794990ee9fc988ffc36f0"
         ],
         "df4a6d3315e3907e33289f2dc45196179236229287e2e52ed6d9f9840f964a86"
       ]
     },
     "examples/rwa/compliance-time-transfers-limits": {
       "full": [
-        24652,
+        24729,
         28582
       ],
       "core": [
-        7993,
+        8070,
         11688
       ],
       "custom": [
@@ -2815,18 +2815,18 @@
       ],
       "sha256": [
         [
-          "fc7e3a71a1209a54b22b319ee513fca6e919e055c6951298cc4accbbc4ab169c"
+          "08f1363808655c8f6246e20f8c6094a0a85740776aae3ebbf102bbce3f6caf68"
         ],
         "94170e02ba20dd31370e9eb3464874e2d08eb5cae9f1df661772c1af520da8bf"
       ]
     },
     "examples/rwa/compliance-transfer-allow": {
       "full": [
-        20855,
+        20781,
         24575
       ],
       "core": [
-        5773,
+        5699,
         9258
       ],
       "custom": [
@@ -2839,18 +2839,18 @@
       ],
       "sha256": [
         [
-          "4a8246fd6d3890350f17a4e1b850d06d617da0971ef27c02a43e27920f6d2eae"
+          "952d7302ab71fe94e6333a14f108826056f11bc833d016d0fa541dc06da93931"
         ],
         "dc442a4cfb10d3194a508c62b8c5d76d140ba837d74417d91cb418ff64948b4d"
       ]
     },
     "examples/rwa/identity": {
       "full": [
-        7355,
+        7191,
         10589
       ],
       "core": [
-        2785,
+        2621,
         5784
       ],
       "custom": [
@@ -2863,7 +2863,7 @@
       ],
       "sha256": [
         [
-          "c33adcb5ae8438702f90a0e6d63200ec733f254f7f9003c1b73ab8dcef70ba9d"
+          "5e1ce1ab154625e5a58f2925978c09ce3cb80b6d6d2e338bde05d080d3aa76ce"
         ],
         "7b584752c3f7e45bf203cbb48caf9bd5aa93ff21a55f53ed77ba7bc8574108bf"
       ]
@@ -2894,11 +2894,11 @@
     },
     "examples/rwa/identity-verifier": {
       "full": [
-        16534,
+        16390,
         19621
       ],
       "core": [
-        5768,
+        5624,
         8620
       ],
       "custom": [
@@ -2911,18 +2911,18 @@
       ],
       "sha256": [
         [
-          "98c982c1149ca1f6793f047f545361bf5d6a01cc6aee4cef0e9625f75c852627"
+          "759acd2e800ff316a606790e58bc5f6fe195cdddaf96ecf46ef9248924b8009b"
         ],
         "fbe9555f047195322277a60da34e2ab0b517f544b56c6df5af7cca5c0a2a9c5f"
       ]
     },
     "examples/rwa/token": {
       "full": [
-        33159,
+        33046,
         41575
       ],
       "core": [
-        11116,
+        11003,
         19297
       ],
       "custom": [
@@ -2935,18 +2935,18 @@
       ],
       "sha256": [
         [
-          "281e880331541bf9449c3acf6d185242f1f3811022828b144aa1ad1f76c1d528"
+          "9443c0724dfca92ff86fd0354bf3d78d80ac997f50c5c8206c142afa23856769"
         ],
         "a0750dc60081917ce5bd8fce004a9c11cea109c89ce683ba77be2b9382f4a5de"
       ]
     },
     "examples/sac-admin-generic": {
       "full": [
-        7979,
+        7992,
         10155
       ],
       "core": [
-        3421,
+        3434,
         5362
       ],
       "custom": [
@@ -2959,18 +2959,18 @@
       ],
       "sha256": [
         [
-          "0a22c771f47fbbc77e7d379ccdf91fd5e7bb48812231a20f0f3a94c716deddfb"
+          "9f0ee686c0e4559e46c7f1a3fadd5f35cc51b9ef9ad8524e6b7af562ac8c0fe9"
         ],
         "9b0bb5db46eec12d8a36d30f498418bfd4b370ac41cc853469bc7d02fccc42eb"
       ]
     },
     "examples/sac-admin-wrapper": {
       "full": [
-        14451,
+        14405,
         18005
       ],
       "core": [
-        4173,
+        4127,
         7492
       ],
       "custom": [
@@ -2983,18 +2983,18 @@
       ],
       "sha256": [
         [
-          "a1c6b3d57dc0ea69bde6ab699503a8f05cd70807c7604cebbf85278299256b2f"
+          "aaabcd066cad7e7a3625c37a720a51842b6a4b15d5e34e9d116c38b307ca6c93"
         ],
         "86687fa584ee50ed4ea5f729651cac729e37bc1e6643ae11eb06c8cea759dedb"
       ]
     },
     "examples/timelock-controller": {
       "full": [
-        23952,
+        23922,
         29162
       ],
       "core": [
-        7517,
+        7487,
         12492
       ],
       "custom": [
@@ -3007,18 +3007,18 @@
       ],
       "sha256": [
         [
-          "f95afcb084039e1f9a1b8142a951215fd17af24e390f5dc95f04f144a852050b"
+          "155ea641b085efa602e16530192ab841d2b9dad0bd4ef4cd57969f280b66388a"
         ],
         "d9cea47b89be53c311f1a9e941c456a8e0ef910b296fb0d51a56ff5ee8f7e747"
       ]
     },
     "examples/upgradeable/lazy-v1": {
       "full": [
-        12715,
+        12688,
         15884
       ],
       "core": [
-        4037,
+        4010,
         6971
       ],
       "custom": [
@@ -3031,18 +3031,18 @@
       ],
       "sha256": [
         [
-          "09651bbb83af6c243428874efe4e653bb3d48bfbab4a0267191834e99bd3dfda"
+          "f3bc7ac591a6c9e9a3aa439b1d32b70046b44323a4bd06252b8bd4cc04dd470a"
         ],
         "106ae6755d05e64a230e6fd5ce59d6052ae6f642daa0bed194936c55c759ebab"
       ]
     },
     "examples/upgradeable/lazy-v2": {
       "full": [
-        12680,
+        12660,
         16409
       ],
       "core": [
-        3714,
+        3694,
         7208
       ],
       "custom": [
@@ -3055,7 +3055,7 @@
       ],
       "sha256": [
         [
-          "048fd46d963b6662b27d81ff79896121710779e17ac87db62fd7208b011843e3"
+          "2abbf61f7c7a53149518214d818142b8c9d1d1984e7f2448597403460b0b0a47"
         ],
         "c8b5598b514f5d505cbde298554aa7f81485281e998effe19d3d7faeccb91307"
       ]
@@ -3086,11 +3086,11 @@
     },
     "examples/upgradeable/v1": {
       "full": [
-        18561,
+        18500,
         23425
       ],
       "core": [
-        6371,
+        6310,
         11000
       ],
       "custom": [
@@ -3103,18 +3103,18 @@
       ],
       "sha256": [
         [
-          "dbd71966c65f11784e502ed4724dc977e23906f5e40fc2acec133fc4f82f5bd7"
+          "0b4a6fdfaae12d94bd3afa8756441200e7b4b088db9c46f75026f29b435e77cb"
         ],
         "cf0b200c7e4bdef1e77285799a160cb92c6ddce2adc94f00085821975d7af7fc"
       ]
     },
     "examples/upgradeable/v2": {
       "full": [
-        22960,
+        22906,
         28429
       ],
       "core": [
-        5865,
+        5811,
         11099
       ],
       "custom": [
@@ -3127,18 +3127,18 @@
       ],
       "sha256": [
         [
-          "bba77863dd88f6b401d8af20fc4a8f5504f1f0adbf3f36c5bc793625bdde94ef"
+          "59c19861b72280c74ee197349162d67fcd228fede364f9baab2d976ee5ccef67"
         ],
         "c0e63b07ecd0afdbaac5e8e8f8e5b8fb2032a1ed2fdbaf84f81f0a31bf190781"
       ]
     },
     "blend/backstop": {
       "full": [
-        16666,
+        16742,
         30772
       ],
       "core": [
-        12740,
+        12816,
         26652
       ],
       "custom": [
@@ -3151,18 +3151,18 @@
       ],
       "sha256": [
         [
-          "2014521b51afa5c64f44e5200e35550507a9c981e2b626a93c942b8cd694cd20"
+          "3785536fb7c3ed6850cbe22503aa753431ba5c8d5e65dc836d38e838304993fd"
         ],
         "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2"
       ]
     },
     "blend/factory": {
       "full": [
-        2147,
+        2231,
         3230
       ],
       "core": [
-        1185,
+        1269,
         2074
       ],
       "custom": [
@@ -3175,18 +3175,18 @@
       ],
       "sha256": [
         [
-          "280cbdbe906adc43118c9ce2663d9227e8d015aa6565db3148f063900b4e62b9"
+          "7076c3762df92307eec28efe78bda809eb238ef4a2b6513969fdf961b2451366"
         ],
         "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9"
       ]
     },
     "blend/pool": {
       "full": [
-        39767,
+        39809,
         57328
       ],
       "core": [
-        32233,
+        32275,
         49600
       ],
       "custom": [
@@ -3199,7 +3199,7 @@
       ],
       "sha256": [
         [
-          "833350fb94d379041bce92a170256ad52aa9bea13b8a98faa40f47a9aa229ba9"
+          "48dabc73c7934cfddcb0761318b458faa99d315ac076c6ef84a963cd307cb71c"
         ],
         "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e"
       ]
@@ -3609,1629 +3609,1629 @@
   },
   "blendCpu": {
     "blend/factory #0 is_pool": [
-      228590,
+      235076,
       388446
     ],
     "blend/factory #1 deploy (rejected)": [
-      217920,
+      224406,
       372044
     ],
     "blend/factory #2 deploy (rejected)": [
-      239484,
+      245970,
       405766
     ],
     "blend/factory #3 deploy (rejected)": [
-      239055,
+      245541,
       405337
     ],
     "blend/factory #4 deploy (rejected)": [
-      239417,
+      245903,
       405699
     ],
     "blend/factory #5 deploy (rejected)": [
-      240067,
+      246553,
       406349
     ],
     "blend/factory #6 deploy": [
-      1584289,
+      1592985,
       1754215
     ],
     "blend/factory #7 is_pool": [
-      236669,
+      243155,
       402732
     ],
     "blend/factory #8 deploy (rejected)": [
-      301898,
+      310594,
       459549
     ],
     "blend/factory #9 deploy": [
-      1593549,
+      1602245,
       1764988
     ],
     "blend/factory #10 is_pool": [
-      236644,
+      243130,
       402707
     ],
     "blend/factory #11 deploy (rejected)": [
-      305275,
+      313971,
       464439
     ],
     "blend/pool #0 get_config": [
-      386227,
+      392172,
       631721
     ],
     "blend/pool #1 get_admin": [
-      370768,
+      370830,
       618619
     ],
     "blend/pool #2 accept_admin (rejected)": [
-      384926,
+      384988,
       633641
     ],
     "blend/pool #3 propose_admin": [
-      419207,
+      419269,
       673626
     ],
     "blend/pool #4 accept_admin": [
-      434905,
+      434967,
       693416
     ],
     "blend/pool #5 get_admin": [
-      370986,
+      371048,
       618837
     ],
     "blend/pool #6 update_pool (rejected)": [
-      436539,
+      442484,
       676965
     ],
     "blend/pool #7 update_pool": [
-      471304,
+      477249,
       715143
     ],
     "blend/pool #8 get_config": [
-      386495,
+      392440,
       631989
     ],
     "blend/pool #9 get_positions": [
-      387606,
+      387668,
       636608
     ],
     "blend/pool #10 get_reserve_list": [
-      366760,
+      366822,
       613734
     ],
     "blend/pool #11 queue_set_reserve (rejected)": [
-      422841,
+      457678,
       682768
     ],
     "blend/pool #12 queue_set_reserve": [
-      488597,
+      529317,
       786529
     ],
     "blend/pool #13 queue_set_reserve (rejected)": [
-      421281,
+      456118,
       680352
     ],
     "blend/pool #14 cancel_set_reserve": [
-      421792,
+      421854,
       678731
     ],
     "blend/pool #15 queue_set_reserve": [
-      487966,
+      528686,
       785898
     ],
     "blend/pool #16 set_reserve": [
-      567130,
+      578875,
       863127
     ],
     "blend/pool #17 get_reserve": [
-      444661,
+      462203,
       769866
     ],
     "blend/pool #18 get_reserve_list": [
-      374046,
+      374108,
       622809
     ],
     "blend/pool #19 queue_set_reserve": [
-      535847,
+      588250,
       838022
     ],
     "blend/pool #20 set_reserve": [
-      649750,
+      678975,
       1027310
     ],
     "blend/pool #21 get_reserve": [
-      442467,
+      460009,
       767672
     ],
     "blend/pool #22 get_reserve_list": [
-      372122,
+      372184,
       620885
     ],
     "blend/pool #23 submit (rejected)": [
-      483584,
+      486124,
       713574
     ],
     "blend/pool #24 update_status (rejected)": [
-      431754,
+      429729,
       687554
     ],
     "blend/pool #25 set_status": [
-      519291,
+      517266,
       755104
     ],
     "blend/pool #26 update_status": [
-      495832,
+      493807,
       727375
     ],
     "blend/pool #27 submit (rejected)": [
-      456778,
+      453435,
       713338
     ],
     "blend/pool #28 submit (rejected)": [
-      580184,
+      600204,
       873637
     ],
     "blend/pool #29 submit (rejected)": [
-      623170,
+      643190,
       921354
     ],
     "blend/pool #30 submit": [
-      1184474,
+      1247815,
       1516970
     ],
     "blend/pool #31 submit (rejected)": [
-      807873,
+      854585,
       1127196
     ],
     "blend/pool #32 submit (rejected)": [
-      959786,
+      1029852,
       1316818
     ],
     "blend/pool #33 submit": [
-      1271831,
+      1359377,
       1690116
     ],
     "blend/pool #34 get_positions": [
-      402071,
+      405462,
       665455
     ],
     "blend/pool #35 submit (rejected)": [
-      853271,
+      894091,
       1229384
     ],
     "blend/pool #36 get_reserve": [
-      535761,
+      559186,
       869680
     ],
     "blend/pool #37 submit": [
-      1260417,
+      1301238,
       1678156
     ],
     "blend/pool #38 submit": [
-      1133238,
+      1182259,
       1583194
     ],
     "blend/pool #39 get_positions": [
-      402094,
+      405485,
       665478
     ],
     "blend/pool #40 submit_with_allowance": [
-      1240473,
+      1295377,
       1654218
     ],
     "blend/pool #41 gulp": [
-      600306,
+      623731,
       899536
     ],
     "blend/pool #42 bad_debt (rejected)": [
-      447212,
+      450603,
       729647
     ],
     "blend/pool #43 del_auction (rejected)": [
-      390957,
+      390739,
       644304
     ],
     "blend/pool #44 submit (rejected)": [
-      521040,
+      526909,
       800072
     ],
     "blend/pool #45 flash_loan": [
-      1670873,
+      1746654,
       2066997
     ],
     "blend/pool #46 get_reserve_emissions": [
-      370560,
+      370622,
       623791
     ],
     "blend/pool #47 get_user_emissions": [
-      385389,
+      385451,
       637844
     ],
     "blend/pool #48 claim (rejected)": [
-      464152,
+      467543,
       726333
     ],
     "blend/pool #49 claim": [
-      565136,
+      586007,
       878864
     ],
     "blend/pool #50 set_emissions_config (rejected)": [
-      443697,
+      441362,
       691040
     ],
     "blend/pool #51 set_emissions_config": [
-      486267,
+      483437,
       738444
     ],
     "blend/pool #52 gulp_emissions": [
-      669161,
+      698386,
       959975
     ],
     "blend/pool #53 get_reserve_emissions": [
-      394340,
+      397999,
       660369
     ],
     "blend/pool #54 submit": [
-      1214629,
+      1259055,
       1636686
     ],
     "blend/pool #55 get_user_emissions": [
-      401157,
+      404259,
       673706
     ],
     "blend/pool #56 gulp_emissions": [
-      696525,
+      729347,
       1000121
     ],
     "blend/pool #57 claim": [
-      1065738,
+      1093246,
       1450817
     ],
     "blend/pool #58 claim": [
-      701528,
+      729471,
       1067302
     ],
     "blend/pool #59 get_user_emissions": [
-      402256,
+      405793,
       677047
     ],
     "blend/pool #60 new_auction (rejected)": [
-      540239,
+      549513,
       824641
     ],
     "blend/pool #61 new_auction (rejected)": [
-      626470,
+      649895,
       923700
     ],
     "blend/pool #62 gulp": [
-      630343,
+      653768,
       929677
     ],
     "blend/pool #63 new_auction": [
-      721482,
+      736928,
       1072620
     ],
     "blend/pool #64 new_auction (rejected)": [
-      433544,
+      433606,
       697795
     ],
     "blend/pool #65 get_auction": [
-      396852,
+      399096,
       650866
     ],
     "blend/pool #66 del_auction (rejected)": [
-      413092,
+      415056,
       685329
     ],
     "blend/pool #67 submit (rejected)": [
-      541629,
+      543797,
       831684
     ],
     "blend/pool #68 submit": [
-      1184344,
+      1221472,
       1630828
     ],
     "blend/pool #69 get_auction": [
-      396886,
+      399130,
       650900
     ],
     "blend/pool #70 submit": [
-      1145982,
+      1183110,
       1578458
     ],
     "blend/pool #71 get_reserve": [
-      449993,
+      467535,
       775198
     ],
     "blend/pool #72 submit": [
-      1764837,
+      1879413,
       2188934
     ],
     "blend/pool #73 queue_set_reserve": [
-      574417,
+      626820,
       876152
     ],
     "blend/pool #74 set_reserve (rejected)": [
-      432850,
+      444595,
       665935
     ],
     "blend/pool #75 set_reserve": [
-      779995,
+      815103,
       1166263
     ],
     "blend/pool #76 new_auction": [
-      1266693,
+      1387910,
       1969353
     ],
     "blend/pool #77 submit (rejected)": [
-      505528,
+      508919,
       777472
     ],
     "blend/pool #78 submit": [
-      1639919,
+      1728559,
       2135569
     ],
     "blend/pool #79 get_positions": [
-      398155,
+      401546,
       661539
     ],
     "blend/pool #80 new_auction": [
-      762258,
+      781033,
       1125240
     ],
     "blend/pool #81 submit": [
-      907247,
+      904774,
       1270151
     ],
     "blend/pool #82 queue_set_reserve": [
-      561223,
+      601943,
       858715
     ],
     "blend/pool #83 set_reserve": [
-      651082,
+      662827,
       948868
     ],
     "blend/pool #84 submit (rejected)": [
-      1225428,
+      1301648,
       1606429
     ],
     "blend/pool #85 submit": [
-      1977515,
+      2088695,
       2454195
     ],
     "blend/pool #86 get_reserve": [
-      452349,
+      469891,
       777554
     ],
     "blend/pool #87 get_reserve": [
-      450759,
+      468301,
       775964
     ],
     "blend/pool #88 get_positions": [
-      401252,
+      404643,
       664636
     ],
     "blend/pool #89 gulp": [
-      629674,
+      653099,
       932292
     ],
     "blend/pool #90 new_auction": [
-      727860,
+      743306,
       1078998
     ],
     "blend/pool #91 submit (rejected)": [
-      1477312,
+      1551020,
       1863413
     ],
     "blend/pool #92 get_auction": [
-      399328,
+      401572,
       653342
     ],
     "blend/pool #93 submit": [
-      1898465,
+      1989653,
       2343553
     ],
     "blend/pool #94 get_reserve": [
-      452401,
+      469943,
       777606
     ],
     "blend/pool #95 queue_set_reserve": [
-      592320,
+      644723,
       894055
     ],
     "blend/pool #96 set_reserve": [
-      790195,
+      825303,
       1179101
     ],
     "blend/pool #97 submit": [
-      1829628,
+      1944204,
       2249373
     ],
     "blend/pool #98 queue_set_reserve": [
-      593734,
+      646137,
       895469
     ],
     "blend/pool #99 set_reserve": [
-      790970,
+      826078,
       1181556
     ],
     "blend/pool #100 new_auction": [
-      1314487,
+      1435704,
       2000729
     ],
     "blend/pool #101 submit (rejected)": [
-      1859851,
+      1989321,
       2375341
     ],
     "blend/pool #102 get_auction": [
-      396754,
+      398998,
       650768
     ],
     "blend/pool #103 submit": [
-      2321579,
+      2468529,
       2892175
     ],
     "blend/pool #104 get_reserve": [
-      448739,
+      466281,
       773944
     ],
     "blend/pool #105 get_positions": [
-      401923,
+      405314,
       665307
     ],
     "blend/pool #106 get_config": [
-      386227,
+      392172,
       631721
     ],
     "blend/pool #107 get_admin": [
-      370768,
+      370830,
       618619
     ],
     "blend/pool #108 accept_admin (rejected)": [
-      384926,
+      384988,
       633641
     ],
     "blend/pool #109 propose_admin": [
-      419207,
+      419269,
       673626
     ],
     "blend/pool #110 accept_admin": [
-      434905,
+      434967,
       693416
     ],
     "blend/pool #111 get_admin": [
-      370986,
+      371048,
       618837
     ],
     "blend/pool #112 update_pool (rejected)": [
-      436539,
+      442484,
       676965
     ],
     "blend/pool #113 update_pool": [
-      471304,
+      477249,
       715143
     ],
     "blend/pool #114 get_config": [
-      386495,
+      392440,
       631989
     ],
     "blend/pool #115 get_positions": [
-      387606,
+      387668,
       636608
     ],
     "blend/pool #116 get_reserve_list": [
-      366760,
+      366822,
       613734
     ],
     "blend/pool #117 queue_set_reserve (rejected)": [
-      422841,
+      457678,
       682768
     ],
     "blend/pool #118 queue_set_reserve": [
-      488597,
+      529317,
       786529
     ],
     "blend/pool #119 queue_set_reserve (rejected)": [
-      421281,
+      456118,
       680352
     ],
     "blend/pool #120 cancel_set_reserve": [
-      421792,
+      421854,
       678731
     ],
     "blend/pool #121 queue_set_reserve": [
-      487966,
+      528686,
       785898
     ],
     "blend/pool #122 set_reserve": [
-      567130,
+      578875,
       863127
     ],
     "blend/pool #123 get_reserve": [
-      444661,
+      462203,
       769866
     ],
     "blend/pool #124 get_reserve_list": [
-      374046,
+      374108,
       622809
     ],
     "blend/pool #125 queue_set_reserve": [
-      535847,
+      588250,
       838022
     ],
     "blend/pool #126 set_reserve": [
-      649750,
+      678975,
       1027310
     ],
     "blend/pool #127 get_reserve": [
-      442467,
+      460009,
       767672
     ],
     "blend/pool #128 get_reserve_list": [
-      372122,
+      372184,
       620885
     ],
     "blend/pool #129 submit (rejected)": [
-      483584,
+      486124,
       713574
     ],
     "blend/pool #130 update_status (rejected)": [
-      431754,
+      429729,
       687554
     ],
     "blend/pool #131 set_status": [
-      519291,
+      517266,
       755104
     ],
     "blend/pool #132 update_status": [
-      495832,
+      493807,
       727375
     ],
     "blend/pool #133 submit (rejected)": [
-      456778,
+      453435,
       713338
     ],
     "blend/pool #134 submit (rejected)": [
-      580184,
+      600204,
       873637
     ],
     "blend/pool #135 submit (rejected)": [
-      623170,
+      643190,
       921354
     ],
     "blend/pool #136 submit": [
-      1184474,
+      1247815,
       1516970
     ],
     "blend/pool #137 submit (rejected)": [
-      807873,
+      854585,
       1127196
     ],
     "blend/pool #138 submit (rejected)": [
-      959786,
+      1029852,
       1316818
     ],
     "blend/pool #139 submit": [
-      1271831,
+      1359377,
       1690116
     ],
     "blend/pool #140 get_positions": [
-      402071,
+      405462,
       665455
     ],
     "blend/pool #141 submit (rejected)": [
-      716108,
+      747649,
       1107297
     ],
     "blend/pool #142 submit": [
-      995190,
+      1030136,
       1426797
     ],
     "blend/pool #143 submit": [
-      993474,
+      1028420,
       1423440
     ],
     "blend/pool #144 submit": [
-      1014580,
+      1055409,
       1390512
     ],
     "blend/pool #145 submit": [
-      998004,
+      1032950,
       1434886
     ],
     "blend/pool #146 submit (rejected)": [
-      715770,
+      747295,
       1085117
     ],
     "blend/pool #147 submit": [
-      985181,
+      1020119,
       1388670
     ],
     "blend/pool #148 submit": [
-      986735,
+      1021673,
       1390307
     ],
     "blend/pool #149 submit": [
-      1280753,
+      1368299,
       1697758
     ],
     "blend/pool #150 submit": [
-      1174033,
+      1208971,
       1583242
     ],
     "blend/backstop #0 backstop_token": [
-      349059,
+      348847,
       530473
     ],
     "blend/backstop #1 reward_zone": [
-      352382,
+      352170,
       531363
     ],
     "blend/backstop #2 user_balance": [
-      368214,
+      368002,
       551971
     ],
     "blend/backstop #3 deposit (rejected)": [
-      805229,
+      805257,
       990578
     ],
     "blend/backstop #4 deposit (rejected)": [
-      380835,
+      381535,
       561961
     ],
     "blend/backstop #5 deposit": [
-      1119921,
+      1120093,
       1357402
     ],
     "blend/backstop #6 deposit": [
-      732975,
+      731096,
       1004981
     ],
     "blend/backstop #7 queue_withdrawal (rejected)": [
-      455329,
+      453450,
       678256
     ],
     "blend/backstop #8 queue_withdrawal": [
-      554341,
+      551454,
       828782
     ],
     "blend/backstop #9 queue_withdrawal": [
-      558995,
+      556108,
       833436
     ],
     "blend/backstop #10 dequeue_withdrawal": [
-      576597,
+      594950,
       836993
     ],
     "blend/backstop #11 user_balance": [
-      382370,
+      382080,
       586077
     ],
     "blend/backstop #12 withdraw (rejected)": [
-      1123904,
+      1119652,
       1331768
     ],
     "blend/backstop #13 withdraw": [
-      1409313,
+      1410521,
       1657735
     ],
     "blend/backstop #14 withdraw": [
-      1402547,
+      1403803,
       1652164
     ],
     "blend/backstop #15 user_balance": [
-      381063,
+      380773,
       584770
     ],
     "blend/backstop #16 donate": [
-      756272,
+      753463,
       978869
     ],
     "blend/backstop #17 draw (rejected)": [
-      419637,
+      416828,
       614872
     ],
     "blend/backstop #18 draw": [
-      632869,
+      630060,
       852147
     ],
     "blend/backstop #19 add_reward (rejected)": [
-      444798,
+      444730,
       643158
     ],
     "blend/backstop #20 claim (rejected)": [
-      431172,
+      436656,
       626335
     ],
     "blend/backstop #21 deposit": [
-      547233,
+      547165,
       784858
     ],
     "blend/backstop #22 pool_data": [
-      441951,
+      439478,
       662913
     ],
     "blend/backstop #23 add_reward": [
-      502183,
+      499710,
       715281
     ],
     "blend/backstop #24 add_reward (rejected)": [
-      370331,
+      370263,
       547821
     ],
     "blend/backstop #25 remove_reward (rejected)": [
-      481790,
+      479317,
       691998
     ],
     "blend/backstop #26 reward_zone": [
-      355513,
+      355445,
       536007
     ],
     "blend/backstop #27 distribute": [
-      422336,
+      422268,
       627864
     ],
     "blend/backstop #28 distribute (rejected)": [
-      399711,
+      399643,
       589023
     ],
     "blend/backstop #29 distribute": [
-      561465,
+      571028,
       829196
     ],
     "blend/backstop #30 drop": [
-      388003,
+      387935,
       576777
     ],
     "blend/backstop #31 gulp_emissions": [
-      672184,
+      669702,
       941124
     ],
     "blend/backstop #32 gulp_emissions (rejected)": [
-      419330,
+      416848,
       639942
     ],
     "blend/backstop #33 distribute": [
-      428350,
+      428282,
       640614
     ],
     "blend/backstop #34 queue_withdrawal": [
-      700189,
+      691767,
       1017211
     ],
     "blend/backstop #35 distribute": [
-      544572,
+      554126,
       836318
     ],
     "blend/backstop #36 gulp_emissions": [
-      761743,
+      753390,
       1053228
     ],
     "blend/backstop #37 claim": [
-      853597,
+      864705,
       1292065
     ],
     "blend/backstop #38 claim": [
-      570323,
+      573265,
       866446
     ],
     "blend/backstop #39 user_balance": [
-      381190,
+      381044,
       584897
     ]
   },
   "blendMemory": {
     "blend/factory #0 is_pool": [
-      162986,
+      163789,
       1217305
     ],
     "blend/factory #1 deploy (rejected)": [
-      160371,
+      161174,
       1214690
     ],
     "blend/factory #2 deploy (rejected)": [
-      164245,
+      165048,
       1219212
     ],
     "blend/factory #3 deploy (rejected)": [
-      164093,
+      164896,
       1219060
     ],
     "blend/factory #4 deploy (rejected)": [
-      164297,
+      165100,
       1219264
     ],
     "blend/factory #5 deploy (rejected)": [
-      164501,
+      165304,
       1219468
     ],
     "blend/factory #6 deploy": [
-      2714845,
+      2715648,
       3768860
     ],
     "blend/factory #7 is_pool": [
-      163198,
+      164001,
       1217653
     ],
     "blend/factory #8 deploy (rejected)": [
-      172330,
+      173133,
       1226345
     ],
     "blend/factory #9 deploy": [
-      2716981,
+      2717784,
       3771100
     ],
     "blend/factory #10 is_pool": [
-      163470,
+      164273,
       1217925
     ],
     "blend/factory #11 deploy (rejected)": [
-      173170,
+      173973,
       1227289
     ],
     "blend/pool #0 get_config": [
-      197402,
+      197540,
       1272481
     ],
     "blend/pool #1 get_admin": [
-      196901,
+      197039,
       1271724
     ],
     "blend/pool #2 accept_admin (rejected)": [
-      202294,
+      202432,
       1277117
     ],
     "blend/pool #3 propose_admin": [
-      209727,
+      209865,
       1284550
     ],
     "blend/pool #4 accept_admin": [
-      212485,
+      212623,
       1287308
     ],
     "blend/pool #5 get_admin": [
-      197173,
+      197311,
       1271996
     ],
     "blend/pool #6 update_pool (rejected)": [
-      206814,
+      206952,
       1281070
     ],
     "blend/pool #7 update_pool": [
-      213635,
+      213773,
       1287867
     ],
     "blend/pool #8 get_config": [
-      197878,
+      198016,
       1272957
     ],
     "blend/pool #9 get_positions": [
-      199560,
+      199698,
       1274239
     ],
     "blend/pool #10 get_reserve_list": [
-      196623,
+      196761,
       1271430
     ],
     "blend/pool #11 queue_set_reserve (rejected)": [
-      207599,
+      207997,
       1282422
     ],
     "blend/pool #12 queue_set_reserve": [
-      218975,
+      219373,
       1295417
     ],
     "blend/pool #13 queue_set_reserve (rejected)": [
-      206495,
+      206893,
       1281318
     ],
     "blend/pool #14 cancel_set_reserve": [
-      209174,
+      209312,
       1283997
     ],
     "blend/pool #15 queue_set_reserve": [
-      218143,
+      218541,
       1294585
     ],
     "blend/pool #16 set_reserve": [
-      232525,
+      232663,
       1307071
     ],
     "blend/pool #17 get_reserve": [
-      201521,
+      201659,
       1278929
     ],
     "blend/pool #18 get_reserve_list": [
-      197591,
+      197729,
       1272414
     ],
     "blend/pool #19 queue_set_reserve": [
-      221111,
+      221509,
       1297429
     ],
     "blend/pool #20 set_reserve": [
-      228898,
+      229036,
       1306599
     ],
     "blend/pool #21 get_reserve": [
-      201589,
+      201727,
       1278997
     ],
     "blend/pool #22 get_reserve_list": [
-      197659,
+      197797,
       1272482
     ],
     "blend/pool #23 submit (rejected)": [
-      209889,
+      210003,
       1283762
     ],
     "blend/pool #24 update_status (rejected)": [
-      205472,
+      205474,
       1279738
     ],
     "blend/pool #25 set_status": [
-      221265,
+      221267,
       1294798
     ],
     "blend/pool #26 update_status": [
-      215016,
+      215018,
       1288549
     ],
     "blend/pool #27 submit (rejected)": [
-      208595,
+      208709,
       1284170
     ],
     "blend/pool #28 submit (rejected)": [
-      215400,
+      215514,
       1288894
     ],
     "blend/pool #29 submit (rejected)": [
-      220112,
+      220226,
       1292918
     ],
     "blend/pool #30 submit": [
-      283560,
+      283650,
       1354769
     ],
     "blend/pool #31 submit (rejected)": [
-      228355,
+      228469,
       1299936
     ],
     "blend/pool #32 submit (rejected)": [
-      238000,
+      238146,
       1309704
     ],
     "blend/pool #33 submit": [
-      285754,
+      285900,
       1358314
     ],
     "blend/pool #34 get_positions": [
-      200361,
+      200499,
       1275472
     ],
     "blend/pool #35 submit (rejected)": [
-      236220,
+      236366,
       1310035
     ],
     "blend/pool #36 get_reserve": [
-      205285,
+      205423,
       1279949
     ],
     "blend/pool #37 submit": [
-      303043,
+      303157,
       1376126
     ],
     "blend/pool #38 submit": [
-      274623,
+      274713,
       1349563
     ],
     "blend/pool #39 get_positions": [
-      200493,
+      200631,
       1275604
     ],
     "blend/pool #40 submit_with_allowance": [
-      290961,
+      291051,
       1364592
     ],
     "blend/pool #41 gulp": [
-      228114,
+      228252,
       1302370
     ],
     "blend/pool #42 bad_debt (rejected)": [
-      205884,
+      206022,
       1280771
     ],
     "blend/pool #43 del_auction (rejected)": [
-      202018,
+      202156,
       1276841
     ],
     "blend/pool #44 submit (rejected)": [
-      216048,
+      216162,
       1290353
     ],
     "blend/pool #45 flash_loan": [
-      368037,
+      368151,
       1441060
     ],
     "blend/pool #46 get_reserve_emissions": [
-      198987,
+      199125,
       1273810
     ],
     "blend/pool #47 get_user_emissions": [
-      203767,
+      203905,
       1278590
     ],
     "blend/pool #48 claim (rejected)": [
-      213742,
+      213880,
       1288368
     ],
     "blend/pool #49 claim": [
-      220065,
+      220203,
       1294256
     ],
     "blend/pool #50 set_emissions_config (rejected)": [
-      212847,
+      212985,
       1287646
     ],
     "blend/pool #51 set_emissions_config": [
-      227394,
+      227508,
       1302225
     ],
     "blend/pool #52 gulp_emissions": [
-      231486,
+      231624,
       1304144
     ],
     "blend/pool #53 get_reserve_emissions": [
-      200783,
+      200921,
       1275894
     ],
     "blend/pool #54 submit": [
-      304520,
+      304634,
       1377987
     ],
     "blend/pool #55 get_user_emissions": [
-      202191,
+      202361,
       1277616
     ],
     "blend/pool #56 gulp_emissions": [
-      229389,
+      229527,
       1302205
     ],
     "blend/pool #57 claim": [
-      302898,
+      303068,
       1378491
     ],
     "blend/pool #58 claim": [
-      235800,
+      235994,
       1311633
     ],
     "blend/pool #59 get_user_emissions": [
-      202771,
+      202965,
       1278300
     ],
     "blend/pool #60 new_auction (rejected)": [
-      216027,
+      216165,
       1290742
     ],
     "blend/pool #61 new_auction (rejected)": [
-      229255,
+      229393,
       1301811
     ],
     "blend/pool #62 gulp": [
-      232872,
+      233010,
       1306450
     ],
     "blend/pool #63 new_auction": [
-      257989,
+      258023,
       1332720
     ],
     "blend/pool #64 new_auction (rejected)": [
-      205455,
+      205593,
       1280158
     ],
     "blend/pool #65 get_auction": [
-      202403,
+      202541,
       1277450
     ],
     "blend/pool #66 del_auction (rejected)": [
-      204950,
+      205088,
       1280869
     ],
     "blend/pool #67 submit (rejected)": [
-      220262,
+      220376,
       1296093
     ],
     "blend/pool #68 submit": [
-      312342,
+      312456,
       1388627
     ],
     "blend/pool #69 get_auction": [
-      202539,
+      202677,
       1277586
     ],
     "blend/pool #70 submit": [
-      308651,
+      308765,
       1384568
     ],
     "blend/pool #71 get_reserve": [
-      204513,
+      204651,
       1281921
     ],
     "blend/pool #72 submit": [
-      353975,
+      354153,
       1424896
     ],
     "blend/pool #73 queue_set_reserve": [
-      236411,
+      236809,
       1312729
     ],
     "blend/pool #74 set_reserve (rejected)": [
-      205066,
+      205204,
       1279498
     ],
     "blend/pool #75 set_reserve": [
-      243882,
+      244020,
       1318839
     ],
     "blend/pool #76 new_auction": [
-      262298,
+      262524,
       1341816
     ],
     "blend/pool #77 submit (rejected)": [
-      220072,
+      220210,
       1295617
     ],
     "blend/pool #78 submit": [
-      346163,
+      346333,
       1419171
     ],
     "blend/pool #79 get_positions": [
-      202829,
+      202967,
       1277940
     ],
     "blend/pool #80 new_auction": [
-      260260,
+      260294,
       1334902
     ],
     "blend/pool #81 submit": [
-      278811,
+      278789,
       1353188
     ],
     "blend/pool #82 queue_set_reserve": [
-      251223,
+      251621,
       1327665
     ],
     "blend/pool #83 set_reserve": [
-      264112,
+      264250,
       1338674
     ],
     "blend/pool #84 submit (rejected)": [
-      258087,
+      258209,
       1326828
     ],
     "blend/pool #85 submit": [
-      388542,
+      388664,
       1458292
     ],
     "blend/pool #86 get_reserve": [
-      205941,
+      206079,
       1283349
     ],
     "blend/pool #87 get_reserve": [
-      205941,
+      206079,
       1283349
     ],
     "blend/pool #88 get_positions": [
-      203805,
+      203943,
       1278916
     ],
     "blend/pool #89 gulp": [
-      237498,
+      237636,
       1311754
     ],
     "blend/pool #90 new_auction": [
-      264841,
+      264875,
       1339572
     ],
     "blend/pool #91 submit (rejected)": [
-      321177,
+      321355,
       1391858
     ],
     "blend/pool #92 get_auction": [
-      204171,
+      204309,
       1279218
     ],
     "blend/pool #93 submit": [
-      390379,
+      390557,
       1461849
     ],
     "blend/pool #94 get_reserve": [
-      206145,
+      206283,
       1283553
     ],
     "blend/pool #95 queue_set_reserve": [
-      244231,
+      244629,
       1320549
     ],
     "blend/pool #96 set_reserve": [
-      250138,
+      250276,
       1325095
     ],
     "blend/pool #97 submit": [
-      376904,
+      377082,
       1447492
     ],
     "blend/pool #98 queue_set_reserve": [
-      244911,
+      245309,
       1321229
     ],
     "blend/pool #99 set_reserve": [
-      250682,
+      250820,
       1325639
     ],
     "blend/pool #100 new_auction": [
-      271664,
+      271890,
       1350692
     ],
     "blend/pool #101 submit (rejected)": [
-      312649,
+      312939,
       1383302
     ],
     "blend/pool #102 get_auction": [
-      204647,
+      204785,
       1279694
     ],
     "blend/pool #103 submit": [
-      386520,
+      386810,
       1457807
     ],
     "blend/pool #104 get_reserve": [
-      206621,
+      206759,
       1284029
     ],
     "blend/pool #105 get_positions": [
-      204461,
+      204599,
       1279572
     ],
     "blend/pool #106 get_config": [
-      197402,
+      197540,
       1272481
     ],
     "blend/pool #107 get_admin": [
-      196901,
+      197039,
       1271724
     ],
     "blend/pool #108 accept_admin (rejected)": [
-      202294,
+      202432,
       1277117
     ],
     "blend/pool #109 propose_admin": [
-      209727,
+      209865,
       1284550
     ],
     "blend/pool #110 accept_admin": [
-      212485,
+      212623,
       1287308
     ],
     "blend/pool #111 get_admin": [
-      197173,
+      197311,
       1271996
     ],
     "blend/pool #112 update_pool (rejected)": [
-      206814,
+      206952,
       1281070
     ],
     "blend/pool #113 update_pool": [
-      213635,
+      213773,
       1287867
     ],
     "blend/pool #114 get_config": [
-      197878,
+      198016,
       1272957
     ],
     "blend/pool #115 get_positions": [
-      199560,
+      199698,
       1274239
     ],
     "blend/pool #116 get_reserve_list": [
-      196623,
+      196761,
       1271430
     ],
     "blend/pool #117 queue_set_reserve (rejected)": [
-      207599,
+      207997,
       1282422
     ],
     "blend/pool #118 queue_set_reserve": [
-      218975,
+      219373,
       1295417
     ],
     "blend/pool #119 queue_set_reserve (rejected)": [
-      206495,
+      206893,
       1281318
     ],
     "blend/pool #120 cancel_set_reserve": [
-      209174,
+      209312,
       1283997
     ],
     "blend/pool #121 queue_set_reserve": [
-      218143,
+      218541,
       1294585
     ],
     "blend/pool #122 set_reserve": [
-      232525,
+      232663,
       1307071
     ],
     "blend/pool #123 get_reserve": [
-      201521,
+      201659,
       1278929
     ],
     "blend/pool #124 get_reserve_list": [
-      197591,
+      197729,
       1272414
     ],
     "blend/pool #125 queue_set_reserve": [
-      221111,
+      221509,
       1297429
     ],
     "blend/pool #126 set_reserve": [
-      228898,
+      229036,
       1306599
     ],
     "blend/pool #127 get_reserve": [
-      201589,
+      201727,
       1278997
     ],
     "blend/pool #128 get_reserve_list": [
-      197659,
+      197797,
       1272482
     ],
     "blend/pool #129 submit (rejected)": [
-      209889,
+      210003,
       1283762
     ],
     "blend/pool #130 update_status (rejected)": [
-      205472,
+      205474,
       1279738
     ],
     "blend/pool #131 set_status": [
-      221265,
+      221267,
       1294798
     ],
     "blend/pool #132 update_status": [
-      215016,
+      215018,
       1288549
     ],
     "blend/pool #133 submit (rejected)": [
-      208595,
+      208709,
       1284170
     ],
     "blend/pool #134 submit (rejected)": [
-      215400,
+      215514,
       1288894
     ],
     "blend/pool #135 submit (rejected)": [
-      220112,
+      220226,
       1292918
     ],
     "blend/pool #136 submit": [
-      283560,
+      283650,
       1354769
     ],
     "blend/pool #137 submit (rejected)": [
-      228355,
+      228469,
       1299936
     ],
     "blend/pool #138 submit (rejected)": [
-      238000,
+      238146,
       1309704
     ],
     "blend/pool #139 submit": [
-      285754,
+      285900,
       1358314
     ],
     "blend/pool #140 get_positions": [
-      200361,
+      200499,
       1275472
     ],
     "blend/pool #141 submit (rejected)": [
-      221319,
+      221409,
       1296159
     ],
     "blend/pool #142 submit": [
-      270281,
+      270395,
       1346140
     ],
     "blend/pool #143 submit": [
-      270609,
+      270723,
       1346468
     ],
     "blend/pool #144 submit": [
-      273665,
+      273779,
       1347692
     ],
     "blend/pool #145 submit": [
-      271697,
+      271811,
       1347556
     ],
     "blend/pool #146 submit (rejected)": [
-      222614,
+      222704,
       1297587
     ],
     "blend/pool #147 submit": [
-      273273,
+      273387,
       1349132
     ],
     "blend/pool #148 submit": [
-      273601,
+      273715,
       1349460
     ],
     "blend/pool #149 submit": [
-      291466,
+      291612,
       1364026
     ],
     "blend/pool #150 submit": [
-      305875,
+      305989,
       1381702
     ],
     "blend/backstop #0 backstop_token": [
-      185903,
+      185987,
       1247810
     ],
     "blend/backstop #1 reward_zone": [
-      186950,
+      187034,
       1248841
     ],
     "blend/backstop #2 user_balance": [
-      188564,
+      188648,
       1250455
     ],
     "blend/backstop #3 deposit (rejected)": [
-      1416087,
+      1416171,
       2477722
     ],
     "blend/backstop #4 deposit (rejected)": [
-      195076,
+      195160,
       1256983
     ],
     "blend/backstop #5 deposit": [
-      1417775,
+      1417859,
       2479410
     ],
     "blend/backstop #6 deposit": [
-      239099,
+      239215,
       1302546
     ],
     "blend/backstop #7 queue_withdrawal (rejected)": [
-      198918,
+      199034,
       1261623
     ],
     "blend/backstop #8 queue_withdrawal": [
-      212743,
+      212859,
       1276478
     ],
     "blend/backstop #9 queue_withdrawal": [
-      214276,
+      214392,
       1278011
     ],
     "blend/backstop #10 dequeue_withdrawal": [
-      214963,
+      216199,
       1278474
     ],
     "blend/backstop #11 user_balance": [
-      189902,
+      190018,
       1252572
     ],
     "blend/backstop #12 withdraw (rejected)": [
-      1469749,
+      1469833,
       2531656
     ],
     "blend/backstop #13 withdraw": [
-      1467829,
+      1467913,
       2529736
     ],
     "blend/backstop #14 withdraw": [
-      1468101,
+      1468185,
       2530008
     ],
     "blend/backstop #15 user_balance": [
-      190022,
+      190138,
       1252692
     ],
     "blend/backstop #16 donate": [
-      255055,
+      255139,
       1317600
     ],
     "blend/backstop #17 draw (rejected)": [
-      199846,
+      199930,
       1262020
     ],
     "blend/backstop #18 draw": [
-      236593,
+      236677,
       1299034
     ],
     "blend/backstop #19 add_reward (rejected)": [
-      197851,
+      197935,
       1259081
     ],
     "blend/backstop #20 claim (rejected)": [
-      197886,
+      198306,
       1259225
     ],
     "blend/backstop #21 deposit": [
-      214121,
+      214205,
       1276250
     ],
     "blend/backstop #22 pool_data": [
-      195445,
+      195529,
       1257526
     ],
     "blend/backstop #23 add_reward": [
-      201542,
+      201626,
       1262895
     ],
     "blend/backstop #24 add_reward (rejected)": [
-      187513,
+      187597,
       1249420
     ],
     "blend/backstop #25 remove_reward (rejected)": [
-      197933,
+      198017,
       1259302
     ],
     "blend/backstop #26 reward_zone": [
-      185998,
+      186082,
       1247905
     ],
     "blend/backstop #27 distribute": [
-      200125,
+      200209,
       1262100
     ],
     "blend/backstop #28 distribute (rejected)": [
-      191341,
+      191425,
       1253248
     ],
     "blend/backstop #29 distribute": [
-      210875,
+      211551,
       1273239
     ],
     "blend/backstop #30 drop": [
-      190483,
+      190567,
       1252390
     ],
     "blend/backstop #31 gulp_emissions": [
-      237346,
+      237462,
       1299580
     ],
     "blend/backstop #32 gulp_emissions (rejected)": [
-      194747,
+      194863,
       1257465
     ],
     "blend/backstop #33 distribute": [
-      197553,
+      197637,
       1259628
     ],
     "blend/backstop #34 queue_withdrawal": [
-      228728,
+      228714,
       1292531
     ],
     "blend/backstop #35 distribute": [
-      204935,
+      205643,
       1267907
     ],
     "blend/backstop #36 gulp_emissions": [
-      243315,
+      243301,
       1305531
     ],
     "blend/backstop #37 claim": [
-      251224,
+      252354,
       1321409
     ],
     "blend/backstop #38 claim": [
-      209781,
+      210471,
       1273818
     ],
     "blend/backstop #39 user_balance": [
-      189698,
+      189814,
       1252368
     ]
   },
@@ -5265,92 +5265,92 @@
       509717
     ],
     "examples/confidential/compliant-token \u00b7 grant_role": [
-      639406,
+      639703,
       894423
     ],
     "examples/confidential/compliant-token \u00b7 freeze": [
-      538437,
+      538734,
       751503
     ],
     "examples/confidential/compliant-token \u00b7 unfreeze": [
-      510442,
+      510739,
       723508
     ],
     "examples/confidential/compliant-token \u00b7 set_compliance_config": [
-      552688,
+      553261,
       752276
     ],
     "examples/confidential/compliant-token \u00b7 clawback": [
-      531252,
+      531873,
       745950
     ],
     "examples/confidential/compliant-token \u00b7 force_revoke_spender": [
-      434529,
+      434826,
       621085
     ],
     "examples/confidential/compliant-token \u00b7 register": [
-      534753,
+      534384,
       714711
     ],
     "examples/confidential/compliant-token \u00b7 deposit": [
-      498920,
+      499217,
       701989
     ],
     "examples/confidential/compliant-token \u00b7 merge": [
-      741821,
+      720847,
       992068
     ],
     "examples/confidential/compliant-token \u00b7 clawback_nonce": [
-      441285,
+      441582,
       619261
     ],
     "examples/confidential/compliant-token \u00b7 confidential_balance": [
-      488271,
+      467297,
       673256
     ],
     "examples/confidential/compliant-token \u00b7 confidential_transfer": [
-      674252,
+      638676,
       839154
     ],
     "examples/confidential/compliant-token \u00b7 set_spender": [
-      649858,
+      616457,
       811673
     ],
     "examples/confidential/compliant-token \u00b7 get_spender_delegation": [
-      436326,
+      436623,
       616854
     ],
     "examples/confidential/compliant-token \u00b7 withdraw": [
-      1059398,
+      1028851,
       1304187
     ],
     "examples/confidential/compliant-token \u00b7 revoke_spender": [
-      948532,
+      910858,
       1410277
     ],
     "examples/confidential/compliant-token \u00b7 is_spender": [
-      435137,
+      435434,
       614917
     ],
     "examples/confidential/compliant-token \u00b7 compliance_config": [
-      445279,
+      445576,
       631714
     ],
     "examples/confidential/compliant-token \u00b7 is_frozen": [
-      449547,
+      449844,
       639829
     ],
     "examples/confidential/factory \u00b7 deploy_token": [
-      2687863,
-      2820696
+      2688741,
+      2821574
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist": [
       879944,
       1016269
     ],
     "examples/confidential/factory \u00b7 deploy_allowlist_and_token": [
-      3402933,
-      3530935
+      3403811,
+      3531813
     ],
     "examples/confidential/factory \u00b7 predict_allowlist_address": [
       215715,
@@ -5377,7 +5377,7 @@
       638239
     ],
     "examples/fee-forwarder-permissioned \u00b7 forward": [
-      402761,
+      402617,
       614840
     ],
     "examples/fee-forwarder-permissionless \u00b7 forward": [
@@ -5385,283 +5385,283 @@
       457255
     ],
     "examples/fungible-allowlist \u00b7 allowed": [
-      322084,
+      322024,
       480542
     ],
     "examples/fungible-allowlist \u00b7 allow_user": [
-      387434,
+      387374,
       573916
     ],
     "examples/fungible-allowlist \u00b7 approve": [
-      398078,
+      398018,
       588750
     ],
     "examples/fungible-allowlist \u00b7 allowance": [
-      344074,
+      341012,
       499118
     ],
     "examples/fungible-allowlist \u00b7 transfer_from": [
-      532004,
+      528662,
       750020
     ],
     "examples/fungible-allowlist \u00b7 balance": [
-      335651,
+      335591,
       505512
     ],
     "examples/fungible-allowlist \u00b7 transfer": [
-      444090,
+      444030,
       655297
     ],
     "examples/fungible-allowlist \u00b7 burn": [
-      431468,
+      431408,
       631260
     ],
     "examples/fungible-allowlist \u00b7 burn_from": [
-      523681,
+      520339,
       730834
     ],
     "examples/fungible-allowlist \u00b7 disallow_user": [
-      375913,
+      375853,
       564882
     ],
     "examples/fungible-blocklist \u00b7 blocked": [
-      319530,
+      319469,
       477987
     ],
     "examples/fungible-blocklist \u00b7 block_user": [
-      391443,
+      391382,
       580415
     ],
     "examples/fungible-blocklist \u00b7 unblock_user": [
-      374143,
+      374082,
       563111
     ],
     "examples/fungible-blocklist \u00b7 transfer": [
-      431879,
+      432378,
       631035
     ],
     "examples/fungible-blocklist \u00b7 balance": [
-      332752,
+      332971,
       502640
     ],
     "examples/fungible-blocklist \u00b7 approve": [
-      391365,
+      391584,
       576017
     ],
     "examples/fungible-blocklist \u00b7 burn": [
-      387640,
+      388139,
       570436
     ],
     "examples/fungible-blocklist \u00b7 allowance": [
-      342517,
+      339734,
       497576
     ],
     "examples/fungible-blocklist \u00b7 transfer_from": [
-      506731,
+      504228,
       713288
     ],
     "examples/fungible-blocklist \u00b7 burn_from": [
-      466550,
+      464047,
       657583
     ],
     "examples/fungible-capped \u00b7 mint": [
-      305029,
+      311456,
       469772
     ],
     "examples/fungible-capped \u00b7 balance": [
-      229170,
+      235597,
       387781
     ],
     "examples/fungible-capped \u00b7 total_supply": [
-      240850,
+      247277,
       402385
     ],
     "examples/fungible-capped \u00b7 cap": [
-      227369,
+      233796,
       384888
     ],
     "examples/fungible-governor/token \u00b7 mint": [
-      717239,
+      729949,
       991198
     ],
     "examples/fungible-governor/token \u00b7 delegate": [
-      493584,
+      500214,
       681495
     ],
     "examples/fungible-governor/token \u00b7 get_votes": [
-      322184,
+      328814,
       464307
     ],
     "examples/fungible-governor/token \u00b7 balance": [
-      319423,
+      326053,
       475097
     ],
     "examples/fungible-governor-timelock/token \u00b7 mint": [
-      494799,
-      681506
+      535302,
+      724911
     ],
     "examples/fungible-governor-timelock/token \u00b7 delegate": [
-      513977,
-      701888
+      520463,
+      701744
     ],
     "examples/fungible-merkle-airdrop \u00b7 claim": [
       325197,
       520397
     ],
     "examples/fungible-pausable \u00b7 pause": [
-      294892,
+      301318,
       457287
     ],
     "examples/fungible-pausable \u00b7 burn": [
-      348023,
+      354449,
       533373
     ],
     "examples/fungible-pausable \u00b7 total_supply": [
-      260783,
+      267209,
       422330
     ],
     "examples/fungible-pausable \u00b7 balance": [
-      263239,
+      269665,
       430969
     ],
     "examples/fungible-pausable \u00b7 symbol": [
-      258926,
+      267534,
       411936
     ],
     "examples/fungible-pausable \u00b7 name": [
-      258926,
+      267534,
       411936
     ],
     "examples/fungible-pausable \u00b7 decimals": [
-      258431,
+      267039,
       411952
     ],
     "examples/fungible-pausable \u00b7 paused": [
-      249483,
+      255909,
       406234
     ],
     "examples/fungible-pausable \u00b7 mint": [
-      361476,
+      367902,
       537534
     ],
     "examples/fungible-pausable \u00b7 transfer": [
-      331190,
+      337616,
       521160
     ],
     "examples/fungible-pausable \u00b7 transfer_from": [
-      401357,
+      410847,
       596480
     ],
     "examples/fungible-pausable \u00b7 approve": [
-      300598,
+      307024,
       477336
     ],
     "examples/fungible-vault \u00b7 convert_to_shares": [
-      405660,
+      411943,
       711895
     ],
     "examples/fungible-vault \u00b7 convert_to_assets": [
-      359983,
+      366554,
       668426
     ],
     "examples/fungible-vault \u00b7 preview_deposit": [
-      365883,
+      372454,
       667522
     ],
     "examples/fungible-vault \u00b7 preview_mint": [
-      364995,
+      371278,
       666306
     ],
     "examples/fungible-vault \u00b7 preview_withdraw": [
-      370739,
+      377310,
       666964
     ],
     "examples/fungible-vault \u00b7 preview_redeem": [
-      360581,
+      367152,
       668424
     ],
     "examples/fungible-vault \u00b7 deposit": [
-      501919,
+      508202,
       861482
     ],
     "examples/fungible-vault \u00b7 max_deposit": [
-      425484,
-      793594
+      410200,
+      753516
     ],
     "examples/fungible-vault \u00b7 max_mint": [
-      375390,
+      381673,
       709613
     ],
     "examples/fungible-vault \u00b7 mint": [
-      522444,
+      529015,
       910937
     ],
     "examples/fungible-vault \u00b7 total_assets": [
-      319666,
-      620096
+      325917,
+      619920
     ],
     "examples/fungible-vault \u00b7 redeem": [
-      576140,
+      582711,
       1003772
     ],
     "examples/fungible-vault \u00b7 withdraw": [
-      604071,
+      610642,
       1014451
     ],
     "examples/fungible-vault \u00b7 max_withdraw": [
-      405815,
+      412098,
       746874
     ],
     "examples/fungible-vault \u00b7 max_redeem": [
-      406896,
+      413179,
       747198
     ],
     "examples/fungible-vault \u00b7 total_supply": [
-      309640,
-      618004
+      316101,
+      617894
     ],
     "examples/fungible-vault \u00b7 balance": [
-      311463,
+      318034,
       626578
     ],
     "examples/fungible-vault \u00b7 query_asset": [
-      307417,
+      313700,
       605999
     ],
     "examples/fungible-vault \u00b7 decimals": [
-      325079,
+      331362,
       625572
     ],
     "examples/fungible-votes \u00b7 mint": [
-      462633,
+      469119,
       649909
     ],
     "examples/fungible-votes \u00b7 delegate": [
-      477071,
+      483557,
       664839
     ],
     "examples/fungible-votes \u00b7 get_votes": [
-      362426,
+      371952,
       532314
     ],
     "examples/fungible-votes \u00b7 burn": [
-      608555,
+      621121,
       872607
     ],
     "examples/fungible-votes \u00b7 balance": [
-      323380,
+      329866,
       479191
     ],
     "examples/fungible-votes \u00b7 approve": [
-      368702,
+      375188,
       534365
     ],
     "examples/fungible-votes \u00b7 burn_from": [
-      357975,
+      368085,
       497625
     ],
     "examples/fungible-votes \u00b7 transfer": [
-      819189,
+      831755,
       1154939
     ],
     "examples/merkle-voting \u00b7 vote": [
@@ -5677,11 +5677,11 @@
       389934
     ],
     "examples/multisig-smart-account/account \u00b7 batch_add_signer": [
-      909341,
+      924229,
       1298794
     ],
     "examples/multisig-smart-account/account \u00b7 get_context_rule": [
-      520827,
+      520764,
       832179
     ],
     "examples/multisig-smart-account/ed25519-verifier \u00b7 batch_canonicalize_key": [
@@ -5697,8 +5697,8 @@
       1011373
     ],
     "examples/multisig-smart-account/factory \u00b7 deploy": [
-      1618152,
-      1796776
+      1623539,
+      1802163
     ],
     "examples/multisig-smart-account/factory \u00b7 predict_address": [
       352584,
@@ -5709,43 +5709,43 @@
       406286
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 install": [
-      315576,
+      322124,
       481762
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 enforce": [
-      4837249,
+      4843136,
       4997669
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 get_spending_limit_data": [
-      285998,
+      299137,
       450516
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 set_spending_limit": [
-      365389,
+      378528,
       516235
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 uninstall": [
-      283346,
+      289894,
       452641
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 enforce": [
-      246002,
+      242617,
       398423
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 install": [
-      254140,
+      254142,
       400799
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 get_threshold": [
-      211351,
+      211353,
       358491
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 set_threshold": [
-      244530,
+      244532,
       388961
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 uninstall": [
-      238699,
+      238701,
       391720
     ],
     "examples/multisig-smart-account/webauthn-verifier \u00b7 canonicalize_key": [
@@ -5753,7 +5753,7 @@
       328371
     ],
     "examples/multisig-smart-account/webauthn-verifier \u00b7 verify": [
-      3496952,
+      3491373,
       3819529
     ],
     "examples/multisig-smart-account/webauthn-verifier \u00b7 batch_canonicalize_key": [
@@ -5761,179 +5761,179 @@
       414326
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 install": [
-      304391,
+      310948,
       449345
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 enforce": [
-      260382,
+      256997,
       412711
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 get_threshold": [
-      249494,
+      253544,
       401430
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 get_signer_weights": [
-      264138,
+      268188,
       417084
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 set_signer_weight": [
-      349359,
+      353409,
       492240
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 set_threshold": [
-      332036,
+      336086,
       465072
     ],
     "examples/multisig-smart-account/weighted-threshold-policy \u00b7 uninstall": [
-      263401,
+      263403,
       423912
     ],
     "examples/nft-access-control \u00b7 admin_restricted_function": [
-      505370,
+      505232,
       635736
     ],
     "examples/nft-access-control \u00b7 transfer_admin_role": [
-      547124,
+      546986,
       696068
     ],
     "examples/nft-access-control \u00b7 accept_admin_transfer": [
-      565910,
+      558451,
       718169
     ],
     "examples/nft-access-control \u00b7 grant_role": [
-      675466,
+      675328,
       865115
     ],
     "examples/nft-access-control \u00b7 set_role_admin": [
-      344760,
+      344622,
       473958
     ],
     "examples/nft-access-control \u00b7 revoke_role": [
-      421420,
+      421282,
       579514
     ],
     "examples/nft-access-control \u00b7 burn": [
-      509910,
+      509772,
       708638
     ],
     "examples/nft-access-control \u00b7 mint": [
-      479029,
+      478891,
       645215
     ],
     "examples/nft-access-control \u00b7 approve": [
-      451434,
+      451296,
       613485
     ],
     "examples/nft-access-control \u00b7 burn_from": [
-      554271,
+      550792,
       818919
     ],
     "examples/nft-access-control \u00b7 multi_role_action": [
-      395650,
+      395512,
       539784
     ],
     "examples/nft-access-control \u00b7 multi_role_auth_action": [
-      394812,
+      394674,
       538946
     ],
     "examples/nft-consecutive \u00b7 mint_range": [
-      458489,
+      464976,
       656741
     ],
     "examples/nft-consecutive \u00b7 approve": [
-      424189,
+      430676,
       601084
     ],
     "examples/nft-consecutive \u00b7 burn_from": [
-      593343,
+      603892,
       884205
     ],
     "examples/nft-consecutive \u00b7 balance": [
-      296162,
+      302649,
       445345
     ],
     "examples/nft-consecutive \u00b7 owner_of": [
-      364199,
+      370686,
       516394
     ],
     "examples/nft-consecutive \u00b7 burn": [
-      471762,
+      478249,
       661313
     ],
     "examples/nft-consecutive \u00b7 transfer": [
-      610424,
+      616911,
       923698
     ],
     "examples/nft-enumerable \u00b7 mint": [
-      528641,
+      535128,
       735574
     ],
     "examples/nft-enumerable \u00b7 approve": [
-      340529,
+      347016,
       501886
     ],
     "examples/nft-enumerable \u00b7 burn_from": [
-      555416,
+      565965,
       977149
     ],
     "examples/nft-enumerable \u00b7 balance": [
-      283201,
+      289688,
       415988
     ],
     "examples/nft-enumerable \u00b7 get_owner_token_id": [
-      301395,
+      307882,
       436171
     ],
     "examples/nft-enumerable \u00b7 burn": [
-      525894,
+      532381,
       889233
     ],
     "examples/nft-enumerable \u00b7 transfer_from": [
-      578869,
+      589418,
       903175
     ],
     "examples/nft-enumerable \u00b7 transfer": [
-      551519,
+      558006,
       819037
     ],
     "examples/nft-royalties \u00b7 mint": [
-      476410,
+      476273,
       630591
     ],
     "examples/nft-royalties \u00b7 royalty_info": [
-      437136,
+      434492,
       567352
     ],
     "examples/nft-royalties \u00b7 mint_with_royalty": [
-      534330,
+      534193,
       707410
     ],
     "examples/nft-sequential-minting \u00b7 mint": [
-      346070,
+      352557,
       501727
     ],
     "examples/nft-sequential-minting \u00b7 approve": [
-      324244,
+      330731,
       485242
     ],
     "examples/nft-sequential-minting \u00b7 burn_from": [
-      384681,
+      395230,
       611113
     ],
     "examples/nft-sequential-minting \u00b7 balance": [
-      276292,
+      282779,
       412904
     ],
     "examples/nft-sequential-minting \u00b7 burn": [
-      346422,
+      352909,
       521041
     ],
     "examples/nft-sequential-minting \u00b7 transfer": [
-      382645,
+      389132,
       571784
     ],
     "examples/ownable \u00b7 increment": [
-      367232,
+      380205,
       528976
     ],
     "examples/pausable \u00b7 emergency_reset": [
@@ -5957,195 +5957,195 @@
       304471
     ],
     "examples/rwa/claim-issuer \u00b7 allow_key": [
-      385610,
+      392076,
       604295
     ],
     "examples/rwa/claim-issuer \u00b7 remove_key": [
-      392762,
+      403148,
       627073
     ],
     "examples/rwa/claim-issuer \u00b7 is_claim_valid": [
-      1174429,
+      1180895,
       1441313
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 get_claim_topics": [
-      283231,
+      289636,
       453222
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 add_claim_topic": [
-      375509,
+      381914,
       576239
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 get_trusted_issuers": [
-      283381,
+      289786,
       453372
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 is_trusted_issuer": [
-      282696,
+      289101,
       452323
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 add_trusted_issuer": [
-      545727,
-      809822
+      540452,
+      780432
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 get_trusted_issuer_claim_topics": [
-      297651,
+      304056,
       476866
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 has_claim_topic": [
-      297645,
+      304050,
       476208
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 get_claim_topic_issuers": [
-      290768,
+      297173,
       470219
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 get_claim_topics_and_issuers": [
-      352575,
+      358980,
       557290
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 remove_claim_topic": [
-      448582,
+      454987,
       691143
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 remove_trusted_issuer": [
-      446375,
+      458581,
       706603
     ],
     "examples/rwa/claim-topics-and-issuers \u00b7 update_issuer_claim_topics": [
-      539509,
+      557516,
       833669
     ],
     "examples/rwa/compliance \u00b7 is_module_registered": [
-      308999,
+      308925,
       517333
     ],
     "examples/rwa/compliance \u00b7 get_modules_for_hook": [
-      300052,
+      299978,
       513198
     ],
     "examples/rwa/compliance \u00b7 add_module_to": [
-      378898,
+      378824,
       626824
     ],
     "examples/rwa/compliance \u00b7 linked_tokens": [
-      290869,
+      290795,
       500195
     ],
     "examples/rwa/compliance \u00b7 bind_token": [
-      355125,
+      355051,
       593223
     ],
     "examples/rwa/compliance \u00b7 unbind_token": [
-      363042,
+      362968,
       609967
     ],
     "examples/rwa/compliance \u00b7 bind_tokens": [
-      387175,
+      387101,
       658591
     ],
     "examples/rwa/compliance \u00b7 created": [
-      379222,
+      382965,
       620050
     ],
     "examples/rwa/compliance \u00b7 destroyed": [
-      379259,
+      383002,
       622894
     ],
     "examples/rwa/compliance \u00b7 remove_module_from": [
-      345546,
+      345472,
       579345
     ],
     "examples/rwa/compliance \u00b7 transferred": [
-      359742,
+      357224,
       584568
     ],
     "examples/rwa/compliance-country-allow \u00b7 add_allowed_country": [
-      365124,
+      365046,
       549261
     ],
     "examples/rwa/compliance-country-allow \u00b7 is_country_allowed": [
-      295003,
+      294925,
       457531
     ],
     "examples/rwa/compliance-country-allow \u00b7 remove_allowed_country": [
-      360008,
+      359930,
       550427
     ],
     "examples/rwa/compliance-country-allow \u00b7 batch_allow_countries": [
-      407947,
+      407869,
       603855
     ],
     "examples/rwa/compliance-country-allow \u00b7 batch_disallow_countries": [
-      360073,
+      359995,
       555755
     ],
     "examples/rwa/compliance-country-allow \u00b7 get_compliance_address": [
-      295589,
+      295511,
       458709
     ],
     "examples/rwa/compliance-country-allow \u00b7 set_identity_registry_storage": [
-      335957,
+      335879,
       523009
     ],
     "examples/rwa/compliance-country-allow \u00b7 on_transfer": [
-      312239,
-      476916
+      476940,
+      714608
     ],
     "examples/rwa/compliance-country-allow \u00b7 on_created": [
-      444869,
+      462014,
       694907
     ],
     "examples/rwa/compliance-country-allow \u00b7 name": [
-      283592,
+      283514,
       443784
     ],
     "examples/rwa/compliance-country-allow \u00b7 set_compliance_address": [
-      325280,
+      325202,
       495720
     ],
     "examples/rwa/compliance-country-restrict \u00b7 is_country_restricted": [
-      295112,
+      295033,
       457640
     ],
     "examples/rwa/compliance-country-restrict \u00b7 add_country_restriction": [
-      364565,
+      364486,
       548702
     ],
     "examples/rwa/compliance-country-restrict \u00b7 remove_country_restriction": [
-      359013,
+      358934,
       549434
     ],
     "examples/rwa/compliance-country-restrict \u00b7 batch_restrict_countries": [
-      403981,
+      403902,
       599889
     ],
     "examples/rwa/compliance-country-restrict \u00b7 batch_unrestrict_countries": [
-      359944,
+      359865,
       555628
     ],
     "examples/rwa/compliance-country-restrict \u00b7 get_compliance_address": [
-      295595,
+      295516,
       458715
     ],
     "examples/rwa/compliance-country-restrict \u00b7 set_identity_registry_storage": [
-      335963,
+      335884,
       523015
     ],
     "examples/rwa/compliance-country-restrict \u00b7 on_transfer": [
-      312245,
-      476922
+      472827,
+      710638
     ],
     "examples/rwa/compliance-country-restrict \u00b7 on_created": [
-      449544,
+      466544,
       699580
     ],
     "examples/rwa/compliance-country-restrict \u00b7 name": [
-      283598,
+      283519,
       443790
     ],
     "examples/rwa/compliance-country-restrict \u00b7 set_compliance_address": [
-      325286,
+      325207,
       495726
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 is_preset_completed": [
@@ -6177,19 +6177,19 @@
       471181
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 get_locked_amount": [
-      349708,
+      344760,
       500352
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 on_destroyed": [
-      449881,
+      444933,
       605455
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 on_transfer": [
-      456404,
+      451456,
       620277
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 preset_locks": [
-      405768,
+      403320,
       579954
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 get_compliance_address": [
@@ -6201,211 +6201,211 @@
       461144
     ],
     "examples/rwa/compliance-max-balance \u00b7 batch_preset_id_balances": [
-      352320,
-      522810
+      441141,
+      643437
     ],
     "examples/rwa/compliance-max-balance \u00b7 set_compliance_address": [
-      356099,
+      355960,
       513857
     ],
     "examples/rwa/compliance-max-balance \u00b7 set_identity_registry_storage": [
-      367683,
+      367544,
       542057
     ],
     "examples/rwa/compliance-max-balance \u00b7 set_max_balance": [
-      380658,
+      380239,
       557816
     ],
     "examples/rwa/compliance-max-balance \u00b7 preset_id_balance": [
-      396128,
+      395709,
       579150
     ],
     "examples/rwa/compliance-max-balance \u00b7 on_created": [
-      496659,
+      496530,
       694703
     ],
     "examples/rwa/compliance-max-balance \u00b7 is_preset_completed": [
-      325615,
+      325476,
       476421
     ],
     "examples/rwa/compliance-max-balance \u00b7 mark_preset_completed": [
-      379072,
+      378933,
       553666
     ],
     "examples/rwa/compliance-max-balance \u00b7 name": [
-      314411,
+      314272,
       461921
     ],
     "examples/rwa/compliance-max-balance \u00b7 get_id_balance": [
-      340976,
+      340557,
       503658
     ],
     "examples/rwa/compliance-max-balance \u00b7 on_destroyed": [
-      438224,
+      438519,
       630646
     ],
     "examples/rwa/compliance-max-balance \u00b7 on_transfer": [
-      381800,
+      380809,
       554487
     ],
     "examples/rwa/compliance-max-balance \u00b7 get_compliance_address": [
-      336980,
+      336841,
       493595
     ],
     "examples/rwa/compliance-max-balance \u00b7 get_max_balance": [
-      325953,
+      325814,
       477575
     ],
     "examples/rwa/compliance-supply-limit \u00b7 mark_preset_completed": [
-      360977,
+      354491,
       534983
     ],
     "examples/rwa/compliance-supply-limit \u00b7 name": [
-      296316,
+      289830,
       443670
     ],
     "examples/rwa/compliance-supply-limit \u00b7 set_compliance_address": [
-      338004,
+      331518,
       495006
     ],
     "examples/rwa/compliance-supply-limit \u00b7 set_supply_limit": [
-      360740,
+      354254,
       537586
     ],
     "examples/rwa/compliance-supply-limit \u00b7 on_created": [
-      422233,
+      412847,
       591338
     ],
     "examples/rwa/compliance-supply-limit \u00b7 get_supply_count": [
-      308541,
+      302055,
       459551
     ],
     "examples/rwa/compliance-supply-limit \u00b7 on_destroyed": [
-      398406,
+      389020,
       570578
     ],
     "examples/rwa/compliance-supply-limit \u00b7 on_transfer": [
-      309057,
+      296771,
       460203
     ],
     "examples/rwa/compliance-supply-limit \u00b7 preset_supply_count": [
-      375567,
+      369081,
       554965
     ],
     "examples/rwa/compliance-supply-limit \u00b7 is_preset_completed": [
-      306443,
+      299957,
       456589
     ],
     "examples/rwa/compliance-supply-limit \u00b7 get_compliance_address": [
-      318885,
+      312399,
       474604
     ],
     "examples/rwa/compliance-supply-limit \u00b7 get_supply_limit": [
-      307106,
+      300620,
       458116
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 batch_set_time_transfer_limit": [
-      455803,
+      450026,
       693159
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 get_time_transfer_limits": [
-      323083,
+      323209,
       474263
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 batch_remove_time_transfer_limit": [
-      460509,
+      462556,
       673544
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 name": [
-      312065,
+      312191,
       459578
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 on_created": [
-      316878,
+      314384,
       465423
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 set_compliance_address": [
-      353751,
+      353877,
       511520
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 set_identity_registry_storage": [
-      365335,
+      365461,
       539728
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 set_time_transfer_limit": [
-      511329,
+      478061,
       633327
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 on_transfer": [
-      488994,
+      485037,
       658541
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 get_transfer_counter": [
-      334018,
+      334144,
       488863
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 remove_time_transfer_limit": [
-      368071,
+      372109,
       538541
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 get_compliance_address": [
-      334632,
+      334758,
       491530
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 is_user_allowed": [
-      286226,
+      286167,
       448249
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 allow_user": [
-      352812,
+      352753,
       539855
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 disallow_user": [
-      347700,
+      347641,
       540585
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 batch_allow_users": [
-      400499,
+      400440,
       594666
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 batch_disallow_users": [
-      396270,
+      396211,
       602121
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 name": [
-      274192,
+      274133,
       434395
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 on_created": [
-      276395,
+      276048,
       440242
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 on_transfer": [
-      307498,
+      309435,
       478496
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 set_compliance_address": [
-      315880,
+      315821,
       485731
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 get_compliance_address": [
-      296481,
+      296422,
       465053
     ],
     "examples/rwa/identity \u00b7 add_claim": [
-      384905,
+      378419,
       554898
     ],
     "examples/rwa/identity \u00b7 get_claim": [
-      301912,
-      453113
+      267822,
+      419765
     ],
     "examples/rwa/identity \u00b7 get_claim_ids_by_topic": [
-      279297,
+      272811,
       421217
     ],
     "examples/rwa/identity \u00b7 remove_claim": [
-      361856,
+      345305,
       529688
     ],
     "examples/rwa/identity-registry \u00b7 bind_tokens": [
@@ -6437,23 +6437,23 @@
       481196
     ],
     "examples/rwa/identity-verifier \u00b7 verify_identity": [
-      525145,
+      511705,
       662917
     ],
     "examples/rwa/token \u00b7 mint": [
-      594334,
+      594333,
       827232
     ],
     "examples/rwa/token \u00b7 transfer": [
-      667199,
+      667198,
       918232
     ],
     "examples/rwa/token \u00b7 balance": [
-      388789,
+      388788,
       550559
     ],
     "examples/sac-admin-generic \u00b7 __check_auth": [
-      1076110,
+      1063728,
       1242187
     ],
     "examples/sac-admin-wrapper \u00b7 mint": [
@@ -6465,75 +6465,75 @@
       695671
     ],
     "examples/timelock-controller \u00b7 update_delay": [
-      370132,
+      370134,
       545838
     ],
     "examples/timelock-controller \u00b7 schedule": [
-      628269,
+      628223,
       821587
     ],
     "examples/timelock-controller \u00b7 execute": [
-      449407,
+      449409,
       627979
     ],
     "examples/timelock-controller \u00b7 cancel": [
-      403916,
+      403918,
       595577
     ],
     "examples/timelock-controller \u00b7 hash_operation": [
-      351802,
+      351804,
       511129
     ],
     "examples/timelock-controller \u00b7 get_operation_state": [
-      349679,
+      349681,
       517897
     ],
     "examples/timelock-controller \u00b7 get_min_delay": [
-      322883,
+      322885,
       482191
     ],
     "examples/timelock-controller \u00b7 get_operation_ledger": [
-      326305,
+      326307,
       483793
     ],
     "examples/timelock-controller \u00b7 has_role": [
-      341517,
+      341519,
       515633
     ],
     "examples/timelock-controller \u00b7 get_admin": [
-      323592,
+      323594,
       486156
     ],
     "examples/timelock-controller \u00b7 __check_auth": [
-      729713,
+      721927,
       926099
     ],
     "examples/upgradeable/lazy-v1 \u00b7 set_score": [
-      270079,
+      276566,
       420321
     ],
     "examples/upgradeable/lazy-v1 \u00b7 get_score": [
-      267696,
+      274855,
       418718
     ],
     "examples/upgradeable/lazy-v1 \u00b7 grant_role": [
-      416809,
+      423296,
       632265
     ],
     "examples/upgradeable/lazy-v1 \u00b7 upgrade": [
-      316195,
-      485753
+      322682,
+      485705
     ],
     "examples/upgradeable/upgrader \u00b7 upgrade_and_migrate": [
-      1043445,
-      1186775
+      1043318,
+      1186936
     ],
     "account \u00b7 __check_auth": [
-      1791512,
+      1783936,
       1960279
     ],
     "account \u00b7 add_limit": [
-      263308,
+      263313,
       406367
     ],
     "alloc \u00b7 sum": [
@@ -6541,7 +6541,7 @@
       222486
     ],
     "atomic_multiswap \u00b7 multi_swap": [
-      2766476,
+      2692091,
       2859156
     ],
     "atomic_swap \u00b7 swap": [
@@ -6561,11 +6561,11 @@
       272654
     ],
     "custom_types \u00b7 increment": [
-      120032,
-      254477
+      141612,
+      264151
     ],
     "custom_types \u00b7 get_state": [
-      105557,
+      126281,
       253424
     ],
     "deep_contract_auth \u00b7 call_b": [
@@ -6597,11 +6597,11 @@
       626863
     ],
     "groth16_verifier/contracts/bls12_381_verifier \u00b7 verify_proof": [
-      74252441,
+      74252569,
       74514101
     ],
     "groth16_verifier/contracts/bn254_verifier \u00b7 verify_proof": [
-      26123398,
+      26123526,
       26312172
     ],
     "hello_world \u00b7 hello": [
@@ -6609,7 +6609,7 @@
       224675
     ],
     "import_ark_bn254 \u00b7 mock_verify": [
-      10822245,
+      10822277,
       404558217
     ],
     "increment \u00b7 increment": [
@@ -6649,27 +6649,27 @@
       610556
     ],
     "mint-lock \u00b7 mint": [
-      395309,
+      411893,
       547003
     ],
     "mint-lock \u00b7 set_minter": [
-      234112,
+      250696,
       381039
     ],
     "mint-lock \u00b7 minter": [
-      236029,
-      380226
+      261522,
+      390662
     ],
     "ml_dsa_account \u00b7 __check_auth": [
       2671512,
       2819739
     ],
     "multisig_1_of_n_account/contract \u00b7 __check_auth": [
-      902298,
+      902330,
       1044167
     ],
     "other_custom_types \u00b7 u32_fail_on_even": [
-      233549,
+      227121,
       444328
     ],
     "pause \u00b7 paused": [
@@ -6693,55 +6693,55 @@
       463846
     ],
     "privacy-pools/contract \u00b7 get_commitments": [
-      283116,
-      465418
+      283404,
+      465706
     ],
     "privacy-pools/contract \u00b7 get_nullifiers": [
-      286702,
-      466319
+      286558,
+      466175
     ],
     "privacy-pools/contract \u00b7 get_balance": [
-      534810,
-      716984
+      541345,
+      723519
     ],
     "privacy-pools/contract \u00b7 deposit": [
-      21510956,
-      45054492
+      21517779,
+      45061315
     ],
     "privacy-pools/contract \u00b7 set_association_root": [
-      325310,
-      506884
+      325598,
+      507172
     ],
     "privacy-pools/contract \u00b7 withdraw": [
-      55070029,
-      55478161
+      55084427,
+      55492559
     ],
     "privacy-pools/contract \u00b7 get_association_root": [
       282093,
       462939
     ],
     "privacy-pools/contract \u00b7 has_association_set": [
-      287287,
-      468745
+      287575,
+      469033
     ],
     "simple_account \u00b7 __check_auth": [
       876554,
       1025005
     ],
     "single_offer \u00b7 create": [
-      218950,
+      225437,
       344657
     ],
     "single_offer \u00b7 trade": [
-      761420,
+      774061,
       867449
     ],
     "single_offer \u00b7 withdraw": [
-      403962,
+      416883,
       514230
     ],
     "single_offer \u00b7 updt_price": [
-      268755,
+      281396,
       373436
     ],
     "timelock \u00b7 deposit": [
@@ -6753,39 +6753,39 @@
       593234
     ],
     "token \u00b7 mint": [
-      295103,
+      301590,
       476517
     ],
     "token \u00b7 balance": [
-      246739,
+      253226,
       402045
     ],
     "token \u00b7 approve": [
-      298656,
+      305143,
       457118
     ],
     "token \u00b7 allowance": [
-      270596,
+      280695,
       421748
     ],
     "token \u00b7 transfer": [
-      266542,
+      273029,
       436175
     ],
     "token \u00b7 transfer_from": [
-      289393,
+      299492,
       438014
     ],
     "token \u00b7 set_admin": [
-      286624,
+      293111,
       449520
     ],
     "token \u00b7 burn_from": [
-      360561,
+      370660,
       565520
     ],
     "token \u00b7 burn": [
-      296568,
+      303055,
       487676
     ],
     "ttl \u00b7 setup": [
@@ -6819,9 +6819,9 @@
   },
   "nativeCount": 3652,
   "summary": {
-    "modules": "27.5%",
+    "modules": "27.3%",
     "lines": "64.3%",
-    "cpu": "28.1%",
-    "core": "46.5%"
+    "cpu": "27.6%",
+    "core": "45.8%"
   }
 }

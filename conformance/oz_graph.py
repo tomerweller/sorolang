@@ -40,7 +40,7 @@ def clawback(row):
                  "fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f",
                  "changed transfer or root peak")
     packed = json.dumps(row["roles"], separators=(",", ":"), sort_keys=True).encode()
-    oz.check(digest(packed) == "366546d1bff9981ec5e9125a3864a8f68061bc23910c01d18feba2fd185008f5",
+    oz.check(digest(packed) == "8fdd5b2109af9fc4f58688760d127c9912c97a78cb1bc4c564748adb0794e5ac",
              "changed clawback fixture, state, effects or costs")
 
 
