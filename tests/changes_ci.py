@@ -26,7 +26,6 @@ def needs_differential(path):
     if path in {
         "Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml",
         "tests/changes_ci.py", "tests/test_changes_ci.py",
-        "conformance/RESULTS.md", "conformance/SIZES.md",
         "docs/public/soroban-examples-LICENSE.txt",
     }:
         return True
@@ -35,10 +34,12 @@ def needs_differential(path):
     if path == "conformance/README.md":
         return generated_section_changed(path, "build-times")
     p = PurePosixPath(path)
+    if p.parts[0] == "conformance":
+        # New files, including Markdown reports, may be evidence or fixtures.
+        return path not in {"conformance/PARITY.md", "conformance/oz-fixtures/README.md"}
     if p.suffix == ".md":
         return False
-    # Conformance includes binary and extensionless fixtures as well as code.
-    if p.parts[0] in {"conformance", "src", "stdlib"}:
+    if p.parts[0] in {"src", "stdlib"}:
         return True
     if p.parts[0] in {"examples", "packages"}:
         return p.suffix == ".soro" or p.name == "soro.build.json"

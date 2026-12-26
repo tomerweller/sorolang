@@ -1,10 +1,12 @@
 from contextlib import chdir
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 from changes_ci import needs_differential, select_jobs
+from conformance import check_snapshots
 
 
 class DifferentialSelection(unittest.TestCase):
@@ -14,6 +16,7 @@ class DifferentialSelection(unittest.TestCase):
             "oz-fixtures/gen/register/register.vk.bin", "oz-fixtures/gen/register/vk_fields.json",
             "oz-fixtures/gen/register_keccak/vk", "oz-fixtures/proofs/register_token/proof",
             "oz-fixtures/proofs/register_token/public_inputs", "future/input.unknown",
+            "future/evidence.md", "new-suite/README.md",
             "amm.py", "votes.rs", "votes.sha256", "oz-tests.txt", "blend-costs.jsonl",
             "benchmarks.json", "build_times.json", "status.json", "RESULTS.md", "SIZES.md",
         ]:
@@ -90,3 +93,23 @@ class GitSelection(unittest.TestCase):
                 path.unlink()
                 self.commit()
                 self.assertEqual(select_jobs("pull_request"), (True, False))
+
+    def test_regenerated_snapshots_must_be_tracked_and_unchanged(self):
+        for suite, paths in check_snapshots.SNAPSHOTS.items():
+            command = [sys.executable, check_snapshots.__file__, suite]
+            for path in map(Path, paths):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("snapshot")
+            self.commit()
+            subprocess.run(command, check=True, capture_output=True)
+            for path in map(Path, paths):
+                with self.subTest(suite=suite, path=path):
+                    path.write_text("stale")
+                    self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+                    path.unlink()
+                    self.commit()
+                    self.assertEqual(select_jobs("pull_request"), (True, False))
+                    path.write_text("snapshot")
+                    # This replacement has the expected content but is absent from HEAD.
+                    self.assertNotEqual(subprocess.run(command, capture_output=True).returncode, 0)
+                    self.commit()

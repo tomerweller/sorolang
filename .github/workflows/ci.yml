@@ -374,7 +374,7 @@ jobs:
             target/reference/matched/governor_*/reference.revision
       - name: Check Stellar benchmark snapshots
         if: ${{ !cancelled() }}
-        run: git diff --exit-code -- conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt
+        run: python3 conformance/check_snapshots.py stellar
       - name: Check Stellar benchmarks, Blend releases and generated interfaces
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py differential
@@ -690,10 +690,7 @@ jobs:
           if-no-files-found: error
       - name: Check benchmark snapshots
         if: ${{ !cancelled() }}
-        run: |
-          # Regeneration after deletion creates an untracked file, invisible to git diff.
-          git ls-files --error-unmatch -- conformance/blend-costs.jsonl
-          git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md conformance/blend-costs.jsonl
+        run: python3 conformance/check_snapshots.py matched
       - name: Check Stellar account security decisions against the pinned SDK
         if: ${{ !cancelled() }}
         run: python3 conformance/security.py
