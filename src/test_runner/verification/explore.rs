@@ -38,7 +38,7 @@ fn mismatch(a: &meter::Call, b: &meter::Call) -> Option<&'static str> {
 }
 
 impl Sequence {
-    fn replay(&self, expected: &[meter::Call]) -> String {
+    fn replay(&self, expected: &[meter::Call], observation: Option<&str>) -> Result<String> {
         let list = |args: &[ScVal]| {
             args.iter()
                 .map(values::literal)
@@ -57,11 +57,12 @@ impl Sequence {
                 "    assert env::fails({init}) == {}\n",
                 values::literal(&reference.outcome)
             );
-            return text + "}\n";
+            replay_effects(&mut text, reference, observation)?;
+            return Ok(text + "}\n");
         }
         text += &format!("    assert {init} == unit\n");
         if let Some(reference) = expected.first() {
-            replay_effects(&mut text, reference, true);
+            replay_effects(&mut text, reference, observation)?;
         }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
@@ -86,12 +87,36 @@ impl Sequence {
                     "    assert {call} == {}\n",
                     values::literal(&reference.outcome)
                 );
-                replay_effects(&mut text, reference, a.auth);
+                replay_effects(&mut text, reference, observation)?;
             } else {
                 text += &format!("    _ = {call}\n")
             }
         }
-        text + "}\n"
+        Ok(text + "}\n")
+    }
+    fn differential_replay(&self, s: &Suite, reference: &Program, field: &str) -> Result<String> {
+        let trace = self.execute(s, reference)?;
+        let observation = match field {
+            "outcome" | "auth" | "events" => None,
+            _ => Some(field),
+        };
+        let mut test = self.replay(&trace, observation)?;
+        if s.protocol != crate::DEFAULT_PROTOCOL {
+            test.insert_str(0, &format!("protocol {}\n", s.protocol));
+        }
+        // Exercise the emitted literals and assertions through the ordinary test
+        // runner. A parse or evaluation error isn't a regression test.
+        let input = syntax::SuiteSource::new(s.input.contract().into(), Some(&test))?;
+        let ast = input.parse(s.root)?;
+        let case = ast.tests.last().ok_or("missing replay test")?;
+        let run = |p: &Program, e: &mut Evidence| example(p, s.root, s.protocol, &input, case, e);
+        run(reference, &mut Evidence::default())?;
+        let mut evidence = Evidence::default();
+        match run(&s.program, &mut evidence) {
+            Err(_) if evidence.expectation_failed => Ok(test),
+            Err(reason) => Err(reason),
+            Ok(()) => Err("the candidate also passed the test".into()),
+        }
     }
     fn execute(&self, s: &Suite, p: &Program) -> Result<Vec<meter::Call>> {
         let mut t = Test::new(&p.wasm, &p.schema, s.root, s.protocol)?;
@@ -213,24 +238,25 @@ impl Sequence {
     }
 }
 
-fn replay_effects(text: &mut String, reference: &meter::Call, auth: bool) {
-    // Preserve the comparison order if both auth and events differ.
-    if auth
-        && let Ok(auth) = reference
-            .auth
-            .iter()
-            .map(|(addr, inv)| vector(vec![ScVal::Address(addr.clone()), auth_tree(inv)?]))
-            .collect::<Result<Vec<_>>>()
-    {
+fn replay_effects(
+    text: &mut String,
+    reference: &meter::Call,
+    observation: Option<&str>,
+) -> Result<()> {
+    // Keep the original mismatch ahead of any later differences. Only include
+    // a ledger snapshot when that field is needed to reproduce the failure.
+    if let Some(field) = observation {
         *text += &format!(
-            "    assert auths == {}\n",
-            values::literal(&vector(auth).unwrap())
+            "    assert env::observed('{field}') == {}\n",
+            values::literal(&reference.observed(field)?)
         );
     }
     *text += &format!(
-        "    assert events == {}\n",
-        values::literal(&vector(reference.events.clone()).unwrap())
+        "    assert auths == {}\n    assert events == {}\n",
+        values::literal(&auths(&reference.auth)?),
+        values::literal(&vector(reference.events.clone())?)
     );
+    Ok(())
 }
 
 pub(super) fn run(
@@ -386,13 +412,24 @@ pub(super) fn run(
             }
             let minimal = seq.minimize(s, reference, &mut failure);
             // Reference assertions could mask a native claim violation during replay.
-            let expected = match (&failure.id, reference) {
-                (Some(FailureId::Differential { .. } | FailureId::TraceLength), Some(p)) => {
-                    minimal.execute(s, p)?
+            let replay = match (&failure.id, reference) {
+                (Some(FailureId::Differential { field, .. }), Some(p)) => {
+                    minimal.differential_replay(s, p, field)
                 }
-                _ => vec![],
+                (Some(FailureId::TraceLength), _) => Err("no matching reference step".into()),
+                _ => minimal.replay(&[], None),
             };
-            e.replay = Some(minimal.replay(&expected));
+            match replay {
+                Ok(test) => e.replay = Some(test),
+                Err(reason) => {
+                    let history = minimal.replay(&[], None)?;
+                    e.reference_history = Some(format!(
+                        "// Input history only; requires --reference.\n{history}"
+                    ));
+                    failure.message +=
+                        &format!("\nMinimized history requires the reference ({reason}).");
+                }
+            }
             return Err(failure.message);
         }
         if outcomes(e) > prior && !seq.steps.is_empty() {

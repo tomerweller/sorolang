@@ -1640,6 +1640,155 @@ fn differential_replay_checks_constructor_rejection_and_events() {
 }
 
 #[test]
+fn differential_replay_checks_the_reference_ledger_without_the_reference_wasm() {
+    let deletion = "contract Example {
+        temporary flag: Unit
+        pub fn unrelated() {}
+        pub fn set() { write flag = unit }
+        pub fn clear() { delete flag }
+    }";
+    let retained = deletion.replace("delete flag", "");
+    for (reference, candidate, mismatch) in [
+        (
+            "contract Example { instance n: u32 init() { write n = 7 } pub fn unrelated() {} }",
+            "contract Example { instance n: u32 init() { write n = 8 } pub fn unrelated() {} }",
+            "__constructor at step 0: storage",
+        ),
+        (
+            "contract Example { persistent n[a: Address]: u32 key ['N', a]
+                pub fn put(a: Address) { auth a; write n[a] = 7 } }",
+            "contract Example { persistent n[a: Address]: u32 key ['N', a]
+                pub fn put(a: Address) { auth a; write n[a] = 8 } }",
+            "put at step 1: storage",
+        ),
+        (deletion, &retained, "clear at step 2: storage"),
+        (&retained, deletion, "clear at step 2: storage"),
+        (
+            "contract Example { persistent n: u32
+                pub fn put() { write n = 1; extend n to 9000 threshold 5000 } }",
+            "contract Example { persistent n: u32
+                pub fn put() { write n = 1; extend n to 8000 threshold 5000 } }",
+            "put at step 1: storage",
+        ),
+        (
+            "contract Example { pub fn renew() { extend instance to 9000 threshold 5000 } }",
+            "contract Example { pub fn renew() { extend instance to 8000 threshold 5000 } }",
+            "renew at step 1: code",
+        ),
+    ] {
+        let project = Project::new("replay-ledger", candidate);
+        let wasm = project.0.join("reference.wasm");
+        fs::write(&wasm, soro::compile(reference).unwrap()).unwrap();
+        let report = project.check(&["--reference", "reference.wasm"], false);
+        assert!(
+            report["errors"][0].as_str().unwrap().contains(mismatch),
+            "{report}"
+        );
+        fs::remove_file(wasm).unwrap();
+        let path = project.0.join("main.soro");
+        let test =
+            fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+        assert!(!test.contains("unrelated"));
+        let field = mismatch.split_once(": ").unwrap().1;
+        assert!(
+            test.contains(&format!("assert env::observed('{field}')")),
+            "{test}"
+        );
+        fs::write(path.with_extension("test.soro"), test).unwrap();
+        let error = soro::run_test_file(&path).unwrap_err();
+        assert!(error.contains("@env::observed returned"), "{error}");
+        fs::write(&path, reference).unwrap();
+        assert_eq!(soro::run_test_file(&path).unwrap(), 1);
+    }
+}
+
+#[test]
+fn incompatible_outcome_types_keep_the_history_and_reference_command() {
+    // Direct integer equality rejects different tags before evaluating an
+    // assertion. An evaluator error must not count as a failed expectation.
+    let source = "contract Example {
+        pub fn unrelated() {}
+        pub fn read_n() -> u32 { return 1 }
+    }";
+    let reference = source.replace("u32 { return 1", "u64 { return 1u64");
+    let project = Project::new("replay-history", source);
+    let wasm = "reader's reference.wasm";
+    fs::write(project.0.join(wasm), soro::compile(&reference).unwrap()).unwrap();
+    let report = project.check(
+        &["--seed", "42", "--cases", "3", "--reference", wasm],
+        false,
+    );
+    let history = report["reference_history"].as_str().unwrap();
+    assert!(history.contains("read_n") && !history.contains("unrelated"));
+    assert!(report.get("counterexample").is_none());
+    assert!(
+        !project
+            .0
+            .join("target/verification/Example/counterexample.test.soro")
+            .exists()
+    );
+    let message = report["errors"][0].as_str().unwrap();
+    assert!(message.contains("read_n at step 1: outcome"), "{message}");
+    assert!(message.contains("requires the reference"), "{message}");
+    let command = message.lines().last().unwrap();
+    assert!(
+        command.contains("--quick --protocol 30 --seed 42 --cases 3"),
+        "{command}"
+    );
+    #[cfg(unix)]
+    {
+        let bin = std::path::Path::new(env!("CARGO_BIN_EXE_soro"))
+            .parent()
+            .unwrap();
+        let result = Command::new("/bin/sh")
+            .current_dir(&project.0)
+            .env("PATH", bin)
+            .args(["-c", command])
+            .output()
+            .unwrap();
+        assert!(!result.status.success());
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains(message),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
+fn observations_include_the_upgrade_target_and_both_ledger_boundaries() {
+    let project = Project::new(
+        "observed-upgrade",
+        r#"contract Example {
+        pub fn replace(hash: Bytes32) { upgrade hash }
+    }
+    test "upgrade" {
+        let hash = env::wasm_hash("next.soro")
+        assert env::init() == unit
+        assert env::observed('upgrade') == unit
+        let storage = env::observed('storage')
+        let code = env::observed('code')
+        assert replace(hash) == unit
+        assert env::observed('before') == storage
+        assert env::observed('before_code') == code
+        assert env::observed('upgrade') == hash
+    }"#,
+    );
+    fs::write(project.0.join("next.soro"), ID).unwrap();
+    assert_eq!(
+        soro::run_test_file(&project.0.join("main.soro")).unwrap(),
+        1
+    );
+    let reset = r#"test "reset" {
+        assert env::init() == unit
+        assert env::observed('deployment')
+        env::reset()
+        _ = env::observed('storage')
+    }"#;
+    let error = soro::run_tests(&format!("{ID}\n{reset}")).unwrap_err();
+    assert!(error.contains("no recorded invocation"), "{error}");
+}
+
+#[test]
 fn compare_compiled_artifacts_and_snapshot_identity() {
     let p = Project::new("artifacts", ID);
     let wasm = soro::compile(ID).unwrap();

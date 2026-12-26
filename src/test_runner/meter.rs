@@ -94,6 +94,55 @@ pub(super) struct Call {
     pub cpu: i64,
 }
 
+impl Call {
+    // Project the same normalized snapshots for both sides of a replay assertion.
+    // A fresh host read could restore an expired entry or lose a child contract.
+    pub(super) fn observed(&self, field: &str) -> Result<ScVal> {
+        let expiry = |end: Option<u32>| end.map_or(ScVal::Void, ScVal::U32);
+        let hash = |h: &Option<Hash>| match h {
+            Some(h) => Ok(ScVal::Bytes(h.0.to_vec().try_into().map_err(err)?)),
+            None => Ok(ScVal::Void),
+        };
+        let code = |entries: &Code| {
+            let mut rows = Vec::new();
+            for (key, end) in entries {
+                rows.push(vector(vec![hash(key)?, expiry(*end)])?);
+            }
+            vector(rows)
+        };
+        let storage = |entries: &Storage| {
+            let mut rows = Vec::new();
+            for (key, (value, end)) in entries {
+                let LedgerKey::ContractData(k) = key else {
+                    return Err("expected a contract data key".into());
+                };
+                let durability = match k.durability {
+                    ContractDataDurability::Persistent => "Persistent",
+                    ContractDataDurability::Temporary => "Temporary",
+                };
+                rows.push(vector(vec![
+                    ScVal::Address(k.contract.clone()),
+                    symbol(durability)?,
+                    k.key.clone(),
+                    value.clone(),
+                    expiry(*end),
+                ])?);
+            }
+            vector(rows)
+        };
+        match field {
+            "deployment" => Ok(ScVal::Bool(self.deployment)),
+            "success" => Ok(ScVal::Bool(self.success)),
+            "before" => storage(&self.before),
+            "before_code" => code(&self.before_code),
+            "code" => code(&self.code),
+            "storage" => storage(&self.storage),
+            "upgrade" => hash(&self.upgrade),
+            _ => Err(format!("unknown observation {field}")),
+        }
+    }
+}
+
 // Inspect the snapshot, not get_ledger_entry: a ledger read could restore
 // expired state. Include child contracts and keep upgraded code hashes intact.
 pub(super) fn snapshot(

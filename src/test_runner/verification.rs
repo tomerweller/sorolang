@@ -190,6 +190,7 @@ pub(super) struct Evidence {
     expectation_failed: bool,
     unsupported: BTreeMap<String, String>,
     replay: Option<String>,
+    reference_history: Option<String>,
     witnesses: Vec<(String, Vec<ScVal>)>,
 }
 impl Evidence {
@@ -864,7 +865,24 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let mut errors = vec![];
     let audit_lock = Lock::Audit.check(&path.with_extension("audit.lock"), &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);
-    if let Err(msg) = host.run(&suite, text, o) {
+    if let Err(mut msg) = host.run(&suite, text, o) {
+        if host.evidence.reference_history.is_some()
+            && let Some(reference) = &o.reference
+        {
+            let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+            let profile = match o.mode {
+                Mode::Quick => " --quick",
+                Mode::Default => "",
+                Mode::Deep => " --deep",
+            };
+            msg += &format!(
+                "\nSee reference_history in report.json. Reproduce with:\nsoro verify {}{profile} --protocol {protocol} --seed {} --cases {} --reference {}",
+                quote(source),
+                o.seed,
+                host.evidence.cases,
+                quote(&reference.to_string_lossy())
+            );
+        }
         errors.push(msg);
     }
     // Keep independent proof evidence even if local checks failed.

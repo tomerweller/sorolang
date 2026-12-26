@@ -23,7 +23,7 @@ helpers! {
     debug(""), logs(""), diagnostic("\"text\""),
     inspect("slot"), store("kind, key, value"), erase("kind, key"), has("kind, key"), read("kind, key"),
     entry_bytes("key"), ledger("sequence, timestamp"), ttl_limits("persistent, temporary, maximum"),
-    ttl("", "kind, key"), resources("field"), unlimited(""), reset(""),
+    ttl("", "kind, key"), observed("field"), resources("field"), unlimited(""), reset(""),
     mock("id, 'method', args_vec, result"), init("args…"), init_at("id, args…"),
     adversary("id, 'mode'"),
     target("id"), deploy("id, \"other.soro\", args…"), invoke_at("id, 'method', args…"),

@@ -127,9 +127,16 @@ Use `'Instance'`, `'Persistent'` or `'Temporary'` for `kind`. Supply the actual 
 | `helper:ledger` | Set ledger number (`u32`) and Unix time (`u64`) |
 | `helper:ttl_limits` | Set minimum lifetimes and the host maximum in ledgers |
 | `helper:ttl` | Inspect remaining lifetime for the instance or a ledger entry |
+| `helper:observed` | Inspect a field of the last recorded invocation since the start of the test or the last `reset`. Fails if there is no such invocation. |
 | `helper:resources` | Last metered invocation’s `'write_entries'`, `'write_bytes'` or `'disk_read_bytes'` |
 | `helper:unlimited` | Disable invocation resource limits on this host |
 | `helper:reset` | Check pending mocks, replace the host and clear deployment state. Local bindings survive. |
+
+`observed` reads the same snapshots as `verify --reference`, without accessing or restoring ledger entries. Use these field symbols:
+
+- `'storage'` and `'before'` return contract data after and before the call, including child contracts. Each row in ledger key order is `[address, durability, key, value, live_until]`. Instance data uses the Soroban contract instance key and value, with the target's WASM hash zeroed. Deleted entries and expired temporary entries have no row. A stored `unit` still has a row.
+- `'code'` and `'before_code'` return `[hash, live_until]` rows after and before the call. The original WASM uses `unit` as its key, followed by other hashes in order. `live_until` is the absolute ledger number or `unit` if absent.
+- `'upgrade'` returns the replacement WASM hash as bytes or `unit` if unchanged. `'deployment'` and `'success'` return Booleans.
 
 ## Multiple contracts and mocks
 

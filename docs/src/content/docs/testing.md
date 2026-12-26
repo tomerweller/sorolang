@@ -195,7 +195,11 @@ These advisory results never update source or locks. [Compiler mutation tests](/
 
 `soro test` shrinks a failing property and prints bindings to standard error. Save the values yourself. Only unified `soro verify` writes replay files.
 
-On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and, for transaction histories, removes steps while retaining the failure. Copy the test into the companion **before rerunning**. Keep the failing expectation independent of the implementation. For a differential mismatch involving only storage or an upgrade, add an explicit state assertion or rerun with the reference. Retain the seed, cases, mode, toolchain, sources and comparison files to reproduce the full run.
+On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and removes steps while retaining the failure. Copy the test into the companion **before rerunning**, keeping any `protocol` directive at the top of the file.
+
+For a differential mismatch, Soro checks that the generated test passes on the reference WASM and fails an expectation on the candidate. You can run it with `soro test` without the reference. A state mismatch adds a [ledger observation](/test-reference/#storage-and-ledger) from the reference. This catches changes such as a missing deletion, a different expiry ledger or an upgrade to a different WASM, even when both calls return `unit`.
+
+If Soro cannot reproduce the comparison with a test assertion, `report.json` contains `reference_history` with the minimized calls instead of a `counterexample` path. The history alone can pass. Use the `soro verify … --reference …` command in the error to repeat the comparison from the original directory. Keep the toolchain, sources, companion, reference WASM and run settings to reproduce the full run.
 
 ## Compare implementations and deployment
 

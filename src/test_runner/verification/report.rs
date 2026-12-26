@@ -335,6 +335,8 @@ impl Report<'_> {
             reference_sha256: Option<&'a str>,
             #[serde(skip_serializing_if = "Option::is_none")]
             counterexample: Option<&'a Path>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            reference_history: Option<&'a str>,
         }
         let e = &self.host.evidence;
         let compiled = hex_hash(&e.hash);
@@ -376,6 +378,7 @@ impl Report<'_> {
             artifacts: self.host.artifacts.as_ref(),
             reference_sha256,
             counterexample,
+            reference_history: e.reference_history.as_deref(),
         })
         .map_err(err)
     }
