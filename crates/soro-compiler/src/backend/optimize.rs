@@ -651,6 +651,11 @@ impl Body {
         let mut before = Sets::new(n.max(1), self.slots);
         let mut after = Sets::new(n, self.slots);
         let mut live = vec![0; before.words];
+        // Without a branch back to a loop, one backward pass is exact.
+        let repeats = next
+            .iter()
+            .enumerate()
+            .any(|(i, to)| to.iter().flatten().any(|&s| s <= i));
         let mut changed = true;
         while changed {
             changed = false;
@@ -671,7 +676,7 @@ impl Body {
                 }
                 if live != before.row(i) {
                     before.bits[i * before.words..][..before.words].copy_from_slice(&live);
-                    changed = true;
+                    changed = repeats;
                 }
             }
         }
