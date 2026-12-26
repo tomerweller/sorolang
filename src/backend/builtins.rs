@@ -510,21 +510,25 @@ impl Lower<'_> {
                 } else {
                     (&a[0], &a[1])
                 };
-                // Both host calls take the collection first. A local load or
-                // immediate constant can cross the other operand without effects.
-                if op == B::Contains
-                    || matches!(collection.kind, Kind::Local(_))
-                    || matches!(item.kind, Kind::Local(_))
-                    || matches!(&item.kind, Kind::Literal(v) if integers::immediate(v).is_some())
-                {
+                // Both host calls take the collection first.
+                if op == B::Contains || matches!(collection.kind, Kind::Local(_)) {
                     self.expr(collection)?;
                     self.expr(item)?;
                 } else {
+                    let start = self.ops.len();
                     self.expr(item)?;
-                    let slot = self.slot();
-                    self.push(I::LocalSet(slot));
+                    // Defer only a single load or immediate. Anything else must
+                    // run before the collection, including boxed literals.
+                    let load = match &self.ops[start..] {
+                        [Op::Wasm(I::LocalGet(_) | I::I64Const(_))] => self.ops.pop().unwrap(),
+                        _ => {
+                            let slot = self.slot();
+                            self.push(I::LocalSet(slot));
+                            Op::Wasm(I::LocalGet(slot))
+                        }
+                    };
                     self.expr(collection)?;
-                    self.push(I::LocalGet(slot));
+                    self.ops.push(load);
                 }
                 if collection.ty.entries().is_some() {
                     self.host("map_has");
