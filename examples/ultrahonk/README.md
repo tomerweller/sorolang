@@ -23,7 +23,7 @@ Run from the repository root:
 cargo run --locked -j2 -- test examples/ultrahonk/ultrahonk.soro
 python3 conformance/ultrahonk.py
 evidence=$(mktemp -d target/ultrahonk.XXXXXXXX)
-SORO_STOCK_EVIDENCE="$evidence" cargo test --locked -j2 --lib meter::ultrahonk::nethermind_ -- --ignored --test-threads=1
+SORO_STOCK_EVIDENCE="$evidence" cargo test --locked -j2 -p soro-conformance --lib ultrahonk::nethermind_ -- --ignored --test-threads=1
 python3 conformance/ultrahonk_evidence.py "$evidence"
 ```
 
@@ -89,7 +89,7 @@ controls modify copies of the records without rerunning the contracts.
 To isolate CPU exhaustion, run the separate diagnostic:
 
 ```sh
-cargo test --locked -j2 --lib meter::ultrahonk::raised_cpu_diagnostic -- --ignored --nocapture
+cargo test --locked -j2 -p soro-conformance --lib ultrahonk::raised_cpu_diagnostic -- --ignored --nocapture
 ```
 
 At 200 million instructions both contracts return error 4. The diagnostic

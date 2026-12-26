@@ -116,7 +116,7 @@ impl Test<'_> {
         ScVal::try_from_val(&self.h, &value).map_err(err)
     }
 
-    pub(super) fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
+    pub fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
         // On failure retain the innermost expression. Successful evaluations
         // restore the caller's site, including the enclosing assertion.
         let caller = self.site;
@@ -845,7 +845,7 @@ impl Test<'_> {
                 ScVal::try_from_val(h, &a.to_val()).map_err(err)
             }
             (helper::deploy, [Address(ScAddress::Contract(id)), String(path), rest @ ..]) => {
-                #[cfg(test)]
+                #[cfg(feature = "meter-harness")]
                 if let Some(children) = self.paired_children {
                     let source = path.to_utf8_string_lossy();
                     let primary = self.wasm;
@@ -862,7 +862,7 @@ impl Test<'_> {
                     }
                     return result;
                 }
-                #[cfg(test)]
+                #[cfg(feature = "meter-harness")]
                 if self.paired_deployment == Some(path.to_utf8_string_lossy().as_str()) {
                     if id != &self.current {
                         return Err("package deployment is not the selected target".into());

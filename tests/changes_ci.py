@@ -39,7 +39,7 @@ def needs_differential(path):
         return path not in {"conformance/PARITY.md", "conformance/oz-fixtures/README.md"}
     if p.suffix == ".md":
         return False
-    if p.parts[0] in {"src", "stdlib"}:
+    if p.parts[0] in {"src", "stdlib", "crates"}:
         return True
     if p.parts[0] in {"examples", "packages"}:
         return p.suffix == ".soro" or p.name == "soro.build.json"

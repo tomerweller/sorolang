@@ -27,7 +27,8 @@ class DifferentialSelection(unittest.TestCase):
             "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/ci.yml",
             ".github/actions/install-stellar-tools/action.yml", "tests/changes_ci.py",
             "tests/test_changes_ci.py", "docs/public/soroban-examples-LICENSE.txt",
-            "src/backend.rs", "stdlib/stellar/token.soro", "examples/aquarius/soro.build.json",
+            "src/test_runner.rs", "crates/soro-compiler/src/backend.rs",
+            "crates/soro-conformance/src/lib.rs", "stdlib/stellar/token.soro", "examples/aquarius/soro.build.json",
             "packages/exchange/settle.soro", "tests/fixtures/probe.soro", "tests/calls.rs",
             "tests/support/benchmark.rs", "tests/correctness/amm.rs", "correctness/report.py",
         ]:

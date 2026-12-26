@@ -354,8 +354,7 @@ mod blend;
 #[path = "support/benchmark.rs"]
 mod benchmark;
 
-#[path = "../src/test_runner/meter/resources.rs"]
-mod resources;
+use soro::resources;
 
 #[path = "correctness/amm.rs"]
 mod amm;

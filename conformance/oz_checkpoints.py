@@ -151,7 +151,8 @@ def main():
     artifacts = [refs / case / "reference.wasm" for case, _, _ in CASES["oz"]]
     if not cache_matches(refs / ".stamp-oz", tool_stamp(PINS["oz"][1], CASES["oz"]), artifacts):
         raise SystemExit("Run the pinned OpenZeppelin replay first")
-    runner = args.runner.resolve() if args.runner else cargo_executable("test", "--lib", "--no-run")
+    runner = (args.runner.resolve() if args.runner
+              else cargo_executable("test", "-p", "soro-conformance", "--lib", "--no-run"))
     with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
         work = Path(directory)
         (work / "target").mkdir()

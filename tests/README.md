@@ -20,19 +20,20 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `correctness` | Arithmetic and branching by default. Opt in to signed authorization, [Blend](../examples/blend/), [AMM](../conformance/README.md#soroswap-and-aquarius) and [protocol](../conformance/README.md#reflector-and-soroban-governor) comparisons, plus [generated and differential checks](../correctness/README.md) |
 | `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0-soro.1 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
 
-The paired invocation tests live in the library. Run them with `--lib` and
-`--ignored` after building the [reference artifacts](../conformance/README.md).
+The paired invocation tests live in `soro-conformance`. Run them with
+`-p soro-conformance --lib` and `--ignored` after building the
+[reference artifacts](../conformance/README.md).
 The separate [PageBook replay](../examples/pagebook/replay.py) runs pinned
 Rust SDK test bodies against both release artifacts. Run it from the repository
 root with `python3 examples/pagebook/replay.py`; it fetches the reference.
 
 ## Choose local checks
 
-Start with `cargo test --locked`. Add the relevant rows below from the repository root.
+Start with `cargo test --locked --workspace`. Add the relevant rows below from the repository root.
 
 | Change | Additional checks |
 | --- | --- |
-| Rust | `cargo fmt --check` and `cargo clippy --locked --all-targets -- -D warnings` |
+| Rust | `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` |
 | Rust API documentation | `RUSTDOCFLAGS="-D missing_docs -D rustdoc::broken_intra_doc_links" cargo doc --no-deps --locked` |
 | Unified verification or `.spec.lock` changes | After the [prover preflight](#check-the-local-prover-environment), run `cargo build --locked` then `python3 tests/verify_ci.py` |
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |

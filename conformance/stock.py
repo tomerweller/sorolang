@@ -104,7 +104,7 @@ def run(suite, pins, specs, test, **env):
             print(f"MISMATCH: {suite} host or reference changed", file=sys.stderr)
             return report(suite, pins, specs, [], output)
         result = subprocess.run(
-            ["cargo", "test", "--locked", "--lib", f"test_runner::meter::{test}",
+            ["cargo", "test", "--locked", "-p", "soro-conformance", "--lib", test,
              "--", "--exact", "--ignored", "--test-threads=1"],
             cwd=ROOT, env=dict(os.environ, SORO_STOCK_EVIDENCE=str(directory), **env))
         rows = list(observations(path)) if path.is_file() else []

@@ -1,9 +1,16 @@
+[workspace]
+members = [".", "crates/soro-compiler", "crates/soro-conformance"]
+resolver = "3"
+
 [package]
 name = "soro"
 version = "0.0.1"
 edition = "2024"
 license = "MIT"
 publish = false
+
+[features]
+meter-harness = []
 
 [[example]]
 name = "wasm_sizes"
@@ -14,17 +21,17 @@ name = "paired_evidence"
 path = "conformance/paired_evidence.rs"
 
 [dependencies]
+soro-compiler = { path = "crates/soro-compiler" }
 num-bigint = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 wasmparser = "0.264"
 soroban-env-common = { version = "=30.0.1", features = ["std"] }
-wasm-encoder = { version = "0.264", features = ["wasmparser"] }
 soroban-env-host = { version = "=30.0.1", features = ["testutils"] }
 
 [dev-dependencies]
-serde = { version = "1", features = ["rc"] }
 ed25519-dalek = "2.2"
+wasm-encoder = { version = "0.264", features = ["wasmparser"] }
 soroban-spec = { version = "=30.0.0", features = ["std"] }
-soroban-sdk = {version = "=30.0.0", features = ["testutils"]}
+soroban-sdk = { version = "=30.0.0", features = ["testutils"] }

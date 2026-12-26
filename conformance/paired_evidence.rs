@@ -11,8 +11,7 @@ use soroban_env_host::{
 };
 use std::io::{self, BufRead};
 
-#[path = "../src/test_runner/meter/resources.rs"]
-mod resources;
+use soro::resources;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 

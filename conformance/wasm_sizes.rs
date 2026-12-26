@@ -1,4 +1,4 @@
-mod wasm_bytes;
+use soro::wasm_bytes;
 
 fn main() -> Result<(), String> {
     let mut results = Vec::new();
@@ -11,4 +11,12 @@ fn main() -> Result<(), String> {
     }
     println!("{}", serde_json::json!({"version": 1, "modules": results}));
     Ok(())
+}
+
+#[test]
+fn measures_compiled_contract_bytes() {
+    let wasm = soro::compile("contract C { pub fn answer() -> u32 { return 42 } }").unwrap();
+    let sizes = wasm_bytes::measure(&wasm).unwrap();
+    assert_eq!(sizes.full, wasm.len());
+    assert!(sizes.core > 8 && sizes.core <= sizes.full);
 }

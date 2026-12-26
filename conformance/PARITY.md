@@ -158,7 +158,7 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 Require successful `Void` transfer and root, unchanged expected signer
 tree, events, storage, TTLs and subsequent balances, and root peaks of
 5,444,903 / 5,450,373 / 3,410,434 bytes (historical / canonical / Soro).
-Exact transfer vectors in [meter order](../src/test_runner/meter/resources.rs):
+Exact transfer vectors in [meter order](../src/test_runner/resources.rs):
 
 ```text
 Both OZ builds [141808,     0, 1, 2, 2, 116, 340, 240, 0, 0, 0, 0, 11303, 0, 0, 0]
@@ -185,7 +185,7 @@ below Rust in all 16 cost fields.
 The Rust contract itself supplies the expected answer: given 400,000,000
 CPU it must return the same value. The other four calls, including the read
 after the failure, compare exactly. The strict Aquarius comparison runs
-[this check](../src/test_runner/meter/liquidity.rs) in place of the usual one
+[this check](../crates/soro-conformance/src/liquidity.rs) in place of the usual one
 for that test alone. It requires the reference module by SHA-256.
 
 ### 2. New Soro modules under the earlier decisions
@@ -226,7 +226,7 @@ unchanged. It reloads its tree with empty caches, then computes an empty
 subtree of up to 2^19 leaves one node at a time. Soro must succeed within
 the stock limits.
 
-[The gate](../src/test_runner/meter/deposits.rs) makes two deposits. It
+[The gate](../crates/soro-conformance/src/deposits.rs) makes two deposits. It
 compares the constructor and the first deposit exactly, and requires less CPU
 and no more memory than Rust for the second. Soro then writes ledger entries
 that the failed Rust call does not, so their I/O and rent are not compared.

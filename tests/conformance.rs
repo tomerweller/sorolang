@@ -98,8 +98,7 @@ macro_rules! invoke{
         $e.invoke_contract::<$t>(&$id,&Symbol::new(&$e,$name),soroban_sdk::vec![&$e,$(($arg).into_val(&$e)),*])
     };
 }
-#[path = "../src/test_runner/meter/resources.rs"]
-mod resources;
+use soro::resources;
 
 fn meter(e: &Env, id: &Address, case: &str, op: &str, rust: bool, size: usize) {
     use soroban_sdk::xdr::{ContractExecutable, LedgerEntryData, ScAddress, ScVal};

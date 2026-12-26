@@ -121,7 +121,7 @@ if __name__ == "__main__":
     suites = sys.argv[1:] or SUITES
     for name in suites:
         inventory(name)
-    subprocess.run(["cargo", "test", "--locked", "--lib", "protocol_replay_wasms",
-                    "--", "--ignored"], check=True, cwd=ROOT)
+    subprocess.run(["cargo", "test", "--locked", "-p", "soro-conformance", "--lib",
+                    "protocol_replay_wasms", "--", "--ignored"], check=True, cwd=ROOT)
     for name in suites:
         replay(name)

@@ -144,12 +144,12 @@ def main():
     with (folder / "costs.jsonl").open("x") as report:
         for suite in INVENTORY:
             module = "boundaries::" if suite in ("registry_capacity", "registry_ttl", "registry_renounce") else ""
-            name = f"test_runner::meter::children::oz_upgrade::{module}{suite}"
+            name = f"children::oz_upgrade::{module}{suite}"
             log = folder / f"{suite}.log"
             with log.open("xb") as output:
                 result = subprocess.run(
-                    ["cargo", "test", "--locked", "-j2", "--lib", name, "--", "--exact",
-                     "--ignored", "--nocapture", "--test-threads=1"],
+                    ["cargo", "test", "--locked", "-j2", "-p", "soro-conformance", "--lib", name,
+                     "--", "--exact", "--ignored", "--nocapture", "--test-threads=1"],
                     env=dict(os.environ, OZ_RUN=folder.name, RUST_TEST_THREADS="1"),
                     stdout=output, stderr=subprocess.STDOUT)
             data = log.read_text()
