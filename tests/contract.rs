@@ -504,7 +504,7 @@ fn unpack_projection_is_independent_of_outer_record_representation() {
 #[test]
 fn sparse_record_errors_follow_field_order_with_or_without_storage() {
     use soroban_env_host::{
-        EnvBase,
+        EnvBase, Val,
         xdr::{ScErrorCode, ScErrorType},
     };
 
@@ -537,6 +537,17 @@ fn sparse_record_errors_follow_field_order_with_or_without_storage() {
                     "{protocol}: {name} returned {err:?} for {src}"
                 );
             }
+            // An explicit void must trap just like an omitted required field.
+            let map = h
+                .map_put(map, symbol("a").into(), Val::VOID.into())
+                .unwrap();
+            let map = h.map_put(map, symbol("b").into(), 1u32.into()).unwrap();
+            let args = h.vec_new_from_slice(&[map.into()]).unwrap();
+            let err = h.call(id, symbol("required"), args).unwrap_err().error;
+            assert!(
+                err.is_type(ScErrorType::WasmVm) && err.is_code(ScErrorCode::InvalidAction),
+                "{protocol}: {err:?} for {src}"
+            );
         }
     }
 }

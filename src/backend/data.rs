@@ -315,7 +315,8 @@ impl Lower<'_> {
                 self.trap_if();
                 self.seq([I::LocalGet(source), I::LocalGet(key)]);
                 self.host("map_get");
-            } else if self.protocol >= 28 && matches!(ty, Type::Fixed(_)) {
+            }
+            if self.protocol >= 28 && matches!(ty, Type::Fixed(_)) {
                 // Reject a missing field before bytes_len raises its own error.
                 let value = self.slot();
                 self.seq([I::LocalTee(value), I::I64Const(2), I::I64Eq]);
