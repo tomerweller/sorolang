@@ -2,7 +2,9 @@
 //! digits and a signed extension word (0 or -1), all stored in i64s.
 //! Keep a symmetric range so negation and absolute value are always exact.
 //! No division, trapping instructions or assumptions in the arithmetic.
-use super::{I, RuleBuilder, Type, ValSort, ValType};
+use super::{RuleBuilder, ValSort};
+use crate::ir::Type;
+use wasm_encoder::{Instruction as I, ValType};
 
 const MASK: i64 = u32::MAX as i64;
 type Words = [u32; 5]; // WASM local indices
