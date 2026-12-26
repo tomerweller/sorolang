@@ -13,6 +13,10 @@ publish = false
 [features]
 meter-harness = []
 
+# Unoptimized, the compiler takes about five times as long per contract.
+[profile.dev.package.soro-compiler]
+opt-level = 3
+
 [[example]]
 name = "wasm_sizes"
 path = "conformance/wasm_sizes.rs"

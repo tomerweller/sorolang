@@ -213,10 +213,13 @@ fn runs(
                 assigned.push(*l);
             }
         }
+        // Extending the run can only add parameters.
+        if operands + inputs.len() > 6 {
+            return;
+        }
         if scopes.is_empty()
             && stack == [true]
             && end > start + 2
-            && operands + inputs.len() <= 6
             && assigned.iter().all(|l| !after.contains(end, *l))
         {
             let hash = inputs.iter().fold(mix(hash, operands as u64), |h, l| {

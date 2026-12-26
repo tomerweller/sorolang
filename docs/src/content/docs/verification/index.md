@@ -30,9 +30,9 @@ time to solve eligible queries before splitting them.
 From the repository root, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0-soro.1 JAR](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.1), then point `SORO_CERTORA_JAR` at it:
 
 ```sh
-cargo build --locked
+cargo build --release --locked
 gh release download 8.22.0-soro.1 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.1.jar -D target
-export PATH="$PWD/target/debug:$PATH"
+export PATH="$PWD/target/release:$PATH"
 export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.1.jar"
 soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer

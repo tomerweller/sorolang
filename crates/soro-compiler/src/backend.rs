@@ -861,7 +861,8 @@ struct Choices {
     cache_reads: bool,
 }
 
-/// Build aggregates in linear memory or in steps, whichever is cheaper.
+/// Build aggregates in linear memory or in steps, whichever is cheaper. Try
+/// both at once, since emission takes most of the compile time.
 /// None if both cost more than `limit`.
 fn settle(
     c: &Contract,
@@ -869,10 +870,17 @@ fn settle(
     choices: Choices,
     limit: u64,
 ) -> std::result::Result<Option<(Vec<u8>, u64)>, Diagnostic> {
-    let bulk = arrange(c, protocol, choices, true, limit)?;
-    // Prefer bulk when they cost the same.
-    let limit = bulk.as_ref().map_or(limit, |b| b.1 - 1);
-    Ok(arrange(c, protocol, choices, false, limit)?.or(bulk))
+    let (bulk, steps) = std::thread::scope(|scope| {
+        let steps = scope.spawn(|| arrange(c, protocol, choices, false, limit));
+        let bulk = arrange(c, protocol, choices, true, limit);
+        (bulk, steps.join().unwrap())
+    });
+    Ok(match (bulk?, steps) {
+        (Some(bulk), Ok(Some(steps))) if steps.1 < bulk.1 => Some(steps),
+        // Prefer bulk when they cost the same or only it compiles.
+        (Some(bulk), _) => Some(bulk),
+        (None, steps) => steps?,
+    })
 }
 
 /// Repeat emission until the memory layout it assumes is the one it needs.

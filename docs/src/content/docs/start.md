@@ -7,8 +7,8 @@ Build and test a Soroban counter with [stable Rust and Cargo](https://www.rust-l
 ```sh
 git clone https://github.com/tomerweller/sorolang.git
 cd sorolang
-cargo build --locked
-export PATH="$PWD/target/debug:$PATH"
+cargo build --release --locked
+export PATH="$PWD/target/release:$PATH"
 ```
 
 ## Run the counter
