@@ -504,10 +504,34 @@ impl Lower<'_> {
                 }
                 self.host("map_put")
             }
-            B::HasKey => {
-                self.expr(&a[0])?;
-                self.expr(&a[1])?;
-                self.host("map_has");
+            B::In | B::Contains => {
+                let (collection, item) = if op == B::In {
+                    (&a[1], &a[0])
+                } else {
+                    (&a[0], &a[1])
+                };
+                // Both host calls take the collection first. A local load or
+                // immediate constant can cross the other operand without effects.
+                if op == B::Contains
+                    || matches!(collection.kind, Kind::Local(_))
+                    || matches!(item.kind, Kind::Local(_))
+                    || matches!(&item.kind, Kind::Literal(v) if integers::immediate(v).is_some())
+                {
+                    self.expr(collection)?;
+                    self.expr(item)?;
+                } else {
+                    self.expr(item)?;
+                    let slot = self.slot();
+                    self.push(I::LocalSet(slot));
+                    self.expr(collection)?;
+                    self.push(I::LocalGet(slot));
+                }
+                if collection.ty.entries().is_some() {
+                    self.host("map_has");
+                } else {
+                    self.host("vec_first_index_of");
+                    self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
+                }
             }
             B::OrElse => {
                 let v = self.slot();
@@ -849,7 +873,7 @@ impl Lower<'_> {
                     B::Len => "vec_len",
                     B::Push => "vec_push_back",
                     B::Prepend => "vec_push_front",
-                    B::Contains | B::IndexOf => "vec_first_index_of",
+                    B::IndexOf => "vec_first_index_of",
                     B::Deploy => "create_contract_with_constructor",
                     B::DeployedAddress | B::ContractId => "get_contract_id",
                     B::Upgrade => "update_current_contract_wasm",
@@ -857,9 +881,6 @@ impl Lower<'_> {
                     B::VerifySecp256r1 => "verify_sig_ecdsa_secp256r1",
                     _ => unreachable!(),
                 });
-                if op == B::Contains {
-                    self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U])
-                }
                 if op == B::Get {
                     let v = self.slot();
                     self.push(I::LocalTee(v));

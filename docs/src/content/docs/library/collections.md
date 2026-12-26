@@ -49,6 +49,7 @@ test "lookup" {
 | `require m[k] else Missing → V` | Return the value or fail if the key is absent |
 | `[:] as [K: V]` | Construct an empty typed map, for example `[:] as [Address: [Bytes]]` |
 | `put(M, K, V) → M` | Insert or replace a key in the same map type |
+| `contains(M, K) → bool` | Whether the map contains the key |
 | `keys(M) → [K]` | Keys in host map order |
 | `len(M) → u32` | Entry count |
 | `erase([K: V], K) → [K: V]` | Remove a key, trapping if absent |

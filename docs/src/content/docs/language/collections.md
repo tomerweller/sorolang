@@ -25,6 +25,8 @@ test "sum" { assert sum(4) == 7 }
 
 Invalid sequence indices trap. Use `key in scores` to check map membership. `scores[key] ?? fallback` evaluates the fallback only for a missing key. A map literal accepts up to 48 pairs; later pairs replace earlier values for the same key.
 
+Membership evaluates each operand once, from left to right. In `item() in collection()`, `collection()` sees any writes made by `item()`. If `item()` fails, `collection()` never runs. The calls `contains(collection(), item())` and `index_of(items(), item())` evaluate the collection first.
+
 ## Options and tuples
 
 `u32?` means a number or `none`. Use `some(3)` for a present value. `value ?? fallback` evaluates the fallback only on absence. Use `match` when each branch needs its own logic.

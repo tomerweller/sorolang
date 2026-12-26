@@ -385,8 +385,7 @@ impl Parser<'_> {
             let rhs = self.expr(prec + 1)?;
             lhs = match op {
                 "authorizes" => self.authorization(at, lhs, rhs)?,
-                "in" if self.testing => Expr::node(at, "in:", vec![lhs, rhs]),
-                "in" => Expr::node(at, "$@contains", vec![rhs, lhs]),
+                "in" => Expr::node(at, "in:", vec![lhs, rhs]),
                 "++" if self.testing => Expr::node(at, "++", vec![lhs, rhs]),
                 "++" => Expr::node(at, "$@concat", vec![lhs, rhs]),
                 "??" if lhs.op == "read:" => {

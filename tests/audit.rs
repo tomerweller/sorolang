@@ -235,6 +235,30 @@ fn trace_scope_and_external_arguments_through_helpers() {
 }
 
 #[test]
+fn membership_tracks_authorization_in_source_order() {
+    let src = "contract Membership {
+        instance x: u32
+        persistent seen[hit: bool]: u32 key ['seen', hit]
+        fn item(user: Address) -> u32 { auth user; return 1 }
+        fn items(values: [u32]) -> [u32] { write x = 2; return values }
+        pub fn run(user: Address, values: [u32]) {
+            write seen[item(user) in items(values)] = 3
+        }
+    }";
+    let report = audit(src);
+    assert!(
+        report.contains("write x after user for invocation"),
+        "{report}"
+    );
+    assert!(report.contains("write seen[(1 in values)]"), "{report}");
+    let explicit = audit(&src.replace(
+        "item(user) in items(values)",
+        "contains(items(values), item(user))",
+    ));
+    assert!(explicit.contains("write x after unknown"), "{explicit}");
+}
+
+#[test]
 fn lazy_default_cannot_authorize_a_later_write() {
     let report = audit(
         "contract Lazy {

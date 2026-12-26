@@ -311,6 +311,7 @@ impl Review<'_> {
                 format!("({} {op} {})", args[0], args[1])
             }
             Kind::Compare(op) => format!("({} {} {})", args[0], op.token(), args[1]),
+            Kind::Builtin(Op::In) => format!("({} in {})", args[0], args[1]),
             Kind::Logic(op) => format!("{}({joined})", op.token()),
             Kind::Builtin(op) => format!("{}({joined})", op.name().trim_start_matches('@')),
             Kind::Fail(ref error) => format!("fail:{error}()"),
