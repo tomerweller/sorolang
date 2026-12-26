@@ -1,14 +1,28 @@
 //! Encode public signatures and data types as Soroban XDR.
 use super::*;
+
+fn xdr_str<const N: u32>(text: &str, at: usize, what: &str) -> Result<StringM<N>> {
+    text.try_into()
+        .map_err(|_| (at, format!("{what} exceeds {N}-byte Soroban spec limit")))
+}
+
+fn xdr_vec<T, const N: u32>(items: Vec<T>, at: usize, what: &str) -> Result<VecM<T, N>> {
+    items
+        .try_into()
+        .map_err(|_| (at, format!("{what} exceeds {N}-item Soroban spec limit")))
+}
+
 pub(super) fn ty(c: &Contract, t: &Type, at: usize) -> Result<ScSpecTypeDef> {
     Ok(match t {
         Type::Tuple(fields) => ScSpecTypeDef::Tuple(Box::new(ScSpecTypeTuple {
-            value_types: fields
-                .iter()
-                .map(|field| ty(c, field, at))
-                .collect::<Result<Vec<_>>>()?
-                .try_into()
-                .map_err(|_| (at, "tuple too large".into()))?,
+            value_types: xdr_vec(
+                fields
+                    .iter()
+                    .map(|field| ty(c, field, at))
+                    .collect::<Result<Vec<_>>>()?,
+                at,
+                "tuple",
+            )?,
         })),
         Type::Optional(inner) => ScSpecTypeDef::Option(Box::new(ScSpecTypeOption {
             value_type: Box::new(ty(c, inner, at)?),
@@ -44,7 +58,7 @@ pub(super) fn ty(c: &Contract, t: &Type, at: usize) -> Result<ScSpecTypeDef> {
                 || c.schemas.contains_key(name) =>
         {
             ScSpecTypeDef::Udt(ScSpecTypeUdt {
-                name: name.as_str().try_into().unwrap(),
+                name: xdr_str(name, at, "type name")?,
             })
         }
         Type::Named(_) | Type::Void => return Err((at, format!("unknown type `{t}`"))),
@@ -56,10 +70,7 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
     for (n, t) in &f.params {
         inputs.push(ScSpecFunctionInputV0 {
             doc: c.doc(&format!("fn {}.{n}", f.name)),
-            name: n
-                .as_str()
-                .try_into()
-                .map_err(|_| (f.at, "parameter name too long".into()))?,
+            name: xdr_str(n, f.at, "parameter name")?,
             type_: ty(c, t, f.at)?,
         });
     }
@@ -76,7 +87,7 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
         let error = match throws {
             Throws::HostError => ScSpecTypeDef::Error,
             Throws::Group { name: group, .. } => ScSpecTypeDef::Udt(ScSpecTypeUdt {
-                name: group.as_str().try_into().unwrap(),
+                name: xdr_str(group, f.at, "error group name")?,
             }),
         };
         vec![ScSpecTypeDef::Result(Box::new(ScSpecTypeResult {
@@ -90,9 +101,9 @@ pub(super) fn function(c: &Contract, f: &Func) -> Result<Vec<u8>> {
     };
     ScSpecEntry::FunctionV0(ScSpecFunctionV0 {
         doc: c.doc(&format!("fn {}", f.name)),
-        name: ScSymbol(f.name.as_str().try_into().unwrap()),
-        inputs: inputs.try_into().unwrap(),
-        outputs: outputs.try_into().unwrap(),
+        name: ScSymbol(xdr_str(&f.name, f.at, "function name")?),
+        inputs: xdr_vec(inputs, f.at, "function parameters")?,
+        outputs: xdr_vec(outputs, f.at, "function outputs")?,
     })
     .to_xdr(Limits::none())
     .map_err(|e| (f.at, e.to_string()))
@@ -146,44 +157,46 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         if !visible.contains(n.as_str()) {
             continue;
         }
-        let name = n.as_str().try_into().unwrap();
+        let name = xdr_str(n, 0, "type name")?;
         entries.push(match schema {
             Schema::Tuple(types) => {
                 let mut fields = vec![];
                 for (i, t) in types.iter().enumerate() {
                     fields.push(ScSpecUdtStructFieldV0 {
                         doc: c.doc(&format!("type {n}.{i}")),
-                        name: i.to_string().as_str().try_into().unwrap(),
+                        name: xdr_str(&i.to_string(), 0, "field name")?,
                         type_: ty(c, t, 0)?,
                     });
                 }
                 ScSpecEntry::UdtStructV0(ScSpecUdtStructV0 {
                     doc: c.doc(&format!("type {n}")),
                     name,
-                    fields: fields.try_into().unwrap(),
+                    fields: xdr_vec(fields, 0, "struct fields")?,
                     ..Default::default()
                 })
             }
             Schema::Numeric(variants) => {
                 let cases = variants
                     .iter()
-                    .map(|(tag, value)| ScSpecUdtEnumCaseV0 {
-                        name: tag.as_str().try_into().unwrap(),
-                        value: *value,
-                        doc: c.doc(&format!("type {n}.{tag}")),
+                    .map(|(tag, value)| {
+                        Ok(ScSpecUdtEnumCaseV0 {
+                            name: xdr_str(tag, 0, "variant name")?,
+                            value: *value,
+                            doc: c.doc(&format!("type {n}.{tag}")),
+                        })
                     })
-                    .collect::<Vec<_>>();
+                    .collect::<Result<Vec<_>>>()?;
                 ScSpecEntry::UdtEnumV0(ScSpecUdtEnumV0 {
                     doc: c.doc(&format!("type {n}")),
                     name,
-                    cases: cases.try_into().unwrap(),
+                    cases: xdr_vec(cases, 0, "enum cases")?,
                     ..Default::default()
                 })
             }
             Schema::Union(variants) => {
                 let mut cases = vec![];
                 for (tag, fields) in variants {
-                    let name = tag.as_str().try_into().unwrap();
+                    let name = xdr_str(tag, 0, "variant name")?;
                     let doc = c.doc(&format!("type {n}.{tag}"));
                     cases.push(if fields.is_empty() {
                         ScSpecUdtUnionCaseV0::VoidV0(ScSpecUdtUnionCaseVoidV0 { name, doc })
@@ -195,14 +208,14 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
                         ScSpecUdtUnionCaseV0::TupleV0(ScSpecUdtUnionCaseTupleV0 {
                             name,
                             doc,
-                            type_: types.try_into().unwrap(),
+                            type_: xdr_vec(types, 0, "union variant fields")?,
                         })
                     });
                 }
                 ScSpecEntry::UdtUnionV0(ScSpecUdtUnionV0 {
                     doc: c.doc(&format!("type {n}")),
                     name,
-                    cases: cases.try_into().unwrap(),
+                    cases: xdr_vec(cases, 0, "union cases")?,
                     ..Default::default()
                 })
             }
@@ -216,15 +229,15 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         for (field, t) in fields {
             spec.push(ScSpecUdtStructFieldV0 {
                 doc: c.doc(&format!("type {n}.{field}")),
-                name: field.as_str().try_into().unwrap(),
+                name: xdr_str(field, 0, "field name")?,
                 type_: ty(c, t, 0)?,
             });
         }
         spec.sort_by(|a, b| a.name.cmp(&b.name));
         entries.push(ScSpecEntry::UdtStructV0(ScSpecUdtStructV0 {
             doc: c.doc(&format!("type {n}")),
-            name: n.as_str().try_into().unwrap(),
-            fields: spec.try_into().unwrap(),
+            name: xdr_str(n, 0, "type name")?,
+            fields: xdr_vec(spec, 0, "struct fields")?,
             ..Default::default()
         }));
     }
@@ -235,34 +248,38 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         let cases = variants
             .iter()
             .map(|v| {
-                ScSpecUdtUnionCaseV0::VoidV0(ScSpecUdtUnionCaseVoidV0 {
-                    name: v.as_str().try_into().unwrap(),
+                Ok(ScSpecUdtUnionCaseV0::VoidV0(ScSpecUdtUnionCaseVoidV0 {
+                    name: xdr_str(v, 0, "variant name")?,
                     doc: c.doc(&format!("type {n}.{v}")),
-                })
+                }))
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>>>()?;
         entries.push(ScSpecEntry::UdtUnionV0(ScSpecUdtUnionV0 {
             doc: c.doc(&format!("type {n}")),
-            name: n.as_str().try_into().unwrap(),
-            cases: cases.try_into().unwrap(),
+            name: xdr_str(n, 0, "type name")?,
+            cases: xdr_vec(cases, 0, "enum cases")?,
             ..Default::default()
         }));
     }
     for (group, names) in &c.error_groups {
         let cases = names
             .iter()
-            .map(|n| ScSpecUdtErrorEnumCaseV0 {
-                name: n.as_str().try_into().unwrap(),
-                value: *c.errors.get(&format!("{group}.{n}")).unwrap(),
-                doc: c.doc(&format!("error {group}.{n}")),
+            .map(|n| {
+                let value = *c
+                    .errors
+                    .get(&format!("{group}.{n}"))
+                    .ok_or_else(|| (0, format!("missing error code for {group}.{n}")))?;
+                Ok(ScSpecUdtErrorEnumCaseV0 {
+                    name: xdr_str(n, 0, "error name")?,
+                    value,
+                    doc: c.doc(&format!("error {group}.{n}")),
+                })
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>>>()?;
         entries.push(ScSpecEntry::UdtErrorEnumV0(ScSpecUdtErrorEnumV0 {
             doc: c.doc(&format!("errors {group}")),
-            name: group.as_str().try_into().unwrap(),
-            cases: cases
-                .try_into()
-                .map_err(|_| (0, "too many error cases".to_string()))?,
+            name: xdr_str(group, 0, "error group name")?,
+            cases: xdr_vec(cases, 0, "error cases")?,
             ..Default::default()
         }));
     }
@@ -271,7 +288,7 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         for (i, (field, t)) in event.fields.iter().enumerate() {
             params.push(ScSpecEventParamV0 {
                 doc: c.doc(&format!("event {name}.{field}")),
-                name: field.as_str().try_into().unwrap(),
+                name: xdr_str(field, event.at, "event parameter name")?,
                 type_: ty(c, t, event.at)?,
                 location: if i < event.topics {
                     ScSpecEventParamLocationV0::TopicList
@@ -283,14 +300,14 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         let prefix_topics = event
             .prefix
             .iter()
-            .map(|s| ScSymbol(s.as_str().try_into().unwrap()))
-            .collect::<Vec<_>>();
+            .map(|s| Ok(ScSymbol(xdr_str(s, event.at, "event topic")?)))
+            .collect::<Result<Vec<_>>>()?;
         entries.push(ScSpecEntry::EventV0(ScSpecEventV0 {
             doc: c.doc(&format!("event {name}")),
             lib: Default::default(),
-            name: name.as_str().try_into().unwrap(),
-            prefix_topics: prefix_topics.try_into().unwrap(),
-            params: params.try_into().unwrap(),
+            name: xdr_str(name, event.at, "event name")?,
+            prefix_topics: xdr_vec(prefix_topics, event.at, "event prefix topics")?,
+            params: xdr_vec(params, event.at, "event parameters")?,
             data_format: match event.format {
                 EventFormat::Map => ScSpecEventDataFormat::Map,
                 EventFormat::Vec => ScSpecEventDataFormat::Vec,
@@ -307,4 +324,53 @@ pub(super) fn definitions(c: &Contract) -> Result<Vec<u8>> {
         )
     }
     Ok(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_contract() -> Contract {
+        let parsed = crate::syntax::parse("contract C {}", std::path::Path::new(".")).unwrap();
+        crate::ir::check(parsed).unwrap().contract
+    }
+
+    #[test]
+    fn xdr_encoding_limits_return_errors_without_panicking() {
+        let mut c = empty_contract();
+        c.error_groups.insert("Auth".into(), vec!["Denied".into()]);
+        let (at, msg) = definitions(&c).unwrap_err();
+        assert_eq!(at, 0);
+        assert!(msg.contains("missing error code for Auth.Denied"), "{msg}");
+
+        let long_type = "T".repeat(SC_SPEC_TYPE_NAME_LIMIT as usize + 1);
+        let mut c = empty_contract();
+        c.enums.insert(long_type.clone(), vec!["A".into()]);
+        let (at, msg) = ty(&c, &Type::Named(long_type), 9).unwrap_err();
+        assert_eq!(at, 9);
+        assert!(
+            msg.contains(&format!("type name exceeds {SC_SPEC_TYPE_NAME_LIMIT}-byte")),
+            "{msg}"
+        );
+
+        let long_fn = Func {
+            name: "f".repeat(33),
+            public: true,
+            view: false,
+            imported: false,
+            params: vec![],
+            output: Type::Void,
+            throws: None,
+            tuple_success: false,
+            body: vec![],
+            at: 17,
+        };
+        let (at, msg) = function(&empty_contract(), &long_fn).unwrap_err();
+        assert_eq!(at, 17);
+        assert!(msg.contains("function name exceeds 32-byte"), "{msg}");
+
+        let (at, msg) = xdr_vec::<u32, 2>(vec![1, 2, 3], 42, "items").unwrap_err();
+        assert_eq!(at, 42);
+        assert!(msg.contains("items exceeds 2-item"), "{msg}");
+    }
 }

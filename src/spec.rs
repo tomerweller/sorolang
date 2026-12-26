@@ -197,6 +197,20 @@ pub enum Term {
     Binary(String, Box<Term>, Box<Term>),
 }
 
+pub(crate) fn uses_result(t: &Term) -> bool {
+    match t {
+        Term::Result => true,
+        Term::If(c, a, b) => uses_result(c) || uses_result(a) || uses_result(b),
+        Term::Present { keys, .. } => keys.iter().any(uses_result),
+        Term::Unary(_, t) | Term::Authorized(t, _) => uses_result(t),
+        Term::Binary(_, a, b) => uses_result(a) || uses_result(b),
+        Term::Read { keys, default, .. } => {
+            keys.iter().any(uses_result) || default.as_deref().is_some_and(uses_result)
+        }
+        _ => false,
+    }
+}
+
 struct Context<'a> {
     aliases: Option<&'a [String]>,
     contract: &'a Contract,
@@ -318,7 +332,6 @@ impl Context<'_> {
                     "expected non-temporary storage with matching indices".into(),
                 ));
             }
-            crate::certora::support::key_capacity(field).map_err(|why| (key.at, why.into()))?;
             let fallback = e.args.get(1);
             if fallback.map_or(*ty != Type::Bool, |_| ty != &field.ty) {
                 return Err(mismatch());
@@ -359,14 +372,8 @@ impl Context<'_> {
                     .strip_prefix(n)
                     .unwrap_or("");
                 (suffix.is_empty() || Type::builtin(suffix).as_ref() == Some(ty))
-                    && match ty {
-                        Type::U32 => n.parse::<u32>().is_ok(),
-                        Type::I32 => n.parse::<i32>().is_ok(),
-                        Type::U64 => n.parse::<u64>().is_ok(),
-                        Type::I64 => n.parse::<i64>().is_ok(),
-                        Type::I128 => n.parse::<i128>().is_ok(),
-                        _ => false,
-                    }
+                    && crate::ir::integer_literal(&format!("{n}{ty}"), e.at)
+                        .is_ok_and(|x| x.is_some())
             }
             Term::Param(n) => scope.params.iter().any(|(p, t)| p == n && t == ty),
             Term::Authorized(..) => false,
@@ -400,7 +407,6 @@ impl Context<'_> {
         if field.indices.len() != keys.len() {
             return Err((at, "wrong number of storage keys".into()));
         }
-        crate::certora::support::key_capacity(field).map_err(|why| (at, why.into()))?;
         keys.iter()
             .zip(&field.indices)
             .map(|(k, t)| {
@@ -778,7 +784,6 @@ fn fungible(c: &Contract, checked: &mut Checked) {
 }
 
 pub fn check(c: &Contract) -> Result<Checked> {
-    use crate::certora::support::{WIDE_ABI, term_support, unsupported_integer, uses_result};
     let mut checked = Checked::default();
     fungible(c, &mut checked);
     let Some(spec) = &c.spec else {
@@ -803,9 +808,6 @@ pub fn check(c: &Contract) -> Result<Checked> {
             ));
         }
         for (_, ty) in &rule.params {
-            if unsupported_integer(ty) {
-                return Err((at, format!("rule {id}: {WIDE_ABI}")));
-            }
             if !matches!(
                 ty,
                 Type::Bytes | Type::Fixed(32) | Type::String | Type::Symbol | Type::MuxedAddress
@@ -860,16 +862,12 @@ pub fn check(c: &Contract) -> Result<Checked> {
             let (name, args, binding, annotation) = match step {
                 RuleStep::Assume(e) => {
                     let term = ctx.expect(e, false, Sort::Bool)?;
-                    term_support(c, &term).map_err(|why| (e.at, format!("rule {id}: {why}")))?;
                     steps.push(RuleStep::Assume(RuleValue::Expr(term)));
                     continue;
                 }
                 RuleStep::Symbolic { name, ty } => {
-                    if !crate::certora::supports_input(ty) {
-                        return Err((
-                            at,
-                            format!("unsupported symbolic input type {ty}; use a host test"),
-                        ));
+                    if !ty.valid(c) {
+                        return Err((at, format!("unknown type `{ty}`")));
                     }
                     scope.params.push((name.clone(), ty.clone()));
                     steps.push(RuleStep::Symbolic {
@@ -955,13 +953,6 @@ pub fn check(c: &Contract) -> Result<Checked> {
             RuleGoal::Satisfy(e) => RuleGoal::Satisfy(ctx.expect(e, false, Sort::Bool)?),
             RuleGoal::Reject => RuleGoal::Reject,
         };
-        let goal_term = match &goal {
-            RuleGoal::Assert(t) | RuleGoal::Satisfy(t) => Some(t),
-            RuleGoal::Reject => None,
-        };
-        for term in assumptions.iter().chain(goal_term) {
-            term_support(c, term).map_err(|why| (at, format!("rule {id}: {why}")))?;
-        }
         checked.rules.insert(
             id.clone(),
             ProofRule {
@@ -975,7 +966,6 @@ pub fn check(c: &Contract) -> Result<Checked> {
     }
     for clause in &spec.invariants {
         let term = context.expect(clause, false, Sort::Bool)?;
-        term_support(c, &term).map_err(|why| (clause.at, format!("invariant: {why}")))?;
         checked.invariants.push((ClaimOrigin::Explicit, term));
     }
     for (name, (at, params, clauses)) in &spec.methods {
@@ -1009,15 +999,10 @@ pub fn check(c: &Contract) -> Result<Checked> {
             clauses
                 .iter()
                 .map(|clause| {
-                    let term = context.expect(clause, false, Sort::Bool)?;
-                    if f.params.iter().any(|(_, ty)| unsupported_integer(ty))
-                        || (unsupported_integer(&f.output) && uses_result(&term))
-                    {
-                        return Err((clause.at, format!("spec {name}: {WIDE_ABI}")));
-                    }
-                    term_support(c, &term)
-                        .map_err(|why| (clause.at, format!("spec {name}: {why}")))?;
-                    Ok((ClaimOrigin::Explicit, term))
+                    Ok((
+                        ClaimOrigin::Explicit,
+                        context.expect(clause, false, Sort::Bool)?,
+                    ))
                 })
                 .collect::<Result<Vec<_>>>()?,
         );

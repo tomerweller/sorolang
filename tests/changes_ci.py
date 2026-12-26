@@ -24,10 +24,10 @@ def generated_section_changed(path, marker):
 
 def needs_differential(path):
     if path in {
-        "Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml",
+        "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/ci.yml",
         "tests/changes_ci.py", "tests/test_changes_ci.py",
         "docs/public/soroban-examples-LICENSE.txt",
-    }:
+    } or path.startswith(".github/actions/"):
         return True
     if path == "README.md":
         return generated_section_changed(path, "benchmarks")

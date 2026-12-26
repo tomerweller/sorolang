@@ -14,11 +14,13 @@ class ProofSelection(unittest.TestCase):
                      "packages/openzeppelin/fungible_errors.soro", "packages/exchange/settle.soro",
                      "examples/new/extra.spec.lock", "packages/new/extra.spec.lock",
                      "examples/aquarius/soro.build.json", "src/backend.rs", "stdlib/stellar/token.soro",
-                     "tests/certora/arithmetic.rs", "tests/verify_ci.py", ".github/workflows/ci.yml",
+                     "tests/certora/arithmetic.rs", "tests/verify_ci.py", "rust-toolchain.toml",
+                     ".github/workflows/ci.yml", ".github/actions/install-stellar-tools/action.yml",
                      "tests/changes_ci.py", "tests/test_changes_ci.py"]:
             self.assertTrue(needs_proofs(path), path)
         for path in ["examples/aquarius/pool.soro", "packages/aquarius/math.soro",
-                     "examples/openzeppelin/vault/vault.test.soro", "README.md"]:
+                     "examples/openzeppelin/vault/vault.test.soro", "README.md",
+                     ".github/workflows/docs.yml", ".github/runner/README.md"]:
             self.assertFalse(needs_proofs(path), path)
 
     def setUp(self):

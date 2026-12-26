@@ -35,7 +35,7 @@ fn unsupported_indices_fail_at_the_source_clause() {
             }} }}
         }}"#
         );
-        assert!(soro::compile(&src).unwrap_err().contains(reason));
+        soro::compile(&src).unwrap();
         assert!(soro::emit_certora(&src).unwrap_err().contains(reason));
         let valid = src.replace(&format!("n[{index}]"), "n[x]");
         let b = soro::emit_certora(&valid).unwrap();
@@ -79,13 +79,9 @@ fn tagged_key_capacity_includes_the_symbol() {
     let nested = scenario
         .replace("= read n", "= if exists n")
         .replace("?? 0; call", "{ 1 } else { 0 }; call");
-    for error in [
-        soro::compile(&too_large).unwrap_err(),
-        soro::emit_certora(&too_large).unwrap_err(),
-        soro::compile(&scenario).unwrap_err(),
-        soro::compile(&nested).unwrap_err(),
-    ] {
-        assert!(error.starts_with("5:"), "{error}");
+    for src in [&too_large, &scenario, &nested] {
+        soro::compile(src).unwrap();
+        let error = soro::emit_certora(src).unwrap_err();
         assert!(error.contains("at most 31 indices"), "{error}");
     }
     // Executable storage accesses can exceed the proof scratch space.
@@ -2054,7 +2050,9 @@ fn symbolic_object_types_match_host_imports_and_lock_spelling() {
         .collect::<Vec<_>>();
     assert_eq!(imports, ["CVT_nondet_bytes_n_32", "CVT_nondet_map"]);
     for other in ["[Any: u32]", "[u32: Any]", "[Any: [Any: Any]]"] {
-        let err = soro::compile(&OBJECTS.replace("[Any: Any]", other)).unwrap_err();
+        let src = OBJECTS.replace("[Any: Any]", other);
+        soro::compile(&src).unwrap();
+        let err = soro::emit_certora(&src).unwrap_err();
         assert!(err.contains("unsupported symbolic input type"), "{err}");
     }
 }
@@ -2279,7 +2277,9 @@ fn deployment_rules_and_raw_sunbeam_harnesses() {
 
 #[test]
 fn unused_permission_is_not_an_auth_request() {
-    let error = soro::compile("contract NoAuth { pub fn f(a: Address) -> bool { return true } spec { f(a) { ensures !authorized(a) } } }").unwrap_err();
+    let src = "contract NoAuth { pub fn f(a: Address) -> bool { return true } spec { f(a) { ensures !authorized(a) } } }";
+    soro::compile(src).unwrap();
+    let error = soro::emit_certora(src).unwrap_err();
     assert!(error.contains("permission"), "{error}");
 }
 

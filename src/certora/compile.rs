@@ -2,7 +2,7 @@
 use super::{
     Bundle, HarnessRule, RULE_DATA_BASE, RULE_SCRATCH, Rule, RuleKind, SMALL_I128_BOUND,
     SkippedClaim,
-    support::{WIDE_ABI, contains_auth, method_support, term_support},
+    support::{WIDE_ABI, contains_auth, method_support, scenario_support, term_support},
     wasm::{Linker, assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
@@ -1412,14 +1412,8 @@ pub(crate) fn build_bundle(
     // Named scenarios have independent assumptions. Never apply them to an
     // inferred method rule, a policy or an invariant.
     for (name, scenario) in &guarantees.rules {
-        let goal = match &scenario.goal {
-            RuleGoal::Assert(t) | RuleGoal::Satisfy(t) => Some(t),
-            RuleGoal::Reject => None,
-        };
-        for t in scenario.assumptions.iter().chain(goal) {
-            term_support(c, t)
-                .map_err(|why| format!("verification incomplete: rule {name}: {why}"))?;
-        }
+        scenario_support(c, scenario)
+            .map_err(|why| format!("verification incomplete: rule {name}: {why}"))?;
         for witness in [false, true] {
             let mut rb = RuleBuilder::new(c, &imp, &mut rule_data, &mut rule_symbols);
             build_scenario(&mut rb, scenario, &fn_index, witness).ok_or_else(|| {
@@ -1492,10 +1486,13 @@ pub(crate) fn build_bundle(
             let support = method_support(c, &method.params, &method.output, claim);
             match support {
                 Ok(()) => supported.push(claim.clone()),
+                Err(reason) if claim.origin == ClaimOrigin::Explicit => {
+                    return Err(format!("spec {method_name}: {reason}"));
+                }
                 Err(reason) => skipped.push(SkippedClaim {
                     id: ClaimId::ensures(method_name, &claim.text),
                     reason: reason.into(),
-                    required: claim.origin == ClaimOrigin::Explicit,
+                    required: false,
                 }),
             }
         }
@@ -1563,6 +1560,9 @@ pub(crate) fn build_bundle(
         let required = inv.origin != ClaimOrigin::Inferred;
         let inv_claim = ClaimId::invariant(&inv.display);
         if let Err(reason) = term_support(c, &inv.term) {
+            if inv.origin == ClaimOrigin::Explicit {
+                return Err(format!("invariant: {reason}"));
+            }
             skipped.push(SkippedClaim {
                 id: inv_claim,
                 reason: reason.into(),

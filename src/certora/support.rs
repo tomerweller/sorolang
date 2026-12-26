@@ -1,10 +1,10 @@
 //! Decide which source obligations the symbolic model can represent.
-use super::compile::{RuleBuilder, literal, val_sort};
+use super::compile::{RuleBuilder, literal, param_wasm_type, val_sort};
 use crate::{
     guarantees::{Claim, ClaimKind},
     ir::{Contract, Type},
-    spec::Term,
-    syntax::{Storage, StorageClass, StorageKey},
+    spec::{RuleValue, Scenario, Term, uses_result},
+    syntax::{RuleGoal, RuleStep, Storage, StorageClass, StorageKey},
 };
 
 // The CLI and the reference inventory use the same limitations as the
@@ -40,23 +40,80 @@ pub(crate) fn module_blocker(has_host: impl Fn(&str) -> bool) -> Option<&'static
     has_host(VECTOR_SEARCH.0).then_some(VECTOR_SEARCH.1)
 }
 
-pub(crate) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
+pub(super) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
 
-pub(crate) fn unsupported_integer(ty: &Type) -> bool {
+fn unsupported_integer(ty: &Type) -> bool {
     ty.is_integer() && val_sort(ty).is_none()
 }
 
-pub(crate) fn uses_result(t: &Term) -> bool {
-    match t {
-        Term::Result => true,
-        Term::If(c, a, b) => uses_result(c) || uses_result(a) || uses_result(b),
-        Term::Present { keys, .. } => keys.iter().any(uses_result),
-        Term::Unary(_, t) | Term::Authorized(t, _) => uses_result(t),
-        Term::Binary(_, a, b) => uses_result(a) || uses_result(b),
-        Term::Read { keys, default, .. } => {
-            keys.iter().any(uses_result) || default.as_deref().is_some_and(uses_result)
+pub(super) fn scenario_support(
+    c: &Contract,
+    scenario: &Scenario,
+) -> std::result::Result<(), String> {
+    for (_, ty) in &scenario.params {
+        if unsupported_integer(ty) {
+            return Err(WIDE_ABI.into());
         }
-        _ => false,
+        if param_wasm_type(ty).is_none() {
+            return Err(format!("unsupported rule parameter type {ty}; {WIDE_ABI}"));
+        }
+    }
+    for t in &scenario.assumptions {
+        term_support(c, t)?;
+    }
+    for step in &scenario.steps {
+        match step {
+            RuleStep::Symbolic { ty, .. } => {
+                if !super::supports_input(ty) {
+                    return Err(format!(
+                        "unsupported symbolic input type {ty}; use a host test"
+                    ));
+                }
+            }
+            RuleStep::Assume(value) => rule_value_support(c, value)?,
+            RuleStep::Let { ty, value, .. } => {
+                if unsupported_integer(ty) {
+                    return Err(WIDE_ABI.into());
+                }
+                rule_value_support(c, value)?;
+            }
+            RuleStep::Call { args, .. } => {
+                for arg in args {
+                    rule_value_support(c, arg)?;
+                }
+            }
+        }
+    }
+    if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &scenario.goal {
+        term_support(c, t)?;
+    }
+    Ok(())
+}
+
+fn rule_value_support(c: &Contract, value: &RuleValue) -> std::result::Result<(), &'static str> {
+    match value {
+        RuleValue::Word { .. } => Ok(()),
+        RuleValue::Expr(t) => term_support(c, t),
+        RuleValue::If(cond, a, b) => {
+            term_support(c, cond)?;
+            rule_value_support(c, a)?;
+            rule_value_support(c, b)
+        }
+        RuleValue::Storage {
+            name,
+            keys,
+            fallback,
+        } => {
+            let st = c.storage.get(name).ok_or("unknown storage field")?;
+            key_shape_support(st)?;
+            if fallback.is_some() && unsupported_integer(&st.ty) {
+                return Err(WIDE_ABI);
+            }
+            for k in keys.iter().chain(fallback.as_deref()) {
+                rule_value_support(c, k)?;
+            }
+            Ok(())
+        }
     }
 }
 
@@ -128,7 +185,7 @@ fn key_shape_support(st: &Storage) -> std::result::Result<(), &'static str> {
     key_capacity(st)
 }
 
-pub(crate) fn key_capacity(st: &Storage) -> std::result::Result<(), &'static str> {
+fn key_capacity(st: &Storage) -> std::result::Result<(), &'static str> {
     if matches!(st.key, StorageKey::Tagged(_)) && st.indices.len() >= super::RULE_KEY_CAPACITY {
         return Err("Certora storage key vectors fit at most 31 indices plus the symbol tag");
     }
@@ -184,7 +241,7 @@ pub(super) fn contains_auth(t: &Term) -> bool {
     }
 }
 
-pub(crate) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
+pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
     if !matches!(term, Term::Authorized(..)) && contains_auth(term) {
         return Err(
             "authorized must be a standalone positive implication; Sunbeam models permission, not requests",

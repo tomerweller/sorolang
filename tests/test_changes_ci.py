@@ -24,7 +24,8 @@ class DifferentialSelection(unittest.TestCase):
 
     def test_other_inputs_and_docs(self):
         for path in [
-            "Cargo.toml", "Cargo.lock", ".github/workflows/ci.yml", "tests/changes_ci.py",
+            "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/ci.yml",
+            ".github/actions/install-stellar-tools/action.yml", "tests/changes_ci.py",
             "tests/test_changes_ci.py", "docs/public/soroban-examples-LICENSE.txt",
             "src/backend.rs", "stdlib/stellar/token.soro", "examples/aquarius/soro.build.json",
             "packages/exchange/settle.soro", "tests/fixtures/probe.soro", "tests/calls.rs",
@@ -32,7 +33,8 @@ class DifferentialSelection(unittest.TestCase):
         ]:
             self.assertTrue(needs_differential(path), path)
         for path in ["conformance/PARITY.md", "conformance/oz-fixtures/README.md",
-                     "tests/README.md", "docs/src/content/docs/tallies.md", "docs/package.json"]:
+                     "tests/README.md", "docs/src/content/docs/tallies.md", "docs/package.json",
+                     ".github/workflows/docs.yml", ".github/runner/README.md"]:
             self.assertFalse(needs_differential(path), path)
 
 

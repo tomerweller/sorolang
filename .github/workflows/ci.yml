@@ -230,17 +230,7 @@ jobs:
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
       - name: Install pinned Stellar and WASM tools
-        run: |
-          mkdir -p "$RUNNER_TEMP/tools"
-          cd "$RUNNER_TEMP/tools"
-          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz -o stellar.tgz
-          curl -fsSL https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz -o wasm.tgz
-          echo '48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f  stellar.tgz' | sha256sum -c
-          echo 'cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  wasm.tgz' | sha256sum -c
-          tar xzf stellar.tgz
-          tar xzf wasm.tgz --strip-components=1
-          dirname "$(find "$PWD" -type f -name stellar -print -quit)" >> "$GITHUB_PATH"
-          echo "$PWD" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-stellar-tools
       - uses: *restore
         id: stellar-cache
         with:
@@ -499,17 +489,7 @@ jobs:
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
       - name: Install pinned Stellar and WASM tools
-        run: |
-          mkdir -p "$RUNNER_TEMP/tools"
-          cd "$RUNNER_TEMP/tools"
-          curl -fsSL https://github.com/stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-x86_64-unknown-linux-gnu.tar.gz -o stellar.tgz
-          curl -fsSL https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz -o wasm.tgz
-          echo '48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f  stellar.tgz' | sha256sum -c
-          echo 'cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  wasm.tgz' | sha256sum -c
-          tar xzf stellar.tgz
-          tar xzf wasm.tgz --strip-components=1
-          dirname "$(find "$PWD" -type f -name stellar -print -quit)" >> "$GITHUB_PATH"
-          echo "$PWD" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-stellar-tools
       - uses: *restore
         id: matched-cache
         with:

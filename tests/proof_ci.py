@@ -14,11 +14,12 @@ LOCKED_DIRS = {Path(source).parent for source in EXPECTED_COVERAGE}
 
 def needs_proofs(path):
     p = Path(path)
-    if p.parts[0] in {"src", "stdlib", ".cargo"} or path.startswith("tests/certora/"):
+    if p.parts[0] in {"src", "stdlib", ".cargo"} or path.startswith(("tests/certora/", ".github/actions/")):
         return True
-    if path in {"Cargo.toml", "Cargo.lock", "build.rs", ".github/workflows/ci.yml",
-                "tests/certora.rs", "tests/verify_ci.py", "tests/proof_ci.py",
-                "tests/test_proof_ci.py", "tests/changes_ci.py", "tests/test_changes_ci.py"}:
+    if path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs",
+                ".github/workflows/ci.yml", "tests/certora.rs", "tests/verify_ci.py",
+                "tests/proof_ci.py", "tests/test_proof_ci.py", "tests/changes_ci.py",
+                "tests/test_changes_ci.py"}:
         return True
     if p.parts[0] not in {"examples", "packages"}:
         return False
