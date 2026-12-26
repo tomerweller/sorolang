@@ -67,7 +67,7 @@ def main():
     parser.add_argument("wasm", type=Path)
     reference = parser.parse_args().wasm.resolve(strict=True)
     root = Path(__file__).resolve().parents[2]
-    runner = cargo_executable("test", "--lib", "--no-run")
+    runner = cargo_executable("test", "-p", "soro-conformance", "--lib", "--no-run")
     # The meter resolves both its inventory and its artifacts from cwd.
     # Keep this optional comparison independent of the protocol benchmarks.
     (root / "target").mkdir(exist_ok=True)
@@ -90,12 +90,12 @@ def main():
         path = root / "target/pagebook-local.jsonl"
         path.unlink(missing_ok=True)
         subprocess.run(
-            [runner, "test_runner::meter::pagebook_replay_wasm", "--exact", "--ignored"],
+            [runner, "pagebook_replay_wasm", "--exact", "--ignored"],
             cwd=work, check=True,
         )
         soro_sha256 = hashlib.sha256((work / "target/pagebook-27.wasm").read_bytes()).hexdigest()
         subprocess.run(
-            [runner, "test_runner::meter::protocol_invocations", "--exact", "--ignored", "--nocapture"],
+            [runner, "protocol_invocations", "--exact", "--ignored", "--nocapture"],
             cwd=work, check=True,
             env={**os.environ, "SORO_STRICT_PARITY": "1", "SORO_METER_EVIDENCE": str(path)},
         )

@@ -8,7 +8,7 @@ from upstream import PINS, REPOS
 
 VOTES = "packages/governance/votes"
 V1 = "examples/upgradeable/v1"
-PAGEBOOK_REVISION = "557bdd1e2fb4ba24f40bae23e083f2c5acf53da0"
+PAGEBOOK_REVISION = PINS["pagebook"][1]
 PROFILES = ("reference", "first", "second")
 MARKERS = {"aquarius": "aquarius", "governor": "sdk20", "soroswap": "soroswap"}
 # Release builds at the pinned Reflector revision, without a linker marker.
@@ -55,7 +55,7 @@ def revision(suite, case):
     if case == "pagebook":
         return PAGEBOOK_REVISION
     project = suite if suite in REPOS else case.partition("_")[0]
-    if project not in PINS:
+    if project not in PINS or project in {"pagebook", "nethermind"}:
         raise ValueError(f"unknown reference: {case}")
     return PINS[project][1]
 

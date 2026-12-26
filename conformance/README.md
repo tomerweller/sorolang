@@ -42,7 +42,7 @@ Review and commit the generated files together:
 Both WASM medians use exactly the same pairs. **Deployable** counts the
 complete production file. **Core** counts the eight-byte WASM header and
 every standard section (including types, imports, exports, code and data)
-with its original section ID and encoded length. The [counter](wasm_bytes.rs)
+with its original section ID and encoded length. The [counter](../crates/soro-compiler/src/wasm_bytes.rs)
 validates the module and measures original byte ranges without re-encoding.
 It excludes every custom section (ID 0), counting the ID, length, name and
 payload toward custom bytes. This includes `contractspecv0`, `contractenvmetav0`,
@@ -125,7 +125,7 @@ after checking each separately. Before computing the combined median,
 `status.py` requires exactly the 20 expected Stellar operations in both
 `operations` and `resources` and checks each CPU pair against its vectors.
 Blend tests gate the same 16
-[resource fields](../src/test_runner/meter/resources.rs) per invocation,
+[resource fields](../src/test_runner/resources.rs) per invocation,
 including rejected calls and five deployments. `status.py` checks the
 ordered records against the CPU and memory traces for the 203 calls
 after deployment. For each scenario, [the checker](benchmark.py) also pins
@@ -136,7 +136,7 @@ regenerating the report leaves them unchanged.
 Run `python3 -m unittest discover -s conformance`
 for negative controls.
 
-The [native comparison](../src/test_runner/meter.rs) runs the same test
+The [native comparison](../crates/soro-conformance/src/lib.rs) runs the same test
 steps against the two production binaries on separate hosts. It compares
 method names, arguments, outcomes, ordered contract events, authenticated
 invocation trees and contract data after each target call, including constructors.
@@ -159,12 +159,12 @@ ratio. To see individual calls after replay, run:
 ```sh
 dir=$(mktemp -d target/native.XXXXXXXX)
 SORO_METER_EVIDENCE="$dir/native-costs.jsonl" \
-  cargo test --locked --lib paired_invocations -- --ignored &&
+  cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored &&
   python3 conformance/paired.py native "$dir/native-costs.jsonl" --details
 ```
 
 `SORO_METER_EVIDENCE` selects a fresh output file per test command. The
-[paired meter](../src/test_runner/meter/evidence.rs) writes version 2 JSONL
+[paired meter](../crates/soro-conformance/src/evidence.rs) writes version 2 JSONL
 in suite and scenario order, independent of worker scheduling. Each line
 has a `version`, zero-based `sequence` and `kind`:
 
@@ -359,11 +359,11 @@ including partial output on failure. To reproduce them after Stellar replay:
 dir=$(mktemp -d target/stellar.XXXXXXXX)
 SORO_STRICT_PARITY=1 SORO_METER_CASE=modular_account \
   SORO_METER_EVIDENCE="$dir/modular-account.jsonl" \
-  cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored &&
+  cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
   python3 conformance/paired.py modular-account "$dir/modular-account.jsonl" --details
 SORO_STRICT_PARITY=1 SORO_METER_CASE=upgradeable_contract/old_contract \
   SORO_METER_EVIDENCE="$dir/stellar-upgrade.jsonl" \
-  cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored &&
+  cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
   python3 conformance/paired.py stellar-upgrade "$dir/stellar-upgrade.jsonl" --details
 ```
 
@@ -379,7 +379,7 @@ After preparing both inventories, run the production dependency comparisons
 in addition to the fixed-child root checks:
 
 ```sh
-cargo test --locked -j2 --lib paired_child_roles -- --ignored --nocapture --test-threads=1
+cargo test --locked -j2 -p soro-conformance --lib paired_child_roles -- --ignored --nocapture --test-threads=1
 ```
 
 `SORO_METER_CASE` filters by parent case. `ROLE` records the protocol and both
@@ -395,7 +395,7 @@ reported increase is still gated. Do not sum nested and enclosing costs.
 Run the SDK-compatible Swap separately with the pinned Stellar references:
 
 ```sh
-cargo test --locked -j2 --lib paired_sdk_sibling -- --ignored --nocapture --test-threads=1
+cargo test --locked -j2 -p soro-conformance --lib paired_sdk_sibling -- --ignored --nocapture --test-threads=1
 ```
 
 This checks the imported Swap success and three price traps, then explicitly
@@ -576,7 +576,7 @@ run the comparisons from the repository root:
 ```sh
 python3 conformance/amm.py
 cargo test --locked --test correctness amm:: -- --ignored
-cargo test --locked --lib amm_invocations -- --ignored --nocapture
+cargo test --locked -p soro-conformance --lib amm_invocations -- --ignored --nocapture
 ```
 
 The [inventory](amm-tests.txt) lists the case, Soro example and Rust artifact.
@@ -611,7 +611,7 @@ Run all three Soroswap inventories with the same strict checks as CI:
 
 ```sh
 SORO_STRICT_PARITY=1 SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE=target/soroswap.jsonl \
-  cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored
+  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored
 SORO_TRADE_EVIDENCE=target/soroswap-trades.jsonl \
   cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored
 python3 conformance/check_soroswap.py
@@ -660,7 +660,7 @@ the paired run. The default run reports CPU differences. CI also runs:
 
 ```sh
 SORO_STRICT_PARITY=1 SORO_METER_CASE=aquarius_ SORO_METER_EVIDENCE=target/aquarius.jsonl \
-  cargo test --locked --release --lib amm_invocations -- --ignored
+  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --ignored
 python3 conformance/paired.py aquarius target/aquarius.jsonl
 ```
 
@@ -687,7 +687,7 @@ Use the same tools as above:
 ```sh
 python3 conformance/protocols.py
 cargo test --locked --test correctness protocol_interfaces -- --ignored
-cargo test --locked --lib protocol_invocations -- --ignored --nocapture
+cargo test --locked -p soro-conformance --lib protocol_invocations -- --ignored --nocapture
 python3 conformance/protocol_replay.py
 ```
 
@@ -714,7 +714,7 @@ To reproduce the strict Governor check against
 ```sh
 python3 conformance/protocols.py governor
 SORO_STRICT_PARITY=1 SORO_METER_CASE=governor_ SORO_METER_EVIDENCE=target/governor.jsonl \
-  cargo test --locked --lib protocol_invocations -- --ignored
+  cargo test --locked -p soro-conformance --lib protocol_invocations -- --ignored
 python3 conformance/governor.py target/governor.jsonl
 python3 conformance/protocol_replay.py governor
 ```
@@ -739,7 +739,7 @@ WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`:
 
 ```sh
 SORO_STRICT_PARITY=1 SORO_METER_CASE=reflector SORO_METER_EVIDENCE=target/reflector-costs.jsonl \
-  cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored
+  cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored
 python3 conformance/paired.py reflector target/reflector-costs.jsonl
 ```
 
@@ -894,7 +894,7 @@ python3 conformance/oz_selector_checks.py
 python3 conformance/oz_gate.py
 python3 conformance/votes.py
 SORO_STRICT_PARITY=1 SORO_METER_CASE=examples/ SORO_METER_EVIDENCE=target/oz-paired.jsonl RUST_TEST_THREADS=1 \
-  cargo test --locked -j2 --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture --test-threads=1
+  cargo test --locked -j2 -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture --test-threads=1
 python3 conformance/paired.py oz target/oz-paired.jsonl
 ```
 
@@ -910,7 +910,7 @@ stock results and one child memory counter. The gate also mutates the
 observations to ensure these decisions cannot cover unrelated changes.
 
 Each registry gate run writes a fresh directory under `target/oz-runs`. `costs.jsonl`
-lists canonical and Soro vectors in [meter order](../src/test_runner/meter/resources.rs).
+lists canonical and Soro vectors in [meter order](../src/test_runner/resources.rs).
 Each suite's `seal.json` records the journal SHA-256, root and child counts,
 module hashes and successful ABI comparisons. The reader checks the seal
 against the pinned inventory and `calls.jsonl` before comparing observations.

@@ -17,7 +17,7 @@ against Stellar. From the repository root, run:
 ```sh
 soro test examples/soroban-examples/atomic_swap/sdk_swap.soro
 soro test examples/swap/swap.soro
-cargo test --locked --lib numbered_swap_cannot_supply_sibling_fills
+cargo test --locked -p soro-conformance --lib numbered_swap_cannot_supply_sibling_fills
 # Requires the pinned Stellar replay artifacts.
-SORO_STRICT_PARITY=1 cargo test --locked --lib paired_sdk_sibling -- --ignored --nocapture
+SORO_STRICT_PARITY=1 cargo test --locked -p soro-conformance --lib paired_sdk_sibling -- --ignored --nocapture
 ```

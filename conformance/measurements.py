@@ -22,7 +22,7 @@ def soro_sources(entries):
     return list(sources)
 
 
-# Same order as src/test_runner/meter/resources.rs. Keep the two read
+# Same order as src/test_runner/resources.rs. Keep the two read
 # counters separate until after the per-invocation regression check.
 RESOURCE_FIELDS = (
     "cpu", "memory", "disk_reads", "memory_reads", "writes", "disk_read_bytes",

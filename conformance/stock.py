@@ -12,7 +12,7 @@ from pathlib import Path
 from paired import unique
 from upstream import PINS, ROOT
 
-REVISION = "53536cff84f45f2a436f00afd3a9e7eb208cc783"
+REVISION = PINS["stellar"][1]
 INSTANCE = "3c22913ac813dc98dc96286c65e129be3abfa22e6787800ec89efbc5b9ee5809"
 DEPLOYER = "ab73cee2e10a2d800af1fe7345f2102126eecdf434e6f67e92c78117ac9968b3"
 CPU = 100_000_000
@@ -104,7 +104,7 @@ def run(suite, pins, specs, test, **env):
             print(f"MISMATCH: {suite} host or reference changed", file=sys.stderr)
             return report(suite, pins, specs, [], output)
         result = subprocess.run(
-            ["cargo", "test", "--locked", "--lib", f"test_runner::meter::{test}",
+            ["cargo", "test", "--locked", "-p", "soro-conformance", "--lib", test,
              "--", "--exact", "--ignored", "--test-threads=1"],
             cwd=ROOT, env=dict(os.environ, SORO_STOCK_EVIDENCE=str(directory), **env))
         rows = list(observations(path)) if path.is_file() else []

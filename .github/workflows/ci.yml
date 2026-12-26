@@ -302,7 +302,7 @@ jobs:
         run: |
           python3 -m unittest discover -s conformance -p test_soroswap.py
           python3 -m unittest discover -s conformance -p test_paired.py
-          cargo test --locked --release --lib test_runner::meter::amm_invocations -- --exact --ignored --nocapture --test-threads=1
+          cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture --test-threads=1
           cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored --nocapture --test-threads=1
           python3 conformance/check_soroswap.py
       - uses: *upload
@@ -315,10 +315,10 @@ jobs:
             target/reference/matched/soroswap_*/*.revision
             conformance/soroswap-markers.txt
             conformance/soroswap-limits.json
-      - run: cargo test --locked --release --lib amm_invocations -- --ignored
+      - run: cargo test --locked --release -p soro-conformance --lib amm_invocations -- --ignored
       - name: Compare pinned Aquarius deployments, calls and linker probes
         run: |
-          cargo test --locked --release --lib amm_invocations -- --ignored --nocapture
+          cargo test --locked --release -p soro-conformance --lib amm_invocations -- --ignored --nocapture
           python3 conformance/paired.py aquarius target/aquarius.jsonl
         env:
           SORO_STRICT_PARITY: "1"
@@ -336,7 +336,7 @@ jobs:
           SORO_METER_EVIDENCE: target/reflector-costs.jsonl
         shell: bash
         run: |
-          cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture
+          cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture
           python3 conformance/paired.py reflector target/reflector-costs.jsonl
       - uses: *upload
         if: always() && hashFiles('target/reflector-costs.jsonl') != ''
@@ -345,7 +345,7 @@ jobs:
           path: |
             target/reflector-costs.jsonl
             target/reference/matched/reflector_*/reference.revision
-      - run: cargo test --locked --release --lib protocol_invocations -- --ignored --nocapture
+      - run: cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --ignored --nocapture
       - name: Check Governor interfaces, effects and per-call costs
         shell: bash
         env:
@@ -353,7 +353,7 @@ jobs:
           SORO_METER_CASE: governor_
           SORO_METER_EVIDENCE: target/governor.jsonl
         run: |
-          cargo test --locked --release --lib test_runner::meter::protocol_invocations -- --exact --ignored --nocapture --test-threads=1
+          cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture --test-threads=1
           python3 conformance/governor.py target/governor.jsonl
       - uses: *upload
         if: always() && hashFiles('target/governor.jsonl') != ''
@@ -378,9 +378,9 @@ jobs:
         shell: bash
         run: |
           python3 conformance/ultrahonk.py
-          gate=(cargo test --locked -j2 --release --lib test_runner::meter::ultrahonk::nethermind_ -- --ignored)
+          gate=(cargo test --locked -j2 --release -p soro-conformance --lib ultrahonk::nethermind_ -- --ignored)
           "${gate[@]}" --list --format terse | sort > target/ultrahonk-suites.txt
-          printf 'test_runner::meter::ultrahonk::nethermind_%s: test\n' \
+          printf 'ultrahonk::nethermind_%s: test\n' \
             key_controls proof_controls round_limits vectors > target/ultrahonk-expected.txt
           diff -u target/ultrahonk-expected.txt target/ultrahonk-suites.txt
           mkdir target/ultrahonk
@@ -635,7 +635,7 @@ jobs:
           RUST_TEST_THREADS: "1"
         shell: bash
         run: |
-          cargo test --locked -j2 --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture --test-threads=1
+          cargo test --locked -j2 -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture --test-threads=1
           python3 conformance/paired.py oz target/oz-paired.jsonl
       - uses: *upload
         if: ${{ !cancelled() && hashFiles('target/oz-paired.jsonl') != '' }}
@@ -649,7 +649,7 @@ jobs:
           SORO_METER_CASE: modular_account
           SORO_METER_EVIDENCE: target/modular-account.jsonl
         run: |
-          cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture
+          cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture
           python3 conformance/paired.py modular-account "$SORO_METER_EVIDENCE"
       - name: Compare Stellar upgrades on both contract versions
         if: ${{ !cancelled() }}
@@ -658,7 +658,7 @@ jobs:
           SORO_METER_CASE: upgradeable_contract/old_contract
           SORO_METER_EVIDENCE: target/stellar-upgrade.jsonl
         run: |
-          cargo test --locked --lib test_runner::meter::paired_invocations -- --exact --ignored --nocapture
+          cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture
           python3 conformance/paired.py stellar-upgrade "$SORO_METER_EVIDENCE"
       - uses: *upload
         if: ${{ !cancelled() }}
@@ -692,16 +692,16 @@ jobs:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: alloc
         run: |
-          SORO_METER_EVIDENCE=target/alloc-boundaries.jsonl SORO_METER_LOCAL=local::allocation_boundaries cargo test --locked --lib paired_invocations -- --ignored --nocapture
-          SORO_METER_EVIDENCE=target/alloc-growth.jsonl SORO_METER_LOCAL=local::capacity_growth cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/alloc-boundaries.jsonl SORO_METER_LOCAL=local::allocation_boundaries cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/alloc-growth.jsonl SORO_METER_LOCAL=local::capacity_growth cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
       - name: Compare large first deposits against the Stellar liquidity pool
         if: ${{ !cancelled() }}
         env:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: liquidity_pool
         run: |
-          SORO_METER_EVIDENCE=target/liquidity-billion.jsonl SORO_METER_LOCAL=local::balanced_1000000000 cargo test --locked --lib paired_invocations -- --ignored --nocapture
-          SORO_METER_EVIDENCE=target/liquidity-large.jsonl SORO_METER_LOCAL=local::balanced_13043817825332782212 cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/liquidity-billion.jsonl SORO_METER_LOCAL=local::balanced_1000000000 cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/liquidity-large.jsonl SORO_METER_LOCAL=local::balanced_13043817825332782212 cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
       - name: Compare later and out-of-range deposits against the Stellar privacy pool
         if: ${{ !cancelled() }}
         shell: bash
@@ -709,9 +709,9 @@ jobs:
           SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: privacy-pools/contract
         run: |
-          SORO_METER_EVIDENCE=target/deposits-order.jsonl SORO_METER_LOCAL='local::a commitment equal to the field order' cargo test --locked --lib paired_invocations -- --ignored --nocapture
-          SORO_METER_EVIDENCE=target/deposits-largest.jsonl SORO_METER_LOCAL='local::the largest commitment' cargo test --locked --lib paired_invocations -- --ignored --nocapture
-          SORO_METER_EVIDENCE=target/deposits.jsonl SORO_METER_LOCAL='local::later deposits fit the stock budget' cargo test --locked --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/deposits-order.jsonl SORO_METER_LOCAL='local::a commitment equal to the field order' cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/deposits-largest.jsonl SORO_METER_LOCAL='local::the largest commitment' cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
+          SORO_METER_EVIDENCE=target/deposits.jsonl SORO_METER_LOCAL='local::later deposits fit the stock budget' cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
           python3 conformance/paired.py deposits target/deposits.jsonl
       - name: Check supplemental Stellar journals
         if: ${{ !cancelled() }}
@@ -758,8 +758,8 @@ jobs:
           echo "key=$key" >> "$GITHUB_OUTPUT"
       - *restore-debug
       - run: cargo fmt --check
-      - run: cargo clippy --locked --all-targets -- -D warnings
-      - run: cargo test --locked
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - run: cargo test --locked --workspace
       - run: cargo test --locked --example wasm_sizes
       - run: cargo run --locked --example answer
       - run: cargo run --locked -- new target/demo

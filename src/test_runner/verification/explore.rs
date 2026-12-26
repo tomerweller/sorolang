@@ -14,7 +14,7 @@ pub(super) struct Sequence {
     adversary: Option<&'static str>,
 }
 
-fn mismatch(a: &meter::Call, b: &meter::Call) -> Option<&'static str> {
+fn mismatch(a: &trace::Call, b: &trace::Call) -> Option<&'static str> {
     macro_rules! compare {
         ($($field:ident),*) => {
             $(if a.$field != b.$field {
@@ -40,11 +40,11 @@ fn mismatch(a: &meter::Call, b: &meter::Call) -> Option<&'static str> {
 pub(super) struct Difference {
     step: usize,
     field: &'static str,
-    candidate: meter::Call,
-    reference: meter::Call,
+    candidate: trace::Call,
+    reference: trace::Call,
 }
 
-fn same_call(a: &meter::Call, b: &meter::Call) -> bool {
+fn same_call(a: &trace::Call, b: &trace::Call) -> bool {
     a.name == b.name && mismatch(a, b).is_none()
 }
 
@@ -57,7 +57,7 @@ impl PartialEq for Difference {
 }
 
 impl Sequence {
-    fn replay(&self, expected: &[meter::Call], difference: Option<&Difference>) -> Result<String> {
+    fn replay(&self, expected: &[trace::Call], difference: Option<&Difference>) -> Result<String> {
         let at = |step| difference.filter(|d| d.step == step);
         let list = |args: &[ScVal]| {
             args.iter()
@@ -160,7 +160,7 @@ impl Sequence {
             Err(reason)
         }
     }
-    fn execute(&self, s: &Suite, p: &Program) -> Result<Vec<meter::Call>> {
+    fn execute(&self, s: &Suite, p: &Program) -> Result<Vec<trace::Call>> {
         let mut t = Test::new(&p.wasm, &p.schema, s.root, s.protocol)?;
         let id = t.current.clone();
         t.mock_auth()?;
@@ -283,7 +283,7 @@ impl Sequence {
 
 fn replay_effects(
     text: &mut String,
-    reference: &meter::Call,
+    reference: &trace::Call,
     difference: Option<&Difference>,
 ) -> Result<()> {
     // Keep the original mismatch ahead of any later differences. Only include
@@ -508,7 +508,8 @@ fn seeded_history_reuses_a_prefix_and_replays_the_minimized_failure() {
     let root = Path::new(".");
     let input = syntax::SuiteSource::new(source.into(), None).unwrap();
     let ast = input.parse(root).unwrap();
-    let (suite, _, ()) = Suite::compile(root, &input, ast, input.protocol, false, |_| ()).unwrap();
+    let (suite, _, ()) =
+        Suite::compile(root, &input, ast, input.protocol, false, |_, _| ()).unwrap();
     let generate = || {
         let mut evidence = Evidence {
             hash: digest(&suite.program.wasm),

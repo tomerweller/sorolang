@@ -4,8 +4,8 @@ use super::*;
 use crate::guarantees::{ClaimFacet, ClaimKind, Guarantees, requirement};
 use crate::spec::Term;
 use crate::syntax::{StorageClass, StorageKey};
-use meter::{Call, Storage};
 use num_bigint::BigInt;
+use trace::{Call, Storage};
 
 #[derive(Clone)]
 struct Check {

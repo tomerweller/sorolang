@@ -850,10 +850,14 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let protocol = o.protocol.unwrap_or(input.protocol);
     let output = destination::Destination::for_contract(&ast.contract.name)?;
     let text = input.contract();
-    let (suite, guarantees, (audit, baseline)) =
-        Suite::compile(root, &input, ast, protocol, o.mode == Mode::Deep, |ir| {
-            crate::audit::report(ir, text)
-        })?;
+    let (suite, guarantees, (audit, baseline)) = Suite::compile(
+        root,
+        &input,
+        ast,
+        protocol,
+        o.mode == Mode::Deep,
+        crate::audit::report,
+    )?;
     // A different source may have published this name. Only replace its
     // evidence once the new contract compiles.
     output.clear()?;

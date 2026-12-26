@@ -13,7 +13,9 @@ class ProofSelection(unittest.TestCase):
                      "examples/soroban-examples/upgrade/new_contract.soro",
                      "packages/openzeppelin/fungible_errors.soro", "packages/exchange/settle.soro",
                      "examples/new/extra.spec.lock", "packages/new/extra.spec.lock",
-                     "examples/aquarius/soro.build.json", "src/backend.rs", "stdlib/stellar/token.soro",
+                     "examples/aquarius/soro.build.json", "src/test_runner.rs",
+                     "crates/soro-compiler/src/backend.rs", "crates/soro-conformance/src/lib.rs",
+                     "stdlib/stellar/token.soro",
                      "tests/certora/arithmetic.rs", "tests/verify_ci.py", "rust-toolchain.toml",
                      ".github/workflows/ci.yml", ".github/actions/install-stellar-tools/action.yml",
                      "tests/changes_ci.py", "tests/test_changes_ci.py"]:

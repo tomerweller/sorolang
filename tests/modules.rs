@@ -890,3 +890,129 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
     .unwrap();
     assert_eq!(soro::run_test_file(&wrapper).unwrap(), 1);
 }
+
+#[test]
+fn imported_file_diagnostics_preserve_exact_locations() {
+    use std::fs;
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("soro-sourcemap-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let _cleanup = Cleanup(dir.clone());
+
+    // 1. Root-file errors keep the exact "{line}:{col}: {msg}" format.
+    let root_err = soro::compile(
+        "contract Root {\n    pub view fn bad() -> u32 {\n        return missing\n    }\n}\n",
+    )
+    .unwrap_err();
+    assert_eq!(root_err, "3:16: unknown value `missing`");
+
+    // 2. Syntax and lexer errors inside `./imported.soro` report its exact line and column.
+    let use_root =
+        "contract Root {\n    use \"./imported\"\n    pub view fn ok() -> u32 { return 1 }\n}\n";
+    fs::write(
+        dir.join("imported.soro"),
+        "// line 1\nview fn helper() -> u32 {\n    let x =\n}\n",
+    )
+    .unwrap();
+    let syntax_err = soro::Source::new(use_root, &dir).compile(30).unwrap_err();
+    assert!(
+        syntax_err.starts_with("2:5: ./imported.soro:4:1: "),
+        "{syntax_err}"
+    );
+
+    fs::write(
+        dir.join("imported.soro"),
+        "// line 1\nview fn helper() -> u32 {\n      @\n}\n",
+    )
+    .unwrap();
+    let lex_err = soro::Source::new(use_root, &dir).compile(30).unwrap_err();
+    assert_eq!(lex_err, "2:5: ./imported.soro:3:7: unexpected character");
+
+    // 3. Type, effect, and contract-wide errors inside `module m = "./child"()`.
+    let mod_root = "contract Parent {\n    module m = \"./child\"()\n    export run from m\n}\n";
+    fs::write(
+        dir.join("child.soro"),
+        "contract Child {\n    pub view fn run() -> u32 {\n        let x: bool = 42u32\n        return 1\n    }\n}\n",
+    )
+    .unwrap();
+    let type_err = soro::Source::new(mod_root, &dir).compile(30).unwrap_err();
+    assert!(
+        type_err.starts_with("2:5: ./child.soro:3:23: "),
+        "{type_err}"
+    );
+
+    fs::write(
+        dir.join("child.soro"),
+        "contract Child {\n    instance count: u32\n    pub view fn run() -> u32 {\n        write count = 1\n        return 1\n    }\n}\n",
+    )
+    .unwrap();
+    let effect_err = soro::Source::new(mod_root, &dir).compile(30).unwrap_err();
+    assert_eq!(
+        effect_err,
+        "2:5: ./child.soro:3:5: effect forbidden in view"
+    );
+
+    fs::write(
+        dir.join("child.soro"),
+        "contract Child {\n    group G { missing }\n    pub view fn run() -> u32 { return 1 }\n}\n",
+    )
+    .unwrap();
+    let group_err = soro::Source::new(mod_root, &dir).compile(30).unwrap_err();
+    assert_eq!(group_err, "2:5: m: invalid member `missing` in group `G`");
+
+    // 4. Nested imports (`root -> a -> b`) preserve the full import chain and coordinates in `b`.
+    fs::write(
+        dir.join("a.soro"),
+        "contract A {\n    // comment\n    module b = \"./b\"()\n    export value from b\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("b.soro"),
+        "contract B {\n    pub view fn value() -> u32 {\n        let ok = 1u32\n        return nope\n    }\n}\n",
+    )
+    .unwrap();
+    let nested_root = "contract Root {\n    module a = \"./a\"()\n    export value from a\n}\n";
+    let nested_err = soro::Source::new(nested_root, &dir)
+        .compile(30)
+        .unwrap_err();
+    assert_eq!(
+        nested_err,
+        "2:5: ./a.soro:3:5: ./b.soro:4:16: unknown value `nope`"
+    );
+
+    // 5. Companion `.test.soro` fixture importing a broken file preserves companion + imported coords.
+    let main = dir.join("main.soro");
+    fs::write(
+        &main,
+        "contract Main {\n    pub view fn ok() -> u32 { return 1 }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        main.with_extension("test.soro"),
+        "// companion header\nprotocol 28\n\nfixture broken {\n    use \"./imported\"\n}\ntest \"ok\" { assert ok() == 1 }\n",
+    )
+    .unwrap();
+    let companion_err = soro::run_test_file(&main).unwrap_err();
+    assert_eq!(
+        companion_err,
+        "companion:5:5: ./imported.soro:3:7: unexpected character"
+    );
+
+    // 6. Contract with a companion still reports imported-file errors (not "incomplete contract").
+    fs::write(&main, use_root).unwrap();
+    fs::write(
+        main.with_extension("test.soro"),
+        "protocol 28\ntest \"ok\" { assert ok() == 1 }\n",
+    )
+    .unwrap();
+    assert_eq!(
+        soro::run_test_file(&main).unwrap_err(),
+        "2:5: ./imported.soro:3:7: unexpected character"
+    );
+}

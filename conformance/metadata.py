@@ -9,9 +9,10 @@ from upstream import STELLAR_MODULES
 def check(suite):
     if suite not in ("matched", "differential"):
         raise SystemExit("expected matched or differential")
-    test = f"test_runner::meter::abi::metadata::{suite}_metadata"
+    test = f"abi::metadata::{suite}_metadata"
     result = subprocess.run(
-        ["cargo", "test", "--locked", "--lib", test, "--", "--exact", "--ignored", "--nocapture"],
+        ["cargo", "test", "--locked", "-p", "soro-conformance", "--lib", test,
+         "--", "--exact", "--ignored", "--nocapture"],
         env=dict(os.environ, SORO_STELLAR_MODULES=" ".join(STELLAR_MODULES)),
         text=True, stdout=subprocess.PIPE,
     )

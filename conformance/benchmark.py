@@ -45,7 +45,7 @@ def native_journal():
     env = dict(os.environ, SORO_METER_EVIDENCE=str(path))
     env.pop("SORO_METER_CASE", None)
     subprocess.run(
-        ["cargo", "test", "--locked", "--lib", "paired_invocations", "--",
+        ["cargo", "test", "--locked", "-p", "soro-conformance", "--lib", "paired_invocations", "--",
          "--ignored", "--nocapture", "--test-threads=1"],
         env=env, check=True)
     return path

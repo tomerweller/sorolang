@@ -1672,10 +1672,38 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "soro-compiler",
  "soroban-env-common",
  "soroban-env-host",
  "soroban-sdk",
  "soroban-spec",
+ "wasm-encoder",
+ "wasmparser 0.264.0",
+]
+
+[[package]]
+name = "soro-compiler"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "soroban-env-common",
+ "wasm-encoder",
+ "wasmparser 0.264.0",
+]
+
+[[package]]
+name = "soro-conformance"
+version = "0.0.1"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "soro",
+ "soro-compiler",
+ "soroban-env-common",
+ "soroban-env-host",
  "wasm-encoder",
  "wasmparser 0.264.0",
 ]

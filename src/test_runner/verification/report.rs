@@ -78,7 +78,7 @@ impl Proof {
             Self::Proven(report) => (&report.bundle, &report.results),
         };
         let skipped: Vec<_> = bundle
-            .skipped
+            .skipped()
             .iter()
             .map(|s| {
                 json!({
@@ -91,7 +91,7 @@ impl Proof {
         for (name, method) in &guarantees.methods {
             let names = |kind| {
                 bundle
-                    .rules
+                    .rules()
                     .iter()
                     .filter(|r| r.method == *name && r.kind == kind)
                     .map(|r| &r.name)
@@ -107,8 +107,8 @@ impl Proof {
             );
         }
         json!({
-            "release_sha256": bundle.release_sha256,
-            "instrumented_sha256": hex_hash(&digest(&bundle.wasm)),
+            "release_sha256": bundle.release_sha256(),
+            "instrumented_sha256": hex_hash(&digest(bundle.wasm())),
             "rules": rules, "entries": entries, "skipped": skipped,
         })
     }
@@ -144,7 +144,7 @@ impl Report<'_> {
         let e = &self.host.evidence;
         let mut skipped = BTreeMap::new();
         if let Proof::Proven(report) = &self.proof {
-            for s in &report.bundle.skipped {
+            for s in report.bundle.skipped() {
                 skipped.insert(&s.id, s.reason.as_str());
             }
         }

@@ -1,0 +1,152 @@
+//! Compile Soro guarantees directly into Certora Prover WASM rules attached to
+//! the unmodified compiled contract module.
+use crate::guarantees::{self, ClaimId};
+mod compile;
+mod runner;
+pub(crate) mod support;
+mod wasm;
+pub use support::MODEL_LIMITS;
+
+pub(crate) use compile::emit_bundle;
+#[doc(hidden)]
+pub use compile::{build_bundle, presence_probe};
+pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness};
+pub use wasm::{HarnessImport, HarnessRule, instrument_sunbeam};
+
+fn supports_input(ty: &crate::ir::Type) -> bool {
+    compile::param_wasm_type(ty).is_some()
+        || compile::symbolic_object_imports()
+            .iter()
+            .any(|(object, _)| object == ty)
+}
+
+/// Bound small `i128` rule inputs/reads to `[-2^48, 2^48]` so linear sums and
+/// differences stay within 56-bit `I128Small` (tag 11) and avoid Certora 8.22.0's
+/// unordered `obj_cmp` model for large `I128Object` values.
+const SMALL_I128_BOUND: i64 = 1i64 << 48;
+
+/// Model information for the reviewed guarantee baseline.
+pub fn lock_metadata(protocol: u32) -> guarantees::BackendMeta {
+    guarantees::BackendMeta {
+        protocol,
+        name: "Certora",
+        assumptions: "8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]",
+    }
+}
+/// Rule-only static symbol bytes near the top of linear memory page 0.
+const RULE_DATA_BASE: i32 = 65536 - 1024;
+/// Rule-only scratch region at the top of linear memory page 0 (8-byte aligned).
+const RULE_SCRATCH: i32 = 65536 - 256;
+/// A rule builds one vector of 64-bit Soroban Vals in the scratch region.
+const RULE_KEY_CAPACITY: usize = (65536 - RULE_SCRATCH) as usize / 8;
+
+/// Category of a compiled Certora verification rule.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RuleKind {
+    /// Module-boundary policy guard rejection rule.
+    Policy,
+    /// Public method postcondition rule.
+    Method,
+    /// Inductive contract invariant preservation rule.
+    Invariant,
+    /// Reachability witness (native satisfy or a deliberate failed assertion).
+    Reachability,
+}
+
+/// Metadata for one exported Certora rule in a [`Bundle`].
+#[derive(Clone, Debug)]
+pub struct Rule {
+    /// Exported WASM function name passed to Certora Prover `-rule`.
+    pub name: String,
+    /// Rule category.
+    pub kind: RuleKind,
+    /// Target contract function name.
+    pub method: String,
+    /// Source claims checked by this rule, before applying proof facets.
+    pub claims: Vec<ClaimId>,
+    /// True for reachability witnesses expected to report a violation (`FAIL`).
+    pub expect_violation: bool,
+}
+
+/// Guarantee claim not compiled into a Certora rule, with the reason it was skipped.
+#[derive(Clone, Debug)]
+pub struct SkippedClaim {
+    /// Obligation and scope for the missing evidence.
+    pub id: ClaimId,
+    /// Explanation of why Certora could not model or check this claim.
+    pub reason: String,
+    /// True when omitting this claim must fail verification (explicit specs,
+    /// module policies, and non-inferred invariants).
+    pub required: bool,
+}
+
+/// Overall proof coverage status returned by [`prove_bundle`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ProofStatus {
+    /// The bundle has no skipped or partially covered claims.
+    Checked,
+    /// All safety rules, reachability witnesses, and required specs/policies
+    /// passed, but the bundle has skips or a partially covered claim.
+    Partial,
+}
+
+impl ProofStatus {
+    /// Canonical lowercase status string for JSON reports and CLI output.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Checked => "checked",
+            Self::Partial => "partial",
+        }
+    }
+}
+
+/// Compiler-generated verification module. Its bytes, claims and expected
+/// outcomes are read-only so a caller cannot drop rules before verification.
+///
+/// ```compile_fail
+/// fn suppress(bundle: &mut soro::certora::Bundle) {
+///     bundle.skipped.clear();
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub struct Bundle {
+    pub(crate) wasm: Vec<u8>,
+    pub(crate) release_sha256: String,
+    pub(crate) rules: Vec<Rule>,
+    pub(crate) skipped: Vec<SkippedClaim>,
+    pub(crate) requirements: Vec<crate::guarantees::ReportClaim>,
+    pub(crate) bounded_i128: bool,
+}
+
+impl Bundle {
+    /// Verification WASM with relocated calls and appended rules.
+    pub fn wasm(&self) -> &[u8] {
+        &self.wasm
+    }
+
+    /// SHA-256 hex digest of the unmodified release WASM.
+    pub fn release_sha256(&self) -> &str {
+        &self.release_sha256
+    }
+
+    /// Compiled Certora rules exported by `wasm`.
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
+    /// Claims omitted from `wasm` with concrete reasons.
+    pub fn skipped(&self) -> &[SkippedClaim] {
+        &self.skipped
+    }
+
+    /// Runtime and static requirements outside the symbolic proof domain.
+    pub fn requirements(&self) -> &[crate::guarantees::ReportClaim] {
+        &self.requirements
+    }
+
+    /// Whether symbolic inputs or stored state include `i128` values covered by
+    /// the bounded `[-2^48, 2^48]` Certora domain.
+    pub fn bounded_i128(&self) -> bool {
+        self.bounded_i128
+    }
+}

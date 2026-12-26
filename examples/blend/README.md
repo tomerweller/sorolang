@@ -27,7 +27,7 @@ success flag, instructions and memory bytes in invocation order, Rust first
 and then Soro for each scenario.
 
 `call` pairs the Soro and SDK vectors directly, in
-[meter order](../../src/test_runner/meter/resources.rs). The
+[meter order](../../src/test_runner/resources.rs). The
 [recorded invocations](../../conformance/blend-costs.jsonl) include the
 module hashes (Soro first), XDR input and successful result digests, or the
 actual error. Each scenario starts with deployment at ordinal 0, following
