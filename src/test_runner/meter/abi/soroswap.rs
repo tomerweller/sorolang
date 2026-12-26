@@ -3,7 +3,6 @@ use super::*;
 use std::fmt::Write;
 
 pub(super) const PINS: &str = include_str!("../../../../conformance/soroswap-markers.txt");
-const REVISION: &str = "2adfed2e30cdc37a9d783509be3f89c84b7a1186";
 
 pub(super) fn manifests(pins: &str, profile: &str) -> Result<[String; 2]> {
     let mut out = [String::new(), String::new()];
@@ -31,10 +30,11 @@ pub(super) fn manifests(pins: &str, profile: &str) -> Result<[String; 2]> {
 }
 
 pub(super) fn policies(manifests: &[String; 2]) -> [MarkerPolicy<'_>; 2] {
+    let revision = pins::revision("soroswap");
     [
         MarkerPolicy {
             label: "Soroswap SDK 20.2.0",
-            revision: REVISION,
+            revision,
             sdk: "20.2.0",
             manifest: &manifests[0],
             cases: &[
@@ -47,7 +47,7 @@ pub(super) fn policies(manifests: &[String; 2]) -> [MarkerPolicy<'_>; 2] {
         },
         MarkerPolicy {
             label: "Soroswap SDK 22.0.3",
-            revision: REVISION,
+            revision,
             sdk: "22.0.3",
             manifest: &manifests[1],
             cases: &["soroswap_library"],
@@ -107,7 +107,7 @@ fn soroswap_rejects_unknown_mixed_and_incomplete_inventories() {
         PINS.replace(&format!("{pair}\n"), ""),
         format!("{PINS}{pair}\n"),
         PINS.replace("22.0.3", "20.2.0"),
-        PINS.replacen(REVISION, "other", 1),
+        PINS.replacen(pins::revision("soroswap"), "other", 1),
     ] {
         let manifest = manifests(&bad, "reference").unwrap();
         assert!(lookup_policy(&policies(&manifest), "soroswap_pair", hashes[0]).is_err());

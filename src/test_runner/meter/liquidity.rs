@@ -6,7 +6,6 @@ use evidence::{addr, xdr};
 
 const TEST: &str = "\"test_out_of_fuel\"";
 const METHOD: &str = "get_liquidity";
-const SDK: &str = "01972d66068825157dd553a14efefee157c560437e829f41b8ae3c8af31dcef6";
 /// `ScError::Budget(ExceededLimit)`.
 const EXHAUSTED: ScVal = ScVal::Error(ScError::Budget(ScErrorCode::ExceededLimit));
 /// The Rust contract's own answer when given more CPU.
@@ -47,11 +46,12 @@ fn run(
         let pools = test.eval(arg, false).unwrap();
         test.invoke(&id, Some(METHOD), &[pools], CallMode::Try)
             .unwrap();
-        let expected = if cpu == LIMITS[0] && abi::sha256(wasm) == SDK {
-            EXHAUSTED
-        } else {
-            vector(vec![u256(LIQUIDITY)]).unwrap()
-        };
+        let expected =
+            if cpu == LIMITS[0] && abi::sha256(wasm) == pins::sha256("aquarius_calculator_sdk") {
+                EXHAUSTED
+            } else {
+                vector(vec![u256(LIQUIDITY)]).unwrap()
+            };
         test.calls.last_mut().unwrap().expectation.1 = xdr(&expected);
         test.h
             .with_budget(|b| b.reset_limits(LIMITS[0], LIMITS[1]))
@@ -121,7 +121,7 @@ pub(super) fn compare(
     checks: &[Expr],
     strict: bool,
 ) -> Comparison {
-    assert_eq!(abi::sha256(sdk), SDK);
+    assert_eq!(abi::sha256(sdk), pins::sha256("aquarius_calculator_sdk"));
     let [a, b] = [&soro.wasm[..], sdk].map(|wasm| run(wasm, root, &soro.schema, checks, LIMITS[0]));
     let names = |calls: &[Call]| calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
     let order = [

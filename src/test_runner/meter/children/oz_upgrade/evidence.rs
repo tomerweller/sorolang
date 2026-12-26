@@ -282,7 +282,7 @@ impl Journal {
             assert_eq!(&meter[13..], &[0; 3]);
         }
         json!({
-            "role": ROLES[i], "registry": PINS[i], "ledger": ledger,
+            "role": ROLES[i], "registry": registry_pins()[i], "ledger": ledger,
             "before": before, "after": after, "diagnostics": diagnostics, "exceeded": flags,
             "target": xdr(&c.id), "implementation": c.implementation.as_ref().map(xdr),
             "method": c.name, "args": xdr(&args), "verify": verify,
@@ -330,6 +330,7 @@ impl Journal {
         });
         let registry = default_contract_id(&hosts[CANONICAL].h).unwrap();
         let raw = hosts.each_ref().map(|host| host.raw.as_ref().unwrap());
+        let pins = registry_pins();
         for i in [0, 2] {
             assert_eq!(roles[i]["ledger"], roles[CANONICAL]["ledger"]);
             for (a, b) in [
@@ -337,7 +338,7 @@ impl Journal {
                 (&raw[i].after, &raw[CANONICAL].after),
             ] {
                 assert!(
-                    comparable(a, &registry, PINS[i]) == comparable(b, &registry, PINS[CANONICAL]),
+                    comparable(a, &registry, pins[i]) == comparable(b, &registry, pins[CANONICAL]),
                     "{label}: raw ledger mismatch for {}",
                     ROLES[i]
                 );
@@ -362,7 +363,7 @@ impl Journal {
             "expected": xdr(&outcomes[2]), "expected_by_role": outcomes.each_ref().map(xdr),
             "disposition": disposition, "reference": "0.1.1", "host": "30.0.1", "limits": LIMITS,
             "findings": findings,
-            "revision": "ddc327eb92d63709436da3a8455f641c2d5476c5", "protocol": 28,
+            "revision": pins::revision("oz"), "protocol": 28,
         });
         if let Some(child) = approved_child {
             row["approved_child"] = child;

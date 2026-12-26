@@ -1,5 +1,6 @@
 """Shared source pins, checkout checks and source measurements."""
 from hashlib import sha256
+import json
 from pathlib import Path
 import subprocess
 import re
@@ -22,15 +23,21 @@ cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_
 deployer/contract deployer/deployer upgradeable_contract/old_contract
 upgradeable_contract/new_contract account""".split()
 REPOS = ("stellar", "oz")
-PINS = {
-    "stellar": ("stellar/soroban-examples", "53536cff84f45f2a436f00afd3a9e7eb208cc783"),
-    "oz": ("OpenZeppelin/stellar-contracts", "ddc327eb92d63709436da3a8455f641c2d5476c5"),
-    "blend": ("blend-capital/blend-contracts-v2", "c19abee5b9be4f49e0cda9057e87d343e5dcc095"),
-    "reflector": ("reflector-network/reflector-contract", "b006d297ac1a11dbf97de5f74b9e45dac1acb14a"),
-    "governor": ("script3/soroban-governor", "a2ac6de81055be5bd13e31f922c9546309bfdb8a"),
-    "soroswap": ("soroswap/core", "2adfed2e30cdc37a9d783509be3f89c84b7a1186"),
-    "aquarius": ("PositiveSecurity/aquarius-cantina-fv", "bd6edf6a5015f392d5d43d65b78b32af5f7583d8"),
-}
+def _unique(pairs):
+    result = {}
+    for k, v in pairs:
+        if k in result:
+            raise ValueError(f"duplicate pin key: {k}")
+        result[k] = v
+    return result
+
+
+def load_pins():
+    data = json.loads((ROOT / "conformance/pins.json").read_text(), object_pairs_hook=_unique)
+    return {k: tuple(v) for k, v in data["repos"].items()}, dict(data["sha256"])
+
+
+PINS, SHA256 = load_pins()
 
 
 def matched_sources(key):

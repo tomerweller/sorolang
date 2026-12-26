@@ -3,9 +3,6 @@ use super::*;
 use serde_json::json;
 use std::{fs::File, io::Write};
 
-const LATEST: &str = "6bd583d3e403b43bafd0194247bd1dab8ce7311622a5b8cc02c0e762131502c4";
-const SORO: &str = "1c38eda473d5abe6a1374621bfd87f7050bceb7149b7ef7db5246f1e3daf881d";
-const REVISION: &str = "f512c202db5cadf564e79cb07319aea43f3aac8b";
 const STOCK_CPU: i64 = 100_000_000;
 const STOCK_MEMORY: u64 = 40 * 1024 * 1024;
 // SHA-256 of the deployed VK || public inputs || proof. The VK and proof
@@ -47,7 +44,10 @@ fn fixture(circuit: &str, file: &str) -> Vec<u8> {
             "-C",
             "target/nethermind",
             "show",
-            &format!("{REVISION}:circuits/{circuit}/fixtures/{file}"),
+            &format!(
+                "{}:circuits/{circuit}/fixtures/{file}",
+                pins::revision("nethermind")
+            ),
         ])
         .output()
         .unwrap();
@@ -68,15 +68,16 @@ fn latest() -> (Program, Vec<u8>, [wasm_bytes::Sizes; 2]) {
     let reference = std::fs::read(artifact).unwrap();
     let a = wasm_bytes::measure(&p.wasm).unwrap();
     let b = wasm_bytes::measure(&reference).unwrap();
-    assert_eq!(b.sha256, LATEST);
-    assert_eq!(a.sha256, SORO);
+    let latest = pins::sha256("ultrahonk_reference");
+    assert_eq!(b.sha256, latest);
+    assert_eq!(a.sha256, pins::sha256("ultrahonk_soro"));
     assert!(
         a.full <= b.full && a.core <= b.core,
         "Soro exceeds SDK: {a:?} vs {b:?}"
     );
     assert_eq!(wasm_protocol(&reference).unwrap(), 28);
     assert_eq!(wasm_protocol(&p.wasm).unwrap(), 28);
-    abi::check("ultrahonk", &p, &reference, LATEST, root, 28).unwrap();
+    abi::check("ultrahonk", &p, &reference, latest, root, 28).unwrap();
     (p, reference, [a, b])
 }
 
@@ -252,11 +253,11 @@ impl<'a> Pair<'a> {
         let record = json!({
             "version": 1, "kind": "call",
             "suite": suite.name, "case": label, "operation": x.name, "ordinal": suite.ordinal,
-            "input": input, "disposition": disposition, "revision": REVISION, "role": "canonical",
+            "input": input, "disposition": disposition, "revision": pins::revision("nethermind"), "role": "canonical",
             "protocol": 28, "host": 30, "effects_match": effects_match, "rollback_checked": rollback_checked,
-            "soro": {"sha256": SORO, "expected": outcome(expected), "actual": outcome(&x.outcome),
+            "soro": {"sha256": pins::sha256("ultrahonk_soro"), "expected": outcome(expected), "actual": outcome(&x.outcome),
                      "success": x.success, "costs": a},
-            "reference": {"sha256": LATEST, "expected": outcome(reference_expected), "actual": outcome(&y.outcome),
+            "reference": {"sha256": pins::sha256("ultrahonk_reference"), "expected": outcome(reference_expected), "actual": outcome(&y.outcome),
                           "success": y.success, "costs": b},
         });
         writeln!(suite.file, "{record}").unwrap();

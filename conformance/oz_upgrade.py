@@ -13,23 +13,23 @@ import tomllib
 from urllib.request import urlopen
 
 import ultrahonk
-from upstream import ensure_source
+from upstream import PINS, SHA256, ensure_source
 
-OZ = "ddc327eb92d63709436da3a8455f641c2d5476c5"
-TAG = "f512c202db5cadf564e79cb07319aea43f3aac8b"
+OZ = PINS["oz"][1]
+TAG = PINS["nethermind"][1]
 CRATE = "ultrahonk_soroban_verifier"
 OLD = "63ad166fd0d4fcecdddd094a92e496eb2d815bc1694d5f22a7aac63fc5de95d8"
-NEW = "eb5b0a7f232fb1c91704ef94834fa795b46422cf543fed3392c46011eb7cda13"
+NEW = SHA256["ultrahonk_crate_0_1_1"]
 OUT = Path(os.environ.get("OZ_OUT", "target/oz-upgrade")).resolve()
 CASE = "examples/confidential/verifier"
 REGISTRY = (CASE, "openzeppelin/confidential/verifier", "ConfidentialVerifierContract",
             "confidential_verifier_example.wasm")
-PROVENANCE_SHA256 = "aba822e87aec11a44e51f6f13ae374175d1778a5cf7cd768cd6698c4bf5b4b39"
+PROVENANCE_SHA256 = SHA256["oz_verifier_provenance"]
 CANONICAL = "0.1.1"
 HISTORICAL = "0.1.0"
 WASM = {
-    HISTORICAL: "0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc",
-    CANONICAL: "554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726",
+    HISTORICAL: SHA256["oz_verifier_0_1_0"],
+    CANONICAL: SHA256["oz_verifier_0_1_1"],
 }
 PATCH = "c26ce8869a90c054bf6c429d9afb2fb6b9eaa14896e727cc642a20a646ba52e4"
 MATCHED = Path(__file__).resolve().parents[1] / "target/reference/matched" / CASE
@@ -38,8 +38,8 @@ LOCKS = {
     "0.1.1": "a4cd5d62d51521b438738313dbdaf60143250bf45ddbd14ba85e210b887afb92",
 }
 CHILDREN = {
-    "auditor": "243c84069b658c006d0500b156e18baa7537fbd95cfbbd51486667dd675aa901",
-    "compliant-token": "132e11c23c901d54adfe46182fc7567a7e14849e8f0ffb902ab7947a75f724c7",
+    "auditor": SHA256["oz_auditor"],
+    "compliant-token": SHA256["oz_compliant_token"],
 }
 
 

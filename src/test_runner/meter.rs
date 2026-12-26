@@ -16,6 +16,8 @@ use evidence::{Comparison, Costs, Disposition, Journal, Record, Row};
 #[cfg(test)]
 mod liquidity;
 #[cfg(test)]
+mod pins;
+#[cfg(test)]
 mod roles;
 #[cfg(test)]
 mod stock;

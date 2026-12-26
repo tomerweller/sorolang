@@ -8,8 +8,9 @@ import subprocess
 import sys
 
 import oz_upgrade as oz
+from upstream import SHA256
 
-SORO = "5ab612ad3087113b0404b001ba92095b65ac23fcf4d188d8b201f71724d8c37e"
+SORO = SHA256["oz_verifier_soro"]
 PINS = {**oz.WASM, "soro": SORO}
 DEPTHS = [(1, 0, 2), (24, 0, 1), (25, 0, 1), (26, 0, 1),
           (27, 0, 1), (28, 0, 1), (28, 0, 1 << 28), (28, 128, 1)]

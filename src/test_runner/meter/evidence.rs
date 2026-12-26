@@ -7,18 +7,15 @@ use std::io::{BufWriter, Write};
 use std::sync::Arc;
 
 pub(super) fn revision(suite: &str, case: &str) -> &'static str {
-    match suite {
-        "stellar" => "53536cff84f45f2a436f00afd3a9e7eb208cc783",
-        "oz" => "ddc327eb92d63709436da3a8455f641c2d5476c5",
+    let repo = match suite {
+        "stellar" => "stellar",
+        "oz" => "oz",
         _ => match case.split('_').next().unwrap() {
-            "aquarius" => "bd6edf6a5015f392d5d43d65b78b32af5f7583d8",
-            "soroswap" => "2adfed2e30cdc37a9d783509be3f89c84b7a1186",
-            "governor" => "a2ac6de81055be5bd13e31f922c9546309bfdb8a",
-            "reflector" => "b006d297ac1a11dbf97de5f74b9e45dac1acb14a",
-            "pagebook" => "557bdd1e2fb4ba24f40bae23e083f2c5acf53da0",
+            repo @ ("aquarius" | "soroswap" | "governor" | "reflector" | "pagebook") => repo,
             _ => panic!("unknown reference {suite}/{case}"),
         },
-    }
+    };
+    pins::revision(repo)
 }
 
 pub(in crate::test_runner) fn xdr(value: &impl WriteXdr) -> String {

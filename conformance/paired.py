@@ -15,7 +15,7 @@ from paired_artifacts import VOTES, check_artifacts, unique
 from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, UPGRADES, Decision, Entry, Observation, State,
                                  check_callback, check_decision, check_pair, check_upgrade, digest, encoded,
                                  instance_key, require, u32, vec, xdr)
-from upstream import ROOT
+from upstream import ROOT, SHA256
 
 
 class Snapshots:
@@ -196,8 +196,8 @@ UPGRADE_COMPANIONS = {
 }
 COMPANIONS = {"examples/fungible-votes": VOTES, **UPGRADE_COMPANIONS}
 APPROVALS = {
-    DEPOSIT: "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3",
-    LIQUIDITY: "01972d66068825157dd553a14efefee157c560437e829f41b8ae3c8af31dcef6",
+    DEPOSIT: SHA256["privacy_pools_sdk"],
+    LIQUIDITY: SHA256["aquarius_calculator_sdk"],
 }
 # A matching edit to the journal and paired-calls.txt must not drop an
 # approval's setup or recovery, a callback, or any post-upgrade operation.

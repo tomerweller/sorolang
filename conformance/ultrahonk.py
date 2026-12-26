@@ -3,20 +3,20 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import tarfile
 from urllib.request import urlopen
 
-ROOT = Path(__file__).resolve().parents[1]
+from upstream import PINS, ROOT, SHA256
+
 TARGET = ROOT / "target"
-REPO = "https://github.com/NethermindEth/rs-soroban-ultrahonk.git"
+REPO = f"https://github.com/{PINS['nethermind'][0]}.git"
 NAME = "ultrahonk_soroban_verifier"
 VERSION = "0.1.1"
 TAG = f"{NAME}-v{VERSION}"
-REV = "f512c202db5cadf564e79cb07319aea43f3aac8b"
-CRATE = "eb5b0a7f232fb1c91704ef94834fa795b46422cf543fed3392c46011eb7cda13"
-WASM = "6bd583d3e403b43bafd0194247bd1dab8ce7311622a5b8cc02c0e762131502c4"
+REV = PINS["nethermind"][1]
+CRATE = SHA256["ultrahonk_crate_0_1_1"]
+WASM = SHA256["ultrahonk_reference"]
 
 
 def require(condition, message):

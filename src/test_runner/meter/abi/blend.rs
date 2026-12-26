@@ -1,14 +1,16 @@
 //! Official Blend v2.0.0 release binaries, built with CLI 22.0.1.
 use super::*;
 
-pub(super) const POLICY: MarkerPolicy = MarkerPolicy {
-    label: "Blend SDK 22.0.7",
-    revision: "c19abee5b9be4f49e0cda9057e87d343e5dcc095",
-    sdk: "22.0.7",
-    manifest: include_str!("../../../../conformance/blend-markers.txt"),
-    cases: &["blend/factory", "blend/pool", "blend/backstop"],
-    setup,
-};
+pub(super) fn policy() -> MarkerPolicy<'static> {
+    MarkerPolicy {
+        label: "Blend SDK 22.0.7",
+        revision: pins::revision("blend"),
+        sdk: "22.0.7",
+        manifest: include_str!("../../../../conformance/blend-markers.txt"),
+        cases: &["blend/factory", "blend/pool", "blend/backstop"],
+        setup,
+    }
+}
 
 fn setup(case: &str, test: &mut Test) -> Result<ProbeSetup> {
     let addr = |n| address(&contract([n; 32]));
@@ -63,7 +65,8 @@ fn setup(case: &str, test: &mut Test) -> Result<ProbeSetup> {
 #[test]
 fn blend_rejects_wrong_pins_and_unmatched_markers_before_probing() {
     let root = Path::new("examples/blend");
-    let pins = POLICY.parse_manifest().unwrap();
+    let policies = policies();
+    let pins = policy().parse_manifest().unwrap();
     for (&case, &pin) in &pins {
         let name = case.strip_prefix("blend/").unwrap();
         let src = std::fs::read_to_string(root.join(format!("{name}.soro"))).unwrap();
@@ -83,7 +86,7 @@ fn blend_rejects_wrong_pins_and_unmatched_markers_before_probing() {
             (&plain, &plain, pin),
         ] {
             assert!(
-                compare_interfaces(POLICIES, case, a, b, digest, |_| panic!(
+                compare_interfaces(&policies, case, a, b, digest, |_| panic!(
                     "invalid pair reached linker probe"
                 ))
                 .is_err()

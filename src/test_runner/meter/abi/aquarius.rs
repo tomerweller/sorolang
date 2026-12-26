@@ -1,25 +1,29 @@
 //! Only the ten locked Aquarius builds have characterized SDK 22.0.6 markers.
 use super::*;
 
-pub(super) const POLICY: MarkerPolicy = MarkerPolicy {
-    label: "Aquarius SDK 22.0.6",
-    revision: "bd6edf6a5015f392d5d43d65b78b32af5f7583d8",
-    sdk: "22.0.6",
-    manifest: include_str!("../../../../conformance/aquarius-markers.txt"),
-    cases: &[
-        "aquarius_locker_feed",
-        "aquarius_plane",
-        "aquarius_token",
-        "aquarius_fees_collector",
-        "aquarius_provider",
-        "aquarius_provider_factory",
-        "aquarius_calculator",
-        "aquarius_pool",
-        "aquarius_stableswap",
-        "aquarius_router",
-    ],
-    setup,
-};
+const CASES: &[&str] = &[
+    "aquarius_locker_feed",
+    "aquarius_plane",
+    "aquarius_token",
+    "aquarius_fees_collector",
+    "aquarius_provider",
+    "aquarius_provider_factory",
+    "aquarius_calculator",
+    "aquarius_pool",
+    "aquarius_stableswap",
+    "aquarius_router",
+];
+
+pub(super) fn policy() -> MarkerPolicy<'static> {
+    MarkerPolicy {
+        label: "Aquarius SDK 22.0.6",
+        revision: pins::revision("aquarius"),
+        sdk: "22.0.6",
+        manifest: include_str!("../../../../conformance/aquarius-markers.txt"),
+        cases: CASES,
+        setup,
+    }
+}
 
 fn setup(case: &str, test: &mut Test) -> Result<ProbeSetup> {
     let addr = |n| {
@@ -37,7 +41,7 @@ fn setup(case: &str, test: &mut Test) -> Result<ProbeSetup> {
             addr(1),
             test.upload_dependency("liquidity_pool_provider_swap_fee.soro")?,
         ],
-        _ if POLICY.cases.contains(&case) => vec![],
+        _ if CASES.contains(&case) => vec![],
         _ => return Err(format!("unknown Aquarius marker case {case}")),
     };
     Ok(ProbeSetup {
@@ -48,7 +52,8 @@ fn setup(case: &str, test: &mut Test) -> Result<ProbeSetup> {
 
 #[test]
 fn aquarius_rejects_wrong_builds_and_missing_markers() {
-    let pins = POLICY.parse_manifest().unwrap();
+    let policies = policies();
+    let pins = policy().parse_manifest().unwrap();
     assert_eq!(pins.len(), 10);
     let root = Path::new("examples/aquarius");
     for line in include_str!("../../../../conformance/amm-tests.txt")
@@ -73,8 +78,8 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
         assert!(marked.marker() && !unmarked.marker(), "{case}");
         assert_eq!(marked.spec, unmarked.spec);
         let other = pins.iter().find(|(name, _)| **name != case).unwrap().1;
-        assert!(lookup_policy(POLICIES, case, other).is_err());
-        let error = compare_interfaces(POLICIES, case, &unmarked, &marked, pins[case], |_| {
+        assert!(lookup_policy(&policies, case, other).is_err());
+        let error = compare_interfaces(&policies, case, &unmarked, &marked, pins[case], |_| {
             panic!("unmarked build reached probe")
         })
         .unwrap_err();

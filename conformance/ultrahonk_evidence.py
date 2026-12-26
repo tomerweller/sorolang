@@ -7,8 +7,9 @@ import sys
 
 from paired import decode, records, require
 from ultrahonk import REV, WASM
+from upstream import SHA256
 
-SORO = "1c38eda473d5abe6a1374621bfd87f7050bceb7149b7ef7db5246f1e3daf881d"
+SORO = SHA256["ultrahonk_soro"]
 # All four inventories must match the same independently measured modules
 # [SORO, WASM]. Their custom sections follow the data section (wasm-tools objdump).
 FULL = [14_677, 22_320]

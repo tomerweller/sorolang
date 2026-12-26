@@ -85,10 +85,8 @@ fn strict_jobs_cover_all_amm_and_protocol_rows() {
     let amm = inventory(include_str!("../../../../conformance/amm-tests.txt"));
     let protocol = inventory(include_str!("../../../../conformance/protocol-tests.txt"));
     let mut expected = BTreeSet::<&str>::new();
-    for policy in soroswap::policies(&manifests)
-        .iter()
-        .chain([&aquarius::POLICY])
-    {
+    let aquarius = aquarius::policy();
+    for policy in soroswap::policies(&manifests).iter().chain([&aquarius]) {
         expected.extend(policy.cases);
     }
     assert_eq!(amm.into_keys().collect::<BTreeSet<_>>(), expected);
@@ -239,7 +237,7 @@ fn differential_metadata() {
         let name = case.rsplit('/').next().unwrap();
         differences += &audit(case, &path, &format!("target/reference/{name}.wasm"));
     }
-    for case in blend::POLICY.cases {
+    for case in blend::policy().cases {
         let name = case.strip_prefix("blend/").unwrap();
         differences += &audit(
             case,

@@ -6,7 +6,6 @@ use evidence::{addr, xdr};
 
 const TEST: &str = "\"local::later deposits fit the stock budget\"";
 const METHOD: &str = "deposit";
-const SDK: &str = "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3";
 const CPU: i64 = 100_000_000;
 
 pub(super) fn applies(case: &str, name: &str) -> bool {
@@ -40,7 +39,7 @@ pub(super) fn compare(
     checks: &[Expr],
     strict: bool,
 ) -> Comparison {
-    assert_eq!(abi::sha256(sdk), SDK);
+    assert_eq!(abi::sha256(sdk), pins::sha256("privacy_pools_sdk"));
     let deposits = checks
         .iter()
         .enumerate()

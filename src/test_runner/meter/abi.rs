@@ -43,18 +43,20 @@ fn empty_setup(_case: &str, _test: &mut Test) -> Result<ProbeSetup> {
     Ok(ProbeSetup::default())
 }
 
-const POLICIES: &[MarkerPolicy] = &[
-    MarkerPolicy {
-        label: "SDK 20.5.0",
-        revision: "a2ac6de81055be5bd13e31f922c9546309bfdb8a",
-        sdk: "20.5.0",
-        manifest: GOVERNOR_PINS,
-        cases: GOVERNOR_CASES,
-        setup: empty_setup,
-    },
-    aquarius::POLICY,
-    blend::POLICY,
-];
+fn policies() -> [MarkerPolicy<'static>; 3] {
+    [
+        MarkerPolicy {
+            label: "SDK 20.5.0",
+            revision: pins::revision("governor"),
+            sdk: "20.5.0",
+            manifest: GOVERNOR_PINS,
+            cases: GOVERNOR_CASES,
+            setup: empty_setup,
+        },
+        aquarius::policy(),
+        blend::policy(),
+    ]
+}
 
 pub(super) fn sha256(wasm: &[u8]) -> String {
     format!("{:x}", Sha256::digest(wasm))
@@ -375,7 +377,7 @@ pub(super) fn check_inventory(
     let a = Interface::read(&soro.wasm)?;
     let b = Interface::read(rust)?;
     let manifests = soroswap::manifests(soroswap::PINS, profile)?;
-    let mut policies = POLICIES.to_vec();
+    let mut policies = policies().to_vec();
     policies.extend(soroswap::policies(&manifests));
     let mut linker = None;
     compare_interfaces(&policies, case, &a, &b, hash, |policy| {
@@ -482,18 +484,19 @@ fn only_paired_pinned_local_noops_can_be_linker_markers() {
         .rsplit('\t')
         .next()
         .unwrap();
+    let policies = policies();
     let noop = Some([0, 0x0b].as_slice());
     let good = module("_", &[], noop);
     let accept = |_: &MarkerPolicy| Ok(());
-    compare_interfaces(POLICIES, case, &good, &good, hash, accept).unwrap();
+    compare_interfaces(&policies, case, &good, &good, hash, accept).unwrap();
     assert!(
-        compare_interfaces(POLICIES, case, &good, &good, hash, |_| {
+        compare_interfaces(&policies, case, &good, &good, hash, |_| {
             Err("higher cost".into())
         })
         .is_err()
     );
-    assert!(compare_interfaces(POLICIES, case, &good, &good, "unknown", accept).is_err());
-    assert!(compare_interfaces(POLICIES, "other", &good, &good, hash, accept).is_err());
+    assert!(compare_interfaces(&policies, case, &good, &good, "unknown", accept).is_err());
+    assert!(compare_interfaces(&policies, "other", &good, &good, hash, accept).is_err());
     let mut declared = module("_", &[], noop);
     declared.declared.push("_".into());
     for bad in [
@@ -506,7 +509,7 @@ fn only_paired_pinned_local_noops_can_be_linker_markers() {
     ] {
         for (a, b) in [(&bad, &good), (&good, &bad), (&bad, &bad)] {
             assert!(
-                compare_interfaces(POLICIES, case, a, b, hash, |_| {
+                compare_interfaces(&policies, case, a, b, hash, |_| {
                     panic!("invalid marker reached host")
                 })
                 .is_err()
@@ -520,7 +523,7 @@ fn manifest_bijection_rejects_missing_extra_duplicate_and_mismatched_rows() {
     let valid_digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     let alt_digest = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
     // Committed Governor manifest satisfies exact 5-case bijection.
-    assert_eq!(POLICIES[0].parse_manifest().unwrap().len(), 5);
+    assert_eq!(policies()[0].parse_manifest().unwrap().len(), 5);
 
     let mk = |manifest: &'static str, cases: &'static [&'static str]| MarkerPolicy {
         label: "test",

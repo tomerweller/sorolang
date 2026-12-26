@@ -6,11 +6,14 @@ mod evidence;
 
 const ROLES: [&str; 3] = ["0.1.0", "0.1.1", "soro"];
 const CANONICAL: usize = 1;
-const PINS: [&str; 3] = [
-    "0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc",
-    "554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726",
-    "5ab612ad3087113b0404b001ba92095b65ac23fcf4d188d8b201f71724d8c37e",
-];
+
+fn registry_pins() -> [&'static str; 3] {
+    [
+        pins::sha256("oz_verifier_0_1_0"),
+        pins::sha256("oz_verifier_0_1_1"),
+        pins::sha256("oz_verifier_soro"),
+    ]
+}
 const REGISTER: &str = "register_verification_key";
 const UPDATE: &str = "update_verification_key";
 const GET: &str = "get_verification_key";
@@ -23,15 +26,16 @@ pub(in crate::test_runner::meter) fn check_pair(case: &str, sdk_hash: &str, soro
         return;
     }
     let root = Path::new("target/reference/matched").join(case);
-    assert_eq!(sdk_hash, PINS[CANONICAL]);
-    assert_eq!(abi::sha256(soro), PINS[2]);
+    let pins = registry_pins();
+    assert_eq!(sdk_hash, pins[CANONICAL]);
+    assert_eq!(abi::sha256(soro), pins[2]);
     assert_eq!(
         abi::sha256(&std::fs::read(root.join("historical/0.1.0/reference.wasm")).unwrap()),
-        PINS[0]
+        pins[0]
     );
     assert_eq!(
         abi::sha256(&std::fs::read(root.join("provenance.json")).unwrap()),
-        "aba822e87aec11a44e51f6f13ae374175d1778a5cf7cd768cd6698c4bf5b4b39"
+        pins::sha256("oz_verifier_provenance")
     );
 }
 
@@ -59,7 +63,10 @@ fn fixture(name: &str, file: &str) -> Vec<u8> {
             "-C",
             "target/nethermind",
             "show",
-            &format!("f512c202db5cadf564e79cb07319aea43f3aac8b:circuits/{name}/fixtures/{file}"),
+            &format!(
+                "{}:circuits/{name}/fixtures/{file}",
+                pins::revision("nethermind")
+            ),
         ])
         .output()
         .unwrap();
@@ -135,13 +142,14 @@ impl Audit {
         println!("OZ_BYTES {sizes:?}");
         assert!(sizes[2].full <= sizes[CANONICAL].full);
         assert!(sizes[2].core <= sizes[CANONICAL].core);
+        let pins = registry_pins();
         for (i, wasm) in audit.modules().into_iter().enumerate() {
             let hash = abi::sha256(wasm);
-            assert_eq!(hash, PINS[i]);
+            assert_eq!(hash, pins[i]);
             audit.evidence.borrow_mut().modules.push((ROLES[i], hash));
             assert_eq!(wasm_protocol(wasm).unwrap(), 28);
             if i < 2 {
-                let comparison = abi::check("oz_upgrade", &audit.program, wasm, PINS[i], root, 28);
+                let comparison = abi::check("oz_upgrade", &audit.program, wasm, pins[i], root, 28);
                 if comparison.is_ok() {
                     audit.evidence.borrow_mut().abi_matches.push(ROLES[i]);
                 }
@@ -905,14 +913,8 @@ fn token_graph(expanded: bool) {
     verify_independent_oz_vks();
     let auditor_wasm = artifact("integration/confidential_auditor_example.wasm");
     let token_wasm = artifact("integration/confidential_compliant_token_example.wasm");
-    assert_eq!(
-        abi::sha256(&auditor_wasm),
-        "243c84069b658c006d0500b156e18baa7537fbd95cfbbd51486667dd675aa901"
-    );
-    assert_eq!(
-        abi::sha256(&token_wasm),
-        "132e11c23c901d54adfe46182fc7567a7e14849e8f0ffb902ab7947a75f724c7"
-    );
+    assert_eq!(abi::sha256(&auditor_wasm), pins::sha256("oz_auditor"));
+    assert_eq!(abi::sha256(&token_wasm), pins::sha256("oz_compliant_token"));
     for wasm in [&auditor_wasm, &token_wasm] {
         assert_eq!(wasm_protocol(wasm).unwrap(), 28);
     }
