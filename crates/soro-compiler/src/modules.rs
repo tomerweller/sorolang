@@ -21,13 +21,6 @@ fn rename(e: &mut Expr, names: &Names, imported: bool) {
         }
     };
     match &mut e.kind {
-        // Case labels and payload binders are not references to storage or constants.
-        ExprKind::Match { scrutinee, arms } => {
-            rename(scrutinee, names, imported);
-            for arm in arms {
-                rename(&mut arm.body, names, imported);
-            }
-        }
         // `CallScope::Module` identifies a qualified call, even if the exported name
         // also denotes a built-in. Only unqualified calls can select by arity.
         ExprKind::Call { name, scope, args } => {
@@ -62,47 +55,31 @@ fn rename(e: &mut Expr, names: &Names, imported: bool) {
                         cb.clone_from(mapped);
                     }
                 }
-            } else {
-                for arg in args {
-                    rename(arg, names, imported);
-                }
+                return;
             }
         }
-        ExprKind::Ident(name) => rename_value(name),
-        ExprKind::StorageExists(target) => {
-            rename_value(&mut target.name);
-            for key in &mut target.keys {
-                rename(key, names, imported);
-            }
-        }
-        ExprKind::StorageRead { target, mode } => {
-            rename_value(&mut target.name);
-            for key in &mut target.keys {
-                rename(key, names, imported);
-            }
-            if let ReadMode::Default(fallback) = mode {
-                rename(fallback, names, imported);
-            }
-        }
+        ExprKind::Ident(name)
+        | ExprKind::StorageExists(StorageTarget { name, .. })
+        | ExprKind::StorageRead {
+            target: StorageTarget { name, .. },
+            ..
+        } => rename_value(name),
         // A bare qualifier such as Color in Color.Red names a type or a
         // local record, never an integer constant or a storage location.
         // Constructor payloads and computed bases still need expansion.
-        ExprKind::Member { base, args, .. } => {
-            if !matches!(&base.kind, ExprKind::Ident(n) if names.values.contains_key(n)) {
-                rename(base, names, imported);
+        ExprKind::Member { base, args, .. }
+            if let ExprKind::Ident(n) = &base.kind
+                && names.values.contains_key(n) =>
+        {
+            for arg in args.iter_mut().flatten() {
+                rename(arg, names, imported);
             }
-            if let Some(args) = args {
-                for arg in args {
-                    rename(arg, names, imported);
-                }
-            }
+            return;
         }
-        _ => {
-            let _ = e.try_visit_children_mut(&mut |child| {
-                rename(child, names, imported);
-                Ok::<(), ()>(())
-            });
-        }
+        _ => (),
+    }
+    for child in e.children_mut() {
+        rename(child, names, imported);
     }
 }
 
@@ -150,10 +127,9 @@ fn bind_module_errors(c: &mut Contract) -> Result<()> {
             } => bind(errors, name),
             _ => (),
         }
-        let _ = e.try_visit_children_mut(&mut |child| {
+        for child in e.children_mut() {
             expression(errors, child);
-            Ok::<(), ()>(())
-        });
+        }
     }
     for f in &mut c.functions {
         visit_mut(&mut f.body, false, &mut |stmt, _| {
@@ -213,7 +189,10 @@ fn resolve_calls(e: &mut Expr, modules: &Methods) -> Result<()> {
         }
         _ => (),
     }
-    e.try_visit_children_mut(&mut |child| resolve_calls(child, modules))
+    for child in e.children_mut() {
+        resolve_calls(child, modules)?;
+    }
+    Ok(())
 }
 
 pub fn expand(mut c: Contract) -> Result<Contract> {

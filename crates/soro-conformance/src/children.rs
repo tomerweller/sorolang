@@ -576,7 +576,7 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
 #[test]
 #[ignore = "requires pinned Stellar and OZ references"]
 fn paired_child_roles() {
-    fn has_child(expr: &Expr) -> bool {
+    fn has_child(expr: &mut Expr) -> bool {
         matches!(
             &expr.kind,
             syntax::ExprKind::NamespacedCall {
@@ -584,9 +584,7 @@ fn paired_child_roles() {
                 name,
                 ..
             } if matches!(name.as_str(), helper::deploy | helper::wasm_hash)
-        ) || expr
-            .try_visit_children(&mut |child| if has_child(child) { Err(()) } else { Ok(()) })
-            .is_err()
+        ) || expr.children_mut().into_iter().any(has_child)
     }
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
     let mut gaps = vec![];
@@ -622,7 +620,7 @@ fn paired_child_roles() {
                 if !name.trim_matches('"').starts_with(&format!("{case}::"))
                     || test.fixture.is_some()
                     || !test.params.is_empty()
-                    || !test.checks.iter().any(has_child)
+                    || !test.checks.clone().iter_mut().any(has_child)
                 {
                     continue;
                 }

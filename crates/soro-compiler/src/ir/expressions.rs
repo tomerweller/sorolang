@@ -91,12 +91,8 @@ impl Checker<'_> {
                 annotation,
             } => self.check_map(at, entries, annotation)?,
             ExprKind::Cast { expr, ty } => self.check_cast(at, expr, ty)?,
-            ExprKind::Default { value, fallback } => {
-                self.check_default_or_demand(at, value, Some(fallback), None)?
-            }
-            ExprKind::Demand { value, error } => {
-                self.check_default_or_demand(at, value, None, Some(error))?
-            }
+            ExprKind::Default { value, fallback } => self.check_default(at, value, fallback)?,
+            ExprKind::Demand { value, error } => self.check_demand(at, value, error)?,
             ExprKind::Binary { op, left, right } => self.check_binary(at, *op, left, right)?,
             ExprKind::Unary { op, operand } => self.check_unary(at, *op, operand)?,
             ExprKind::Bool(b) => Expr::new(at, Kind::Literal(Lit::Bool(*b)), Type::Bool, vec![]),
@@ -139,7 +135,7 @@ impl Checker<'_> {
         {
             let (n, ty) = integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
             (Kind::Literal(n), ty)
-        } else if let Some(op) = Op::parse_ident(name) {
+        } else if let Some(op) = Op::parse(name) {
             let (_, result, effect) = signatures::signature(op).unwrap();
             if let Some(effect) = effect {
                 self.effects.insert(effect);
@@ -198,7 +194,7 @@ impl Checker<'_> {
         use Kind::*;
         let mut args = Vec::with_capacity(raw_args.len());
         let (kind, t) = if scope != CallScope::Module
-            && let Some(operation) = Op::parse_call(name)
+            && let Some(operation) = Op::parse(&format!("@{name}"))
             && let Some(result) = self.builtin(at, operation, raw_args, &mut args)?
         {
             result
@@ -237,7 +233,7 @@ impl Checker<'_> {
                 name,
                 args: raw_args,
             } => {
-                if let Some(operation) = Op::parse_ns(*ns, name)
+                if let Some(operation) = Op::parse(&format!("@{}::{name}", ns.as_str()))
                     && let Some(result) = self.builtin(at, operation, raw_args, &mut args)?
                 {
                     result
@@ -392,18 +388,8 @@ impl Checker<'_> {
                 (Builtin(Op::Upgrade), Type::Void)
             }
             ExprKind::Fail(_) => return Err((at, "fail requires an expected type".into())),
-            ExprKind::MockAuth
-            | ExprKind::DenyAuth
-            | ExprKind::Setup { .. }
-            | ExprKind::Inspect { .. }
-            | ExprKind::MockCall { .. }
-            | ExprKind::For { .. }
-            | ExprKind::TestLet { .. }
-            | ExprKind::Assume(_)
-            | ExprKind::Discard(_)
-            | ExprKind::Assert(_)
-            | ExprKind::Do(_) => return Err((at, "test-only expression in contract".into())),
-            _ => unreachable!("handled in expr()"),
+            // `expr` handles every other contract expression.
+            _ => return Err((at, "test-only expression in contract".into())),
         };
         Ok(Expr::new(at, kind, t, args))
     }
@@ -995,54 +981,49 @@ impl Checker<'_> {
     ) -> Result<(Kind, Type)> {
         use Kind::{Construct, LocalCall};
         let result = if let Some(fields) = self.c.records.get(n) {
-            {
-                let mut values = std::mem::take(a);
-                let base = match values.last() {
-                    Some(syntax::Expr {
-                        kind: ExprKind::Spread(b),
-                        ..
-                    }) => Some(b.clone()),
-                    _ => None,
-                };
-                if let Some(base) = &base {
-                    if self.locals.get(base).and_then(|(_, ty)| ty.name()) != Some(n) {
-                        return Err((at, "record update requires a local of the same type".into()));
-                    }
-                    values.pop();
+            let mut values = std::mem::take(a);
+            let base = match values.last() {
+                Some(syntax::Expr {
+                    kind: ExprKind::Spread(b),
+                    ..
+                }) => Some(b.clone()),
+                _ => None,
+            };
+            if let Some(base) = &base {
+                if self.locals.get(base).and_then(|(_, ty)| ty.name()) != Some(n) {
+                    return Err((at, "record update requires a local of the same type".into()));
                 }
-                let mut values = values.into_iter().peekable();
-                for (field, _) in fields {
-                    if matches!(
-                        values.peek(),
-                        Some(syntax::Expr { kind: ExprKind::FieldArg { name, .. }, .. })
-                            if name == field
-                    ) {
-                        let ExprKind::FieldArg { value, .. } = values.next().unwrap().kind else {
-                            unreachable!()
-                        };
-                        a.push(*value);
-                    } else if let Some(base) = &base {
-                        a.push(syntax::Expr::new(
-                            at,
-                            ExprKind::Member {
-                                base: Box::new(syntax::Expr::new(
-                                    at,
-                                    ExprKind::Ident(base.clone()),
-                                )),
-                                name: field.clone(),
-                                args: None,
-                            },
-                        ));
-                    } else {
-                        return Err((at, format!("expected field `{field}` in declaration order")));
-                    }
-                }
-                if values.next().is_some() {
-                    return Err((
+                values.pop();
+            }
+            let mut values = values.into_iter().peekable();
+            for (field, _) in fields {
+                let given = values.next_if(
+                    |v| matches!(&v.kind, ExprKind::FieldArg { name, .. } if name == field),
+                );
+                if let Some(syntax::Expr {
+                    kind: ExprKind::FieldArg { value, .. },
+                    ..
+                }) = given
+                {
+                    a.push(*value);
+                } else if let Some(base) = &base {
+                    a.push(syntax::Expr::new(
                         at,
-                        "unexpected, repeated or out-of-order record field".into(),
+                        ExprKind::Member {
+                            base: Box::new(syntax::Expr::new(at, ExprKind::Ident(base.clone()))),
+                            name: field.clone(),
+                            args: None,
+                        },
                     ));
+                } else {
+                    return Err((at, format!("expected field `{field}` in declaration order")));
                 }
+            }
+            if values.next().is_some() {
+                return Err((
+                    at,
+                    "unexpected, repeated or out-of-order record field".into(),
+                ));
             }
             *args = self.args(a, fields, at)?;
             (Construct, Type::Named(n.into()))
