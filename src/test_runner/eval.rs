@@ -97,7 +97,7 @@ pub(super) fn expr_label(e: &Expr) -> String {
         }
         ExprKind::Inspect { slot, .. } => format!("@inspect:{slot}"),
         ExprKind::Setup { slot, .. } => format!("@setup:{slot}"),
-        _ => format!("{:?}", e.kind),
+        _ => "expression".into(),
     }
 }
 
@@ -249,7 +249,7 @@ impl Test<'_> {
                 self.enforce_auth(vec![])?;
                 Ok(Void)
             }
-            _ => Err(format!("unknown test expression {}", expr_label(e))),
+            _ => Err(format!("unsupported in tests: {}", expr_label(e))),
         }
     }
 

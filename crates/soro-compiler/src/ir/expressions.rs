@@ -415,65 +415,22 @@ impl Checker<'_> {
         left: &mut syntax::Expr,
         right: &mut syntax::Expr,
     ) -> Result<Expr> {
-        use Kind::*;
+        use super::Logic;
         let mut args = Vec::with_capacity(2);
         let (kind, ty) = match op {
-            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
-                let arith = match op {
-                    BinaryOp::Add => Arithmetic::Add,
-                    BinaryOp::Sub => Arithmetic::Sub,
-                    BinaryOp::Mul => Arithmetic::Mul,
-                    BinaryOp::Div => Arithmetic::Div,
-                    BinaryOp::Rem => Arithmetic::Rem,
-                    _ => unreachable!(),
-                };
-                let t = self.operand(left, &mut args)?;
-                if !t.is_integer() {
-                    return Err((at, "expected integer operands".into()));
-                }
-                args.push(self.typed(right, &t)?);
-                self.effects.insert(Effect::Trap(Trap::Arithmetic));
-                (Checked(arith), t)
-            }
-            BinaryOp::Eq
-            | BinaryOp::Ne
-            | BinaryOp::Lt
-            | BinaryOp::Le
-            | BinaryOp::Gt
-            | BinaryOp::Ge => {
-                let cmp = match op {
-                    BinaryOp::Eq => Comparison::Eq,
-                    BinaryOp::Ne => Comparison::Ne,
-                    BinaryOp::Lt => Comparison::Lt,
-                    BinaryOp::Le => Comparison::Le,
-                    BinaryOp::Gt => Comparison::Gt,
-                    BinaryOp::Ge => Comparison::Ge,
-                    _ => unreachable!(),
-                };
-                args.push(self.value(left)?);
-                let t = &args[0].ty;
-                if matches!(t, Type::Optional(_) | Type::Val)
-                    && !matches!(cmp, Comparison::Eq | Comparison::Ne)
-                {
-                    return Err((
-                        at,
-                        "options and Val support only equality comparisons".into(),
-                    ));
-                }
-                let rhs = self.typed(right, t)?;
-                args.push(rhs);
-                (Compare(cmp), Type::Bool)
-            }
-            BinaryOp::And | BinaryOp::Or => {
-                let logic = if op == BinaryOp::And {
-                    super::Logic::And
-                } else {
-                    super::Logic::Or
-                };
-                args.push(self.typed(left, &Type::Bool)?);
-                args.push(self.typed(right, &Type::Bool)?);
-                (Logic(logic), Type::Bool)
-            }
+            BinaryOp::Add => self.arithmetic(at, Arithmetic::Add, left, right, &mut args)?,
+            BinaryOp::Sub => self.arithmetic(at, Arithmetic::Sub, left, right, &mut args)?,
+            BinaryOp::Mul => self.arithmetic(at, Arithmetic::Mul, left, right, &mut args)?,
+            BinaryOp::Div => self.arithmetic(at, Arithmetic::Div, left, right, &mut args)?,
+            BinaryOp::Rem => self.arithmetic(at, Arithmetic::Rem, left, right, &mut args)?,
+            BinaryOp::Eq => self.comparison(at, Comparison::Eq, left, right, &mut args)?,
+            BinaryOp::Ne => self.comparison(at, Comparison::Ne, left, right, &mut args)?,
+            BinaryOp::Lt => self.comparison(at, Comparison::Lt, left, right, &mut args)?,
+            BinaryOp::Le => self.comparison(at, Comparison::Le, left, right, &mut args)?,
+            BinaryOp::Gt => self.comparison(at, Comparison::Gt, left, right, &mut args)?,
+            BinaryOp::Ge => self.comparison(at, Comparison::Ge, left, right, &mut args)?,
+            BinaryOp::And => self.logic(Logic::And, left, right, &mut args)?,
+            BinaryOp::Or => self.logic(Logic::Or, left, right, &mut args)?,
             BinaryOp::In => {
                 // The collection supplies literal context even when evaluated second.
                 let collection = self.expr(right)?;
@@ -484,7 +441,7 @@ impl Checker<'_> {
                 };
                 let item = self.typed(left, ty)?;
                 args.extend([item, collection]);
-                (Builtin(Op::In), Type::Bool)
+                (Kind::Builtin(Op::In), Type::Bool)
             }
             BinaryOp::Concat => {
                 let sequence = self.operand(left, &mut args)?;
@@ -492,10 +449,61 @@ impl Checker<'_> {
                     return Err((at, "concat expects bytes or vectors".into()));
                 }
                 args.push(self.typed(right, &sequence)?);
-                (Builtin(Op::Concat), sequence)
+                (Kind::Builtin(Op::Concat), sequence)
             }
         };
         Ok(Expr::new(at, kind, ty, args))
+    }
+
+    fn arithmetic(
+        &mut self,
+        at: usize,
+        op: Arithmetic,
+        left: &mut syntax::Expr,
+        right: &mut syntax::Expr,
+        args: &mut Vec<Expr>,
+    ) -> Result<(Kind, Type)> {
+        let ty = self.operand(left, args)?;
+        if !ty.is_integer() {
+            return Err((at, "expected integer operands".into()));
+        }
+        args.push(self.typed(right, &ty)?);
+        self.effects.insert(Effect::Trap(Trap::Arithmetic));
+        Ok((Kind::Checked(op), ty))
+    }
+
+    fn comparison(
+        &mut self,
+        at: usize,
+        op: Comparison,
+        left: &mut syntax::Expr,
+        right: &mut syntax::Expr,
+        args: &mut Vec<Expr>,
+    ) -> Result<(Kind, Type)> {
+        let left = self.value(left)?;
+        if matches!(left.ty, Type::Optional(_) | Type::Val)
+            && !matches!(op, Comparison::Eq | Comparison::Ne)
+        {
+            return Err((
+                at,
+                "options and Val support only equality comparisons".into(),
+            ));
+        }
+        let right = self.typed(right, &left.ty)?;
+        args.extend([left, right]);
+        Ok((Kind::Compare(op), Type::Bool))
+    }
+
+    fn logic(
+        &mut self,
+        op: super::Logic,
+        left: &mut syntax::Expr,
+        right: &mut syntax::Expr,
+        args: &mut Vec<Expr>,
+    ) -> Result<(Kind, Type)> {
+        args.push(self.typed(left, &Type::Bool)?);
+        args.push(self.typed(right, &Type::Bool)?);
+        Ok((Kind::Logic(op), Type::Bool))
     }
 
     pub(super) fn check_builtin_name(&self, at: usize, name: &str, arity: usize) -> Result<()> {

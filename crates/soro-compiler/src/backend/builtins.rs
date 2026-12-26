@@ -102,78 +102,28 @@ impl Lower<'_> {
 
     pub(super) fn builtin(&mut self, op: B, e: &Expr) -> Result<()> {
         let a = &e.args;
-        match op {
-            B::G1Neg | B::Base64url32 | B::Hex => self.builtin_crypto(op, a)?,
-            _ if let Some((_, data)) = crate::poseidon::TABLES
-                .iter()
-                .find(|(table, _)| op == *table) =>
-            {
-                self.poseidon_table(op, data);
-            }
-            B::Shl256
-            | B::Shr256
-            | B::WrappingAdd
-            | B::LeadingZeros
-            | B::BitOr
-            | B::BitAnd
-            | B::BitXor
-            | B::BitNot
-            | B::ShiftRight
-            | B::ShiftLeft
-            | B::MulDiv
-            | B::MulRem
-            | B::PlusSeconds
-            | B::Sqrt => self.builtin_math(op, a)?,
-            B::Wide
-            | B::AsI128
-            | B::AsU256
-            | B::AsI256
-            | B::NarrowU128
-            | B::NarrowI128
-            | B::AsU128
-            | B::AsI32
-            | B::AsI64
-            | B::AsU32
-            | B::AsU64
-            | B::Bytes
-            | B::Utf8 => self.builtin_conversions(op, a)?,
-            B::IsMap
-            | B::IsBool
-            | B::IsI128
-            | B::IsSome
-            | B::Some
-            | B::None
-            | B::Unwrap
-            | B::OrElse
-            | B::Unit
-            | B::VoidVal
-            | B::Decode
-            | B::Fixed
-            | B::Unpack
-            | B::Address
-            | B::MuxedId => self.builtin_values(op, e)?,
-            B::EmptyVec
-            | B::EmptyMap
-            | B::Vec
-            | B::Values
-            | B::Put
-            | B::In
-            | B::Contains
-            | B::Bind(_)
-            | B::LookupOr
-            | B::Reverse => self.builtin_collections(op, e)?,
-            B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange => self.builtin_loop(op, a)?,
-            B::Log
-            | B::Optional
-            | B::Present
-            | B::SelfAddress
-            | B::LedgerSequence
-            | B::MaxLiveUntilLedger
-            | B::Timestamp
-            | B::Network => self.builtin_ledger_host(op, e)?,
-            op => self.builtin_host_call(op, e)?,
+        if let Some((_, data)) = crate::poseidon::TABLES
+            .iter()
+            .find(|(table, _)| op == *table)
+        {
+            self.poseidon_table(op, data);
+            return Ok(());
         }
-        Ok(())
+        // Each group reports whether it lowered the operation. The rest map
+        // directly to one host function.
+        if self.builtin_crypto(op, a)?
+            || self.builtin_math(op, a)?
+            || self.builtin_conversions(op, a)?
+            || self.builtin_values(op, e)?
+            || self.builtin_collections(op, e)?
+            || self.builtin_ledger_host(op, e)?
+        {
+            return Ok(());
+        }
+        match op {
+            B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange => self.builtin_loop(op, a),
+            _ => self.builtin_host_call(op, e),
+        }
     }
 
     fn poseidon_table(&mut self, op: B, data: &[u8]) {
@@ -186,7 +136,7 @@ impl Lower<'_> {
         }
     }
 
-    fn builtin_crypto(&mut self, op: B, a: &[Expr]) -> Result<()> {
+    fn builtin_crypto(&mut self, op: B, a: &[Expr]) -> Result<bool> {
         match op {
             B::G1Neg => self.negate_y(&a[0])?,
             B::Base64url32 => {
@@ -199,12 +149,12 @@ impl Lower<'_> {
                 };
                 self.byte_literal(bytes.iter().copied());
             }
-            _ => unreachable!(),
+            _ => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 
-    fn builtin_math(&mut self, op: B, a: &[Expr]) -> Result<()> {
+    fn builtin_math(&mut self, op: B, a: &[Expr]) -> Result<bool> {
         match op {
             B::Shl256 | B::Shr256 => {
                 self.expr(&a[0])?;
@@ -322,12 +272,12 @@ impl Lower<'_> {
                 self.expr(&a[0])?;
                 self.native_sqrt();
             }
-            _ => unreachable!(),
+            _ => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 
-    fn builtin_conversions(&mut self, op: B, a: &[Expr]) -> Result<()> {
+    fn builtin_conversions(&mut self, op: B, a: &[Expr]) -> Result<bool> {
         match op {
             B::Wide => {
                 self.expr(&a[0])?;
@@ -525,7 +475,7 @@ impl Lower<'_> {
                 } else if a[0].ty == Type::String {
                     ("string_to_bytes", Conversion::StringToBytes)
                 } else {
-                    return Ok(());
+                    return Ok(true);
                 };
                 if crate::abi::available(host, self.protocol) {
                     self.host(host);
@@ -533,12 +483,12 @@ impl Lower<'_> {
                     self.ops.push(Op::Convert(fallback));
                 }
             }
-            _ => unreachable!(),
+            _ => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 
-    fn builtin_values(&mut self, op: B, e: &Expr) -> Result<()> {
+    fn builtin_values(&mut self, op: B, e: &Expr) -> Result<bool> {
         let a = &e.args;
         match op {
             B::IsMap => {
@@ -631,12 +581,12 @@ impl Lower<'_> {
                 }
                 self.push(I::End);
             }
-            _ => unreachable!(),
+            _ => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 
-    fn builtin_collections(&mut self, op: B, e: &Expr) -> Result<()> {
+    fn builtin_collections(&mut self, op: B, e: &Expr) -> Result<bool> {
         let a = &e.args;
         match op {
             B::EmptyVec => self.vector_of(&[])?,
@@ -696,7 +646,7 @@ impl Lower<'_> {
                     self.locals.insert(id, slot);
                     self.expr(&a[1])?;
                     self.locals.remove(&id);
-                    return Ok(());
+                    return Ok(true);
                 }
                 let a = bound.unwrap_or_else(|| [&a[0], &a[1], &a[2]]);
                 let (m, k, d) = (self.slot(), self.slot(), self.slot());
@@ -769,9 +719,9 @@ impl Lower<'_> {
                     I::LocalGet(output),
                 ]);
             }
-            _ => unreachable!(),
+            _ => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 
     fn builtin_loop(&mut self, op: B, a: &[Expr]) -> Result<()> {
@@ -863,7 +813,7 @@ impl Lower<'_> {
         Ok(())
     }
 
-    fn builtin_ledger_host(&mut self, op: B, e: &Expr) -> Result<()> {
+    fn builtin_ledger_host(&mut self, op: B, e: &Expr) -> Result<bool> {
         let a = &e.args;
         match op {
             B::Log => {
@@ -888,9 +838,9 @@ impl Lower<'_> {
                 self.push(I::I64Const(st.class as i64));
                 self.host("has_contract_data");
             }
-            _ => unreachable!(),
+            _ => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 
     fn builtin_host_call(&mut self, op: B, e: &Expr) -> Result<()> {
