@@ -1310,6 +1310,55 @@ fn prove_conditional_snapshots_and_refute_reversed_selection() {
 
 #[test]
 #[ignore = "requires Certora Prover"]
+fn stored_record_permissions_survive_local_record_allocation() {
+    let owner = r#"contract Owner {
+        local struct Cache { owner: Address }
+        struct Row { owner: Address }
+        instance current: Row
+        pub fn check_owner(other: Address) -> Address {
+            let row = read current else trap
+            let tmp = Cache(owner: row.owner)
+            auth row.owner
+            return tmp.owner
+        }
+        spec {
+            check_owner(other) { ensures authorized(old(current.owner)) }
+        }
+    }"#;
+    let prove =
+        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    prove(owner).unwrap();
+    let wrong = owner.replace("auth row.owner", "auth other");
+    // The direct path provides a success witness even if the prover
+    // mistakenly loses the path through the temporary storage read.
+    let branch = r#"contract Owner {
+        local struct Cache { owner: Address }
+        struct Row { owner: Address }
+        temporary current: Row key ['Current']
+        pub fn check_owner(other: Address, direct: bool) -> Address {
+            if direct { auth other; return other }
+            let row = read current else trap
+            let tmp = Cache(owner: row.owner)
+            auth row.owner
+            return tmp.owner
+        }
+        spec {
+            check_owner(other, direct) { ensures authorized(other) }
+        }
+    }"#;
+    for src in [wrong.as_str(), branch] {
+        let err = prove(src).unwrap_err();
+        assert!(
+            err.contains(
+                "__certora_method_check_owner (check_owner) failed: expected SUCCESS, got FAIL"
+            ) && !err.contains("__certora_reach_check_owner"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
 fn stored_permission_cannot_be_supplied_by_the_new_seller() {
     // The replacement has permission at return. A post-state projection
     // substituted for old(current.seller) would let this mutation pass.

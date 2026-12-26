@@ -850,6 +850,19 @@ fn peephole(ops: &mut Vec<Op>) {
         out.push(op);
         loop {
             let n = out.len();
+            // Unused projections from scratch cannot trap: the module
+            // always allocates at least one page when it unpacks records.
+            if let [
+                ..,
+                Op::Wasm(I::I32Const(0)),
+                Op::Wasm(I::I64Load(place)),
+                Op::Wasm(I::Drop),
+            ] = out.as_slice()
+                && place.offset <= (WASM_PAGE_BYTES - 8) as u64
+            {
+                out.truncate(n - 3);
+                continue;
+            }
             let replacement = match &out[n.saturating_sub(2)..] {
                 [Op::Wasm(a), Op::Wasm(b)] => match (a, b) {
                     (I::LocalSet(a), I::LocalGet(b)) if a == b => Some(Some(I::LocalTee(*a))),

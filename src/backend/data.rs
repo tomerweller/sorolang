@@ -2,12 +2,12 @@ use super::*;
 
 pub(super) enum Unpack {
     Validator,
-    Raw,
     Parameter(u32),
+    Explicit(u32),
 }
 
 fn voidable(ty: &Type) -> bool {
-    matches!(ty, Type::Unit | Type::Val | Type::Optional(_))
+    matches!(ty, Type::Unit | Type::Void | Type::Val | Type::Optional(_))
 }
 fn omits_void(name: &str, fields: &[(String, Type)]) -> bool {
     name.starts_with("$event_") && fields.iter().any(|(_, t)| voidable(t))
@@ -161,40 +161,165 @@ impl Lower<'_> {
     pub(super) fn vector_of(&mut self, items: &[Expr]) -> Result<()> {
         self.vector(items.len(), |lower, i| lower.expr(&items[i]))
     }
-    pub(super) fn unpack(&mut self, fields: &[(String, Type)], mode: Unpack) {
+    // Only cache projections of a local or an already cached field. Keep
+    // temporary slots from unrelated expressions out of the cache.
+    pub(super) fn record_source(&self) -> Option<u32> {
+        let Op::Wasm(I::LocalGet(slot) | I::LocalTee(slot)) = self.ops.last()? else {
+            return None;
+        };
+        (self.locals.values().any(|i| i == slot) || self.fields.values().any(|(i, _)| i == slot))
+            .then_some(*slot)
+    }
+    fn cache_field(&mut self, key: (u32, String)) {
+        let slot = self.slot();
+        self.push(I::LocalTee(slot));
+        self.fields.insert(key, (slot, self.depth));
+    }
+    fn flat_required(&self, fields: &[(String, Type)]) -> bool {
+        fields
+            .iter()
+            .all(|(_, ty)| !voidable(ty) && !self.needs_validator(ty))
+    }
+    // A flat validator leaves its fields in scratch. Capture them before
+    // the next expression can overwrite them. A default expression could
+    // produce a different record, so only cache required or optional reads.
+    pub(super) fn cache_read(&mut self, value: &Expr, source: u32) {
+        use crate::ir::{Kind, Op};
+        if !self.choices.cache_reads
+            || !matches!(value.kind, Kind::Require(_) | Kind::Builtin(Op::Optional))
+        {
+            return;
+        }
+        let Some(fields) = self.contract.record(&value.args[0].storage().1.ty) else {
+            return;
+        };
+        if !self.flat_required(fields) {
+            return;
+        }
+        let mut sorted = fields.iter().collect::<Vec<_>>();
+        sorted.sort();
+        for (i, (field, _)) in sorted.into_iter().enumerate().rev() {
+            self.scratch_field(i);
+            self.cache_field((source, field.clone()));
+            self.push(I::Drop);
+        }
+    }
+    pub(super) fn projection(&mut self, e: &Expr, for_unpack: bool) -> Result<()> {
+        use crate::ir::{Kind, Op};
+        let Kind::Field(index) = e.kind else {
+            return self.expr(e);
+        };
+        let base = &e.args[0];
+        self.projection(base, for_unpack)?;
+        let record = base.ty.name().unwrap();
+        let field = self.contract.records[record][index].0.as_str();
+        let source = self.record_source();
+        // After unwrap succeeds, we can reuse fields saved by an optional
+        // storage read. Do not cache new projections on the optional itself.
+        let lookup = if base.kind == Kind::Builtin(Op::Unwrap)
+            && let Kind::Local(id) = base.args[0].kind
+        {
+            Some(self.locals[&id])
+        } else {
+            source
+        };
+        if let Some(slot) = lookup
+            && let Some(&(cached, _)) = self.fields.get(&(slot, field.to_owned()))
+        {
+            self.seq([I::Drop, I::LocalGet(cached)]);
+            return Ok(());
+        }
+        if self.contract.local_records.contains(record) {
+            self.push(I::I32WrapI64);
+            self.word(index * 8, false);
+            // Only unpack(x.inner) needs a stable slot for each local
+            // projection along the path. Ordinary reads can load directly.
+            if !for_unpack {
+                return Ok(());
+            }
+        } else {
+            let cache = self.records.get(record).copied();
+            if let Some(pos) = cache {
+                let map = self.slot();
+                let index = self.contract.records[record]
+                    .iter()
+                    .filter(|(f, _)| f.as_str() < field)
+                    .count();
+                self.seq([I::LocalTee(map), I::I32Const(pos as i32)]);
+                self.word(0, false);
+                self.seq([
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                    I::I32Const((pos + 8 * (index + 1)) as i32),
+                ]);
+                self.word(0, false);
+                self.seq([I::Else, I::LocalGet(map)]);
+            }
+            self.symbol(field);
+            self.host("map_get");
+            if cache.is_some() {
+                self.push(I::End);
+            }
+        }
+        if let Some(slot) = source {
+            self.cache_field((slot, field.to_owned()));
+        }
+        Ok(())
+    }
+    pub(super) fn unpack(&mut self, record: &Type, mode: Unpack) {
+        let fields = self.contract.record(record).unwrap();
         let mut sorted = fields.iter().collect::<Vec<_>>();
         sorted.sort();
         let keys = self.key_table(&sorted);
         self.scratch(fields.len());
         self.push(I::LocalGet(match mode {
-            Unpack::Parameter(i) => i,
-            _ => 0,
+            Unpack::Parameter(i) | Unpack::Explicit(i) => i,
+            Unpack::Validator => 0,
         }));
-        self.seq([keys, builtins::val(0)]);
-        self.push(I::I64Const(((fields.len() as i64) << 32) | 4));
+        self.seq([keys, builtins::val(0), builtins::val(fields.len())]);
+        // Sparse unpack checks *all* keys for symbols, even those past the
+        // last declared field. Looking up just the declared names cannot.
         self.host(if self.protocol >= 28 {
             "sparse_map_unpack_to_linear_memory"
         } else {
             "map_unpack_to_linear_memory"
         });
-        if matches!(mode, Unpack::Raw) {
-            return;
-        }
+        let read_back = matches!(mode, Unpack::Validator)
+            && self.protocol >= 28
+            && !self.choices.cache_reads
+            && self.contract.storage.values().any(|s| s.ty == *record)
+            && self.flat_required(fields);
         // Nested validators share scratch memory. Read all siblings
         // onto the WASM stack before calling any of them.
         for i in (0..sorted.len()).rev() {
             self.scratch_field(i);
         }
         for (field, ty) in sorted {
+            // Reject a missing field before map_get or bytes_len can raise
+            // their own errors, but only once earlier fields have passed.
+            if read_back || self.protocol >= 28 && matches!(ty, Type::Fixed(_)) {
+                let value = self.slot();
+                self.seq([I::LocalTee(value), I::I64Const(2), I::I64Eq]);
+                self.trap_if();
+                if read_back {
+                    self.push(I::LocalGet(0));
+                    self.symbol(field);
+                    self.host("map_get");
+                } else {
+                    self.push(I::LocalGet(value));
+                }
+            }
             // A sparse missing key is void. A direct projection must
             // still perform map_get when void is a valid field value.
-            if let Unpack::Parameter(source) = mode
-                && !voidable(ty)
+            let cache = match mode {
+                Unpack::Explicit(i) => Some(i),
+                Unpack::Parameter(i) if !voidable(ty) => Some(i),
+                _ => None,
+            };
+            if let Some(key) = cache.map(|source| (source, field.clone()))
+                && !self.fields.contains_key(&key)
             {
-                let saved = self.slot();
-                self.push(I::LocalTee(saved));
-                self.fields
-                    .insert((source, field.clone()), (saved, self.depth));
+                self.cache_field(key);
             }
             self.validate_argument(ty);
         }
@@ -765,76 +890,7 @@ impl Lower<'_> {
                     }
                 }
             }
-            Kind::Field(index) => {
-                let base = &a[0];
-                self.expr(base)?;
-                let record = base.ty.name().unwrap();
-                let field = self.contract.records[record][index].0.as_str();
-                if self.contract.local_records.contains(record) {
-                    self.seq([
-                        I::I32WrapI64,
-                        I::I64Load(MemArg {
-                            offset: (index * 8) as u64,
-                            align: 3,
-                            target: MemArgTarget::Memory(0),
-                            ordering: None,
-                        }),
-                    ]);
-                    return Ok(());
-                }
-                let source = match self.ops.last() {
-                    Some(Op::Wasm(I::LocalGet(index)))
-                        if self.locals.values().any(|i| i == index)
-                            || self.fields.values().any(|(i, _)| i == index) =>
-                    {
-                        Some((*index, field.to_owned()))
-                    }
-                    _ => None,
-                };
-                if let Some(key) = &source
-                    && let Some(&(cached, _)) = self.fields.get(key)
-                {
-                    self.ops.pop();
-                    self.push(I::LocalGet(cached));
-                    return Ok(());
-                }
-                let cache = self.records.get(record).copied();
-                if let Some(pos) = cache {
-                    let map = self.slot();
-                    let index = self.contract.records[record]
-                        .iter()
-                        .filter(|(f, _)| f.as_str() < field)
-                        .count();
-                    let load = I::I64Load(MemArg {
-                        offset: 0,
-                        align: 3,
-                        target: MemArgTarget::Memory(0),
-                        ordering: None,
-                    });
-                    self.seq([
-                        I::LocalTee(map),
-                        I::I32Const(pos as i32),
-                        load.clone(),
-                        I::I64Eq,
-                        I::If(BlockType::Result(I64)),
-                        I::I32Const((pos + 8 * (index + 1)) as i32),
-                        load,
-                        I::Else,
-                        I::LocalGet(map),
-                    ]);
-                }
-                self.symbol(field);
-                self.host("map_get");
-                if cache.is_some() {
-                    self.push(I::End);
-                }
-                let slot = self.slot();
-                self.push(I::LocalTee(slot));
-                if let Some(key) = source {
-                    self.fields.insert(key, (slot, self.depth));
-                }
-                return Ok(());
-            }
+            Kind::Field(_) => return self.projection(e, false),
             Kind::Construct if e.ty.tuple_fields(self.contract).is_some() => self.vector_of(a)?,
             Kind::Construct => {
                 let record = e.ty.name().unwrap();
