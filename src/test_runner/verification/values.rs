@@ -125,6 +125,14 @@ fn sample(
         1 => 1,
         _ => bytes[1] as usize % 5,
     };
+    // Keep the initial empty/present cases and declaration-order tag sweep.
+    // Later choices use this node's own path, just like collection lengths.
+    let (first, variant) = if row < BOUNDARIES {
+        (row == 0, row)
+    } else {
+        let index = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+        (index.is_multiple_of(2), index)
+    };
     Ok(match t {
         Type::Bool => ScVal::Bool(match row {
             0 => false,
@@ -137,7 +145,7 @@ fn sample(
             _ => 1 + bytes[2] % 4,
         })),
         Type::String => ScVal::String(ScString("soro"[..len].try_into().map_err(err)?)),
-        Type::Symbol => symbol(if row == 0 { "A" } else { "token" })?,
+        Type::Symbol => symbol(if first { "A" } else { "token" })?,
         Type::Bytes => ScVal::Bytes(bytes[..len].to_vec().try_into().map_err(err)?),
         Type::Val => ScVal::U32(bytes[1].into()),
         Type::Unit => ScVal::Void,
@@ -149,7 +157,7 @@ fn sample(
                 .map_err(err)?,
         ),
         Type::Optional(ty) => {
-            if row == 0 {
+            if first {
                 ScVal::Void
             } else {
                 next(ty, "some", 0)?
@@ -196,7 +204,7 @@ fn sample(
             if let Some(tags) = c.enums.get(t)
                 && !tags.is_empty() =>
         {
-            vector(vec![symbol(&tags[row % tags.len()])?])?
+            vector(vec![symbol(&tags[variant % tags.len()])?])?
         }
         Type::Named(t) if let Some(schema) = c.schemas.get(t) => match schema {
             syntax::Schema::Tuple(xs) => vector(
@@ -205,9 +213,9 @@ fn sample(
                     .map(|(i, ty)| next(ty, "tuple", i))
                     .collect::<Result<_>>()?,
             )?,
-            syntax::Schema::Numeric(xs) if !xs.is_empty() => ScVal::U32(xs[row % xs.len()].1),
+            syntax::Schema::Numeric(xs) if !xs.is_empty() => ScVal::U32(xs[variant % xs.len()].1),
             syntax::Schema::Union(xs) if !xs.is_empty() => {
-                let (tag, fields) = &xs[row % xs.len()];
+                let (tag, fields) = &xs[variant % xs.len()];
                 let mut args = vec![symbol(tag)?];
                 for (i, ty) in fields.iter().enumerate() {
                     args.push(next(ty, "payload", i)?);
@@ -266,11 +274,15 @@ fn nested_paths_have_distinct_repeatable_samples() {
             let ScVal::Vec(Some(fields)) = tuple else {
                 panic!("expected tuple");
             };
-            let [some, ScVal::Vec(Some(items)), ScVal::Map(Some(entries))] = fields.as_slice()
+            let [optional, ScVal::Vec(Some(items)), ScVal::Map(Some(entries))] = fields.as_slice()
             else {
                 panic!("expected option, vector and map");
             };
-            assert!(matches!(some, ScVal::Bytes(_)) && seen.insert(some));
+            if *optional == ScVal::Void {
+                assert!(row >= BOUNDARIES);
+            } else {
+                assert!(matches!(optional, ScVal::Bytes(_)) && seen.insert(optional));
+            }
             for item in items.iter() {
                 assert!(seen.insert(item));
             }

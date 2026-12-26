@@ -1211,6 +1211,38 @@ fn generated_record_fields_vary_independently_of_later_arguments() {
 }
 
 #[test]
+fn generated_choices_and_collection_lengths_can_differ() {
+    let source = "contract Example {
+        enum Color { Red, Blue }
+        enum Code: u32 { Low = 1, High = 42 }
+        union Change { Clear, Set(u32) }
+        pub fn ping() {}
+    }";
+    for (ty, equality) in [
+        ("Symbol", "a == b"),
+        ("u32?", "(a == unit) == (b == unit)"),
+        ("Color", "a == b"),
+        ("Code", "a == b"),
+        ("Change", "get(a, 0) == get(b, 0)"),
+        ("[u32]", "len(a) == len(b)"),
+        ("[Symbol: u32]", "len(a) == len(b)"),
+        ("Bytes", "len(a) == len(b)"),
+        ("String", "a == b"),
+    ] {
+        let property = format!(r#"test "equal" (a: {ty}, b: {ty}) {{ assert {equality} }}"#);
+        let error = soro::run_tests(&format!("{source}\n{property}")).expect_err(&property);
+        assert!(
+            error.contains(" returned ") && error.contains(", expected "),
+            "{property}: {error}"
+        );
+    }
+    // Choosing one symbol per row collapsed every nonempty map to a single key.
+    let property = r#"test "singleton" (m: [Symbol: u32]) { assert len(m) <= 1 }"#;
+    let error = soro::run_tests(&format!("{source}\n{property}")).unwrap_err();
+    assert!(error.contains("assertion failed: Bool(false)"), "{error}");
+}
+
+#[test]
 fn generated_cases_are_replayable_and_require_a_witness() {
     let p = Project::new("properties", ID);
     fs::write(
