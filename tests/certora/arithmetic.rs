@@ -145,11 +145,16 @@ const OVERFLOW: &str = r#"contract Outside {
 
 #[test]
 fn outside_integer_domain() {
-    for ty in ["u128", "i256", "u256"] {
+    for (ty, value) in [("u128", "1u128"), ("i256", "1i256"), ("u256", "1u256")] {
         let src = format!(
             "contract Wide {{ pub fn id(x: {ty}) -> {ty} {{ return x }} spec {{ id(x) {{ ensures result == x }} }} }}"
         );
-        let error = soro::compile(&src).unwrap_err();
+        soro::compile(&src).unwrap();
+        soro::run_tests(&format!(
+            "{src}\ntest \"wide\" {{ assert id({value}) == {value} }}"
+        ))
+        .unwrap();
+        let error = soro::emit_certora(&src).unwrap_err();
         assert!(
             error.contains(ty) && error.contains("host tests"),
             "{error}"
@@ -163,7 +168,8 @@ fn outside_integer_domain() {
     // The unsuffixed parser itself stops at u128::MAX.
     let too_big = "340282366920938463463374607431768211456u256";
     let src = EXACT.replace("result + 1 > x", &format!("result + {too_big} > x"));
-    assert!(soro::compile(&src).unwrap_err().contains("2^128 - 1"));
+    soro::compile(&src).unwrap();
+    assert!(soro::emit_certora(&src).unwrap_err().contains("2^128 - 1"));
     let bad = OVERFLOW.replace(
         "assume x + 340282366920938463463374607431768211455",
         &format!("assume x + {too_big}"),
