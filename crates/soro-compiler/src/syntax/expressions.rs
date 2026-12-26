@@ -6,13 +6,12 @@ const MAX_DEPTH: usize = 64;
 // recursing in the parser. Check the composed tree before handing it to
 // recursive consumers (including Clone and Drop).
 fn check_depth(e: &Expr, remaining: usize) -> Result<()> {
-    if remaining == 0 && !e.args.is_empty() {
-        return Err((e.at, "expression too deeply nested".into()));
-    }
-    for child in &e.args {
-        check_depth(child, remaining - 1)?;
-    }
-    Ok(())
+    e.try_visit_children(&mut |child| {
+        if remaining == 0 {
+            return Err((e.at, "expression too deeply nested".into()));
+        }
+        check_depth(child, remaining - 1)
+    })
 }
 
 impl Parser<'_> {
@@ -42,13 +41,7 @@ impl Parser<'_> {
                 if self.eat(".") {
                     let at = self.at();
                     self.need(".")?;
-                    let base = self.ident()?;
-                    items.push(Expr {
-                        op: format!("..{base}"),
-                        at,
-                        args: vec![],
-                        annotation: None,
-                    });
+                    items.push(Expr::new(at, ExprKind::Spread(self.ident()?)));
                 } else if self
                     .token()
                     .starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
@@ -56,14 +49,15 @@ impl Parser<'_> {
                     && self.tokens.get(self.pos + 2).is_some_and(|t| t.0 != ":")
                 {
                     let at = self.at();
-                    let field = self.ident()?;
+                    let name = self.ident()?;
                     self.need(":")?;
-                    items.push(Expr {
-                        op: format!(":{field}"),
+                    items.push(Expr::new(
                         at,
-                        args: vec![self.expr(0)?],
-                        annotation: None,
-                    });
+                        ExprKind::FieldArg {
+                            name,
+                            value: Box::new(self.expr(0)?),
+                        },
+                    ));
                 } else {
                     items.push(self.expression(0, error_helper)?);
                 }
@@ -87,151 +81,162 @@ impl Parser<'_> {
             if self.testing && self.token() == "try" && self.tokens[self.pos + 1].0 != "call" {
                 self.pos += 1;
                 let method = self.ident()?;
-                let mut args = vec![Expr::node(at, format!("'{method}'"), vec![])];
+                let mut args = vec![Expr::new(at, ExprKind::Symbol(method))];
                 args.extend(self.args()?);
-                Expr::node(at, "@env::try_call", args)
+                Expr::new(
+                    at,
+                    ExprKind::NamespacedCall {
+                        ns: Namespace::Env,
+                        name: test_helpers::helper::try_call.into(),
+                        args,
+                    },
+                )
             } else if matches!(self.token(), "call" | "try") {
-                let prefix = if self.eat("try") { "try:" } else { "call:" };
+                let try_call = self.eat("try");
                 self.need("call")?;
                 let interface = self.ident()?;
                 self.need("(")?;
-                let mut args = vec![self.expr(0)?];
+                let target = Box::new(self.expr(0)?);
                 self.need(")")?;
                 self.need(".")?;
                 let method = self.ident()?;
-                args.extend(self.args()?);
-                Expr {
-                    op: format!("{prefix}{interface}.{method}"),
-                    args,
+                let args = self.args()?;
+                Expr::new(
                     at,
-                    annotation: None,
-                }
+                    ExprKind::InterfaceCall {
+                        try_call,
+                        method: format!("{interface}.{method}"),
+                        target,
+                        args,
+                    },
+                )
             } else if self.eat("fail") {
-                Expr {
-                    op: format!("fail:{}", self.failure_target()?),
-                    args: vec![],
-                    at,
-                    annotation: None,
-                }
+                Expr::new(at, ExprKind::Fail(self.failure_target()?))
             } else if matches!(self.token(), "env" | "host" | "interop")
                 && self.tokens[self.pos + 1].0 == ":"
                 && self.tokens[self.pos + 2].0 == ":"
             {
-                let ns = self.ident()?;
+                let ns = match self.ident()?.as_str() {
+                    "env" => Namespace::Env,
+                    "host" => Namespace::Host,
+                    "interop" => Namespace::Interop,
+                    _ => unreachable!(),
+                };
                 self.need(":")?;
                 self.need(":")?;
                 let name = self.ident()?;
-                if ns == "env" && super::test_helpers::test_helper(&name).is_none() {
+                if ns == Namespace::Env && !test_helpers::is_test_helper(&name) {
                     return Err((at, format!("unknown test helper `env::{name}`")));
                 }
-                if ns == "host" && name != "deploy" {
+                if ns == Namespace::Host && name != "deploy" {
                     return Err((
                         at,
                         "expected `host::deploy`; use `upgrade hash` for upgrades".into(),
                     ));
                 }
-                Expr {
-                    op: format!("@{ns}::{name}"),
-                    args: self.call_args(ns == "env" && name == "error")?,
-                    at,
-                    annotation: None,
-                }
+                let args = self.call_args(ns == Namespace::Env && name == "error")?;
+                Expr::new(at, ExprKind::NamespacedCall { ns, name, args })
             } else if self.storage_verb() {
                 let verb = self.token();
                 self.pos += 1;
                 let pos = self.at();
-                let mut name = self.ident()?;
-                let indices = self.indices()?;
-                if !indices.is_empty() {
-                    name.insert(0, '#');
-                }
-                let location = Expr::node(pos, name, indices);
+                let name = self.ident()?;
+                let keys = self.indices()?;
+                let target = StorageTarget {
+                    at: pos,
+                    name,
+                    keys,
+                };
                 // An adjacent else belongs to the nearest read. Parentheses
                 // close an optional read before an enclosing check's else.
-                let op = if verb == "read" && self.eat("else") {
-                    format!("require:{}", self.failure_target()?)
+                let kind = if verb == "exists" {
+                    ExprKind::StorageExists(target)
+                } else if self.eat("else") {
+                    ExprKind::StorageRead {
+                        target,
+                        mode: ReadMode::Require(self.failure_target()?),
+                    }
                 } else {
-                    format!("{verb}:")
+                    ExprKind::StorageRead {
+                        target,
+                        mode: ReadMode::Optional,
+                    }
                 };
-                Expr::node(at, op, vec![location])
+                Expr::new(at, kind)
             } else if self.eat("require") {
-                let target = self.expr(7)?;
+                let value = Box::new(self.expr(7)?);
                 self.need("else")?;
-                Expr::node(
+                Expr::new(
                     at,
-                    format!("demand:{}", self.failure_target()?),
-                    vec![target],
+                    ExprKind::Demand {
+                        value,
+                        error: self.failure_target()?,
+                    },
                 )
             } else if self.eat("if") {
                 self.if_expr(at)?
             } else if self.eat("match") {
-                let mut args = vec![self.expr(0)?];
+                let scrutinee = Box::new(self.expr(0)?);
                 self.need("{")?;
+                let mut arms = vec![];
                 loop {
-                    let at = self.at();
-                    let op = self.ident()?;
-                    let mut bindings = vec![];
-                    if self.eat("(") {
+                    let arm_at = self.at();
+                    let variant = self.ident()?;
+                    let bindings = if self.eat("(") {
                         if self.eat(".") {
                             self.need(".")?;
                             self.need(")")?;
-                            bindings.push(Expr {
-                                op: "..".into(),
-                                at,
-                                args: vec![],
-                                annotation: None,
-                            });
+                            MatchBindings::Discard
                         } else {
+                            let mut fields = vec![];
                             loop {
-                                bindings.push(Expr {
-                                    at: self.at(),
-                                    op: self.ident()?,
-                                    args: vec![],
-                                    annotation: None,
-                                });
+                                let pos = self.at();
+                                fields.push((self.ident()?, pos));
                                 if self.list_end(")")? {
                                     break;
                                 }
                             }
+                            MatchBindings::Fields(fields)
                         }
-                    }
+                    } else {
+                        MatchBindings::Fields(vec![])
+                    };
                     self.need("=>")?;
-                    bindings.insert(0, self.expr(0)?);
-                    args.push(Expr {
-                        op,
-                        args: bindings,
-                        at,
-                        annotation: None,
+                    let body = self.expr(0)?;
+                    arms.push(MatchArm {
+                        at: arm_at,
+                        variant,
+                        bindings,
+                        body,
                     });
                     if self.list_end("}")? {
                         break;
                     }
                 }
-                Expr {
-                    op: "match:".into(),
-                    args,
-                    at,
-                    annotation: None,
-                }
+                Expr::new(at, ExprKind::Match { scrutinee, arms })
             } else if self.eat("-") {
                 let mut arg = self.expr(7)?;
-                if arg.op.as_bytes()[0].is_ascii_digit() && negate_signed(&mut arg.op) {
+                if let ExprKind::Int(lit) = &mut arg.kind
+                    && negate_signed(lit)
+                {
                     arg
                 } else {
-                    Expr {
-                        op: "neg:".into(),
+                    Expr::new(
                         at,
-                        args: vec![arg],
-                        annotation: None,
-                    }
+                        ExprKind::Unary {
+                            op: UnaryOp::Neg,
+                            operand: Box::new(arg),
+                        },
+                    )
                 }
             } else if self.eat("!") {
-                Expr {
-                    op: "!".into(),
-                    args: vec![self.expr(7)?],
+                Expr::new(
                     at,
-                    annotation: None,
-                }
+                    ExprKind::Unary {
+                        op: UnaryOp::Not,
+                        operand: Box::new(self.expr(7)?),
+                    },
+                )
             } else if self.eat("[") {
                 self.collection(at)?
             } else if self.eat("(") {
@@ -256,26 +261,40 @@ impl Parser<'_> {
                             break;
                         }
                     }
-                    Expr::node(at, "tuple:", items)
+                    Expr::new(at, ExprKind::Tuple(items))
                 } else {
                     self.need(")")?;
                     e
                 };
                 for (pos, name, value) in bindings.into_iter().rev() {
-                    result = Expr::node(pos, format!("bind:{name}"), vec![value, result]);
+                    result = Expr::new(
+                        pos,
+                        ExprKind::Bind {
+                            name,
+                            value: Box::new(value),
+                            body: Box::new(result),
+                        },
+                    );
                 }
                 result
             } else {
                 let token = self.token();
-                let mut args = vec![];
-                let mut op;
-                if token.starts_with(|c: char| c.is_ascii_digit() || c == '\'' || c == '"') {
-                    op = literal(token, at)?;
+                if token.starts_with('"') {
+                    let text = string_literal(token, at)?;
                     self.pos += 1;
+                    Expr::new(at, ExprKind::Str(text))
+                } else if token.starts_with('\'') {
+                    let sym = symbol_literal(token, at)?;
+                    self.pos += 1;
+                    Expr::new(at, ExprKind::Symbol(sym))
+                } else if token.starts_with(|c: char| c.is_ascii_digit()) {
+                    let lit = int_literal(token, at)?;
+                    self.pos += 1;
+                    Expr::new(at, ExprKind::Int(lit))
                 } else {
                     // Constructors and variant qualifiers can name a UDT. The
                     // declaration still determines whether this is a valid call.
-                    op = if !error_helper
+                    let name = if !error_helper
                         && self
                             .tokens
                             .get(self.pos + 1)
@@ -285,33 +304,56 @@ impl Parser<'_> {
                     } else {
                         self.argument_name(error_helper)?
                     };
-                    if self.token() == "(" && !self.newline() {
-                        args = self.call_args(self.testing && op == "error")?;
-                        op.insert(0, '@');
+                    let kind = if self.token() == "(" && !self.newline() {
+                        let args = self.call_args(self.testing && name == "error")?;
+                        ExprKind::Call {
+                            name,
+                            scope: CallScope::Local,
+                            args,
+                        }
                     } else if self.token() == "[" && !self.newline() {
-                        op.insert(0, '#');
-                        args = self.indices()?
-                    }
-                }
-                Expr {
-                    op,
-                    args,
-                    at,
-                    annotation: None,
+                        let indices = self.indices()?;
+                        ExprKind::Index {
+                            base: Box::new(Expr::new(at, ExprKind::Ident(name))),
+                            indices,
+                        }
+                    } else {
+                        match name.as_str() {
+                            "true" => ExprKind::Bool(true),
+                            "false" => ExprKind::Bool(false),
+                            "none" => ExprKind::None(None),
+                            _ => ExprKind::Ident(name),
+                        }
+                    };
+                    Expr::new(at, kind)
                 }
             };
         let mut chain = 0;
         let mut compared = false;
         loop {
             if self.token() == "[" && !self.newline() {
-                let mut args = vec![lhs];
-                args.extend(self.indices()?);
-                if args.len() != 2 {
+                let mut indices = self.indices()?;
+                if indices.len() != 1 {
                     return Err((at, "expected one index".into()));
                 }
-                // As with scoped module calls, `$@` keeps operators bound to
-                // their built-ins even when a helper shares the name.
-                lhs = Expr::node(at, if self.testing { "@env::get" } else { "$@get" }, args);
+                lhs = if self.testing {
+                    Expr::new(
+                        at,
+                        ExprKind::NamespacedCall {
+                            ns: Namespace::Env,
+                            name: test_helpers::helper::get.into(),
+                            args: vec![lhs, indices.remove(0)],
+                        },
+                    )
+                } else {
+                    Expr::new(
+                        at,
+                        ExprKind::Index {
+                            base: Box::new(lhs),
+                            indices,
+                        },
+                    )
+                };
                 chain += 1;
                 if chain > MAX_DEPTH {
                     return Err((at, "expression too long".into()));
@@ -319,8 +361,14 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat(".") {
-                if (lhs.op.starts_with("require:") || lhs.op.starts_with("demand:"))
-                    && self.tokens[self.pos - 2].0 != ")"
+                if matches!(
+                    lhs.kind,
+                    ExprKind::Demand { .. }
+                        | ExprKind::StorageRead {
+                            mode: ReadMode::Require(_),
+                            ..
+                        }
+                ) && self.tokens[self.pos - 2].0 != ")"
                 {
                     return Err((at, "parenthesize the expression before field access".into()));
                 }
@@ -328,25 +376,20 @@ impl Parser<'_> {
                     return Err((at, "too many fields".into()));
                 }
                 chain += 1;
-                let field =
-                    self.argument_name(error_helper && chain == 1 && lhs.args.is_empty())?;
-                // Preserve parentheses until we can distinguish module calls
-                // from union constructors using the complete set of aliases.
-                let mut args = vec![lhs];
-                let call = self.token() == "(" && !self.newline();
-                if call {
-                    args.extend(self.args()?);
-                }
-                lhs = Expr {
-                    op: if call {
-                        format!(".{field}()")
-                    } else {
-                        format!(".{field}")
-                    },
-                    args,
+                let field = self.argument_name(
+                    error_helper && chain == 1 && matches!(lhs.kind, ExprKind::Ident(_)),
+                )?;
+                let args = (self.token() == "(" && !self.newline())
+                    .then(|| self.args())
+                    .transpose()?;
+                lhs = Expr::new(
                     at,
-                    annotation: None,
-                };
+                    ExprKind::Member {
+                        base: Box::new(lhs),
+                        name: field,
+                        args,
+                    },
+                );
                 continue;
             }
             let op = self.token();
@@ -378,21 +421,65 @@ impl Parser<'_> {
             self.pos += 1;
             if op == "as" {
                 let ty = self.type_name()?;
-                lhs = Expr::node(at, "cast:", vec![lhs]);
-                lhs.annotation = Some(Box::new(ty));
+                lhs = Expr::new(
+                    at,
+                    ExprKind::Cast {
+                        expr: Box::new(lhs),
+                        ty: Box::new(ty),
+                    },
+                );
                 continue;
             }
             let rhs = self.expr(prec + 1)?;
             lhs = match op {
                 "authorizes" => self.authorization(at, lhs, rhs)?,
-                "in" => Expr::node(at, "in:", vec![lhs, rhs]),
-                "++" if self.testing => Expr::node(at, "++", vec![lhs, rhs]),
-                "++" => Expr::node(at, "$@concat", vec![lhs, rhs]),
-                "??" if lhs.op == "read:" => {
-                    Expr::node(at, "read-default:", vec![lhs.args.remove(0), rhs])
+                "??" => match lhs.kind {
+                    ExprKind::StorageRead {
+                        target,
+                        mode: ReadMode::Optional,
+                    } => Expr::new(
+                        at,
+                        ExprKind::StorageRead {
+                            target,
+                            mode: ReadMode::Default(Box::new(rhs)),
+                        },
+                    ),
+                    _ => Expr::new(
+                        at,
+                        ExprKind::Default {
+                            value: Box::new(lhs),
+                            fallback: Box::new(rhs),
+                        },
+                    ),
+                },
+                _ => {
+                    let op = match op {
+                        "+" => BinaryOp::Add,
+                        "-" => BinaryOp::Sub,
+                        "*" => BinaryOp::Mul,
+                        "/" => BinaryOp::Div,
+                        "%" => BinaryOp::Rem,
+                        "==" => BinaryOp::Eq,
+                        "!=" => BinaryOp::Ne,
+                        "<" => BinaryOp::Lt,
+                        "<=" => BinaryOp::Le,
+                        ">" => BinaryOp::Gt,
+                        ">=" => BinaryOp::Ge,
+                        "&&" => BinaryOp::And,
+                        "||" => BinaryOp::Or,
+                        "in" => BinaryOp::In,
+                        "++" => BinaryOp::Concat,
+                        _ => unreachable!(),
+                    };
+                    Expr::new(
+                        at,
+                        ExprKind::Binary {
+                            op,
+                            left: Box::new(lhs),
+                            right: Box::new(rhs),
+                        },
+                    )
                 }
-                "??" => Expr::node(at, "default:", vec![lhs, rhs]),
-                _ => Expr::node(at, op, vec![lhs, rhs]),
             };
         }
         self.depth -= 1;
@@ -449,73 +536,80 @@ impl Parser<'_> {
             self.need("}")?;
             value
         };
-        Ok(Expr {
-            op: "if:".into(),
-            args: vec![cond, yes, no],
+        Ok(Expr::new(
             at,
-            annotation: None,
-        })
+            ExprKind::If {
+                cond: Box::new(cond),
+                then_expr: Box::new(yes),
+                else_expr: Box::new(no),
+            },
+        ))
     }
 }
 
-pub(super) fn negate_signed(value: &mut String) -> bool {
-    if ["i32", "i64", "i128", "i256"]
-        .iter()
-        .any(|t| value.ends_with(t))
-    {
-        value.insert(0, '-');
+pub(super) fn negate_signed(lit: &mut IntLit) -> bool {
+    if lit.suffix.as_ref().is_some_and(Type::is_signed) {
+        lit.digits.insert(0, '-');
         true
     } else {
         false
     }
 }
 
+pub(super) fn string_literal(token: &str, at: usize) -> Result<String> {
+    let mut chars = token[1..token.len() - 1].chars();
+    let mut result = String::new();
+    while let Some(c) = chars.next() {
+        result.push(if c == '\\' {
+            match chars.next() {
+                Some('n') => '\n',
+                Some('r') => '\r',
+                Some('t') => '\t',
+                Some(c) => c,
+                None => return Err((at, "invalid escape".into())),
+            }
+        } else {
+            c
+        });
+    }
+    Ok(result)
+}
+
+pub(super) fn symbol_literal(token: &str, at: usize) -> Result<String> {
+    let sym = &token[1..token.len() - 1];
+    if !valid_symbol(sym) {
+        return Err((at, "invalid symbol".into()));
+    }
+    Ok(sym.into())
+}
+
 // Normalize once for the compiler and the host test evaluator.
-pub(super) fn literal(token: &str, at: usize) -> Result<String> {
-    if token.starts_with('"') {
-        let mut chars = token.chars();
-        let mut result = String::new();
-        while let Some(c) = chars.next() {
-            result.push(if c == '\\' {
-                match chars.next() {
-                    Some('n') => '\n',
-                    Some('r') => '\r',
-                    Some('t') => '\t',
-                    Some(c) => c,
-                    None => return Err((at, "invalid escape".into())),
-                }
-            } else {
-                c
-            });
-        }
-        return Ok(result);
-    }
-    if token.starts_with('\'') {
-        let sym = &token[1..token.len() - 1];
-        if !valid_symbol(sym) {
-            return Err((at, "invalid symbol".into()));
-        }
-        return Ok(token.into());
-    }
-    let suffix = ["u32", "i32", "u64", "i64", "i128", "u128", "u256", "i256"]
+pub(super) fn int_literal(token: &str, at: usize) -> Result<IntLit> {
+    let suffix_str = ["u32", "i32", "u64", "i64", "i128", "u128", "u256", "i256"]
         .into_iter()
         .find(|t| token.ends_with(t))
         .unwrap_or("");
-    let raw_digits = &token[..token.len() - suffix.len()];
+    let raw_digits = &token[..token.len() - suffix_str.len()];
     let (raw_digits, radix) = raw_digits
         .strip_prefix("0x")
         .map_or((raw_digits, 10), |s| (s, 16));
     let digits = raw_digits.replace('_', "");
-    if matches!(suffix, "u256" | "i256") {
+    let suffix = (!suffix_str.is_empty()).then(|| Type::builtin(suffix_str).unwrap());
+    let normalized = if matches!(suffix, Some(Type::U256 | Type::I256)) {
         // Parse the unsigned magnitude first so -2^255 survives unary minus.
-        let n = soroban_env_common::U256::from_str_radix(&digits, radix)
-            .map_err(|_| (at, "invalid 256-bit literal".into()))?;
-        return Ok(format!("{n}{suffix}"));
-    }
-    let value =
-        u128::from_str_radix(&digits, radix).map_err(|_| (at, "invalid integer literal".into()))?;
-    if suffix == "u32" && value > u128::from(u32::MAX) {
-        return Err((at, "invalid u32 literal".into()));
-    }
-    Ok(format!("{value}{suffix}"))
+        soroban_env_common::U256::from_str_radix(&digits, radix)
+            .map_err(|_| (at, "invalid 256-bit literal".into()))?
+            .to_string()
+    } else {
+        let value = u128::from_str_radix(&digits, radix)
+            .map_err(|_| (at, "invalid integer literal".into()))?;
+        if suffix == Some(Type::U32) && value > u128::from(u32::MAX) {
+            return Err((at, "invalid u32 literal".into()));
+        }
+        value.to_string()
+    };
+    Ok(IntLit {
+        digits: normalized,
+        suffix,
+    })
 }

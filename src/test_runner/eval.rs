@@ -1,5 +1,5 @@
 use super::*;
-use crate::syntax::StorageClass;
+use crate::syntax::{BinaryOp, ExprKind, IntLit, Namespace, StorageClass, UnaryOp};
 use soroban_env_common::{I256 as Signed256, U256 as Unsigned256, num};
 
 fn int256(x: &Int256Parts) -> Signed256 {
@@ -48,11 +48,11 @@ macro_rules! calc {
     ($op:expr,$x:expr,$y:expr) => {{
         let (x, y) = ($x, $y);
         match $op {
-            "+" => x.checked_add(y),
-            "-" => x.checked_sub(y),
-            "*" => x.checked_mul(y),
-            "%" if y != 0 => Some(x.wrapping_rem(y)),
-            "%" => None,
+            BinaryOp::Add => x.checked_add(y),
+            BinaryOp::Sub => x.checked_sub(y),
+            BinaryOp::Mul => x.checked_mul(y),
+            BinaryOp::Rem if y != 0 => Some(x.wrapping_rem(y)),
+            BinaryOp::Rem => None,
             _ => x.checked_div(y),
         }
         .ok_or("overflow or division by zero")
@@ -66,6 +66,55 @@ fn storage_class(kind: &ScSymbol) -> Result<StorageClass> {
         "Persistent" => Ok(StorageClass::Persistent),
         "Temporary" => Ok(StorageClass::Temporary),
         _ => Err("unknown storage kind".into()),
+    }
+}
+
+pub(super) fn expr_label(e: &Expr) -> String {
+    match &e.kind {
+        ExprKind::Call { name, .. } => format!("@{name}"),
+        ExprKind::NamespacedCall { ns, name, .. } => format!("@{}::{name}", ns.as_str()),
+        ExprKind::Ident(name) => name.clone(),
+        ExprKind::Binary { op, .. } => op.token().into(),
+        ExprKind::Unary {
+            op: UnaryOp::Not, ..
+        } => "!".into(),
+        ExprKind::Unary {
+            op: UnaryOp::Neg, ..
+        } => "neg:".into(),
+        ExprKind::Member {
+            name,
+            args: Some(_),
+            ..
+        } => format!(".{name}()"),
+        ExprKind::Member {
+            name, args: None, ..
+        } => format!(".{name}"),
+        ExprKind::InterfaceCall {
+            try_call, method, ..
+        } => {
+            let prefix = if *try_call { "try" } else { "call" };
+            format!("{prefix}:{method}")
+        }
+        ExprKind::Inspect { slot, .. } => format!("@inspect:{slot}"),
+        ExprKind::Setup { slot, .. } => format!("@setup:{slot}"),
+        _ => format!("{:?}", e.kind),
+    }
+}
+
+fn eval_int(lit: &IntLit) -> Result<ScVal> {
+    use ScVal::*;
+    match lit.suffix {
+        Some(Type::I256) => Ok(signed256(lit.digits.parse().map_err(err)?)),
+        Some(Type::U256) => Ok(unsigned256(lit.digits.parse().map_err(err)?)),
+        Some(Type::I128) => Ok(I128(signed(lit.digits.parse::<i128>().map_err(err)?))),
+        Some(Type::U128) => Ok(U128(unsigned_parts(
+            lit.digits.parse::<u128>().map_err(err)?,
+        ))),
+        Some(Type::I64) => Ok(I64(lit.digits.parse().map_err(err)?)),
+        Some(Type::U64) => Ok(U64(lit.digits.parse().map_err(err)?)),
+        Some(Type::I32) => Ok(I32(lit.digits.parse().map_err(err)?)),
+        Some(Type::U32) | None => Ok(U32(lit.digits.parse().map_err(err)?)),
+        _ => Err("invalid integer literal".into()),
     }
 }
 
@@ -106,11 +155,16 @@ impl Test<'_> {
             Err(e) if catch => e.error.into(),
             Ok(_) if catch => {
                 return self.failed(
-                    ExpectationFailure::Succeeded(op.into()),
+                    ExpectationFailure::Succeeded(format!("@env::{op}")),
                     "storage operation succeeded",
                 );
             }
-            Err(e) => return self.failed(ExpectationFailure::Rejected(op.into(), e.error), err(e)),
+            Err(e) => {
+                return self.failed(
+                    ExpectationFailure::Rejected(format!("@env::{op}"), e.error),
+                    err(e),
+                );
+            }
             Ok(v) => v,
         };
         ScVal::try_from_val(&self.h, &value).map_err(err)
@@ -128,412 +182,542 @@ impl Test<'_> {
         result
     }
 
+    fn eval_all(&mut self, exprs: &[Expr]) -> Result<Vec<ScVal>> {
+        exprs.iter().map(|a| self.eval(a, false)).collect()
+    }
+
     fn eval_expr(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
         use ScVal::*;
-        let op = match e.op.as_str() {
-            "events" | "auths" => e.op.as_str(),
-            _ => self.schema.constants.get(&e.op).unwrap_or(&e.op).as_str(),
-        };
-        if op == helper::error
-            && let [name] = e.args.as_slice()
-        {
-            let id = match name.args.as_slice() {
-                [] => Some(name.op.clone()),
-                [base] if base.args.is_empty() && name.op.starts_with('.') => {
-                    Some(format!("{}{}", base.op, name.op))
-                }
-                _ => None,
-            };
-            if let Some(id) = id {
-                if let Some((_, code)) = self.schema.errors.resolve(&id)? {
-                    return Ok(Error(ScError::Contract(*code)));
-                }
-                if let Some((group, _)) = id.split_once('.')
-                    && (group == "Error" || self.schema.error_groups.contains_key(group))
-                {
-                    return Err(format!("unknown error `{id}`"));
-                }
-            }
-        }
-        if let Some(name) = op.strip_prefix('@') {
-            if let Some(event) = self.schema.events.get(name) {
-                if event.fields.len() != e.args.len() {
-                    return Err(format!("wrong field count for event {name}"));
-                }
-                let mut topics = event
-                    .prefix
-                    .iter()
-                    .map(|p| symbol(p))
-                    .collect::<Result<std::vec::Vec<_>>>()?;
-                let mut data = std::vec::Vec::new();
-                for (i, ((field, ty), arg)) in event.fields.iter().zip(&e.args).enumerate() {
-                    let value = self.eval(arg, false)?;
-                    if !matches_type(self.schema, &value, ty) {
-                        return Err(format!("expected {ty} for {name}.{field}"));
-                    }
-                    if i < event.topics {
-                        topics.push(value)
-                    } else {
-                        data.push(value)
-                    }
-                }
-                let data = match event.format {
-                    syntax::EventFormat::Single => data.pop().unwrap_or(Void),
-                    syntax::EventFormat::Vec => vector(data)?,
-                    syntax::EventFormat::Map => {
-                        let mut entries = std::vec::Vec::new();
-                        for ((key, _), val) in event.fields[event.topics..].iter().zip(data) {
-                            if val != Void {
-                                entries.push(ScMapEntry {
-                                    key: symbol(key)?,
-                                    val,
-                                })
-                            }
-                        }
-                        entries.sort_by(|x, y| x.key.cmp(&y.key));
-                        Map(Some(entries.try_into().map_err(err)?))
-                    }
+        match &e.kind {
+            ExprKind::Bool(b) => Ok(Bool(*b)),
+            ExprKind::Int(lit) => eval_int(lit),
+            ExprKind::Str(s) => Ok(String(ScString(s.as_str().try_into().map_err(err)?))),
+            ExprKind::Symbol(s) => symbol(s),
+            ExprKind::Ident(name) => self.eval_ident(name),
+            ExprKind::Unary { op, operand } => self.eval_unary(*op, operand),
+            ExprKind::Binary { op, left, right } => self.eval_binary(*op, left, right),
+            ExprKind::If {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                let Bool(cond) = self.eval(cond, false)? else {
+                    return Err("expected bool".into());
                 };
-                return vector(vec![address(&self.current), vector(topics)?, data]);
+                self.eval(if cond { then_expr } else { else_expr }, false)
             }
-            if let Some(fields) = self.schema.records.get(name) {
-                if fields.len() != e.args.len() {
-                    return Err(format!("wrong field count for {name}"));
-                }
-                let mut entries = std::vec::Vec::new();
-                for ((field, _), arg) in fields.iter().zip(&e.args) {
-                    if arg.op.strip_prefix(':') != Some(field) {
-                        return Err(format!("expected field {field}"));
-                    }
-                    entries.push(ScMapEntry {
-                        key: symbol(field)?,
-                        val: self.eval(&arg.args[0], false)?,
-                    });
-                }
-                entries.sort_by(|a, b| a.key.cmp(&b.key));
-                return Ok(Map(Some(entries.try_into().map_err(err)?)));
+            ExprKind::Default { value, fallback } => {
+                self.eval_default_or_demand(value, Some(fallback), None)
             }
-            if let Some(syntax::Schema::Tuple(fields)) = self.schema.schemas.get(name) {
-                if fields.len() != e.args.len() {
-                    return Err(format!("wrong field count for {name}"));
+            ExprKind::Demand { value, error } => {
+                self.eval_default_or_demand(value, None, Some(error))
+            }
+            ExprKind::Tuple(items) | ExprKind::Vec { items, .. } => vector(self.eval_all(items)?),
+            ExprKind::Map { entries, .. } => self.eval_map(entries),
+            ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
+            ExprKind::Call { name, args, .. } => self.eval_call(name, args, catch),
+            ExprKind::NamespacedCall {
+                ns: Namespace::Env,
+                name,
+                args,
+            } => self.eval_env(name, args, e.at, catch),
+            ExprKind::Setup {
+                slot,
+                indices,
+                value,
+            } => self.eval_storage_slot(slot, indices, Some(value), catch),
+            ExprKind::Inspect { slot, indices } => {
+                self.eval_storage_slot(slot, indices, None, catch)
+            }
+            ExprKind::InterfaceCall {
+                try_call: false,
+                method,
+                target,
+                args,
+            } => self.eval_interface_call(method, target, args, None, e.at, catch),
+            ExprKind::MockCall {
+                method,
+                target,
+                args,
+                response,
+            } => self.eval_interface_call(method, target, args, Some(response), e.at, catch),
+            ExprKind::MockAuth => {
+                self.mock_auth()?;
+                Ok(Void)
+            }
+            ExprKind::DenyAuth => {
+                self.enforce_auth(vec![])?;
+                Ok(Void)
+            }
+            _ => Err(format!("unknown test expression {}", expr_label(e))),
+        }
+    }
+
+    fn eval_ident(&self, name: &str) -> Result<ScVal> {
+        match name {
+            "events" => vector(self.events.clone()),
+            "auths" => auths(&self.auth),
+            "unit" => Ok(ScVal::Void),
+            "self" => Ok(address(&self.current)),
+            _ => {
+                if let Some(lit) = self.schema.constants.get(name) {
+                    return eval_int(lit);
                 }
-                let values = e
-                    .args
-                    .iter()
-                    .map(|arg| self.eval(arg, false))
-                    .collect::<Result<std::vec::Vec<_>>>()?;
-                return vector(values);
+                self.vars
+                    .get(name)
+                    .cloned()
+                    .ok_or_else(|| format!("unknown test expression {name}"))
             }
         }
-        if let Some(case) = op.strip_prefix('.')
-            && let Some((base, payload)) = e.args.split_first()
+    }
+
+    fn eval_unary(&mut self, op: UnaryOp, operand: &Expr) -> Result<ScVal> {
+        use ScVal::*;
+        let value = self.eval(operand, false)?;
+        match (op, value) {
+            (UnaryOp::Not, Bool(b)) => Ok(Bool(!b)),
+            (UnaryOp::Neg, I32(x)) => Ok(I32(x.checked_neg().ok_or("overflow")?)),
+            (UnaryOp::Neg, I64(x)) => Ok(I64(x.checked_neg().ok_or("overflow")?)),
+            (UnaryOp::Neg, I256(x)) => Ok(signed256(int256(&x).checked_neg().ok_or("overflow")?)),
+            (UnaryOp::Neg, I128(x)) => {
+                Ok(I128(signed(number(&x).checked_neg().ok_or("overflow")?)))
+            }
+            _ => Err(format!(
+                "unknown test expression {}",
+                if op == UnaryOp::Not { "!" } else { "neg:" }
+            )),
+        }
+    }
+
+    fn eval_binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr) -> Result<ScVal> {
+        use ScVal::*;
+        if matches!(op, BinaryOp::And | BinaryOp::Or) {
+            let Bool(lhs) = self.eval(left, false)? else {
+                return Err("expected bool".into());
+            };
+            if lhs == (op == BinaryOp::Or) {
+                return Ok(Bool(lhs));
+            }
+            let Bool(rhs) = self.eval(right, false)? else {
+                return Err("expected bool".into());
+            };
+            return Ok(Bool(rhs));
+        }
+        let a = self.eval(left, false)?;
+        let b = self.eval(right, false)?;
+        match op {
+            BinaryOp::Eq => Ok(Bool(equal(&a, &b)?)),
+            BinaryOp::Ne => Ok(Bool(!equal(&a, &b)?)),
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+                if a.discriminant() == b.discriminant() =>
+            {
+                Ok(Bool(match op {
+                    BinaryOp::Gt => a > b,
+                    BinaryOp::Lt => a < b,
+                    BinaryOp::Ge => a >= b,
+                    _ => a <= b,
+                }))
+            }
+            BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
+                match (&a, &b) {
+                    (U32(x), U32(y)) => Ok(U32(calc!(op, *x, *y)?)),
+                    (I32(x), I32(y)) => Ok(I32(calc!(op, *x, *y)?)),
+                    (I64(x), I64(y)) => Ok(I64(calc!(op, *x, *y)?)),
+                    (U64(x), U64(y)) => Ok(U64(calc!(op, *x, *y)?)),
+                    (I256(x), I256(y)) => Ok(signed256(calc!(op, int256(x), int256(y))?)),
+                    (U256(x), U256(y)) => Ok(unsigned256(calc!(op, uint256(x), uint256(y))?)),
+                    (I128(x), I128(y)) => Ok(I128(signed(calc!(op, number(x), number(y))?))),
+                    (U128(x), U128(y)) => {
+                        Ok(U128(unsigned_parts(calc!(op, unsigned(x), unsigned(y))?)))
+                    }
+                    _ => Err("expected matching arithmetic types".into()),
+                }
+            }
+            BinaryOp::In => match (&a, &b) {
+                (item, Vec(Some(items))) => Ok(Bool(items.iter().any(|x| x == item))),
+                (key, Map(Some(items))) => Ok(Bool(items.iter().any(|row| row.key == *key))),
+                _ => Err("unknown test expression in:".into()),
+            },
+            BinaryOp::Concat => match (&a, &b) {
+                (Vec(Some(x)), Vec(Some(y))) => vector(x.iter().chain(y.iter()).cloned().collect()),
+                (Bytes(x), Bytes(y)) => Ok(Bytes(ScBytes(
+                    [x.as_slice(), y.as_slice()]
+                        .concat()
+                        .try_into()
+                        .map_err(err)?,
+                ))),
+                _ => Err("unknown test expression ++".into()),
+            },
+            _ => Err(format!("unknown test expression {}", op.token())),
+        }
+    }
+
+    fn eval_default_or_demand(
+        &mut self,
+        source: &Expr,
+        fallback: Option<&Expr>,
+        error: Option<&str>,
+    ) -> Result<ScVal> {
+        use ScVal::*;
+        let found = if let ExprKind::NamespacedCall {
+            ns: Namespace::Env,
+            name,
+            args,
+        } = &source.kind
+            && name == helper::get
+            && let [col, key] = args.as_slice()
         {
-            let case = case.trim_end_matches("()");
-            let ty = &base.op;
+            let collection = self.eval(col, false)?;
+            let key = self.eval(key, false)?;
+            match (collection, key) {
+                (Map(Some(m)), key) => m
+                    .iter()
+                    .find(|row| row.key == key)
+                    .map(|row| row.val.clone()),
+                (Vec(Some(v)), U32(i)) => {
+                    Some(v.get(i as usize).ok_or("index out of range")?.clone())
+                        .filter(|v| *v != Void)
+                }
+                (Bytes(v), U32(i)) => Some(U32(*v
+                    .get(i as usize)
+                    .ok_or("byte index out of bounds")?
+                    as u32)),
+                _ => return Err("invalid collection index".into()),
+            }
+        } else {
+            let value = self.eval(source, false)?;
+            (value != Void).then_some(value)
+        };
+        match found {
+            Some(value) => Ok(value),
+            None => match fallback {
+                Some(fallback) => self.eval(fallback, false),
+                None => Err(format!("required value missing: {}", error.unwrap())),
+            },
+        }
+    }
+
+    fn eval_map(&mut self, pairs: &[(Expr, Expr)]) -> Result<ScVal> {
+        let mut entries = std::vec::Vec::with_capacity(pairs.len());
+        for (k, v) in pairs {
+            entries.push(ScMapEntry {
+                key: self.eval(k, false)?,
+                val: self.eval(v, false)?,
+            });
+        }
+        entries.sort_by(|a, b| a.key.cmp(&b.key));
+        if entries.windows(2).any(|w| w[0].key == w[1].key) {
+            return Err("duplicate map key".into());
+        }
+        Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
+    }
+
+    fn eval_member(&mut self, base: &Expr, name: &str, args: Option<&[Expr]>) -> Result<ScVal> {
+        use ScVal::*;
+        if let ExprKind::Ident(ty) = &base.kind {
+            let payload = args.unwrap_or(&[]);
             if let Some(syntax::Schema::Numeric(variants)) = self.schema.schemas.get(ty)
                 && payload.is_empty()
-                && let Some((_, n)) = variants.iter().find(|(tag, _)| tag == case)
+                && let Some((_, n)) = variants.iter().find(|(tag, _)| tag == name)
             {
                 return Ok(U32(*n));
             }
             let arity = match self.schema.schemas.get(ty) {
                 Some(syntax::Schema::Union(cases)) => cases
                     .iter()
-                    .find(|(tag, _)| tag == case)
+                    .find(|(tag, _)| tag == name)
                     .map(|(_, ts)| ts.len()),
                 _ => self
                     .schema
                     .enums
                     .get(ty)
-                    .filter(|tags| tags.iter().any(|tag| tag == case))
+                    .filter(|tags| tags.iter().any(|tag| tag == name))
                     .map(|_| 0),
             };
             if let Some(n) = arity {
                 if n != payload.len() {
-                    return Err(format!("wrong payload for {case}"));
+                    return Err(format!("wrong payload for {name}"));
                 }
-                let mut values = vec![symbol(case)?];
+                let mut values = vec![symbol(name)?];
                 for value in payload {
                     values.push(self.eval(value, false)?);
                 }
                 return vector(values);
             }
         }
-        if op == "if:" {
-            let Bool(cond) = self.eval(&e.args[0], false)? else {
-                return Err("expected bool".into());
-            };
-            return self.eval(&e.args[if cond { 1 } else { 2 }], false);
-        }
-        if op == helper::fails {
-            let [call] = &e.args[..] else {
-                return Err("fails expects one invocation".into());
-            };
-            let target = call.op.as_str();
-            let catchable = match target {
-                helper::init
-                | helper::init_at
-                | helper::invoke_at
-                | helper::deploy
-                | helper::store
-                | helper::erase
-                | helper::read
-                | helper::has
-                | helper::ttl => true,
-                _ if target.starts_with("call:") => true,
-                // A misspelled helper or method must not pass as a failed
-                // invocation just because the host reports a missing export.
-                _ if let Some(name) = target.strip_prefix('@') => self
-                    .schema
-                    .functions
-                    .iter()
-                    .any(|f| f.public && f.name == name),
-                _ => false,
-            };
-            if !catchable {
-                return Err("fails expects a contract or storage invocation".into());
-            }
-            let result = self.eval(call, true)?;
-            if !matches!(result, Error(_)) {
-                return self.failed(
-                    ExpectationFailure::Succeeded(target.into()),
-                    "expected a failed host invocation",
-                );
-            }
-            return Ok(result);
-        }
-        if op == helper::collect
-            && let [count, index, body] = &e.args[..]
-        {
-            if !index.args.is_empty()
-                || reserved_var(&index.op)
-                || self.schema.constants.contains_key(&index.op)
-                || self.vars.contains_key(&index.op)
-            {
-                return Err("duplicate or invalid index".into());
-            }
-            let U32(n @ 0..=10000) = self.eval(count, false)? else {
-                return Err("invalid collection size".into());
-            };
-            let mut items = std::vec::Vec::new();
-            for i in 0..n {
-                self.vars.insert(index.op.clone(), U32(i));
-                items.push(self.eval(body, false)?);
-            }
-            self.vars.remove(&index.op);
-            return vector(items);
-        }
-        if matches!(op, "&&" | "||") {
-            let Bool(left) = self.eval(&e.args[0], false)? else {
-                return Err("expected bool".into());
-            };
-            if left == (op == "||") {
-                return Ok(Bool(left));
-            }
-            let Bool(right) = self.eval(&e.args[1], false)? else {
-                return Err("expected bool".into());
-            };
-            return Ok(Bool(right));
-        }
-        if op == "default:" || op.starts_with("demand:") {
-            let source = &e.args[0];
-            let found = if source.op == helper::get && source.args.len() == 2 {
-                let collection = self.eval(&source.args[0], false)?;
-                let key = self.eval(&source.args[1], false)?;
-                match (collection, key) {
-                    (Map(Some(m)), key) => m
-                        .iter()
-                        .find(|row| row.key == key)
-                        .map(|row| row.val.clone()),
-                    (Vec(Some(v)), U32(i)) => {
-                        Some(v.get(i as usize).ok_or("index out of range")?.clone())
-                            .filter(|v| *v != Void)
+        let target = self.eval(base, false)?;
+        if let Some(call_args) = args {
+            let evaluated = self.eval_all(call_args)?;
+            return match (name, target, evaluated.as_slice()) {
+                ("append", Vec(Some(v)), [item]) => {
+                    let mut items = v.to_vec();
+                    items.push(item.clone());
+                    vector(items)
+                }
+                ("with", Vec(Some(v)), [U32(i), item]) => {
+                    let mut items = v.to_vec();
+                    *items
+                        .get_mut(*i as usize)
+                        .ok_or("vector index out of bounds")? = item.clone();
+                    vector(items)
+                }
+                ("with", Bytes(v), [U32(i), U32(item)]) => {
+                    let mut items = v.to_vec();
+                    *items
+                        .get_mut(*i as usize)
+                        .ok_or("byte index out of bounds")? = u8::try_from(*item).map_err(err)?;
+                    Ok(Bytes(ScBytes(items.try_into().map_err(err)?)))
+                }
+                ("with", Map(Some(v)), [key, item]) => {
+                    let mut entries = v.to_vec();
+                    match entries.binary_search_by(|row| row.key.cmp(key)) {
+                        Ok(i) => entries[i].val = item.clone(),
+                        Err(i) => entries.insert(
+                            i,
+                            ScMapEntry {
+                                key: key.clone(),
+                                val: item.clone(),
+                            },
+                        ),
                     }
-                    (Bytes(v), U32(i)) => Some(U32(*v
-                        .get(i as usize)
-                        .ok_or("byte index out of bounds")?
-                        as u32)),
-                    _ => return Err("invalid collection index".into()),
+                    Ok(Map(Some(entries.try_into().map_err(err)?)))
                 }
-            } else {
-                let value = self.eval(source, false)?;
-                (value != Void).then_some(value)
-            };
-            return match found {
-                Some(value) => Ok(value),
-                None if op == "default:" => self.eval(&e.args[1], false),
-                None => Err(format!("required value missing: {}", &op[7..])),
+                _ => Err(format!("unknown test expression .{name}()")),
             };
         }
-        let mut args = e
-            .args
+        match (name, &target) {
+            ("length", Vec(Some(v))) => Ok(U32(v.len() as u32)),
+            ("length", Map(Some(v))) => Ok(U32(v.len() as u32)),
+            ("length", Bytes(v)) => Ok(U32(v.len() as u32)),
+            (_, Map(Some(m))) => {
+                let k = symbol(name)?;
+                m.iter()
+                    .find(|x| x.key == k)
+                    .map(|x| x.val.clone())
+                    .ok_or_else(|| format!("missing field .{name}"))
+            }
+            _ => Err(format!("unknown test expression .{name}")),
+        }
+    }
+
+    fn eval_call(&mut self, name: &str, raw_args: &[Expr], catch: bool) -> Result<ScVal> {
+        if let Some(event) = self.schema.events.get(name) {
+            return self.eval_event(name, event, raw_args);
+        }
+        if let Some(fields) = self.schema.records.get(name) {
+            return self.eval_record(name, fields, raw_args);
+        }
+        if let Some(syntax::Schema::Tuple(fields)) = self.schema.schemas.get(name) {
+            if fields.len() != raw_args.len() {
+                return Err(format!("wrong field count for {name}"));
+            }
+            return vector(self.eval_all(raw_args)?);
+        }
+        let args = self.eval_all(raw_args)?;
+        let mode = if catch {
+            CallMode::ExpectFail
+        } else {
+            CallMode::Normal
+        };
+        let id = self.current.clone();
+        if !self.deployed {
+            self.invoke(&id, None, &[], CallMode::Normal)?;
+            self.deployed = true;
+        }
+        self.invoke(&id, Some(name), &args, mode)
+    }
+
+    fn eval_event(
+        &mut self,
+        name: &str,
+        event: &syntax::Event,
+        raw_args: &[Expr],
+    ) -> Result<ScVal> {
+        if event.fields.len() != raw_args.len() {
+            return Err(format!("wrong field count for event {name}"));
+        }
+        let mut topics = event
+            .prefix
             .iter()
-            .map(|a| self.eval(a, false))
+            .map(|p| symbol(p))
             .collect::<Result<std::vec::Vec<_>>>()?;
-        let mut op = op;
-        if let Some(name) = op
-            .strip_prefix("@setup:")
-            .or_else(|| op.strip_prefix("@inspect:"))
-        {
-            let slot = self
-                .schema
-                .storage
-                .get(name)
-                .ok_or_else(|| format!("unknown storage {name}"))?;
-            let value = if op.starts_with("@setup:") {
-                args.pop()
-            } else {
-                None
-            };
-            if args.len() != slot.indices.len()
-                || args
-                    .iter()
-                    .zip(&slot.indices)
-                    .any(|(v, t)| !matches_type(self.schema, v, t))
-            {
-                return Err(format!("invalid indices for {name}"));
+        let mut data = std::vec::Vec::new();
+        for (i, ((field, ty), arg)) in event.fields.iter().zip(raw_args).enumerate() {
+            let value = self.eval(arg, false)?;
+            if !matches_type(self.schema, &value, ty) {
+                return Err(format!("expected {ty} for {name}.{field}"));
             }
-            let key = verification::observe::storage_key(slot, args)?;
-            if let Some(value) = value {
-                if !matches_type(self.schema, &value, &slot.ty) {
-                    return Err(format!("expected {} for {name}", slot.ty));
-                }
-                return self.storage_op(helper::store, slot.class, &key, Some(&value), catch);
-            }
-            return self.storage_op(helper::read, slot.class, &key, None, catch);
-        }
-        let mut result_type = None;
-        let unit;
-        if let Some(name) = op
-            .strip_prefix("@mock:call:")
-            .or_else(|| op.strip_prefix("call:"))
-        {
-            let f = self
-                .schema
-                .interfaces
-                .get(name)
-                .ok_or_else(|| format!("unknown interface method {name}"))?;
-            let id = args.remove(0);
-            let response = if op.starts_with("@mock:") {
-                args.pop()
+            if i < event.topics {
+                topics.push(value);
             } else {
-                None
-            };
-            if args.len() != f.params.len()
-                || args
-                    .iter()
-                    .zip(&f.params)
-                    .any(|(v, (_, t))| !matches_type(self.schema, v, t))
-            {
-                return Err(format!("invalid arguments for {name}"));
-            }
-            let ty = if f.output == Type::Void {
-                unit = Type::Unit;
-                &unit
-            } else {
-                &f.output
-            };
-            if let Some(v) = response {
-                if !matches_type(self.schema, &v, ty) {
-                    return Err(format!("expected {ty} from {name}"));
-                }
-                args = vec![id, symbol(&f.name)?, vector(args)?, v];
-                op = helper::mock;
-            } else {
-                args.splice(..0, [id, symbol(&f.name)?]);
-                op = helper::invoke_at;
-                result_type = Some(ty);
+                data.push(value);
             }
         }
+        let data = match event.format {
+            syntax::EventFormat::Single => data.pop().unwrap_or(ScVal::Void),
+            syntax::EventFormat::Vec => vector(data)?,
+            syntax::EventFormat::Map => {
+                let mut entries = std::vec::Vec::new();
+                for ((key, _), val) in event.fields[event.topics..].iter().zip(data) {
+                    if val != ScVal::Void {
+                        entries.push(ScMapEntry {
+                            key: symbol(key)?,
+                            val,
+                        });
+                    }
+                }
+                entries.sort_by(|x, y| x.key.cmp(&y.key));
+                ScVal::Map(Some(entries.try_into().map_err(err)?))
+            }
+        };
+        vector(vec![address(&self.current), vector(topics)?, data])
+    }
+
+    fn eval_record(
+        &mut self,
+        name: &str,
+        fields: &[(String, Type)],
+        raw_args: &[Expr],
+    ) -> Result<ScVal> {
+        if fields.len() != raw_args.len() {
+            return Err(format!("wrong field count for {name}"));
+        }
+        let mut entries = std::vec::Vec::new();
+        for ((field, _), arg) in fields.iter().zip(raw_args) {
+            let ExprKind::FieldArg {
+                name: arg_name,
+                value,
+            } = &arg.kind
+            else {
+                return Err(format!("expected field {field}"));
+            };
+            if arg_name != field {
+                return Err(format!("expected field {field}"));
+            }
+            entries.push(ScMapEntry {
+                key: symbol(field)?,
+                val: self.eval(value, false)?,
+            });
+        }
+        entries.sort_by(|a, b| a.key.cmp(&b.key));
+        Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
+    }
+
+    fn eval_storage_slot(
+        &mut self,
+        slot_name: &str,
+        raw_indices: &[Expr],
+        raw_value: Option<&Expr>,
+        catch: bool,
+    ) -> Result<ScVal> {
+        let slot = self
+            .schema
+            .storage
+            .get(slot_name)
+            .ok_or_else(|| format!("unknown storage {slot_name}"))?;
+        let indices = self.eval_all(raw_indices)?;
+        let value = raw_value.map(|v| self.eval(v, false)).transpose()?;
+        if indices.len() != slot.indices.len()
+            || indices
+                .iter()
+                .zip(&slot.indices)
+                .any(|(v, t)| !matches_type(self.schema, v, t))
+        {
+            return Err(format!("invalid indices for {slot_name}"));
+        }
+        let key = verification::observe::storage_key(slot, indices)?;
+        if let Some(value) = value {
+            if !matches_type(self.schema, &value, &slot.ty) {
+                return Err(format!("expected {} for {slot_name}", slot.ty));
+            }
+            return self.storage_op(helper::store, slot.class, &key, Some(&value), catch);
+        }
+        self.storage_op(helper::read, slot.class, &key, None, catch)
+    }
+
+    fn eval_interface_call(
+        &mut self,
+        method: &str,
+        target: &Expr,
+        raw_args: &[Expr],
+        raw_response: Option<&Expr>,
+        at: usize,
+        catch: bool,
+    ) -> Result<ScVal> {
+        let f = self
+            .schema
+            .interfaces
+            .get(method)
+            .ok_or_else(|| format!("unknown interface method {method}"))?;
+        let id = self.eval(target, false)?;
+        let args = self.eval_all(raw_args)?;
+        let response = raw_response.map(|v| self.eval(v, false)).transpose()?;
+        if args.len() != f.params.len()
+            || args
+                .iter()
+                .zip(&f.params)
+                .any(|(v, (_, t))| !matches_type(self.schema, v, t))
+        {
+            return Err(format!("invalid arguments for {method}"));
+        }
+        let unit = Type::Unit;
+        let ty = if f.output == Type::Void {
+            &unit
+        } else {
+            &f.output
+        };
+        if let Some(v) = response {
+            if !matches_type(self.schema, &v, ty) {
+                return Err(format!("expected {ty} from {method}"));
+            }
+            let ScVal::Address(ScAddress::Contract(id)) = &id else {
+                return Err(format!(
+                    "unknown helper or invalid arguments for @env::{}",
+                    helper::mock
+                ));
+            };
+            self.register_mock(id, &f.name, args, v, at)?;
+            Ok(ScVal::Void)
+        } else {
+            let ScVal::Address(ScAddress::Contract(id)) = &id else {
+                return Err(format!(
+                    "unknown helper or invalid arguments for @env::{}",
+                    helper::invoke_at
+                ));
+            };
+            let mode = if catch {
+                CallMode::ExpectFail
+            } else {
+                CallMode::Normal
+            };
+            let v = self.invoke(id, Some(&f.name), &args, mode)?;
+            if !catch && !matches_type(self.schema, &v, ty) {
+                return Err(format!("expected {ty} from interface call"));
+            }
+            Ok(v)
+        }
+    }
+
+    fn eval_env(&mut self, name: &str, raw_args: &[Expr], at: usize, catch: bool) -> Result<ScVal> {
+        use ScVal::*;
+        match name {
+            helper::error => return self.eval_env_error(raw_args),
+            helper::fails => return self.eval_env_fails(raw_args),
+            helper::collect => return self.eval_env_collect(raw_args),
+            _ => (),
+        }
+        let args = self.eval_all(raw_args)?;
         let h = &self.h;
         let mode = if catch {
             CallMode::ExpectFail
         } else {
             CallMode::Normal
         };
-        match (op, args.as_slice()) {
-            ("in:", [item, Vec(Some(items))]) => Ok(Bool(items.iter().any(|x| x == item))),
-            ("in:", [key, Map(Some(items))]) => Ok(Bool(items.iter().any(|row| row.key == *key))),
-            ("++", [Vec(Some(a)), Vec(Some(b))]) => {
-                vector(a.iter().chain(b.iter()).cloned().collect())
-            }
-            ("++", [Bytes(a), Bytes(b)]) => Ok(Bytes(ScBytes(
-                [a.as_slice(), b.as_slice()]
-                    .concat()
-                    .try_into()
-                    .map_err(err)?,
-            ))),
-            (".append()", [Vec(Some(v)), item]) => {
-                let mut items = v.to_vec();
-                items.push(item.clone());
-                vector(items)
-            }
-            (".with()", [Vec(Some(v)), U32(i), item]) => {
-                let mut items = v.to_vec();
-                *items
-                    .get_mut(*i as usize)
-                    .ok_or("vector index out of bounds")? = item.clone();
-                vector(items)
-            }
-            (".with()", [Bytes(v), U32(i), U32(item)]) => {
-                let mut items = v.to_vec();
-                *items
-                    .get_mut(*i as usize)
-                    .ok_or("byte index out of bounds")? = u8::try_from(*item).map_err(err)?;
-                Ok(Bytes(ScBytes(items.try_into().map_err(err)?)))
-            }
-            (".with()", [Map(Some(v)), key, item]) => {
-                let mut entries = v.to_vec();
-                match entries.binary_search_by(|row| row.key.cmp(key)) {
-                    Ok(i) => entries[i].val = item.clone(),
-                    Err(i) => entries.insert(
-                        i,
-                        ScMapEntry {
-                            key: key.clone(),
-                            val: item.clone(),
-                        },
-                    ),
-                }
-                Ok(Map(Some(entries.try_into().map_err(err)?)))
-            }
-            ("==", [a, b]) => Ok(Bool(equal(a, b)?)),
-            ("!=", [a, b]) => Ok(Bool(!equal(a, b)?)),
+        match (name, args.as_slice()) {
             (helper::same_value, [a, b]) => Ok(Bool(a == b)),
-            (">" | "<" | ">=" | "<=", [a, b]) if a.discriminant() == b.discriminant() => {
-                Ok(Bool(match op {
-                    ">" => a > b,
-                    "<" => a < b,
-                    ">=" => a >= b,
-                    _ => a <= b,
-                }))
-            }
-            ("neg:", [I32(x)]) => Ok(I32(x.checked_neg().ok_or("overflow")?)),
-            ("neg:", [I64(x)]) => Ok(I64(x.checked_neg().ok_or("overflow")?)),
-            ("neg:", [I256(x)]) => Ok(signed256(int256(x).checked_neg().ok_or("overflow")?)),
-            ("neg:", [I128(x)]) => Ok(I128(signed(number(x).checked_neg().ok_or("overflow")?))),
-            ("+" | "-" | "*" | "/" | "%", [a, b]) => match (a, b) {
-                (U32(x), U32(y)) => Ok(U32(calc!(op, *x, *y)?)),
-                (I32(x), I32(y)) => Ok(I32(calc!(op, *x, *y)?)),
-                (I64(x), I64(y)) => Ok(I64(calc!(op, *x, *y)?)),
-                (U64(x), U64(y)) => Ok(U64(calc!(op, *x, *y)?)),
-                (I256(x), I256(y)) => Ok(signed256(calc!(op, int256(x), int256(y))?)),
-                (U256(x), U256(y)) => Ok(unsigned256(calc!(op, uint256(x), uint256(y))?)),
-                (I128(x), I128(y)) => Ok(I128(signed(calc!(op, number(x), number(y))?))),
-                (U128(x), U128(y)) => {
-                    Ok(U128(unsigned_parts(calc!(op, unsigned(x), unsigned(y))?)))
-                }
-                _ => Err("expected matching arithmetic types".into()),
-            },
-            (field, [Map(Some(m))]) if field.starts_with('.') => {
-                let k = symbol(&field[1..])?;
-                m.iter()
-                    .find(|x| x.key == k)
-                    .map(|x| x.val.clone())
-                    .ok_or_else(|| format!("missing field {field}"))
-            }
-            (helper::len | ".length", [Vec(Some(v))]) => Ok(U32(v.len() as u32)),
-            (helper::len | ".length", [Map(Some(v))]) => Ok(U32(v.len() as u32)),
-            (helper::len | ".length", [Bytes(v)]) => Ok(U32(v.len() as u32)),
+            (helper::len, [Vec(Some(v))]) => Ok(U32(v.len() as u32)),
+            (helper::len, [Map(Some(v))]) => Ok(U32(v.len() as u32)),
+            (helper::len, [Bytes(v)]) => Ok(U32(v.len() as u32)),
             (helper::get, [Bytes(v), U32(i)]) => v
                 .get(*i as usize)
                 .map(|b| U32(*b as u32))
@@ -589,12 +773,6 @@ impl Test<'_> {
                     CallMode::Try,
                 )
             }
-            ("!", [Bool(b)]) => Ok(Bool(!b)),
-            ("true", []) => Ok(Bool(true)),
-            ("false", []) => Ok(Bool(false)),
-            ("unit", []) => Ok(Void),
-            ("self", []) => Ok(address(&self.current)),
-            ("vec:" | "tuple:", _) => vector(args),
             (helper::event, [Address(_), Vec(Some(_)), _]) => vector(args),
             (
                 helper::auth,
@@ -615,23 +793,6 @@ impl Test<'_> {
                     vector(vec![id.clone(), method.clone(), values.clone(), sub])?,
                 ])
             }
-            ("test-map:", _) => {
-                let (pairs, []) = args.as_chunks::<2>() else {
-                    return Err("map expects alternating keys and values".into());
-                };
-                let mut entries = pairs
-                    .iter()
-                    .map(|[key, val]| ScMapEntry {
-                        key: key.clone(),
-                        val: val.clone(),
-                    })
-                    .collect::<std::vec::Vec<_>>();
-                entries.sort_by(|a, b| a.key.cmp(&b.key));
-                if entries.windows(2).any(|w| w[0].key == w[1].key) {
-                    return Err("duplicate map key".into());
-                }
-                Ok(Map(Some(entries.try_into().map_err(err)?)))
-            }
             (helper::address, [U32(n)]) => {
                 let mut id = [0; 32];
                 id[28..].copy_from_slice(&n.to_be_bytes());
@@ -649,8 +810,6 @@ impl Test<'_> {
             (helper::to_xdr, [v]) => Ok(Bytes(
                 v.to_xdr(XDR_LIMITS).map_err(err)?.try_into().map_err(err)?,
             )),
-            (helper::error, [U32(n)]) => Ok(Error(ScError::Contract(*n))),
-            ("events", []) => vector(self.events.clone()),
             (helper::logs, []) => {
                 let topic = symbol("log")?;
                 let mut logs = std::vec::Vec::new();
@@ -677,12 +836,11 @@ impl Test<'_> {
                         .any(|event| event.to_string().contains(&needle)),
                 ))
             }
-            ("auths", []) => auths(&self.auth),
             (helper::ttl_limits, [U32(p), U32(t), U32(max)]) => {
                 h.with_mut_ledger_info(|li| {
                     li.min_persistent_entry_ttl = *p;
                     li.min_temp_entry_ttl = *t;
-                    li.max_entry_ttl = *max
+                    li.max_entry_ttl = *max;
                 })
                 .map_err(err)?;
                 Ok(Void)
@@ -708,20 +866,7 @@ impl Test<'_> {
                     _ => return Err("unknown resource".into()),
                 }))
             }
-            (helper::reset, []) => {
-                self.verify_mocks()?;
-                self.tracker = Rc::default();
-                self.h = Self::observed_host(&self.tracker)?;
-                self.root_hash = None;
-                self.current = default_contract_id(&self.h)?;
-                self.deployed = false;
-                self.events.clear();
-                self.auth.clear();
-                self.calls_at_reset = self.calls.len();
-                self.mocks.clear();
-                self.resources = None;
-                Ok(Void)
-            }
+            (helper::reset, []) => self.reset_host(),
             (helper::unlimited, []) => {
                 h.set_invocation_resource_limits(None).map_err(err)?;
                 Ok(Void)
@@ -732,14 +877,6 @@ impl Test<'_> {
                     li.timestamp = *time;
                 })
                 .map_err(err)?;
-                Ok(Void)
-            }
-            ("mock auth", []) => {
-                self.mock_auth()?;
-                Ok(Void)
-            }
-            ("deny auth", []) => {
-                self.enforce_auth(vec![])?;
                 Ok(Void)
             }
             (helper::adversary, [Address(ScAddress::Contract(id)), Symbol(mode)]) => {
@@ -759,10 +896,10 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::store, [Symbol(kind), key, value]) => {
-                self.storage_op(op, storage_class(kind)?, key, Some(value), catch)
+                self.storage_op(name, storage_class(kind)?, key, Some(value), catch)
             }
             (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
-                self.storage_op(op, storage_class(kind)?, key, None, catch)
+                self.storage_op(name, storage_class(kind)?, key, None, catch)
             }
             (helper::target, [Address(ScAddress::Contract(id))]) => {
                 self.current = id.clone();
@@ -781,110 +918,18 @@ impl Test<'_> {
                     result,
                 ],
             ) => {
-                if !self.mocks.contains_key(id) {
-                    let mock = Rc::new(Mock {
-                        registered_at: e.at,
-                        calls: Default::default(),
-                        failure: self.mock_failure.clone(),
-                    });
-                    h.register_test_contract(object(h, id)?, mock.clone())
-                        .map_err(err)?;
-                    self.mocks.insert(id.clone(), mock);
-                }
-                self.mocks[id].calls.borrow_mut().push_back(Expected {
-                    at: e.at,
-                    method: method.to_utf8_string_lossy(),
-                    args: v.to_vec(),
-                    result: result.clone(),
-                });
+                self.register_mock(
+                    id,
+                    &method.to_utf8_string_lossy(),
+                    v.to_vec(),
+                    result.clone(),
+                    at,
+                )?;
                 Ok(Void)
             }
-            (helper::asset, [Bytes(b), rest @ ..]) => {
-                let flags = match rest {
-                    [] => None,
-                    [U32(f)] => Some(*f),
-                    _ => return Err("expected issuer flags".into()),
-                };
-                let issuer = match Asset::from_xdr(b.as_slice(), XDR_LIMITS).map_err(err)? {
-                    Asset::CreditAlphanum4(asset) => Some(asset.issuer),
-                    Asset::CreditAlphanum12(asset) => Some(asset.issuer),
-                    Asset::Native => {
-                        if flags.is_some() {
-                            return Err("native asset does not accept issuer flags".into());
-                        }
-                        None
-                    }
-                };
-                if let Some(account_id) = issuer {
-                    let key = LedgerKey::Account(LedgerKeyAccount {
-                        account_id: account_id.clone(),
-                    });
-                    let account = AccountEntry {
-                        account_id,
-                        balance: 0,
-                        flags: flags.unwrap_or(0),
-                        home_domain: Default::default(),
-                        inflation_dest: None,
-                        num_sub_entries: 0,
-                        seq_num: SequenceNumber(0),
-                        thresholds: Thresholds([1; 4]),
-                        signers: Default::default(),
-                        ext: AccountEntryExt::V0,
-                    };
-                    let entry = LedgerEntry {
-                        data: LedgerEntryData::Account(account),
-                        last_modified_ledger_seq: 0,
-                        ext: LedgerEntryExt::V0,
-                    };
-                    h.add_ledger_entry(&Rc::new(key), &Rc::new(entry), None)
-                        .map_err(err)?;
-                }
-                let a = h
-                    .create_asset_contract(h.bytes_new_from_slice(b.as_slice()).map_err(err)?)
-                    .map_err(err)?;
-                ScVal::try_from_val(h, &a.to_val()).map_err(err)
-            }
+            (helper::asset, [Bytes(b), rest @ ..]) => self.eval_env_asset(b, rest),
             (helper::deploy, [Address(ScAddress::Contract(id)), String(path), rest @ ..]) => {
-                #[cfg(feature = "meter-harness")]
-                if let Some(children) = self.paired_children {
-                    let source = path.to_utf8_string_lossy();
-                    let primary = self.wasm;
-                    if source != "self" {
-                        self.wasm = children
-                            .get(source.as_str())
-                            .copied()
-                            .ok_or_else(|| format!("unbound deployment {source}"))?;
-                    }
-                    let result = self.invoke(id, None, rest, mode);
-                    self.wasm = primary;
-                    if id == &self.current {
-                        self.deployed = self.has_instance(id)?;
-                    }
-                    return result;
-                }
-                #[cfg(feature = "meter-harness")]
-                if self.paired_deployment == Some(path.to_utf8_string_lossy().as_str()) {
-                    if id != &self.current {
-                        return Err("package deployment is not the selected target".into());
-                    }
-                    let result = self.invoke(id, None, rest, mode)?;
-                    self.deployed = !catch;
-                    return Ok(result);
-                }
-                let wasm = if path.to_utf8_string_lossy() == "self" {
-                    self.wasm.to_vec()
-                } else {
-                    self.dependency(&path.to_utf8_string_lossy())?
-                };
-                let result = if !self.paired_meter && wasm == self.wasm {
-                    self.invoke(id, None, rest, mode)?
-                } else {
-                    self.deploy_dependency(id, &wasm, rest, mode)?
-                };
-                if *id == self.current && !catch {
-                    self.deployed = true;
-                }
-                Ok(result)
+                self.eval_env_deploy(id, path, rest, mode, catch)
             }
             (helper::init_at, [Address(ScAddress::Contract(id)), rest @ ..]) => {
                 self.current = id.clone();
@@ -893,14 +938,7 @@ impl Test<'_> {
                 Ok(val)
             }
             (helper::invoke_at, [Address(ScAddress::Contract(id)), Symbol(method), rest @ ..]) => {
-                let v = self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)?;
-                if !catch
-                    && let Some(ty) = result_type
-                    && !matches_type(self.schema, &v, ty)
-                {
-                    return Err(format!("expected {ty} from interface call"));
-                }
-                Ok(v)
+                self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)
             }
             (helper::init, _) => {
                 let v = self.invoke(&self.current.clone(), None, &args, mode)?;
@@ -909,56 +947,255 @@ impl Test<'_> {
                 }
                 Ok(v)
             }
-            _ if op.starts_with("@env::") => {
-                Err(format!("unknown helper or invalid arguments for {op}"))
-            }
-            _ if op.starts_with('@') => {
-                let id = self.current.clone();
-                if !self.deployed {
-                    self.invoke(&id, None, &[], CallMode::Normal)?;
-                    self.deployed = true;
-                }
-                self.invoke(&id, Some(&op[1..]), &args, mode)
-            }
-            _ if op.starts_with('"') => Ok(String(ScString(
-                op[1..op.len() - 1].try_into().map_err(err)?,
-            ))),
-            _ if op.starts_with('\'') => symbol(op.trim_matches('\'')),
-            _ if op.starts_with(|c: char| c.is_ascii_digit())
-                || op.starts_with('-') && args.is_empty() =>
-            {
-                if let Some(n) = op.strip_suffix("i256") {
-                    return Ok(signed256(n.parse().map_err(err)?));
-                }
-                if let Some(n) = op.strip_suffix("u256") {
-                    return Ok(unsigned256(n.parse().map_err(err)?));
-                }
-                if let Some(n) = op.strip_suffix("i128") {
-                    return Ok(I128(signed(n.parse::<i128>().map_err(err)?)));
-                }
-                if let Some(n) = op.strip_suffix("u128") {
-                    return Ok(U128(unsigned_parts(n.parse::<u128>().map_err(err)?)));
-                }
-                if let Some(n) = op.strip_suffix("i64") {
-                    return Ok(I64(n.parse().map_err(err)?));
-                }
-                if let Some(n) = op.strip_suffix("u64") {
-                    return Ok(U64(n.parse().map_err(err)?));
-                }
-                if let Some(n) = op.strip_suffix("i32") {
-                    return Ok(I32(n.parse().map_err(err)?));
-                }
-                Ok(U32(op
-                    .strip_suffix("u32")
-                    .unwrap_or(op)
-                    .parse()
-                    .map_err(err)?))
-            }
-            _ => self
-                .vars
-                .get(op)
-                .cloned()
-                .ok_or_else(|| format!("unknown test expression {op}")),
+            _ => Err(format!(
+                "unknown helper or invalid arguments for @env::{name}"
+            )),
         }
+    }
+
+    fn eval_env_error(&mut self, raw_args: &[Expr]) -> Result<ScVal> {
+        if let [arg] = raw_args {
+            let id = match &arg.kind {
+                ExprKind::Ident(name) => Some(name.clone()),
+                ExprKind::Member {
+                    base,
+                    name,
+                    args: None,
+                } if let ExprKind::Ident(group) = &base.kind => Some(format!("{group}.{name}")),
+                _ => None,
+            };
+            if let Some(id) = id {
+                if let Some((_, code)) = self.schema.errors.resolve(&id)? {
+                    return Ok(ScVal::Error(ScError::Contract(*code)));
+                }
+                if let Some((group, _)) = id.split_once('.')
+                    && (group == "Error" || self.schema.error_groups.contains_key(group))
+                {
+                    return Err(format!("unknown error `{id}`"));
+                }
+            }
+        }
+        let args = self.eval_all(raw_args)?;
+        match args.as_slice() {
+            [ScVal::U32(n)] => Ok(ScVal::Error(ScError::Contract(*n))),
+            _ => Err(format!(
+                "unknown helper or invalid arguments for @env::{}",
+                helper::error
+            )),
+        }
+    }
+
+    fn eval_env_fails(&mut self, raw_args: &[Expr]) -> Result<ScVal> {
+        let [call] = raw_args else {
+            return Err("fails expects one invocation".into());
+        };
+        let catchable = match &call.kind {
+            ExprKind::NamespacedCall {
+                ns: Namespace::Env,
+                name,
+                ..
+            } => matches!(
+                name.as_str(),
+                helper::init
+                    | helper::init_at
+                    | helper::invoke_at
+                    | helper::deploy
+                    | helper::store
+                    | helper::erase
+                    | helper::read
+                    | helper::has
+                    | helper::ttl
+            ),
+            ExprKind::InterfaceCall {
+                try_call: false, ..
+            } => true,
+            // A misspelled helper or method must not pass as a failed
+            // invocation just because the host reports a missing export.
+            ExprKind::Call { name, .. } => self
+                .schema
+                .functions
+                .iter()
+                .any(|f| f.public && f.name == *name),
+            _ => false,
+        };
+        if !catchable {
+            return Err("fails expects a contract or storage invocation".into());
+        }
+        let result = self.eval(call, true)?;
+        if !matches!(result, ScVal::Error(_)) {
+            return self.failed(
+                ExpectationFailure::Succeeded(expr_label(call)),
+                "expected a failed host invocation",
+            );
+        }
+        Ok(result)
+    }
+
+    fn eval_env_collect(&mut self, raw_args: &[Expr]) -> Result<ScVal> {
+        let [count, index, body] = raw_args else {
+            return Err(format!(
+                "unknown helper or invalid arguments for @env::{}",
+                helper::collect
+            ));
+        };
+        let ExprKind::Ident(index_name) = &index.kind else {
+            return Err("duplicate or invalid index".into());
+        };
+        if reserved_var(index_name)
+            || self.schema.constants.contains_key(index_name)
+            || self.vars.contains_key(index_name)
+        {
+            return Err("duplicate or invalid index".into());
+        }
+        let ScVal::U32(n @ 0..=10000) = self.eval(count, false)? else {
+            return Err("invalid collection size".into());
+        };
+        let mut items = std::vec::Vec::new();
+        for i in 0..n {
+            self.vars.insert(index_name.clone(), ScVal::U32(i));
+            items.push(self.eval(body, false)?);
+        }
+        self.vars.remove(index_name);
+        vector(items)
+    }
+
+    fn reset_host(&mut self) -> Result<ScVal> {
+        self.verify_mocks()?;
+        self.tracker = Rc::default();
+        self.h = Self::observed_host(&self.tracker)?;
+        self.root_hash = None;
+        self.current = default_contract_id(&self.h)?;
+        self.deployed = false;
+        self.events.clear();
+        self.auth.clear();
+        self.calls_at_reset = self.calls.len();
+        self.mocks.clear();
+        self.resources = None;
+        Ok(ScVal::Void)
+    }
+
+    fn register_mock(
+        &mut self,
+        id: &ContractId,
+        method: &str,
+        args: Vec<ScVal>,
+        result: ScVal,
+        at: usize,
+    ) -> Result<()> {
+        if !self.mocks.contains_key(id) {
+            let mock = Rc::new(Mock {
+                registered_at: at,
+                calls: Default::default(),
+                failure: self.mock_failure.clone(),
+            });
+            self.h
+                .register_test_contract(object(&self.h, id)?, mock.clone())
+                .map_err(err)?;
+            self.mocks.insert(id.clone(), mock);
+        }
+        self.mocks[id].calls.borrow_mut().push_back(Expected {
+            at,
+            method: method.into(),
+            args,
+            result,
+        });
+        Ok(())
+    }
+
+    fn eval_env_asset(&self, b: &ScBytes, rest: &[ScVal]) -> Result<ScVal> {
+        let flags = match rest {
+            [] => None,
+            [ScVal::U32(f)] => Some(*f),
+            _ => return Err("expected issuer flags".into()),
+        };
+        let issuer = match Asset::from_xdr(b.as_slice(), XDR_LIMITS).map_err(err)? {
+            Asset::CreditAlphanum4(asset) => Some(asset.issuer),
+            Asset::CreditAlphanum12(asset) => Some(asset.issuer),
+            Asset::Native => {
+                if flags.is_some() {
+                    return Err("native asset does not accept issuer flags".into());
+                }
+                None
+            }
+        };
+        let h = &self.h;
+        if let Some(account_id) = issuer {
+            let key = LedgerKey::Account(LedgerKeyAccount {
+                account_id: account_id.clone(),
+            });
+            let account = AccountEntry {
+                account_id,
+                balance: 0,
+                flags: flags.unwrap_or(0),
+                home_domain: Default::default(),
+                inflation_dest: None,
+                num_sub_entries: 0,
+                seq_num: SequenceNumber(0),
+                thresholds: Thresholds([1; 4]),
+                signers: Default::default(),
+                ext: AccountEntryExt::V0,
+            };
+            let entry = LedgerEntry {
+                data: LedgerEntryData::Account(account),
+                last_modified_ledger_seq: 0,
+                ext: LedgerEntryExt::V0,
+            };
+            h.add_ledger_entry(&Rc::new(key), &Rc::new(entry), None)
+                .map_err(err)?;
+        }
+        let a = h
+            .create_asset_contract(h.bytes_new_from_slice(b.as_slice()).map_err(err)?)
+            .map_err(err)?;
+        ScVal::try_from_val(h, &a.to_val()).map_err(err)
+    }
+
+    fn eval_env_deploy(
+        &mut self,
+        id: &ContractId,
+        path: &ScString,
+        rest: &[ScVal],
+        mode: CallMode,
+        catch: bool,
+    ) -> Result<ScVal> {
+        #[cfg(feature = "meter-harness")]
+        if let Some(children) = self.paired_children {
+            let source = path.to_utf8_string_lossy();
+            let primary = self.wasm;
+            if source != "self" {
+                self.wasm = children
+                    .get(source.as_str())
+                    .copied()
+                    .ok_or_else(|| format!("unbound deployment {source}"))?;
+            }
+            let result = self.invoke(id, None, rest, mode);
+            self.wasm = primary;
+            if id == &self.current {
+                self.deployed = self.has_instance(id)?;
+            }
+            return result;
+        }
+        #[cfg(feature = "meter-harness")]
+        if self.paired_deployment == Some(path.to_utf8_string_lossy().as_str()) {
+            if id != &self.current {
+                return Err("package deployment is not the selected target".into());
+            }
+            let result = self.invoke(id, None, rest, mode)?;
+            self.deployed = !catch;
+            return Ok(result);
+        }
+        let wasm = if path.to_utf8_string_lossy() == "self" {
+            self.wasm.to_vec()
+        } else {
+            self.dependency(&path.to_utf8_string_lossy())?
+        };
+        let result = if !self.paired_meter && wasm == self.wasm {
+            self.invoke(id, None, rest, mode)?
+        } else {
+            self.deploy_dependency(id, &wasm, rest, mode)?
+        };
+        if *id == self.current && !catch {
+            self.deployed = true;
+        }
+        Ok(result)
     }
 }

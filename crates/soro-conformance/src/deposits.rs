@@ -44,9 +44,18 @@ pub(super) fn compare(
         .iter()
         .enumerate()
         .filter(|(_, step)| {
-            step.op == "assert"
-                && step.args[0].op == "=="
-                && step.args[0].args[0].op.trim_start_matches('@') == METHOD
+            matches!(
+                &step.kind,
+                syntax::ExprKind::Assert(cond)
+                    if matches!(
+                        &cond.kind,
+                        syntax::ExprKind::Binary {
+                            op: syntax::BinaryOp::Eq,
+                            left,
+                            ..
+                        } if matches!(&left.kind, syntax::ExprKind::Call { name, .. } if name == METHOD)
+                    )
+            )
         })
         .map(|(i, _)| i)
         .collect::<Vec<_>>();

@@ -42,13 +42,458 @@ impl Event {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IntLit {
+    pub digits: String,
+    pub suffix: Option<Type>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnaryOp {
+    Neg,
+    Not,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinaryOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    In,
+    Concat,
+}
+
+impl BinaryOp {
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::Rem => "%",
+            Self::Eq => "==",
+            Self::Ne => "!=",
+            Self::Lt => "<",
+            Self::Le => "<=",
+            Self::Gt => ">",
+            Self::Ge => ">=",
+            Self::And => "&&",
+            Self::Or => "||",
+            Self::In => "in",
+            Self::Concat => "++",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallScope {
+    /// Unresolved source call `name(...)`.
+    Local,
+    /// Resolved module-qualified function call; never resolves to a builtin.
+    Module,
+    /// Builtin or non-function call frozen from an imported module.
+    Builtin,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Namespace {
+    Env,
+    Host,
+    Interop,
+}
+
+impl Namespace {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Env => "env",
+            Self::Host => "host",
+            Self::Interop => "interop",
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct StorageTarget {
+    pub at: usize,
+    pub name: String,
+    pub keys: Vec<Expr>,
+}
+
+#[derive(Clone, Debug)]
+pub enum ReadMode {
+    Optional,
+    Default(Box<Expr>),
+    Require(String),
+}
+
+#[derive(Clone, Debug)]
+pub struct MatchArm {
+    pub at: usize,
+    pub variant: String,
+    pub bindings: MatchBindings,
+    pub body: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub enum MatchBindings {
+    Fields(Vec<(String, usize)>),
+    Discard,
+}
+
 #[derive(Clone, Debug)]
 pub struct Expr {
-    pub op: String,
-    pub args: Vec<Expr>,
     pub at: usize,
-    // Casts, contextual literals and test bindings carry a type before checking.
-    pub annotation: Option<Box<Type>>,
+    pub kind: ExprKind,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Bool(bool),
+    Int(IntLit),
+    Symbol(String),
+    Str(String),
+    Ident(String),
+    None(Option<Box<Type>>),
+    Unary {
+        op: UnaryOp,
+        operand: Box<Expr>,
+    },
+    Binary {
+        op: BinaryOp,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    Cast {
+        expr: Box<Expr>,
+        ty: Box<Type>,
+    },
+    Call {
+        name: String,
+        scope: CallScope,
+        args: Vec<Expr>,
+    },
+    NamespacedCall {
+        ns: Namespace,
+        name: String,
+        args: Vec<Expr>,
+    },
+    ModuleCall {
+        module: String,
+        method: String,
+        args: Vec<Expr>,
+    },
+    InterfaceCall {
+        try_call: bool,
+        method: String,
+        target: Box<Expr>,
+        args: Vec<Expr>,
+    },
+    Member {
+        base: Box<Expr>,
+        name: String,
+        args: Option<Vec<Expr>>,
+    },
+    Index {
+        base: Box<Expr>,
+        indices: Vec<Expr>,
+    },
+    FieldArg {
+        name: String,
+        value: Box<Expr>,
+    },
+    Spread(String),
+    Tuple(Vec<Expr>),
+    Vec {
+        items: Vec<Expr>,
+        annotation: Option<Box<Type>>,
+    },
+    Map {
+        entries: Vec<(Expr, Expr)>,
+        annotation: Option<Box<Type>>,
+    },
+    StorageExists(StorageTarget),
+    StorageRead {
+        target: StorageTarget,
+        mode: ReadMode,
+    },
+    Default {
+        value: Box<Expr>,
+        fallback: Box<Expr>,
+    },
+    Demand {
+        value: Box<Expr>,
+        error: String,
+    },
+    Fail(String),
+    If {
+        cond: Box<Expr>,
+        then_expr: Box<Expr>,
+        else_expr: Box<Expr>,
+    },
+    Match {
+        scrutinee: Box<Expr>,
+        arms: Vec<MatchArm>,
+    },
+    Bind {
+        name: String,
+        value: Box<Expr>,
+        body: Box<Expr>,
+    },
+    Authorize {
+        method: String,
+        target: Box<Expr>,
+        args: Vec<Expr>,
+    },
+    AuthArgs {
+        method: String,
+        args: Vec<Expr>,
+    },
+    Upgrade(Box<Expr>),
+    MockAuth,
+    DenyAuth,
+    Setup {
+        slot: String,
+        indices: Vec<Expr>,
+        value: Box<Expr>,
+    },
+    Inspect {
+        slot: String,
+        indices: Vec<Expr>,
+    },
+    MockCall {
+        method: String,
+        target: Box<Expr>,
+        args: Vec<Expr>,
+        response: Box<Expr>,
+    },
+    For {
+        index: String,
+        count: Box<Expr>,
+        body: Vec<Expr>,
+    },
+    TestLet {
+        name: String,
+        annotation: Option<Box<Type>>,
+        value: Box<Expr>,
+    },
+    Assume(Box<Expr>),
+    Discard(Box<Expr>),
+    Assert(Box<Expr>),
+    Do(Box<Expr>),
+}
+
+impl Expr {
+    pub fn new(at: usize, kind: ExprKind) -> Self {
+        Self { at, kind }
+    }
+
+    pub fn try_visit_children<E>(
+        &self,
+        f: &mut impl FnMut(&Expr) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        use ExprKind::*;
+        match &self.kind {
+            Bool(_) | Int(_) | Symbol(_) | Str(_) | Ident(_) | None(_) | Spread(_) | Fail(_)
+            | MockAuth | DenyAuth => Ok(()),
+            Unary { operand: a, .. }
+            | Cast { expr: a, .. }
+            | FieldArg { value: a, .. }
+            | Demand { value: a, .. }
+            | Upgrade(a)
+            | TestLet { value: a, .. }
+            | Assume(a)
+            | Discard(a)
+            | Assert(a)
+            | Do(a) => f(a),
+            Binary {
+                left: a, right: b, ..
+            }
+            | Default {
+                value: a,
+                fallback: b,
+            }
+            | Bind {
+                value: a, body: b, ..
+            } => {
+                f(a)?;
+                f(b)
+            }
+            If {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                f(cond)?;
+                f(then_expr)?;
+                f(else_expr)
+            }
+            Call { args, .. }
+            | NamespacedCall { args, .. }
+            | ModuleCall { args, .. }
+            | AuthArgs { args, .. }
+            | Tuple(args)
+            | Vec { items: args, .. }
+            | StorageExists(StorageTarget { keys: args, .. })
+            | Inspect { indices: args, .. } => args.iter().try_for_each(f),
+            Map { entries, .. } => entries.iter().try_for_each(|(k, v)| {
+                f(k)?;
+                f(v)
+            }),
+            InterfaceCall { target, args, .. } | Authorize { target, args, .. } => {
+                f(target)?;
+                args.iter().try_for_each(f)
+            }
+            MockCall {
+                target,
+                args,
+                response,
+                ..
+            } => {
+                f(target)?;
+                args.iter().try_for_each(&mut *f)?;
+                f(response)
+            }
+            Member { base, args, .. } => {
+                f(base)?;
+                if let Some(args) = args {
+                    args.iter().try_for_each(f)?;
+                }
+                Ok(())
+            }
+            Index { base, indices } => {
+                f(base)?;
+                indices.iter().try_for_each(f)
+            }
+            StorageRead { target, mode } => {
+                target.keys.iter().try_for_each(&mut *f)?;
+                if let ReadMode::Default(fallback) = mode {
+                    f(fallback)?;
+                }
+                Ok(())
+            }
+            Match { scrutinee, arms } => {
+                f(scrutinee)?;
+                arms.iter().try_for_each(|arm| f(&arm.body))
+            }
+            Setup { indices, value, .. } => {
+                indices.iter().try_for_each(&mut *f)?;
+                f(value)
+            }
+            For { count, body, .. } => {
+                f(count)?;
+                body.iter().try_for_each(f)
+            }
+        }
+    }
+
+    pub fn try_visit_children_mut<E>(
+        &mut self,
+        f: &mut impl FnMut(&mut Expr) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        use ExprKind::*;
+        match &mut self.kind {
+            Bool(_) | Int(_) | Symbol(_) | Str(_) | Ident(_) | None(_) | Spread(_) | Fail(_)
+            | MockAuth | DenyAuth => Ok(()),
+            Unary { operand: a, .. }
+            | Cast { expr: a, .. }
+            | FieldArg { value: a, .. }
+            | Demand { value: a, .. }
+            | Upgrade(a)
+            | TestLet { value: a, .. }
+            | Assume(a)
+            | Discard(a)
+            | Assert(a)
+            | Do(a) => f(a),
+            Binary {
+                left: a, right: b, ..
+            }
+            | Default {
+                value: a,
+                fallback: b,
+            }
+            | Bind {
+                value: a, body: b, ..
+            } => {
+                f(a)?;
+                f(b)
+            }
+            If {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                f(cond)?;
+                f(then_expr)?;
+                f(else_expr)
+            }
+            Call { args, .. }
+            | NamespacedCall { args, .. }
+            | ModuleCall { args, .. }
+            | AuthArgs { args, .. }
+            | Tuple(args)
+            | Vec { items: args, .. }
+            | StorageExists(StorageTarget { keys: args, .. })
+            | Inspect { indices: args, .. } => args.iter_mut().try_for_each(f),
+            Map { entries, .. } => entries.iter_mut().try_for_each(|(k, v)| {
+                f(k)?;
+                f(v)
+            }),
+            InterfaceCall { target, args, .. } | Authorize { target, args, .. } => {
+                f(target)?;
+                args.iter_mut().try_for_each(f)
+            }
+            MockCall {
+                target,
+                args,
+                response,
+                ..
+            } => {
+                f(target)?;
+                args.iter_mut().try_for_each(&mut *f)?;
+                f(response)
+            }
+            Member { base, args, .. } => {
+                f(base)?;
+                if let Some(args) = args {
+                    args.iter_mut().try_for_each(f)?;
+                }
+                Ok(())
+            }
+            Index { base, indices } => {
+                f(base)?;
+                indices.iter_mut().try_for_each(f)
+            }
+            StorageRead { target, mode } => {
+                target.keys.iter_mut().try_for_each(&mut *f)?;
+                if let ReadMode::Default(fallback) = mode {
+                    f(fallback)?;
+                }
+                Ok(())
+            }
+            Match { scrutinee, arms } => {
+                f(scrutinee)?;
+                arms.iter_mut().try_for_each(|arm| f(&mut arm.body))
+            }
+            Setup { indices, value, .. } => {
+                indices.iter_mut().try_for_each(&mut *f)?;
+                f(value)
+            }
+            For { count, body, .. } => {
+                f(count)?;
+                body.iter_mut().try_for_each(f)
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -195,7 +640,7 @@ pub enum Throws {
 }
 
 #[derive(Clone, Debug)]
-pub struct Func {
+pub struct Func<S = Stmt> {
     pub name: String,
     pub public: bool,
     pub view: bool,
@@ -204,13 +649,28 @@ pub struct Func {
     pub output: Type,
     pub throws: Option<Throws>,
     pub tuple_success: bool,
-    pub body: Vec<Stmt>,
+    pub body: Vec<S>,
     pub at: usize,
 }
 
-impl Func {
-    pub fn same_signature(&self, other: &Self) -> bool {
+impl<S> Func<S> {
+    pub fn same_signature<T>(&self, other: &Func<T>) -> bool {
         self.name == other.name && self.params == other.params && self.output == other.output
+    }
+
+    pub fn with_body<T>(self, body: Vec<T>) -> Func<T> {
+        Func {
+            name: self.name,
+            public: self.public,
+            view: self.view,
+            imported: self.imported,
+            params: self.params,
+            output: self.output,
+            throws: self.throws,
+            tuple_success: self.tuple_success,
+            body,
+            at: self.at,
+        }
     }
 }
 
@@ -297,7 +757,7 @@ pub struct Contract {
     pub boundaries: BTreeMap<String, Vec<(String, bool)>>,
     pub spec: Option<Spec>,
     pub exports_sep41: bool,
-    pub constants: BTreeMap<String, String>,
+    pub constants: BTreeMap<String, IntLit>,
     pub name: String,
     pub docs: BTreeMap<String, Doc>,
     pub public_types: std::collections::BTreeSet<String>,
@@ -973,24 +1433,21 @@ impl<'a> Parser<'a> {
                 }
                 let index = self.ident()?;
                 self.need("in")?;
-                let count = self.expr(0)?;
+                let count = Box::new(self.expr(0)?);
                 self.need("{")?;
-                let mut args = vec![count];
-                args.extend(self.test_steps(asserted, depth + 1, property)?);
-                checks.push(Expr {
-                    op: format!("for:{index}"),
-                    args,
-                    at,
-                    annotation: None,
-                });
+                let body = self.test_steps(asserted, depth + 1, property)?;
+                checks.push(Expr::new(at, ExprKind::For { index, count, body }));
                 continue;
             }
-            let mut annotation = None;
-            let op = if self.eat("let") {
+            let kind = if self.eat("let") {
                 let name = self.ident()?;
-                annotation = self.binding_type()?.map(Box::new);
+                let annotation = self.binding_type()?.map(Box::new);
                 self.need("=")?;
-                format!("let:{name}")
+                ExprKind::TestLet {
+                    name,
+                    annotation,
+                    value: Box::new(self.test_value()?),
+                }
             } else if self.eat("assume") {
                 if !property {
                     return Err((at, "assume requires test parameters".into()));
@@ -998,31 +1455,33 @@ impl<'a> Parser<'a> {
                 if !prefix {
                     return Err((at, "put assumptions first in a parameterized test".into()));
                 }
-                "assume".into()
+                ExprKind::Assume(Box::new(self.test_value()?))
             } else if self.token() == "_" && self.tokens[self.pos + 1].0 == "=" {
                 self.pos += 2;
-                "discard".into()
+                ExprKind::Discard(Box::new(self.test_value()?))
             } else if self.eat("assert") {
                 *asserted = true;
-                "assert".into()
+                ExprKind::Assert(Box::new(self.test_value()?))
             } else {
-                "do".into()
+                let value = self.test_value()?;
+                if !matches!(
+                    value.kind,
+                    ExprKind::MockAuth
+                        | ExprKind::DenyAuth
+                        | ExprKind::Setup { .. }
+                        | ExprKind::MockCall { .. }
+                        | ExprKind::Call { .. }
+                        | ExprKind::NamespacedCall { .. }
+                        | ExprKind::InterfaceCall {
+                            try_call: false,
+                            ..
+                        }
+                ) {
+                    return Err((at, "unused test expression; use assert or `_ =`".into()));
+                }
+                ExprKind::Do(Box::new(value))
             };
-            let value = self.test_value()?;
-            let expr = Expr {
-                op,
-                at,
-                args: vec![value],
-                annotation,
-            };
-            if expr.op == "do"
-                && !matches!(expr.args[0].op.as_str(), "mock auth" | "deny auth")
-                && !expr.args[0].op.starts_with('@')
-                && !expr.args[0].op.starts_with("call:")
-            {
-                return Err((at, "unused test expression; use assert or `_ =`".into()));
-            }
-            checks.push(expr);
+            checks.push(Expr::new(at, kind));
             self.terminate()?;
         }
         Ok(checks)
@@ -1069,9 +1528,9 @@ impl<'a> Parser<'a> {
     }
     fn failure_target(&mut self) -> Result<String> {
         if self.token().starts_with('"') {
-            let msg = expressions::literal(self.token(), self.at())?;
+            let msg = expressions::string_literal(self.token(), self.at())?;
             self.pos += 1;
-            Ok(msg)
+            Ok(format!("\"{msg}\""))
         } else if self.tokens.get(self.pos + 1).is_some_and(|t| t.0 == ".") {
             let name = self.ident()?;
             self.need(".")?;
@@ -1085,14 +1544,30 @@ impl<'a> Parser<'a> {
         if self.token() == "authorize" && self.tokens[self.pos + 1].0 == "call" {
             self.pos += 1;
             let call = self.expr(0)?;
-            if !call.op.starts_with("call:") {
+            let ExprKind::InterfaceCall {
+                try_call: false,
+                method,
+                target,
+                args,
+            } = call.kind
+            else {
                 return Err((at, "expected a typed subcall".into()));
-            }
-            return Ok(Do(Expr::node(at, "authorize:", vec![call])));
+            };
+            return Ok(Do(Expr::new(
+                at,
+                ExprKind::Authorize {
+                    method,
+                    target,
+                    args,
+                },
+            )));
         }
         if self.token() == "upgrade" && self.tokens[self.pos + 1].0 != "(" {
             self.pos += 1;
-            return Ok(Do(Expr::node(at, "upgrade:", vec![self.expr(0)?])));
+            return Ok(Do(Expr::new(
+                at,
+                ExprKind::Upgrade(Box::new(self.expr(0)?)),
+            )));
         }
         if matches!(self.token(), "call" | "host" | "interop") {
             return Ok(Do(self.expr(0)?));
@@ -1100,7 +1575,14 @@ impl<'a> Parser<'a> {
         let op = self.ident()?;
         if self.eat(".") {
             let method = self.ident()?;
-            return Ok(Do(Expr::node(at, format!("@{op}.{method}"), self.args()?)));
+            return Ok(Do(Expr::new(
+                at,
+                ExprKind::ModuleCall {
+                    module: op,
+                    method,
+                    args: self.args()?,
+                },
+            )));
         }
         Ok(match op.as_str() {
             "check" => {
@@ -1135,12 +1617,13 @@ impl<'a> Parser<'a> {
                     args.push(self.expr(0)?);
                     self.eat(",");
                 } else {
-                    args.push(Expr {
-                        op: "empty-map:".into(),
-                        args: vec![],
+                    args.push(Expr::new(
                         at,
-                        annotation: Some(Box::new(Type::map(Type::Symbol, Type::Val))),
-                    });
+                        ExprKind::Map {
+                            entries: vec![],
+                            annotation: Some(Box::new(Type::map(Type::Symbol, Type::Val))),
+                        },
+                    ));
                 }
                 self.need(")")?;
                 Emit { event: None, args }
@@ -1162,7 +1645,14 @@ impl<'a> Parser<'a> {
                 }
             }
             _ if self.token() == "(" && !matches!(op.as_str(), "return" | "auth" | "let") => {
-                Do(Expr::node(at, format!("@{op}"), self.args()?))
+                Do(Expr::new(
+                    at,
+                    ExprKind::Call {
+                        name: op,
+                        scope: CallScope::Local,
+                        args: self.args()?,
+                    },
+                ))
             }
             "auth" => {
                 let principal = self.expr(0)?;

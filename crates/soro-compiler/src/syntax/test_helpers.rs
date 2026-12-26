@@ -3,10 +3,10 @@ macro_rules! helpers {
     ($($name:ident($($args:literal),+)),+ $(,)?) => {
         #[allow(non_upper_case_globals)]
         pub mod helper {
-            $(pub const $name: &str = concat!("@env::", stringify!($name));)+
+            $(pub const $name: &str = stringify!($name);)+
         }
-        pub fn test_helper(name:&str)->Option<&'static str>{
-            match name {$(stringify!($name)=>Some(helper::$name),)+ _=>None}
+        pub fn is_test_helper(name: &str) -> bool {
+            matches!(name, $(stringify!($name))|+)
         }
         /// Call forms accepted by the local test runner, including overloads.
         pub const TEST_HELPERS: &[&str] = &[$($(concat!(stringify!($name), "(", $args, ")"),)+)+];

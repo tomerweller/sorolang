@@ -577,8 +577,16 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
 #[ignore = "requires pinned Stellar and OZ references"]
 fn paired_child_roles() {
     fn has_child(expr: &Expr) -> bool {
-        matches!(expr.op.as_str(), helper::deploy | helper::wasm_hash)
-            || expr.args.iter().any(has_child)
+        matches!(
+            &expr.kind,
+            syntax::ExprKind::NamespacedCall {
+                ns: syntax::Namespace::Env,
+                name,
+                ..
+            } if matches!(name.as_str(), helper::deploy | helper::wasm_hash)
+        ) || expr
+            .try_visit_children(&mut |child| if has_child(child) { Err(()) } else { Ok(()) })
+            .is_err()
     }
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
     let mut gaps = vec![];

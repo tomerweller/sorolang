@@ -108,10 +108,21 @@ fn measure(
     }
     for check in checks {
         // Optimized SDK logging is compiled out.
-        if check.op == "assert"
-            && check.args[0].op == "=="
-            && case == "logging"
-            && check.args[0].args[0].op == "@env::logs"
+        if case == "logging"
+            && let syntax::ExprKind::Assert(cond) = &check.kind
+            && let syntax::ExprKind::Binary {
+                op: syntax::BinaryOp::Eq,
+                left,
+                ..
+            } = &cond.kind
+            && matches!(
+                &left.kind,
+                syntax::ExprKind::NamespacedCall {
+                    ns: syntax::Namespace::Env,
+                    name,
+                    ..
+                } if name == helper::logs
+            )
         {
             continue;
         }

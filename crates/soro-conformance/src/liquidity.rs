@@ -22,19 +22,30 @@ fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr], cpu: u6
     test.paired_meter = true;
     let mut measured = false;
     for step in checks {
-        let target = step.op == "assert"
-            && step.args[0].op == "=="
-            && step.args[0].args[0].op.trim_start_matches('@') == METHOD;
-        if !target {
+        let target_arg = match &step.kind {
+            syntax::ExprKind::Assert(cond) => match &cond.kind {
+                syntax::ExprKind::Binary {
+                    op: syntax::BinaryOp::Eq,
+                    left,
+                    ..
+                } => match &left.kind {
+                    syntax::ExprKind::Call { name, args, .. } if name == METHOD => Some(args),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(call_args) = target_arg else {
             test.step(step).unwrap();
             continue;
-        }
+        };
         assert!(!std::mem::replace(&mut measured, true));
         test.h
             .with_budget(|b| b.reset_limits(cpu, LIMITS[1]))
             .unwrap();
         let id = test.current.clone();
-        let [arg] = step.args[0].args[0].args.as_slice() else {
+        let [arg] = call_args.as_slice() else {
             panic!("expected one pool vector");
         };
         let pools = test.eval(arg, false).unwrap();

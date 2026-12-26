@@ -228,65 +228,107 @@ impl Context<'_> {
                 "ambiguous rule value; annotate the binding with `: Type`".into(),
             )
         };
-        let op = self.contract.constants.get(&e.op).unwrap_or(&e.op).as_str();
-        if let Some((_, t)) = scope.params.iter().find(|(n, _)| n == op) {
-            return Ok(t.clone());
-        }
-        match (op, e.args.as_slice()) {
-            ("@wasm_low" | "@wasm_high", [_]) => Ok(Type::U32),
-            ("result", []) => Ok(scope.output.clone()),
-            ("read-default:", [key, _]) => self
+        let is_unsuffixed_uint = |expr: &Expr| {
+            matches!(
+                &expr.kind,
+                ExprKind::Int(IntLit {
+                    digits,
+                    suffix: None
+                }) if !digits.starts_with('-')
+            )
+        };
+        match &e.kind {
+            ExprKind::Ident(name) => {
+                if let Some(lit) = self.contract.constants.get(name.as_str()) {
+                    return crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), e.at)
+                        .map(|(_, ty)| ty);
+                }
+                if let Some((_, t)) = scope.params.iter().find(|(n, _)| n == name) {
+                    return Ok(t.clone());
+                }
+                if name == "result" {
+                    return Ok(scope.output.clone());
+                }
+                Err(ambiguous())
+            }
+            ExprKind::Int(lit) => {
+                crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), e.at).map(|(_, ty)| ty)
+            }
+            ExprKind::Bool(_)
+            | ExprKind::StorageExists(_)
+            | ExprKind::Unary {
+                op: UnaryOp::Not, ..
+            } => Ok(Type::Bool),
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } => self.inferred_type(operand),
+            ExprKind::StorageRead {
+                target,
+                mode: ReadMode::Default(_),
+            } => self
                 .contract
                 .storage
-                .get(key.op.trim_start_matches('#'))
+                .get(&target.name)
                 .map(|s| s.ty.clone())
                 .ok_or_else(ambiguous),
-            ("if:", [_, a, b]) | ("+" | "-" | "*", [a, b]) => {
+            ExprKind::If {
+                then_expr: a,
+                else_expr: b,
+                ..
+            }
+            | ExprKind::Binary {
+                op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
+                left: a,
+                right: b,
+            } => {
                 let x = self.inferred_type(a)?;
                 let y = self.inferred_type(b)?;
-                if x == y || b.op.bytes().all(|c| c.is_ascii_digit()) && x.is_integer() {
+                if x == y || is_unsuffixed_uint(b) && x.is_integer() {
                     Ok(x)
-                } else if a.op.bytes().all(|c| c.is_ascii_digit()) && y.is_integer() {
+                } else if is_unsuffixed_uint(a) && y.is_integer() {
                     Ok(y)
                 } else {
                     Err(ambiguous())
                 }
             }
-            ("neg:", [x]) => self.inferred_type(x),
-            (
-                "exists:" | "true" | "false" | "!" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&"
-                | "||",
-                _,
-            ) => Ok(Type::Bool),
-            (_, [])
-                if op
-                    .trim_start_matches('-')
-                    .starts_with(|c: char| c.is_ascii_digit()) =>
-            {
-                crate::ir::integer_literal(op, e.at)?
-                    .map(|(_, ty)| ty)
+            ExprKind::Binary {
+                op:
+                    BinaryOp::Eq
+                    | BinaryOp::Ne
+                    | BinaryOp::Lt
+                    | BinaryOp::Le
+                    | BinaryOp::Gt
+                    | BinaryOp::Ge
+                    | BinaryOp::And
+                    | BinaryOp::Or,
+                ..
+            } => Ok(Type::Bool),
+            ExprKind::Call { name, args, .. } => {
+                if matches!(name.as_str(), "wasm_low" | "wasm_high") && args.len() == 1 {
+                    return Ok(Type::U32);
+                }
+                self.contract
+                    .functions
+                    .iter()
+                    .find(|f| f.name == *name)
+                    .map(|f| f.output.clone())
                     .ok_or_else(ambiguous)
             }
-            _ => self
-                .contract
-                .functions
-                .iter()
-                .find(|f| op.strip_prefix('@') == Some(&f.name))
-                .map(|f| f.output.clone())
-                .ok_or_else(ambiguous),
+            _ => Err(ambiguous()),
         }
     }
     fn rule_argument(&self, arg: &Expr, ty: &Type) -> Result<RuleValue> {
         // A direct Address binding is already a valid MuxedAddress Val
         // (tag 77). Keep storage keys and local initializers exact-typed.
         if *ty == Type::MuxedAddress
-            && arg.args.is_empty()
+            && let ExprKind::Ident(arg_name) = &arg.kind
             && self
                 .method
                 .unwrap()
                 .params
                 .iter()
-                .any(|(name, actual)| *name == arg.op && *actual == Type::Address)
+                .any(|(name, actual)| name == arg_name && *actual == Type::Address)
         {
             return self.rule_value(arg, &Type::Address);
         }
@@ -296,84 +338,75 @@ impl Context<'_> {
     fn rule_value(&self, e: &Expr, ty: &Type) -> Result<RuleValue> {
         let mismatch = || (e.at, format!("rule value must have type {ty}"));
         let scope = self.method.unwrap();
-        if let ("@wasm_low" | "@wasm_high", [arg]) = (e.op.as_str(), e.args.as_slice()) {
-            if *ty != Type::U32
-                || !arg.args.is_empty()
-                || !scope.params.iter().any(|(name, _)| *name == arg.op)
+        match &e.kind {
+            ExprKind::Call { name, args, .. }
+                if matches!(name.as_str(), "wasm_low" | "wasm_high")
+                    && let [arg] = args.as_slice() =>
             {
-                return Err((
-                    e.at,
-                    "WASM word helpers expect a rule binding and return u32".into(),
+                let ExprKind::Ident(binding) = &arg.kind else {
+                    return Err((
+                        e.at,
+                        "WASM word helpers expect a rule binding and return u32".into(),
+                    ));
+                };
+                if *ty != Type::U32 || !scope.params.iter().any(|(n, _)| n == binding) {
+                    return Err((
+                        e.at,
+                        "WASM word helpers expect a rule binding and return u32".into(),
+                    ));
+                }
+                return Ok(RuleValue::Word {
+                    binding: binding.clone(),
+                    high: name == "wasm_high",
+                });
+            }
+            ExprKind::If {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                return Ok(RuleValue::If(
+                    self.expect(cond, false, Sort::Bool)?,
+                    Box::new(self.rule_value(then_expr, ty)?),
+                    Box::new(self.rule_value(else_expr, ty)?),
                 ));
             }
-            return Ok(RuleValue::Word {
-                binding: arg.op.clone(),
-                high: e.op == "@wasm_high",
-            });
-        }
-        if let ("if:", [cond, yes, no]) = (e.op.as_str(), e.args.as_slice()) {
-            return Ok(RuleValue::If(
-                self.expect(cond, false, Sort::Bool)?,
-                Box::new(self.rule_value(yes, ty)?),
-                Box::new(self.rule_value(no, ty)?),
-            ));
-        }
-        if let ("exists:", [key]) | ("read-default:", [key, _]) = (e.op.as_str(), e.args.as_slice())
-        {
-            let name = key.op.trim_start_matches('#');
-            let field = self
-                .contract
-                .storage
-                .get(name)
-                .ok_or_else(|| (key.at, format!("unknown storage {name}")))?;
-            if field.class == StorageClass::Temporary || key.args.len() != field.indices.len() {
-                return Err((
-                    key.at,
-                    "expected non-temporary storage with matching indices".into(),
-                ));
+            ExprKind::StorageExists(target) => {
+                return self.rule_storage(target, None, ty, mismatch);
             }
-            let fallback = e.args.get(1);
-            if fallback.map_or(*ty != Type::Bool, |_| ty != &field.ty) {
-                return Err(mismatch());
+            ExprKind::StorageRead {
+                target,
+                mode: ReadMode::Default(fallback),
+            } => {
+                return self.rule_storage(target, Some(fallback), ty, mismatch);
             }
-            let keys = key
-                .args
-                .iter()
-                .zip(&field.indices)
-                .map(|(k, t)| self.rule_value(k, t))
-                .collect::<Result<_>>()?;
-            return Ok(RuleValue::Storage {
-                name: name.into(),
-                keys,
-                fallback: fallback
-                    .map(|v| self.rule_value(v, ty).map(Box::new))
-                    .transpose()?,
-            });
-        }
-        // Preserve opaque ABI values when forwarding parameters verbatim.
-        if e.args.is_empty()
-            && let Some((name, actual)) = scope.params.iter().find(|(n, _)| *n == e.op)
-        {
-            if actual != ty {
-                return Err(mismatch());
+            // Preserve opaque ABI values when forwarding parameters verbatim.
+            ExprKind::Ident(ident)
+                if let Some((name, actual)) = scope.params.iter().find(|(n, _)| n == ident) =>
+            {
+                if actual != ty {
+                    return Err(mismatch());
+                }
+                return Ok(RuleValue::Expr(Term::Param(name.clone())));
             }
-            return Ok(RuleValue::Expr(Term::Param(name.clone())));
+            _ => (),
         }
         let term = self.expect(e, false, sort(ty, e.at)?)?;
         let exact = match &term {
             Term::Result => &scope.output == ty,
             Term::Read { name, .. } => &self.contract.storage[name].ty == ty,
             Term::Literal(n) if ty.is_integer() => {
-                let suffix = self
-                    .contract
-                    .constants
-                    .get(&e.op)
-                    .unwrap_or(&e.op)
-                    .strip_prefix(n)
-                    .unwrap_or("");
-                (suffix.is_empty() || Type::builtin(suffix).as_ref() == Some(ty))
-                    && crate::ir::integer_literal(&format!("{n}{ty}"), e.at)
-                        .is_ok_and(|x| x.is_some())
+                let suffix = match &e.kind {
+                    ExprKind::Int(lit) => lit.suffix.as_ref(),
+                    ExprKind::Ident(name) => self
+                        .contract
+                        .constants
+                        .get(name.as_str())
+                        .and_then(|c| c.suffix.as_ref()),
+                    _ => None,
+                };
+                (suffix.is_none() || suffix == Some(ty))
+                    && crate::ir::integer_literal(n, Some(ty), e.at).is_ok()
             }
             Term::Param(n) => scope.params.iter().any(|(p, t)| p == n && t == ty),
             Term::Authorized(..) => false,
@@ -383,6 +416,42 @@ impl Context<'_> {
             return Err(mismatch());
         }
         Ok(RuleValue::Expr(term))
+    }
+
+    fn rule_storage(
+        &self,
+        target: &StorageTarget,
+        fallback: Option<&Expr>,
+        ty: &Type,
+        mismatch: impl Fn() -> (usize, String),
+    ) -> Result<RuleValue> {
+        let field = self
+            .contract
+            .storage
+            .get(&target.name)
+            .ok_or_else(|| (target.at, format!("unknown storage {}", target.name)))?;
+        if field.class == StorageClass::Temporary || target.keys.len() != field.indices.len() {
+            return Err((
+                target.at,
+                "expected non-temporary storage with matching indices".into(),
+            ));
+        }
+        if fallback.map_or(*ty != Type::Bool, |_| ty != &field.ty) {
+            return Err(mismatch());
+        }
+        let keys = target
+            .keys
+            .iter()
+            .zip(&field.indices)
+            .map(|(k, t)| self.rule_value(k, t))
+            .collect::<Result<_>>()?;
+        Ok(RuleValue::Storage {
+            name: target.name.clone(),
+            keys,
+            fallback: fallback
+                .map(|v| self.rule_value(v, ty).map(Box::new))
+                .transpose()?,
+        })
     }
 
     fn expect(&self, e: &Expr, old: bool, expected: Sort) -> Result<Term> {
@@ -463,10 +532,10 @@ impl Context<'_> {
 
     // Recognize a getter structurally, not by its name, and never run its TTL
     // renewal during observation.
-    fn getter(&self, e: &Expr, old: bool, name: &str) -> Result<(Sort, Term)> {
+    fn getter(&self, at: usize, args: &[Expr], old: bool, name: &str) -> Result<(Sort, Term)> {
         let bad = || {
             (
-                e.at,
+                at,
                 format!("expected a public getter with a storage fallback, found {name}"),
             )
         };
@@ -483,7 +552,7 @@ impl Context<'_> {
         };
         if result.kind != Kind::Default
             || !matches!(target.kind, Kind::Read { .. })
-            || f.params.len() != e.args.len()
+            || f.params.len() != args.len()
             || target.args.len() != f.params.len()
             || !target
                 .args
@@ -500,9 +569,9 @@ impl Context<'_> {
             return Err(bad());
         }
         let (field, slot) = target.storage();
-        let keys = self.storage_keys(e.at, old, field, &e.args)?;
+        let keys = self.storage_keys(at, old, field, args)?;
         Ok((
-            sort(&slot.ty, e.at)?,
+            sort(&slot.ty, at)?,
             Term::Read {
                 old,
                 name: field.into(),
@@ -515,56 +584,70 @@ impl Context<'_> {
 
     fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
         let at = e.at;
-        let op = self.contract.constants.get(&e.op).unwrap_or(&e.op).as_str();
-        let invalid = || (at, format!("invalid specification expression: {op}"));
-        match (op, e.args.as_slice()) {
-            ("@old", [x]) if !old && self.method.is_some() => Context {
-                aliases: self.aliases,
-                contract: self.contract,
-                method: self.pre_state.or(self.method),
-                pre_state: None,
-            }
-            .expr(x, true),
-            ("result", []) if !old && self.method.is_some() => {
-                Ok((sort(&self.method.unwrap().output, at)?, Term::Result))
-            }
-            ("@authorized", [who]) if !old && self.method.is_some() => {
-                let (ty, who) = self.expr(who, false)?;
-                if !matches!(ty, Sort::Address | Sort::OptionalAddress) {
-                    return Err((at, "authorized expects an address".into()));
+        let invalid = || {
+            (
+                at,
+                format!("invalid specification expression: {:?}", e.kind),
+            )
+        };
+        match &e.kind {
+            ExprKind::Call { name, args, .. } => match (name.as_str(), args.as_slice()) {
+                ("old", [x]) if !old && self.method.is_some() => Context {
+                    aliases: self.aliases,
+                    contract: self.contract,
+                    method: self.pre_state.or(self.method),
+                    pre_state: None,
                 }
-                Ok((
-                    Sort::Bool,
-                    Term::Authorized(Box::new(who), ty == Sort::OptionalAddress),
-                ))
-            }
-            ("if:", [cond, yes, no]) => {
+                .expr(x, true),
+                ("authorized", [who]) if !old && self.method.is_some() => {
+                    let (ty, who) = self.expr(who, false)?;
+                    if !matches!(ty, Sort::Address | Sort::OptionalAddress) {
+                        return Err((at, "authorized expects an address".into()));
+                    }
+                    Ok((
+                        Sort::Bool,
+                        Term::Authorized(Box::new(who), ty == Sort::OptionalAddress),
+                    ))
+                }
+                ("old" | "authorized", _) => Err(invalid()),
+                _ => self.getter(at, args, old, name),
+            },
+            ExprKind::If {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
                 let cond = self.expect(cond, old, Sort::Bool)?;
-                let (ty, yes) = self.expr(yes, old)?;
+                let (ty, yes) = self.expr(then_expr, old)?;
                 if ty == Sort::OptionalAddress {
                     return Err((
                         at,
                         "use read location ?? fallback for optional conditional values".into(),
                     ));
                 }
-                let no = self.expect(no, old, ty)?;
+                let no = self.expect(else_expr, old, ty)?;
                 Ok((ty, Term::If(Box::new(cond), Box::new(yes), Box::new(no))))
             }
-            ("exists:", [key]) if key.op.starts_with('#') || key.args.is_empty() => {
-                let name = key.op.trim_start_matches('#');
-                let keys = self.storage_keys(at, old, name, &key.args)?;
+            ExprKind::StorageExists(target) => {
+                let keys = self.storage_keys(at, old, &target.name, &target.keys)?;
                 Ok((
                     Sort::Bool,
                     Term::Present {
                         old,
-                        name: name.into(),
+                        name: target.name.clone(),
                         keys,
                     },
                 ))
             }
-            (_, [base]) if op.starts_with('.') && base.args.is_empty() => {
-                let storage = &base.op;
-                let field = &op[1..];
+            ExprKind::StorageRead {
+                target,
+                mode: ReadMode::Default(default),
+            } => self.read(at, old, &target.name, &target.keys, Some(default)),
+            ExprKind::Member {
+                base,
+                name: field,
+                args: None,
+            } if let ExprKind::Ident(storage) = &base.kind => {
                 let slot = self.contract.storage.get(storage).ok_or_else(invalid)?;
                 if slot.class == StorageClass::Temporary
                     || !slot.indices.is_empty()
@@ -587,72 +670,82 @@ impl Context<'_> {
                     if old {
                         Term::OldAddressField {
                             storage: storage.clone(),
-                            field: field.into(),
+                            field: field.clone(),
                         }
                     } else {
                         Term::AddressField {
                             storage: storage.clone(),
-                            field: field.into(),
+                            field: field.clone(),
                         }
                     },
                 ))
             }
-            ("read-default:", [key, default]) if key.op.starts_with('#') || key.args.is_empty() => {
-                self.read(
-                    at,
-                    old,
-                    key.op.trim_start_matches('#'),
-                    &key.args,
-                    Some(default),
-                )
-            }
-            ("@old" | "@authorized" | "read-default:" | "result", _) => Err(invalid()),
-            ("!" | "neg:", [x]) => {
-                let ty = if op == "!" { Sort::Bool } else { Sort::Int };
+            ExprKind::Unary { op, operand } => {
+                let (ty, token) = match op {
+                    UnaryOp::Not => (Sort::Bool, "!"),
+                    UnaryOp::Neg => (Sort::Int, "neg:"),
+                };
                 Ok((
                     ty,
-                    Term::Unary(op.into(), Box::new(self.expect(x, old, ty)?)),
+                    Term::Unary(token.into(), Box::new(self.expect(operand, old, ty)?)),
                 ))
             }
-            ("+" | "-" | "*" | "<" | "<=" | ">" | ">=" | "==" | "!=" | "&&" | "||", [x, y]) => {
-                let (lhs, x) = self.expr(x, old)?;
+            ExprKind::Binary { op, left, right } => {
+                let (lhs, x) = self.expr(left, old)?;
                 let out = match op {
-                    "==" | "!=" if lhs != Sort::OptionalAddress => Sort::Bool,
-                    "&&" | "||" if lhs == Sort::Bool => Sort::Bool,
-                    "+" | "-" | "*" if lhs == Sort::Int => Sort::Int,
-                    "<" | "<=" | ">" | ">=" if lhs == Sort::Int => Sort::Bool,
+                    BinaryOp::Eq | BinaryOp::Ne if lhs != Sort::OptionalAddress => Sort::Bool,
+                    BinaryOp::And | BinaryOp::Or if lhs == Sort::Bool => Sort::Bool,
+                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul if lhs == Sort::Int => Sort::Int,
+                    BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+                        if lhs == Sort::Int =>
+                    {
+                        Sort::Bool
+                    }
                     _ => return Err(invalid()),
                 };
                 Ok((
                     out,
-                    Term::Binary(op.into(), Box::new(x), Box::new(self.expect(y, old, lhs)?)),
+                    Term::Binary(
+                        op.token().into(),
+                        Box::new(x),
+                        Box::new(self.expect(right, old, lhs)?),
+                    ),
                 ))
             }
-            ("true" | "false", []) => Ok((Sort::Bool, Term::Literal(op.into()))),
-            (_, [])
-                if op
-                    .trim_start_matches('-')
-                    .starts_with(|c: char| c.is_ascii_digit()) =>
-            {
-                let digits = op.split(['u', 'i']).next().unwrap();
-                if digits != op {
-                    crate::ir::integer_literal(op, at)?;
+            ExprKind::Bool(b) => Ok((
+                Sort::Bool,
+                Term::Literal(if *b { "true" } else { "false" }.into()),
+            )),
+            ExprKind::Int(lit) => {
+                if lit.suffix.is_some() {
+                    crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
                 }
-                Ok((Sort::Int, Term::Literal(digits.into())))
+                Ok((Sort::Int, Term::Literal(lit.digits.clone())))
             }
-            _ if op.starts_with('@') => self.getter(e, old, &op[1..]),
-            (_, []) => {
-                if let Some((name, ty)) = self.method.and_then(|f| {
+            ExprKind::Ident(name) => {
+                if let Some(lit) = self.contract.constants.get(name.as_str()) {
+                    if lit.suffix.is_some() {
+                        crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
+                    }
+                    return Ok((Sort::Int, Term::Literal(lit.digits.clone())));
+                }
+                if name == "result" {
+                    if !old && let Some(method) = self.method {
+                        return Ok((sort(&method.output, at)?, Term::Result));
+                    }
+                    return Err(invalid());
+                }
+                if let Some((param, ty)) = self.method.and_then(|f| {
                     let i = match self.aliases {
-                        Some(names) => names.iter().position(|n| n == op),
-                        None => f.params.iter().position(|(n, _)| n == op),
+                        Some(names) => names.iter().position(|n| n == name),
+                        None => f.params.iter().position(|(n, _)| n == name),
                     }?;
                     f.params.get(i)
                 }) {
-                    return Ok((sort(ty, at)?, Term::Param(name.clone())));
+                    return Ok((sort(ty, at)?, Term::Param(param.clone())));
                 }
-                if self.contract.storage.contains_key(op) {
-                    return self.read(at, old, op, &[], None);
+                if self.contract.storage.contains_key(name.as_str()) {
+                    return self.read(at, old, name, &[], None);
                 }
                 Err(invalid())
             }
@@ -692,12 +785,14 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         method: Some(transfer),
         pre_state: None,
     };
-    let getter = Expr {
-        op: "@total_supply".into(),
-        args: vec![],
-        at: transfer.at,
-        annotation: None,
-    };
+    let getter = Expr::new(
+        transfer.at,
+        ExprKind::Call {
+            name: "total_supply".into(),
+            scope: CallScope::Local,
+            args: vec![],
+        },
+    );
     let supply = |old| ctx.expect(&getter, old, Sort::Int).ok().map(Box::new);
     let (Some(before), Some(after), Some(now)) = (supply(true), supply(false), supply(false))
     else {
@@ -751,17 +846,14 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         method: Some(mint),
         pre_state: None,
     };
-    let balance = Expr {
-        op: "@balance".into(),
-        args: vec![Expr {
-            op: to.clone(),
-            args: vec![],
-            at: mint.at,
-            annotation: None,
-        }],
-        at: mint.at,
-        annotation: None,
-    };
+    let balance = Expr::new(
+        mint.at,
+        ExprKind::Call {
+            name: "balance".into(),
+            scope: CallScope::Local,
+            args: vec![Expr::new(mint.at, ExprKind::Ident(to.clone()))],
+        },
+    );
     let credit = |view: &Expr| {
         let before = ctx.expect(view, true, Sort::Int).ok()?;
         let after = ctx.expect(view, false, Sort::Int).ok()?;

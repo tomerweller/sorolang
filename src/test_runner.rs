@@ -960,90 +960,114 @@ impl<'a> Test<'a> {
         }
     }
     pub fn step(&mut self, s: &Expr) -> Result<()> {
+        use syntax::{BinaryOp, ExprKind};
         // Recursive loop steps have their own source offsets, even on one line.
         self.site = s.at;
         if self.discarded {
             return Ok(());
         }
-        let e = &s.args[0];
-        if let Some(index) = s.op.strip_prefix("for:") {
-            if reserved_var(index)
-                || self.schema.constants.contains_key(index)
-                || self.vars.contains_key(index)
-            {
-                return Err(format!("duplicate or reserved binding {index}"));
-            }
-            let ScVal::U32(n @ 1..=10000) = self.eval(e, false)? else {
-                return Err("test loop count must be 1..10000".into());
-            };
-            let outer = self.vars.clone();
-            for i in 0..n {
-                self.vars = outer.clone();
-                self.vars.insert(index.to_owned(), ScVal::U32(i));
-                for step in &s.args[1..] {
-                    self.step(step).map_err(|e| format!("{index}={i}: {e}"))?
+        match &s.kind {
+            ExprKind::For { index, count, body } => {
+                if reserved_var(index)
+                    || self.schema.constants.contains_key(index)
+                    || self.vars.contains_key(index)
+                {
+                    return Err(format!("duplicate or reserved binding {index}"));
                 }
-            }
-            self.vars = outer;
-            return Ok(());
-        }
-        if s.op == "assert" && e.op == "==" {
-            #[cfg(feature = "meter-harness")]
-            let start = self.calls.len();
-            let actual = self.eval(&e.args[0], false)?;
-            #[cfg(feature = "meter-harness")]
-            let end = self.calls.len();
-            let expected = self.eval(&e.args[1], false)?;
-            if !equal(&actual, &expected)? {
-                return self.failed(
-                    ExpectationFailure::Assertion,
-                    format!(
-                        "{} returned {actual:?}, expected {expected:?}",
-                        e.args[0].op
-                    ),
-                );
-            }
-            // A direct assertion gives a stronger oracle than the call mode.
-            // Do not credit an enclosing expression's result to a nested call.
-            #[cfg(feature = "meter-harness")]
-            if let Some(call) = self.calls[start..end].last_mut() {
-                let lhs = &e.args[0];
-                let expr = if lhs.op == helper::fails {
-                    &lhs.args[0]
-                } else {
-                    lhs
+                let ScVal::U32(n @ 1..=10000) = self.eval(count, false)? else {
+                    return Err("test loop count must be 1..10000".into());
                 };
-                if expr.at == call.expectation.0 {
-                    call.expectation.1 = harness::xdr(&expected);
+                let outer = self.vars.clone();
+                for i in 0..n {
+                    self.vars = outer.clone();
+                    self.vars.insert(index.to_owned(), ScVal::U32(i));
+                    for step in body {
+                        self.step(step).map_err(|e| format!("{index}={i}: {e}"))?;
+                    }
+                }
+                self.vars = outer;
+            }
+            ExprKind::Assert(e)
+                if let ExprKind::Binary {
+                    op: BinaryOp::Eq,
+                    left,
+                    right,
+                } = &e.kind =>
+            {
+                #[cfg(feature = "meter-harness")]
+                let start = self.calls.len();
+                let actual = self.eval(left, false)?;
+                #[cfg(feature = "meter-harness")]
+                let end = self.calls.len();
+                let expected = self.eval(right, false)?;
+                if !equal(&actual, &expected)? {
+                    return self.failed(
+                        ExpectationFailure::Assertion,
+                        format!(
+                            "{} returned {actual:?}, expected {expected:?}",
+                            eval::expr_label(left)
+                        ),
+                    );
+                }
+                // A direct assertion gives a stronger oracle than the call mode.
+                // Do not credit an enclosing expression's result to a nested call.
+                #[cfg(feature = "meter-harness")]
+                if let Some(call) = self.calls[start..end].last_mut() {
+                    let expr = match &left.kind {
+                        ExprKind::NamespacedCall {
+                            ns: syntax::Namespace::Env,
+                            name,
+                            args,
+                        } if name == helper::fails => &args[0],
+                        _ => left.as_ref(),
+                    };
+                    if expr.at == call.expectation.0 {
+                        call.expectation.1 = harness::xdr(&expected);
+                    }
                 }
             }
-            return Ok(());
-        }
-        let v = self.eval(e, false)?;
-        if s.op == "assume" {
-            let ScVal::Bool(ok) = v else {
-                return Err("assume expects a Boolean".into());
-            };
-            self.discarded = !ok;
-        } else if s.op == "do" && v != ScVal::Void {
-            return Err("unused test result; use assert, let or `_ =`".into());
-        } else if let Some(name) = s.op.strip_prefix("let:") {
-            if let Some(ty) = &s.annotation
-                && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
-            {
-                return Err(format!("expected {ty}, found {v:?}"));
+            ExprKind::Assert(e) => {
+                let v = self.eval(e, false)?;
+                if v != ScVal::Bool(true) {
+                    return self.failed(
+                        ExpectationFailure::Assertion,
+                        format!("assertion failed: {v:?}"),
+                    );
+                }
             }
-            if reserved_var(name)
-                || self.schema.constants.contains_key(name)
-                || self.vars.insert(name.into(), v).is_some()
-            {
-                return Err(format!("duplicate or reserved binding {name}"));
+            ExprKind::Assume(e) => {
+                let ScVal::Bool(ok) = self.eval(e, false)? else {
+                    return Err("assume expects a Boolean".into());
+                };
+                self.discarded = !ok;
             }
-        } else if s.op == "assert" && v != ScVal::Bool(true) {
-            return self.failed(
-                ExpectationFailure::Assertion,
-                format!("assertion failed: {v:?}"),
-            );
+            ExprKind::Do(e) => {
+                if self.eval(e, false)? != ScVal::Void {
+                    return Err("unused test result; use assert, let or `_ =`".into());
+                }
+            }
+            ExprKind::Discard(e) => {
+                self.eval(e, false)?;
+            }
+            ExprKind::TestLet {
+                name,
+                annotation,
+                value,
+            } => {
+                let v = self.eval(value, false)?;
+                if let Some(ty) = annotation
+                    && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
+                {
+                    return Err(format!("expected {ty}, found {v:?}"));
+                }
+                if reserved_var(name)
+                    || self.schema.constants.contains_key(name)
+                    || self.vars.insert(name.clone(), v).is_some()
+                {
+                    return Err(format!("duplicate or reserved binding {name}"));
+                }
+            }
+            _ => return Err("unexpected test step".into()),
         }
         Ok(())
     }
