@@ -3,7 +3,6 @@ use super::{builtins::val, *};
 impl Lower<'_> {
     pub(super) fn needs_validator(&self, ty: &Type) -> bool {
         match ty {
-            Type::Optional(inner) => self.needs_validator(inner),
             Type::Tuple(_) => true,
             Type::Named(name) => {
                 self.contract.records.contains_key(name)
@@ -17,38 +16,10 @@ impl Lower<'_> {
         }
     }
 
-    // Records with required non-aggregate fields are cheaper to validate with
-    // map_get than by preparing a sparse unpack into scratch memory. A missing
-    // key returns an Error value, which every included field type rejects.
-    pub(super) fn simple_record(&self, ty: &Type) -> bool {
-        self.protocol >= 28
-            && self.contract.record(ty).is_some_and(|fields| {
-                !fields.is_empty()
-                    && fields.iter().all(|(_, field)| {
-                        !self.needs_validator(field)
-                            && !matches!(
-                                field,
-                                Type::Optional(_) | Type::Val | Type::Unit | Type::Void
-                            )
-                    })
-            })
-    }
-
     // Consume a host value. Only fixed-shape aggregates need a traversal;
     // Vec and Map keep the usual lazy element checks.
     pub(super) fn validate_argument(&mut self, ty: &Type) {
-        if let Type::Optional(inner) = ty {
-            let slot = self.slot();
-            self.seq([
-                I::LocalTee(slot),
-                I::I64Const(2),
-                I::I64Ne,
-                I::If(BlockType::Empty),
-                I::LocalGet(slot),
-            ]);
-            self.validate_argument(inner);
-            self.push(I::End);
-        } else if self.needs_validator(ty) {
+        if self.needs_validator(ty) {
             let index = self
                 .validators
                 .iter()
@@ -83,33 +54,8 @@ impl Lower<'_> {
     pub(super) fn argument_body(&mut self, ty: &Type) {
         self.push(I::LocalGet(0));
         self.validate(ty);
-        if let Some(fields) = self.contract.record(ty) {
-            if self.simple_record(ty) {
-                let mut sorted = fields.iter().collect::<Vec<_>>();
-                sorted.sort();
-                if sorted.len() > 2 {
-                    // Certora models map_get but not linear-memory writes.
-                    // Use sparse unpack only to preserve a missing field's
-                    // trap, then validate each retrieved value with map_get.
-                    self.unpack(fields, data::Unpack::Raw);
-                    self.push(I::Drop);
-                    for i in 0..sorted.len() {
-                        self.scratch_field(i);
-                        self.seq([I::I64Const(2), I::I64Eq]);
-                        self.trap_if();
-                    }
-                }
-                for (field, ty) in sorted {
-                    self.push(I::LocalGet(0));
-                    self.symbol(field);
-                    self.host("map_get");
-                    self.validate(ty);
-                }
-                self.push(I::I64Const(2));
-                self.push(I::End);
-                return;
-            }
-            self.unpack(fields, data::Unpack::Validator);
+        if self.contract.record(ty).is_some() {
+            self.unpack(ty, data::Unpack::Validator);
             self.push(I::End);
             return;
         } else if let Some(fields) = ty.tuple_fields(self.contract) {

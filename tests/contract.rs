@@ -335,6 +335,224 @@ fn entry_checks_unused_shapes_and_stops_at_collections() {
 }
 
 #[test]
+fn record_keys_are_checked_even_for_unused_and_nested_fields() {
+    let source = r#"contract Orders {
+        struct Order { amount: u32 }
+        struct Pair { amount: u32, paid: bool }
+        struct Batch { order: Order, count: u32 }
+        struct Signed { amount: u32, paid: bool, key: Bytes32 }
+        persistent saved: Pair
+        pub fn accept(order: Order) -> bool { return true }
+        pub fn echo(pair: Pair) -> Pair { return pair }
+        pub fn load() -> Pair { return read saved else trap }
+        pub fn verify(value: Signed) -> bool { return true }
+        pub fn count(batch: Batch) -> u32 {
+            unpack(batch)
+            return batch.count
+        }
+        pub fn first(orders: [Order]) -> u32 { return get(orders, 0).amount }
+    }
+    test "all keys must be symbols" {
+        let unexpected = env::xdr("000000020000000800000008")
+        let invalid = env::xdr("000000020000000100000006")
+        let bad = [1: 2, 'amount': 7]
+        let extra = ['amount': 7, 'paid': true, 'unrecognized': 8]
+        assert accept(extra) == true
+        assert echo(extra) == extra
+        assert count(['order': extra, 'count': 2]) == 2
+        assert env::fails(accept(bad)) == unexpected
+        assert env::fails(echo(['amount': 7, 'paid': true, [1]: 2])) == unexpected
+        assert env::fails(count(['order': bad, 'count': 2])) == unexpected
+        assert env::fails(first([bad])) == unexpected
+        assert env::fails(accept(['other': 7])) == invalid
+        assert env::fails(echo(['amount': 7, 'paid': 0])) == invalid
+        assert env::fails(verify(extra)) == invalid
+        store('Persistent', 'saved', ['paid': true])
+        assert env::fails(load()) == invalid
+        store('Persistent', 'saved', ['amount': 7, 'paid': true, 1: 2])
+        assert env::fails(load()) == unexpected
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn unpack_caches_fresh_and_reused_projections_in_their_own_scope() {
+    use soroban_env_host::{
+        EnvBase,
+        xdr::{ScError, ScErrorCode},
+    };
+
+    let source = r#"contract Nested {
+        struct Inner { n: u32, note: u32? }
+        struct Outer { inner: Inner }
+        struct Layer { outer: Outer }
+        pub fn fresh(raw: Any) -> u32? {
+            let x = raw as Outer
+            unpack(x.inner)
+            return x.inner.note
+        }
+        pub fn reused(x: Outer) -> u32? {
+            _ = x.inner.n
+            unpack(x.inner)
+            return x.inner.note
+        }
+        pub fn alias(x: Outer) -> u32? {
+            let y = x.inner
+            unpack(y)
+            return y.note
+        }
+        pub fn deep(raw: Any) -> u32? {
+            let x = raw as Layer
+            unpack(x.outer.inner)
+            return x.outer.inner.note
+        }
+        pub fn branch(raw: Any, take: bool) -> u32? {
+            let x = raw as Outer
+            if take {
+                unpack(x.inner)
+                return x.inner.note
+            }
+            return x.inner.note
+        }
+    }"#;
+    for protocol in [28, 30] {
+        let h = Host::test_host_with_recording_footprint();
+        let id =
+            h.register_test_contract_wasm(&soro::compile_for_protocol(source, protocol).unwrap());
+        let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
+        let inner = h
+            .map_put(h.map_new().unwrap(), symbol("n").into(), 1u32.into())
+            .unwrap();
+        let outer = h
+            .map_put(h.map_new().unwrap(), symbol("inner").into(), inner.into())
+            .unwrap();
+        let layer = h
+            .map_put(h.map_new().unwrap(), symbol("outer").into(), outer.into())
+            .unwrap();
+        let call = |name, args: &[_]| {
+            h.call(id, symbol(name), h.vec_new_from_slice(args).unwrap())
+                .map(|v| v.is_void())
+                .map_err(|e| ScError::try_from(e.error).unwrap())
+        };
+        for method in ["fresh", "reused", "alias"] {
+            assert_eq!(
+                call(method, &[outer.into()]),
+                Ok(true),
+                "{protocol}: {method}"
+            );
+        }
+        assert_eq!(call("deep", &[layer.into()]), Ok(true));
+        assert_eq!(call("branch", &[outer.into(), true.into()]), Ok(true));
+        assert_eq!(
+            call("branch", &[outer.into(), false.into()]),
+            Err(ScError::Object(ScErrorCode::MissingValue))
+        );
+    }
+}
+
+#[test]
+fn unpack_projection_is_independent_of_outer_record_representation() {
+    use soroban_env_host::{
+        EnvBase,
+        xdr::{ScError, ScErrorCode},
+    };
+
+    let source = r#"contract C {
+        struct Inner { n: u32, note: u32? }
+        struct Outer { inner: Inner }
+        pub fn go(a: Inner) -> u32? {
+            let x = Outer(inner: a)
+            unpack(x.inner)
+            return x.inner.note
+        }
+        pub fn direct(a: Inner) -> u32? {
+            let x = Outer(inner: a)
+            return x.inner.note
+        }
+    }"#;
+    for protocol in [28, 30] {
+        for src in [
+            source.to_owned(),
+            source.replace("struct Outer", "local struct Outer"),
+            source.replace(
+                "pub fn go",
+                "pub fn pin(x: Outer) -> Outer { return x } pub fn go",
+            ),
+        ] {
+            let h = Host::test_host_with_recording_footprint();
+            let wasm = soro::compile_for_protocol(&src, protocol).unwrap();
+            let id = h.register_test_contract_wasm(&wasm);
+            let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
+            let inner = h
+                .map_put(h.map_new().unwrap(), symbol("n").into(), 1u32.into())
+                .unwrap();
+            let args = h.vec_new_from_slice(&[inner.into()]).unwrap();
+            let call = |name| {
+                h.call(id, symbol(name), args)
+                    .map(|v| v.is_void())
+                    .map_err(|e| ScError::try_from(e.error).unwrap())
+            };
+            assert_eq!(call("go"), Ok(true), "{protocol}: {src}");
+            assert_eq!(
+                call("direct"),
+                Err(ScError::Object(ScErrorCode::MissingValue))
+            );
+        }
+    }
+}
+
+#[test]
+fn sparse_record_errors_follow_field_order_with_or_without_storage() {
+    use soroban_env_host::{
+        EnvBase, Val,
+        xdr::{ScErrorCode, ScErrorType},
+    };
+
+    let source = r#"contract Records {
+        struct R { a: Bytes32, b: u32 }
+        persistent s: R
+        pub fn required(x: R) {}
+        pub fn optional(x: R?) {}
+    }"#;
+    for protocol in [28, 30] {
+        let no_storage = source.replace("persistent s: R", "");
+        for src in [
+            source.to_owned(),
+            no_storage.replace("b: u32", "b: Bytes32"),
+            no_storage,
+        ] {
+            let h = Host::test_host_with_recording_footprint();
+            let id =
+                h.register_test_contract_wasm(&soro::compile_for_protocol(&src, protocol).unwrap());
+            let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
+            // The malformed first field must fail before the missing second field.
+            let map = h
+                .map_put(h.map_new().unwrap(), symbol("a").into(), true.into())
+                .unwrap();
+            let args = h.vec_new_from_slice(&[map.into()]).unwrap();
+            for name in ["required", "optional"] {
+                let err = h.call(id, symbol(name), args).unwrap_err().error;
+                assert!(
+                    err.is_type(ScErrorType::Value) && err.is_code(ScErrorCode::InvalidInput),
+                    "{protocol}: {name} returned {err:?} for {src}"
+                );
+            }
+            // An explicit void must trap just like an omitted required field.
+            let map = h
+                .map_put(map, symbol("a").into(), Val::VOID.into())
+                .unwrap();
+            let map = h.map_put(map, symbol("b").into(), 1u32.into()).unwrap();
+            let args = h.vec_new_from_slice(&[map.into()]).unwrap();
+            let err = h.call(id, symbol("required"), args).unwrap_err().error;
+            assert!(
+                err.is_type(ScErrorType::WasmVm) && err.is_code(ScErrorCode::InvalidAction),
+                "{protocol}: {err:?} for {src}"
+            );
+        }
+    }
+}
+
+#[test]
 fn unpack_validates_records_and_preserves_cached_fields() {
     let source = r#"
     contract Records {
@@ -355,6 +573,7 @@ fn unpack_validates_records_and_preserves_cached_fields() {
         pub fn check_head(orders: [Order]) {
             unpack(get(orders, 0))
         }
+        pub fn direct(order: Order) -> i128? { return order.note }
     }
     test "unpack validation and isolation" {
         let a = env::address(1)
@@ -370,6 +589,8 @@ fn unpack_validates_records_and_preserves_cached_fields() {
         assert inspect(full, full, false) == 45i128
         assert env::fails(inspect(full, bad_note, false)) == invalid
         assert inspect(sparse, full, false) == 12i128
+        assert env::fails(direct(sparse)) == env::xdr("000000020000000400000003")
+        assert direct(['amount': 12i128, 'note': unit, 'owner': b]) == unit
         assert inspect(full, sparse, true) == 52i128
         assert env::fails(inspect(missing_owner, full, false)) == invalid
         assert env::fails(inspect(bad_note, full, false)) == invalid
@@ -1366,6 +1587,11 @@ fn nested_record_validation_is_recursive_for_storage_and_casts() {
         assert env::fails(unpack_first([bad])) != unit
         assert project_first([['inner': ['n': 6u32]]]) == 6
         assert env::fails(project_first([bad])) != unit
+        let mixed = ['inner': ['n': 7, 1: 2]]
+        let unexpected = env::xdr("000000020000000800000008")
+        store('Persistent', 'saved', mixed)
+        assert env::fails(read_saved()) == unexpected
+        assert env::fails(decode_any(mixed)) == unexpected
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
 }

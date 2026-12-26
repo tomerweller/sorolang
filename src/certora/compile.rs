@@ -1351,10 +1351,8 @@ pub(crate) fn build_bundle(
         }
     }
     let mut linker = Linker::new(&parsed)?;
-    // Sunbeam 8.22.0 assumes the searched vector has at most one element.
-    // A witness on another branch cannot detect the paths it drops.
-    if linker.has_host(super::support::VECTOR_SEARCH.0) {
-        return Err(super::support::VECTOR_SEARCH.1.into());
+    if let Some(reason) = super::support::module_blocker(|name| linker.has_host(name)) {
+        return Err(reason.into());
     }
 
     use ValType::{I32, I64};

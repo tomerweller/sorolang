@@ -103,7 +103,7 @@ and 40 MiB memory. Required WASM SHA-256:
 
 - Canonical: `554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726`
 - Historical 0.1.0 control: `0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc`
-- Soro: `5ef5d9f11f1251dcf79733219c5c7f95bda94d517cf19505c76a684efeccba97`
+- Soro: `5ab612ad3087113b0404b001ba92095b65ac23fcf4d188d8b201f71724d8c37e`
 
 | Zero-based root ordinal | (log, public inputs, offset) | SHA-256 of stored key ‖ public inputs ‖ proof |
 | --- | --- | --- |
@@ -124,7 +124,7 @@ ledger, TTLs and code unchanged, with no authorizations or contract events.
 This decision covers no other circuit, deployment, inherited method,
 nested call or cost increase.
 Stock journal SHA-256:
-`aa87da89859113a0c0bf7a1929712d91c07bdfdf46dfb39232fb9325a38fdffd`.
+`347ff0682dba56b8beeebf17973f315554ee296e34237db34aac3fd30fc8b603`.
 
 ## Decision of 17 December 2026: one SAC memory measurement
 
@@ -149,11 +149,11 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 | Proof | `36831e08bda915dceb1f44dd9d687ba9013c3edc34b51f0e4e339f30a9fca999` |
 | Verifier argument XDR | `d282dc877f8559767d5af3890e080f83bb1b1a03c53318134949539010b1ef1b` |
 | SAC argument XDR | `fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f` |
-| Complete ordered role records (compact sorted JSON) | `366546d1bff9981ec5e9125a3864a8f68061bc23910c01d18feba2fd185008f5` |
+| Complete ordered role records (compact sorted JSON) | `8fdd5b2109af9fc4f58688760d127c9912c97a78cb1bc4c564748adb0794e5ac` |
 | Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
 | Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
-| Reviewed graph journal | `2a3c2d1f6fbfa8d4b10b805655c6d7b77c4909c6732b6fa16c346e64f3fd814a` |
-| Graph journal with the child decision recorded | `ee9cfd22fa184b2841e81c20ef3ef5d4311d017e012b7e2a5db6b293f87d1040` |
+| Reviewed graph journal | `858432f47af8389b24443e422a8a9ce1e7fc85a321318087d3b02e6ebdf3754d` |
+| Graph journal with the child decision recorded | `cc3ccef9721688be805cf58e87d9df059deff6a450904bf0ffccc7e1bbb1db09` |
 
 Require successful `Void` transfer and root, unchanged expected signer
 tree, events, storage, TTLs and subsequent balances, and root peaks of
@@ -202,8 +202,9 @@ to earlier releases. The replaced pins are:
   fixed-shape validation compiler change of 23 December refreshed these pins
   and journals again, as did the single storage reads added to the shared
   modules that day. The user approved new pins for the example and package
-  simplifications of 24 December, which refreshed them once more. All bound
-  checks still pass.
+  simplifications of 24 December. The current pins include record key
+  validation and proof-visible storage reads. Both registry journals retain
+  the same measured costs, including every component of the SAC transfer.
 - The standalone UltraHonk module: 97 `EXACT` and four `APPROVED_DIFFERENCE`.
 - The `account` module: 11 `EXACT` and 14 `APPROVED_DIFFERENCE`.
 - The `alloc` module: 222 `EXACT` and 21 `APPROVED_DIFFERENCE`. The user

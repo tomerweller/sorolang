@@ -33,6 +33,13 @@ limits! {
     ROLLBACK: "on_failure rollback" => "host-only; traps abort symbolic execution",
 }
 
+/// Imports that rule out the entire bundle, regardless of its claims.
+pub(crate) fn module_blocker(has_host: impl Fn(&str) -> bool) -> Option<&'static str> {
+    // Sunbeam assumes the searched vector has at most one element.
+    // A witness on another branch cannot detect the paths it drops.
+    has_host(VECTOR_SEARCH.0).then_some(VECTOR_SEARCH.1)
+}
+
 pub(crate) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
 
 pub(crate) fn unsupported_integer(ty: &Type) -> bool {

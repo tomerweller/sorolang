@@ -457,8 +457,102 @@ fn bulk_record_arguments_survive_nested_unpack_and_scratch_reuse() {
         let invalid = env::xdr("000000020000000100000006")
         let bad = ['requested_count': 4, 'detail': ['count': false]]
         assert env::fails(combine(1, a, bad)) == invalid
+        let mixed = ['requested_count': 4, 'detail': ['count': 3, 1: 2]]
+        assert env::fails(combine(1, a, mixed)) == env::xdr("000000020000000800000008")
     }"#;
     assert_eq!(crate::run_tests(&format!("{contract}{test}")).unwrap(), 1);
+}
+
+#[test]
+fn stored_record_fields_survive_scratch_reuse_and_optional_reads() {
+    let contract = r#"contract Rows {
+        local struct Sum { total: u32 }
+        struct Row { requested_count: u32, enabled: bool }
+        persistent left: Row
+        persistent right: Row
+        pub view fn combined() -> u32 {
+            let a = read left else trap
+            let b = read right
+            let total = a.requested_count + (require b else trap).requested_count
+            let result = Sum(total: total)
+            return if a.enabled { result.total } else { 0 }
+        }
+    }"#;
+    let search = contract.replace(
+        "pub view fn combined",
+        "pub fn has(xs: [u32]) -> bool { return 1 in xs } pub view fn combined",
+    );
+    let unused = search.replace("pub fn has", "fn has");
+    for protocol in [28, 30] {
+        for src in [contract, &unused] {
+            let names = imports(&compile(src, protocol).unwrap(), protocol);
+            assert!(names.contains(&"sparse_map_unpack_to_linear_memory"));
+            assert!(names.contains(&"map_get"));
+            assert!(!names.contains(&"vec_first_index_of"));
+        }
+        let names = imports(&compile(&search, protocol).unwrap(), protocol);
+        assert!(names.contains(&"vec_first_index_of"));
+        assert!(!names.contains(&"map_get"));
+    }
+    assert!(
+        crate::emit_certora(&search)
+            .unwrap_err()
+            .contains("vec_first_index_of")
+    );
+    let test = r#"
+    test "stored projections" {
+        let invalid = env::xdr("000000020000000100000006")
+        let unexpected = env::xdr("000000020000000800000008")
+        assert env::fails(combined()) == invalid
+        store('Persistent', 'left', ['requested_count': 3, 'enabled': true])
+        assert env::fails(combined()) == invalid
+        store('Persistent', 'right', ['requested_count': 8, 'enabled': false, 'extra': 1])
+        assert combined() == 11
+        store('Persistent', 'right', ['requested_count': 8])
+        assert env::fails(combined()) == invalid
+        store('Persistent', 'right', ['requested_count': 8, 'enabled': 1])
+        assert env::fails(combined()) == invalid
+        store('Persistent', 'right', ['requested_count': 8, 'enabled': true, [1]: 2])
+        assert env::fails(combined()) == unexpected
+    }"#;
+    for src in [contract, &search] {
+        assert_eq!(crate::run_tests(&format!("{src}{test}")).unwrap(), 1);
+    }
+}
+
+#[test]
+fn unused_record_keys_follow_the_module_protocol() {
+    use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
+
+    let src = "contract C {
+        struct Order { amount: u32 }
+        pub fn accept(order: Order) -> bool { return true }
+    }";
+    for protocol in [27, 28, 30] {
+        let h = Host::test_host_with_recording_footprint();
+        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
+        let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
+        let call = |map| h.call(id, symbol("accept"), h.vec_new_from_slice(&[map]).unwrap());
+        let valid = h
+            .map_put(h.map_new().unwrap(), symbol("amount").into(), 7u32.into())
+            .unwrap();
+        let extra = h
+            .map_put(valid, symbol("extra").into(), true.into())
+            .unwrap();
+        let mixed = h.map_put(valid, 1u32.into(), 2u32.into()).unwrap();
+        assert!(call(valid.into()).is_ok());
+        assert_eq!(call(extra.into()).is_ok(), protocol >= 28);
+        let error = call(mixed.into()).unwrap_err().error;
+        if protocol < 28 {
+            assert!(
+                error.is_type(ScErrorType::Object) && error.is_code(ScErrorCode::UnexpectedSize)
+            );
+        } else {
+            assert!(
+                error.is_type(ScErrorType::Value) && error.is_code(ScErrorCode::UnexpectedType)
+            );
+        }
+    }
 }
 
 #[test]

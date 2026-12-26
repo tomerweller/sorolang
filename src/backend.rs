@@ -61,9 +61,10 @@ enum Conversion {
     SymbolCmp,
     Product,
     Record(usize),
-    UnpackRaw(usize),
     Key(u32),
 }
+
+const WASM_PAGE_BYTES: usize = 64 * 1024;
 
 /// Static linear memory: a scratch buffer at address zero, then longer-lived
 /// buffers, then literals. Low scratch addresses keep pointer constants
@@ -212,7 +213,7 @@ impl Lower<'_> {
                     I::If(BlockType::Empty),
                     I::LocalGet(tmp),
                 ]);
-                self.validate(inner);
+                self.validate_argument(inner);
                 self.push(I::End);
                 return;
             }
@@ -636,6 +637,7 @@ impl Lower<'_> {
                     let i = self.slot();
                     self.locals.insert(LocalId(self.locals.len()), i);
                     self.push(I::LocalSet(i));
+                    self.cache_read(value, i);
                     if let Some((slot, keys, ttl, key)) = renewal {
                         self.extend(Some(&slot.slot), keys, ttl, Some(key))?;
                         body.next();
@@ -659,11 +661,9 @@ impl Lower<'_> {
             self.locals.insert(LocalId(idx), i);
             if f.public {
                 self.push(I::LocalGet(i));
-                if self.bulk_records
-                    && let Some(fields) = self.contract.record(t)
-                {
+                if self.bulk_records && self.contract.record(t).is_some() {
                     self.validate(t);
-                    self.unpack(fields, data::Unpack::Parameter(i));
+                    self.unpack(t, data::Unpack::Parameter(i));
                     self.push(I::Drop);
                 } else {
                     self.validate_argument(t);
@@ -827,6 +827,7 @@ pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
     let mut choices = Choices {
         narrow: false,
         bulk_records: !declared.local_records.is_empty(),
+        cache_reads: false,
     };
     let (mut best, mut cost) = settle(declared, protocol, choices, u64::MAX)?.unwrap();
     let mut contract = declared;
@@ -856,6 +857,8 @@ struct Choices {
     narrow: bool,
     /// Unpack record parameters at entry and reuse their fields.
     bulk_records: bool,
+    /// Reuse host writes to scratch only outside the prover's supported modules.
+    cache_reads: bool,
 }
 
 /// Build aggregates in linear memory or in steps, whichever is cheaper.
@@ -876,24 +879,41 @@ fn settle(
 fn arrange(
     c: &Contract,
     protocol: u32,
-    choices: Choices,
+    mut choices: Choices,
     bulk: bool,
-    limit: u64,
+    mut limit: u64,
 ) -> Result<Option<(Vec<u8>, u64)>> {
     let mut layout = Memory::default();
+    let mut best = None;
     loop {
         // Addresses depend on how much scratch lowering needs. Its size only
         // depends on the program, so the second pass at each setting agrees.
         match emit_module(c, protocol, bulk, choices, layout, limit)? {
-            Emitted::Module(module, cost) => return Ok(Some((module, cost))),
-            Emitted::TooCostly => return Ok(None),
+            Emitted::Module(module, cost, blocked) => {
+                // Certora models map_get but not map unpack's memory writes.
+                // Both optimized import sets must already preclude a bundle.
+                if choices.cache_reads && !blocked {
+                    return Ok(best);
+                }
+                best = Some((module, cost));
+                if choices.cache_reads
+                    || !blocked
+                    || protocol < 28
+                    || !c.storage.values().any(|s| c.record(&s.ty).is_some())
+                {
+                    return Ok(best);
+                }
+                choices.cache_reads = true;
+                limit = cost - 1;
+            }
+            Emitted::TooCostly => return Ok(best),
             Emitted::Needs(memory) => layout = memory,
         }
     }
 }
 
 enum Emitted {
-    Module(Vec<u8>, u64),
+    Module(Vec<u8>, u64, bool),
     /// Costs more than the limit.
     TooCostly,
     /// Assumed the wrong layout; needs this one.
@@ -1144,9 +1164,6 @@ fn emit_module(
             } else {
                 lower.aggregate_body(kind);
             }
-        } else if let Conversion::UnpackRaw(index) = kind {
-            let fields = c.records.values().nth(index).unwrap();
-            lower.unpack(fields, data::Unpack::Raw);
         } else {
             lower.push(I::LocalGet(0));
             lower.convert(kind);
@@ -1304,7 +1321,7 @@ fn emit_module(
     if memory.required {
         let mut section = MemorySection::new();
         section.memory(MemoryType {
-            minimum: memory_bytes.div_ceil(65536).max(1) as u64,
+            minimum: memory_bytes.div_ceil(WASM_PAGE_BYTES).max(1) as u64,
             maximum: None,
             memory64: false,
             shared: false,
@@ -1344,5 +1361,6 @@ fn emit_module(
         name: "contractspecv0".into(),
         data: specs.into(),
     });
-    Ok(Emitted::Module(module.finish(), cost))
+    let blocked = crate::certora::support::module_blocker(|n| ids.contains_key(n)).is_some();
+    Ok(Emitted::Module(module.finish(), cost, blocked))
 }

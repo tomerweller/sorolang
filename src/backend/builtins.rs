@@ -640,52 +640,13 @@ impl Lower<'_> {
                 if self.protocol < 28 {
                     self.host("sparse_map_unpack_to_linear_memory");
                 }
-                let name = a[0].ty.name().unwrap();
-                let index = self
-                    .contract
-                    .records
-                    .keys()
-                    .position(|n| n == name)
-                    .unwrap();
-                self.expr(&a[0])?;
-                let source = match self.ops.last() {
-                    Some(Op::Wasm(I::LocalGet(slot)))
-                        if self.locals.values().any(|i| i == slot)
-                            || self.fields.values().any(|(i, _)| i == slot) =>
-                    {
-                        Some(*slot)
-                    }
-                    _ => None,
-                };
-                let nested = self.contract.records[name]
-                    .iter()
-                    .any(|(_, ty)| self.needs_validator(ty));
-                let simple = self.simple_record(&a[0].ty);
-                self.validate_argument(&a[0].ty);
-                if (nested || simple)
-                    && let Some(slot) = source
-                {
-                    // Nested validators reuse the shared scratch area, and
-                    // map_get validation does not fill it. Re-unpack the
-                    // validated record so cached sibling fields are intact.
-                    self.push(I::LocalGet(slot));
-                    self.ops.push(Op::Convert(Conversion::UnpackRaw(index)));
-                    self.push(I::Drop);
-                }
-                self.push(I::I64Const(2));
-                if let Some(slot) = source {
-                    let mut fields = self.contract.records[name].iter().collect::<Vec<_>>();
-                    fields.sort();
-                    for (i, (field, _)) in fields.into_iter().enumerate() {
-                        let key = (slot, field.clone());
-                        if self.fields.contains_key(&key) {
-                            continue;
-                        }
-                        self.scratch_field(i);
-                        let saved = self.slot();
-                        self.push(I::LocalSet(saved));
-                        self.fields.insert(key, (saved, self.depth));
-                    }
+                self.projection(&a[0], true)?;
+                if let Some(slot) = self.record_source() {
+                    self.validate(&a[0].ty);
+                    self.unpack(&a[0].ty, data::Unpack::Explicit(slot));
+                } else {
+                    self.validate_argument(&a[0].ty);
+                    self.push(I::I64Const(2));
                 }
             }
             B::Decode | B::Fixed => {
