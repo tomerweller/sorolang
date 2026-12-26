@@ -16,6 +16,7 @@ mod translation;
 mod values;
 use observe::observe;
 use report::{CHECKED, INCOMPLETE, NOT_RUN, PARTIAL};
+use values::Seed;
 
 /// Largest case budget accepted by the CLI and [`verify`].
 pub const MAX_CASES: usize = 10_000;
@@ -189,6 +190,7 @@ pub(super) struct Evidence {
     expectation_failed: bool,
     unsupported: BTreeMap<String, String>,
     replay: Option<String>,
+    reference_history: Option<String>,
     witnesses: Vec<(String, Vec<ScVal>)>,
 }
 impl Evidence {
@@ -204,12 +206,7 @@ enum FailureId {
     Expectation(usize, ExpectationFailure),
     Claim(String, ClaimId),
     ViewEffects(String),
-    Differential {
-        method: String,
-        field: &'static str,
-        candidate_success: bool,
-        reference_success: bool,
-    },
+    Differential(Box<explore::Difference>),
     TraceLength,
 }
 
@@ -233,7 +230,8 @@ impl Failure {
             && let Err(candidate) = check()
             && self.id == candidate.id
         {
-            self.message = candidate.message;
+            // The same failure can move to an earlier step in a shorter trace.
+            *self = candidate;
             return true;
         }
         false
@@ -319,8 +317,10 @@ fn example(
         }
         Ok(true)
     };
+    let seed = e.seed;
+    let inputs = |row| Seed::new(seed, row, "property").args(&p.schema, &case.params);
     for row in 0..count {
-        let mut args = values::args(&p.schema, &case.params, e.seed, row)?;
+        let mut args = inputs(row)?;
         match run(&args, e) {
             Ok(false) if property => e.discarded += 1,
             Ok(false) => return Err(format!("{title}: assume requires a parameterized test")),
@@ -339,8 +339,7 @@ fn example(
                 for i in 0..args.len() {
                     for simple in 0..2 {
                         let mut candidate = args.clone();
-                        candidate[i] =
-                            values::args(&p.schema, &case.params, e.seed, simple)?[i].clone();
+                        candidate[i] = inputs(simple)?[i].clone();
                         if failure.accept(|| run(&candidate, &mut Evidence::default())) {
                             args = candidate;
                             break;
@@ -862,7 +861,31 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let mut errors = vec![];
     let audit_lock = Lock::Audit.check(&path.with_extension("audit.lock"), &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);
-    if let Err(msg) = host.run(&suite, text, o) {
+    if let Err(mut msg) = host.run(&suite, text, o) {
+        let companion = path.with_extension("test.soro");
+        if companion.is_symlink() && !companion.exists() {
+            msg += &format!(
+                "\n{}: companion symlink lost its target after input capture; restore the original companion before rerunning.",
+                companion.display()
+            );
+        }
+        if host.evidence.reference_history.is_some()
+            && let Some(reference) = &o.reference
+        {
+            let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+            let profile = match o.mode {
+                Mode::Quick => " --quick",
+                Mode::Default => "",
+                Mode::Deep => " --deep",
+            };
+            msg += &format!(
+                "\nSee reference_history in report.json. Reproduce with:\nsoro verify {}{profile} --protocol {protocol} --seed {} --cases {} --reference {}",
+                quote(source),
+                o.seed,
+                host.evidence.cases,
+                quote(&reference.to_string_lossy())
+            );
+        }
         errors.push(msg);
     }
     // Keep independent proof evidence even if local checks failed.

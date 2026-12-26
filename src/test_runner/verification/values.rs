@@ -1,9 +1,44 @@
 use super::*;
 use num_bigint::BigInt;
 
-// Edge rows are deterministic, followed by seeded full-width and small values.
-pub(super) fn bits(seed: u64, row: usize, column: usize) -> [u8; 32] {
-    Sha256::digest(format!("soro-v1:{seed}:{row}:{column}")).into()
+// Paths contain only fixed labels and delimited decimal indices. In particular,
+// arg:0/field:0 and arg:1 must never draw from the same stream.
+pub(super) struct Seed {
+    row: usize,
+    path: String,
+}
+
+impl Seed {
+    pub(super) fn new(seed: u64, row: usize, domain: &'static str) -> Self {
+        Self {
+            row,
+            path: format!("soro-v2:{seed}:{row}/{domain}"),
+        }
+    }
+
+    pub(super) fn child(&self, kind: &'static str, index: usize) -> Self {
+        Self {
+            row: self.row,
+            path: format!("{}/{kind}:{index}", self.path),
+        }
+    }
+
+    pub(super) fn bits(&self) -> [u8; 32] {
+        Sha256::digest(&self.path).into()
+    }
+
+    pub(super) fn args(
+        &self,
+        c: &crate::ir::Contract,
+        params: &[(String, Type)],
+    ) -> Result<Vec<ScVal>> {
+        let mut remaining = 512usize;
+        params
+            .iter()
+            .enumerate()
+            .map(|(i, (_, ty))| sample(c, ty, self.child("arg", i), i, 0, &mut remaining))
+            .collect()
+    }
 }
 
 pub(super) fn number(t: &Type, n: &BigInt) -> Result<ScVal> {
@@ -43,25 +78,11 @@ pub(super) fn addr(i: u8) -> ContractId {
     contract(bytes)
 }
 
-pub(super) fn args(
-    c: &crate::ir::Contract,
-    params: &[(String, Type)],
-    seed: u64,
-    row: usize,
-) -> Result<Vec<ScVal>> {
-    let mut remaining = 512usize;
-    params
-        .iter()
-        .enumerate()
-        .map(|(i, (_, ty))| sample(c, ty, seed, row, i, 0, &mut remaining))
-        .collect()
-}
 fn sample(
     c: &crate::ir::Contract,
     t: &Type,
-    seed: u64,
-    row: usize,
-    col: usize,
+    seed: Seed,
+    address_slot: usize,
     depth: u8,
     remaining: &mut usize,
 ) -> Result<ScVal> {
@@ -69,17 +90,14 @@ fn sample(
         return Err("generator shape limit".into());
     }
     *remaining -= 1;
-    let bytes = bits(seed, row, col);
-    let mut next = |ty: &Type, i: usize| {
-        sample(
-            c,
-            ty,
-            seed,
-            row,
-            col.wrapping_mul(37).wrapping_add(i + 1),
-            depth + 1,
-            remaining,
-        )
+    let row = seed.row;
+    let bytes = seed.bits();
+    // Row one cycles through four addresses, starting each group of children
+    // one slot after its parent. This boundary pattern never seeds random data.
+    let mut child_slot = address_slot;
+    let mut next = |ty: &Type, kind: &'static str, i: usize| {
+        child_slot += 1;
+        sample(c, ty, seed.child(kind, i), child_slot, depth + 1, remaining)
     };
     if let Some(width) = t.integer_bits() {
         let signed = t.is_signed();
@@ -107,6 +125,14 @@ fn sample(
         1 => 1,
         _ => bytes[1] as usize % 5,
     };
+    // Keep the initial empty/present cases and declaration-order tag sweep.
+    // Later choices use this node's own path, just like collection lengths.
+    let (first, variant) = if row < BOUNDARIES {
+        (row == 0, row)
+    } else {
+        let index = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+        (index.is_multiple_of(2), index)
+    };
     Ok(match t {
         Type::Bool => ScVal::Bool(match row {
             0 => false,
@@ -115,11 +141,11 @@ fn sample(
         }),
         Type::Address | Type::MuxedAddress => address(&addr(match row {
             0 => 1,
-            1 => 1 + (col % 4) as u8,
+            1 => 1 + (address_slot % 4) as u8,
             _ => 1 + bytes[2] % 4,
         })),
         Type::String => ScVal::String(ScString("soro"[..len].try_into().map_err(err)?)),
-        Type::Symbol => symbol(if row == 0 { "A" } else { "token" })?,
+        Type::Symbol => symbol(if first { "A" } else { "token" })?,
         Type::Bytes => ScVal::Bytes(bytes[..len].to_vec().try_into().map_err(err)?),
         Type::Val => ScVal::U32(bytes[1].into()),
         Type::Unit => ScVal::Void,
@@ -131,17 +157,21 @@ fn sample(
                 .map_err(err)?,
         ),
         Type::Optional(ty) => {
-            if row == 0 {
+            if first {
                 ScVal::Void
             } else {
-                next(ty, 0)?
+                next(ty, "some", 0)?
             }
         }
-        Type::Vector(ty) => vector((0..len).map(|i| next(ty, i)).collect::<Result<_>>()?)?,
+        Type::Vector(ty) => vector(
+            (0..len)
+                .map(|i| next(ty, "element", i))
+                .collect::<Result<_>>()?,
+        )?,
         Type::Map(k, v) => {
             let mut pairs = BTreeMap::new();
             for i in 0..len {
-                pairs.insert(next(k, i * 2)?, next(v, i * 2 + 1)?);
+                pairs.insert(next(k, "key", i)?, next(v, "value", i)?);
             }
             ScVal::Map(Some(
                 pairs
@@ -156,7 +186,7 @@ fn sample(
             fields
                 .iter()
                 .enumerate()
-                .map(|(i, x)| next(x, i))
+                .map(|(i, x)| next(x, "tuple", i))
                 .collect::<Result<_>>()?,
         )?,
         Type::Named(t) if let Some(fields) = c.records.get(t) => {
@@ -164,7 +194,7 @@ fn sample(
             for (i, (n, ty)) in fields.iter().enumerate() {
                 entries.push(ScMapEntry {
                     key: symbol(n)?,
-                    val: next(ty, i)?,
+                    val: next(ty, "field", i)?,
                 });
             }
             entries.sort_by(|a, b| a.key.cmp(&b.key));
@@ -174,21 +204,21 @@ fn sample(
             if let Some(tags) = c.enums.get(t)
                 && !tags.is_empty() =>
         {
-            vector(vec![symbol(&tags[row % tags.len()])?])?
+            vector(vec![symbol(&tags[variant % tags.len()])?])?
         }
         Type::Named(t) if let Some(schema) = c.schemas.get(t) => match schema {
             syntax::Schema::Tuple(xs) => vector(
                 xs.iter()
                     .enumerate()
-                    .map(|(i, ty)| next(ty, i))
+                    .map(|(i, ty)| next(ty, "tuple", i))
                     .collect::<Result<_>>()?,
             )?,
-            syntax::Schema::Numeric(xs) if !xs.is_empty() => ScVal::U32(xs[row % xs.len()].1),
+            syntax::Schema::Numeric(xs) if !xs.is_empty() => ScVal::U32(xs[variant % xs.len()].1),
             syntax::Schema::Union(xs) if !xs.is_empty() => {
-                let (tag, fields) = &xs[row % xs.len()];
+                let (tag, fields) = &xs[variant % xs.len()];
                 let mut args = vec![symbol(tag)?];
                 for (i, ty) in fields.iter().enumerate() {
-                    args.push(next(ty, i)?);
+                    args.push(next(ty, "payload", i)?);
                 }
                 vector(args)?
             }
@@ -213,5 +243,82 @@ pub(super) fn literal(v: &ScVal) -> String {
                 .map(|b| format!("{b:02x}"))
                 .collect::<String>()
         ),
+    }
+}
+
+#[test]
+fn nested_paths_have_distinct_repeatable_samples() {
+    // Bytes32 exposes all the sampled bits, even in the single-element row.
+    let c = syntax::parse(
+        "contract Example {
+            struct Item { data: (Bytes32?, [Bytes32], [Bytes32: Bytes32]) }
+            pub fn check_items(item: Item, other: (Bytes32?, [Bytes32], [Bytes32: Bytes32])) {}
+        }",
+        Path::new("."),
+    )
+    .and_then(crate::ir::check)
+    .unwrap()
+    .contract;
+    let params = &c.functions[0].params;
+    let inputs = |seed, row| Seed::new(seed, row, "property").args(&c, params).unwrap();
+    for row in 1..16 {
+        let args = inputs(42, row);
+        assert_eq!(args, inputs(42, row));
+        assert_ne!(args, inputs(43, row));
+        assert_ne!(args, inputs(42, row + 1));
+        let ScVal::Map(Some(record)) = &args[0] else {
+            panic!("expected record");
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        for tuple in [&record[0].val, &args[1]] {
+            let ScVal::Vec(Some(fields)) = tuple else {
+                panic!("expected tuple");
+            };
+            let [optional, ScVal::Vec(Some(items)), ScVal::Map(Some(entries))] = fields.as_slice()
+            else {
+                panic!("expected option, vector and map");
+            };
+            if *optional == ScVal::Void {
+                assert!(row >= BOUNDARIES);
+            } else {
+                assert!(matches!(optional, ScVal::Bytes(_)) && seen.insert(optional));
+            }
+            for item in items.iter() {
+                assert!(seen.insert(item));
+            }
+            for entry in entries.iter() {
+                assert!(seen.insert(&entry.key));
+                assert!(seen.insert(&entry.val));
+            }
+        }
+        if row == 1 {
+            assert_eq!(seen.len(), 8);
+        }
+    }
+}
+
+#[test]
+fn boundary_rows_keep_shared_integers_and_cycling_addresses() {
+    let c = syntax::parse(
+        "contract Example {
+            pub fn f(a: Address, pair: (Address, Address), n: i32, m: i32) {}
+        }",
+        Path::new("."),
+    )
+    .and_then(crate::ir::check)
+    .unwrap()
+    .contract;
+    let boundaries = [0, 1, i32::MAX, i32::MIN, i32::MAX - 1, -1];
+    for (row, n) in boundaries.into_iter().enumerate() {
+        let args = Seed::new(42, row, "property")
+            .args(&c, &c.functions[0].params)
+            .unwrap();
+        assert_eq!(args[2..], [ScVal::I32(n), ScVal::I32(n)]);
+        if row < 2 {
+            assert_eq!(args[0], address(&addr(1)));
+            let pair = if row == 0 { [1, 1] } else { [3, 4] };
+            let expected = pair.map(|i| address(&addr(i)));
+            assert_eq!(args[1], vector(expected.into()).unwrap());
+        }
     }
 }

@@ -41,6 +41,10 @@ Every `verify` mode except `--quick` needs the [Certora toolchain](/verification
 
 In quick mode, increasing `--cases` can add property attempts, but automatic exploration stops at six boundary sequences. Each can call multiple methods. There are no randomized histories, automatic adversarial deployments, mutations or Certora proof checks. Static review and the `.audit.lock` comparison still run.
 
+Boundary cases deliberately repeat values across arguments. For example, the first five `u32` attempts use zero, one, the maximum, zero again and the maximum minus one. Later attempts mix small and full-width values. The first six attempts cycle through enum and union variants in declaration order. Later attempts sample with replacement, so a run can miss variants beyond the sixth. To vary tags, symbols and optional presence independently in quick mode, increase the property budget, for example with `--cases 32`.
+
+The `soro-v2` generator uses the seed, case number and position of each value to sample it. A record field in the first argument and the second argument have separate paths, as do a map entry's key and value. Samples can still coincide. Use the same Soro version when reproducing a run from its seed: earlier versions used a different stream.
+
 ## Start with an example
 
 Save this as `main.soro`, then run `soro test`.
@@ -193,7 +197,11 @@ These advisory results never update source or locks. [Compiler mutation tests](/
 
 `soro test` shrinks a failing property and prints bindings to standard error. Save the values yourself. Only unified `soro verify` writes replay files.
 
-On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and, for transaction histories, removes steps while retaining the failure. Copy the test into the companion **before rerunning**. Keep the failing expectation independent of the implementation. For a differential mismatch involving only storage or an upgrade, add an explicit state assertion or rerun with the reference. Retain the seed, cases, mode, toolchain, sources and comparison files to reproduce the full run.
+On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and removes steps while retaining the failure. Copy the test into the companion **before rerunning**. If verification targeted protocol 28, the replay starts with `protocol 28` even when you selected it on the command line. Keep one protocol directive at the top of the companion.
+
+For a differential mismatch, shrinking keeps the same method and the complete observations from both sides of the failing call, including errors and ledger state before and after the call. This can retain extra setup steps. Soro checks that the generated assertions pass on the reference WASM and fail on the candidate. You can run the test with `soro test` without the reference. The test checks outcomes, authorizations and events throughout the history. A state mismatch adds a [ledger observation](/test-reference/#storage-and-ledger) at the failing step. This catches changes such as a missing deletion, a different expiry ledger or an upgrade to a different WASM, even when both calls return `unit`.
+
+If Soro cannot reproduce the comparison with a test assertion, `report.json` contains `reference_history` with the minimized calls instead of a `counterexample` path. The history alone can pass. Use the `soro verify … --reference …` command in the error to repeat the comparison from the original directory. Keep the toolchain, sources, companion, reference WASM and run settings to reproduce the full run. If the companion linked to a previous counterexample, restore the original companion first: verification clears old output after reading its inputs.
 
 ## Compare implementations and deployment
 

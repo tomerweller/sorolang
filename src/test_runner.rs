@@ -271,6 +271,14 @@ fn fresh() -> Result<Host> {
     h.enable_invocation_metering();
     Ok(h)
 }
+fn auths(entries: &[(ScAddress, SorobanAuthorizedInvocation)]) -> Result<ScVal> {
+    vector(
+        entries
+            .iter()
+            .map(|(a, i)| vector(vec![ScVal::Address(a.clone()), auth_tree(i)?]))
+            .collect::<Result<_>>()?,
+    )
+}
 fn auth_tree(inv: &SorobanAuthorizedInvocation) -> Result<ScVal> {
     let SorobanAuthorizedFunction::ContractFn(call) = &inv.function else {
         return Ok(ScVal::Bytes(
@@ -406,6 +414,7 @@ struct Test<'a> {
     site: usize,
     expectation_failed: Option<ExpectationFailure>,
     calls: Vec<meter::Call>,
+    calls_at_reset: usize,
     #[cfg(test)]
     entries: Option<meter::evidence::Entries>,
     h: Host,
@@ -465,6 +474,7 @@ impl<'a> Test<'a> {
             site: 0,
             expectation_failed: None,
             calls: vec![],
+            calls_at_reset: 0,
             #[cfg(test)]
             entries: None,
             h,

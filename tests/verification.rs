@@ -547,6 +547,12 @@ fn read_replay_companion_before_cleanup_and_reject_dangling_link() {
             .unwrap()
             .contains("regression: wrong")
     );
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("restore the original companion")
+    );
     assert!(!replay.exists());
     assert!(project.verify_error().contains("main.test.soro"));
     assert!(!output.join("report.json").exists());
@@ -1168,6 +1174,33 @@ fn shrink_a_stateful_failure_without_losing_its_setup() {
 }
 
 #[test]
+fn replay_companions_keep_the_protocol_override_for_properties_and_native_claims() {
+    let native = "contract Example {
+        spec { value(n) { ensures result != n } }
+        pub fn value(n: u32) -> u32 { return n }
+    }";
+    for (source, companion, failure) in [
+        (
+            ID,
+            r#"test "wrong" (n: u32) { assert value(n) != n }"#,
+            "assertion failed",
+        ),
+        (native, "", "violated ensures"),
+    ] {
+        let p = Project::new("replay-protocol", source);
+        let path = p.0.join("main.test.soro");
+        fs::write(&path, companion).unwrap();
+        let report = p.check(&["--protocol", "28"], false);
+        let test =
+            fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+        assert!(test.starts_with("protocol 28\ntest "), "{test}");
+        fs::write(path, test).unwrap();
+        let error = soro::run_test_file(&p.0.join("main.soro")).unwrap_err();
+        assert!(error.contains(failure), "{error}");
+    }
+}
+
+#[test]
 fn quick_checks_only_the_static_baseline() {
     let p = Project::new("audit", ID);
     fs::write(p.0.join("main.spec.lock"), "not a valid proof").unwrap();
@@ -1176,6 +1209,70 @@ fn quick_checks_only_the_static_baseline() {
     fs::write(p.0.join("main.audit.lock"), "out of date").unwrap();
     let report = p.check(&[], false);
     assert_eq!(report["audit_lock"], "changed");
+}
+
+#[test]
+fn generated_record_fields_vary_independently_of_later_arguments() {
+    let source = "contract Example {
+        struct Item { amount: u32 }
+        pub fn amount(item: Item) -> u32 { return item.amount }
+    }";
+    let p = Project::new("record-property", source);
+    let companion = p.0.join("main.test.soro");
+    let property = r#"test "independent" (item: Item, other: u32) {
+        assert amount(item) == other
+    }"#;
+    fs::write(&companion, property).unwrap();
+
+    // The first five unsigned rows deliberately use the same boundary everywhere.
+    assert_eq!(
+        p.check(&["--cases", "5"], true)["runs"]["property_cases"],
+        5
+    );
+    let options = ["--seed", "42", "--cases", "32"];
+    let report = p.check(&options, false);
+    let error = report["errors"][0].as_str().unwrap();
+    assert!(
+        error.contains("seed 42 case ") && error.contains("@amount returned"),
+        "{error}"
+    );
+    assert_eq!(p.check(&options, false)["errors"], report["errors"]);
+    assert!(p.replay(source).contains("@amount returned"));
+
+    fs::write(&companion, property.replace("== other", "== item.amount")).unwrap();
+    assert_eq!(p.check(&options, true)["runs"]["property_cases"], 32);
+}
+
+#[test]
+fn generated_choices_and_collection_lengths_can_differ() {
+    let source = "contract Example {
+        enum Color { Red, Blue }
+        enum Code: u32 { Low = 1, High = 42 }
+        union Change { Clear, Set(u32) }
+        pub fn ping() {}
+    }";
+    for (ty, equality) in [
+        ("Symbol", "a == b"),
+        ("u32?", "(a == unit) == (b == unit)"),
+        ("Color", "a == b"),
+        ("Code", "a == b"),
+        ("Change", "get(a, 0) == get(b, 0)"),
+        ("[u32]", "len(a) == len(b)"),
+        ("[Symbol: u32]", "len(a) == len(b)"),
+        ("Bytes", "len(a) == len(b)"),
+        ("String", "a == b"),
+    ] {
+        let property = format!(r#"test "equal" (a: {ty}, b: {ty}) {{ assert {equality} }}"#);
+        let error = soro::run_tests(&format!("{source}\n{property}")).expect_err(&property);
+        assert!(
+            error.contains(" returned ") && error.contains(", expected "),
+            "{property}: {error}"
+        );
+    }
+    // Choosing one symbol per row collapsed every nonempty map to a single key.
+    let property = r#"test "singleton" (m: [Symbol: u32]) { assert len(m) <= 1 }"#;
+    let error = soro::run_tests(&format!("{source}\n{property}")).unwrap_err();
+    assert!(error.contains("assertion failed: Bool(false)"), "{error}");
 }
 
 #[test]
@@ -1526,6 +1623,54 @@ fn differential_shrinking_cannot_reverse_which_contract_rejects() {
 }
 
 #[test]
+fn differential_shrinking_preserves_the_original_deletion_and_rejection() {
+    let reference = "contract Example {
+        errors { Denied = 7 }
+        temporary flag: Unit
+        persistent other: u32
+        pub fn setup() { write flag = unit }
+        pub fn change() {}
+    }";
+    for (original, unrelated, field) in [
+        (
+            "if exists flag { delete flag }",
+            "else { write other = 1 }",
+            "storage",
+        ),
+        (
+            "check !exists flag else Denied",
+            "; check false else trap",
+            "success",
+        ),
+    ] {
+        let change =
+            |body: &str| reference.replace("change() {}", &format!("change() {{ {body} }}"));
+        let source = change(&format!("{original} {unrelated}"));
+        let p = Project::new("replay-original", &source);
+        fs::write(
+            p.0.join("reference.wasm"),
+            soro::compile(reference).unwrap(),
+        )
+        .unwrap();
+        let report = p.check(&["--reference", "reference.wasm"], false);
+        let error = report["errors"][0].as_str().unwrap();
+        assert!(
+            error.contains(&format!("change at step 2: {field}")),
+            "{error}"
+        );
+        if field == "success" {
+            assert!(error.contains("Error(Contract(7))"), "{error}");
+        }
+        let test =
+            fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+        assert!(test.contains("'setup'"));
+        // Repairing only the other branch must leave the saved failure intact.
+        assert_eq!(p.replay(&source), p.replay(&change(original)));
+        soro::run_tests(&format!("{reference}\n{test}")).unwrap();
+    }
+}
+
+#[test]
 fn reference_upload_error_does_not_publish_a_candidate_only_replay() {
     let p = Project::new("reference-upload", ID);
     fs::write(p.0.join("reference.wasm"), b"\0asm\x01\0\0\0").unwrap();
@@ -1605,6 +1750,215 @@ fn differential_replay_checks_constructor_rejection_and_events() {
         .unwrap();
         soro::run_tests(&format!("{reference}\n{test}")).unwrap();
     }
+}
+
+#[test]
+fn differential_replay_checks_the_reference_ledger_without_the_reference_wasm() {
+    let deletion = "contract Example {
+        temporary flag: Unit
+        pub fn unrelated() {}
+        pub fn set() { write flag = unit }
+        pub fn clear() { delete flag }
+    }";
+    let retained = deletion.replace("delete flag", "");
+    for (reference, candidate, mismatch) in [
+        (
+            "contract Example { instance n: u32 init() { write n = 7 } pub fn unrelated() {} }",
+            "contract Example { instance n: u32 init() { write n = 8 } pub fn unrelated() {} }",
+            "__constructor at step 0: storage",
+        ),
+        (
+            "contract Example { persistent n[a: Address]: u32 key ['N', a]
+                pub fn put(a: Address) { auth a; write n[a] = 7 } }",
+            "contract Example { persistent n[a: Address]: u32 key ['N', a]
+                pub fn put(a: Address) { auth a; write n[a] = 8 } }",
+            "put at step 1: storage",
+        ),
+        (deletion, &retained, "clear at step 2: storage"),
+        (&retained, deletion, "clear at step 2: storage"),
+        (
+            "contract Example { persistent n: u32 pub fn touch() { write n = 1 } }",
+            "contract Example { persistent n: u32 pub view fn touch() {} }",
+            "touch at step 1: storage",
+        ),
+        (
+            "contract Example { persistent n: u32
+                pub fn put() { write n = 1; extend n to 9000 threshold 5000 } }",
+            "contract Example { persistent n: u32
+                pub fn put() { write n = 1; extend n to 8000 threshold 5000 } }",
+            "put at step 1: storage",
+        ),
+        (
+            "contract Example { pub fn renew() { extend instance to 9000 threshold 5000 } }",
+            "contract Example { pub fn renew() { extend instance to 8000 threshold 5000 } }",
+            "renew at step 1: code",
+        ),
+    ] {
+        let project = Project::new("replay-ledger", candidate);
+        let wasm = project.0.join("reference.wasm");
+        fs::write(&wasm, soro::compile(reference).unwrap()).unwrap();
+        let report = project.check(&["--reference", "reference.wasm"], false);
+        assert!(
+            report["errors"][0].as_str().unwrap().contains(mismatch),
+            "{report}"
+        );
+        fs::remove_file(wasm).unwrap();
+        let path = project.0.join("main.soro");
+        let test =
+            fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+        assert!(!test.contains("unrelated"));
+        assert_eq!(test.matches("assert env::observed(").count(), 1, "{test}");
+        let calls = 1 + test.matches("assert env::try_call(").count();
+        assert_eq!(test.matches("assert auths ==").count(), calls);
+        assert_eq!(test.matches("assert events ==").count(), calls);
+        let field = mismatch.split_once(": ").unwrap().1;
+        assert!(
+            test.contains(&format!("assert env::observed('{field}')")),
+            "{test}"
+        );
+        fs::write(path.with_extension("test.soro"), test).unwrap();
+        let error = soro::run_test_file(&path).unwrap_err();
+        assert!(error.contains("@env::observed returned"), "{error}");
+        fs::write(&path, reference).unwrap();
+        assert_eq!(soro::run_test_file(&path).unwrap(), 1);
+    }
+}
+
+#[test]
+fn incompatible_outcome_types_replay_with_exact_host_equality() {
+    let source = "contract Example {
+        pub fn unrelated() {}
+        pub fn read_n() -> u32 { return 1 }
+    }";
+    let reference = source.replace("u32 { return 1", "u64 { return 1u64");
+    let project = Project::new("replay-history", source);
+    let wasm = "reader's reference.wasm";
+    fs::write(project.0.join(wasm), soro::compile(&reference).unwrap()).unwrap();
+    let report = project.check(
+        &["--seed", "42", "--cases", "3", "--reference", wasm],
+        false,
+    );
+    assert!(report.get("reference_history").is_none());
+    let message = report["errors"][0].as_str().unwrap();
+    assert!(message.contains("read_n at step 1: outcome"), "{message}");
+    let test =
+        fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+    assert!(test.contains("env::same_value") && !test.contains("unrelated"));
+    let error = project.replay(source);
+    assert!(error.contains("assertion failed: Bool(false)"), "{error}");
+    soro::run_tests(&format!("{reference}\n{test}")).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_history() {
+    let source = r#"contract Example {
+        use "./settings"
+        pub fn unrelated() {}
+        pub fn value() -> u32 { return BASE }
+    }"#;
+    let p = Project::new("replay-missing-import", source);
+    let reference = source.replace(r#"use "./settings""#, "const BASE = 2");
+    let wasm = "reader's reference.wasm";
+    fs::write(
+        p.0.join(wasm),
+        soro::compile_for_protocol(&reference, 28).unwrap(),
+    )
+    .unwrap();
+    // The compiler can read the import, but clearing the previous run removes
+    // its target before the generated test is parsed.
+    let settings = p.0.join("settings.soro");
+    let replay =
+        p.0.join("target/verification/Example/counterexample.test.soro");
+    let contents = "const BASE = 1\n";
+    fs::create_dir_all(replay.parent().unwrap()).unwrap();
+    fs::write(&replay, contents).unwrap();
+    std::os::unix::fs::symlink(&replay, &settings).unwrap();
+    let report = p.check(
+        &[
+            "--seed",
+            "42",
+            "--cases",
+            "3",
+            "--protocol",
+            "28",
+            "--reference",
+            wasm,
+        ],
+        false,
+    );
+    let history = report["reference_history"].as_str().unwrap();
+    assert!(history.contains("'value'") && !history.contains("unrelated"));
+    assert!(report.get("counterexample").is_none() && !replay.exists());
+    let message = report["errors"][0].as_str().unwrap();
+    assert!(
+        message.contains("requires the reference") && message.contains("cannot resolve"),
+        "{message}"
+    );
+    let command = message.lines().last().unwrap();
+    assert!(
+        command.contains("--quick --protocol 28 --seed 42 --cases 3"),
+        "{command}"
+    );
+
+    // Restore the original input and run the exact command from the report.
+    fs::remove_file(&settings).unwrap();
+    fs::write(settings, contents).unwrap();
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_soro"))
+        .parent()
+        .unwrap();
+    let result = Command::new("/bin/sh")
+        .current_dir(&p.0)
+        .env("PATH", bin)
+        .args(["-c", command])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let mismatch = "differential mismatch: value at step 1: outcome U32(1) vs U32(2)";
+    assert!(message.contains(mismatch), "{message}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains(mismatch),
+        "{result:?}"
+    );
+    assert!(
+        fs::read_to_string(replay)
+            .unwrap()
+            .starts_with("protocol 28\ntest ")
+    );
+}
+
+#[test]
+fn observations_include_the_upgrade_target_and_both_ledger_boundaries() {
+    let project = Project::new(
+        "observed-upgrade",
+        r#"contract Example {
+        pub fn replace(hash: Bytes32) { upgrade hash }
+    }
+    test "upgrade" {
+        let hash = env::wasm_hash("next.soro")
+        assert env::init() == unit
+        assert env::observed('upgrade') == unit
+        let storage = env::observed('storage')
+        let code = env::observed('code')
+        assert replace(hash) == unit
+        assert env::observed('before') == storage
+        assert env::observed('before_code') == code
+        assert env::observed('upgrade') == hash
+    }"#,
+    );
+    fs::write(project.0.join("next.soro"), ID).unwrap();
+    assert_eq!(
+        soro::run_test_file(&project.0.join("main.soro")).unwrap(),
+        1
+    );
+    let reset = r#"test "reset" {
+        assert env::init() == unit
+        assert env::observed('deployment')
+        env::reset()
+        _ = env::observed('storage')
+    }"#;
+    let error = soro::run_tests(&format!("{ID}\n{reset}")).unwrap_err();
+    assert!(error.contains("no recorded invocation"), "{error}");
 }
 
 #[test]

@@ -677,12 +677,7 @@ impl Test<'_> {
                         .any(|event| event.to_string().contains(&needle)),
                 ))
             }
-            ("auths", []) => vector(
-                self.auth
-                    .iter()
-                    .map(|(a, i)| vector(vec![Address(a.clone()), auth_tree(i)?]))
-                    .collect::<Result<_>>()?,
-            ),
+            ("auths", []) => auths(&self.auth),
             (helper::ttl_limits, [U32(p), U32(t), U32(max)]) => {
                 h.with_mut_ledger_info(|li| {
                     li.min_persistent_entry_ttl = *p;
@@ -700,6 +695,10 @@ impl Test<'_> {
                     h.get_ledger_sequence().map_err(err)?.into(),
                 )))
             }
+            (helper::observed, [Symbol(field)]) => self.calls[self.calls_at_reset..]
+                .last()
+                .ok_or("no recorded invocation")?
+                .observed(&field.to_utf8_string_lossy()),
             (helper::resources, [Symbol(field)]) => {
                 let r = self.resources.as_ref().ok_or("no metered invocation")?;
                 Ok(U32(match field.to_utf8_string_lossy().as_str() {
@@ -718,6 +717,7 @@ impl Test<'_> {
                 self.deployed = false;
                 self.events.clear();
                 self.auth.clear();
+                self.calls_at_reset = self.calls.len();
                 self.mocks.clear();
                 self.resources = None;
                 Ok(Void)
