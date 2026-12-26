@@ -297,113 +297,24 @@ impl Expr {
         Self { at, kind }
     }
 
-    pub fn try_visit_children<E>(
-        &self,
-        f: &mut impl FnMut(&Expr) -> std::result::Result<(), E>,
-    ) -> std::result::Result<(), E> {
-        use ExprKind::*;
-        match &self.kind {
-            Bool(_) | Int(_) | Symbol(_) | Str(_) | Ident(_) | None(_) | Spread(_) | Fail(_)
-            | MockAuth | DenyAuth => Ok(()),
-            Unary { operand: a, .. }
-            | Cast { expr: a, .. }
-            | FieldArg { value: a, .. }
-            | Demand { value: a, .. }
-            | Upgrade(a)
-            | TestLet { value: a, .. }
-            | Assume(a)
-            | Discard(a)
-            | Assert(a)
-            | Do(a) => f(a),
-            Binary {
-                left: a, right: b, ..
-            }
-            | Default {
-                value: a,
-                fallback: b,
-            }
-            | Bind {
-                value: a, body: b, ..
-            } => {
-                f(a)?;
-                f(b)
-            }
-            If {
-                cond,
-                then_expr,
-                else_expr,
-            } => {
-                f(cond)?;
-                f(then_expr)?;
-                f(else_expr)
-            }
-            Call { args, .. }
-            | NamespacedCall { args, .. }
-            | ModuleCall { args, .. }
-            | AuthArgs { args, .. }
-            | Tuple(args)
-            | Vec { items: args, .. }
-            | StorageExists(StorageTarget { keys: args, .. })
-            | Inspect { indices: args, .. } => args.iter().try_for_each(f),
-            Map { entries, .. } => entries.iter().try_for_each(|(k, v)| {
-                f(k)?;
-                f(v)
-            }),
-            InterfaceCall { target, args, .. } | Authorize { target, args, .. } => {
-                f(target)?;
-                args.iter().try_for_each(f)
-            }
-            MockCall {
-                target,
+    /// Call an `env::` test helper.
+    fn env(at: usize, helper: &str, args: Vec<Expr>) -> Self {
+        Self::new(
+            at,
+            ExprKind::NamespacedCall {
+                ns: Namespace::Env,
+                name: helper.into(),
                 args,
-                response,
-                ..
-            } => {
-                f(target)?;
-                args.iter().try_for_each(&mut *f)?;
-                f(response)
-            }
-            Member { base, args, .. } => {
-                f(base)?;
-                if let Some(args) = args {
-                    args.iter().try_for_each(f)?;
-                }
-                Ok(())
-            }
-            Index { base, indices } => {
-                f(base)?;
-                indices.iter().try_for_each(f)
-            }
-            StorageRead { target, mode } => {
-                target.keys.iter().try_for_each(&mut *f)?;
-                if let ReadMode::Default(fallback) = mode {
-                    f(fallback)?;
-                }
-                Ok(())
-            }
-            Match { scrutinee, arms } => {
-                f(scrutinee)?;
-                arms.iter().try_for_each(|arm| f(&arm.body))
-            }
-            Setup { indices, value, .. } => {
-                indices.iter().try_for_each(&mut *f)?;
-                f(value)
-            }
-            For { count, body, .. } => {
-                f(count)?;
-                body.iter().try_for_each(f)
-            }
-        }
+            },
+        )
     }
 
-    pub fn try_visit_children_mut<E>(
-        &mut self,
-        f: &mut impl FnMut(&mut Expr) -> std::result::Result<(), E>,
-    ) -> std::result::Result<(), E> {
+    /// Direct subexpressions in source order.
+    pub fn children_mut(&mut self) -> Vec<&mut Expr> {
         use ExprKind::*;
         match &mut self.kind {
             Bool(_) | Int(_) | Symbol(_) | Str(_) | Ident(_) | None(_) | Spread(_) | Fail(_)
-            | MockAuth | DenyAuth => Ok(()),
+            | MockAuth | DenyAuth => vec![],
             Unary { operand: a, .. }
             | Cast { expr: a, .. }
             | FieldArg { value: a, .. }
@@ -413,7 +324,7 @@ impl Expr {
             | Assume(a)
             | Discard(a)
             | Assert(a)
-            | Do(a) => f(a),
+            | Do(a) => vec![a],
             Binary {
                 left: a, right: b, ..
             }
@@ -423,19 +334,12 @@ impl Expr {
             }
             | Bind {
                 value: a, body: b, ..
-            } => {
-                f(a)?;
-                f(b)
-            }
+            } => vec![a, b],
             If {
                 cond,
                 then_expr,
                 else_expr,
-            } => {
-                f(cond)?;
-                f(then_expr)?;
-                f(else_expr)
-            }
+            } => vec![cond, then_expr, else_expr],
             Call { args, .. }
             | NamespacedCall { args, .. }
             | ModuleCall { args, .. }
@@ -443,55 +347,46 @@ impl Expr {
             | Tuple(args)
             | Vec { items: args, .. }
             | StorageExists(StorageTarget { keys: args, .. })
-            | Inspect { indices: args, .. } => args.iter_mut().try_for_each(f),
-            Map { entries, .. } => entries.iter_mut().try_for_each(|(k, v)| {
-                f(k)?;
-                f(v)
-            }),
-            InterfaceCall { target, args, .. } | Authorize { target, args, .. } => {
-                f(target)?;
-                args.iter_mut().try_for_each(f)
+            | Inspect { indices: args, .. } => args.iter_mut().collect(),
+            Map { entries, .. } => entries.iter_mut().flat_map(|(k, v)| [k, v]).collect(),
+            InterfaceCall {
+                target: a, args, ..
             }
+            | Authorize {
+                target: a, args, ..
+            }
+            | Index {
+                base: a,
+                indices: args,
+            }
+            | For {
+                count: a,
+                body: args,
+                ..
+            } => std::iter::once(&mut **a).chain(args).collect(),
+            Member { base, args, .. } => std::iter::once(&mut **base)
+                .chain(args.iter_mut().flatten())
+                .collect(),
             MockCall {
                 target,
                 args,
                 response,
                 ..
-            } => {
-                f(target)?;
-                args.iter_mut().try_for_each(&mut *f)?;
-                f(response)
-            }
-            Member { base, args, .. } => {
-                f(base)?;
-                if let Some(args) = args {
-                    args.iter_mut().try_for_each(f)?;
-                }
-                Ok(())
-            }
-            Index { base, indices } => {
-                f(base)?;
-                indices.iter_mut().try_for_each(f)
-            }
+            } => std::iter::once(&mut **target)
+                .chain(args)
+                .chain([&mut **response])
+                .collect(),
+            Setup { indices, value, .. } => indices.iter_mut().chain([&mut **value]).collect(),
             StorageRead { target, mode } => {
-                target.keys.iter_mut().try_for_each(&mut *f)?;
-                if let ReadMode::Default(fallback) = mode {
-                    f(fallback)?;
-                }
-                Ok(())
+                let fallback = match mode {
+                    ReadMode::Default(fallback) => Some(&mut **fallback),
+                    _ => Option::None,
+                };
+                target.keys.iter_mut().chain(fallback).collect()
             }
-            Match { scrutinee, arms } => {
-                f(scrutinee)?;
-                arms.iter_mut().try_for_each(|arm| f(&mut arm.body))
-            }
-            Setup { indices, value, .. } => {
-                indices.iter_mut().try_for_each(&mut *f)?;
-                f(value)
-            }
-            For { count, body, .. } => {
-                f(count)?;
-                body.iter_mut().try_for_each(f)
-            }
+            Match { scrutinee, arms } => std::iter::once(&mut **scrutinee)
+                .chain(arms.iter_mut().map(|arm| &mut arm.body))
+                .collect(),
         }
     }
 }

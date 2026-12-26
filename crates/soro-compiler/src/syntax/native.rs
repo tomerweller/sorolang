@@ -78,14 +78,7 @@ impl Parser<'_> {
         if self.eat("with") {
             args.push(self.expr(5)?);
         }
-        Ok(Expr::new(
-            at,
-            ExprKind::NamespacedCall {
-                ns: Namespace::Env,
-                name: test_helpers::helper::auth.into(),
-                args,
-            },
-        ))
+        Ok(Expr::env(at, test_helpers::helper::auth, args))
     }
 
     pub(super) fn test_value(&mut self) -> Result<Expr> {
@@ -162,22 +155,8 @@ impl Parser<'_> {
                 at,
                 ExprKind::Binary {
                     op: BinaryOp::Eq,
-                    left: Box::new(Expr::new(
-                        at,
-                        ExprKind::NamespacedCall {
-                            ns: Namespace::Env,
-                            name: test_helpers::helper::fails.into(),
-                            args: vec![value],
-                        },
-                    )),
-                    right: Box::new(Expr::new(
-                        at,
-                        ExprKind::NamespacedCall {
-                            ns: Namespace::Env,
-                            name: test_helpers::helper::error.into(),
-                            args: vec![expected],
-                        },
-                    )),
+                    left: Box::new(Expr::env(at, test_helpers::helper::fails, vec![value])),
+                    right: Box::new(Expr::env(at, test_helpers::helper::error, vec![expected])),
                 },
             );
         }
@@ -208,13 +187,8 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
                 let indices = std::mem::take(indices);
                 e.kind = ExprKind::Inspect { slot, indices };
             } else if indices.len() == 1 {
-                let target = std::mem::replace(base.as_mut(), Expr::new(e.at, ExprKind::MockAuth));
-                let index = indices.remove(0);
-                e.kind = ExprKind::NamespacedCall {
-                    ns: Namespace::Env,
-                    name: test_helpers::helper::get.into(),
-                    args: vec![target, index],
-                };
+                let args = vec![Expr::clone(base), indices.remove(0)];
+                *e = Expr::env(e.at, test_helpers::helper::get, args);
             }
         }
         ExprKind::Call {
@@ -222,13 +196,8 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
             scope: CallScope::Local,
             args,
         } if test_helpers::is_test_helper(name) && !public_method(name) => {
-            let name = std::mem::take(name);
             let args = std::mem::take(args);
-            e.kind = ExprKind::NamespacedCall {
-                ns: Namespace::Env,
-                name,
-                args,
-            };
+            *e = Expr::env(e.at, name, args);
         }
         _ => (),
     }
@@ -280,10 +249,9 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
         }
         _ => (),
     }
-    let _ = e.try_visit_children_mut(&mut |child| {
+    for child in e.children_mut() {
         resolve_test(child, c);
-        Ok::<(), ()>(())
-    });
+    }
     match &mut e.kind {
         ExprKind::None(_) => e.kind = ExprKind::Ident("unit".into()),
         ExprKind::Call {
@@ -303,12 +271,9 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
             && matches!(&a1.kind, ExprKind::FieldArg { name, .. } if name == "timestamp") =>
         {
             for arg in args.iter_mut() {
-                let ExprKind::FieldArg { value, .. } =
-                    std::mem::replace(&mut arg.kind, ExprKind::MockAuth)
-                else {
-                    unreachable!()
-                };
-                *arg = *value;
+                if let ExprKind::FieldArg { value, .. } = &arg.kind {
+                    *arg = Expr::clone(value);
+                }
             }
             context(&mut args[1], &Type::U64);
         }

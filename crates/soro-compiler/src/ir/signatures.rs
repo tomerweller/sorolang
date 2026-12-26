@@ -12,35 +12,9 @@ macro_rules! operations {
                     Self::Bind(_) => "bind:",
                 }
             }
-            pub fn parse_call(name: &str) -> Option<Self> {
-                if name.contains("::") {
-                    return None;
-                }
-                Self::ALL
-                    .iter()
-                    .find_map(|&(raw, op)| (raw.strip_prefix('@') == Some(name)).then_some(op))
-            }
-            pub fn parse_ns(ns: crate::syntax::Namespace, name: &str) -> Option<Self> {
-                use crate::syntax::Namespace::*;
-                Some(match (ns, name) {
-                    (Host, "deploy") => Self::Deploy,
-                    (Interop, "authorize_calls") => Self::AuthorizeCalls,
-                    (Interop, "from_xdr") => Self::FromXdr,
-                    (Interop, "invoke") => Self::Invoke,
-                    (Interop, "to_xdr") => Self::ToXdr,
-                    (Interop, "values") => Self::Values,
-                    (Interop, "void_val") => Self::VoidVal,
-                    _ => return None,
-                })
-            }
-            pub fn parse_ident(name: &str) -> Option<Self> {
+            pub fn parse(name: &str) -> Option<Self> {
                 Some(match name {
-                    "ledger_timestamp" => Self::Timestamp,
-                    "network_id" => Self::Network,
-                    "unit" => Self::Unit,
-                    "self" => Self::SelfAddress,
-                    "ledger_sequence" => Self::LedgerSequence,
-                    "max_live_until_ledger" => Self::MaxLiveUntilLedger,
+                    $($name => Self::$variant,)*
                     _ => return None,
                 })
             }

@@ -9,16 +9,15 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
                 op: UnaryOp::Neg,
                 operand,
             } if want.is_signed()
-                && matches!(&operand.kind, ExprKind::Int(IntLit { suffix: None, .. })) =>
+                && let ExprKind::Int(IntLit {
+                    digits,
+                    suffix: None,
+                }) = &operand.kind =>
             {
-                let ExprKind::Int(mut lit) =
-                    std::mem::replace(&mut operand.kind, ExprKind::Bool(false))
-                else {
-                    unreachable!()
-                };
-                lit.digits.insert(0, '-');
-                lit.suffix = Some(want.clone());
-                e.kind = ExprKind::Int(lit);
+                e.kind = ExprKind::Int(IntLit {
+                    digits: format!("-{digits}"),
+                    suffix: Some(want.clone()),
+                });
                 return;
             }
             ExprKind::Int(lit) if lit.suffix.is_none() => {
@@ -105,16 +104,14 @@ impl Checker<'_> {
         &mut self,
         at: usize,
         method: &str,
-        target: &mut syntax::Expr,
-        args: &mut Vec<syntax::Expr>,
+        target: &syntax::Expr,
+        args: &[syntax::Expr],
     ) -> Result<Expr> {
         let iface = self
             .c
             .interfaces
             .get(method)
             .ok_or_else(|| (at, format!("unknown interface method {method}")))?;
-        let target = std::mem::replace(target, syntax::Expr::new(at, ExprKind::Bool(false)));
-        let args = std::mem::take(args);
         let field = |name: &str, value: syntax::Expr| {
             syntax::Expr::new(
                 at,
@@ -147,7 +144,7 @@ impl Checker<'_> {
         let context = call(
             "ContractContext",
             vec![
-                field("contract", target),
+                field("contract", target.clone()),
                 field(
                     "fn_name",
                     syntax::Expr::new(at, ExprKind::Symbol(iface.name.clone())),
@@ -158,7 +155,7 @@ impl Checker<'_> {
                         at,
                         ExprKind::AuthArgs {
                             method: method.into(),
-                            args,
+                            args: args.to_vec(),
                         },
                     ),
                 ),
@@ -340,28 +337,30 @@ impl Checker<'_> {
         Ok(Expr::new(at, Kind::Builtin(op), ty.clone(), vec![operand]))
     }
 
-    pub(super) fn check_default_or_demand(
+    pub(super) fn check_default(
         &mut self,
         at: usize,
         source: &mut syntax::Expr,
-        fallback: Option<&mut syntax::Expr>,
-        failure: Option<&str>,
+        fallback: &mut syntax::Expr,
     ) -> Result<Expr> {
         let (op, t, mut args) = self.optional_or_lookup(source, at)?;
-        if let Some(error) = failure {
-            if op == Op::OrElse && error == "trap" {
-                self.effects.insert(Effect::Trap(Trap::Unwrap));
-                return Ok(Expr::new(at, Kind::Builtin(Op::Unwrap), t, args));
-            }
-            args.push(Expr::new(
-                at,
-                Kind::Fail(self.error(error, at)?),
-                t.clone(),
-                vec![],
-            ));
-        } else {
-            args.push(self.typed(fallback.unwrap(), &t)?);
+        args.push(self.typed(fallback, &t)?);
+        Ok(Expr::new(at, Kind::Builtin(op), t, args))
+    }
+
+    pub(super) fn check_demand(
+        &mut self,
+        at: usize,
+        source: &mut syntax::Expr,
+        error: &str,
+    ) -> Result<Expr> {
+        let (op, t, mut args) = self.optional_or_lookup(source, at)?;
+        if op == Op::OrElse && error == "trap" {
+            self.effects.insert(Effect::Trap(Trap::Unwrap));
+            return Ok(Expr::new(at, Kind::Builtin(Op::Unwrap), t, args));
         }
+        let failure = Kind::Fail(self.error(error, at)?);
+        args.push(Expr::new(at, failure, t.clone(), vec![]));
         Ok(Expr::new(at, Kind::Builtin(op), t, args))
     }
 

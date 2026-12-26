@@ -5,13 +5,15 @@ const MAX_DEPTH: usize = 64;
 // A chain of binary operators or projections grows the tree without
 // recursing in the parser. Check the composed tree before handing it to
 // recursive consumers (including Clone and Drop).
-fn check_depth(e: &Expr, remaining: usize) -> Result<()> {
-    e.try_visit_children(&mut |child| {
+fn check_depth(e: &mut Expr, remaining: usize) -> Result<()> {
+    let at = e.at;
+    for child in e.children_mut() {
         if remaining == 0 {
-            return Err((e.at, "expression too deeply nested".into()));
+            return Err((at, "expression too deeply nested".into()));
         }
-        check_depth(child, remaining - 1)
-    })
+        check_depth(child, remaining - 1)?;
+    }
+    Ok(())
 }
 
 impl Parser<'_> {
@@ -83,14 +85,7 @@ impl Parser<'_> {
                 let method = self.ident()?;
                 let mut args = vec![Expr::new(at, ExprKind::Symbol(method))];
                 args.extend(self.args()?);
-                Expr::new(
-                    at,
-                    ExprKind::NamespacedCall {
-                        ns: Namespace::Env,
-                        name: test_helpers::helper::try_call.into(),
-                        args,
-                    },
-                )
+                Expr::env(at, test_helpers::helper::try_call, args)
             } else if matches!(self.token(), "call" | "try") {
                 let try_call = self.eat("try");
                 self.need("call")?;
@@ -119,8 +114,7 @@ impl Parser<'_> {
                 let ns = match self.ident()?.as_str() {
                     "env" => Namespace::Env,
                     "host" => Namespace::Host,
-                    "interop" => Namespace::Interop,
-                    _ => unreachable!(),
+                    _ => Namespace::Interop,
                 };
                 self.need(":")?;
                 self.need(":")?;
@@ -332,28 +326,17 @@ impl Parser<'_> {
         let mut compared = false;
         loop {
             if self.token() == "[" && !self.newline() {
-                let mut indices = self.indices()?;
+                let indices = self.indices()?;
                 if indices.len() != 1 {
                     return Err((at, "expected one index".into()));
                 }
-                lhs = if self.testing {
-                    Expr::new(
-                        at,
-                        ExprKind::NamespacedCall {
-                            ns: Namespace::Env,
-                            name: test_helpers::helper::get.into(),
-                            args: vec![lhs, indices.remove(0)],
-                        },
-                    )
-                } else {
-                    Expr::new(
-                        at,
-                        ExprKind::Index {
-                            base: Box::new(lhs),
-                            indices,
-                        },
-                    )
-                };
+                lhs = Expr::new(
+                    at,
+                    ExprKind::Index {
+                        base: Box::new(lhs),
+                        indices,
+                    },
+                );
                 chain += 1;
                 if chain > MAX_DEPTH {
                     return Err((at, "expression too long".into()));
@@ -393,15 +376,26 @@ impl Parser<'_> {
                 continue;
             }
             let op = self.token();
-            let prec = match op {
-                "||" => 1,
-                "&&" => 2,
-                "==" | "!=" | ">" | "<" | ">=" | "<=" | "in" => 3,
-                "authorizes" if self.testing => 4,
-                "??" => 4,
-                "+" | "-" | "++" => 5,
-                "*" | "/" | "%" => 6,
-                "as" => 7,
+            // `as`, `??` and `authorizes` build their own nodes.
+            let (prec, binary) = match op {
+                "||" => (1, Some(BinaryOp::Or)),
+                "&&" => (2, Some(BinaryOp::And)),
+                "==" => (3, Some(BinaryOp::Eq)),
+                "!=" => (3, Some(BinaryOp::Ne)),
+                "<" => (3, Some(BinaryOp::Lt)),
+                "<=" => (3, Some(BinaryOp::Le)),
+                ">" => (3, Some(BinaryOp::Gt)),
+                ">=" => (3, Some(BinaryOp::Ge)),
+                "in" => (3, Some(BinaryOp::In)),
+                "authorizes" if self.testing => (4, None),
+                "??" => (4, None),
+                "+" => (5, Some(BinaryOp::Add)),
+                "-" => (5, Some(BinaryOp::Sub)),
+                "++" => (5, Some(BinaryOp::Concat)),
+                "*" => (6, Some(BinaryOp::Mul)),
+                "/" => (6, Some(BinaryOp::Div)),
+                "%" => (6, Some(BinaryOp::Rem)),
+                "as" => (7, None),
                 _ => break,
             };
             if prec < min {
@@ -431,60 +425,38 @@ impl Parser<'_> {
                 continue;
             }
             let rhs = self.expr(prec + 1)?;
-            lhs = match op {
-                "authorizes" => self.authorization(at, lhs, rhs)?,
-                "??" => match lhs.kind {
+            lhs = if let Some(op) = binary {
+                Expr::new(
+                    at,
+                    ExprKind::Binary {
+                        op,
+                        left: Box::new(lhs),
+                        right: Box::new(rhs),
+                    },
+                )
+            } else if op == "authorizes" {
+                self.authorization(at, lhs, rhs)?
+            } else {
+                let fallback = Box::new(rhs);
+                let kind = match lhs.kind {
                     ExprKind::StorageRead {
                         target,
                         mode: ReadMode::Optional,
-                    } => Expr::new(
-                        at,
-                        ExprKind::StorageRead {
-                            target,
-                            mode: ReadMode::Default(Box::new(rhs)),
-                        },
-                    ),
-                    _ => Expr::new(
-                        at,
-                        ExprKind::Default {
-                            value: Box::new(lhs),
-                            fallback: Box::new(rhs),
-                        },
-                    ),
-                },
-                _ => {
-                    let op = match op {
-                        "+" => BinaryOp::Add,
-                        "-" => BinaryOp::Sub,
-                        "*" => BinaryOp::Mul,
-                        "/" => BinaryOp::Div,
-                        "%" => BinaryOp::Rem,
-                        "==" => BinaryOp::Eq,
-                        "!=" => BinaryOp::Ne,
-                        "<" => BinaryOp::Lt,
-                        "<=" => BinaryOp::Le,
-                        ">" => BinaryOp::Gt,
-                        ">=" => BinaryOp::Ge,
-                        "&&" => BinaryOp::And,
-                        "||" => BinaryOp::Or,
-                        "in" => BinaryOp::In,
-                        "++" => BinaryOp::Concat,
-                        _ => unreachable!(),
-                    };
-                    Expr::new(
-                        at,
-                        ExprKind::Binary {
-                            op,
-                            left: Box::new(lhs),
-                            right: Box::new(rhs),
-                        },
-                    )
-                }
+                    } => ExprKind::StorageRead {
+                        target,
+                        mode: ReadMode::Default(fallback),
+                    },
+                    _ => ExprKind::Default {
+                        value: Box::new(lhs),
+                        fallback,
+                    },
+                };
+                Expr::new(at, kind)
             };
         }
         self.depth -= 1;
         if chain != 0 || self.depth == 0 {
-            check_depth(&lhs, MAX_DEPTH)?;
+            check_depth(&mut lhs, MAX_DEPTH)?;
         }
         Ok(lhs)
     }

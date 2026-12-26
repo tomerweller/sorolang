@@ -206,12 +206,13 @@ impl Test<'_> {
                 };
                 self.eval(if cond { then_expr } else { else_expr }, false)
             }
-            ExprKind::Default { value, fallback } => {
-                self.eval_default_or_demand(value, Some(fallback), None)
-            }
-            ExprKind::Demand { value, error } => {
-                self.eval_default_or_demand(value, None, Some(error))
-            }
+            ExprKind::Default { value, fallback } => match self.eval_optional(value)? {
+                Some(value) => Ok(value),
+                None => self.eval(fallback, false),
+            },
+            ExprKind::Demand { value, error } => self
+                .eval_optional(value)?
+                .ok_or_else(|| format!("required value missing: {error}")),
             ExprKind::Tuple(items) | ExprKind::Vec { items, .. } => vector(self.eval_all(items)?),
             ExprKind::Map { entries, .. } => self.eval_map(entries),
             ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
@@ -352,14 +353,9 @@ impl Test<'_> {
         }
     }
 
-    fn eval_default_or_demand(
-        &mut self,
-        source: &Expr,
-        fallback: Option<&Expr>,
-        error: Option<&str>,
-    ) -> Result<ScVal> {
+    fn eval_optional(&mut self, source: &Expr) -> Result<Option<ScVal>> {
         use ScVal::*;
-        let found = if let ExprKind::NamespacedCall {
+        if let ExprKind::NamespacedCall {
             ns: Namespace::Env,
             name,
             args,
@@ -369,7 +365,7 @@ impl Test<'_> {
         {
             let collection = self.eval(col, false)?;
             let key = self.eval(key, false)?;
-            match (collection, key) {
+            Ok(match (collection, key) {
                 (Map(Some(m)), key) => m
                     .iter()
                     .find(|row| row.key == key)
@@ -383,17 +379,10 @@ impl Test<'_> {
                     .ok_or("byte index out of bounds")?
                     as u32)),
                 _ => return Err("invalid collection index".into()),
-            }
+            })
         } else {
             let value = self.eval(source, false)?;
-            (value != Void).then_some(value)
-        };
-        match found {
-            Some(value) => Ok(value),
-            None => match fallback {
-                Some(fallback) => self.eval(fallback, false),
-                None => Err(format!("required value missing: {}", error.unwrap())),
-            },
+            Ok((value != Void).then_some(value))
         }
     }
 
