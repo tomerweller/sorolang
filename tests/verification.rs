@@ -1179,6 +1179,38 @@ fn quick_checks_only_the_static_baseline() {
 }
 
 #[test]
+fn generated_record_fields_vary_independently_of_later_arguments() {
+    let source = "contract Example {
+        struct Item { amount: u32 }
+        pub fn amount(item: Item) -> u32 { return item.amount }
+    }";
+    let p = Project::new("record-property", source);
+    let companion = p.0.join("main.test.soro");
+    let property = r#"test "independent" (item: Item, other: u32) {
+        assert amount(item) == other
+    }"#;
+    fs::write(&companion, property).unwrap();
+
+    // The first five unsigned rows deliberately use the same boundary everywhere.
+    assert_eq!(
+        p.check(&["--cases", "5"], true)["runs"]["property_cases"],
+        5
+    );
+    let options = ["--seed", "42", "--cases", "32"];
+    let report = p.check(&options, false);
+    let error = report["errors"][0].as_str().unwrap();
+    assert!(
+        error.contains("seed 42 case ") && error.contains("@amount returned"),
+        "{error}"
+    );
+    assert_eq!(p.check(&options, false)["errors"], report["errors"]);
+    assert!(p.replay(source).contains("@amount returned"));
+
+    fs::write(&companion, property.replace("== other", "== item.amount")).unwrap();
+    assert_eq!(p.check(&options, true)["runs"]["property_cases"], 32);
+}
+
+#[test]
 fn generated_cases_are_replayable_and_require_a_witness() {
     let p = Project::new("properties", ID);
     fs::write(

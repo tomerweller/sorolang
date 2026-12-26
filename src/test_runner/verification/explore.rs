@@ -199,7 +199,7 @@ impl Sequence {
                 .iter()
                 .find(|f| f.name == best.steps[i].name)
                 .unwrap();
-            if let Ok(simple) = values::args(&s.program.schema, &f.params, 0, 0) {
+            if let Ok(simple) = Seed::new(0, 0, "shrink").args(&s.program.schema, &f.params) {
                 for (j, x) in simple.into_iter().enumerate() {
                     let mut candidate = best.clone();
                     candidate.steps[i].args[j] = x;
@@ -248,7 +248,7 @@ pub(super) fn run(
         .find(|f| f.name == "__constructor")
         .map_or(&[][..], |f| &f.params);
     let seed = e.seed;
-    let ctor = |row| values::args(c, params, seed, row);
+    let ctor = |row| Seed::new(seed, row, "constructor").args(c, params);
     let Some(initial) = e
         .witnesses
         .iter()
@@ -271,7 +271,7 @@ pub(super) fn run(
         .iter()
         .filter(|f| f.public && f.name != "__constructor")
     {
-        match values::args(c, &f.params, e.seed, 1) {
+        match Seed::new(seed, 1, "probe").args(c, &f.params) {
             Ok(_) => methods.push(f),
             Err(msg) => {
                 e.unsupported.insert(f.name.clone(), msg);
@@ -286,6 +286,7 @@ pub(super) fn run(
     };
     // Cover each method and boundary before scheduling randomized sequences.
     for row in 0..rows {
+        let sequence = Seed::new(seed, row, "sequence");
         let boundary = row < BOUNDARIES;
         let mut steps = vec![];
         let mut ledger = 1;
@@ -297,7 +298,7 @@ pub(super) fn run(
             mode.random_steps()
         };
         for j in 0..width {
-            let random = values::bits(seed, row, j);
+            let random = sequence.child("schedule", j).bits();
             let f = if boundary {
                 methods[j]
             } else {
@@ -310,7 +311,7 @@ pub(super) fn run(
             {
                 args.clone()
             } else {
-                match values::args(c, &f.params, seed ^ j as u64, row) {
+                match sequence.child("step", j).args(c, &f.params) {
                     Ok(args) => args,
                     Err(msg) => {
                         e.unsupported.insert(f.name.clone(), msg);
@@ -357,7 +358,7 @@ pub(super) fn run(
             adversary,
         };
         if !boundary && row % 2 == 1 && !interesting.is_empty() && seq.steps.len() > 1 {
-            let random = values::bits(seed, row, 65535);
+            let random = Seed::new(seed, row, "feedback").bits();
             let prefix = &corpus[interesting[random[0] as usize % interesting.len()]].steps;
             let count = 1 + random[1] as usize % prefix.len().min(seq.steps.len() - 1);
             seq.steps[..count].clone_from_slice(&prefix[..count]);

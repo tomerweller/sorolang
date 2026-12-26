@@ -41,6 +41,8 @@ Every `verify` mode except `--quick` needs the [Certora toolchain](/verification
 
 In quick mode, increasing `--cases` can add property attempts, but automatic exploration stops at six boundary sequences. Each can call multiple methods. There are no randomized histories, automatic adversarial deployments, mutations or Certora proof checks. Static review and the `.audit.lock` comparison still run.
 
+Boundary cases deliberately repeat values across arguments. For example, the first five `u32` attempts use zero, one, the maximum, zero again and the maximum minus one. Later attempts mix small and full-width values. The `soro-v2` generator uses the seed, case number and position of each value to sample it. A record field in the first argument and the second argument have separate paths, as do a map entry's key and value. Samples can still coincide. Use the same Soro version when reproducing a run from its seed: earlier versions used a different stream.
+
 ## Start with an example
 
 Save this as `main.soro`, then run `soro test`.

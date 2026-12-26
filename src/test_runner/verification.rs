@@ -16,6 +16,7 @@ mod translation;
 mod values;
 use observe::observe;
 use report::{CHECKED, INCOMPLETE, NOT_RUN, PARTIAL};
+use values::Seed;
 
 /// Largest case budget accepted by the CLI and [`verify`].
 pub const MAX_CASES: usize = 10_000;
@@ -319,8 +320,10 @@ fn example(
         }
         Ok(true)
     };
+    let seed = e.seed;
+    let inputs = |row| Seed::new(seed, row, "property").args(&p.schema, &case.params);
     for row in 0..count {
-        let mut args = values::args(&p.schema, &case.params, e.seed, row)?;
+        let mut args = inputs(row)?;
         match run(&args, e) {
             Ok(false) if property => e.discarded += 1,
             Ok(false) => return Err(format!("{title}: assume requires a parameterized test")),
@@ -339,8 +342,7 @@ fn example(
                 for i in 0..args.len() {
                     for simple in 0..2 {
                         let mut candidate = args.clone();
-                        candidate[i] =
-                            values::args(&p.schema, &case.params, e.seed, simple)?[i].clone();
+                        candidate[i] = inputs(simple)?[i].clone();
                         if failure.accept(|| run(&candidate, &mut Evidence::default())) {
                             args = candidate;
                             break;
