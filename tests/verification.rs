@@ -547,6 +547,12 @@ fn read_replay_companion_before_cleanup_and_reject_dangling_link() {
             .unwrap()
             .contains("regression: wrong")
     );
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("restore the original companion")
+    );
     assert!(!replay.exists());
     assert!(project.verify_error().contains("main.test.soro"));
     assert!(!output.join("report.json").exists());
@@ -1590,6 +1596,54 @@ fn differential_shrinking_cannot_reverse_which_contract_rejects() {
 }
 
 #[test]
+fn differential_shrinking_preserves_the_original_deletion_and_rejection() {
+    let reference = "contract Example {
+        errors { Denied = 7 }
+        temporary flag: Unit
+        persistent other: u32
+        pub fn setup() { write flag = unit }
+        pub fn change() {}
+    }";
+    for (original, unrelated, field) in [
+        (
+            "if exists flag { delete flag }",
+            "else { write other = 1 }",
+            "storage",
+        ),
+        (
+            "check !exists flag else Denied",
+            "; check false else trap",
+            "success",
+        ),
+    ] {
+        let change =
+            |body: &str| reference.replace("change() {}", &format!("change() {{ {body} }}"));
+        let source = change(&format!("{original} {unrelated}"));
+        let p = Project::new("replay-original", &source);
+        fs::write(
+            p.0.join("reference.wasm"),
+            soro::compile(reference).unwrap(),
+        )
+        .unwrap();
+        let report = p.check(&["--reference", "reference.wasm"], false);
+        let error = report["errors"][0].as_str().unwrap();
+        assert!(
+            error.contains(&format!("change at step 2: {field}")),
+            "{error}"
+        );
+        if field == "success" {
+            assert!(error.contains("Error(Contract(7))"), "{error}");
+        }
+        let test =
+            fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+        assert!(test.contains("'setup'"));
+        // Repairing only the other branch must leave the saved failure intact.
+        assert_eq!(p.replay(&source), p.replay(&change(original)));
+        soro::run_tests(&format!("{reference}\n{test}")).unwrap();
+    }
+}
+
+#[test]
 fn reference_upload_error_does_not_publish_a_candidate_only_replay() {
     let p = Project::new("reference-upload", ID);
     fs::write(p.0.join("reference.wasm"), b"\0asm\x01\0\0\0").unwrap();
@@ -1696,6 +1750,11 @@ fn differential_replay_checks_the_reference_ledger_without_the_reference_wasm() 
         (deletion, &retained, "clear at step 2: storage"),
         (&retained, deletion, "clear at step 2: storage"),
         (
+            "contract Example { persistent n: u32 pub fn touch() { write n = 1 } }",
+            "contract Example { persistent n: u32 pub view fn touch() {} }",
+            "touch at step 1: storage",
+        ),
+        (
             "contract Example { persistent n: u32
                 pub fn put() { write n = 1; extend n to 9000 threshold 5000 } }",
             "contract Example { persistent n: u32
@@ -1735,9 +1794,7 @@ fn differential_replay_checks_the_reference_ledger_without_the_reference_wasm() 
 }
 
 #[test]
-fn incompatible_outcome_types_keep_the_history_and_reference_command() {
-    // Direct integer equality rejects different tags before evaluating an
-    // assertion. An evaluator error must not count as a failed expectation.
+fn incompatible_outcome_types_replay_with_exact_host_equality() {
     let source = "contract Example {
         pub fn unrelated() {}
         pub fn read_n() -> u32 { return 1 }
@@ -1750,40 +1807,15 @@ fn incompatible_outcome_types_keep_the_history_and_reference_command() {
         &["--seed", "42", "--cases", "3", "--reference", wasm],
         false,
     );
-    let history = report["reference_history"].as_str().unwrap();
-    assert!(history.contains("read_n") && !history.contains("unrelated"));
-    assert!(report.get("counterexample").is_none());
-    assert!(
-        !project
-            .0
-            .join("target/verification/Example/counterexample.test.soro")
-            .exists()
-    );
+    assert!(report.get("reference_history").is_none());
     let message = report["errors"][0].as_str().unwrap();
     assert!(message.contains("read_n at step 1: outcome"), "{message}");
-    assert!(message.contains("requires the reference"), "{message}");
-    let command = message.lines().last().unwrap();
-    assert!(
-        command.contains("--quick --protocol 30 --seed 42 --cases 3"),
-        "{command}"
-    );
-    #[cfg(unix)]
-    {
-        let bin = std::path::Path::new(env!("CARGO_BIN_EXE_soro"))
-            .parent()
-            .unwrap();
-        let result = Command::new("/bin/sh")
-            .current_dir(&project.0)
-            .env("PATH", bin)
-            .args(["-c", command])
-            .output()
-            .unwrap();
-        assert!(!result.status.success());
-        assert!(
-            String::from_utf8_lossy(&result.stderr).contains(message),
-            "{result:?}"
-        );
-    }
+    let test =
+        fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+    assert!(test.contains("env::same_value") && !test.contains("unrelated"));
+    let error = project.replay(source);
+    assert!(error.contains("assertion failed: Bool(false)"), "{error}");
+    soro::run_tests(&format!("{reference}\n{test}")).unwrap();
 }
 
 #[test]

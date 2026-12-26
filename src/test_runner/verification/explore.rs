@@ -37,8 +37,31 @@ fn mismatch(a: &meter::Call, b: &meter::Call) -> Option<&'static str> {
     None
 }
 
+pub(super) struct Difference {
+    field: &'static str,
+    candidate: meter::Call,
+    reference: meter::Call,
+}
+
+fn same_call(a: &meter::Call, b: &meter::Call) -> bool {
+    a.name == b.name && mismatch(a, b).is_none()
+}
+
+// Keep both sides of the original observation. Comparing just the field can
+// swap a deletion for a different write, or a contract error for a trap.
+impl PartialEq for Difference {
+    fn eq(&self, other: &Self) -> bool {
+        same_call(&self.candidate, &other.candidate) && same_call(&self.reference, &other.reference)
+    }
+}
+
 impl Sequence {
-    fn replay(&self, expected: &[meter::Call], observation: Option<&str>) -> Result<String> {
+    fn replay(&self, expected: &[meter::Call], difference: Option<&Difference>) -> Result<String> {
+        let observation = difference
+            .map(|d| d.field)
+            .filter(|field| !matches!(*field, "outcome" | "auth" | "events"));
+        let incompatible =
+            difference.is_some_and(|d| equal(&d.candidate.outcome, &d.reference.outcome).is_err());
         let list = |args: &[ScVal]| {
             args.iter()
                 .map(values::literal)
@@ -83,10 +106,12 @@ impl Sequence {
                 args
             );
             if let Some(reference) = expected.get(i + 1) {
-                text += &format!(
-                    "    assert {call} == {}\n",
-                    values::literal(&reference.outcome)
-                );
+                let value = values::literal(&reference.outcome);
+                if incompatible {
+                    text += &format!("    assert env::same_value({call}, {value})\n");
+                } else {
+                    text += &format!("    assert {call} == {value}\n");
+                }
                 replay_effects(&mut text, reference, observation)?;
             } else {
                 text += &format!("    _ = {call}\n")
@@ -94,28 +119,47 @@ impl Sequence {
         }
         Ok(text + "}\n")
     }
-    fn differential_replay(&self, s: &Suite, reference: &Program, field: &str) -> Result<String> {
+    fn differential_replay(
+        &self,
+        s: &Suite,
+        reference: &Program,
+        difference: &Difference,
+    ) -> Result<String> {
         let trace = self.execute(s, reference)?;
-        let observation = match field {
-            "outcome" | "auth" | "events" => None,
-            _ => Some(field),
-        };
-        let mut test = self.replay(&trace, observation)?;
+        let mut test = self.replay(&trace, Some(difference))?;
         if s.protocol != crate::DEFAULT_PROTOCOL {
             test.insert_str(0, &format!("protocol {}\n", s.protocol));
         }
-        // Exercise the emitted literals and assertions through the ordinary test
-        // runner. A parse or evaluation error isn't a regression test.
+        // Validate the assertions alone. The reference WASM doesn't inherit
+        // the candidate's view declarations or other native requirements.
         let input = syntax::SuiteSource::new(s.input.contract().into(), Some(&test))?;
         let ast = input.parse(s.root)?;
         let case = ast.tests.last().ok_or("missing replay test")?;
-        let run = |p: &Program, e: &mut Evidence| example(p, s.root, s.protocol, &input, case, e);
-        run(reference, &mut Evidence::default())?;
-        let mut evidence = Evidence::default();
-        match run(&s.program, &mut evidence) {
-            Err(_) if evidence.expectation_failed => Ok(test),
-            Err(reason) => Err(reason),
-            Ok(()) => Err("the candidate also passed the test".into()),
+        let run = |t: &mut Test| {
+            for step in &case.checks {
+                t.step(step)?;
+            }
+            t.verify_mocks()
+        };
+        run(&mut Test::new(
+            &reference.wasm,
+            &reference.schema,
+            s.root,
+            s.protocol,
+        )?)?;
+        let mut candidate = Test::new(&s.program.wasm, &s.program.schema, s.root, s.protocol)?;
+        let Err(reason) = run(&mut candidate) else {
+            return Err("the candidate also passed the test".into());
+        };
+        if candidate.expectation_failed.is_some()
+            && candidate
+                .calls
+                .last()
+                .is_some_and(|call| same_call(call, &difference.candidate))
+        {
+            Ok(test)
+        } else {
+            Err(reason)
         }
     }
     fn execute(&self, s: &Suite, p: &Program) -> Result<Vec<meter::Call>> {
@@ -164,26 +208,26 @@ impl Sequence {
             let trace = self
                 .execute(s, other)
                 .map_err(|msg| format!("reference execution: {msg}"))?;
-            for (i, (a, b)) in calls.iter().zip(&trace).enumerate() {
-                if let Some(field) = mismatch(a, b) {
+            let same_length = calls.len() == trace.len();
+            for (i, (a, b)) in calls.into_iter().zip(trace).enumerate() {
+                if let Some(field) = mismatch(&a, &b) {
                     let mut message =
                         format!("differential mismatch: {} at step {i}: {field}", a.name);
                     if matches!(field, "success" | "outcome") {
                         message += &format!(" {:?} vs {:?}", a.outcome, b.outcome);
                     }
                     return Err(Failure::new(
-                        FailureId::Differential {
-                            method: a.name.clone(),
+                        FailureId::Differential(Box::new(Difference {
                             field,
-                            candidate_success: a.success,
-                            reference_success: b.success,
-                        },
+                            candidate: a,
+                            reference: b,
+                        })),
                         message,
                     ));
                 }
                 e.comparisons += 1;
             }
-            if calls.len() != trace.len() {
+            if !same_length {
                 return Err(Failure::new(
                     FailureId::TraceLength,
                     "differential mismatch: trace length".into(),
@@ -413,8 +457,8 @@ pub(super) fn run(
             let minimal = seq.minimize(s, reference, &mut failure);
             // Reference assertions could mask a native claim violation during replay.
             let replay = match (&failure.id, reference) {
-                (Some(FailureId::Differential { field, .. }), Some(p)) => {
-                    minimal.differential_replay(s, p, field)
+                (Some(FailureId::Differential(difference)), Some(p)) => {
+                    minimal.differential_replay(s, p, difference)
                 }
                 (Some(FailureId::TraceLength), _) => Err("no matching reference step".into()),
                 _ => minimal.replay(&[], None),

@@ -206,12 +206,7 @@ enum FailureId {
     Expectation(usize, ExpectationFailure),
     Claim(String, ClaimId),
     ViewEffects(String),
-    Differential {
-        method: String,
-        field: &'static str,
-        candidate_success: bool,
-        reference_success: bool,
-    },
+    Differential(Box<explore::Difference>),
     TraceLength,
 }
 
@@ -866,6 +861,13 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let audit_lock = Lock::Audit.check(&path.with_extension("audit.lock"), &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);
     if let Err(mut msg) = host.run(&suite, text, o) {
+        let companion = path.with_extension("test.soro");
+        if companion.is_symlink() && !companion.exists() {
+            msg += &format!(
+                "\n{}: companion symlink lost its target after input capture; restore the original companion before rerunning.",
+                companion.display()
+            );
+        }
         if host.evidence.reference_history.is_some()
             && let Some(reference) = &o.reference
         {
