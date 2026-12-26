@@ -1,104 +1,143 @@
 use super::*;
 
-impl Expr {
-    pub(crate) fn node(at: usize, op: impl Into<String>, args: Vec<Self>) -> Self {
-        Self {
-            at,
-            op: op.into(),
-            args,
-            annotation: None,
-        }
-    }
-}
-
 impl Parser<'_> {
     pub(super) fn collection(&mut self, at: usize) -> Result<Expr> {
-        let mut items = vec![];
-        let map = if self.eat(":") {
+        if self.eat(":") {
             self.need("]")?;
-            true
-        } else if self.eat("]") {
-            false
-        } else {
-            items.push(self.expr(0)?);
-            let map = self.eat(":");
-            if map {
-                items.push(self.expr(0)?)
+            return Ok(Expr::new(
+                at,
+                ExprKind::Map {
+                    entries: vec![],
+                    annotation: None,
+                },
+            ));
+        }
+        if self.eat("]") {
+            return Ok(Expr::new(
+                at,
+                ExprKind::Vec {
+                    items: vec![],
+                    annotation: None,
+                },
+            ));
+        }
+        let first = self.expr(0)?;
+        if self.eat(":") {
+            let mut entries = vec![(first, self.expr(0)?)];
+            while !self.list_end("]")? {
+                let key = self.expr(0)?;
+                self.need(":")?;
+                entries.push((key, self.expr(0)?));
             }
+            Ok(Expr::new(
+                at,
+                ExprKind::Map {
+                    entries,
+                    annotation: None,
+                },
+            ))
+        } else {
+            let mut items = vec![first];
             while !self.list_end("]")? {
                 items.push(self.expr(0)?);
-                if map {
-                    self.need(":")?;
-                    items.push(self.expr(0)?)
-                }
             }
-            map
-        };
-        let op = match (self.testing, map, items.is_empty()) {
-            (true, true, _) => "test-map:",
-            (false, true, true) => "empty-map:",
-            (false, false, true) => "empty-vec:",
-            (false, true, false) => "map:",
-            (_, false, _) => "vec:",
-        };
-        Ok(Expr::node(at, op, items))
+            Ok(Expr::new(
+                at,
+                ExprKind::Vec {
+                    items,
+                    annotation: None,
+                },
+            ))
+        }
     }
 
-    pub(super) fn authorization(
-        &mut self,
-        at: usize,
-        principal: Expr,
-        mut call: Expr,
-    ) -> Result<Expr> {
-        let Some(method) = call.op.strip_prefix('.').and_then(|m| m.strip_suffix("()")) else {
+    pub(super) fn authorization(&mut self, at: usize, principal: Expr, call: Expr) -> Result<Expr> {
+        let ExprKind::Member {
+            base,
+            name: method,
+            args: Some(call_args),
+        } = call.kind
+        else {
             return Err((
                 at,
                 "expected target.method(arguments) after authorizes".into(),
             ));
         };
-        let target = call.args.remove(0);
         let mut args = vec![
             principal,
-            target,
-            Expr::node(at, format!("'{method}'"), vec![]),
-            Expr::node(at, "vec:", call.args),
+            *base,
+            Expr::new(at, ExprKind::Symbol(method)),
+            Expr::new(
+                at,
+                ExprKind::Vec {
+                    items: call_args,
+                    annotation: None,
+                },
+            ),
         ];
         if self.eat("with") {
-            args.push(self.expr(5)?)
+            args.push(self.expr(5)?);
         }
-        Ok(Expr::node(at, "@env::auth", args))
+        Ok(Expr::new(
+            at,
+            ExprKind::NamespacedCall {
+                ns: Namespace::Env,
+                name: test_helpers::helper::auth.into(),
+                args,
+            },
+        ))
     }
 
     pub(super) fn test_value(&mut self) -> Result<Expr> {
         let at = self.at();
         let next = self.tokens.get(self.pos + 1).map(|t| t.0);
         if matches!(self.token(), "mock" | "deny") && next == Some("auth") {
-            let op = if self.token() == "mock" {
-                "mock auth"
+            let kind = if self.token() == "mock" {
+                ExprKind::MockAuth
             } else {
-                "deny auth"
+                ExprKind::DenyAuth
             };
             self.pos += 2;
-            return Ok(Expr::node(at, op, vec![]));
+            return Ok(Expr::new(at, kind));
         }
         if self.token() == "setup" && next != Some("(") {
             self.pos += 1;
             let slot = self.ident()?;
-            let mut args = self.indices()?;
+            let indices = self.indices()?;
             self.need("=")?;
-            args.push(self.expr(0)?);
-            return Ok(Expr::node(at, format!("@setup:{slot}"), args));
+            let value = Box::new(self.expr(0)?);
+            return Ok(Expr::new(
+                at,
+                ExprKind::Setup {
+                    slot,
+                    indices,
+                    value,
+                },
+            ));
         }
         if self.token() == "mock" && next == Some("call") {
             self.pos += 1;
-            let mut call = self.expr(0)?;
-            if !call.op.starts_with("call:") {
+            let call = self.expr(0)?;
+            let ExprKind::InterfaceCall {
+                try_call: false,
+                method,
+                target,
+                args,
+            } = call.kind
+            else {
                 return Err((at, "expected interface call".into()));
-            }
+            };
             self.need("=>")?;
-            call.op.insert_str(0, "@mock:");
-            call.args.push(self.expr(0)?);
-            return Ok(call);
+            let response = Box::new(self.expr(0)?);
+            return Ok(Expr::new(
+                at,
+                ExprKind::MockCall {
+                    method,
+                    target,
+                    args,
+                    response,
+                },
+            ));
         }
         let mut value = self.expr(0)?;
         if self.eat("fails") {
@@ -106,15 +145,40 @@ impl Parser<'_> {
                 self.expr(7)?
             } else {
                 let name = self.failure_target()?;
-                Expr::node(at, name, vec![])
+                if let Some((group, case)) = name.split_once('.') {
+                    Expr::new(
+                        at,
+                        ExprKind::Member {
+                            base: Box::new(Expr::new(at, ExprKind::Ident(group.into()))),
+                            name: case.into(),
+                            args: None,
+                        },
+                    )
+                } else {
+                    Expr::new(at, ExprKind::Ident(name))
+                }
             };
-            value = Expr::node(
+            value = Expr::new(
                 at,
-                "==",
-                vec![
-                    Expr::node(at, "@env::fails", vec![value]),
-                    Expr::node(at, "@env::error", vec![expected]),
-                ],
+                ExprKind::Binary {
+                    op: BinaryOp::Eq,
+                    left: Box::new(Expr::new(
+                        at,
+                        ExprKind::NamespacedCall {
+                            ns: Namespace::Env,
+                            name: test_helpers::helper::fails.into(),
+                            args: vec![value],
+                        },
+                    )),
+                    right: Box::new(Expr::new(
+                        at,
+                        ExprKind::NamespacedCall {
+                            ns: Namespace::Env,
+                            name: test_helpers::helper::error.into(),
+                            args: vec![expected],
+                        },
+                    )),
+                },
             );
         }
         Ok(value)
@@ -124,7 +188,6 @@ impl Parser<'_> {
 // Resolve test helpers only after the fixture's declarations are available.
 // A contract method wins a name collision. Explicit env:: remains unambiguous.
 pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
-    let at = e.at;
     let public_method = |name: &str| {
         c.functions.iter().any(|f| f.public && f.name == name)
             || c.exports.iter().any(|export| {
@@ -136,57 +199,118 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
                 })
             })
     };
-    if let Some(slot) = e.op.strip_prefix('#') {
-        if c.storage.contains_key(slot) {
-            e.op = format!("@inspect:{slot}");
-        } else if e.args.len() == 1 {
-            e.args.insert(0, Expr::node(at, slot, vec![]));
-            e.op = "@env::get".into();
+    match &mut e.kind {
+        ExprKind::Index { base, indices } => {
+            if let ExprKind::Ident(slot) = &base.kind
+                && c.storage.contains_key(slot)
+            {
+                let slot = slot.clone();
+                let indices = std::mem::take(indices);
+                e.kind = ExprKind::Inspect { slot, indices };
+            } else if indices.len() == 1 {
+                let target = std::mem::replace(base.as_mut(), Expr::new(e.at, ExprKind::MockAuth));
+                let index = indices.remove(0);
+                e.kind = ExprKind::NamespacedCall {
+                    ns: Namespace::Env,
+                    name: test_helpers::helper::get.into(),
+                    args: vec![target, index],
+                };
+            }
         }
-    } else if let Some(name) = e.op.strip_prefix('@')
-        && let Some(helper) = super::test_helpers::test_helper(name)
-        && !public_method(name)
-    {
-        e.op = helper.into();
+        ExprKind::Call {
+            name,
+            scope: CallScope::Local,
+            args,
+        } if test_helpers::is_test_helper(name) && !public_method(name) => {
+            let name = std::mem::take(name);
+            let args = std::mem::take(args);
+            e.kind = ExprKind::NamespacedCall {
+                ns: Namespace::Env,
+                name,
+                args,
+            };
+        }
+        _ => (),
     }
-    if e.op == super::test_helpers::helper::inspect
-        && e.args.len() == 1
-        && e.args[0].args.is_empty()
+    if let ExprKind::NamespacedCall {
+        ns: Namespace::Env,
+        name,
+        args,
+    } = &mut e.kind
+        && name == test_helpers::helper::inspect
+        && let [arg] = args.as_slice()
+        && let ExprKind::Ident(slot) = &arg.kind
     {
-        e.op = format!("@inspect:{}", e.args.remove(0).op);
+        e.kind = ExprKind::Inspect {
+            slot: slot.clone(),
+            indices: vec![],
+        };
         return;
     }
     // Apply the outer type while `some` still identifies the optional layer.
     // The test host receives just the wrapped value (or Void for `none`).
     let context = |arg: &mut Expr, ty: &Type| crate::ir::context(arg, ty, public_method("some"));
-    match e.op.as_str() {
-        op if op.starts_with("let:") => {
-            if let Some(ty) = &e.annotation {
-                context(&mut e.args[0], ty);
+    match &mut e.kind {
+        ExprKind::TestLet {
+            annotation: Some(ty),
+            value,
+            ..
+        } => context(value, ty),
+        ExprKind::Setup {
+            slot,
+            indices,
+            value,
+        } => {
+            if let Some(st) = c.storage.get(slot) {
+                for (arg, ty) in indices
+                    .iter_mut()
+                    .chain([value.as_mut()])
+                    .zip(st.indices.iter().chain([&st.ty]))
+                {
+                    context(arg, ty);
+                }
             }
         }
-        op if op.starts_with("@setup:") || op.starts_with("@inspect:") => {
-            if let Some(st) = c.storage.get(op.split_once(':').unwrap().1) {
-                for (arg, ty) in e.args.iter_mut().zip(st.indices.iter().chain([&st.ty])) {
+        ExprKind::Inspect { slot, indices } => {
+            if let Some(st) = c.storage.get(slot) {
+                for (arg, ty) in indices.iter_mut().zip(&st.indices) {
                     context(arg, ty);
                 }
             }
         }
         _ => (),
     }
-    for arg in &mut e.args {
-        resolve_test(arg, c)
-    }
-    match e.op.as_str() {
-        "none" | "none:" if e.args.is_empty() => *e = Expr::node(at, "unit", vec![]),
-        "@some" if e.args.len() == 1 && !public_method("some") => *e = e.args.remove(0),
-        "@env::ledger"
-            if e.args.len() == 2 && e.args[0].op == ":sequence" && e.args[1].op == ":timestamp" =>
+    let _ = e.try_visit_children_mut(&mut |child| {
+        resolve_test(child, c);
+        Ok::<(), ()>(())
+    });
+    match &mut e.kind {
+        ExprKind::None(_) => e.kind = ExprKind::Ident("unit".into()),
+        ExprKind::Call {
+            name,
+            scope: CallScope::Local,
+            args,
+        } if name == "some" && args.len() == 1 && !public_method("some") => {
+            *e = args.remove(0);
+        }
+        ExprKind::NamespacedCall {
+            ns: Namespace::Env,
+            name,
+            args,
+        } if name == test_helpers::helper::ledger
+            && let [a0, a1] = args.as_slice()
+            && matches!(&a0.kind, ExprKind::FieldArg { name, .. } if name == "sequence")
+            && matches!(&a1.kind, ExprKind::FieldArg { name, .. } if name == "timestamp") =>
         {
-            for arg in &mut e.args {
-                *arg = arg.args.remove(0)
+            for arg in args.iter_mut() {
+                let ExprKind::FieldArg { value, .. } =
+                    std::mem::replace(&mut arg.kind, ExprKind::MockAuth)
+                else {
+                    unreachable!()
+                };
+                *arg = *value;
             }
-            context(&mut e.args[1], &Type::U64);
+            context(&mut args[1], &Type::U64);
         }
         _ => (),
     }

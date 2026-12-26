@@ -10,59 +10,98 @@ struct Names {
 }
 
 fn rename(e: &mut Expr, names: &Names, imported: bool) {
-    // Case labels and payload binders are not references to storage or constants.
-    if e.op == "match:" {
-        rename(&mut e.args[0], names, imported);
-        for arm in &mut e.args[1..] {
-            rename(&mut arm.args[0], names, imported);
+    let rename_value = |name: &mut String| {
+        if (!imported || name.starts_with('$'))
+            && let Some(mapped) = names.values.get(name.as_str())
+        {
+            // Imported storage and constants have already been prefixed. A
+            // remaining bare name belongs to the original function, even when
+            // this intermediate module has a declaration with the same name.
+            name.clone_from(mapped);
         }
-        return;
-    }
-    // `@@` identifies a qualified call, even if the exported name also
-    // denotes a built-in. Only unqualified calls can select by arity.
-    if let Some(name) = e.op.strip_prefix("@@") {
-        e.op = format!("@@{}", names.functions[name].0);
-    } else if let Some((mapped, arity)) =
-        e.op.strip_prefix('@').and_then(|n| names.functions.get(n))
-        && *arity == e.args.len()
-    {
-        e.op = format!("@{mapped}");
-    } else if e.op.starts_with('@') {
-        // Preserve the defining scope's non-function calls across *all*
-        // subsequent expansions, including another parent of this parent.
-        e.op.insert(0, '$');
-    }
-    if matches!(
-        (e.op.as_str(), e.args.len()),
-        ("$@fold" | "$@repeat" | "$@buffered_range", 3) | ("$@repeat_while", 4)
-    ) {
-        for arg in &mut e.args[..2] {
-            rename(arg, names, imported);
-        }
-        for callback in &mut e.args[2..] {
-            if let Some((mapped, _)) = names.functions.get(&callback.op) {
-                callback.op.clone_from(mapped);
+    };
+    match &mut e.kind {
+        // Case labels and payload binders are not references to storage or constants.
+        ExprKind::Match { scrutinee, arms } => {
+            rename(scrutinee, names, imported);
+            for arm in arms {
+                rename(&mut arm.body, names, imported);
             }
         }
-        return;
-    } else if (!imported || e.op.trim_start_matches('#').starts_with('$'))
-        && let Some(n) = names.values.get(&e.op)
-    {
-        // Imported storage and constants have already been prefixed. A
-        // remaining bare name belongs to the original function, even when
-        // this intermediate module has a declaration with the same name.
-        e.op = n.clone()
-    }
-    // A bare qualifier such as Color in Color.Red names a type or a
-    // local record, never an integer constant or a storage location.
-    // Constructor payloads and computed bases still need expansion.
-    for (i, child) in e.args.iter_mut().enumerate() {
-        if !(i == 0
-            && e.op.starts_with('.')
-            && child.args.is_empty()
-            && names.values.contains_key(&child.op))
-        {
-            rename(child, names, imported);
+        // `CallScope::Module` identifies a qualified call, even if the exported name
+        // also denotes a built-in. Only unqualified calls can select by arity.
+        ExprKind::Call { name, scope, args } => {
+            match scope {
+                CallScope::Module => name.clone_from(&names.functions[name.as_str()].0),
+                CallScope::Local => {
+                    if let Some((mapped, arity)) = names.functions.get(name.as_str())
+                        && *arity == args.len()
+                    {
+                        name.clone_from(mapped);
+                    } else {
+                        // Preserve the defining scope's non-function calls across *all*
+                        // subsequent expansions, including another parent of this parent.
+                        *scope = CallScope::Builtin;
+                    }
+                }
+                CallScope::Builtin => (),
+            }
+            if *scope == CallScope::Builtin
+                && matches!(
+                    (name.as_str(), args.len()),
+                    ("fold" | "repeat" | "buffered_range", 3) | ("repeat_while", 4)
+                )
+            {
+                for arg in &mut args[..2] {
+                    rename(arg, names, imported);
+                }
+                for callback in &mut args[2..] {
+                    if let ExprKind::Ident(cb) = &mut callback.kind
+                        && let Some((mapped, _)) = names.functions.get(cb.as_str())
+                    {
+                        cb.clone_from(mapped);
+                    }
+                }
+            } else {
+                for arg in args {
+                    rename(arg, names, imported);
+                }
+            }
+        }
+        ExprKind::Ident(name) => rename_value(name),
+        ExprKind::StorageExists(target) => {
+            rename_value(&mut target.name);
+            for key in &mut target.keys {
+                rename(key, names, imported);
+            }
+        }
+        ExprKind::StorageRead { target, mode } => {
+            rename_value(&mut target.name);
+            for key in &mut target.keys {
+                rename(key, names, imported);
+            }
+            if let ReadMode::Default(fallback) = mode {
+                rename(fallback, names, imported);
+            }
+        }
+        // A bare qualifier such as Color in Color.Red names a type or a
+        // local record, never an integer constant or a storage location.
+        // Constructor payloads and computed bases still need expansion.
+        ExprKind::Member { base, args, .. } => {
+            if !matches!(&base.kind, ExprKind::Ident(n) if names.values.contains_key(n)) {
+                rename(base, names, imported);
+            }
+            if let Some(args) = args {
+                for arg in args {
+                    rename(arg, names, imported);
+                }
+            }
+        }
+        _ => {
+            let _ = e.try_visit_children_mut(&mut |child| {
+                rename(child, names, imported);
+                Ok::<(), ()>(())
+            });
         }
     }
 }
@@ -102,14 +141,19 @@ fn bind_module_errors(c: &mut Contract) -> Result<()> {
         }
     }
     fn expression(errors: &Errors, e: &mut Expr) {
-        if let Some((op @ ("fail" | "require" | "demand"), name)) = e.op.split_once(':') {
-            let mut name = name.to_owned();
-            bind(errors, &mut name);
-            e.op = format!("{op}:{name}");
+        match &mut e.kind {
+            ExprKind::Fail(name)
+            | ExprKind::Demand { error: name, .. }
+            | ExprKind::StorageRead {
+                mode: ReadMode::Require(name),
+                ..
+            } => bind(errors, name),
+            _ => (),
         }
-        for arg in &mut e.args {
-            expression(errors, arg);
-        }
+        let _ = e.try_visit_children_mut(&mut |child| {
+            expression(errors, child);
+            Ok::<(), ()>(())
+        });
     }
     for f in &mut c.functions {
         visit_mut(&mut f.body, false, &mut |stmt, _| {
@@ -126,29 +170,50 @@ fn bind_module_errors(c: &mut Contract) -> Result<()> {
 }
 
 fn resolve_calls(e: &mut Expr, modules: &Methods) -> Result<()> {
-    if let Some(method) = e.op.strip_prefix('.').and_then(|s| s.strip_suffix("()")) {
-        let base = &e.args[0];
-        if modules.contains_key(&base.op) {
-            e.op = format!("@{}.{method}", base.op);
-            e.args.remove(0);
-        } else if e.args.len() == 1 {
-            return Err((e.at, "omit parentheses for a fieldless variant".into()));
-        } else {
-            e.op.truncate(e.op.len() - 2);
+    match &mut e.kind {
+        ExprKind::Member {
+            base,
+            name,
+            args: Some(call_args),
+        } => {
+            if let ExprKind::Ident(alias) = &base.kind
+                && let Some(methods) = modules.get(alias)
+            {
+                let target = methods
+                    .get(name)
+                    .ok_or_else(|| (e.at, format!("private or unknown module method `{name}`")))?
+                    .clone();
+                let args = std::mem::take(call_args);
+                e.kind = ExprKind::Call {
+                    name: target,
+                    scope: CallScope::Module,
+                    args,
+                };
+            } else if call_args.is_empty() {
+                return Err((e.at, "omit parentheses for a fieldless variant".into()));
+            }
         }
+        ExprKind::ModuleCall {
+            module,
+            method,
+            args,
+        } => {
+            if let Some(methods) = modules.get(module) {
+                let target = methods
+                    .get(method)
+                    .ok_or_else(|| (e.at, format!("private or unknown module method `{method}`")))?
+                    .clone();
+                let args = std::mem::take(args);
+                e.kind = ExprKind::Call {
+                    name: target,
+                    scope: CallScope::Module,
+                    args,
+                };
+            }
+        }
+        _ => (),
     }
-    if let Some((alias, method)) = e.op.strip_prefix('@').and_then(|s| s.split_once('.'))
-        && let Some(methods) = modules.get(alias)
-    {
-        e.op = methods
-            .get(method)
-            .ok_or_else(|| (e.at, format!("private or unknown module method `{method}`")))?
-            .clone();
-    }
-    for arg in &mut e.args {
-        resolve_calls(arg, modules)?;
-    }
-    Ok(())
+    e.try_visit_children_mut(&mut |child| resolve_calls(child, modules))
 }
 
 pub fn expand(mut c: Contract) -> Result<Contract> {
@@ -278,8 +343,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             if !st.key.valid() || c.storage.values().any(|s| s.conflicts(&st)) {
                 return Err((at, "aliased or oversized module key".into()));
             }
-            names.values.insert(n.clone(), id.clone());
-            names.values.insert(format!("#{n}"), format!("#{id}"));
+            names.values.insert(n, id.clone());
             if c.storage.insert(id, st).is_some() {
                 return Err((at, "module storage collision".into()));
             }
@@ -308,16 +372,25 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             ));
         }
         let mut initialized = existing || !m.functions.iter().any(|f| f.name == "__constructor");
-        let init = format!("@{alias}.init");
         for f in &mut c.functions[..parent_count] {
             visit_mut(&mut f.body, false, &mut |s, nested| {
                 if let StmtKind::Do(call) = &mut s.kind
-                    && call.op == init
+                    && let ExprKind::ModuleCall {
+                        module,
+                        method,
+                        args,
+                    } = &mut call.kind
+                    && *module == alias
+                    && method == "init"
                 {
                     if f.name != "__constructor" || initialized || nested {
                         return Err((s.at, "module initialization only once in init".into()));
                     }
-                    call.op = format!("@{}", names.functions["__constructor"].0);
+                    call.kind = ExprKind::Call {
+                        name: names.functions["__constructor"].0.clone(),
+                        scope: CallScope::Local,
+                        args: std::mem::take(args),
+                    };
                     initialized = true;
                 }
                 Ok(())
@@ -331,7 +404,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             let original = f.name.clone();
             f.name.clone_from(&names.functions[&original].0);
             if f.public && original != "__constructor" {
-                calls.insert(original.clone(), format!("@@{}", f.name));
+                calls.insert(original.clone(), f.name.clone());
             }
             visit_mut(&mut f.body, false, &mut |s, _| {
                 use StmtKind::*;
@@ -357,11 +430,25 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                     .push((format!("{alias}.{original}"), rule.is_some()));
                 if let Some(guard) = rule {
                     let expr = &guard.condition;
-                    let predicate = if expr.op == "!" { &expr.args[0] } else { expr };
-                    if !predicate.args.is_empty() {
+                    let predicate = match &expr.kind {
+                        ExprKind::Unary {
+                            op: UnaryOp::Not,
+                            operand,
+                        } => operand.as_ref(),
+                        _ => expr,
+                    };
+                    let ExprKind::Call {
+                        name,
+                        scope: CallScope::Local,
+                        args,
+                    } = &predicate.kind
+                    else {
+                        return Err((at, "guard needs a zero-argument view predicate".into()));
+                    };
+                    if !args.is_empty() {
                         return Err((at, "guard needs a zero-argument view predicate".into()));
                     }
-                    predicates.push((at, predicate.op.clone()));
+                    predicates.push((at, name.clone()));
                     f.body.insert(
                         0,
                         Stmt {
@@ -404,7 +491,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         if !c
             .functions
             .iter()
-            .any(|g| g.view && g.params.is_empty() && predicate == format!("@{}", g.name))
+            .any(|g| g.view && g.params.is_empty() && predicate == g.name)
         {
             return Err((at, "guard needs a zero-argument view predicate".into()));
         }

@@ -49,37 +49,11 @@ pub use body::{
     Stmt, StorageRef,
 };
 
-#[derive(Clone)]
-pub struct Func {
-    pub name: String,
-    pub public: bool,
-    pub view: bool,
-    pub imported: bool,
-    pub params: Vec<(String, Type)>,
-    pub output: Type,
-    pub throws: Option<Throws>,
-    pub tuple_success: bool,
-    pub body: Vec<Stmt>,
-    pub at: usize,
-}
+pub type Func = syntax::Func<Stmt>;
+
 impl Func {
     pub fn expressions(&self) -> impl Iterator<Item = &Expr> {
         statements(&self.body).flat_map(Stmt::expressions)
-    }
-
-    fn signature(f: syntax::Func) -> Self {
-        Self {
-            name: f.name,
-            public: f.public,
-            view: f.view,
-            imported: f.imported,
-            params: f.params,
-            output: f.output,
-            throws: f.throws,
-            tuple_success: f.tuple_success,
-            at: f.at,
-            body: vec![],
-        }
     }
 }
 
@@ -97,7 +71,7 @@ pub struct Contract {
     pub boundaries: Map<String, Vec<(String, Option<Guard>)>>,
     pub spec: Option<Spec>,
     pub exports_sep41: bool,
-    pub constants: Map<String, String>,
+    pub constants: Map<String, IntLit>,
     pub name: String,
     pub docs: Map<String, Doc>,
     pub public_types: Set<String>,
@@ -122,13 +96,13 @@ impl Contract {
             .into_iter()
             .map(|mut f| {
                 let body = std::mem::take(&mut f.body);
-                (Func::signature(f), body)
+                (f.with_body(vec![]), body)
             })
             .unzip();
         let interfaces = c
             .interfaces
             .into_iter()
-            .map(|(n, f)| (n, Func::signature(f)))
+            .map(|(n, f)| (n, f.with_body(vec![])))
             .collect();
         let storage = c
             .storage
@@ -295,9 +269,9 @@ impl Checker<'_> {
             .collect::<Result<_>>()?;
         Ok((st.clone(), keys))
     }
-    fn read(&mut self, target: &mut syntax::Expr, at: usize) -> Result<Expr> {
-        let name = target.op.trim_start_matches('#').to_owned();
-        let (slot, keys) = self.key(&name, &mut target.args, at)?;
+    fn read(&mut self, target: &mut StorageTarget, at: usize) -> Result<Expr> {
+        let name = target.name.clone();
+        let (slot, keys) = self.key(&name, &mut target.keys, at)?;
         self.effects.insert(Effect::Read(name.clone()));
         let ty = slot.ty.clone().optional();
         Ok(Expr::new(target.at, Kind::Read { name, slot }, ty, keys))
@@ -322,11 +296,16 @@ impl Checker<'_> {
                 && (self.c.constants.contains_key(n) || self.c.storage.contains_key(n)))
     }
     fn typed(&mut self, e: &mut syntax::Expr, want: &Type) -> Result<Expr> {
-        if *want == Type::Val && e.op == "unit" {
-            e.op = "@interop::void_val".into()
+        if *want == Type::Val && matches!(&e.kind, ExprKind::Ident(name) if name == "unit") {
+            return Ok(Expr::new(
+                e.at,
+                Kind::Builtin(Op::VoidVal),
+                Type::Val,
+                vec![],
+            ));
         }
         native::context(e, want, false);
-        if let Some(error) = e.op.strip_prefix("fail:") {
+        if let ExprKind::Fail(error) = &e.kind {
             return Ok(Expr::new(
                 e.at,
                 Kind::Fail(self.error(error, e.at)?),
@@ -566,14 +545,7 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
         if reserved(name) || c.storage.contains_key(name) {
             return Err((0, "invalid constant name".into()));
         }
-        let mut checker = Checker {
-            c: &c,
-            imported: false,
-            locals: Map::new(),
-            effects: Set::new(),
-            calls: Set::new(),
-        };
-        checker.expr(&mut syntax::Expr::node(0, value, vec![]))?;
+        integer_literal(&value.digits, value.suffix.as_ref(), 0)?;
     }
     if c.enums.contains_key(OUTCOME)
         || c.records.contains_key(OUTCOME)

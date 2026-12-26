@@ -1,13 +1,13 @@
 //! Single-site mutations of the expanded contract, before type checking.
 use super::*;
-use syntax::{Stmt, StmtKind};
+use syntax::{BinaryOp, ExprKind, Stmt, StmtKind};
 
 pub(super) const LIMIT: usize = 24;
 const SCOPES: [&str; 3] = ["root", "imported", "policy_guard"];
 
 enum Edit {
     Remove(&'static str),
-    Replace(&'static str),
+    Replace(BinaryOp),
 }
 
 fn edit(stmt: &Stmt) -> Option<Edit> {
@@ -25,15 +25,20 @@ fn edit(stmt: &Stmt) -> Option<Edit> {
         | Return(value)
         | If {
             condition: value, ..
-        } => Edit::Replace(match value.op.as_str() {
-            "+" => "-",
-            "-" => "+",
-            "<" => "<=",
-            ">" => ">=",
-            "==" => "!=",
-            "!=" => "==",
-            _ => return None,
-        }),
+        } => {
+            let ExprKind::Binary { op, .. } = value.kind else {
+                return None;
+            };
+            Edit::Replace(match op {
+                BinaryOp::Add => BinaryOp::Sub,
+                BinaryOp::Sub => BinaryOp::Add,
+                BinaryOp::Lt => BinaryOp::Le,
+                BinaryOp::Gt => BinaryOp::Ge,
+                BinaryOp::Eq => BinaryOp::Ne,
+                BinaryOp::Ne => BinaryOp::Eq,
+                _ => return None,
+            })
+        }
     })
 }
 
@@ -78,10 +83,13 @@ impl Site {
                 body.remove(self.index);
                 format!("remove {name}")
             }
-            Edit::Replace(op) => {
+            Edit::Replace(new_op) => {
                 let mut args = body[self.index].expressions_mut();
-                let old = std::mem::replace(&mut args.next().unwrap().op, op.into());
-                format!("{old} to {op}")
+                let ExprKind::Binary { op, .. } = &mut args.next().unwrap().kind else {
+                    unreachable!()
+                };
+                let old = std::mem::replace(op, new_op);
+                format!("{} to {}", old.token(), new_op.token())
             }
         }
     }

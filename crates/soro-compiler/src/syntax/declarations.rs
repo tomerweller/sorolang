@@ -269,12 +269,13 @@ impl Parser<'_> {
             let cond = self.expr(0)?;
             let mut yes = rule.clone();
             yes.steps.push(RuleStep::Assume(cond.clone()));
-            rule.steps.push(RuleStep::Assume(Expr {
-                at: cond.at,
-                op: "!".into(),
-                args: vec![cond],
-                annotation: None,
-            }));
+            rule.steps.push(RuleStep::Assume(Expr::new(
+                cond.at,
+                ExprKind::Unary {
+                    op: UnaryOp::Not,
+                    operand: Box::new(cond),
+                },
+            )));
             self.need("{")?;
             self.proof_path(format!("{id}__then"), yes, spec, depth + 1)?;
             self.need("else")?;
@@ -466,22 +467,7 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat("const") {
-                let name = self.ident()?;
-                self.need("=")?;
-                let negative = self.eat("-");
-                let token = self.token();
-                if !token.starts_with(|c: char| c.is_ascii_digit()) {
-                    return Err((at, "expected integer constant".into()));
-                }
-                let mut value = expressions::literal(token, at)?;
-                if negative && !expressions::negate_signed(&mut value) {
-                    return Err((at, "negative constant requires a signed suffix".into()));
-                }
-                self.pos += 1;
-                if c.constants.insert(name, value).is_some() {
-                    return Err((at, "duplicate constant".into()));
-                }
-                self.terminate()?;
+                self.parse_const(c, at)?;
                 continue;
             }
             if self.eat("use") {
@@ -506,155 +492,23 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat("group") {
-                let name = self.ident()?;
-                self.need("{")?;
-                let mut methods = vec![self.ident()?];
-                while self.eat(",") && self.token() != "}" {
-                    methods.push(self.ident()?);
-                }
-                self.need("}")?;
-                if c.groups.insert(name, methods).is_some() {
-                    return Err((at, "duplicate export group".into()));
-                }
+                self.parse_group(c, at)?;
                 continue;
             }
             if self.eat("export") {
-                let doc = self.export_doc(doc)?;
-                if self.token() == "error" && !matches!(self.tokens[self.pos + 1].0, "from" | ",") {
-                    self.pos += 1;
-                    let group = self.ident()?;
-                    self.need(".")?;
-                    let case = self.error_case()?;
-                    self.need("from")?;
-                    let module = self.ident()?;
-                    if doc.is_none() {
-                        return Err((at, "export error requires documentation".into()));
-                    }
-                    c.error_docs.push(Export {
-                        module,
-                        item: format!("{group}.{case}"),
-                        at,
-                        doc,
-                    });
-                    continue;
-                }
-                let mut items = vec![self.ident()?];
-                while self.eat(",") && self.token() != "from" {
-                    items.push(self.ident()?);
-                }
-                self.need("from")?;
-                let alias = self.ident()?;
-                c.exports.extend(items.into_iter().map(|item| Export {
-                    module: alias.clone(),
-                    item,
-                    at,
-                    doc: doc.clone(),
-                }));
+                self.parse_export(c, at, doc)?;
                 continue;
             }
             if self.eat("policy") {
-                let module = self.ident()?;
-                self.need("{")?;
-                let mut rules = std::collections::BTreeMap::new();
-                while !self.eat("}") {
-                    let guard = if self.eat("always") {
-                        None
-                    } else {
-                        self.need("when")?;
-                        let condition = self.expr(0)?;
-                        self.need("else")?;
-                        Some(Guard {
-                            error: self.failure_target()?,
-                            condition,
-                            at,
-                        })
-                    };
-                    self.need(":")?;
-                    loop {
-                        let method = self.ident()?;
-                        if rules.insert(method, guard.clone()).is_some() {
-                            return Err((at, "overlapping policy".into()));
-                        }
-                        if !self.eat(",") || matches!(self.token(), "}" | "when" | "always") {
-                            break;
-                        }
-                    }
-                }
-                if c.policies.insert(module, rules).is_some() {
-                    return Err((at, "duplicate policy".into()));
-                }
+                self.parse_policy(c, at)?;
                 continue;
             }
             if self.eat("interface") {
-                let interface = self.ident()?;
-                self.need("{")?;
-                while !self.eat("}") {
-                    self.need("fn")?;
-                    let name = self.ident()?;
-                    let params = self.params(c, &format!("{interface}.{name}"))?;
-                    let output = if self.eat("->") {
-                        self.type_name()?
-                    } else {
-                        Type::Void
-                    };
-                    let method = format!("{interface}.{name}");
-                    let f = Func {
-                        name,
-                        params,
-                        output,
-                        throws: None,
-                        tuple_success: false,
-                        view: false,
-                        public: false,
-                        imported: false,
-                        body: vec![],
-                        at,
-                    };
-                    if c.interfaces.insert(method, f).is_some() {
-                        return Err((at, "duplicate method".into()));
-                    }
-                    self.eat(";");
-                }
+                self.parse_interface(c, at)?;
                 continue;
             }
             if self.eat("errors") {
-                let group = if self.token() == "{" {
-                    "Error".to_string()
-                } else {
-                    let n = self.ident()?;
-                    Self::check_type_name(c, &n, at)?;
-                    n
-                };
-                if c.error_groups.contains_key(&group) {
-                    return Err((at, "duplicate errors block".into()));
-                }
-                self.document(c, doc, format!("errors {group}"))?;
-                self.need("{")?;
-                let mut names = vec![];
-                loop {
-                    let doc = self.at();
-                    let name = self.error_case()?;
-                    if name == "trap" {
-                        return Err((at, "reserved failure name".into()));
-                    }
-
-                    self.document(c, doc, format!("error {group}.{name}"))?;
-                    self.need("=")?;
-                    let code = self
-                        .token()
-                        .parse::<u32>()
-                        .map_err(|_| (self.at(), "expected error number".into()))?;
-                    self.pos += 1;
-                    if !c.errors.declare(&group, &name, code) {
-                        return Err((at, "duplicate error".into()));
-                    }
-                    names.push(name);
-                    if self.list_end("}")? {
-                        break;
-                    }
-                }
-                c.error_groups.insert(group, names);
-                self.eat(";");
+                self.parse_errors(c, at, doc)?;
                 continue;
             }
             let published = self.eat("pub");
@@ -666,103 +520,7 @@ impl Parser<'_> {
                 return Err((at, "expected `local struct`".into()));
             }
             if matches!(self.token(), "record" | "struct" | "enum" | "union") {
-                let kind = self.token();
-                self.pos += 1;
-                let record = matches!(kind, "struct" | "record");
-                let union = kind == "union";
-                let n = self.udt_name()?;
-                if published || kind == "record" {
-                    c.public_types.insert(n.clone());
-                }
-                if local_record {
-                    if self.token() != "{" {
-                        return Err((at, "local struct requires named fields".into()));
-                    }
-                    c.local_records.insert(n.clone());
-                }
-                self.document(c, doc, format!("type {n}"))?;
-                Self::check_type_name(c, &n, at)?;
-                if record && self.token() == "(" {
-                    let types = self.payload(c, Some(&n))?;
-                    c.schemas.insert(n, Schema::Tuple(types));
-                    continue;
-                }
-                if union || (!record && self.eat(":")) {
-                    if !union {
-                        self.need("u32")?;
-                    }
-                    self.need("{")?;
-                    let mut cases = vec![];
-                    let mut numbers = vec![];
-                    let mut seen = std::collections::BTreeSet::new();
-                    loop {
-                        let pos = self.at();
-                        let tag = self.ident()?;
-                        self.document(c, pos, format!("type {n}.{tag}"))?;
-                        if !seen.insert(tag.clone()) {
-                            return Err((at, "duplicate variant".into()));
-                        }
-                        if union {
-                            let fields = if self.token() == "(" {
-                                self.payload(c, None)?
-                            } else {
-                                vec![]
-                            };
-                            cases.push((tag, fields));
-                        } else {
-                            self.need("=")?;
-                            let value = self
-                                .token()
-                                .parse::<u32>()
-                                .map_err(|_| (at, "expected u32 discriminant".to_string()))?;
-                            self.pos += 1;
-                            if numbers.iter().any(|(_, v)| *v == value) {
-                                return Err((at, "duplicate discriminant".into()));
-                            }
-                            numbers.push((tag, value));
-                        }
-                        if self.list_end("}")? {
-                            break;
-                        }
-                    }
-                    c.schemas.insert(
-                        n,
-                        if union {
-                            Schema::Union(cases)
-                        } else {
-                            Schema::Numeric(numbers)
-                        },
-                    );
-                    continue;
-                }
-                self.need("{")?;
-                let mut fields = vec![];
-                let mut variants = vec![];
-                loop {
-                    let pos = self.at();
-                    let field = self.ident()?;
-                    self.document(c, pos, format!("type {n}.{field}"))?;
-                    if field.len() > 30
-                        || fields.iter().any(|(f, _)| f == &field)
-                        || variants.contains(&field)
-                    {
-                        return Err((at, "invalid or duplicate field".into()));
-                    }
-                    if record {
-                        self.need(":")?;
-                        fields.push((field, self.type_name()?));
-                    } else {
-                        variants.push(field);
-                    }
-                    if self.list_end("}")? {
-                        break;
-                    }
-                }
-                if record {
-                    c.records.insert(n, fields);
-                } else {
-                    c.enums.insert(n, variants);
-                }
+                self.parse_type_decl(c, at, doc, published, local_record)?;
                 continue;
             }
             let class = match self.token() {
@@ -773,176 +531,478 @@ impl Parser<'_> {
             };
             if let Some(class) = class {
                 self.pos += 1;
-                let name = self.ident()?;
-                let mut indices = vec![];
-                let mut names = vec![];
-                if self.eat("[") {
-                    loop {
-                        let pos = self.at();
-                        let index = self.ident()?;
-                        if names.contains(&index) {
-                            return Err((pos, format!("duplicate storage index `{index}`")));
-                        }
-                        names.push(index);
-                        self.need(":")?;
-                        indices.push(self.type_name()?);
-                        if self.list_end("]")? {
-                            break;
-                        }
-                    }
-                }
-                self.need(":")?;
-                let ty = self.type_name()?;
-                if self.token() == "layout" {
-                    return Err((self.at(), "use `key` to specify the ledger key".into()));
-                }
-                let explicit_key = self.eat("key");
-                let key = if !indices.is_empty() {
-                    if !explicit_key {
-                        return Err((
-                            self.at(),
-                            "indexed storage requires an explicit `key`".into(),
-                        ));
-                    }
-                    self.indexed_key(&names, &indices)?
-                } else if !explicit_key {
-                    StorageKey::ImplicitSymbol(name.clone())
-                } else if self.token().starts_with('"') {
-                    let lit = expressions::literal(self.token(), self.at())?;
-                    self.pos += 1;
-                    StorageKey::String(lit[1..lit.len() - 1].to_owned())
-                } else if self
-                    .token()
-                    .as_bytes()
-                    .first()
-                    .is_some_and(u8::is_ascii_digit)
-                {
-                    let value = self
-                        .token()
-                        .parse::<u32>()
-                        .map_err(|_| (self.at(), "expected u32 storage key".to_string()))?;
-                    self.pos += 1;
-                    StorageKey::U32(value)
-                } else if self.eat("[") {
-                    let key = self.key_symbol()?;
-                    self.need("]")?;
-                    StorageKey::Singleton(key)
-                } else {
-                    StorageKey::Symbol(self.key_symbol()?)
-                };
-                let st = Storage {
-                    path: name.clone(),
-                    class,
-                    key,
-                    indices,
-                    ty,
-                    at,
-                };
-                if c.storage.contains_key(&name) || c.storage.values().any(|v| v.conflicts(&st)) {
-                    return Err((at, "duplicate storage name or key".into()));
-                }
-                c.storage.insert(name, st);
-                self.eat(";");
+                self.parse_storage(c, at, class)?;
                 continue;
             }
-            let init = self.eat("init");
-            let (name, public, view) = if init {
-                ("__constructor".into(), true, false)
-            } else if self.eat("authorize") {
-                ("__check_auth".into(), true, false)
-            } else {
-                if self.token() == "entry" {
-                    return Err((
-                        at,
-                        "use `pub fn` or `pub view fn` to export a method".into(),
-                    ));
-                }
-                let view = self.eat("view");
-                if view && self.token() != "fn" {
-                    return Err((at, "use `pub view fn` for a public read-only method or `view fn` for a private helper".into()));
-                }
-                self.need("fn")?;
-                let name = self.ident()?;
-                if name.starts_with("__") {
-                    return Err((
-                        at,
-                        "reserved function name; use `init` or `authorize` for host hooks".into(),
-                    ));
-                }
-                (name, published, view)
-            };
-            if c.functions.iter().any(|f| f.name == name) {
-                return Err((at, "duplicate function name".into()));
+            self.parse_function(c, at, doc, published)?;
+        }
+        Ok(())
+    }
+
+    fn parse_const(&mut self, c: &mut Contract, at: usize) -> Result<()> {
+        let name = self.ident()?;
+        self.need("=")?;
+        let negative = self.eat("-");
+        let token = self.token();
+        if !token.starts_with(|c: char| c.is_ascii_digit()) {
+            return Err((at, "expected integer constant".into()));
+        }
+        let mut value = expressions::int_literal(token, at)?;
+        if negative && !expressions::negate_signed(&mut value) {
+            return Err((at, "negative constant requires a signed suffix".into()));
+        }
+        self.pos += 1;
+        if c.constants.insert(name, value).is_some() {
+            return Err((at, "duplicate constant".into()));
+        }
+        self.terminate()
+    }
+
+    fn parse_group(&mut self, c: &mut Contract, at: usize) -> Result<()> {
+        let name = self.ident()?;
+        self.need("{")?;
+        let mut methods = vec![self.ident()?];
+        while self.eat(",") && self.token() != "}" {
+            methods.push(self.ident()?);
+        }
+        self.need("}")?;
+        if c.groups.insert(name, methods).is_some() {
+            return Err((at, "duplicate export group".into()));
+        }
+        Ok(())
+    }
+
+    fn parse_export(&mut self, c: &mut Contract, at: usize, doc: usize) -> Result<()> {
+        let doc = self.export_doc(doc)?;
+        if self.token() == "error" && !matches!(self.tokens[self.pos + 1].0, "from" | ",") {
+            self.pos += 1;
+            let group = self.ident()?;
+            self.need(".")?;
+            let case = self.error_case()?;
+            self.need("from")?;
+            let module = self.ident()?;
+            if doc.is_none() {
+                return Err((at, "export error requires documentation".into()));
             }
-            self.document(c, doc, format!("fn {name}"))?;
-            let params = self.params(c, &name)?;
-            let output = if self.eat("->") {
-                if init {
-                    return Err((at, "constructor must not return a value".into()));
+            c.error_docs.push(Export {
+                module,
+                item: format!("{group}.{case}"),
+                at,
+                doc,
+            });
+            return Ok(());
+        }
+        let mut items = vec![self.ident()?];
+        while self.eat(",") && self.token() != "from" {
+            items.push(self.ident()?);
+        }
+        self.need("from")?;
+        let alias = self.ident()?;
+        c.exports.extend(items.into_iter().map(|item| Export {
+            module: alias.clone(),
+            item,
+            at,
+            doc: doc.clone(),
+        }));
+        Ok(())
+    }
+
+    fn parse_policy(&mut self, c: &mut Contract, at: usize) -> Result<()> {
+        let module = self.ident()?;
+        self.need("{")?;
+        let mut rules = std::collections::BTreeMap::new();
+        while !self.eat("}") {
+            let guard = if self.eat("always") {
+                None
+            } else {
+                self.need("when")?;
+                let condition = self.expr(0)?;
+                self.need("else")?;
+                Some(Guard {
+                    error: self.failure_target()?,
+                    condition,
+                    at,
+                })
+            };
+            self.need(":")?;
+            loop {
+                let method = self.ident()?;
+                if rules.insert(method, guard.clone()).is_some() {
+                    return Err((at, "overlapping policy".into()));
                 }
+                if !self.eat(",") || matches!(self.token(), "}" | "when" | "always") {
+                    break;
+                }
+            }
+        }
+        if c.policies.insert(module, rules).is_some() {
+            return Err((at, "duplicate policy".into()));
+        }
+        Ok(())
+    }
+
+    fn parse_interface(&mut self, c: &mut Contract, at: usize) -> Result<()> {
+        let interface = self.ident()?;
+        self.need("{")?;
+        while !self.eat("}") {
+            self.need("fn")?;
+            let name = self.ident()?;
+            let params = self.params(c, &format!("{interface}.{name}"))?;
+            let output = if self.eat("->") {
                 self.type_name()?
             } else {
                 Type::Void
             };
-            let throws = if self.eat("throws") {
-                if !public {
-                    return Err((at, "throws requires a public contract method".into()));
-                }
-                let group = self.ident()?;
-                Some(if group == "HostError" {
-                    Throws::HostError
-                } else if self.token() == ":" {
-                    return Err((
-                        at,
-                        "expected `throws HostError` or a declared error group".into(),
-                    ));
-                } else {
-                    let mut panics = vec![];
-                    if self.eat("panics") {
-                        self.need("(")?;
-                        loop {
-                            let owner = self.ident()?;
-                            self.need(".")?;
-                            panics.push(format!("{owner}.{}", self.error_case()?));
-                            if !self.eat(",") {
-                                break;
-                            }
-                        }
-                        self.need(")")?;
-                    }
-                    Throws::Group {
-                        name: group,
-                        panics,
-                    }
-                })
-            } else {
-                None
-            };
-            let tuple_success = self.eat("abi");
-            if tuple_success {
-                self.need("tuple")?;
-                if throws.is_none() || output != Type::Void || init {
-                    return Err((
-                        at,
-                        "abi tuple requires a fallible method with no return value".into(),
-                    ));
-                }
-            }
-            let body = self.block(0)?;
+            let method = format!("{interface}.{name}");
             let f = Func {
                 name,
-                public,
-                view,
-                imported: false,
                 params,
                 output,
-                throws,
-                tuple_success,
-                body,
+                throws: None,
+                tuple_success: false,
+                view: false,
+                public: false,
+                imported: false,
+                body: vec![],
                 at,
             };
-            c.functions.push(f);
+            if c.interfaces.insert(method, f).is_some() {
+                return Err((at, "duplicate method".into()));
+            }
+            self.eat(";");
         }
+        Ok(())
+    }
+
+    fn parse_errors(&mut self, c: &mut Contract, at: usize, doc: usize) -> Result<()> {
+        let group = if self.token() == "{" {
+            "Error".to_string()
+        } else {
+            let n = self.ident()?;
+            Self::check_type_name(c, &n, at)?;
+            n
+        };
+        if c.error_groups.contains_key(&group) {
+            return Err((at, "duplicate errors block".into()));
+        }
+        self.document(c, doc, format!("errors {group}"))?;
+        self.need("{")?;
+        let mut names = vec![];
+        loop {
+            let doc = self.at();
+            let name = self.error_case()?;
+            if name == "trap" {
+                return Err((at, "reserved failure name".into()));
+            }
+            self.document(c, doc, format!("error {group}.{name}"))?;
+            self.need("=")?;
+            let code = self
+                .token()
+                .parse::<u32>()
+                .map_err(|_| (self.at(), "expected error number".into()))?;
+            self.pos += 1;
+            if !c.errors.declare(&group, &name, code) {
+                return Err((at, "duplicate error".into()));
+            }
+            names.push(name);
+            if self.list_end("}")? {
+                break;
+            }
+        }
+        c.error_groups.insert(group, names);
+        self.eat(";");
+        Ok(())
+    }
+
+    fn parse_type_decl(
+        &mut self,
+        c: &mut Contract,
+        at: usize,
+        doc: usize,
+        published: bool,
+        local_record: bool,
+    ) -> Result<()> {
+        let kind = self.token();
+        self.pos += 1;
+        let record = matches!(kind, "struct" | "record");
+        let union = kind == "union";
+        let n = self.udt_name()?;
+        if published || kind == "record" {
+            c.public_types.insert(n.clone());
+        }
+        if local_record {
+            if self.token() != "{" {
+                return Err((at, "local struct requires named fields".into()));
+            }
+            c.local_records.insert(n.clone());
+        }
+        self.document(c, doc, format!("type {n}"))?;
+        Self::check_type_name(c, &n, at)?;
+        if record && self.token() == "(" {
+            let types = self.payload(c, Some(&n))?;
+            c.schemas.insert(n, Schema::Tuple(types));
+            return Ok(());
+        }
+        if union || (!record && self.eat(":")) {
+            if !union {
+                self.need("u32")?;
+            }
+            self.need("{")?;
+            let mut cases = vec![];
+            let mut numbers = vec![];
+            let mut seen = std::collections::BTreeSet::new();
+            loop {
+                let pos = self.at();
+                let tag = self.ident()?;
+                self.document(c, pos, format!("type {n}.{tag}"))?;
+                if !seen.insert(tag.clone()) {
+                    return Err((at, "duplicate variant".into()));
+                }
+                if union {
+                    let fields = if self.token() == "(" {
+                        self.payload(c, None)?
+                    } else {
+                        vec![]
+                    };
+                    cases.push((tag, fields));
+                } else {
+                    self.need("=")?;
+                    let value = self
+                        .token()
+                        .parse::<u32>()
+                        .map_err(|_| (at, "expected u32 discriminant".to_string()))?;
+                    self.pos += 1;
+                    if numbers.iter().any(|(_, v)| *v == value) {
+                        return Err((at, "duplicate discriminant".into()));
+                    }
+                    numbers.push((tag, value));
+                }
+                if self.list_end("}")? {
+                    break;
+                }
+            }
+            c.schemas.insert(
+                n,
+                if union {
+                    Schema::Union(cases)
+                } else {
+                    Schema::Numeric(numbers)
+                },
+            );
+            return Ok(());
+        }
+        self.need("{")?;
+        let mut fields = vec![];
+        let mut variants = vec![];
+        loop {
+            let pos = self.at();
+            let field = self.ident()?;
+            self.document(c, pos, format!("type {n}.{field}"))?;
+            if field.len() > 30
+                || fields.iter().any(|(f, _)| f == &field)
+                || variants.contains(&field)
+            {
+                return Err((at, "invalid or duplicate field".into()));
+            }
+            if record {
+                self.need(":")?;
+                fields.push((field, self.type_name()?));
+            } else {
+                variants.push(field);
+            }
+            if self.list_end("}")? {
+                break;
+            }
+        }
+        if record {
+            c.records.insert(n, fields);
+        } else {
+            c.enums.insert(n, variants);
+        }
+        Ok(())
+    }
+
+    fn parse_storage(&mut self, c: &mut Contract, at: usize, class: StorageClass) -> Result<()> {
+        let name = self.ident()?;
+        let mut indices = vec![];
+        let mut names = vec![];
+        if self.eat("[") {
+            loop {
+                let pos = self.at();
+                let index = self.ident()?;
+                if names.contains(&index) {
+                    return Err((pos, format!("duplicate storage index `{index}`")));
+                }
+                names.push(index);
+                self.need(":")?;
+                indices.push(self.type_name()?);
+                if self.list_end("]")? {
+                    break;
+                }
+            }
+        }
+        self.need(":")?;
+        let ty = self.type_name()?;
+        if self.token() == "layout" {
+            return Err((self.at(), "use `key` to specify the ledger key".into()));
+        }
+        let explicit_key = self.eat("key");
+        let key = if !indices.is_empty() {
+            if !explicit_key {
+                return Err((
+                    self.at(),
+                    "indexed storage requires an explicit `key`".into(),
+                ));
+            }
+            self.indexed_key(&names, &indices)?
+        } else if !explicit_key {
+            StorageKey::ImplicitSymbol(name.clone())
+        } else if self.token().starts_with('"') {
+            let lit = expressions::string_literal(self.token(), self.at())?;
+            self.pos += 1;
+            StorageKey::String(lit)
+        } else if self
+            .token()
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_digit)
+        {
+            let value = self
+                .token()
+                .parse::<u32>()
+                .map_err(|_| (self.at(), "expected u32 storage key".to_string()))?;
+            self.pos += 1;
+            StorageKey::U32(value)
+        } else if self.eat("[") {
+            let key = self.key_symbol()?;
+            self.need("]")?;
+            StorageKey::Singleton(key)
+        } else {
+            StorageKey::Symbol(self.key_symbol()?)
+        };
+        let st = Storage {
+            path: name.clone(),
+            class,
+            key,
+            indices,
+            ty,
+            at,
+        };
+        if c.storage.contains_key(&name) || c.storage.values().any(|v| v.conflicts(&st)) {
+            return Err((at, "duplicate storage name or key".into()));
+        }
+        c.storage.insert(name, st);
+        self.eat(";");
+        Ok(())
+    }
+
+    fn parse_function(
+        &mut self,
+        c: &mut Contract,
+        at: usize,
+        doc: usize,
+        published: bool,
+    ) -> Result<()> {
+        let init = self.eat("init");
+        let (name, public, view) = if init {
+            ("__constructor".into(), true, false)
+        } else if self.eat("authorize") {
+            ("__check_auth".into(), true, false)
+        } else {
+            if self.token() == "entry" {
+                return Err((
+                    at,
+                    "use `pub fn` or `pub view fn` to export a method".into(),
+                ));
+            }
+            let view = self.eat("view");
+            if view && self.token() != "fn" {
+                return Err((
+                    at,
+                    "use `pub view fn` for a public read-only method or `view fn` for a private helper"
+                        .into(),
+                ));
+            }
+            self.need("fn")?;
+            let name = self.ident()?;
+            if name.starts_with("__") {
+                return Err((
+                    at,
+                    "reserved function name; use `init` or `authorize` for host hooks".into(),
+                ));
+            }
+            (name, published, view)
+        };
+        if c.functions.iter().any(|f| f.name == name) {
+            return Err((at, "duplicate function name".into()));
+        }
+        self.document(c, doc, format!("fn {name}"))?;
+        let params = self.params(c, &name)?;
+        let output = if self.eat("->") {
+            if init {
+                return Err((at, "constructor must not return a value".into()));
+            }
+            self.type_name()?
+        } else {
+            Type::Void
+        };
+        let throws = if self.eat("throws") {
+            if !public {
+                return Err((at, "throws requires a public contract method".into()));
+            }
+            let group = self.ident()?;
+            Some(if group == "HostError" {
+                Throws::HostError
+            } else if self.token() == ":" {
+                return Err((
+                    at,
+                    "expected `throws HostError` or a declared error group".into(),
+                ));
+            } else {
+                let mut panics = vec![];
+                if self.eat("panics") {
+                    self.need("(")?;
+                    loop {
+                        let owner = self.ident()?;
+                        self.need(".")?;
+                        panics.push(format!("{owner}.{}", self.error_case()?));
+                        if !self.eat(",") {
+                            break;
+                        }
+                    }
+                    self.need(")")?;
+                }
+                Throws::Group {
+                    name: group,
+                    panics,
+                }
+            })
+        } else {
+            None
+        };
+        let tuple_success = self.eat("abi");
+        if tuple_success {
+            self.need("tuple")?;
+            if throws.is_none() || output != Type::Void || init {
+                return Err((
+                    at,
+                    "abi tuple requires a fallible method with no return value".into(),
+                ));
+            }
+        }
+        let body = self.block(0)?;
+        c.functions.push(Func {
+            name,
+            public,
+            view,
+            imported: false,
+            params,
+            output,
+            throws,
+            tuple_success,
+            body,
+            at,
+        });
         Ok(())
     }
 }

@@ -57,14 +57,14 @@ impl Lower<'_> {
         match kind {
             Conversion::Key(n) => (0..n as usize).map(|i| i * 8).collect(),
             Conversion::Record(index) => {
-                let (name, fields) = self.contract.records.iter().nth(index).unwrap();
+                let (name, fields) = self.record_defs[index];
                 let base = self.records.get(name).map_or(0, |cache| cache + 8);
                 fields
                     .iter()
                     .map(|(f, _)| base + 8 * fields.iter().filter(|(g, _)| g < f).count())
                     .collect()
             }
-            _ => unreachable!(),
+            _ => unreachable!("non-aggregate conversion: {kind:?}"),
         }
     }
     /// Build a host aggregate from expressions, evaluated in source order.
@@ -101,10 +101,10 @@ impl Lower<'_> {
                 self.host("vec_new_from_linear_memory");
             }
             Conversion::Record(index) => {
-                let (name, fields) = self.contract.records.iter().nth(index).unwrap();
+                let (name, fields) = self.record_defs[index];
                 self.record(name, fields);
             }
-            _ => unreachable!(),
+            _ => unreachable!("non-aggregate conversion: {kind:?}"),
         }
     }
     // Static bytes, shared with any earlier literal that contains them.
@@ -211,8 +211,10 @@ impl Lower<'_> {
         };
         let base = &e.args[0];
         self.projection(base, for_unpack)?;
-        let record = base.ty.name().unwrap();
-        let field = self.contract.records[record][index].0.as_str();
+        let (Some(record), Some(fields)) = (base.ty.name(), self.contract.record(&base.ty)) else {
+            return Err((0, "field projection on non-record type".into()));
+        };
+        let field = fields[index].0.as_str();
         let source = self.record_source();
         // After unwrap succeeds, we can reuse fields saved by an optional
         // storage read. Do not cache new projections on the optional itself.
@@ -241,10 +243,7 @@ impl Lower<'_> {
             let cache = self.records.get(record).copied();
             if let Some(pos) = cache {
                 let map = self.slot();
-                let index = self.contract.records[record]
-                    .iter()
-                    .filter(|(f, _)| f.as_str() < field)
-                    .count();
+                let index = fields.iter().filter(|(f, _)| f.as_str() < field).count();
                 self.seq([I::LocalTee(map), I::I32Const(pos as i32)]);
                 self.word(0, false);
                 self.seq([
@@ -267,7 +266,7 @@ impl Lower<'_> {
         Ok(())
     }
     pub(super) fn unpack(&mut self, record: &Type, mode: Unpack) {
-        let fields = self.contract.record(record).unwrap();
+        let fields = self.contract.record(record).expect("checked record type");
         let mut sorted = fields.iter().collect::<Vec<_>>();
         sorted.sort();
         let keys = self.key_table(&sorted);
@@ -771,7 +770,10 @@ impl Lower<'_> {
                 if e.kind == Kind::Logic(Logic::And) {
                     self.push(I::I64Const(0))
                 } else {
-                    self.expr(a.last().unwrap())?
+                    let Some(otherwise) = a.last() else {
+                        return Err((0, "missing branch operand".into()));
+                    };
+                    self.expr(otherwise)?
                 }
                 self.push(I::End);
                 return Ok(());
@@ -792,8 +794,8 @@ impl Lower<'_> {
                     self.expr(&a[0])?
                 };
                 let tag = self.slot();
-                let Kind::Arm { label, .. } = &a[1].kind else {
-                    unreachable!()
+                let Some(Kind::Arm { label, .. }) = a.get(1).map(|arm| &arm.kind) else {
+                    return Err((0, "match without arm".into()));
                 };
                 let union = if matches!(label, Label::Union(..)) {
                     let value = self.slot();
@@ -818,7 +820,7 @@ impl Lower<'_> {
                 for arm in &a[1..] {
                     self.push(I::LocalGet(tag));
                     let Kind::Arm { label, bindings } = &arm.kind else {
-                        unreachable!()
+                        return Err((0, "expected match arm".into()));
                     };
                     match label {
                         Label::Some | Label::None => {
@@ -907,8 +909,16 @@ impl Lower<'_> {
             Kind::Field(_) => return self.projection(e, false),
             Kind::Construct if e.ty.tuple_fields(self.contract).is_some() => self.vector_of(a)?,
             Kind::Construct => {
-                let record = e.ty.name().unwrap();
-                let fields = &self.contract.records[record];
+                let Some(record) = e.ty.name() else {
+                    return Err((0, "construct on non-record type".into()));
+                };
+                let Ok(index) = self
+                    .record_defs
+                    .binary_search_by_key(&record, |(name, _)| name.as_str())
+                else {
+                    return Err((0, format!("unknown record {record}")));
+                };
+                let fields = self.record_defs[index].1;
                 let sparse = "sparse_map_new_from_linear_memory";
                 if self.contract.local_records.contains(record)
                     || self.bulk
@@ -916,12 +926,6 @@ impl Lower<'_> {
                         && (!omits_void(record, fields)
                             || crate::abi::available(sparse, self.protocol))
                 {
-                    let index = self
-                        .contract
-                        .records
-                        .keys()
-                        .position(|name| name == record)
-                        .unwrap();
                     let kind = Conversion::Record(index);
                     if self.contract.local_records.contains(record) {
                         for arg in a {

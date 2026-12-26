@@ -70,25 +70,51 @@ fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr]) -> Vec<
     let mut test = Test::new(wasm, schema, root, 30).unwrap();
     test.paired_meter = true;
     for step in checks {
-        if step.op != "assert" {
+        let syntax::ExprKind::Assert(cond) = &step.kind else {
             assert!(
-                step.op.starts_with("let:")
-                    || matches!(step.args[0].op.as_str(), "mock auth" | helper::reset)
+                matches!(&step.kind, syntax::ExprKind::TestLet { .. })
+                    || matches!(
+                        &step.kind,
+                        syntax::ExprKind::Do(inner) | syntax::ExprKind::Discard(inner)
+                            if matches!(&inner.kind, syntax::ExprKind::MockAuth)
+                                || matches!(
+                                    &inner.kind,
+                                    syntax::ExprKind::NamespacedCall {
+                                        ns: syntax::Namespace::Env,
+                                        name,
+                                        ..
+                                    } if name == helper::reset
+                                )
+                    )
             );
             test.step(step).unwrap();
             continue;
-        }
-        let mut call = &step.args[0].args[0];
-        if call.op == helper::fails {
-            call = &call.args[0];
-        }
-        let method = match call.op.as_str() {
-            helper::init => None,
-            "@add_limit" | "@__check_auth" => Some(&call.op[1..]),
-            other => panic!("unexpected security operation {other}"),
         };
-        let args = call
-            .args
+        let syntax::ExprKind::Binary { left, .. } = &cond.kind else {
+            panic!("expected equality assertion");
+        };
+        let call = match &left.kind {
+            syntax::ExprKind::NamespacedCall {
+                ns: syntax::Namespace::Env,
+                name,
+                args,
+            } if name == helper::fails => &args[0],
+            _ => left.as_ref(),
+        };
+        let (method, raw_args) = match &call.kind {
+            syntax::ExprKind::NamespacedCall {
+                ns: syntax::Namespace::Env,
+                name,
+                args,
+            } if name == helper::init => (None, args.as_slice()),
+            syntax::ExprKind::Call { name, args, .. }
+                if matches!(name.as_str(), "add_limit" | "__check_auth") =>
+            {
+                (Some(name.as_str()), args.as_slice())
+            }
+            other => panic!("unexpected security operation {other:?}"),
+        };
+        let args = raw_args
             .iter()
             .map(|arg| test.eval(arg, false).unwrap())
             .collect::<Vec<_>>();
