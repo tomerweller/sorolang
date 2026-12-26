@@ -400,22 +400,26 @@ impl Checker<'_> {
                 self.effects.insert(Effect::Trap(Trap::Bounds));
                 vector
             }
-            Op::Contains | Op::IndexOf if a.len() == 2 => {
-                let vector = self.operand(&mut a[0], args)?;
-                if operation == Op::Contains
-                    && let Some((key, _)) = vector.entries()
-                {
-                    args.push(self.typed(&mut a[1], key)?);
-                    return Ok(Some((Kind::Builtin(Op::HasKey), Type::Bool)));
-                }
-                args.push(self.typed(
-                    &mut a[1],
-                    vector.item().ok_or((at, "expected vector".into()))?,
-                )?);
-                if operation == Op::Contains {
-                    Type::Bool
+            Op::In | Op::Contains | Op::IndexOf if a.len() == 2 => {
+                // The collection supplies literal context even when evaluated second.
+                let (seq, key) = if operation == Op::In { (1, 0) } else { (0, 1) };
+                let collection = self.expr(&mut a[seq])?;
+                let ty = match &collection.ty {
+                    Type::Vector(t) => t,
+                    Type::Map(k, _) if operation != Op::IndexOf => k,
+                    _ if operation == Op::IndexOf => return Err((at, "expected vector".into())),
+                    _ => return Err((at, "expected vector or map".into())),
+                };
+                let item = self.typed(&mut a[key], ty)?;
+                args.extend(if operation == Op::In {
+                    [item, collection]
                 } else {
+                    [collection, item]
+                });
+                if operation == Op::IndexOf {
                     Type::U32.optional()
+                } else {
+                    Type::Bool
                 }
             }
             _ if matches!((operation, a.len()), (Op::Put, 3) | (Op::Erase, 2)) => {

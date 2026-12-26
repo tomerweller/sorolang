@@ -187,6 +187,12 @@ fn audit_unsupported_paths_and_storage_identity() {
             .unwrap_err()
             .contains("vec_first_index_of")
     );
+    let membership = vector.replace("contains([1u32,2u32],2u32)", "2 in [1u32,2u32]");
+    assert!(
+        soro::emit_certora(&membership)
+            .unwrap_err()
+            .contains("vec_first_index_of")
+    );
     let late = r#"contract Late {
     instance owner: Address key ['Admin']
     init(admin: Address) { write owner = admin }
@@ -751,6 +757,10 @@ fn policy_lock_tracks_checked_types_branches_reads_and_failures() {
         assert_ne!(original, guard(other), "{other}");
     }
     assert_eq!(original, lock("", "return read stop ?? false", 4));
+    assert_ne!(
+        guard("return (read stop else Other) in [read other else Other]"),
+        guard("return contains([read other else Other], read stop else Other)")
+    );
     assert_ne!(
         guard("if true { if false {} else {} } else { return false }; return true"),
         guard("if true { if false {} else { return false } } else {}; return true")

@@ -1443,6 +1443,105 @@ fn transitive_effects_and_termination() {
 }
 
 #[test]
+fn membership_evaluates_each_operand_once_in_source_order() {
+    let suite = r#"contract Membership {
+        instance n: u32
+        event Step('step') single { id: u32 }
+        pub fn item() -> u32 { emit Step(1); write n = 1; return 1 }
+        pub fn items() -> [u32] { emit Step(2); return [read n ?? 0] }
+        pub fn scores() -> [u32: bool] { emit Step(3); return [(read n ?? 0): true] }
+        pub fn vector() -> bool { return item() in items() }
+        pub fn map() -> bool { return item() in scores() }
+        pub fn nested() -> bool { return (item() in items()) in [item() in scores()] }
+        pub fn explicit_vector() -> bool { return contains(items(), item()) }
+        pub fn explicit_map() -> bool { return contains(scores(), item()) }
+    }
+    test "vector" {
+        assert vector()
+        assert events == [Step(1), Step(2)]
+    }
+    test "map" {
+        assert map()
+        assert events == [Step(1), Step(3)]
+    }
+    test "nested" {
+        assert nested()
+        assert events == [Step(1), Step(2), Step(1), Step(3)]
+    }
+    test "test expressions" {
+        assert item() in items()
+        setup n = 0
+        assert item() in scores()
+    }
+    test "explicit vector" {
+        assert !explicit_vector()
+        assert events == [Step(2), Step(1)]
+    }
+    test "explicit map" {
+        assert !explicit_map()
+        assert events == [Step(3), Step(1)]
+    }"#;
+    let formatted = soro::format_source(suite).unwrap();
+    assert_eq!(soro::run_tests(&formatted).unwrap(), 6);
+}
+
+#[test]
+fn membership_with_local_or_immediate_operands_needs_no_extra_wasm() {
+    let compile = |expr: &str| {
+        soro::compile(&format!(
+            "contract Membership {{
+                pub view fn hit(key: u64, keys: [u64], scores: [u64: bool]) -> bool {{
+                    return {expr}
+                }}
+            }}"
+        ))
+        .unwrap()
+    };
+    for (item, collection) in [
+        ("keys[0]", "scores"),
+        ("key", "keys.append(1)"),
+        ("1", "scores.with(key, true)"),
+        ("'a'", "['a']"),
+        ("'a'", "['a': false]"),
+        ("none", "[some(5)]"),
+    ] {
+        assert_eq!(
+            compile(&format!("{item} in {collection}")),
+            compile(&format!("contains({collection}, {item})")),
+            "{item} in {collection}"
+        );
+    }
+}
+
+#[test]
+fn membership_propagates_the_first_failure() {
+    let suite = r#"contract Membership {
+        errors { First = 11, Second = 22 }
+        fn item() -> u32 { check false else First; return 0 }
+        fn items() -> [u32] { check false else Second; return [] }
+        fn scores() -> [u32: bool] { check false else Second; return [:] }
+        pub fn vector() -> bool { return item() in items() }
+        pub fn map() -> bool { return item() in scores() }
+        pub fn bounds() -> bool { return item() in [[0][1]] }
+        pub fn out_of_bounds() -> u32 { return [0][1] }
+        pub fn left_bounds() -> bool { return [0][1] in scores() }
+        pub fn explicit_vector() -> bool { return contains(items(), item()) }
+        pub fn explicit_map() -> bool { return contains(scores(), item()) }
+        pub fn index() -> u32? { return index_of(items(), item()) }
+    }
+    test "first failure" {
+        assert vector() fails First
+        assert map() fails First
+        assert bounds() fails First
+        assert env::fails(left_bounds()) == env::fails(out_of_bounds())
+        assert explicit_vector() fails Second
+        assert explicit_map() fails Second
+        assert index() fails Second
+    }"#;
+    assert_eq!(soro::run_tests(suite).unwrap(), 1);
+}
+
+#[test]
 fn left_to_right_failure_and_lazy_branches() {
     let c = Contract::new(
         "contract C {

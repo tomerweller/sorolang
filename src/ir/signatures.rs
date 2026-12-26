@@ -22,7 +22,7 @@ macro_rules! operations {
     };
 }
 operations! {
-    HasKey => "has-key:",
+    In => "in:",
     OrElse => "or-else:",
     LookupOr => "lookup-or:",
     Address => "@address",
