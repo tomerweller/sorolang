@@ -1852,14 +1852,12 @@ fn incompatible_outcome_types_replay_with_exact_host_equality() {
 #[cfg(unix)]
 #[test]
 fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_history() {
-    use std::io::Write;
-
     let source = r#"contract Example {
         use "./settings"
         pub fn unrelated() {}
         pub fn value() -> u32 { return BASE }
     }"#;
-    let p = Project::new("replay-history", source);
+    let p = Project::new("replay-missing-import", source);
     let reference = source.replace(r#"use "./settings""#, "const BASE = 2");
     let wasm = "reader's reference.wasm";
     fs::write(
@@ -1867,23 +1865,15 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
         soro::compile_for_protocol(&reference, 28).unwrap(),
     )
     .unwrap();
-    // The FIFO lets the compiler read the import once, then removes it before
-    // the verifier reparses the suite with the generated test.
+    // The compiler can read the import, but clearing the previous run removes
+    // its target before the generated test is parsed.
     let settings = p.0.join("settings.soro");
-    assert!(
-        Command::new("mkfifo")
-            .arg(&settings)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let fifo = settings.clone();
+    let replay =
+        p.0.join("target/verification/Example/counterexample.test.soro");
     let contents = "const BASE = 1\n";
-    let writer = std::thread::spawn(move || {
-        let mut file = fs::File::options().write(true).open(&fifo).unwrap();
-        fs::remove_file(fifo).unwrap();
-        file.write_all(contents.as_bytes()).unwrap();
-    });
+    fs::create_dir_all(replay.parent().unwrap()).unwrap();
+    fs::write(&replay, contents).unwrap();
+    std::os::unix::fs::symlink(&replay, &settings).unwrap();
     let report = p.check(
         &[
             "--seed",
@@ -1897,11 +1887,8 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
         ],
         false,
     );
-    writer.join().unwrap();
     let history = report["reference_history"].as_str().unwrap();
     assert!(history.contains("'value'") && !history.contains("unrelated"));
-    let replay =
-        p.0.join("target/verification/Example/counterexample.test.soro");
     assert!(report.get("counterexample").is_none() && !replay.exists());
     let message = report["errors"][0].as_str().unwrap();
     assert!(
@@ -1915,6 +1902,7 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
     );
 
     // Restore the original input and run the exact command from the report.
+    fs::remove_file(&settings).unwrap();
     fs::write(settings, contents).unwrap();
     let bin = std::path::Path::new(env!("CARGO_BIN_EXE_soro"))
         .parent()
