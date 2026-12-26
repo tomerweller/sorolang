@@ -18,7 +18,7 @@ def needs_proofs(path):
         return True
     if path in {"Cargo.toml", "Cargo.lock", "build.rs", ".github/workflows/ci.yml",
                 "tests/certora.rs", "tests/verify_ci.py", "tests/proof_ci.py",
-                "tests/test_proof_ci.py"}:
+                "tests/test_proof_ci.py", "tests/changes_ci.py", "tests/test_changes_ci.py"}:
         return True
     if p.parts[0] not in {"examples", "packages"}:
         return False
