@@ -117,6 +117,7 @@ struct Lower<'a> {
     literals: &'a mut Vec<u8>,
     memory: &'a mut Memory,
     records: &'a BTreeMap<String, usize>,
+    record_defs: &'a [(&'a String, &'a Vec<(String, Type)>)],
     arithmetic: &'a OperationCounts,
     /// Reachable from a loop body: prefer speed to size.
     hot: bool,
@@ -1002,6 +1003,7 @@ fn emit_module(
             false
         }
     });
+    let record_defs: Vec<(&String, &Vec<(String, Type)>)> = c.records.iter().collect();
     let mut bodies = vec![];
     let mut imports = ImportSection::new();
     let mut ids = BTreeMap::new();
@@ -1021,6 +1023,7 @@ fn emit_module(
         let (slots, ops) = Lower {
             protocol,
             records: &records,
+            record_defs: &record_defs,
             fields: BTreeMap::new(),
             depth: 0,
             arithmetic: &arithmetic,
@@ -1046,6 +1049,7 @@ fn emit_module(
         let mut lower = Lower {
             protocol,
             records: &records,
+            record_defs: &record_defs,
             fields: BTreeMap::new(),
             depth: 0,
             arithmetic: &arithmetic,
@@ -1079,7 +1083,7 @@ fn emit_module(
     let placed = |kind| match kind {
         Conversion::Key(_) => true,
         Conversion::Record(index) => {
-            let (name, _) = c.records.iter().nth(index).unwrap();
+            let (name, _) = record_defs[index];
             !c.local_records.contains(name)
         }
         _ => false,
@@ -1101,13 +1105,14 @@ fn emit_module(
             Conversion::Word64(..) | Conversion::SymbolCmp | Conversion::Native(..) => 2,
             Conversion::Product => 4,
             Conversion::NativeSigned | Conversion::Divide(_) => 3,
-            Conversion::Record(index) => c.records.values().nth(index).unwrap().len() as u32,
+            Conversion::Record(index) => record_defs[index].1.len() as u32,
             Conversion::Key(n) => n,
             _ => 1,
         };
         let mut lower = Lower {
             protocol,
             records: &records,
+            record_defs: &record_defs,
             fields: BTreeMap::new(),
             depth: 0,
             arithmetic: visible.as_ref().unwrap_or(&arithmetic),
@@ -1157,7 +1162,7 @@ fn emit_module(
             debug_assert!(n <= 32);
             lower.aggregate_body(kind);
         } else if let Conversion::Record(index) = kind {
-            let (name, fields) = c.records.iter().nth(index).unwrap();
+            let (name, fields) = record_defs[index];
             if c.local_records.contains(name) {
                 lower.record(name, fields);
             } else {

@@ -103,22 +103,95 @@ impl Lower<'_> {
     pub(super) fn builtin(&mut self, op: B, e: &Expr) -> Result<()> {
         let a = &e.args;
         match op {
-            B::G1Neg => self.negate_y(&a[0])?,
-            B::Base64url32 => {
-                self.expr(&a[0])?;
-                self.base64url32();
-            }
+            B::G1Neg | B::Base64url32 | B::Hex => self.builtin_crypto(op, a)?,
             _ if let Some((_, data)) = crate::poseidon::TABLES
                 .iter()
                 .find(|(table, _)| op == *table) =>
             {
-                // Only include the matrices in contracts using this preset.
-                if matches!(op, B::BnRounds4) {
-                    self.bn_rounds(data);
-                } else {
-                    self.byte_literal(data.iter().copied());
-                    self.host("deserialize_from_bytes");
-                }
+                self.poseidon_table(op, data);
+            }
+            B::Shl256
+            | B::Shr256
+            | B::WrappingAdd
+            | B::LeadingZeros
+            | B::BitOr
+            | B::BitAnd
+            | B::BitXor
+            | B::BitNot
+            | B::ShiftRight
+            | B::ShiftLeft
+            | B::MulDiv
+            | B::MulRem
+            | B::PlusSeconds
+            | B::Sqrt => self.builtin_math(op, a)?,
+            B::Wide
+            | B::AsI128
+            | B::AsU256
+            | B::AsI256
+            | B::NarrowU128
+            | B::NarrowI128
+            | B::AsU128
+            | B::AsI32
+            | B::AsI64
+            | B::AsU32
+            | B::AsU64
+            | B::Bytes
+            | B::Utf8 => self.builtin_conversions(op, a)?,
+            B::IsMap
+            | B::IsBool
+            | B::IsI128
+            | B::IsSome
+            | B::Some
+            | B::None
+            | B::Unwrap
+            | B::OrElse
+            | B::Unit
+            | B::VoidVal
+            | B::Decode
+            | B::Fixed
+            | B::Unpack
+            | B::Address
+            | B::MuxedId => self.builtin_values(op, e)?,
+            B::EmptyVec
+            | B::EmptyMap
+            | B::Vec
+            | B::Values
+            | B::Put
+            | B::In
+            | B::Contains
+            | B::Bind(_)
+            | B::LookupOr
+            | B::Reverse => self.builtin_collections(op, e)?,
+            B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange => self.builtin_loop(op, a)?,
+            B::Log
+            | B::Optional
+            | B::Present
+            | B::SelfAddress
+            | B::LedgerSequence
+            | B::MaxLiveUntilLedger
+            | B::Timestamp
+            | B::Network => self.builtin_ledger_host(op, e)?,
+            op => self.builtin_host_call(op, e)?,
+        }
+        Ok(())
+    }
+
+    fn poseidon_table(&mut self, op: B, data: &[u8]) {
+        // Only include the matrices in contracts using this preset.
+        if matches!(op, B::BnRounds4) {
+            self.bn_rounds(data);
+        } else {
+            self.byte_literal(data.iter().copied());
+            self.host("deserialize_from_bytes");
+        }
+    }
+
+    fn builtin_crypto(&mut self, op: B, a: &[Expr]) -> Result<()> {
+        match op {
+            B::G1Neg => self.negate_y(&a[0])?,
+            B::Base64url32 => {
+                self.expr(&a[0])?;
+                self.base64url32();
             }
             B::Hex => {
                 let Kind::Bytes(bytes) = &a[0].kind else {
@@ -126,6 +199,13 @@ impl Lower<'_> {
                 };
                 self.byte_literal(bytes.iter().copied());
             }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn builtin_math(&mut self, op: B, a: &[Expr]) -> Result<()> {
+        match op {
             B::Shl256 | B::Shr256 => {
                 self.expr(&a[0])?;
                 self.expr(&a[1])?;
@@ -160,12 +240,6 @@ impl Lower<'_> {
                 self.push(I::I64Const(268));
                 self.host("u256_sub");
                 self.seq([I::Else, I::LocalGet(sum), I::End]);
-            }
-            B::Log => {
-                let Kind::Literal(Literal::Text(text)) = &a[0].kind else {
-                    unreachable!()
-                };
-                self.diagnostic(text, Some(&a[1]))?
             }
             B::LeadingZeros => {
                 self.expr(&a[0])?;
@@ -219,40 +293,42 @@ impl Lower<'_> {
                 }
                 self.seq([I::I64Const(4), I::I64Or]);
             }
-            B::IsMap => {
+            B::MulDiv | B::MulRem => {
+                for arg in a {
+                    self.expr(arg)?;
+                }
+                self.push(I::I64Const((op == B::MulRem) as i64));
+                self.ops.push(Op::Convert(Conversion::Product));
+            }
+            B::PlusSeconds => {
+                let (time, sum) = (self.slot(), self.slot());
                 self.expr(&a[0])?;
+                self.push(I::LocalSet(time));
+                self.unbox_word(time, false);
+                self.push(I::LocalTee(time));
+                self.expr(&a[1])?;
                 self.seq([
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(76),
-                    I::I64Eq,
-                    I::I64ExtendI32U,
+                    I::I64Const(32),
+                    I::I64ShrU,
+                    I::I64Add,
+                    I::LocalTee(sum),
+                    I::LocalGet(time),
+                    I::I64LtU,
                 ]);
-            }
-            B::IsBool => {
-                self.expr(&a[0])?;
-                self.seq([I::I64Const(1), I::I64LeU, I::I64ExtendI32U]);
-            }
-            B::IsI128 => {
-                self.expr(&a[0])?;
-                self.tags(11, 69);
-                self.seq([I::I32Eqz, I::I64ExtendI32U]);
-            }
-            B::IsSome => {
-                self.expr(&a[0])?;
-                self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
-            }
-            B::Some => {
-                self.expr(&a[0])?;
-            }
-            B::None => self.push(I::I64Const(2)),
-            B::Unwrap => {
-                let v = self.slot();
-                self.expr(&a[0])?;
-                self.seq([I::LocalTee(v), I::I64Const(2), I::I64Eq]);
                 self.trap_if();
-                self.push(I::LocalGet(v));
+                self.box_u64(sum);
             }
+            B::Sqrt => {
+                self.expr(&a[0])?;
+                self.native_sqrt();
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn builtin_conversions(&mut self, op: B, a: &[Expr]) -> Result<()> {
+        match op {
             B::Wide => {
                 self.expr(&a[0])?;
                 let t = &a[0].ty;
@@ -296,13 +372,6 @@ impl Lower<'_> {
                     self.host("obj_from_i128_pieces");
                     self.push(I::End);
                 }
-            }
-            B::MulDiv | B::MulRem => {
-                for arg in a {
-                    self.expr(arg)?;
-                }
-                self.push(I::I64Const((op == B::MulRem) as i64));
-                self.ops.push(Op::Convert(Conversion::Product));
             }
             B::AsI128 => {
                 self.expr(&a[0])?;
@@ -449,30 +518,6 @@ impl Lower<'_> {
                 self.box_u64(v);
                 self.push(I::End);
             }
-            B::EmptyVec => self.vector_of(&[])?,
-            B::EmptyMap if self.bulk => {
-                self.seq([val(0), val(0), val(0)]);
-                self.host("map_new_from_linear_memory");
-            }
-            B::EmptyMap => self.host("map_new"),
-            B::PlusSeconds => {
-                let (time, sum) = (self.slot(), self.slot());
-                self.expr(&a[0])?;
-                self.push(I::LocalSet(time));
-                self.unbox_word(time, false);
-                self.push(I::LocalTee(time));
-                self.expr(&a[1])?;
-                self.seq([
-                    I::I64Const(32),
-                    I::I64ShrU,
-                    I::I64Add,
-                    I::LocalTee(sum),
-                    I::LocalGet(time),
-                    I::I64LtU,
-                ]);
-                self.trap_if();
-                self.box_u64(sum);
-            }
             B::Bytes | B::Utf8 => {
                 self.expr(&a[0])?;
                 let (host, fallback) = if op == B::Utf8 {
@@ -488,21 +533,124 @@ impl Lower<'_> {
                     self.ops.push(Op::Convert(fallback));
                 }
             }
-            B::Deploy
-                if !crate::abi::available("create_contract_with_constructor", self.protocol)
-                    && a[2].kind == crate::ir::Kind::Builtin(B::EmptyVec) =>
-            {
-                // Only this constructor argument is known empty and effect-free.
-                self.host("get_current_contract_address");
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn builtin_values(&mut self, op: B, e: &Expr) -> Result<()> {
+        let a = &e.args;
+        match op {
+            B::IsMap => {
                 self.expr(&a[0])?;
-                self.expr(&a[1])?;
-                self.host("create_contract");
+                self.seq([
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(76),
+                    I::I64Eq,
+                    I::I64ExtendI32U,
+                ]);
             }
+            B::IsBool => {
+                self.expr(&a[0])?;
+                self.seq([I::I64Const(1), I::I64LeU, I::I64ExtendI32U]);
+            }
+            B::IsI128 => {
+                self.expr(&a[0])?;
+                self.tags(11, 69);
+                self.seq([I::I32Eqz, I::I64ExtendI32U]);
+            }
+            B::IsSome => {
+                self.expr(&a[0])?;
+                self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
+            }
+            B::Some => {
+                self.expr(&a[0])?;
+            }
+            B::None | B::Unit | B::VoidVal => self.push(I::I64Const(2)),
+            B::Unwrap => {
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.seq([I::LocalTee(v), I::I64Const(2), I::I64Eq]);
+                self.trap_if();
+                self.push(I::LocalGet(v));
+            }
+            B::OrElse => {
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(2),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                ]);
+                self.expr(&a[1])?;
+                self.seq([I::Else, I::LocalGet(v), I::End]);
+            }
+            B::Decode | B::Fixed => {
+                let v = self.slot();
+                self.expr(&a[0])?;
+                self.push(I::LocalTee(v));
+                self.validate_argument(&e.ty);
+                self.push(I::LocalGet(v));
+            }
+            B::Unpack => {
+                // Explicit unpack always uses the sparse map ABI and therefore
+                // requires protocol 28+, even when record arguments use the
+                // legacy map unpack encoding on older targets.
+                if self.protocol < 28 {
+                    self.host("sparse_map_unpack_to_linear_memory");
+                }
+                self.projection(&a[0], true)?;
+                if let Some(slot) = self.record_source() {
+                    self.validate(&a[0].ty);
+                    self.unpack(&a[0].ty, data::Unpack::Explicit(slot));
+                } else {
+                    self.validate_argument(&a[0].ty);
+                    self.push(I::I64Const(2));
+                }
+            }
+            B::Address | B::MuxedId => {
+                self.expr(&a[0])?;
+                let v = self.slot();
+                self.seq([
+                    I::LocalTee(v),
+                    I::I64Const(255),
+                    I::I64And,
+                    I::I64Const(78),
+                    I::I64Eq,
+                    I::If(BlockType::Result(I64)),
+                    I::LocalGet(v),
+                ]);
+                if op == B::Address {
+                    self.host("get_address_from_muxed_address");
+                    self.seq([I::Else, I::LocalGet(v)]);
+                } else {
+                    self.host("get_id_from_muxed_address");
+                    self.seq([I::Else, I::I64Const(2)]);
+                }
+                self.push(I::End);
+            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn builtin_collections(&mut self, op: B, e: &Expr) -> Result<()> {
+        let a = &e.args;
+        match op {
+            B::EmptyVec => self.vector_of(&[])?,
+            B::EmptyMap if self.bulk => {
+                self.seq([val(0), val(0), val(0)]);
+                self.host("map_new_from_linear_memory");
+            }
+            B::EmptyMap => self.host("map_new"),
+            B::Vec | B::Values => self.vector_of(a)?,
             B::Put => {
                 for arg in a {
                     self.expr(arg)?;
                 }
-                self.host("map_put")
+                self.host("map_put");
             }
             B::In | B::Contains => {
                 let (collection, item) = if op == B::In {
@@ -537,18 +685,6 @@ impl Lower<'_> {
                     self.seq([I::I64Const(2), I::I64Ne, I::I64ExtendI32U]);
                 }
             }
-            B::OrElse => {
-                let v = self.slot();
-                self.expr(&a[0])?;
-                self.seq([
-                    I::LocalTee(v),
-                    I::I64Const(2),
-                    I::I64Eq,
-                    I::If(BlockType::Result(I64)),
-                ]);
-                self.expr(&a[1])?;
-                self.seq([I::Else, I::LocalGet(v), I::End]);
-            }
             B::Bind(_) | B::LookupOr => {
                 let bound = self.bound_lookup(e);
                 if let B::Bind(id) = op
@@ -567,7 +703,7 @@ impl Lower<'_> {
                 // An immediate constant can occupy the result slot across
                 // map_has. Never hoist a conversion, allocation or host call.
                 let immediate = match a[2].kind {
-                    crate::ir::Kind::Builtin(B::None | B::Unit | B::VoidVal) => true,
+                    Kind::Builtin(B::None | B::Unit | B::VoidVal) => true,
                     Kind::Literal(Literal::Bool(_) | Literal::I32(_)) => true,
                     Kind::Literal(Literal::U32(n)) => i32::try_from(n).is_ok(),
                     Kind::Literal(Literal::I64(n)) => i32::try_from(n).is_ok(),
@@ -633,57 +769,114 @@ impl Lower<'_> {
                     I::LocalGet(output),
                 ]);
             }
-            B::Unpack => {
-                // Explicit unpack always uses the sparse map ABI and therefore
-                // requires protocol 28+, even when record arguments use the
-                // legacy map unpack encoding on older targets.
-                if self.protocol < 28 {
-                    self.host("sparse_map_unpack_to_linear_memory");
-                }
-                self.projection(&a[0], true)?;
-                if let Some(slot) = self.record_source() {
-                    self.validate(&a[0].ty);
-                    self.unpack(&a[0].ty, data::Unpack::Explicit(slot));
-                } else {
-                    self.validate_argument(&a[0].ty);
-                    self.push(I::I64Const(2));
-                }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn builtin_loop(&mut self, op: B, a: &[Expr]) -> Result<()> {
+        let (items, acc, index) = (self.slot(), self.slot(), self.slot());
+        self.expr(&a[0])?;
+        self.push(I::LocalSet(items));
+        self.expr(&a[1])?;
+        self.push(I::LocalSet(acc));
+        // Vectors are immutable; compute the bound once.
+        let bytes = a[0].ty == Type::Bytes;
+        let limit = if op == B::Fold {
+            let limit = self.slot();
+            self.push(I::LocalGet(items));
+            self.host(if bytes { "bytes_len" } else { "vec_len" });
+            self.push(I::LocalSet(limit));
+            limit
+        } else {
+            items
+        };
+        let buffer = (op == B::BufferedRange).then(|| self.range_buffer(limit, index));
+        if let Some(base) = buffer {
+            let step = &self.contract.functions[a[2].callback().0];
+            if step.output == Type::U32
+                && let Some(sum) = single_return(&step.body)
+                && sum.kind == Kind::Checked(Arithmetic::Add)
+                && sum
+                    .args
+                    .iter()
+                    .enumerate()
+                    .all(|(i, arg)| arg.kind == Kind::Local(LocalId(i)))
+            {
+                self.sum_buffer(base, limit, acc);
+                return Ok(());
             }
-            B::Decode | B::Fixed => {
-                let v = self.slot();
-                self.expr(&a[0])?;
-                self.push(I::LocalTee(v));
-                self.validate_argument(&e.ty);
-                self.push(I::LocalGet(v))
-            }
-            B::Address | B::MuxedId => {
-                self.expr(&a[0])?;
-                let v = self.slot();
-                self.seq([
-                    I::LocalTee(v),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(78),
-                    I::I64Eq,
-                    I::If(BlockType::Result(I64)),
-                    I::LocalGet(v),
-                ]);
-                if op == B::Address {
-                    self.host("get_address_from_muxed_address");
-                    self.seq([I::Else, I::LocalGet(v)]);
-                } else {
-                    self.host("get_id_from_muxed_address");
-                    self.seq([I::Else, I::I64Const(2)]);
-                }
-                self.push(I::End);
+        }
+        // A loop's body is paid for on every arrival, even the one that
+        // only leaves. Keep it in an arm of its own.
+        self.seq([
+            I::I64Const(4),
+            I::LocalSet(index),
+            I::Loop(BlockType::Empty),
+            I::LocalGet(index),
+            I::LocalGet(limit),
+            I::I64LtU,
+            I::If(BlockType::Empty),
+        ]);
+        let idx = a.last().unwrap().callback().0 as u32;
+        if op == B::RepeatWhile {
+            let predicate = a[2].callback().0 as u32;
+            self.seq([I::LocalGet(acc), I::LocalGet(index)]);
+            self.ops.push(Op::LocalCall(predicate));
+            self.seq([I::I64Eqz, I::BrIf(0)]);
+        }
+        self.push(I::LocalGet(acc));
+        if bytes {
+            self.fold_byte(items, index, limit);
+        } else if op == B::Fold {
+            self.seq([I::LocalGet(items), I::LocalGet(index)]);
+            self.host("vec_get");
+            let item = self.slot();
+            self.push(I::LocalTee(item));
+            self.validate_argument(a[0].ty.item().unwrap());
+            self.push(I::LocalGet(item));
+        }
+        if let Some(base) = buffer {
+            self.range_address(base, index);
+            self.seq([
+                I::I64Load32U(mem(0)),
+                I::I64Const(32),
+                I::I64Shl,
+                val(0),
+                I::I64Or,
+            ]);
+        } else {
+            self.push(I::LocalGet(index));
+        }
+        self.ops.push(Op::LocalCall(idx));
+        self.seq([
+            I::LocalSet(acc),
+            I::LocalGet(index),
+            I::I64Const(1 << 32),
+            I::I64Add,
+            I::LocalSet(index),
+            I::Br(1),
+            I::End,
+            I::End,
+            I::LocalGet(acc),
+        ]);
+        Ok(())
+    }
+
+    fn builtin_ledger_host(&mut self, op: B, e: &Expr) -> Result<()> {
+        let a = &e.args;
+        match op {
+            B::Log => {
+                let Kind::Literal(Literal::Text(text)) = &a[0].kind else {
+                    unreachable!()
+                };
+                self.diagnostic(text, Some(&a[1]))?;
             }
             B::SelfAddress => self.host("get_current_contract_address"),
             B::LedgerSequence => self.host("get_ledger_sequence"),
             B::MaxLiveUntilLedger => self.host("get_max_live_until_ledger"),
             B::Timestamp => self.host("get_ledger_timestamp"),
             B::Network => self.host("get_ledger_network_id"),
-            B::Unit | B::VoidVal => self.push(I::I64Const(2)),
-            B::Vec | B::Values => self.vector_of(a)?,
             B::Optional => {
                 self.read_data(e, false)?;
             }
@@ -695,164 +888,88 @@ impl Lower<'_> {
                 self.push(I::I64Const(st.class as i64));
                 self.host("has_contract_data");
             }
-            B::Sqrt => {
-                self.expr(&a[0])?;
-                self.native_sqrt();
-            }
-            B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange => {
-                let (items, acc, index) = (self.slot(), self.slot(), self.slot());
-                self.expr(&a[0])?;
-                self.push(I::LocalSet(items));
-                self.expr(&a[1])?;
-                self.push(I::LocalSet(acc));
-                // Vectors are immutable; compute the bound once.
-                let bytes = a[0].ty == Type::Bytes;
-                let limit = if op == B::Fold {
-                    let limit = self.slot();
-                    self.push(I::LocalGet(items));
-                    self.host(if bytes { "bytes_len" } else { "vec_len" });
-                    self.push(I::LocalSet(limit));
-                    limit
-                } else {
-                    items
-                };
-                let buffer = (op == B::BufferedRange).then(|| self.range_buffer(limit, index));
-                if let Some(base) = buffer {
-                    let step = &self.contract.functions[a[2].callback().0];
-                    if step.output == Type::U32
-                        && let Some(sum) = single_return(&step.body)
-                        && sum.kind == Kind::Checked(Arithmetic::Add)
-                        && sum
-                            .args
-                            .iter()
-                            .enumerate()
-                            .all(|(i, arg)| arg.kind == Kind::Local(LocalId(i)))
-                    {
-                        self.sum_buffer(base, limit, acc);
-                        return Ok(());
-                    }
-                }
-                // A loop's body is paid for on every arrival, even the one that
-                // only leaves. Keep it in an arm of its own.
-                self.seq([
-                    I::I64Const(4),
-                    I::LocalSet(index),
-                    I::Loop(BlockType::Empty),
-                    I::LocalGet(index),
-                    I::LocalGet(limit),
-                    I::I64LtU,
-                    I::If(BlockType::Empty),
-                ]);
-                let idx = a.last().unwrap().callback().0 as u32;
-                if op == B::RepeatWhile {
-                    let predicate = a[2].callback().0 as u32;
-                    self.seq([I::LocalGet(acc), I::LocalGet(index)]);
-                    self.ops.push(Op::LocalCall(predicate));
-                    self.seq([I::I64Eqz, I::BrIf(0)]);
-                }
-                self.push(I::LocalGet(acc));
-                if bytes {
-                    self.fold_byte(items, index, limit);
-                } else if op == B::Fold {
-                    self.seq([I::LocalGet(items), I::LocalGet(index)]);
-                    self.host("vec_get");
-                    let item = self.slot();
-                    self.push(I::LocalTee(item));
-                    self.validate_argument(a[0].ty.item().unwrap());
-                    self.push(I::LocalGet(item));
-                }
-                if let Some(base) = buffer {
-                    self.range_address(base, index);
-                    self.seq([
-                        I::I64Load32U(mem(0)),
-                        I::I64Const(32),
-                        I::I64Shl,
-                        val(0),
-                        I::I64Or,
-                    ]);
-                } else {
-                    self.push(I::LocalGet(index));
-                }
-                self.ops.push(Op::LocalCall(idx));
-                self.seq([
-                    I::LocalSet(acc),
-                    I::LocalGet(index),
-                    I::I64Const(1 << 32),
-                    I::I64Add,
-                    I::LocalSet(index),
-                    I::Br(1),
-                    I::End,
-                    I::End,
-                    I::LocalGet(acc),
-                ]);
-            }
-            op => {
-                if matches!(op, B::Deploy | B::DeployedAddress) {
-                    self.host("get_current_contract_address")
-                }
-                for arg in a {
-                    self.expr(arg)?;
-                }
-                self.host(match op {
-                    B::Get => "vec_get",
-                    B::Poseidon => "poseidon_permutation",
-                    B::Poseidon2 => "poseidon2_permutation",
-                    B::BnFrAdd => "bn254_fr_add",
-                    B::BnFrInv => "bn254_fr_inv",
-                    B::Slice if a[0].ty == Type::Bytes => "bytes_slice",
-                    B::Slice => "vec_slice",
-                    B::ByteAt => "bytes_get",
-                    B::SetByte => "bytes_put",
-                    B::VecSet => "vec_put",
-                    B::FromBe => "u256_val_from_be_bytes",
-                    B::ToBe => "u256_val_to_be_bytes",
-                    B::BlsHashG2 => "bls12_381_hash_to_g2",
-                    B::BlsPairing => "bls12_381_multi_pairing_check",
-                    B::BnG1IsOnCurve => "bn254_g1_is_on_curve",
-                    B::BnG1Msm => "bn254_g1_msm",
-                    B::BnPairing => "bn254_multi_pairing_check",
-                    B::BnFrMul => "bn254_fr_mul",
-                    B::BnFrSub => "bn254_fr_sub",
-                    B::G1Mul if matches!(a[0].ty, Type::Fixed(64)) => "bn254_g1_mul",
-                    B::G1Add if matches!(a[0].ty, Type::Fixed(64)) => "bn254_g1_add",
-                    B::G1Mul => "bls12_381_g1_mul",
-                    B::G1Add => "bls12_381_g1_add",
-                    B::Len if a[0].ty == Type::Bytes => "bytes_len",
-                    B::EmptyBytes => "bytes_new",
-                    B::DelegatedSigners => "get_delegated_signers_for_current_auth_check",
-                    B::DelegateAuth => "delegate_account_auth",
-                    B::VerifyMlDsa65 => "verify_sig_ml_dsa_65",
-                    B::AuthorizeCalls => "authorize_as_curr_contract",
-                    B::Invoke => "call",
-                    B::Keys => "map_keys",
-                    B::Erase => "map_del",
-                    B::Strkey => "address_to_strkey",
-                    B::Concat if e.ty == Type::Bytes => "bytes_append",
-                    B::Concat => "vec_append",
-                    B::Keccak256 => "compute_hash_keccak256",
-                    B::Sha256 => "compute_hash_sha256",
-                    B::ToXdr => "serialize_to_bytes",
-                    B::FromXdr => "deserialize_from_bytes",
-                    B::Remove => "vec_del",
-                    B::Len if a[0].ty.entries().is_some() => "map_len",
-                    B::Len => "vec_len",
-                    B::Push => "vec_push_back",
-                    B::Prepend => "vec_push_front",
-                    B::IndexOf => "vec_first_index_of",
-                    B::Deploy => "create_contract_with_constructor",
-                    B::DeployedAddress | B::ContractId => "get_contract_id",
-                    B::Upgrade => "update_current_contract_wasm",
-                    B::VerifyEd25519 => "verify_sig_ed25519",
-                    B::VerifySecp256r1 => "verify_sig_ecdsa_secp256r1",
-                    _ => unreachable!(),
-                });
-                if op == B::Get {
-                    let v = self.slot();
-                    self.push(I::LocalTee(v));
-                    self.validate_argument(&e.ty);
-                    self.push(I::LocalGet(v));
-                }
-            }
+            _ => unreachable!(),
+        }
+        Ok(())
+    }
+
+    fn builtin_host_call(&mut self, op: B, e: &Expr) -> Result<()> {
+        let a = &e.args;
+        if op == B::Deploy
+            && !crate::abi::available("create_contract_with_constructor", self.protocol)
+            && a[2].kind == Kind::Builtin(B::EmptyVec)
+        {
+            // Only this constructor argument is known empty and effect-free.
+            self.host("get_current_contract_address");
+            self.expr(&a[0])?;
+            self.expr(&a[1])?;
+            self.host("create_contract");
+            return Ok(());
+        }
+        if matches!(op, B::Deploy | B::DeployedAddress) {
+            self.host("get_current_contract_address");
+        }
+        for arg in a {
+            self.expr(arg)?;
+        }
+        self.host(match op {
+            B::Get => "vec_get",
+            B::Poseidon => "poseidon_permutation",
+            B::Poseidon2 => "poseidon2_permutation",
+            B::BnFrAdd => "bn254_fr_add",
+            B::BnFrInv => "bn254_fr_inv",
+            B::Slice if a[0].ty == Type::Bytes => "bytes_slice",
+            B::Slice => "vec_slice",
+            B::ByteAt => "bytes_get",
+            B::SetByte => "bytes_put",
+            B::VecSet => "vec_put",
+            B::FromBe => "u256_val_from_be_bytes",
+            B::ToBe => "u256_val_to_be_bytes",
+            B::BlsHashG2 => "bls12_381_hash_to_g2",
+            B::BlsPairing => "bls12_381_multi_pairing_check",
+            B::BnG1IsOnCurve => "bn254_g1_is_on_curve",
+            B::BnG1Msm => "bn254_g1_msm",
+            B::BnPairing => "bn254_multi_pairing_check",
+            B::BnFrMul => "bn254_fr_mul",
+            B::BnFrSub => "bn254_fr_sub",
+            B::G1Mul if matches!(a[0].ty, Type::Fixed(64)) => "bn254_g1_mul",
+            B::G1Add if matches!(a[0].ty, Type::Fixed(64)) => "bn254_g1_add",
+            B::G1Mul => "bls12_381_g1_mul",
+            B::G1Add => "bls12_381_g1_add",
+            B::Len if a[0].ty == Type::Bytes => "bytes_len",
+            B::EmptyBytes => "bytes_new",
+            B::DelegatedSigners => "get_delegated_signers_for_current_auth_check",
+            B::DelegateAuth => "delegate_account_auth",
+            B::VerifyMlDsa65 => "verify_sig_ml_dsa_65",
+            B::AuthorizeCalls => "authorize_as_curr_contract",
+            B::Invoke => "call",
+            B::Keys => "map_keys",
+            B::Erase => "map_del",
+            B::Strkey => "address_to_strkey",
+            B::Concat if e.ty == Type::Bytes => "bytes_append",
+            B::Concat => "vec_append",
+            B::Keccak256 => "compute_hash_keccak256",
+            B::Sha256 => "compute_hash_sha256",
+            B::ToXdr => "serialize_to_bytes",
+            B::FromXdr => "deserialize_from_bytes",
+            B::Remove => "vec_del",
+            B::Len if a[0].ty.entries().is_some() => "map_len",
+            B::Len => "vec_len",
+            B::Push => "vec_push_back",
+            B::Prepend => "vec_push_front",
+            B::IndexOf => "vec_first_index_of",
+            B::Deploy => "create_contract_with_constructor",
+            B::DeployedAddress | B::ContractId => "get_contract_id",
+            B::Upgrade => "update_current_contract_wasm",
+            B::VerifyEd25519 => "verify_sig_ed25519",
+            B::VerifySecp256r1 => "verify_sig_ecdsa_secp256r1",
+            _ => unreachable!(),
+        });
+        if op == B::Get {
+            let v = self.slot();
+            self.push(I::LocalTee(v));
+            self.validate_argument(&e.ty);
+            self.push(I::LocalGet(v));
         }
         Ok(())
     }
