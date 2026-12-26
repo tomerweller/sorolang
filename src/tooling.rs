@@ -1,4 +1,4 @@
-use crate::{Source, format_error, syntax};
+use crate::{Source, diagnostic::ErrorKind, format_error, syntax};
 
 /// Reindent without changing comments, literals, or the token sequence.
 pub fn format_source(src: &str) -> Result<String, String> {
@@ -102,27 +102,24 @@ impl Source<'_> {
             check_tokens()?;
             return Ok(formatted);
         }
-        match self.compile(crate::DEFAULT_PROTOCOL) {
+        match self.compile_raw(crate::DEFAULT_PROTOCOL) {
             Ok(before) => {
                 if before != Source::new(&formatted, self.dir).compile(crate::DEFAULT_PROTOCOL)? {
                     return Err("formatting changed generated code".into());
                 }
             }
-            Err(err)
-                if err.contains(&format!(
-                    "unavailable on protocol {}",
-                    crate::DEFAULT_PROTOCOL
-                )) =>
+            Err((_, err))
+                if err.kind == ErrorKind::UnsupportedProtocol(crate::DEFAULT_PROTOCOL) =>
             {
                 if self.compile(28)? != Source::new(&formatted, self.dir).compile(28)? {
                     return Err("formatting changed generated code".into());
                 }
             }
-            Err(err) => {
+            Err((sources, err)) => {
                 let suite =
                     |text: &str| syntax::SuiteSource::inline(text.to_owned()).parse(self.dir);
                 if suite(self.text).is_err() {
-                    return Err(err);
+                    return Err(sources.format_diagnostic(&err));
                 }
                 check_tokens()?;
                 suite(&formatted)?;

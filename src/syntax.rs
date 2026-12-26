@@ -1,4 +1,4 @@
-use crate::{Result, ir::Type};
+use crate::{Result, diagnostic::SourceMap, ir::Type};
 pub use soroban_env_common::StorageType as StorageClass;
 use soroban_env_common::xdr::{SC_SPEC_DOC_LIMIT, StringM};
 use std::collections::BTreeMap;
@@ -13,7 +13,7 @@ use imports::Imports;
 pub use imports::STANDARD;
 mod lexer;
 pub use lexer::lex;
-use lexer::scan;
+use lexer::scan_at;
 
 pub type Doc = StringM<SC_SPEC_DOC_LIMIT>;
 
@@ -361,8 +361,7 @@ impl Contract {
                 existing.sort();
             }
         }
-        for (name, mut interface) in take(&mut source.interfaces) {
-            interface.at = at;
+        for (name, interface) in take(&mut source.interfaces) {
             if self
                 .interfaces
                 .get(&name)
@@ -372,8 +371,7 @@ impl Contract {
             }
             self.interfaces.entry(name).or_insert(interface);
         }
-        for (name, mut event) in take(&mut source.events) {
-            event.at = at;
+        for (name, event) in take(&mut source.events) {
             if self
                 .events
                 .get(&name)
@@ -512,16 +510,31 @@ impl Storage {
 
 struct Parser<'a> {
     src: &'a str,
+    base: usize,
     tokens: Vec<(&'a str, usize)>,
     docs: BTreeMap<usize, String>,
     pos: usize,
     depth: usize,
     testing: bool,
-    import_site: Option<usize>,
 }
 
+pub fn parse_with_sources(
+    src: &str,
+    dir: &std::path::Path,
+) -> std::result::Result<(Contract, SourceMap), (SourceMap, (usize, String))> {
+    let mut imports = Imports::new(dir, src);
+    let result = Parser::new_at(src, 0).and_then(|parser| parser.contract(&mut imports, dir));
+    match result {
+        Ok(contract) => Ok((contract, imports.sources)),
+        Err(err) => Err((imports.sources, err)),
+    }
+}
+
+#[cfg(test)]
 pub fn parse(src: &str, dir: &std::path::Path) -> Result<Contract> {
-    Parser::new(src, None)?.contract(&mut Imports::new(dir), dir)
+    parse_with_sources(src, dir)
+        .map(|(contract, _)| contract)
+        .map_err(|(_, err)| err)
 }
 
 /// The protocol belongs to the companion, not the contract language. Keep
@@ -577,7 +590,7 @@ impl SuiteSource {
         &self.text[..self.contract_len.unwrap_or(self.text.len())]
     }
 
-    pub fn diagnostic(&self, (at, msg): (usize, String)) -> String {
+    fn format_root_location(&self, at: usize) -> String {
         let end = self.contract().len();
         if at > end && at <= self.text.len() {
             // Suite hashes and replay offsets omit the protocol header. Restore
@@ -585,13 +598,32 @@ impl SuiteSource {
             let mut companion = self.companion_header.clone();
             companion.push_str(&self.text[end + 1..]);
             let offset = self.companion_header.len() + at - end - 1;
-            return format!("companion:{}", crate::format_error(&companion, offset, msg));
+            let (line, col) = crate::diagnostic::line_col(&companion, offset);
+            return format!("companion:{line}:{col}");
         }
-        crate::format_error(self.contract(), at, msg)
+        let (line, col) = crate::diagnostic::line_col(self.contract(), at);
+        format!("{line}:{col}")
+    }
+
+    pub fn diagnostic(&self, (at, msg): (usize, String)) -> String {
+        format!("{}: {msg}", self.format_root_location(at))
+    }
+
+    pub fn diagnostic_in(&self, sources: &SourceMap, (at, msg): (usize, String)) -> String {
+        sources.format_with(at, &msg, |offset| self.format_root_location(offset))
     }
 
     pub fn parse(&self, dir: &std::path::Path) -> std::result::Result<SuiteAst, String> {
-        parse_suite(&self.text, dir, self.contract_len).map_err(|e| self.diagnostic(e))
+        let mut imports = Imports::new(dir, &self.text);
+        match parse_suite(&self.text, dir, self.contract_len, &mut imports) {
+            Ok((contract, fixtures, tests)) => Ok(SuiteAst {
+                contract,
+                fixtures,
+                tests,
+                sources: imports.sources,
+            }),
+            Err(e) => Err(self.diagnostic_in(&imports.sources, e)),
+        }
     }
 }
 
@@ -604,18 +636,23 @@ pub(crate) struct SuiteAst {
     pub contract: Contract,
     pub fixtures: BTreeMap<String, Fixture>,
     pub tests: Vec<TestCase>,
+    pub sources: SourceMap,
 }
 
-fn parse_suite(src: &str, dir: &std::path::Path, contract_len: Option<usize>) -> Result<SuiteAst> {
-    let mut parser = Parser::new(src, None)?;
-    let mut imports = Imports::new(dir);
+fn parse_suite(
+    src: &str,
+    dir: &std::path::Path,
+    contract_len: Option<usize>,
+    imports: &mut Imports,
+) -> Result<(Contract, BTreeMap<String, Fixture>, Vec<TestCase>)> {
+    let mut parser = Parser::new_at(src, 0)?;
     let root_error = |(at, msg)| match contract_len {
-        Some(end) if at > end => (end, "incomplete contract before companion".into()),
+        Some(end) if at > end && at <= src.len() => {
+            (end, "incomplete contract before companion".into())
+        }
         _ => (at, msg),
     };
-    let base = parser
-        .contract_body(&mut imports, dir)
-        .map_err(root_error)?;
+    let base = parser.contract_body(imports, dir).map_err(root_error)?;
     let mut tests = Vec::new();
     if let Some(end) = contract_len {
         while parser.at() < end && parser.eat("test") {
@@ -645,7 +682,7 @@ fn parse_suite(src: &str, dir: &std::path::Path, contract_len: Option<usize>) ->
         parser.need("{")?;
         let mut profile = base.clone();
         let mut fixture = Contract::default();
-        parser.members(&mut fixture, &mut imports, dir, Some(&mut profile))?;
+        parser.members(&mut fixture, imports, dir, Some(&mut profile))?;
         parser.need("}")?;
         profile.has_auth_context |= fixture.has_auth_context;
         profile.merge_declarations(&mut fixture, at)?;
@@ -704,11 +741,7 @@ fn parse_suite(src: &str, dir: &std::path::Path, contract_len: Option<usize>) ->
             native::resolve_test(step, schema)
         }
     }
-    Ok(SuiteAst {
-        contract: base,
-        fixtures: profiles,
-        tests,
-    })
+    Ok((base, profiles, tests))
 }
 
 const MAX_TYPE_DEPTH: usize = 8;
@@ -734,17 +767,17 @@ pub fn check_type_limits(ty: &Type, at: usize) -> Result<()> {
 }
 
 impl<'a> Parser<'a> {
-    fn new(src: &'a str, import_site: Option<usize>) -> Result<Self> {
+    fn new_at(src: &'a str, base: usize) -> Result<Self> {
         let mut docs = BTreeMap::new();
-        let tokens = scan(src, &mut docs)?;
+        let tokens = scan_at(src, base, &mut docs)?;
         Ok(Self {
             src,
+            base,
             tokens,
             docs,
             pos: 0,
             depth: 0,
             testing: false,
-            import_site,
         })
     }
     fn checked_doc(text: &str, at: usize) -> Result<Doc> {
@@ -765,12 +798,10 @@ impl<'a> Parser<'a> {
         self.tokens[self.pos].0
     }
     fn at(&self) -> usize {
-        self.import_site.unwrap_or(self.offset())
-    }
-    // Documentation is indexed within the declaring source even when
-    // diagnostics for an imported member point at the caller's use site.
-    fn offset(&self) -> usize {
         self.tokens[self.pos].1
+    }
+    fn between(&self, start: usize, end: usize) -> &'a str {
+        &self.src[start - self.base..end - self.base]
     }
     fn eat(&mut self, s: &str) -> bool {
         if self.token() != s {
@@ -781,7 +812,7 @@ impl<'a> Parser<'a> {
     }
     fn newline(&self) -> bool {
         let (prev, pos) = self.tokens[self.pos - 1];
-        self.src[pos + prev.len()..self.offset()].contains('\n')
+        self.between(pos + prev.len(), self.at()).contains('\n')
     }
     fn terminate(&mut self) -> Result<()> {
         if !self.eat(";") && self.token() != "}" && !self.newline() {
@@ -895,7 +926,7 @@ impl<'a> Parser<'a> {
                 ));
             }
             if let Some(name) = owner {
-                self.document(c, self.offset(), format!("type {name}.{}", types.len()))?;
+                self.document(c, self.at(), format!("type {name}.{}", types.len()))?;
             }
             types.push(self.type_name()?);
             if !self.eat(",") || self.token() == ")" {
@@ -910,7 +941,7 @@ impl<'a> Parser<'a> {
         self.need("(")?;
         if !self.eat(")") {
             loop {
-                let at = self.offset();
+                let at = self.at();
                 let name = self.ident()?;
                 self.document(c, at, format!("fn {owner}.{name}"))?;
                 if name.len() > 30 {

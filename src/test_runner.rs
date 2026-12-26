@@ -663,10 +663,11 @@ impl<'a> Test<'a> {
         }
         let path = dependency_path(self.root, name)?;
         let src = read_dependency(&path)?;
-        syntax::parse(&src, path.parent().unwrap())
-            .and_then(|contract| compile_contract(contract, self.protocol))
+        let (contract, sources) = syntax::parse_with_sources(&src, path.parent().unwrap())
+            .map_err(|(sources, (at, msg))| format!("{name}:{}", sources.format(at, &msg)))?;
+        compile_contract(contract, self.protocol)
             .map(|program| program.wasm)
-            .map_err(|(at, msg)| format!("{name}:{}", crate::format_error(&src, at, msg)))
+            .map_err(|(at, msg)| format!("{name}:{}", sources.format(at, &msg)))
     }
     fn upload_dependency(&self, name: &str) -> Result<ScVal> {
         let wasm = self.dependency(name)?;
@@ -1128,7 +1129,8 @@ fn release(
 ) -> crate::Result<(Program, crate::guarantees::Guarantees)> {
     let guarantees = crate::guarantees::extract(&ir);
     let program = Program {
-        wasm: crate::backend::emit(&ir, protocol)?,
+        wasm: crate::backend::emit(&ir, protocol)
+            .map_err(crate::diagnostic::Diagnostic::into_pair)?,
         checks: verification::observe::Checks::new(&guarantees, &ir.spec),
         schema: ir.contract,
     };
@@ -1140,6 +1142,7 @@ struct Suite<'a> {
     tests: Vec<syntax::TestCase>,
     root: &'a Path,
     input: &'a syntax::SuiteSource,
+    sources: crate::diagnostic::SourceMap,
     protocol: u32,
     expanded: Option<syntax::Contract>,
 }
@@ -1152,15 +1155,16 @@ impl<'a> Suite<'a> {
         ast: syntax::SuiteAst,
         protocol: u32,
         retain_for_mutation: bool,
-        inspect: impl FnOnce(&crate::ir::Typed) -> T,
+        inspect: impl FnOnce(&crate::ir::Typed, &crate::diagnostic::SourceMap) -> T,
     ) -> Result<(Self, crate::guarantees::Guarantees, T)> {
-        let diagnostic = |e| input.diagnostic(e);
+        let sources = ast.sources;
+        let diagnostic = |e| input.diagnostic_in(&sources, e);
         let source = crate::modules::expand(ast.contract).map_err(diagnostic)?;
         // Type checking rewrites the contract. Mutations need exactly the
         // imports and expanded policy guards used for this release.
         let expanded = retain_for_mutation.then(|| source.clone());
         let ir = crate::ir::check(source).map_err(diagnostic)?;
-        let inspected = inspect(&ir);
+        let inspected = inspect(&ir, &sources);
         let (program, guarantees) = release(ir, protocol).map_err(diagnostic)?;
         let mut fixtures = BTreeMap::new();
         for (name, fixture) in ast.fixtures {
@@ -1177,6 +1181,7 @@ impl<'a> Suite<'a> {
                 tests: ast.tests,
                 root,
                 input,
+                sources,
                 protocol,
                 expanded,
             },
@@ -1204,7 +1209,7 @@ impl<'a> Suite<'a> {
 }
 fn run(input: syntax::SuiteSource, root: &Path) -> Result<Vec<String>> {
     let ast = input.parse(root)?;
-    let (suite, _, ()) = Suite::compile(root, &input, ast, input.protocol, false, |_| ())?;
+    let (suite, _, ()) = Suite::compile(root, &input, ast, input.protocol, false, |_, _| ())?;
     if suite.tests.is_empty() {
         return Err("no test blocks found".into());
     }

@@ -426,7 +426,9 @@ impl Parser<'_> {
         let (next, pos) = self.tokens[self.pos + 1];
         next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
             && !matches!(next, "else" | "as" | "in")
-            && !self.src[self.offset() + self.token().len()..pos].contains('\n')
+            && !self
+                .between(self.at() + self.token().len(), pos)
+                .contains('\n')
     }
 
     fn if_expr(&mut self, at: usize) -> Result<Expr> {

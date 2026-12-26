@@ -1,5 +1,6 @@
 use crate::{
     Result,
+    diagnostic::Diagnostic,
     ir::{
         Arithmetic, Comparison, Contract, Expr, Failure, Func, FuncId, Label, Literal, LocalId,
         Logic, Stmt, StorageRef, Type,
@@ -822,7 +823,7 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
 /// Some primitives have equivalent lowerings that need different imports.
 /// Which is cheaper depends on the rest of the module, so compile both and
 /// keep the one the host charges less to instantiate.
-pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> Result<Vec<u8>> {
+pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> std::result::Result<Vec<u8>, Diagnostic> {
     let declared = &ir.contract;
     let mut choices = Choices {
         narrow: false,
@@ -868,7 +869,7 @@ fn settle(
     protocol: u32,
     choices: Choices,
     limit: u64,
-) -> Result<Option<(Vec<u8>, u64)>> {
+) -> std::result::Result<Option<(Vec<u8>, u64)>, Diagnostic> {
     let bulk = arrange(c, protocol, choices, true, limit)?;
     // Prefer bulk when they cost the same.
     let limit = bulk.as_ref().map_or(limit, |b| b.1 - 1);
@@ -882,7 +883,7 @@ fn arrange(
     mut choices: Choices,
     bulk: bool,
     mut limit: u64,
-) -> Result<Option<(Vec<u8>, u64)>> {
+) -> std::result::Result<Option<(Vec<u8>, u64)>, Diagnostic> {
     let mut layout = Memory::default();
     let mut best = None;
     loop {
@@ -928,7 +929,7 @@ fn emit_module(
     choices: Choices,
     layout: Memory,
     limit: u64,
-) -> Result<Emitted> {
+) -> std::result::Result<Emitted, Diagnostic> {
     fn count_ops<'a>(
         e: &'a Expr,
         counts: &mut OperationCounts,
@@ -1250,8 +1251,8 @@ fn emit_module(
         for op in &body.ops {
             if let Op::Host(n) = op {
                 if !crate::abi::available(n, protocol) {
-                    return Err((
-                        0,
+                    return Err(Diagnostic::unsupported_protocol(
+                        protocol,
                         format!("host function {n} unavailable on protocol {protocol}"),
                     ));
                 }
@@ -1352,7 +1353,7 @@ fn emit_module(
         pre_release: 0,
     })
     .to_xdr(Limits::none())
-    .map_err(|e| (0, e.to_string()))?;
+    .map_err(|e| Diagnostic::new(0, e.to_string()))?;
     module.section(&CustomSection {
         name: meta::ENV_META_V0_SECTION_NAME.into(),
         data: metadata.into(),

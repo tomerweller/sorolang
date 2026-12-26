@@ -9,17 +9,12 @@ struct Names {
     functions: BTreeMap<String, (String, usize)>,
 }
 
-fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
-    e.at = at;
+fn rename(e: &mut Expr, names: &Names, imported: bool) {
     // Case labels and payload binders are not references to storage or constants.
     if e.op == "match:" {
-        rename(&mut e.args[0], names, at, imported);
+        rename(&mut e.args[0], names, imported);
         for arm in &mut e.args[1..] {
-            arm.at = at;
-            rename(&mut arm.args[0], names, at, imported);
-            for binder in &mut arm.args[1..] {
-                binder.at = at;
-            }
+            rename(&mut arm.args[0], names, imported);
         }
         return;
     }
@@ -42,10 +37,9 @@ fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
         ("$@fold" | "$@repeat" | "$@buffered_range", 3) | ("$@repeat_while", 4)
     ) {
         for arg in &mut e.args[..2] {
-            rename(arg, names, at, imported);
+            rename(arg, names, imported);
         }
         for callback in &mut e.args[2..] {
-            callback.at = at;
             if let Some((mapped, _)) = names.functions.get(&callback.op) {
                 callback.op.clone_from(mapped);
             }
@@ -63,14 +57,12 @@ fn rename(e: &mut Expr, names: &Names, at: usize, imported: bool) {
     // local record, never an integer constant or a storage location.
     // Constructor payloads and computed bases still need expansion.
     for (i, child) in e.args.iter_mut().enumerate() {
-        if i == 0
+        if !(i == 0
             && e.op.starts_with('.')
             && child.args.is_empty()
-            && names.values.contains_key(&child.op)
+            && names.values.contains_key(&child.op))
         {
-            child.at = at;
-        } else {
-            rename(child, names, at, imported);
+            rename(child, names, imported);
         }
     }
 }
@@ -203,10 +195,17 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 format!("module alias `{alias}` conflicts with declaration"),
             ));
         }
-        expand_scope(&mut m).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
+        let anchor = |(inner_at, msg): (usize, String)| {
+            if inner_at == 0 {
+                (at, format!("{alias}: {msg}"))
+            } else {
+                (inner_at, msg)
+            }
+        };
+        expand_scope(&mut m).map_err(anchor)?;
         // Check in the defining scope before merging names. Parent declarations
         // must never supply an undeclared dependency or mask a bad binding.
-        crate::ir::check(m.clone()).map_err(|(_, msg)| (at, format!("{alias}: {msg}")))?;
+        crate::ir::check(m.clone()).map_err(anchor)?;
         bind_module_errors(&mut m)?;
         for (id, (export, found)) in &mut overrides {
             if m.errors.get(id).is_some() {
@@ -276,7 +275,6 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             if let StorageKey::ImplicitSymbol(symbol) = &mut st.key {
                 *symbol = format!("{alias}_{symbol}");
             }
-            st.at = at;
             if !st.key.valid() || c.storage.values().any(|s| s.conflicts(&st)) {
                 return Err((at, "aliased or oversized module key".into()));
             }
@@ -331,14 +329,12 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         let calls = methods.entry(alias.clone()).or_default();
         for mut f in m.functions {
             let original = f.name.clone();
-            f.at = at;
             f.name.clone_from(&names.functions[&original].0);
             if f.public && original != "__constructor" {
                 calls.insert(original.clone(), format!("@@{}", f.name));
             }
             visit_mut(&mut f.body, false, &mut |s, _| {
                 use StmtKind::*;
-                s.at = at;
                 if let Write { target: name, .. }
                 | Delete { target: name, .. }
                 | Extend { target: name, .. } = &mut s.kind
@@ -347,7 +343,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                     name.clone_from(n);
                 }
                 for e in s.expressions_mut() {
-                    rename(e, &names, at, f.imported)
+                    rename(e, &names, f.imported)
                 }
                 Ok(())
             })?;

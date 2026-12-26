@@ -306,8 +306,9 @@ fn evaluate(
     baseline: &Evidence,
     changed: syntax::Contract,
 ) -> Result<(Outcome, String)> {
-    let ir = crate::ir::check(changed).map_err(|e| s.input.diagnostic(e))?;
-    let wasm = crate::backend::emit(&ir, s.protocol).map_err(|e| s.input.diagnostic(e))?;
+    let ir = crate::ir::check(changed).map_err(|e| s.input.diagnostic_in(&s.sources, e))?;
+    let wasm = crate::backend::emit(&ir, s.protocol)
+        .map_err(|e| s.input.diagnostic_in(&s.sources, e.into_pair()))?;
     let hash = digest(&wasm);
     if hash == baseline.hash {
         return Err("identical WASM".into());
@@ -377,7 +378,8 @@ test "release" { assert next(2) == 3 }"#,
     )
     .unwrap();
     let ast = input.parse(&root).unwrap();
-    let (suite, _, ()) = Suite::compile(&root, &input, ast, input.protocol, true, |_| ()).unwrap();
+    let (suite, _, ()) =
+        Suite::compile(&root, &input, ast, input.protocol, true, |_, _| ()).unwrap();
     let mut baseline = Evidence::default();
     suite.examples(&mut baseline, None).unwrap();
     assert_eq!(baseline.examples, 2);

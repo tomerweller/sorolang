@@ -508,7 +508,8 @@ fn seeded_history_reuses_a_prefix_and_replays_the_minimized_failure() {
     let root = Path::new(".");
     let input = syntax::SuiteSource::new(source.into(), None).unwrap();
     let ast = input.parse(root).unwrap();
-    let (suite, _, ()) = Suite::compile(root, &input, ast, input.protocol, false, |_| ()).unwrap();
+    let (suite, _, ()) =
+        Suite::compile(root, &input, ast, input.protocol, false, |_, _| ()).unwrap();
     let generate = || {
         let mut evidence = Evidence {
             hash: digest(&suite.program.wasm),

@@ -1,10 +1,15 @@
 use super::*;
 pub fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
-    scan(src, &mut BTreeMap::new())
+    lex_at(src, 0)
 }
 
-pub(super) fn scan<'a>(
+pub fn lex_at(src: &str, base: usize) -> Result<Vec<(&str, usize)>> {
+    scan_at(src, base, &mut BTreeMap::new())
+}
+
+pub(super) fn scan_at<'a>(
     src: &'a str,
+    base: usize,
     docs: &mut BTreeMap<usize, String>,
 ) -> Result<Vec<(&'a str, usize)>> {
     let mut tokens = vec![];
@@ -43,7 +48,7 @@ pub(super) fn scan<'a>(
                         i += 1;
                         continue;
                     }
-                    None => return Err((start, "unterminated block comment".into())),
+                    None => return Err((base + start, "unterminated block comment".into())),
                 }
                 i += 2;
             }
@@ -59,7 +64,7 @@ pub(super) fn scan<'a>(
             continue;
         }
         if !pending.is_empty() {
-            docs.insert(start, pending.join("\n"));
+            docs.insert(base + start, pending.join("\n"));
             pending.clear();
         }
         if b.is_ascii_alphanumeric() || b == b'_' {
@@ -71,13 +76,13 @@ pub(super) fn scan<'a>(
                 if b == b'"' && bytes[i] == b'\\' {
                     i += 1;
                     if !matches!(bytes.get(i), Some(b'"' | b'\\' | b'n' | b'r' | b't')) {
-                        return Err((i - 1, "invalid escape".into()));
+                        return Err((base + i - 1, "invalid escape".into()));
                     }
                 }
                 i += 1
             }
             if bytes.get(i) != Some(&b) {
-                return Err((start, "unterminated literal".into()));
+                return Err((base + start, "unterminated literal".into()));
             }
             i += 1;
         } else if ["->", "==", "!=", ">=", "<=", "=>", "&&", "||", "++", "??"]
@@ -86,10 +91,10 @@ pub(super) fn scan<'a>(
         {
             i += 1;
         } else if !b"{}()[]:;,.=+-*/%<>!?".contains(&b) {
-            return Err((start, "unexpected character".into()));
+            return Err((base + start, "unexpected character".into()));
         }
-        tokens.push((&src[start..i], start));
+        tokens.push((&src[start..i], base + start));
     }
-    tokens.push(("", src.len()));
+    tokens.push(("", base + src.len()));
     Ok(tokens)
 }

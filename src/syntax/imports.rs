@@ -21,6 +21,7 @@ pub(super) struct Imports {
     packages: Option<PathBuf>,
     entry: PathBuf,
     active: Vec<PathBuf>,
+    pub(super) sources: SourceMap,
 }
 
 impl Imports {
@@ -28,11 +29,12 @@ impl Imports {
         self.active.is_empty()
     }
 
-    pub(super) fn new(dir: &Path) -> Self {
+    pub(super) fn new(dir: &Path, src: &str) -> Self {
         Self {
             packages: None,
             entry: dir.join("."),
             active: vec![],
+            sources: SourceMap::new(src),
         }
     }
 
@@ -123,21 +125,27 @@ impl Parser<'_> {
             text = std::fs::read_to_string(&file).map_err(|e| (at, format!("{literal}: {e}")))?;
             &text
         };
+        let label = if builtin {
+            name.to_owned()
+        } else {
+            format!("{name}.soro")
+        };
+        let base = imports.sources.add(label, source.to_owned(), at);
         let parent = file.parent().unwrap();
         imports.active.push(file.clone());
         let result = (|| {
             if let Some(alias) = module {
-                let child = Parser::new(source, None)?.contract(imports, parent)?;
+                let child = Parser::new_at(source, base)?.contract(imports, parent)?;
                 if c.modules.insert(alias, (child, at, existing)).is_some() {
                     return Err((at, "duplicate module".into()));
                 }
             } else {
                 c.has_auth_context |= name == "stellar/auth";
-                let mut parser = Parser::new(source, Some(at))?;
+                let mut parser = Parser::new_at(source, base)?;
                 parser.members(c, imports, parent, None)?;
                 if !parser.token().is_empty() {
                     return Err((
-                        at,
+                        parser.at(),
                         "unexpected closing brace in imported declarations".into(),
                     ));
                 }
@@ -145,6 +153,6 @@ impl Parser<'_> {
             Ok(())
         })();
         imports.active.pop();
-        result.map_err(|(_, msg): (usize, String)| (at, format!("{literal}: {msg}")))
+        result
     }
 }

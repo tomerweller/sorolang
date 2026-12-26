@@ -613,7 +613,7 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
     review
 }
 
-pub fn report(ir: &Typed, source: &str) -> (String, String) {
+pub fn report(ir: &Typed, sources: &crate::diagnostic::SourceMap) -> (String, String) {
     let mut out = format!(
         "{} — static review, not proofs. Sites may be conditional; ? means unknown.\n",
         ir.contract.name
@@ -698,7 +698,7 @@ pub fn report(ir: &Typed, source: &str) -> (String, String) {
         writeln!(
             out,
             "\n{}",
-            crate::format_error(source, f.at, format!("entry {}", f.name))
+            sources.format(f.at, &format!("entry {}", f.name))
         )
         .unwrap();
         for line in review.details {

@@ -20,6 +20,7 @@ mod abi;
 mod audit;
 mod backend;
 pub mod certora;
+mod diagnostic;
 pub mod guarantees;
 mod ir;
 mod modules;
@@ -72,10 +73,7 @@ pub struct Source<'a> {
     dir: &'a Path,
 }
 pub(crate) fn format_error(source: &str, at: usize, msg: String) -> String {
-    let before = source.get(..at).unwrap_or_default();
-    let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
-    let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
-    format!("{line}:{column}: {msg}")
+    diagnostic::format_location(source, at, &msg)
 }
 
 impl<'a> Source<'a> {
@@ -90,6 +88,12 @@ impl<'a> Source<'a> {
         validate_protocol(protocol)?;
         self.process(|ir| backend::emit(ir, protocol))
     }
+    pub(crate) fn compile_raw(
+        &self,
+        protocol: u32,
+    ) -> std::result::Result<Vec<u8>, (diagnostic::SourceMap, diagnostic::Diagnostic)> {
+        self.process_raw(|ir, _| backend::emit(ir, protocol))
+    }
     /// Report effects after expanding imports and checking the contract.
     pub fn analyze(&self) -> std::result::Result<String, String> {
         self.process(|ir| Ok(ir.report()))
@@ -100,7 +104,8 @@ impl<'a> Source<'a> {
     }
     /// Return the human review and the location-independent static baseline.
     pub fn audit_with_baseline(&self) -> std::result::Result<(String, String), String> {
-        self.process(|ir| Ok(audit::report(ir, self.text)))
+        self.process_raw(|ir, sources| Ok(audit::report(ir, sources)))
+            .map_err(|(sources, err)| sources.format_diagnostic(&err))
     }
     /// Extract backend-independent contract guarantees (authored specs, profiles,
     /// module policies, and inferred straight-line summaries).
@@ -112,7 +117,7 @@ impl<'a> Source<'a> {
         validate_protocol(protocol)?;
         self.process(|ir| {
             let release = backend::emit(ir, protocol)?;
-            certora::emit_bundle(ir, &release)
+            Ok(certora::emit_bundle(ir, &release)?)
         })
     }
     /// Summarize Certora verification assumptions and unmodeled claims for this contract.
@@ -121,16 +126,28 @@ impl<'a> Source<'a> {
             .map(|bundle| certora::assumptions(&bundle))
     }
 
+    fn process_raw<T>(
+        &self,
+        f: impl FnOnce(
+            &ir::Typed,
+            &diagnostic::SourceMap,
+        ) -> std::result::Result<T, diagnostic::Diagnostic>,
+    ) -> std::result::Result<T, (diagnostic::SourceMap, diagnostic::Diagnostic)> {
+        let (contract, sources) = syntax::parse_with_sources(self.text, self.dir)
+            .map_err(|(sources, err)| (sources, err.into()))?;
+        let result = modules::expand(contract)
+            .and_then(ir::check)
+            .map_err(diagnostic::Diagnostic::from)
+            .and_then(|ir| f(&ir, &sources));
+        result.map_err(|err| (sources, err))
+    }
+
     fn process<T>(
         &self,
-        f: impl FnOnce(&ir::Typed) -> Result<T>,
+        f: impl FnOnce(&ir::Typed) -> std::result::Result<T, diagnostic::Diagnostic>,
     ) -> std::result::Result<T, String> {
-        let source = self.text;
-        syntax::parse(source, self.dir)
-            .and_then(modules::expand)
-            .and_then(ir::check)
-            .and_then(|c| f(&c))
-            .map_err(|(at, msg)| format_error(source, at, msg))
+        self.process_raw(|ir, _| f(ir))
+            .map_err(|(sources, err)| sources.format_diagnostic(&err))
     }
 }
 /// Report the static effects of each function, including calls through helpers.

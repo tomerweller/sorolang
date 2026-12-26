@@ -60,7 +60,7 @@ impl Parser<'_> {
         let mut topics = 0;
         while !self.eat("}") {
             let pos = self.at();
-            let doc = self.offset();
+            let doc = self.at();
             if self.eat("topic") {
                 if topics != fields.len() {
                     return Err((pos, "event topics must precede data fields".into()));
@@ -441,7 +441,7 @@ impl Parser<'_> {
     ) -> Result<()> {
         while !matches!(self.token(), "}" | "") {
             let at = self.at();
-            let doc = self.offset();
+            let doc = self.at();
             if let Some(base) = profile.as_deref_mut()
                 && self.eat("expose")
             {
@@ -632,7 +632,7 @@ impl Parser<'_> {
                 self.need("{")?;
                 let mut names = vec![];
                 loop {
-                    let doc = self.offset();
+                    let doc = self.at();
                     let name = self.error_case()?;
                     if name == "trap" {
                         return Err((at, "reserved failure name".into()));
@@ -696,7 +696,7 @@ impl Parser<'_> {
                     let mut numbers = vec![];
                     let mut seen = std::collections::BTreeSet::new();
                     loop {
-                        let pos = self.offset();
+                        let pos = self.at();
                         let tag = self.ident()?;
                         self.document(c, pos, format!("type {n}.{tag}"))?;
                         if !seen.insert(tag.clone()) {
@@ -739,7 +739,7 @@ impl Parser<'_> {
                 let mut fields = vec![];
                 let mut variants = vec![];
                 loop {
-                    let pos = self.offset();
+                    let pos = self.at();
                     let field = self.ident()?;
                     self.document(c, pos, format!("type {n}.{field}"))?;
                     if field.len() > 30
