@@ -43,6 +43,7 @@ def suite_for(test):
 def run(suite, tests, expected=None):
     # Isolated copies inherit old mtimes. Force a fresh compiler even if the
     # shared dependency cache still contains a mutant from a previous run.
+    (work / "crates/soro-compiler/src/lib.rs").touch()
     (work / "src/lib.rs").touch()
     cmd = ["cargo", "test", "--locked", "--test", suite,
            "--", "--include-ignored", "--exact", *tests]
@@ -72,7 +73,7 @@ def main():
     os.environ.setdefault("CARGO_TARGET_DIR", str(root / "target"))
     for item in ["Cargo.toml", "Cargo.lock"]:
         shutil.copy(root / item, work)
-    for item in ["src", "examples", "tests", "stdlib", "packages"]:
+    for item in ["src", "crates", "conformance", "examples", "tests", "stdlib", "packages"]:
         shutil.copytree(root / item, work / item)
     (work / "target").mkdir()
     (work / "target/reference").symlink_to(root / "target/reference")
@@ -82,7 +83,7 @@ def main():
     for suite, tests in by_suite.items():
         run(suite, tests)
     for path, old, new, test, expected in mutants:
-        file = work / "src" / path
+        file = work / "crates/soro-compiler/src" / path
         original = file.read_text()
         file.write_text(mutated(original, old, new))
         run(suite_for(test), [test], expected)
