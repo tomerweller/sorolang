@@ -41,106 +41,14 @@ jobs:
           persist-credentials: false
       - id: tree
         run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
-      - run: python3 -m unittest discover -s tests -p test_proof_ci.py
+      - run: python3 -m unittest discover -s tests -p 'test_*_ci.py'
       - id: previous
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 tests/proof_ci.py previous
       - id: filter
-        shell: python3 {0}
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          import os, subprocess, sys
-          from pathlib import PurePosixPath
-          sys.path.insert(0, "tests")
-          from proof_ci import needs_proofs
-
-          def write(differential, proofs):
-              with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                  out.write(f"differential={'true' if differential else 'false'}\n")
-                  out.write(f"proofs={'true' if proofs else 'false'}\n")
-
-          if os.environ["EVENT_NAME"] != "pull_request":
-              write(True, True)
-              raise SystemExit(0)
-
-          check = subprocess.run(
-              ["git", "rev-parse", "--verify", "-q", "HEAD^1"],
-              stdout=subprocess.DEVNULL,
-          )
-          if check.returncode != 0:
-              write(True, True)
-              raise SystemExit(0)
-
-          changed = subprocess.check_output(
-              ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"]
-          )
-          files = [os.fsdecode(path) for path in changed.split(b"\0") if path]
-
-          def readme_benchmarks_changed():
-              def extract(rev):
-                  res = subprocess.run(
-                      ["git", "show", f"{rev}:README.md"],
-                      capture_output=True, text=True,
-                  )
-                  if res.returncode != 0:
-                      return None
-                  start, end = "<!-- benchmarks -->", "<!-- /benchmarks -->"
-                  if start not in res.stdout or end not in res.stdout:
-                      return res.stdout
-                  return res.stdout.split(start, 1)[1].split(end, 1)[0]
-              return extract("HEAD^1") != extract("HEAD")
-
-          def needs_differential(path):
-              p = PurePosixPath(path)
-              if path in {
-                  "Cargo.toml",
-                  "Cargo.lock",
-                  ".github/workflows/ci.yml",
-                  "conformance/RESULTS.md",
-                  "conformance/SIZES.md",
-                  "conformance/benchmarks.json",
-                  "conformance/blend-costs.jsonl",
-                  "conformance/build_times.json",
-                  "conformance/status.json",
-                  "docs/public/soroban-examples-LICENSE.txt",
-              }:
-                  return True
-              if path == "README.md":
-                  return readme_benchmarks_changed()
-              if p.suffix == ".md":
-                  return False
-              if p.parts[0] in {"src", "stdlib"}:
-                  return True
-              if p.parts[0] in {"examples", "packages"}:
-                  return p.suffix == ".soro" or p.name == "soro.build.json"
-              if p.parts[0] == "tests":
-                  return (
-                      path in {
-                          "tests/conformance.rs",
-                          "tests/support/benchmark.rs",
-                          "tests/correctness.rs",
-                          "tests/verification.rs",
-                          "tests/language.rs",
-                          "tests/calls.rs",
-                      }
-                      or path.startswith(("tests/correctness/", "tests/fixtures/"))
-                  )
-              if p.parts[0] == "conformance":
-                  return p.suffix in {".py", ".rs", ".txt", ".sha256"}
-              if p.parts[0] == "correctness":
-                  return p.suffix == ".py"
-              return False
-
-          assert needs_differential("conformance/blend-costs.jsonl")
-          assert needs_proofs("examples/nested/contract.spec.lock")
-          assert needs_proofs("packages/nested/contract.spec.lock")
-          write(
-              any(needs_differential(f) for f in files),
-              any(needs_proofs(f) for f in files),
-          )
+        run: python3 tests/changes_ci.py
 
   certora:
     needs: [changes]
@@ -466,7 +374,7 @@ jobs:
             target/reference/matched/governor_*/reference.revision
       - name: Check Stellar benchmark snapshots
         if: ${{ !cancelled() }}
-        run: git diff --exit-code -- conformance/RESULTS.md conformance/benchmarks.json docs/public/soroban-examples-LICENSE.txt
+        run: python3 conformance/check_snapshots.py stellar
       - name: Check Stellar benchmarks, Blend releases and generated interfaces
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py differential
@@ -782,10 +690,7 @@ jobs:
           if-no-files-found: error
       - name: Check benchmark snapshots
         if: ${{ !cancelled() }}
-        run: |
-          # Regeneration after deletion creates an untracked file, invisible to git diff.
-          git ls-files --error-unmatch -- conformance/blend-costs.jsonl
-          git diff --exit-code -- README.md conformance/README.md conformance/status.json conformance/SIZES.md conformance/blend-costs.jsonl
+        run: python3 conformance/check_snapshots.py matched
       - name: Check Stellar account security decisions against the pinned SDK
         if: ${{ !cancelled() }}
         run: python3 conformance/security.py
