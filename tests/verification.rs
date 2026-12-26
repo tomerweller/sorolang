@@ -1174,6 +1174,33 @@ fn shrink_a_stateful_failure_without_losing_its_setup() {
 }
 
 #[test]
+fn replay_companions_keep_the_protocol_override_for_properties_and_native_claims() {
+    let native = "contract Example {
+        spec { value(n) { ensures result != n } }
+        pub fn value(n: u32) -> u32 { return n }
+    }";
+    for (source, companion, failure) in [
+        (
+            ID,
+            r#"test "wrong" (n: u32) { assert value(n) != n }"#,
+            "assertion failed",
+        ),
+        (native, "", "violated ensures"),
+    ] {
+        let p = Project::new("replay-protocol", source);
+        let path = p.0.join("main.test.soro");
+        fs::write(&path, companion).unwrap();
+        let report = p.check(&["--protocol", "28"], false);
+        let test =
+            fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+        assert!(test.starts_with("protocol 28\ntest "), "{test}");
+        fs::write(path, test).unwrap();
+        let error = soro::run_test_file(&p.0.join("main.soro")).unwrap_err();
+        assert!(error.contains(failure), "{error}");
+    }
+}
+
+#[test]
 fn quick_checks_only_the_static_baseline() {
     let p = Project::new("audit", ID);
     fs::write(p.0.join("main.spec.lock"), "not a valid proof").unwrap();
@@ -1780,6 +1807,10 @@ fn differential_replay_checks_the_reference_ledger_without_the_reference_wasm() 
         let test =
             fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
         assert!(!test.contains("unrelated"));
+        assert_eq!(test.matches("assert env::observed(").count(), 1, "{test}");
+        let calls = 1 + test.matches("assert env::try_call(").count();
+        assert_eq!(test.matches("assert auths ==").count(), calls);
+        assert_eq!(test.matches("assert events ==").count(), calls);
         let field = mismatch.split_once(": ").unwrap().1;
         assert!(
             test.contains(&format!("assert env::observed('{field}')")),
@@ -1816,6 +1847,96 @@ fn incompatible_outcome_types_replay_with_exact_host_equality() {
     let error = project.replay(source);
     assert!(error.contains("assertion failed: Bool(false)"), "{error}");
     soro::run_tests(&format!("{reference}\n{test}")).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_history() {
+    use std::io::Write;
+
+    let source = r#"contract Example {
+        use "./settings"
+        pub fn unrelated() {}
+        pub fn value() -> u32 { return BASE }
+    }"#;
+    let p = Project::new("replay-history", source);
+    let reference = source.replace(r#"use "./settings""#, "const BASE = 2");
+    let wasm = "reader's reference.wasm";
+    fs::write(
+        p.0.join(wasm),
+        soro::compile_for_protocol(&reference, 28).unwrap(),
+    )
+    .unwrap();
+    // The FIFO lets the compiler read the import once, then removes it before
+    // the verifier reparses the suite with the generated test.
+    let settings = p.0.join("settings.soro");
+    assert!(
+        Command::new("mkfifo")
+            .arg(&settings)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let fifo = settings.clone();
+    let contents = "const BASE = 1\n";
+    let writer = std::thread::spawn(move || {
+        let mut file = fs::File::options().write(true).open(&fifo).unwrap();
+        fs::remove_file(fifo).unwrap();
+        file.write_all(contents.as_bytes()).unwrap();
+    });
+    let report = p.check(
+        &[
+            "--seed",
+            "42",
+            "--cases",
+            "3",
+            "--protocol",
+            "28",
+            "--reference",
+            wasm,
+        ],
+        false,
+    );
+    writer.join().unwrap();
+    let history = report["reference_history"].as_str().unwrap();
+    assert!(history.contains("'value'") && !history.contains("unrelated"));
+    let replay =
+        p.0.join("target/verification/Example/counterexample.test.soro");
+    assert!(report.get("counterexample").is_none() && !replay.exists());
+    let message = report["errors"][0].as_str().unwrap();
+    assert!(
+        message.contains("requires the reference") && message.contains("cannot resolve"),
+        "{message}"
+    );
+    let command = message.lines().last().unwrap();
+    assert!(
+        command.contains("--quick --protocol 28 --seed 42 --cases 3"),
+        "{command}"
+    );
+
+    // Restore the original input and run the exact command from the report.
+    fs::write(settings, contents).unwrap();
+    let bin = std::path::Path::new(env!("CARGO_BIN_EXE_soro"))
+        .parent()
+        .unwrap();
+    let result = Command::new("/bin/sh")
+        .current_dir(&p.0)
+        .env("PATH", bin)
+        .args(["-c", command])
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    let mismatch = "differential mismatch: value at step 1: outcome U32(1) vs U32(2)";
+    assert!(message.contains(mismatch), "{message}");
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains(mismatch),
+        "{result:?}"
+    );
+    assert!(
+        fs::read_to_string(replay)
+            .unwrap()
+            .starts_with("protocol 28\ntest ")
+    );
 }
 
 #[test]

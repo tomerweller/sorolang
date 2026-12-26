@@ -383,8 +383,11 @@ impl Report<'_> {
         .map_err(err)
     }
 
-    pub(super) fn save(&self, out: &Path) -> Result<()> {
-        let counterexample = if let Some(replay) = &self.host.evidence.replay {
+    pub(super) fn save(mut self, out: &Path) -> Result<()> {
+        let counterexample = if let Some(replay) = &mut self.host.evidence.replay {
+            if self.suite.protocol != crate::DEFAULT_PROTOCOL {
+                replay.insert_str(0, &format!("protocol {}\n", self.suite.protocol));
+            }
             let path = out.join("counterexample.test.soro");
             crate::output::publish(&path, replay.as_bytes())?;
             eprintln!("Counterexample: {}", path.display());

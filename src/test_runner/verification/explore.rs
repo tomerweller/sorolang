@@ -38,6 +38,7 @@ fn mismatch(a: &meter::Call, b: &meter::Call) -> Option<&'static str> {
 }
 
 pub(super) struct Difference {
+    step: usize,
     field: &'static str,
     candidate: meter::Call,
     reference: meter::Call,
@@ -57,11 +58,7 @@ impl PartialEq for Difference {
 
 impl Sequence {
     fn replay(&self, expected: &[meter::Call], difference: Option<&Difference>) -> Result<String> {
-        let observation = difference
-            .map(|d| d.field)
-            .filter(|field| !matches!(*field, "outcome" | "auth" | "events"));
-        let incompatible =
-            difference.is_some_and(|d| equal(&d.candidate.outcome, &d.reference.outcome).is_err());
+        let at = |step| difference.filter(|d| d.step == step);
         let list = |args: &[ScVal]| {
             args.iter()
                 .map(values::literal)
@@ -80,12 +77,12 @@ impl Sequence {
                 "    assert env::fails({init}) == {}\n",
                 values::literal(&reference.outcome)
             );
-            replay_effects(&mut text, reference, observation)?;
+            replay_effects(&mut text, reference, at(0))?;
             return Ok(text + "}\n");
         }
         text += &format!("    assert {init} == unit\n");
         if let Some(reference) = expected.first() {
-            replay_effects(&mut text, reference, observation)?;
+            replay_effects(&mut text, reference, at(0))?;
         }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
@@ -107,12 +104,15 @@ impl Sequence {
             );
             if let Some(reference) = expected.get(i + 1) {
                 let value = values::literal(&reference.outcome);
-                if incompatible {
+                let difference = at(i + 1);
+                if difference
+                    .is_some_and(|d| equal(&d.candidate.outcome, &reference.outcome).is_err())
+                {
                     text += &format!("    assert env::same_value({call}, {value})\n");
                 } else {
                     text += &format!("    assert {call} == {value}\n");
                 }
-                replay_effects(&mut text, reference, observation)?;
+                replay_effects(&mut text, reference, difference)?;
             } else {
                 text += &format!("    _ = {call}\n")
             }
@@ -126,10 +126,7 @@ impl Sequence {
         difference: &Difference,
     ) -> Result<String> {
         let trace = self.execute(s, reference)?;
-        let mut test = self.replay(&trace, Some(difference))?;
-        if s.protocol != crate::DEFAULT_PROTOCOL {
-            test.insert_str(0, &format!("protocol {}\n", s.protocol));
-        }
+        let test = self.replay(&trace, Some(difference))?;
         // Validate the assertions alone. The reference WASM doesn't inherit
         // the candidate's view declarations or other native requirements.
         let input = syntax::SuiteSource::new(s.input.contract().into(), Some(&test))?;
@@ -152,6 +149,7 @@ impl Sequence {
             return Err("the candidate also passed the test".into());
         };
         if candidate.expectation_failed.is_some()
+            && candidate.calls.len() == difference.step + 1
             && candidate
                 .calls
                 .last()
@@ -218,6 +216,7 @@ impl Sequence {
                     }
                     return Err(Failure::new(
                         FailureId::Differential(Box::new(Difference {
+                            step: i,
                             field,
                             candidate: a,
                             reference: b,
@@ -285,11 +284,13 @@ impl Sequence {
 fn replay_effects(
     text: &mut String,
     reference: &meter::Call,
-    observation: Option<&str>,
+    difference: Option<&Difference>,
 ) -> Result<()> {
     // Keep the original mismatch ahead of any later differences. Only include
     // a ledger snapshot when that field is needed to reproduce the failure.
-    if let Some(field) = observation {
+    if let Some(&Difference { field, .. }) = difference
+        && !matches!(field, "outcome" | "auth" | "events")
+    {
         *text += &format!(
             "    assert env::observed('{field}') == {}\n",
             values::literal(&reference.observed(field)?)

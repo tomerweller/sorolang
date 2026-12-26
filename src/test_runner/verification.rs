@@ -230,7 +230,8 @@ impl Failure {
             && let Err(candidate) = check()
             && self.id == candidate.id
         {
-            self.message = candidate.message;
+            // The same failure can move to an earlier step in a shorter trace.
+            *self = candidate;
             return true;
         }
         false
