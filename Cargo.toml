@@ -1,5 +1,6 @@
 [workspace]
-members = [".", "crates/soro-compiler", "crates/soro-conformance"]
+members = ["crates/soro-compiler", "crates/soro-conformance"]
+exclude = ["target"]
 resolver = "3"
 
 [package]
