@@ -67,8 +67,7 @@ WASM under the same test steps. Use `run_tests` for strings, `run_test_file` for
 optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another
 directory, use `soro::Source::new(&text, directory).compile(30)` or call
-`analyze`, `format`, `guarantees`, `emit_certora` or `certora_assumptions`
-on the same `Source`.
+`analyze`, `format`, `guarantees` or `emit_certora` on the same `Source`.
 
 `Source::guarantees()` exposes method parameters, results and invariant binders
 as [`soro::Type`](../crates/soro-compiler/src/ir/types.rs). Match `Type::Named(name)` for a declared type

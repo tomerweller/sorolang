@@ -5,7 +5,11 @@ use wasmparser::{Parser, Payload};
 
 // Replay targets are internal; don't expand the public set of build protocols.
 fn compile(src: &str, protocol: u32) -> Result<Vec<u8>, String> {
-    Source::new(src, Path::new(".")).compile_for_internal_protocol(protocol)
+    compile_in(Path::new("."), src, protocol)
+}
+
+fn compile_in(dir: &Path, src: &str, protocol: u32) -> Result<Vec<u8>, String> {
+    Source::new(src, dir).process(|ir| crate::backend::emit(ir, protocol))
 }
 
 fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
@@ -135,9 +139,7 @@ fn soroswap_replay_uses_the_pinned_host_interface() {
         let dir = Path::new("examples/soroswap");
         let text = std::fs::read_to_string(dir.join(format!("{file}.soro"))).unwrap();
         for protocol in [20, boundary - 1, boundary, 30] {
-            let wasm = Source::new(&text, dir)
-                .compile_for_internal_protocol(protocol)
-                .unwrap();
+            let wasm = compile_in(dir, &text, protocol).unwrap();
             let names = imports(&wasm, protocol);
             assert_eq!(names.contains(&legacy), protocol < boundary);
             assert_eq!(names.contains(&modern), protocol >= boundary);
