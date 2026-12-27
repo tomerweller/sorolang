@@ -3,6 +3,41 @@ use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val, xdr::ScVal};
 use std::path::Path;
 use wasmparser::{Parser, Payload};
 
+#[test]
+fn paired_wasm_pins_match_production_sources() {
+    use sha2::{Digest, Sha256};
+    let pins = include_str!("../conformance/paired-soro.txt")
+        .lines()
+        .filter(|s| !s.starts_with('#'))
+        .map(|s| s.split_once('\t').unwrap())
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for line in [
+        include_str!("../conformance/amm-tests.txt"),
+        include_str!("../conformance/protocol-tests.txt"),
+    ]
+    .iter()
+    .flat_map(|s| s.lines())
+    {
+        let fields: Vec<_> = line.split('\t').collect();
+        let name = fields[0];
+        let file = Path::new("examples").join(fields[1]);
+        let (protocol, expected) = pins[name].split_once('\t').unwrap();
+        let protocol = protocol.parse().unwrap();
+        let wasm = compile_in(
+            file.parent().unwrap(),
+            &std::fs::read_to_string(&file).unwrap(),
+            protocol,
+        )
+        .unwrap();
+        imports(&wasm, protocol);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(wasm)),
+            expected,
+            "{name} at protocol {protocol}"
+        );
+    }
+}
+
 // Replay targets are internal; don't expand the public set of build protocols.
 fn compile(src: &str, protocol: u32) -> Result<Vec<u8>, String> {
     compile_in(Path::new("."), src, protocol)
