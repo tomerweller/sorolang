@@ -1,5 +1,3 @@
-protocol 28
-
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/privacy-pools/contract
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/privacy-pools/libs
 

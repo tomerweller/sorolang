@@ -16,13 +16,12 @@ Run `soro --help` for this list. Commands that accept a `.soro` file default to 
 ```sh
 soro check examples/soroban-examples/counter/counter.soro
 soro build examples/soroban-examples/counter/counter.soro
-soro build examples/soroban-examples/counter/counter.soro --protocol 28
 soro build examples/soroban-examples/counter/counter.soro --out target/counter.wasm
 ```
 
 Generated WASM and lock files replace regular files at the destination. Soro rejects symbolic links as output paths. Replacing a hard link leaves other names for the old file intact.
 
-`check` compiles through WebAssembly emission without writing the module. `build` writes or replaces the sibling `.wasm` file and prints its size. Use `--out` to write to a different `.wasm` path in an existing directory. The default target is 30. The only other supported target is 28 for older hosts. Target selection does not add missing host functions to an older network.
+`check` compiles through WebAssembly emission without writing the module. `build` writes or replaces the sibling `.wasm` file and prints its size. Use `--out` to write to a different `.wasm` path in an existing directory. Soro targets Soroban protocol 30 exclusively.
 
 ## Develop
 
@@ -49,7 +48,7 @@ Use `soro --help verify` for profile budgets and verdicts. `soro --help model` l
 
 `--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. Claims that depend on `i128` values are bounded to `[-2^48, 2^48]` and reported as partial unless you pass `--bounded-i128`. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
 
-Pass each option once. Proof-only modes accept `--protocol` but reject host
+Pass each option once. Proof-only modes reject host
 options such as `--cases`, `--reference` and `--seed` (including `--seed 0`).
 
 `emit-certora` writes a [verification bundle](/verification/host/#preservation-of-compiled-wasm) with relocated contract instructions and Certora rule harnesses. It prints the rules, domain bounds and unmodeled claims without running the prover.

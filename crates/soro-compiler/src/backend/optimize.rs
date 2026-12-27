@@ -35,7 +35,6 @@ pub(super) fn encode(op: &Op, out: &mut Vec<u8>) {
             i.encode(out);
         }
         Op::LocalCall(i) => tagged(1, *i as usize),
-        Op::End => tagged(2, 0),
         Op::Exit(n) => tagged(3, *n),
         Op::Host(name) => {
             out.push(5);

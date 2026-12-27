@@ -1,5 +1,3 @@
-protocol 28
-
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-time-transfers-limits
 
 test "examples/rwa/compliance-time-transfers-limits::test::batch_set_and_remove_time_transfer_limits_work" {

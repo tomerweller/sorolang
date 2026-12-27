@@ -57,5 +57,5 @@ or its limitations directly. Avoid internal milestone names, phase numbers,
 and tracking labels unless they matter to the reader. If they do, explain
 what they mean on first use.
 
-For example, write “Soro is experimental and targets Soroban protocol 30 by
-default” rather than referring to the “M8 prototype.”
+For example, write “Soro is experimental and targets Soroban protocol 30
+only” rather than referring to the “M8 prototype.”

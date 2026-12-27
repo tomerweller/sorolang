@@ -164,7 +164,9 @@ impl Guarantees {
             writeln!(
                 out,
                 "    // Soroban {}; {} {}",
-                backend.protocol, backend.name, backend.assumptions
+                crate::PROTOCOL,
+                backend.name,
+                backend.assumptions
             )
             .unwrap();
         }

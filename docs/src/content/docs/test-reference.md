@@ -18,7 +18,7 @@ soro test examples/soroban-examples/cross_contract/contract_b.soro
 soro test examples/openzeppelin/fungible_pausable/fungible_pausable.soro
 ```
 
-Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:init` first if the constructor needs arguments. A companion file may start with `protocol 28` before any tests or fixtures to compile that suite and its dependencies for the older protocol. Otherwise the target is 30.
+Each block gets a fresh host with an empty authorization list. Calls within a block share state. The first ordinary contract call deploys automatically with no arguments. Use `helper:init` first if the constructor needs arguments.
 
 ## Values and assertions
 
@@ -30,7 +30,7 @@ Call test helpers directly. If the contract exports a method with the same name,
 | --- | --- |
 | `helper:address` | Deterministic contract address from a `u32` (`address(2)`), or a validated Stellar account (`G…`) or contract (`C…`) StrKey (`address("…")`) |
 | `helper:account` | Deterministic Ed25519 account (`G…`) address from a `u32` |
-| `helper:muxed_address` | Muxed or unmuxed address from a validated `G…`, `C…`, `M…` or `W…` StrKey, or from an unmuxed address and a `u64` ID. `M…` requires protocol 23+ and `W…` (`MuxedContract`) requires protocol 30+. |
+| `helper:muxed_address` | Muxed or unmuxed address from a validated `G…`, `C…`, `M…` or `W…` StrKey, or from an unmuxed address and a `u64` ID. |
 | `self`, `unit`, `true`, `false` | Current contract, void and Boolean values |
 | `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128`, `5u256`, `-5i256` | Integer literals; use the exact argument type |
 | `'topic'`, `"text"`, `helper:hex` | Symbol, string and raw bytes |
@@ -183,8 +183,6 @@ contract Prices {
 Put this in `main.test.soro`:
 
 ```soro companion
-protocol 30
-
 test "fee rounds down" with internal {
     assert fee(19) == 1
 }

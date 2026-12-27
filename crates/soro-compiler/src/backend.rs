@@ -1,6 +1,5 @@
 use crate::{
     Result,
-    diagnostic::Diagnostic,
     ir::{
         Arithmetic, Comparison, Contract, Expr, Failure, Func, FuncId, Label, Literal, LocalId,
         Logic, Stmt, StorageRef, Type,
@@ -34,8 +33,6 @@ enum Op {
     Convert(Conversion),
     /// The address an aggregate argument is stored to, below its value.
     Place(Conversion, usize),
-    /// The first address past all static memory.
-    End,
     /// Leave through a shared failing tail. Only exists during optimization.
     Exit(usize),
 }
@@ -55,8 +52,6 @@ enum Conversion {
     Native(Arithmetic, bool),
     /// Division or remainder, chosen by a third argument.
     Divide(bool),
-    StringToBytes,
-    BytesToString,
     SymbolCmp,
     Product,
     Record(usize),
@@ -105,7 +100,6 @@ impl OperationCounts {
 }
 
 struct Lower<'a> {
-    protocol: u32,
     contract: &'a Contract,
     validators: &'a mut Vec<Type>,
     /// Build host aggregates from linear memory. The module has some anyway.
@@ -820,9 +814,9 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
 /// Some primitives have equivalent lowerings that need different imports.
 /// Which is cheaper depends on the rest of the module, so compile both and
 /// keep the one the host charges less to instantiate.
-pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> std::result::Result<Vec<u8>, Diagnostic> {
+pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     let declared = &ir.contract;
-    let plan = plan(declared, protocol)?;
+    let plan = plan(declared)?;
     let mut choices = Choices {
         narrow: false,
         bulk_records: plan.record_params && !declared.local_records.is_empty(),
@@ -876,7 +870,7 @@ fn settle(
     plan: &Plan,
     choices: Choices,
     limit: u64,
-) -> std::result::Result<Option<(Vec<u8>, u64)>, Diagnostic> {
+) -> Result<Option<(Vec<u8>, u64)>> {
     let (bulk, steps) = std::thread::scope(|scope| {
         let steps = scope.spawn(|| arrange(c, plan, choices, false, limit));
         let bulk = arrange(c, plan, choices, true, limit);
@@ -897,7 +891,7 @@ fn arrange(
     mut choices: Choices,
     bulk: bool,
     mut limit: u64,
-) -> std::result::Result<Option<(Vec<u8>, u64)>, Diagnostic> {
+) -> Result<Option<(Vec<u8>, u64)>> {
     let mut layout = Memory::default();
     let mut best = None;
     loop {
@@ -913,7 +907,6 @@ fn arrange(
                 best = Some((module, cost));
                 if choices.cache_reads
                     || !blocked
-                    || plan.protocol < 28
                     || !c.storage.values().any(|s| c.record(&s.ty).is_some())
                 {
                     return Ok(best);
@@ -937,7 +930,6 @@ enum Emitted {
 
 /// Shared by all memory layouts and local-record choices for a contract.
 struct Plan {
-    protocol: u32,
     specs: Vec<u8>,
     arithmetic: OperationCounts,
     hot: std::collections::BTreeSet<FuncId>,
@@ -945,7 +937,7 @@ struct Plan {
     records: BTreeMap<String, usize>,
 }
 
-fn plan(c: &Contract, protocol: u32) -> std::result::Result<Plan, Diagnostic> {
+fn plan(c: &Contract) -> Result<Plan> {
     fn count_ops<'a>(
         e: &'a Expr,
         counts: &mut OperationCounts,
@@ -998,7 +990,6 @@ fn plan(c: &Contract, protocol: u32) -> std::result::Result<Plan, Diagnostic> {
             && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
     });
     Ok(Plan {
-        protocol,
         specs,
         arithmetic,
         hot,
@@ -1015,8 +1006,7 @@ fn emit_module(
     choices: Choices,
     layout: Memory,
     limit: u64,
-) -> std::result::Result<Emitted, Diagnostic> {
-    let protocol = plan.protocol;
+) -> Result<Emitted> {
     let arithmetic = &plan.arithmetic;
     let mut module = Module::new();
     let mut types = TypeSection::new();
@@ -1053,7 +1043,6 @@ fn emit_module(
     let mut validators = Vec::new();
     for (index, f) in c.functions.iter().enumerate() {
         let (slots, ops) = Lower {
-            protocol,
             records: &records,
             record_defs: &record_defs,
             fields: BTreeMap::new(),
@@ -1077,7 +1066,6 @@ fn emit_module(
     // when several entry points share a deeply nested record.
     while let Some(ty) = validators.get(bodies.len() - c.functions.len()).cloned() {
         let mut lower = Lower {
-            protocol,
             records: &records,
             record_defs: &record_defs,
             fields: BTreeMap::new(),
@@ -1138,7 +1126,6 @@ fn emit_module(
             _ => 1,
         };
         let mut lower = Lower {
-            protocol,
             records: &records,
             record_defs: &record_defs,
             fields: BTreeMap::new(),
@@ -1176,8 +1163,6 @@ fn emit_module(
             lower.native_divide(signed);
         } else if kind == Conversion::NativeSigned {
             lower.native_signed();
-        } else if matches!(kind, Conversion::StringToBytes | Conversion::BytesToString) {
-            lower.copy_buffer(kind);
         } else if let Conversion::Word64(op, signed) = kind {
             lower.word64(op, signed);
         } else if kind == Conversion::SymbolCmp {
@@ -1279,10 +1264,13 @@ fn emit_module(
     for body in &program.bodies {
         for op in &body.ops {
             if let Op::Host(n) = op {
-                if !crate::abi::available(n, protocol) {
-                    return Err(Diagnostic::unsupported_protocol(
-                        protocol,
-                        format!("host function {n} unavailable on protocol {protocol}"),
+                if !crate::abi::available(n) {
+                    return Err((
+                        0,
+                        format!(
+                            "host function {n} unavailable on protocol {}",
+                            crate::PROTOCOL
+                        ),
                     ));
                 }
                 let index = ids.len() as u32;
@@ -1314,7 +1302,6 @@ fn emit_module(
                 Op::Wasm(i) => i,
                 Op::LocalCall(i) => I::Call(base + i),
                 Op::Host(n) => I::Call(ids[n]),
-                Op::End => I::I32Const(memory_bytes as i32),
                 Op::Convert(_) | Op::Place(..) | Op::Exit(_) => {
                     unreachable!("resolved by optimization")
                 }
@@ -1377,15 +1364,9 @@ fn emit_module(
         let start = ConstExpr::i32_const(layout.literals as i32);
         module.section(DataSection::new().active(0, &start, data));
     }
-    let metadata = ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion(ScEnvMetaEntryInterfaceVersion {
-        protocol,
-        pre_release: 0,
-    })
-    .to_xdr(Limits::none())
-    .map_err(|e| Diagnostic::new(0, e.to_string()))?;
     module.section(&CustomSection {
         name: meta::ENV_META_V0_SECTION_NAME.into(),
-        data: metadata.into(),
+        data: meta::XDR.as_slice().into(),
     });
     module.section(&CustomSection {
         name: "contractspecv0".into(),

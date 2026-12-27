@@ -27,7 +27,6 @@ fn types(op: &Op) -> Option<StackTypes> {
             const ALL: [bool; 8] = [true; 8];
             Some((&ALL[..crate::abi::import(n).2], Some(true)))
         }
-        Op::End => Some((&[], Some(false))),
         Op::Wasm(i) => optimize::stack_types(i),
         _ => None,
     }

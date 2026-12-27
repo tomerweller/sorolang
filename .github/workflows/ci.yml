@@ -133,7 +133,7 @@ jobs:
             java -version
             z3 -version
             cvc5 --version
-            echo "Certora 8.22.0-soro.1 P28: -Dcvt.soroban.wholeQuery=true -smt_useBV -multiAssertCheck -loopIter 4 -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
+            echo "Certora 8.22.0-soro.1 P30: -Dcvt.soroban.wholeQuery=true -smt_useBV -multiAssertCheck -loopIter 4 -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
             sha256sum target/debug/soro tests/verify_ci.py
           fi
           if [[ '${{ matrix.suite }}' == controls ]]; then
@@ -769,7 +769,7 @@ jobs:
       - name: Check isolated build output and default project path
         working-directory: target/demo
         run: |
-          ../debug/soro build --out ../demo.wasm --protocol 30
+          ../debug/soro build --out ../demo.wasm
           cmp main.wasm ../demo.wasm
       - name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 fn compile_blend(name: &str) -> Vec<u8> {
     let dir = std::path::Path::new("examples/blend");
     let source = std::fs::read_to_string(dir.join(format!("{name}.soro"))).unwrap();
-    soro::Source::new(&source, dir).compile(30).unwrap()
+    soro::Source::new(&source, dir).compile().unwrap()
 }
 
 // Matching UDT names in signatures are not sufficient: clients must also

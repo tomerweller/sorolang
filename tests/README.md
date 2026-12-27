@@ -34,7 +34,6 @@ Start with `cargo test --locked --workspace`. Add the relevant rows below from t
 | Change | Additional checks |
 | --- | --- |
 | Rust | `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` |
-| StrKey conversion or protocol compatibility | `cargo test --locked --manifest-path tests/host28/Cargo.toml --target-dir target` runs compiled WASM against the historical host in an isolated workspace. |
 | Rust API documentation | `RUSTDOCFLAGS="-D missing_docs -D rustdoc::broken_intra_doc_links" cargo doc --no-deps --locked` |
 | Unified verification or `.spec.lock` changes | After the [prover preflight](#check-the-local-prover-environment), run `cargo build --locked` then `python3 tests/verify_ci.py` |
 | Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
@@ -126,7 +125,7 @@ names and expected verdicts as well as totals. When a specification changes,
 review the affected postconditions, invariant steps and witnesses against
 the source and lock before changing the expected inventory.
 
-`python3 tests/verify_ci.py TokenMutations` runs a separate protocol 28
+`python3 tests/verify_ci.py TokenMutations` runs a separate
 PausableToken bundle. The five balance assertions and the existing mint
 postcondition must fail, as must the impossible payment witness. Native
 `satisfy` witnesses normally report `SUCCESS`; deliberate `assert(false)`

@@ -134,24 +134,6 @@ fn public_verification_validates_settings_before_opening_inputs() {
             .unwrap_err()
             .contains("invalid contract ID")
     );
-    let error = soro::compile_for_protocol(ID, 29).unwrap_err();
-    assert!(error.contains("supported target protocols"));
-    for mode in [Mode::Quick, Mode::Default, Mode::Deep] {
-        let settings = Options {
-            mode,
-            protocol: Some(29),
-            ..Default::default()
-        };
-        assert_eq!(verify(missing, &settings).unwrap_err(), error);
-    }
-    assert_eq!(
-        infer_lock(missing, Some(29), false, false).unwrap_err(),
-        error
-    );
-    assert_eq!(
-        soro::compile(ID),
-        soro::compile_for_protocol(ID, soro::DEFAULT_PROTOCOL)
-    );
 }
 
 #[test]
@@ -375,32 +357,26 @@ fn generated_event_topics_are_observed_on_the_host() {
 }
 
 #[test]
-fn companion_selects_protocol_without_changing_production_inputs() {
+fn companion_contributes_only_to_the_suite_hash() {
     let source = "contract Example { pub fn double(n: u32) -> u32 { return n + n } }";
-    let project = Project::new("suite-target", source);
+    let project = Project::new("suite-hash", source);
     let test = r#"test "double" { assert double(2) == 4 }"#;
-    fs::write(
-        project.0.join("main.test.soro"),
-        format!("protocol 28\n{test}"),
-    )
-    .unwrap();
-    for (protocol, args) in [(28, &[][..]), (30, &["--protocol", "30"][..])] {
-        let report = project.check(args, true);
-        let release = soro::compile_for_protocol(source, protocol).unwrap();
-        assert_eq!(report["protocol"], protocol);
-        assert_eq!(
-            report["compiled_sha256"],
-            format!("{:x}", Sha256::digest(release))
-        );
-        assert_eq!(
-            report["suite_sha256"],
-            format!("{:x}", Sha256::digest(format!("{source}\n{test}")))
-        );
-        assert_eq!(
-            report["audit"],
-            soro::Source::new(source, &project.0).audit().unwrap()
-        );
-    }
+    fs::write(project.0.join("main.test.soro"), test).unwrap();
+    let report = project.check(&[], true);
+    let release = soro::compile(source).unwrap();
+    assert_eq!(report["protocol"], 30);
+    assert_eq!(
+        report["compiled_sha256"],
+        format!("{:x}", Sha256::digest(release))
+    );
+    assert_eq!(
+        report["suite_sha256"],
+        format!("{:x}", Sha256::digest(format!("{source}\n{test}")))
+    );
+    assert_eq!(
+        report["audit"],
+        soro::Source::new(source, &project.0).audit().unwrap()
+    );
 }
 
 #[test]
@@ -485,7 +461,7 @@ fn invalid_input_clears_only_its_own_prior_evidence() {
     fs::write(project.0.join("main.soro"), ID).unwrap();
     for (file, broken) in [
         ("main.test.soro", "test \"broken\" { assert"),
-        ("main.test.soro", "protocol 29"),
+        ("main.test.soro", "protocol 30"),
         ("main.soro", "/*"),
     ] {
         project.check(&[], true);
@@ -594,7 +570,7 @@ fn read_replay_companion_before_cleanup_and_reject_dangling_link() {
             .contains("main.test.soro")
     );
     assert!(
-        infer_lock(&path, None, false, false)
+        infer_lock(&path, false, false)
             .unwrap_err()
             .contains("main.test.soro")
     );
@@ -613,7 +589,7 @@ fn verification_locks_the_resolved_source_before_reading_its_contract_name() {
     fs::write(project.0.join("child.soro"), ID.replace("Example", "Child")).unwrap();
     fs::write(
         project.0.join("main.test.soro"),
-        "protocol 28\ntest \"ok\" { assert value(1) == 1 }",
+        "test \"ok\" { assert value(1) == 1 }",
     )
     .unwrap();
     fs::write(project.0.join("other/main.audit.lock"), "stale").unwrap();
@@ -662,7 +638,7 @@ fn verification_locks_the_resolved_source_before_reading_its_contract_name() {
     assert!(!reports.join("Renamed").exists());
     let report: serde_json::Value =
         serde_json::from_slice(&fs::read(reports.join("Example/report.json")).unwrap()).unwrap();
-    assert_eq!(report["protocol"], 28);
+    assert_eq!(report["protocol"], 30);
     assert_eq!(report["runs"]["examples"], 1);
     assert_eq!(report["audit_lock"], "absent");
     assert!(project.quick(&[]).status.success());
@@ -828,7 +804,7 @@ fn compilation_errors_use_original_source_coordinates() {
     );
     project.check(&[], true);
     let companion = format!(
-        "// target\nprotocol 28\n\n{}",
+        "// companion\n\n\n{}",
         broken.replace("contract Example", "fixture changed")
     );
     fs::write(path.with_extension("test.soro"), companion).unwrap();
@@ -844,7 +820,7 @@ fn compilation_errors_use_original_source_coordinates() {
             .join("target/verification/Example/report.json")
             .exists()
     );
-    fs::write(path.with_extension("test.soro"), "protocol 28\n  @").unwrap();
+    fs::write(path.with_extension("test.soro"), "\n  @").unwrap();
     assert_eq!(
         soro::run_test_file(&path).unwrap_err(),
         "companion:2:3: unexpected character"
@@ -863,7 +839,7 @@ fn suite_diagnostics_stay_with_the_declaration_that_failed() {
         ),
         (
             ID.to_owned(),
-            "protocol 28\nfixture good {}\n  fixture bad { group G { missing } }",
+            "\nfixture good {}\n  fixture bad { group G { missing } }",
             "companion:3:17: invalid member `missing` in group `G`",
         ),
     ] {
@@ -879,7 +855,7 @@ fn failed_assertions_use_the_original_companion_line_and_column() {
     let project = Project::new("suite-assertion", &format!("\n\n\n\n{ID}\n"));
     fs::write(
         project.0.join("main.test.soro"),
-        "// test suite\nprotocol 28\n\ntest \"wrong\" {\n    assert value(1) == 2\n}",
+        "// test suite\n\n\ntest \"wrong\" {\n    assert value(1) == 2\n}",
     )
     .unwrap();
     let error = soro::run_test_file(&project.0.join("main.soro")).unwrap_err();
@@ -1204,7 +1180,7 @@ fn shrink_a_stateful_failure_without_losing_its_setup() {
 }
 
 #[test]
-fn replay_companions_keep_the_protocol_override_for_properties_and_native_claims() {
+fn replay_companions_reproduce_property_and_native_claim_failures() {
     let native = "contract Example {
         spec { value(n) { ensures result != n } }
         pub fn value(n: u32) -> u32 { return n }
@@ -1217,13 +1193,13 @@ fn replay_companions_keep_the_protocol_override_for_properties_and_native_claims
         ),
         (native, "", "violated ensures"),
     ] {
-        let p = Project::new("replay-protocol", source);
+        let p = Project::new("replay-claims", source);
         let path = p.0.join("main.test.soro");
         fs::write(&path, companion).unwrap();
-        let report = p.check(&["--protocol", "28"], false);
+        let report = p.check(&[], false);
         let test =
             fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
-        assert!(test.starts_with("protocol 28\ntest "), "{test}");
+        assert!(test.starts_with("test "), "{test}");
         fs::write(path, test).unwrap();
         let error = soro::run_test_file(&p.0.join("main.soro")).unwrap_err();
         assert!(error.contains(failure), "{error}");
@@ -1447,7 +1423,7 @@ fn dependency_constructors_enforce_mocks_at_the_deploy_expression() {
         init(peer: Address) { call Peer(peer).bar() }
     }";
     fs::write(&child, source).unwrap();
-    let test = r#"protocol 28
+    let test = r#"
 test "deploy" {
     let peer = env::address(1)
     env::mock(peer, 'foo', [], unit)
@@ -1890,11 +1866,7 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
     let p = Project::new("replay-missing-import", source);
     let reference = source.replace(r#"use "./settings""#, "const BASE = 2");
     let wasm = "reader's reference.wasm";
-    fs::write(
-        p.0.join(wasm),
-        soro::compile_for_protocol(&reference, 28).unwrap(),
-    )
-    .unwrap();
+    fs::write(p.0.join(wasm), soro::compile(&reference).unwrap()).unwrap();
     // The compiler can read the import, but clearing the previous run removes
     // its target before the generated test is parsed.
     let settings = p.0.join("settings.soro");
@@ -1905,16 +1877,7 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
     fs::write(&replay, contents).unwrap();
     std::os::unix::fs::symlink(&replay, &settings).unwrap();
     let report = p.check(
-        &[
-            "--seed",
-            "42",
-            "--cases",
-            "3",
-            "--protocol",
-            "28",
-            "--reference",
-            wasm,
-        ],
+        &["--seed", "42", "--cases", "3", "--reference", wasm],
         false,
     );
     let history = report["reference_history"].as_str().unwrap();
@@ -1926,10 +1889,7 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
         "{message}"
     );
     let command = message.lines().last().unwrap();
-    assert!(
-        command.contains("--quick --protocol 28 --seed 42 --cases 3"),
-        "{command}"
-    );
+    assert!(command.contains("--quick --seed 42 --cases 3"), "{command}");
 
     // Restore the original input and run the exact command from the report.
     fs::remove_file(&settings).unwrap();
@@ -1950,11 +1910,7 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
         String::from_utf8_lossy(&result.stderr).contains(mismatch),
         "{result:?}"
     );
-    assert!(
-        fs::read_to_string(replay)
-            .unwrap()
-            .starts_with("protocol 28\ntest ")
-    );
+    assert!(fs::read_to_string(replay).unwrap().starts_with("test "));
 }
 
 #[test]

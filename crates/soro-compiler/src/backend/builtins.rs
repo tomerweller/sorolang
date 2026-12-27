@@ -470,17 +470,10 @@ impl Lower<'_> {
             }
             B::Bytes | B::Utf8 => {
                 self.expr(&a[0])?;
-                let (host, fallback) = if op == B::Utf8 {
-                    ("bytes_to_string", Conversion::BytesToString)
+                if op == B::Utf8 {
+                    self.host("bytes_to_string");
                 } else if a[0].ty == Type::String {
-                    ("string_to_bytes", Conversion::StringToBytes)
-                } else {
-                    return Ok(true);
-                };
-                if crate::abi::available(host, self.protocol) {
-                    self.host(host);
-                } else {
-                    self.ops.push(Op::Convert(fallback));
+                    self.host("string_to_bytes");
                 }
             }
             _ => return Ok(false),
@@ -545,12 +538,6 @@ impl Lower<'_> {
                 self.push(I::LocalGet(v));
             }
             B::Unpack => {
-                // Explicit unpack always uses the sparse map ABI and therefore
-                // requires protocol 28+, even when record arguments use the
-                // legacy map unpack encoding on older targets.
-                if self.protocol < 28 {
-                    self.host("sparse_map_unpack_to_linear_memory");
-                }
                 self.projection(&a[0], true)?;
                 if let Some(slot) = self.record_source() {
                     self.validate(&a[0].ty);
@@ -846,17 +833,6 @@ impl Lower<'_> {
 
     fn builtin_host_call(&mut self, op: B, e: &Expr) -> Result<()> {
         let a = &e.args;
-        if op == B::Deploy
-            && !crate::abi::available("create_contract_with_constructor", self.protocol)
-            && a[2].kind == Kind::Builtin(B::EmptyVec)
-        {
-            // Only this constructor argument is known empty and effect-free.
-            self.host("get_current_contract_address");
-            self.expr(&a[0])?;
-            self.expr(&a[1])?;
-            self.host("create_contract");
-            return Ok(());
-        }
         if matches!(op, B::Deploy | B::DeployedAddress) {
             self.host("get_current_contract_address");
         }
@@ -1122,77 +1098,6 @@ impl Lower<'_> {
             I::End,
         ]);
         base
-    }
-
-    // Before protocol 23 the host can only copy between String and Bytes
-    // through guest memory. Both types carry arbitrary octets, not C strings.
-    pub(super) fn copy_buffer(&mut self, kind: Conversion) {
-        let (len, copy, new) = match kind {
-            Conversion::StringToBytes => (
-                "string_len",
-                "string_copy_to_linear_memory",
-                "bytes_new_from_linear_memory",
-            ),
-            Conversion::BytesToString => (
-                "bytes_len",
-                "bytes_copy_to_linear_memory",
-                "string_new_from_linear_memory",
-            ),
-            _ => unreachable!(),
-        };
-        let (size, ptr, pages) = (self.slot(), self.slot(), self.slot());
-        self.push(I::LocalGet(0));
-        self.host(len);
-        self.push(I::LocalSet(size));
-        // The argument has already been evaluated. No other guest code runs
-        // before the host copies the result, so the buffer can be reused.
-        if self.contract.local_records.is_empty() && !self.arithmetic.buffered {
-            // Any length may follow, so start past all static memory.
-            self.ops.push(Op::End);
-        } else {
-            self.push(I::GlobalGet(0));
-        }
-        // Compute ceil((ptr + length) / 65536) without wrapping at 4 GiB.
-        self.seq([
-            I::I64ExtendI32U,
-            I::LocalTee(ptr),
-            I::LocalGet(size),
-            I::I64Const(32),
-            I::I64ShrU,
-            I::I64Add,
-            I::I64Const(65535),
-            I::I64Add,
-            I::I64Const(16),
-            I::I64ShrU,
-            I::LocalTee(pages),
-            I::I32WrapI64,
-            I::MemorySize(0),
-            I::I32GtU,
-            I::If(BlockType::Empty),
-            I::LocalGet(pages),
-            I::I32WrapI64,
-            I::MemorySize(0),
-            I::I32Sub,
-            I::MemoryGrow(0),
-            I::I32Const(-1),
-            I::I32Eq,
-        ]);
-        self.trap_if();
-        self.seq([
-            I::End,
-            I::LocalGet(0),
-            val(0),
-            I::LocalGet(ptr),
-            I::I64Const(32),
-            I::I64Shl,
-            val(0),
-            I::I64Or,
-            I::LocalTee(ptr),
-            I::LocalGet(size),
-        ]);
-        self.host(copy);
-        self.seq([I::Drop, I::LocalGet(ptr), I::LocalGet(size)]);
-        self.host(new);
     }
 
     // Read a two-byte big-endian window for every sextet. The sentinel

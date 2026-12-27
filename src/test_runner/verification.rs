@@ -141,17 +141,12 @@ pub struct Options {
     pub artifact: Option<PathBuf>,
     /// Check the deployment's identity and executable hash.
     pub deployment: Option<Deployment>,
-    /// Compiler protocol override; defaults to the suite's target.
-    pub protocol: Option<u32>,
     /// Explicitly accept Certora proofs bounded to small i128 inputs/state.
     pub accept_bounded_i128: bool,
 }
 
 impl Options {
     fn validate(&self) -> Result<()> {
-        if let Some(protocol) = self.protocol {
-            crate::validate_protocol(protocol)?;
-        }
         if self.cases.is_some_and(|n| !(1..=MAX_CASES).contains(&n)) {
             return Err(format!("cases must be 1..{MAX_CASES}"));
         }
@@ -255,7 +250,6 @@ fn hex_hash(hash: &[u8; 32]) -> String {
 fn example(
     p: &Program,
     root: &Path,
-    protocol: u32,
     input: &syntax::SuiteSource,
     case: &syntax::TestCase,
     e: &mut Evidence,
@@ -269,7 +263,7 @@ fn example(
     let mut passed = 0;
     let title = &case.name;
     let run = |args: &[ScVal], e: &mut Evidence| -> CheckResult<bool> {
-        let mut t = Test::new(&p.wasm, &p.schema, root, protocol)?;
+        let mut t = Test::new(&p.wasm, &p.schema, root)?;
         e.hash = digest(&p.wasm);
         for ((param, _), value) in case.params.iter().zip(args) {
             if reserved_var(param) || p.schema.constants.contains_key(param) {
@@ -318,7 +312,7 @@ fn example(
         Ok(true)
     };
     let seed = e.seed;
-    let inputs = |row| Seed::new(seed, row, "property").args(&p.schema, &case.params, protocol);
+    let inputs = |row| Seed::new(seed, row, "property").args(&p.schema, &case.params);
     for row in 0..count {
         let mut args = inputs(row)?;
         match run(&args, e) {
@@ -350,7 +344,7 @@ fn example(
                     .params
                     .iter()
                     .zip(&args)
-                    .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a, protocol)))
+                    .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a)))
                     .collect::<String>();
                 let start = case.checks[0].at;
                 let src = &input.text;
@@ -403,7 +397,7 @@ impl Suite<'_> {
         p: &Program,
         e: &mut Evidence,
     ) -> Result<()> {
-        example(p, self.root, self.protocol, self.input, case, e)
+        example(p, self.root, self.input, case, e)
     }
     fn examples(&self, e: &mut Evidence, mutant: Option<&Program>) -> Result<()> {
         for selected in self.cases(mutant) {
@@ -513,9 +507,9 @@ fn run_prover(bundle: &certora::Bundle, accept_bounded_i128: bool) -> Result<cer
     )
 }
 
-fn spec_lock(protocol: u32, guarantees: &Guarantees, report: &certora::ProveReport) -> String {
+fn spec_lock(guarantees: &Guarantees, report: &certora::ProveReport) -> String {
     guarantees.render_lock_with_coverage(
-        certora::lock_metadata(protocol),
+        certora::lock_metadata(),
         &report.checked_claims,
         &report.partial_claims,
     )
@@ -525,29 +519,20 @@ fn spec_lock(protocol: u32, guarantees: &Guarantees, report: &certora::ProveRepo
 /// coverage-annotated `.spec.lock` baseline (writing it adjacent to `path` when `write_lock` is true).
 /// Refuses to succeed or write a lock if zero safety rules were generated or any
 /// required specification or policy claim was unmet.
-pub fn infer_lock(
-    path: &Path,
-    protocol: Option<u32>,
-    write_lock: bool,
-    accept_bounded_i128: bool,
-) -> Result<String> {
-    if let Some(protocol) = protocol {
-        crate::validate_protocol(protocol)?;
-    }
+pub fn infer_lock(path: &Path, write_lock: bool, accept_bounded_i128: bool) -> Result<String> {
     let path = &suite_path(path)?;
     let input = read_suite(path)?;
-    let protocol = protocol.unwrap_or(input.protocol);
     let root = path.parent().unwrap_or(Path::new("."));
     let source = Source::new(input.contract(), root);
     let (guarantees, bundle) = source.process(|ir| {
         let guarantees = crate::guarantees::extract(ir);
-        let wasm = crate::backend::emit(ir, protocol)?;
+        let wasm = crate::backend::emit(ir)?;
         let bundle = crate::certora::build_bundle(&ir.contract, &guarantees, &wasm)
             .map_err(|msg| (0, msg))?;
         Ok((guarantees, bundle))
     })?;
     let report = run_prover(&bundle, accept_bounded_i128)?;
-    let lock_text = spec_lock(protocol, &guarantees, &report);
+    let lock_text = spec_lock(&guarantees, &report);
     if write_lock {
         let lock_path = path.with_extension("spec.lock");
         crate::output::publish(&lock_path, lock_text.as_bytes())?;
@@ -605,9 +590,7 @@ impl HostRun {
         let artifacts = self
             .artifacts
             .insert(validate_artifacts(p, o, self.evidence.hash)?);
-        if suite.protocol == 30
-            && let Some(valid) = translation::validate(text, &p.wasm)
-        {
+        if let Some(valid) = translation::validate(text, &p.wasm) {
             if !valid {
                 return Err("arithmetic translation validation failed".into());
             }
@@ -817,7 +800,6 @@ pub fn check_audit_lock(path: &Path, baseline: &str) -> Result<()> {
 
 fn check_spec_lock(
     path: &Path,
-    protocol: u32,
     guarantees: &Guarantees,
     proof: &Proof,
     errors: &mut Vec<String>,
@@ -825,13 +807,12 @@ fn check_spec_lock(
     let Proof::Proven(report) = proof else {
         return LockStatus::NotChecked;
     };
-    let locked_text = spec_lock(protocol, guarantees, report);
+    let locked_text = spec_lock(guarantees, report);
     Lock::Spec.check(&path.with_extension("spec.lock"), &locked_text, errors)
 }
 
 /// Execute local host checks before invoking Certora Prover on the compiled WASM.
-/// Rejects invalid budgets and unsupported protocol overrides before opening
-/// the suite or changing reports.
+/// Rejects invalid budgets before opening the suite or changing reports.
 pub fn verify(path: &Path, o: &Options) -> Result<()> {
     o.validate()?;
     let path = &suite_path(path)?;
@@ -847,14 +828,12 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     let input = input?;
     let root = path.parent().unwrap_or(Path::new("."));
     let ast = input.parse(root)?;
-    let protocol = o.protocol.unwrap_or(input.protocol);
     let output = destination::Destination::for_contract(&ast.contract.name)?;
     let text = input.contract();
     let (suite, guarantees, (audit, baseline)) = Suite::compile(
         root,
         &input,
         ast,
-        protocol,
         o.mode == Mode::Deep,
         crate::audit::report,
     )?;
@@ -883,7 +862,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
                 Mode::Deep => " --deep",
             };
             msg += &format!(
-                "\nSee reference_history in report.json. Reproduce with:\nsoro verify {}{profile} --protocol {protocol} --seed {} --cases {} --reference {}",
+                "\nSee reference_history in report.json. Reproduce with:\nsoro verify {}{profile} --seed {} --cases {} --reference {}",
                 quote(source),
                 o.seed,
                 host.evidence.cases,
@@ -894,7 +873,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     }
     // Keep independent proof evidence even if local checks failed.
     let proof = prove(&suite, text, &guarantees, o, &mut errors);
-    let spec_lock = check_spec_lock(path, protocol, &guarantees, &proof, &mut errors);
+    let spec_lock = check_spec_lock(path, &guarantees, &proof, &mut errors);
     if let Proof::Proven(report) = &proof
         && let Some(id) = &host.evidence.refuted
         && report.checked_claims.contains(id)

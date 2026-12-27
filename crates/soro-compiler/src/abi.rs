@@ -16,26 +16,12 @@ macro_rules! bindings {
                 _=>None,
             }
         }
-        pub fn available(name:&str,protocol:u32)->bool{
+        pub fn available(name:&str)->bool{
             match name {
-                $($(stringify!($name)=>bounds!($($min)?, $($max)?).contains(&protocol),)*)*
+                $($(stringify!($name)=>true $(&& crate::PROTOCOL >= $min)? $(&& crate::PROTOCOL <= $max)?,)*)*
                 _=>false,
             }
         }
-    };
-}
-macro_rules! bounds {
-    (,) => {
-        0..=u32::MAX
-    };
-    ($min:literal,) => {
-        $min..=u32::MAX
-    };
-    (,$max:literal) => {
-        0..=$max
-    };
-    ($min:literal,$max:literal) => {
-        $min..=$max
     };
 }
 soroban_env_common::call_macro_with_all_host_functions! {bindings}

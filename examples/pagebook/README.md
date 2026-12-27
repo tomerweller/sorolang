@@ -96,9 +96,8 @@ each of the 124 tests that call the contract to its list of method names.
 `target/pagebook-local.jsonl` retains every companion and sparse-history
 deployment and method call in the [paired meter format](../../conformance/README.md).
 Each call records the implementation hashes and both cost vectors in the
-same metric order. The local meter targets the Rust module's protocol 27.
-Its ordered hashes must match a separate protocol 27 build of the Soro
-source and the same Rust release pin. `target/pagebook-local.log` contains
+same metric order. The local meter's ordered hashes must match the
+protocol 30 Soro build and the same protocol 27 Rust release pin. `target/pagebook-local.log` contains
 the run summary.
 CI publishes these files in `pagebook-per-operation`.
 The local runner installs instances manually;

@@ -492,7 +492,6 @@ pub struct Test<'a> {
     pub entries: Option<harness::Entries>,
     pub h: Host,
     pub tracker: Rc<InvocationTracker>,
-    protocol: u32,
     root: &'a Path,
     pub wasm: &'a [u8],
     pub root_hash: Option<Hash>,
@@ -521,12 +520,7 @@ impl<'a> Test<'a> {
             .register_test_contract(object(&self.h, id)?, Rc::new(Adversary(mode.into())))
             .map_err(err)
     }
-    pub fn new(
-        wasm: &'a [u8],
-        schema: &'a crate::ir::Contract,
-        root: &'a Path,
-        protocol: u32,
-    ) -> Result<Self> {
+    pub fn new(wasm: &'a [u8], schema: &'a crate::ir::Contract, root: &'a Path) -> Result<Self> {
         let tracker = Rc::default();
         let h = Self::observed_host(&tracker)?;
         let current = default_contract_id(&h)?;
@@ -551,7 +545,6 @@ impl<'a> Test<'a> {
             #[cfg(feature = "meter-harness")]
             entries: None,
             h,
-            protocol,
             root,
             wasm,
             root_hash: None,
@@ -741,7 +734,7 @@ impl<'a> Test<'a> {
         let src = read_dependency(&path)?;
         let (contract, sources) = syntax::parse_with_sources(&src, path.parent().unwrap())
             .map_err(|(sources, (at, msg))| format!("{name}:{}", sources.format(at, &msg)))?;
-        compile_contract(contract, self.protocol)
+        compile_contract(contract)
             .map(|program| program.wasm)
             .map_err(|(at, msg)| format!("{name}:{}", sources.format(at, &msg)))
     }
@@ -1173,16 +1166,15 @@ pub fn run_tests(src: &str) -> Result<usize> {
 }
 /// Run a contract's tests as `soro test` does and return the passing count.
 /// Pass the contract path, not its optional `.test.soro` companion. See
-/// [`run_named_tests`] for file discovery and protocol selection.
+/// [`run_named_tests`] for file discovery.
 pub fn run_test_file(path: &Path) -> Result<usize> {
     run_named_tests(path).map(|tests| tests.len())
 }
 /// Run inline tests followed by tests in the sibling `name.test.soro` file.
 /// The contract and any inline tests must be complete before the companion.
 /// Put test-only fixtures in the companion.
-/// A first line of `protocol 28` in the companion selects that target for
-/// the suite; otherwise the target is 30. Dependencies resolve relative to
-/// the contract file. Returns test names in execution order on success.
+/// Dependencies resolve relative to the contract file. Returns test names
+/// in execution order on success.
 /// Missing tests, compilation errors and failed cases return an error.
 pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
     let path = &suite_path(path)?;
@@ -1222,25 +1214,21 @@ pub fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(err(e)),
     };
-    syntax::SuiteSource::new(src, sidecar.as_deref())
+    Ok(syntax::SuiteSource::new(src, sidecar.as_deref()))
 }
 pub struct Program {
     pub wasm: Vec<u8>,
     pub schema: crate::ir::Contract,
     checks: verification::observe::Checks,
 }
-pub fn compile_contract(c: syntax::Contract, protocol: u32) -> crate::Result<Program> {
+pub fn compile_contract(c: syntax::Contract) -> crate::Result<Program> {
     let ir = crate::ir::check(crate::modules::expand(c)?)?;
-    release(ir, protocol).map(|(program, _)| program)
+    release(ir).map(|(program, _)| program)
 }
-fn release(
-    ir: crate::ir::Typed,
-    protocol: u32,
-) -> crate::Result<(Program, crate::guarantees::Guarantees)> {
+fn release(ir: crate::ir::Typed) -> crate::Result<(Program, crate::guarantees::Guarantees)> {
     let guarantees = crate::guarantees::extract(&ir);
     let program = Program {
-        wasm: crate::backend::emit(&ir, protocol)
-            .map_err(crate::diagnostic::Diagnostic::into_pair)?,
+        wasm: crate::backend::emit(&ir)?,
         checks: verification::observe::Checks::new(&guarantees, &ir.spec),
         schema: ir.contract,
     };
@@ -1253,7 +1241,6 @@ struct Suite<'a> {
     root: &'a Path,
     input: &'a syntax::SuiteSource,
     sources: crate::diagnostic::SourceMap,
-    protocol: u32,
     expanded: Option<syntax::Contract>,
 }
 impl<'a> Suite<'a> {
@@ -1263,7 +1250,6 @@ impl<'a> Suite<'a> {
         root: &'a Path,
         input: &'a syntax::SuiteSource,
         ast: syntax::SuiteAst,
-        protocol: u32,
         retain_for_mutation: bool,
         inspect: impl FnOnce(&crate::ir::Typed, &crate::diagnostic::SourceMap) -> T,
     ) -> Result<(Self, crate::guarantees::Guarantees, T)> {
@@ -1275,12 +1261,12 @@ impl<'a> Suite<'a> {
         let expanded = retain_for_mutation.then(|| source.clone());
         let ir = crate::ir::check(source).map_err(diagnostic)?;
         let inspected = inspect(&ir, &sources);
-        let (program, guarantees) = release(ir, protocol).map_err(diagnostic)?;
+        let (program, guarantees) = release(ir).map_err(diagnostic)?;
         let mut fixtures = BTreeMap::new();
         for (name, fixture) in ast.fixtures {
             // Contract-wide errors use offset zero. The base already compiled,
             // so anchor these errors to the fixture that introduced them.
-            let program = compile_contract(fixture.contract, protocol)
+            let program = compile_contract(fixture.contract)
                 .map_err(|(at, msg)| diagnostic((if at == 0 { fixture.at } else { at }, msg)))?;
             fixtures.insert(name, program);
         }
@@ -1292,7 +1278,6 @@ impl<'a> Suite<'a> {
                 root,
                 input,
                 sources,
-                protocol,
                 expanded,
             },
             guarantees,
@@ -1319,7 +1304,7 @@ impl<'a> Suite<'a> {
 }
 fn run(input: syntax::SuiteSource, root: &Path) -> Result<Vec<String>> {
     let ast = input.parse(root)?;
-    let (suite, _, ()) = Suite::compile(root, &input, ast, input.protocol, false, |_, _| ())?;
+    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ())?;
     if suite.tests.is_empty() {
         return Err("no test blocks found".into());
     }

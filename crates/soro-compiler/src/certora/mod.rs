@@ -26,9 +26,8 @@ fn supports_input(ty: &crate::ir::Type) -> bool {
 const SMALL_I128_BOUND: i64 = 1i64 << 48;
 
 /// Model information for the reviewed guarantee baseline.
-pub fn lock_metadata(protocol: u32) -> guarantees::BackendMeta {
+pub fn lock_metadata() -> guarantees::BackendMeta {
     guarantees::BackendMeta {
-        protocol,
         name: "Certora",
         assumptions: "8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]",
     }

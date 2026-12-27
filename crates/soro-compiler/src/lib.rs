@@ -37,30 +37,14 @@ pub use tooling::format_source;
 #[doc(hidden)]
 pub type Result<T> = std::result::Result<T, (usize, String)>;
 
-/// Public target when neither the caller nor the test companion selects one.
-pub const DEFAULT_PROTOCOL: u32 = 30;
-
-/// Validate a public compilation or verification target. Internal differential
-/// replay also compiles historical artifacts for older host interfaces.
-pub fn validate_protocol(protocol: u32) -> std::result::Result<(), String> {
-    match protocol {
-        28 | DEFAULT_PROTOCOL => Ok(()),
-        _ => Err(format!(
-            "supported target protocols: 28, {DEFAULT_PROTOCOL}"
-        )),
-    }
-}
+/// Soroban protocol used by all Soro modules.
+pub const PROTOCOL: u32 = soroban_env_common::meta::INTERFACE_VERSION.protocol;
+const _: () = assert!(PROTOCOL == 30);
 
 /// Compile one contract for protocol 30, excluding tests from the emitted module.
 /// Source diagnostics start with the one-based line and column.
 pub fn compile(source: &str) -> std::result::Result<Vec<u8>, String> {
-    compile_for_protocol(source, DEFAULT_PROTOCOL)
-}
-
-/// Compile for protocol 28 or 30. Unsupported targets and host imports that
-/// are unavailable on the selected protocol return an error.
-pub fn compile_for_protocol(source: &str, protocol: u32) -> std::result::Result<Vec<u8>, String> {
-    Source::new(source, Path::new(".")).compile(protocol)
+    Source::new(source, Path::new(".")).compile()
 }
 
 /// A source string and its base directory for relative and project imports.
@@ -81,16 +65,9 @@ impl<'a> Source<'a> {
     pub fn new(text: &'a str, dir: &'a Path) -> Self {
         Self { text, dir }
     }
-    /// Compile this contract for protocol 28 or 30, excluding tests.
-    pub fn compile(&self, protocol: u32) -> std::result::Result<Vec<u8>, String> {
-        validate_protocol(protocol)?;
-        self.process(|ir| backend::emit(ir, protocol))
-    }
-    fn compile_raw(
-        &self,
-        protocol: u32,
-    ) -> std::result::Result<Vec<u8>, (diagnostic::SourceMap, diagnostic::Diagnostic)> {
-        self.process_raw(|ir, _| backend::emit(ir, protocol))
+    /// Compile this contract for protocol 30, excluding tests.
+    pub fn compile(&self) -> std::result::Result<Vec<u8>, String> {
+        self.process(backend::emit)
     }
     /// Report effects after expanding imports and checking the contract.
     pub fn analyze(&self) -> std::result::Result<String, String> {
@@ -102,8 +79,7 @@ impl<'a> Source<'a> {
     }
     /// Return the human review and the location-independent static baseline.
     pub fn audit_with_baseline(&self) -> std::result::Result<(String, String), String> {
-        self.process_raw(|ir, sources| Ok(audit::report(ir, sources)))
-            .map_err(|(sources, err)| sources.format_diagnostic(&err))
+        self.process_with_sources(|ir, sources| Ok(audit::report(ir, sources)))
     }
     /// Extract backend-independent contract guarantees (authored specs, profiles,
     /// module policies, and inferred straight-line summaries).
@@ -111,36 +87,30 @@ impl<'a> Source<'a> {
         self.process(|ir| Ok(guarantees::extract(ir)))
     }
     /// Emit a Certora verification WASM bundle targeting the unmodified release module.
-    pub fn emit_certora(&self, protocol: u32) -> std::result::Result<certora::Bundle, String> {
-        validate_protocol(protocol)?;
+    pub fn emit_certora(&self) -> std::result::Result<certora::Bundle, String> {
         self.process(|ir| {
-            let release = backend::emit(ir, protocol)?;
-            Ok(certora::emit_bundle(ir, &release)?)
+            let release = backend::emit(ir)?;
+            certora::emit_bundle(ir, &release)
         })
     }
-    fn process_raw<T>(
+    fn process_with_sources<T>(
         &self,
-        f: impl FnOnce(
-            &ir::Typed,
-            &diagnostic::SourceMap,
-        ) -> std::result::Result<T, diagnostic::Diagnostic>,
-    ) -> std::result::Result<T, (diagnostic::SourceMap, diagnostic::Diagnostic)> {
+        f: impl FnOnce(&ir::Typed, &diagnostic::SourceMap) -> Result<T>,
+    ) -> std::result::Result<T, String> {
         let (contract, sources) = syntax::parse_with_sources(self.text, self.dir)
-            .map_err(|(sources, err)| (sources, err.into()))?;
-        let result = modules::expand(contract)
+            .map_err(|(sources, (at, msg))| sources.format(at, &msg))?;
+        modules::expand(contract)
             .and_then(ir::check)
-            .map_err(diagnostic::Diagnostic::from)
-            .and_then(|ir| f(&ir, &sources));
-        result.map_err(|err| (sources, err))
+            .and_then(|ir| f(&ir, &sources))
+            .map_err(|(at, msg)| sources.format(at, &msg))
     }
 
     #[doc(hidden)]
     pub fn process<T>(
         &self,
-        f: impl FnOnce(&ir::Typed) -> std::result::Result<T, diagnostic::Diagnostic>,
+        f: impl FnOnce(&ir::Typed) -> Result<T>,
     ) -> std::result::Result<T, String> {
-        self.process_raw(|ir, _| f(ir))
-            .map_err(|(sources, err)| sources.format_diagnostic(&err))
+        self.process_with_sources(|ir, _| f(ir))
     }
 }
 
@@ -153,5 +123,5 @@ pub fn analyze(source: &str) -> std::result::Result<String, String> {
 /// Emit a Certora verification WASM bundle for protocol 30 targeting the
 /// unmodified compiled contract.
 pub fn emit_certora(source: &str) -> std::result::Result<certora::Bundle, String> {
-    Source::new(source, Path::new(".")).emit_certora(DEFAULT_PROTOCOL)
+    Source::new(source, Path::new(".")).emit_certora()
 }

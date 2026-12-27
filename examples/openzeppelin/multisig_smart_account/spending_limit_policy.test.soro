@@ -1,5 +1,3 @@
-protocol 28
-
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/spending-limit-policy
 
 test "examples/multisig-smart-account/spending-limit-policy::test::enforce_create_contract_context_with_signers_errors" {

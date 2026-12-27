@@ -481,7 +481,7 @@ fn example(file: &str) -> Vec<u8> {
     let path = std::path::Path::new("examples").join(file);
     let src = std::fs::read_to_string(&path).unwrap();
     soro::Source::new(&src, path.parent().unwrap())
-        .compile(30)
+        .compile()
         .unwrap()
 }
 

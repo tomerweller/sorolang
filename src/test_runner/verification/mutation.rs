@@ -315,8 +315,7 @@ fn evaluate(
     changed: syntax::Contract,
 ) -> Result<(Outcome, String)> {
     let ir = crate::ir::check(changed).map_err(|e| s.input.diagnostic_in(&s.sources, e))?;
-    let wasm = crate::backend::emit(&ir, s.protocol)
-        .map_err(|e| s.input.diagnostic_in(&s.sources, e.into_pair()))?;
+    let wasm = crate::backend::emit(&ir).map_err(|e| s.input.diagnostic_in(&s.sources, e))?;
     let hash = digest(&wasm);
     if hash == baseline.hash {
         return Err("identical WASM".into());
@@ -383,11 +382,9 @@ fn mutations_use_the_compiled_import_and_skip_fixture_cases() {
 test "fixture only" with extra { assert helper() == 7 }
 test "release" { assert next(2) == 3 }"#,
         ),
-    )
-    .unwrap();
+    );
     let ast = input.parse(&root).unwrap();
-    let (suite, _, ()) =
-        Suite::compile(&root, &input, ast, input.protocol, true, |_, _| ()).unwrap();
+    let (suite, _, ()) = Suite::compile(&root, &input, ast, true, |_, _| ()).unwrap();
     let mut baseline = Evidence::default();
     suite.examples(&mut baseline, None).unwrap();
     assert_eq!(baseline.examples, 2);

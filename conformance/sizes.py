@@ -6,7 +6,7 @@ import re
 import subprocess
 
 from paired import decode, digest, records, require, unique
-from upstream import PINS, ROOT, STELLAR_PREFIX
+from upstream import PINS, ROOT
 
 
 def build_tools():
@@ -14,9 +14,9 @@ def build_tools():
                     "--example", "wasm_sizes"], cwd=ROOT, check=True)
 
 
-def compile_module(source, output, protocol="30"):
+def compile_module(source, output):
     output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ROOT / "target/debug/soro", "build", source, "--protocol", protocol,
+    subprocess.run([ROOT / "target/debug/soro", "build", source,
                     "--out", output], check=True, stdout=subprocess.DEVNULL)
     return output
 
@@ -102,18 +102,12 @@ def measure(case, sources, reference, hashes, full=None):
     return result
 
 
-def protocol_for(name):
-    return "28" if name.startswith(("openzeppelin/", STELLAR_PREFIX + "groth16/",
-                                    STELLAR_PREFIX + "privacy_pools/")) else "30"
-
-
 def matched(case, files, reference, evidence):
     # Rebuild from clean production sources, never from replay's test helpers.
     outputs = []
     for source in files:
-        protocol = protocol_for(source.relative_to("examples").as_posix())
         dest = ROOT / "target/benchmarks/matched" / case / source.with_suffix(".wasm").name
-        outputs.append(compile_module(source, dest, protocol))
+        outputs.append(compile_module(source, dest))
     return measure(case, outputs, reference, evidence.sha256, evidence.full)
 
 

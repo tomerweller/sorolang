@@ -35,13 +35,7 @@ impl Seed {
         Sha256::digest(&self.path).into()
     }
 
-    fn sample_address(
-        &self,
-        ty: &Type,
-        index: usize,
-        protocol: u32,
-        bytes: &[u8; 32],
-    ) -> Result<ScVal> {
+    fn sample_address(&self, ty: &Type, index: usize, bytes: &[u8; 32]) -> Result<ScVal> {
         // Quick runs authorize the account on row 2 and deny it on row 5.
         // Reserve row 2 for a contract only when a reject adversary is installed.
         let account_row = self.row == 5 || (self.row == 2 && !self.adversarial);
@@ -57,16 +51,12 @@ impl Seed {
             let classic = account_row || (self.row >= BOUNDARIES && bytes[3].is_multiple_of(4));
             return Ok(ScVal::Address(if classic { account } else { contract }));
         }
-        let mux_accounts = protocol >= MUXED_ACCOUNT_PROTOCOL;
-        let mux_contracts = protocol >= MUXED_CONTRACT_PROTOCOL;
         match self.row {
             0 | 1 => Ok(ScVal::Address(contract)),
-            3 if mux_accounts => make_muxed_address(&account, 1 + index as u64, protocol),
-            4 if mux_contracts => make_muxed_address(&contract, 1 + index as u64, protocol),
-            4 if mux_accounts => make_muxed_address(&account, u64::MAX, protocol),
-            4 => Ok(ScVal::Address(contract)),
-            5 if mux_accounts => make_muxed_address(&account, 0, protocol),
-            2 | 3 | 5 => Ok(ScVal::Address(account)),
+            2 => Ok(ScVal::Address(account)),
+            3 => make_muxed_address(&account, 1 + index as u64),
+            4 => make_muxed_address(&contract, 1 + index as u64),
+            5 => make_muxed_address(&account, 0),
             _ => {
                 let id = match bytes[4] % 4 {
                     0 => 0,
@@ -74,12 +64,11 @@ impl Seed {
                     2 => u64::MAX,
                     _ => u64::from_be_bytes(bytes[8..16].try_into().unwrap()),
                 };
-                let variants = 2 + u8::from(mux_accounts) + u8::from(mux_contracts);
-                match bytes[3] % variants {
+                match bytes[3] % 4 {
                     0 => Ok(ScVal::Address(contract)),
                     1 => Ok(ScVal::Address(account)),
-                    2 => make_muxed_address(&account, id, protocol),
-                    _ => make_muxed_address(&contract, id, protocol),
+                    2 => make_muxed_address(&account, id),
+                    _ => make_muxed_address(&contract, id),
                 }
             }
         }
@@ -89,13 +78,12 @@ impl Seed {
         &self,
         c: &crate::ir::Contract,
         params: &[(String, Type)],
-        protocol: u32,
     ) -> Result<Vec<ScVal>> {
         let mut remaining = 512usize;
         params
             .iter()
             .enumerate()
-            .map(|(i, (_, ty))| sample(c, ty, self.child("arg", i), i, 0, protocol, &mut remaining))
+            .map(|(i, (_, ty))| sample(c, ty, self.child("arg", i), i, 0, &mut remaining))
             .collect()
     }
 }
@@ -137,7 +125,6 @@ fn sample(
     seed: Seed,
     address_slot: usize,
     depth: u8,
-    protocol: u32,
     remaining: &mut usize,
 ) -> Result<ScVal> {
     if depth > 8 || *remaining == 0 {
@@ -151,15 +138,7 @@ fn sample(
     let mut child_slot = address_slot;
     let mut next = |ty: &Type, kind: &'static str, i: usize| {
         child_slot += 1;
-        sample(
-            c,
-            ty,
-            seed.child(kind, i),
-            child_slot,
-            depth + 1,
-            protocol,
-            remaining,
-        )
+        sample(c, ty, seed.child(kind, i), child_slot, depth + 1, remaining)
     };
     if let Some(width) = t.integer_bits() {
         let signed = t.is_signed();
@@ -201,9 +180,7 @@ fn sample(
             1 => true,
             _ => bytes[0] % 2 == 1,
         }),
-        Type::Address | Type::MuxedAddress => {
-            seed.sample_address(t, address_slot, protocol, &bytes)?
-        }
+        Type::Address | Type::MuxedAddress => seed.sample_address(t, address_slot, &bytes)?,
         Type::String => ScVal::String(ScString("soro"[..len].try_into().map_err(err)?)),
         Type::Symbol => symbol(if first { "A" } else { "token" })?,
         Type::Bytes => ScVal::Bytes(bytes[..len].to_vec().try_into().map_err(err)?),
@@ -299,7 +276,7 @@ fn xdr_literal(v: &ScVal) -> String {
     )
 }
 
-fn literal_inner(v: &ScVal, protocol: u32, depth: usize, budget: &mut usize) -> String {
+fn literal_inner(v: &ScVal, depth: usize, budget: &mut usize) -> String {
     match v {
         ScVal::Bool(x) => x.to_string(),
         ScVal::Void => "unit".into(),
@@ -309,10 +286,10 @@ fn literal_inner(v: &ScVal, protocol: u32, depth: usize, budget: &mut usize) -> 
         }
         ScVal::Address(ScAddress::Contract(id)) => format!("env::address(\"{id}\")"),
         ScVal::Address(ScAddress::Account(id)) => format!("env::address(\"{id}\")"),
-        ScVal::Address(ScAddress::MuxedAccount(id)) if protocol >= MUXED_ACCOUNT_PROTOCOL => {
+        ScVal::Address(ScAddress::MuxedAccount(id)) => {
             format!("env::muxed_address(\"{id}\")")
         }
-        ScVal::Address(ScAddress::MuxedContract(id)) if protocol >= MUXED_CONTRACT_PROTOCOL => {
+        ScVal::Address(ScAddress::MuxedContract(id)) => {
             format!("env::muxed_address(\"{id}\")")
         }
         ScVal::Error(ScError::Contract(code)) => format!("env::error({code})"),
@@ -332,7 +309,7 @@ fn literal_inner(v: &ScVal, protocol: u32, depth: usize, budget: &mut usize) -> 
                 "[{}]",
                 items
                     .iter()
-                    .map(|item| literal_inner(item, protocol, depth - 1, budget))
+                    .map(|item| literal_inner(item, depth - 1, budget))
                     .collect::<Vec<_>>()
                     .join(", ")
             )
@@ -353,8 +330,8 @@ fn literal_inner(v: &ScVal, protocol: u32, depth: usize, budget: &mut usize) -> 
                         .iter()
                         .map(|entry| format!(
                             "{}: {}",
-                            literal_inner(&entry.key, protocol, depth - 1, budget),
-                            literal_inner(&entry.val, protocol, depth - 1, budget)
+                            literal_inner(&entry.key, depth - 1, budget),
+                            literal_inner(&entry.val, depth - 1, budget)
                         ))
                         .collect::<Vec<_>>()
                         .join(", ")
@@ -365,9 +342,9 @@ fn literal_inner(v: &ScVal, protocol: u32, depth: usize, budget: &mut usize) -> 
     }
 }
 
-pub(super) fn literal(v: &ScVal, protocol: u32) -> String {
+pub(super) fn literal(v: &ScVal) -> String {
     let mut budget = 64;
-    literal_inner(v, protocol, 6, &mut budget)
+    literal_inner(v, 6, &mut budget)
 }
 
 #[test]
@@ -384,11 +361,7 @@ fn nested_paths_have_distinct_repeatable_samples() {
     .unwrap()
     .contract;
     let params = &c.functions[0].params;
-    let inputs = |seed, row| {
-        Seed::new(seed, row, "property")
-            .args(&c, params, 30)
-            .unwrap()
-    };
+    let inputs = |seed, row| Seed::new(seed, row, "property").args(&c, params).unwrap();
     for row in 1..16 {
         let args = inputs(42, row);
         assert_eq!(args, inputs(42, row));
@@ -439,7 +412,7 @@ fn boundary_rows_keep_shared_integers_and_cycling_addresses() {
     let boundaries = [0, 1, i32::MAX, i32::MIN, i32::MAX - 1, -1];
     for (row, n) in boundaries.into_iter().enumerate() {
         let args = Seed::new(42, row, "property")
-            .args(&c, &c.functions[0].params, 30)
+            .args(&c, &c.functions[0].params)
             .unwrap();
         assert_eq!(args[2..], [ScVal::I32(n), ScVal::I32(n)]);
         if row < 2 {
@@ -452,7 +425,7 @@ fn boundary_rows_keep_shared_integers_and_cycling_addresses() {
 }
 
 #[test]
-fn address_and_muxed_generators_cover_variants_and_respect_protocol_gates() {
+fn address_and_muxed_generators_cover_variants() {
     let plain = syntax::parse(
         "contract Example { pub fn pay(a: Address, m: MuxedAddress) {} }",
         Path::new("."),
@@ -464,48 +437,24 @@ fn address_and_muxed_generators_cover_variants_and_respect_protocol_gates() {
 
     // Without interfaces, Address covers both Contract and Account within boundaries.
     let mut addr_kinds = [false; 2];
-    let mut mux30_kinds = [false; 4];
+    let mut mux_kinds = [false; 4];
     for row in 0..BOUNDARIES {
-        let args = Seed::new(0, row, "property")
-            .args(&plain, params, 30)
-            .unwrap();
+        let args = Seed::new(0, row, "property").args(&plain, params).unwrap();
         match &args[0] {
             ScVal::Address(ScAddress::Contract(_)) => addr_kinds[0] = true,
             ScVal::Address(ScAddress::Account(_)) => addr_kinds[1] = true,
             other => panic!("unexpected Address sample: {other:?}"),
         }
         match &args[1] {
-            ScVal::Address(ScAddress::Contract(_)) => mux30_kinds[0] = true,
-            ScVal::Address(ScAddress::Account(_)) => mux30_kinds[1] = true,
-            ScVal::Address(ScAddress::MuxedAccount(_)) => mux30_kinds[2] = true,
-            ScVal::Address(ScAddress::MuxedContract(_)) => mux30_kinds[3] = true,
+            ScVal::Address(ScAddress::Contract(_)) => mux_kinds[0] = true,
+            ScVal::Address(ScAddress::Account(_)) => mux_kinds[1] = true,
+            ScVal::Address(ScAddress::MuxedAccount(_)) => mux_kinds[2] = true,
+            ScVal::Address(ScAddress::MuxedContract(_)) => mux_kinds[3] = true,
             other => panic!("unexpected MuxedAddress sample: {other:?}"),
         }
     }
     assert_eq!(addr_kinds, [true; 2]);
-    assert_eq!(mux30_kinds, [true; 4]);
-
-    // Protocol 28 must never generate MuxedContract; protocol 22 must only generate Contract/Account.
-    let mut mux28_kinds = [false; 3];
-    for row in 0..64 {
-        let args28 = Seed::new(7, row, "property")
-            .args(&plain, params, 28)
-            .unwrap();
-        match &args28[1] {
-            ScVal::Address(ScAddress::Contract(_)) => mux28_kinds[0] = true,
-            ScVal::Address(ScAddress::Account(_)) => mux28_kinds[1] = true,
-            ScVal::Address(ScAddress::MuxedAccount(_)) => mux28_kinds[2] = true,
-            other => panic!("protocol 28 generated forbidden variant: {other:?}"),
-        }
-        let args22 = Seed::new(7, row, "property")
-            .args(&plain, params, 22)
-            .unwrap();
-        assert!(matches!(
-            args22[1],
-            ScVal::Address(ScAddress::Contract(_) | ScAddress::Account(_))
-        ));
-    }
-    assert_eq!(mux28_kinds, [true; 3]);
+    assert_eq!(mux_kinds, [true; 4]);
 
     // Contracts with interfaces preserve deterministic contract fixtures 1..=4 on adversarial rows 1..=4.
     let with_iface = syntax::parse(
@@ -521,7 +470,7 @@ fn address_and_muxed_generators_cover_variants_and_respect_protocol_gates() {
     for row in 1..=4 {
         let args = Seed::new(0, row, "sequence")
             .with_adversary(true)
-            .args(&with_iface, &with_iface.functions[0].params, 30)
+            .args(&with_iface, &with_iface.functions[0].params)
             .unwrap();
         assert!(
             matches!(
@@ -534,19 +483,19 @@ fn address_and_muxed_generators_cover_variants_and_respect_protocol_gates() {
         );
     }
     let row5 = Seed::new(0, 5, "sequence")
-        .args(&with_iface, &with_iface.functions[0].params, 30)
+        .args(&with_iface, &with_iface.functions[0].params)
         .unwrap();
     assert!(matches!(row5[0], ScVal::Address(ScAddress::Account(_))));
 }
 
 #[test]
-fn literal_formats_strkeys_composites_and_respects_protocol() {
+fn literal_formats_strkeys_and_composites() {
     let small_contract = address(&fixture_contract(3));
-    assert_eq!(literal(&small_contract, 30), "env::address(3)");
+    assert_eq!(literal(&small_contract), "env::address(3)");
 
     let explicit_contract = address(&contract([7; 32]));
     let expected_c = format!("env::address(\"{}\")", contract([7; 32]));
-    assert_eq!(literal(&explicit_contract, 30), expected_c);
+    assert_eq!(literal(&explicit_contract), expected_c);
 
     let explicit_account = ScVal::Address(ScAddress::Account(AccountId(
         PublicKey::PublicKeyTypeEd25519(Uint256([9; 32])),
@@ -555,32 +504,21 @@ fn literal_formats_strkeys_composites_and_respects_protocol() {
         "env::address(\"{}\")",
         AccountId(PublicKey::PublicKeyTypeEd25519(Uint256([9; 32])))
     );
-    assert_eq!(literal(&explicit_account, 30), expected_g);
+    assert_eq!(literal(&explicit_account), expected_g);
 
-    let mux_acct = make_muxed_address(&fixture_account(2), 42, 30).unwrap();
+    let mux_acct = make_muxed_address(&fixture_account(2), 42).unwrap();
     let ScVal::Address(ScAddress::MuxedAccount(ref m)) = mux_acct else {
         unreachable!()
     };
-    assert_eq!(
-        literal(&mux_acct, 30),
-        format!("env::muxed_address(\"{m}\")")
-    );
-    assert_eq!(
-        literal(&mux_acct, 28),
-        format!("env::muxed_address(\"{m}\")")
-    );
-    assert!(literal(&mux_acct, 22).starts_with("env::xdr(\""));
-
-    let mux_contract =
-        make_muxed_address(&ScAddress::Contract(fixture_contract(2)), 99, 30).unwrap();
+    assert_eq!(literal(&mux_acct), format!("env::muxed_address(\"{m}\")"));
+    let mux_contract = make_muxed_address(&ScAddress::Contract(fixture_contract(2)), 99).unwrap();
     let ScVal::Address(ScAddress::MuxedContract(ref w)) = mux_contract else {
         unreachable!()
     };
     assert_eq!(
-        literal(&mux_contract, 30),
+        literal(&mux_contract),
         format!("env::muxed_address(\"{w}\")")
     );
-    assert!(literal(&mux_contract, 28).starts_with("env::xdr(\""));
 
     // Composite Vec and Map retain readable StrKeys and round-trip identically.
     let composite = vector(vec![
@@ -602,7 +540,7 @@ fn literal_formats_strkeys_composites_and_respects_protocol() {
         ScVal::U64(u64::MAX),
     ])
     .unwrap();
-    let rendered = literal(&composite, 30);
+    let rendered = literal(&composite);
     assert!(rendered.contains("env::address(3)"), "{rendered}");
     assert!(rendered.contains("env::address(\"C"), "{rendered}");
     assert!(rendered.contains("env::address(\"G"), "{rendered}");

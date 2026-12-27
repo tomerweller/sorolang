@@ -1,4 +1,4 @@
-use crate::Source;
+use crate::{PROTOCOL, Source, compile};
 use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val, xdr::ScVal};
 use std::path::Path;
 use wasmparser::{Parser, Payload};
@@ -22,14 +22,12 @@ fn paired_wasm_pins_match_production_sources() {
         let name = fields[0];
         let file = Path::new("examples").join(fields[1]);
         let (protocol, expected) = pins[name].split_once('\t').unwrap();
-        let protocol = protocol.parse().unwrap();
-        let wasm = compile_in(
-            file.parent().unwrap(),
-            &std::fs::read_to_string(&file).unwrap(),
-            protocol,
-        )
-        .unwrap();
-        imports(&wasm, protocol);
+        assert_eq!(protocol.parse::<u32>().unwrap(), PROTOCOL, "{name}");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let wasm = Source::new(&text, file.parent().unwrap())
+            .compile()
+            .unwrap();
+        imports(&wasm);
         assert_eq!(
             format!("{:x}", Sha256::digest(wasm)),
             expected,
@@ -38,16 +36,7 @@ fn paired_wasm_pins_match_production_sources() {
     }
 }
 
-// Replay targets are internal; don't expand the public set of build protocols.
-fn compile(src: &str, protocol: u32) -> Result<Vec<u8>, String> {
-    compile_in(Path::new("."), src, protocol)
-}
-
-fn compile_in(dir: &Path, src: &str, protocol: u32) -> Result<Vec<u8>, String> {
-    Source::new(src, dir).process(|ir| crate::backend::emit(ir, protocol))
-}
-
-fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
+fn imports(wasm: &[u8]) -> Vec<&'static str> {
     wasmparser::validate(wasm).unwrap();
     let mut names = vec![];
     let mut version = None;
@@ -67,19 +56,23 @@ fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
     }
     assert_eq!(
         version.unwrap(),
-        [0u32, protocol, 0].map(u32::to_be_bytes).concat()
+        [0u32, PROTOCOL, 0].map(u32::to_be_bytes).concat()
     );
     names
 }
 
 #[test]
+fn ml_dsa_account_imports_signature_verification() {
+    let src = include_str!("../examples/soroban-examples/ml_dsa_account/ml_dsa_account.soro");
+    assert!(imports(&compile(src).unwrap()).contains(&"verify_sig_ml_dsa_65"));
+}
+
+#[test]
 fn square_root_needs_no_wide_host_arithmetic() {
     let src = "contract C { pub fn root(x:i128)->i128 { return sqrt(x) } }";
-    for protocol in [20, 28, 30] {
-        let wasm = compile(src, protocol).unwrap();
-        let names = imports(&wasm, protocol);
-        assert!(!names.iter().any(|name| name.contains("256")), "{names:?}");
-    }
+    let wasm = compile(src).unwrap();
+    let names = imports(&wasm);
+    assert!(!names.iter().any(|name| name.contains("256")), "{names:?}");
 }
 
 #[test]
@@ -88,10 +81,9 @@ fn tuple_fields_are_validated_once_at_entry() {
         "contract C { pub view fn sum(t: (u32, u32, u32, u32)) -> u32 {
             return t[0] + t[1] + t[2] + t[3]
         } }",
-        30,
     )
     .unwrap();
-    let hosts = imports(&wasm, 30);
+    let hosts = imports(&wasm);
     let mut calls = vec![];
     for payload in Parser::new(0).parse_all(&wasm) {
         if let Payload::CodeSectionEntry(body) = payload.unwrap() {
@@ -170,8 +162,8 @@ fn keys_are_rebuilt_only_when_they_can_differ() {
             }}
         }}"
         );
-        let wasm = compile(&src, 30).unwrap();
-        let hosts = imports(&wasm, 30);
+        let wasm = compile(&src).unwrap();
+        let hosts = imports(&wasm);
         let mut calls = vec![];
         for payload in Parser::new(0).parse_all(&wasm) {
             if let Payload::CodeSectionEntry(body) = payload.unwrap() {
@@ -202,31 +194,23 @@ fn keys_are_rebuilt_only_when_they_can_differ() {
 }
 
 #[test]
-fn soroswap_replay_uses_the_pinned_host_interface() {
-    for (file, legacy, modern, boundary) in [
-        (
-            "pair",
-            "string_copy_to_linear_memory",
-            "string_to_bytes",
-            23,
-        ),
+fn soroswap_uses_constructor_and_string_conversions() {
+    for (file, legacy, modern) in [
+        ("pair", "string_copy_to_linear_memory", "string_to_bytes"),
         (
             "factory",
             "create_contract",
             "create_contract_with_constructor",
-            22,
         ),
     ] {
         let dir = Path::new("examples/soroswap");
         let text = std::fs::read_to_string(dir.join(format!("{file}.soro"))).unwrap();
-        for protocol in [20, boundary - 1, boundary, 30] {
-            let wasm = compile_in(dir, &text, protocol).unwrap();
-            let names = imports(&wasm, protocol);
-            assert_eq!(names.contains(&legacy), protocol < boundary);
-            assert_eq!(names.contains(&modern), protocol >= boundary);
-            if file == "pair" {
-                assert_eq!(names.contains(&"bytes_to_string"), protocol >= boundary);
-            }
+        let wasm = Source::new(&text, dir).compile().unwrap();
+        let names = imports(&wasm);
+        assert!(!names.contains(&legacy));
+        assert!(names.contains(&modern));
+        if file == "pair" {
+            assert!(names.contains(&"bytes_to_string"));
         }
     }
 }
@@ -245,38 +229,36 @@ fn signed_arithmetic_uses_i256_only_to_raise_a_zero_divisor_error() {
     ] {
         let src =
             format!("contract C {{ pub fn f(x:i128,y:i128,d:i128)->i128 {{ return {expr} }} }}");
-        for protocol in [20, 28, 30] {
-            let wasm = compile(&src, protocol).unwrap();
-            let names = imports(&wasm, protocol);
-            for payload in Parser::new(0).parse_all(&wasm) {
-                if let Payload::CodeSectionEntry(body) = payload.unwrap() {
-                    let ops = body
-                        .get_operators_reader()
-                        .unwrap()
-                        .into_iter()
-                        .collect::<Result<Vec<_>, _>>()
-                        .unwrap();
-                    for (i, op) in ops.iter().enumerate() {
-                        let Call { function_index } = op else {
-                            continue;
-                        };
-                        if let Some(name) = names.get(*function_index as usize)
-                            && name.contains("i256")
-                        {
-                            assert_eq!(*name, "i256_div");
-                            assert!(
-                                matches!(
-                                    &ops[i - 2..=i + 1],
-                                    [
-                                        I64Const { value: 13 },
-                                        I64Const { value: 13 },
-                                        Call { .. },
-                                        Unreachable
-                                    ]
-                                ),
-                                "{expr}"
-                            );
-                        }
+        let wasm = compile(&src).unwrap();
+        let names = imports(&wasm);
+        for payload in Parser::new(0).parse_all(&wasm) {
+            if let Payload::CodeSectionEntry(body) = payload.unwrap() {
+                let ops = body
+                    .get_operators_reader()
+                    .unwrap()
+                    .into_iter()
+                    .collect::<Result<Vec<_>, _>>()
+                    .unwrap();
+                for (i, op) in ops.iter().enumerate() {
+                    let Call { function_index } = op else {
+                        continue;
+                    };
+                    if let Some(name) = names.get(*function_index as usize)
+                        && name.contains("i256")
+                    {
+                        assert_eq!(*name, "i256_div");
+                        assert!(
+                            matches!(
+                                &ops[i - 2..=i + 1],
+                                [
+                                    I64Const { value: 13 },
+                                    I64Const { value: 13 },
+                                    Call { .. },
+                                    Unreachable
+                                ]
+                            ),
+                            "{expr}"
+                        );
                     }
                 }
             }
@@ -303,28 +285,26 @@ fn additive_i128_preserves_checked_results_without_wide_imports() {
     let add = "pub fn add(a:i128,b:i128)->i128 { return a+b }";
     let sub = "pub fn sub(a:i128,b:i128)->i128 { return a-b }";
     for src in [add.to_owned(), sub.to_owned(), format!("{add} {sub}")] {
-        for protocol in [20, 28, 30] {
-            let wasm = compile(&format!("contract C {{ {src} }}"), protocol).unwrap();
-            assert!(!imports(&wasm, protocol).iter().any(|s| s.contains("i256")));
-            let h = Host::test_host_with_recording_footprint();
-            let id = h.register_test_contract_wasm(&wasm);
-            for name in ["add", "sub"].into_iter().filter(|name| src.contains(name)) {
-                let method = Symbol::try_from_val(&h, &name).unwrap();
-                for x in values {
-                    for y in values {
-                        let args = [x, y].map(|n| Val::try_from_val(&h, &n).unwrap());
-                        let result = h.call(id, method, h.vec_new_from_slice(&args).unwrap());
-                        let expected = if name == "add" {
-                            x.checked_add(y)
-                        } else {
-                            x.checked_sub(y)
-                        };
-                        assert_eq!(
-                            result.ok().map(|v| i128::try_from_val(&h, &v).unwrap()),
-                            expected,
-                            "{protocol} {name}({x},{y})"
-                        );
-                    }
+        let wasm = compile(&format!("contract C {{ {src} }}")).unwrap();
+        assert!(!imports(&wasm).iter().any(|s| s.contains("i256")));
+        let h = Host::test_host_with_recording_footprint();
+        let id = h.register_test_contract_wasm(&wasm);
+        for name in ["add", "sub"].into_iter().filter(|name| src.contains(name)) {
+            let method = Symbol::try_from_val(&h, &name).unwrap();
+            for x in values {
+                for y in values {
+                    let args = [x, y].map(|n| Val::try_from_val(&h, &n).unwrap());
+                    let result = h.call(id, method, h.vec_new_from_slice(&args).unwrap());
+                    let expected = if name == "add" {
+                        x.checked_add(y)
+                    } else {
+                        x.checked_sub(y)
+                    };
+                    assert_eq!(
+                        result.ok().map(|v| i128::try_from_val(&h, &v).unwrap()),
+                        expected,
+                        "{name}({x},{y})"
+                    );
                 }
             }
         }
@@ -357,41 +337,35 @@ fn unsigned_limbs_match_widening_including_host_errors() {
         1 << 127,
         u128::MAX,
     ];
-    for protocol in [20, 28, 30] {
-        let native = compile(&contract("a", "b", ""), protocol).unwrap();
-        let wide = compile(
-            &contract("as_u256(a)", "as_u256(b)", "narrow_u128"),
-            protocol,
-        )
-        .unwrap();
-        assert!(!imports(&native, protocol).contains(&"obj_from_u256_pieces"));
-        assert!(imports(&wide, protocol).contains(&"u256_mul"));
-        let h = Host::test_host_with_recording_footprint();
-        h.with_budget(|b| b.reset_unlimited()).unwrap();
-        let ids = [&native, &wide].map(|w| h.register_test_contract_wasm(w));
-        for (name, _) in operators {
-            let method = Symbol::try_from_val(&h, &name).unwrap();
-            for x in values {
-                for y in values {
-                    let args = [x, y].map(|v| Val::try_from_val(&h, &v).unwrap());
-                    let args = h.vec_new_from_slice(&args).unwrap();
-                    let [actual, reference] = ids.map(|id| {
-                        h.call(id, method, args)
-                            .map(|v| u128::try_from_val(&h, &v).unwrap())
-                            .map_err(|e| e.error)
-                    });
-                    assert_eq!(actual, reference, "{protocol} {name}({x},{y})");
-                    assert_eq!(
-                        actual.ok(),
-                        match name {
-                            "add" => x.checked_add(y),
-                            "sub" => x.checked_sub(y),
-                            "mul" => x.checked_mul(y),
-                            "div" => x.checked_div(y),
-                            _ => x.checked_rem(y),
-                        }
-                    );
-                }
+    let native = compile(&contract("a", "b", "")).unwrap();
+    let wide = compile(&contract("as_u256(a)", "as_u256(b)", "narrow_u128")).unwrap();
+    assert!(!imports(&native).contains(&"obj_from_u256_pieces"));
+    assert!(imports(&wide).contains(&"u256_mul"));
+    let h = Host::test_host_with_recording_footprint();
+    h.with_budget(|b| b.reset_unlimited()).unwrap();
+    let ids = [&native, &wide].map(|w| h.register_test_contract_wasm(w));
+    for (name, _) in operators {
+        let method = Symbol::try_from_val(&h, &name).unwrap();
+        for x in values {
+            for y in values {
+                let args = [x, y].map(|v| Val::try_from_val(&h, &v).unwrap());
+                let args = h.vec_new_from_slice(&args).unwrap();
+                let [actual, reference] = ids.map(|id| {
+                    h.call(id, method, args)
+                        .map(|v| u128::try_from_val(&h, &v).unwrap())
+                        .map_err(|e| e.error)
+                });
+                assert_eq!(actual, reference, "{name}({x},{y})");
+                assert_eq!(
+                    actual.ok(),
+                    match name {
+                        "add" => x.checked_add(y),
+                        "sub" => x.checked_sub(y),
+                        "mul" => x.checked_mul(y),
+                        "div" => x.checked_div(y),
+                        _ => x.checked_rem(y),
+                    }
+                );
             }
         }
     }
@@ -401,24 +375,22 @@ fn unsigned_limbs_match_widening_including_host_errors() {
 fn bn_rounds_match_canonical_xdr() {
     use soroban_env_host::xdr::{Limits, WriteXdr};
     let src = "contract C { pub fn rounds() -> [Any] { return bn_rounds4() } }";
-    for protocol in [28, 30] {
-        let h = Host::test_host_with_recording_footprint();
-        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
-        let method = Symbol::try_from_val(&h, &"rounds").unwrap();
-        let result = h.call(id, method, h.vec_new().unwrap()).unwrap();
-        let actual = ScVal::try_from_val(&h, &result).unwrap();
-        assert_eq!(
-            actual.to_xdr(Limits::none()).unwrap(),
-            include_bytes!("../stdlib/poseidon2-rc.xdr").as_slice()
-        );
-    }
+    let h = Host::test_host_with_recording_footprint();
+    let id = h.register_test_contract_wasm(&compile(src).unwrap());
+    let method = Symbol::try_from_val(&h, &"rounds").unwrap();
+    let result = h.call(id, method, h.vec_new().unwrap()).unwrap();
+    let actual = ScVal::try_from_val(&h, &result).unwrap();
+    assert_eq!(
+        actual.to_xdr(Limits::none()).unwrap(),
+        include_bytes!("../stdlib/poseidon2-rc.xdr").as_slice()
+    );
 }
 
 #[test]
 fn dynamic_conversion_needs_no_other_memory_users() {
     let src = "contract C { pub fn decode(input: Bytes) -> String { return utf8(input) } }";
     let h = Host::test_host_with_recording_footprint();
-    let id = h.register_test_contract_wasm(&compile(src, 20).unwrap());
+    let id = h.register_test_contract_wasm(&compile(src).unwrap());
     let method = Symbol::try_from_val(&h, &"decode").unwrap();
     let data = vec![0xff; 65537];
     let bytes = h.bytes_new_from_slice(&data).unwrap();
@@ -441,26 +413,25 @@ fn dynamic_metadata_preserves_octets_and_live_records() {
             return concat(data, saved.data)
         }
     }"#;
-    for protocol in [20, 22, 23] {
-        let h = Host::test_host_with_recording_footprint();
-        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
-        let method = Symbol::try_from_val(&h, &"convert").unwrap();
-        for mut data in [vec![], vec![0, 255, 0xc3, 0xa9], vec![0x81; 131073]] {
-            let input = h.bytes_new_from_slice(&data).unwrap();
-            let result = h
-                .call(id, method, h.vec_new_from_slice(&[input.into()]).unwrap())
-                .unwrap();
-            data.push(b'!');
-            assert_eq!(
-                ScVal::try_from_val(&h, &result).unwrap(),
-                ScVal::Bytes(data.try_into().unwrap())
-            );
-        }
+    let h = Host::test_host_with_recording_footprint();
+    let id = h.register_test_contract_wasm(&compile(src).unwrap());
+    let method = Symbol::try_from_val(&h, &"convert").unwrap();
+    for mut data in [vec![], vec![0, 255, 0xc3, 0xa9], vec![0x81; 131073]] {
+        let input = h.bytes_new_from_slice(&data).unwrap();
+        let result = h
+            .call(id, method, h.vec_new_from_slice(&[input.into()]).unwrap())
+            .unwrap();
+        data.push(b'!');
+        assert_eq!(
+            ScVal::try_from_val(&h, &result).unwrap(),
+            ScVal::Bytes(data.try_into().unwrap())
+        );
     }
 }
 
 #[test]
-fn legacy_deploy_requires_provably_empty_arguments() {
+fn deploy_accepts_constructor_arguments_and_reports_storage_errors() {
+    use soroban_env_host::xdr::{ScError, ScErrorCode};
     let src = "contract Factory {
         pub fn deploy(hash: Bytes32, salt: Bytes32) -> Address {
             return host::deploy(hash, salt, [] as [Any])
@@ -470,46 +441,42 @@ fn legacy_deploy_requires_provably_empty_arguments() {
         let dynamic = src
             .replace("[] as [Any]", args)
             .replace("salt: Bytes32", "salt: Bytes32, params: [Any]");
-        assert!(
-            compile(&dynamic, 20)
-                .unwrap_err()
-                .contains("create_contract_with_constructor unavailable")
-        );
-        compile(&dynamic, 22).unwrap();
+        let wasm = compile(&dynamic).unwrap();
+        assert!(imports(&wasm).contains(&"create_contract_with_constructor"));
     }
-    let failures = |protocol| {
-        let h = Host::test_host_with_recording_footprint();
-        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
-        let child = compile(
-            "contract Child { pub fn answer() -> u32 { return 42 } }",
-            20,
+    let h = Host::test_host_with_recording_footprint();
+    let id = h.register_test_contract_wasm(&compile(src).unwrap());
+    let child = compile("contract Child { pub fn answer() -> u32 { return 42 } }").unwrap();
+    let hash = h
+        .upload_wasm(h.bytes_new_from_slice(&child).unwrap())
+        .unwrap();
+    let salt = h.bytes_new_from_slice(&[7; 32]).unwrap();
+    let deploy = |hash: Val| {
+        h.call(
+            id,
+            Symbol::try_from_val(&h, &"deploy").unwrap(),
+            h.vec_new_from_slice(&[hash, salt.into()]).unwrap(),
+        )
+    };
+    let missing = deploy(salt.into()).unwrap_err().error;
+    let address = deploy(hash.into()).unwrap();
+    let duplicate = deploy(hash.into()).unwrap_err().error;
+    let value = h
+        .call(
+            address.try_into().unwrap(),
+            Symbol::try_from_val(&h, &"answer").unwrap(),
+            h.vec_new().unwrap(),
         )
         .unwrap();
-        let hash = h
-            .upload_wasm(h.bytes_new_from_slice(&child).unwrap())
-            .unwrap();
-        let salt = h.bytes_new_from_slice(&[7; 32]).unwrap();
-        let deploy = |hash: Val| {
-            h.call(
-                id,
-                Symbol::try_from_val(&h, &"deploy").unwrap(),
-                h.vec_new_from_slice(&[hash, salt.into()]).unwrap(),
-            )
-        };
-        let missing = deploy(salt.into()).unwrap_err().error;
-        let address = deploy(hash.into()).unwrap();
-        let duplicate = deploy(hash.into()).unwrap_err().error;
-        let value = h
-            .call(
-                address.try_into().unwrap(),
-                Symbol::try_from_val(&h, &"answer").unwrap(),
-                h.vec_new().unwrap(),
-            )
-            .unwrap();
-        assert_eq!(u32::try_from_val(&h, &value).unwrap(), 42);
-        (missing, duplicate)
-    };
-    assert_eq!(failures(20), failures(22));
+    assert_eq!(u32::try_from_val(&h, &value).unwrap(), 42);
+    assert_eq!(
+        ScError::try_from(missing).unwrap(),
+        ScError::Storage(ScErrorCode::MissingValue)
+    );
+    assert_eq!(
+        ScError::try_from(duplicate).unwrap(),
+        ScError::Storage(ScErrorCode::ExistingValue)
+    );
 }
 
 #[test]
@@ -525,8 +492,8 @@ fn bulk_record_arguments_survive_nested_unpack_and_scratch_reuse() {
             return ResultRow(requested_count: a.requested_count, actual: row.actual + cursor.total)
         }
     }"#;
-    let wasm = compile(contract, 30).unwrap();
-    let names = imports(&wasm, 30);
+    let wasm = compile(contract).unwrap();
+    let names = imports(&wasm);
     assert!(names.contains(&"sparse_map_unpack_to_linear_memory"));
     assert!(names.contains(&"map_new_from_linear_memory"));
     for redundant in ["map_new", "map_put", "symbol_new_from_linear_memory"] {
@@ -566,17 +533,15 @@ fn stored_record_fields_survive_scratch_reuse_and_optional_reads() {
         "pub fn has(xs: [u32]) -> bool { return 1 in xs } pub view fn combined",
     );
     let unused = search.replace("pub fn has", "fn has");
-    for protocol in [28, 30] {
-        for src in [contract, &unused] {
-            let names = imports(&compile(src, protocol).unwrap(), protocol);
-            assert!(names.contains(&"sparse_map_unpack_to_linear_memory"));
-            assert!(names.contains(&"map_get"));
-            assert!(!names.contains(&"vec_first_index_of"));
-        }
-        let names = imports(&compile(&search, protocol).unwrap(), protocol);
-        assert!(names.contains(&"vec_first_index_of"));
-        assert!(!names.contains(&"map_get"));
+    for src in [contract, &unused] {
+        let names = imports(&compile(src).unwrap());
+        assert!(names.contains(&"sparse_map_unpack_to_linear_memory"));
+        assert!(names.contains(&"map_get"));
+        assert!(!names.contains(&"vec_first_index_of"));
     }
+    let names = imports(&compile(&search).unwrap());
+    assert!(names.contains(&"vec_first_index_of"));
+    assert!(!names.contains(&"map_get"));
     assert!(
         crate::emit_certora(&search)
             .unwrap_err()
@@ -604,58 +569,42 @@ fn stored_record_fields_survive_scratch_reuse_and_optional_reads() {
 }
 
 #[test]
-fn unused_record_keys_follow_the_module_protocol() {
+fn unused_record_keys_must_be_symbols() {
     use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
 
     let src = "contract C {
         struct Order { amount: u32 }
         pub fn accept(order: Order) -> bool { return true }
     }";
-    for protocol in [27, 28, 30] {
-        let h = Host::test_host_with_recording_footprint();
-        let id = h.register_test_contract_wasm(&compile(src, protocol).unwrap());
-        let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
-        let call = |map| h.call(id, symbol("accept"), h.vec_new_from_slice(&[map]).unwrap());
-        let valid = h
-            .map_put(h.map_new().unwrap(), symbol("amount").into(), 7u32.into())
-            .unwrap();
-        let extra = h
-            .map_put(valid, symbol("extra").into(), true.into())
-            .unwrap();
-        let mixed = h.map_put(valid, 1u32.into(), 2u32.into()).unwrap();
-        assert!(call(valid.into()).is_ok());
-        assert_eq!(call(extra.into()).is_ok(), protocol >= 28);
-        let error = call(mixed.into()).unwrap_err().error;
-        if protocol < 28 {
-            assert!(
-                error.is_type(ScErrorType::Object) && error.is_code(ScErrorCode::UnexpectedSize)
-            );
-        } else {
-            assert!(
-                error.is_type(ScErrorType::Value) && error.is_code(ScErrorCode::UnexpectedType)
-            );
-        }
-    }
+    let h = Host::test_host_with_recording_footprint();
+    let id = h.register_test_contract_wasm(&compile(src).unwrap());
+    let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
+    let call = |map| h.call(id, symbol("accept"), h.vec_new_from_slice(&[map]).unwrap());
+    let valid = h
+        .map_put(h.map_new().unwrap(), symbol("amount").into(), 7u32.into())
+        .unwrap();
+    let extra = h
+        .map_put(valid, symbol("extra").into(), true.into())
+        .unwrap();
+    let mixed = h.map_put(valid, 1u32.into(), 2u32.into()).unwrap();
+    assert!(call(valid.into()).is_ok());
+    assert!(call(extra.into()).is_ok());
+    let error = call(mixed.into()).unwrap_err().error;
+    assert!(error.is_type(ScErrorType::Value) && error.is_code(ScErrorCode::UnexpectedType));
 }
 
 #[test]
-fn record_arguments_use_the_target_protocols_map_encoding() {
+fn record_arguments_use_sparse_map_unpack() {
     let src = "contract C {
         struct Order { amount: i128, owner: Address, memo: u32? }
         pub fn accept(order: Order) -> bool { return true }
     }";
-    for (protocol, unpack) in [
-        (27, "map_unpack_to_linear_memory"),
-        (28, "sparse_map_unpack_to_linear_memory"),
-        (30, "sparse_map_unpack_to_linear_memory"),
-    ] {
-        let wasm = compile(src, protocol).unwrap();
-        assert!(imports(&wasm, protocol).contains(&unpack));
-    }
+    let wasm = compile(src).unwrap();
+    assert!(imports(&wasm).contains(&"sparse_map_unpack_to_linear_memory"));
 }
 
 #[test]
-fn unpack_requires_protocol_28() {
+fn explicit_unpack_uses_sparse_map_unpack() {
     let src = "contract C {
         struct Order { amount: i128, owner: Address }
         pub fn check_order(order: Order) -> i128 {
@@ -663,45 +612,24 @@ fn unpack_requires_protocol_28() {
             return order.amount
         }
     }";
-    assert!(
-        compile(src, 27)
-            .unwrap_err()
-            .contains("sparse_map_unpack_to_linear_memory unavailable")
-    );
-    for protocol in [28, 30] {
-        let wasm = compile(src, protocol).unwrap();
-        assert!(imports(&wasm, protocol).contains(&"sparse_map_unpack_to_linear_memory"));
-    }
+    let wasm = compile(src).unwrap();
+    assert!(imports(&wasm).contains(&"sparse_map_unpack_to_linear_memory"));
 }
 
 #[test]
-fn strkey_builtins_follow_protocol_availability_and_preserve_address_strkey() {
+fn strkey_builtins_select_address_and_muxed_host_functions() {
     let addr_only = "contract C {
         pub view fn from_str(s: String) -> Address { return address(s) }
         pub view fn from_bytes(b: Bytes) -> Address { return address(b) }
         pub view fn to_str(a: Address) -> String { return strkey(a) }
         pub view fn widen(a: Address) -> MuxedAddress { return muxed_address(a) }
     }";
-    for protocol in [20, 28, 30] {
-        let wasm = compile(addr_only, protocol).unwrap();
-        let names = imports(&wasm, protocol);
-        assert!(
-            names.contains(&"strkey_to_address"),
-            "{protocol}: {names:?}"
-        );
-        assert!(
-            names.contains(&"address_to_strkey"),
-            "{protocol}: {names:?}"
-        );
-        assert!(
-            !names.contains(&"muxed_address_to_strkey"),
-            "{protocol}: {names:?}"
-        );
-        assert!(
-            !names.contains(&"strkey_to_muxed_address"),
-            "{protocol}: {names:?}"
-        );
-    }
+    let wasm = compile(addr_only).unwrap();
+    let names = imports(&wasm);
+    assert!(names.contains(&"strkey_to_address"), "{names:?}");
+    assert!(names.contains(&"address_to_strkey"), "{names:?}");
+    assert!(!names.contains(&"muxed_address_to_strkey"), "{names:?}");
+    assert!(!names.contains(&"strkey_to_muxed_address"), "{names:?}");
     let effects = crate::analyze(addr_only).unwrap();
     assert!(effects.contains("from_str: trap:decode"), "{effects}");
     assert!(effects.contains("from_bytes: trap:decode"), "{effects}");
@@ -712,19 +640,9 @@ fn strkey_builtins_follow_protocol_availability_and_preserve_address_strkey() {
         pub view fn from_str(s: String) -> MuxedAddress { return muxed_address(s) }
         pub view fn from_bytes(b: Bytes) -> MuxedAddress { return muxed_address(b) }
     }";
-    assert!(
-        compile(muxed_parse, 25)
-            .unwrap_err()
-            .contains("strkey_to_muxed_address unavailable")
-    );
-    for protocol in [26, 28, 30] {
-        let wasm = compile(muxed_parse, protocol).unwrap();
-        let names = imports(&wasm, protocol);
-        assert!(
-            names.contains(&"strkey_to_muxed_address"),
-            "{protocol}: {names:?}"
-        );
-    }
+    let wasm = compile(muxed_parse).unwrap();
+    let names = imports(&wasm);
+    assert!(names.contains(&"strkey_to_muxed_address"), "{names:?}");
     let muxed_effects = crate::analyze(muxed_parse).unwrap();
     assert!(
         muxed_effects.contains("from_str: trap:decode"),
@@ -738,21 +656,8 @@ fn strkey_builtins_follow_protocol_availability_and_preserve_address_strkey() {
     let muxed_strkey = "contract C {
         pub view fn to_str(m: MuxedAddress) -> String { return strkey(m) }
     }";
-    assert!(
-        compile(muxed_strkey, 25)
-            .unwrap_err()
-            .contains("muxed_address_to_strkey unavailable")
-    );
-    for protocol in [26, 28, 30] {
-        let wasm = compile(muxed_strkey, protocol).unwrap();
-        let names = imports(&wasm, protocol);
-        assert!(
-            names.contains(&"muxed_address_to_strkey"),
-            "{protocol}: {names:?}"
-        );
-        assert!(
-            !names.contains(&"address_to_strkey"),
-            "{protocol}: {names:?}"
-        );
-    }
+    let wasm = compile(muxed_strkey).unwrap();
+    let names = imports(&wasm);
+    assert!(names.contains(&"muxed_address_to_strkey"), "{names:?}");
+    assert!(!names.contains(&"address_to_strkey"), "{names:?}");
 }

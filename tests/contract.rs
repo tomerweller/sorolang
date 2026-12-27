@@ -415,39 +415,32 @@ fn unpack_caches_fresh_and_reused_projections_in_their_own_scope() {
             return x.inner.note
         }
     }"#;
-    for protocol in [28, 30] {
-        let h = Host::test_host_with_recording_footprint();
-        let id =
-            h.register_test_contract_wasm(&soro::compile_for_protocol(source, protocol).unwrap());
-        let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
-        let inner = h
-            .map_put(h.map_new().unwrap(), symbol("n").into(), 1u32.into())
-            .unwrap();
-        let outer = h
-            .map_put(h.map_new().unwrap(), symbol("inner").into(), inner.into())
-            .unwrap();
-        let layer = h
-            .map_put(h.map_new().unwrap(), symbol("outer").into(), outer.into())
-            .unwrap();
-        let call = |name, args: &[_]| {
-            h.call(id, symbol(name), h.vec_new_from_slice(args).unwrap())
-                .map(|v| v.is_void())
-                .map_err(|e| ScError::try_from(e.error).unwrap())
-        };
-        for method in ["fresh", "reused", "alias"] {
-            assert_eq!(
-                call(method, &[outer.into()]),
-                Ok(true),
-                "{protocol}: {method}"
-            );
-        }
-        assert_eq!(call("deep", &[layer.into()]), Ok(true));
-        assert_eq!(call("branch", &[outer.into(), true.into()]), Ok(true));
-        assert_eq!(
-            call("branch", &[outer.into(), false.into()]),
-            Err(ScError::Object(ScErrorCode::MissingValue))
-        );
+    let h = Host::test_host_with_recording_footprint();
+    let id = h.register_test_contract_wasm(&soro::compile(source).unwrap());
+    let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
+    let inner = h
+        .map_put(h.map_new().unwrap(), symbol("n").into(), 1u32.into())
+        .unwrap();
+    let outer = h
+        .map_put(h.map_new().unwrap(), symbol("inner").into(), inner.into())
+        .unwrap();
+    let layer = h
+        .map_put(h.map_new().unwrap(), symbol("outer").into(), outer.into())
+        .unwrap();
+    let call = |name, args: &[_]| {
+        h.call(id, symbol(name), h.vec_new_from_slice(args).unwrap())
+            .map(|v| v.is_void())
+            .map_err(|e| ScError::try_from(e.error).unwrap())
+    };
+    for method in ["fresh", "reused", "alias"] {
+        assert_eq!(call(method, &[outer.into()]), Ok(true), "{method}");
     }
+    assert_eq!(call("deep", &[layer.into()]), Ok(true));
+    assert_eq!(call("branch", &[outer.into(), true.into()]), Ok(true));
+    assert_eq!(
+        call("branch", &[outer.into(), false.into()]),
+        Err(ScError::Object(ScErrorCode::MissingValue))
+    );
 }
 
 #[test]
@@ -470,34 +463,32 @@ fn unpack_projection_is_independent_of_outer_record_representation() {
             return x.inner.note
         }
     }"#;
-    for protocol in [28, 30] {
-        for src in [
-            source.to_owned(),
-            source.replace("struct Outer", "local struct Outer"),
-            source.replace(
-                "pub fn go",
-                "pub fn pin(x: Outer) -> Outer { return x } pub fn go",
-            ),
-        ] {
-            let h = Host::test_host_with_recording_footprint();
-            let wasm = soro::compile_for_protocol(&src, protocol).unwrap();
-            let id = h.register_test_contract_wasm(&wasm);
-            let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
-            let inner = h
-                .map_put(h.map_new().unwrap(), symbol("n").into(), 1u32.into())
-                .unwrap();
-            let args = h.vec_new_from_slice(&[inner.into()]).unwrap();
-            let call = |name| {
-                h.call(id, symbol(name), args)
-                    .map(|v| v.is_void())
-                    .map_err(|e| ScError::try_from(e.error).unwrap())
-            };
-            assert_eq!(call("go"), Ok(true), "{protocol}: {src}");
-            assert_eq!(
-                call("direct"),
-                Err(ScError::Object(ScErrorCode::MissingValue))
-            );
-        }
+    for src in [
+        source.to_owned(),
+        source.replace("struct Outer", "local struct Outer"),
+        source.replace(
+            "pub fn go",
+            "pub fn pin(x: Outer) -> Outer { return x } pub fn go",
+        ),
+    ] {
+        let h = Host::test_host_with_recording_footprint();
+        let wasm = soro::compile(&src).unwrap();
+        let id = h.register_test_contract_wasm(&wasm);
+        let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
+        let inner = h
+            .map_put(h.map_new().unwrap(), symbol("n").into(), 1u32.into())
+            .unwrap();
+        let args = h.vec_new_from_slice(&[inner.into()]).unwrap();
+        let call = |name| {
+            h.call(id, symbol(name), args)
+                .map(|v| v.is_void())
+                .map_err(|e| ScError::try_from(e.error).unwrap())
+        };
+        assert_eq!(call("go"), Ok(true), "{src}");
+        assert_eq!(
+            call("direct"),
+            Err(ScError::Object(ScErrorCode::MissingValue))
+        );
     }
 }
 
@@ -514,41 +505,38 @@ fn sparse_record_errors_follow_field_order_with_or_without_storage() {
         pub fn required(x: R) {}
         pub fn optional(x: R?) {}
     }"#;
-    for protocol in [28, 30] {
-        let no_storage = source.replace("persistent s: R", "");
-        for src in [
-            source.to_owned(),
-            no_storage.replace("b: u32", "b: Bytes32"),
-            no_storage,
-        ] {
-            let h = Host::test_host_with_recording_footprint();
-            let id =
-                h.register_test_contract_wasm(&soro::compile_for_protocol(&src, protocol).unwrap());
-            let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
-            // The malformed first field must fail before the missing second field.
-            let map = h
-                .map_put(h.map_new().unwrap(), symbol("a").into(), true.into())
-                .unwrap();
-            let args = h.vec_new_from_slice(&[map.into()]).unwrap();
-            for name in ["required", "optional"] {
-                let err = h.call(id, symbol(name), args).unwrap_err().error;
-                assert!(
-                    err.is_type(ScErrorType::Value) && err.is_code(ScErrorCode::InvalidInput),
-                    "{protocol}: {name} returned {err:?} for {src}"
-                );
-            }
-            // An explicit void must trap just like an omitted required field.
-            let map = h
-                .map_put(map, symbol("a").into(), Val::VOID.into())
-                .unwrap();
-            let map = h.map_put(map, symbol("b").into(), 1u32.into()).unwrap();
-            let args = h.vec_new_from_slice(&[map.into()]).unwrap();
-            let err = h.call(id, symbol("required"), args).unwrap_err().error;
+    let no_storage = source.replace("persistent s: R", "");
+    for src in [
+        source.to_owned(),
+        no_storage.replace("b: u32", "b: Bytes32"),
+        no_storage,
+    ] {
+        let h = Host::test_host_with_recording_footprint();
+        let id = h.register_test_contract_wasm(&soro::compile(&src).unwrap());
+        let symbol = |s: &str| Symbol::try_from_val(&h, &s).unwrap();
+        // The malformed first field must fail before the missing second field.
+        let map = h
+            .map_put(h.map_new().unwrap(), symbol("a").into(), true.into())
+            .unwrap();
+        let args = h.vec_new_from_slice(&[map.into()]).unwrap();
+        for name in ["required", "optional"] {
+            let err = h.call(id, symbol(name), args).unwrap_err().error;
             assert!(
-                err.is_type(ScErrorType::WasmVm) && err.is_code(ScErrorCode::InvalidAction),
-                "{protocol}: {err:?} for {src}"
+                err.is_type(ScErrorType::Value) && err.is_code(ScErrorCode::InvalidInput),
+                "{name} returned {err:?} for {src}"
             );
         }
+        // An explicit void must trap just like an omitted required field.
+        let map = h
+            .map_put(map, symbol("a").into(), Val::VOID.into())
+            .unwrap();
+        let map = h.map_put(map, symbol("b").into(), 1u32.into()).unwrap();
+        let args = h.vec_new_from_slice(&[map.into()]).unwrap();
+        let err = h.call(id, symbol("required"), args).unwrap_err().error;
+        assert!(
+            err.is_type(ScErrorType::WasmVm) && err.is_code(ScErrorCode::InvalidAction),
+            "{err:?} for {src}"
+        );
     }
 }
 
@@ -1303,8 +1291,8 @@ fn host_executes_tagged_u32_exports() {
 
 #[test]
 fn u32_power_of_two_literals_eliminate_division_and_remainder() {
-    fn div_rem_counts(source: &str, protocol: u32) -> (usize, usize) {
-        let wasm = soro::compile_for_protocol(source, protocol).unwrap();
+    fn div_rem_counts(source: &str) -> (usize, usize) {
+        let wasm = soro::compile(source).unwrap();
         let mut counts = (0, 0);
         for payload in Parser::new(0).parse_all(&wasm) {
             if let Payload::CodeSectionEntry(body) = payload.unwrap() {
@@ -1327,8 +1315,7 @@ fn u32_power_of_two_literals_eliminate_division_and_remainder() {
                 pub view fn split(x: u32) -> [u32] {{ return [x / {n}, x % {n}] }}
             }}"
         );
-        assert_eq!(div_rem_counts(&source, 30), (0, 0));
-        assert_eq!(div_rem_counts(&source, 28), (0, 0));
+        assert_eq!(div_rem_counts(&source), (0, 0));
         source.push_str("\ntest \"split\" {\n");
         for x in [0, n - 1, n, n + 1, u32::MAX] {
             source.push_str(&format!("assert split({x}) == [{}, {}]\n", x / n, x % n));
@@ -1425,7 +1412,7 @@ fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("soro.build.json"), r#"{"linker_marker":["C"]}"#).unwrap();
     let source = "contract C { pub fn answer() -> u32 { return 42 } }";
-    let wasm = soro::Source::new(source, &dir).compile(30).unwrap();
+    let wasm = soro::Source::new(source, &dir).compile().unwrap();
     let plain = soro::compile(source).unwrap();
     let mut types = vec![];
     let mut functions = vec![];
@@ -1480,7 +1467,7 @@ fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
     let real = source.replace("answer", "_");
     assert!(
         soro::Source::new(&real, &dir)
-            .compile(30)
+            .compile()
             .unwrap_err()
             .contains("conflicts")
     );

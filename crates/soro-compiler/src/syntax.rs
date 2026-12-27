@@ -906,14 +906,11 @@ pub fn parse(src: &str, dir: &std::path::Path) -> Result<Contract> {
         .map_err(|(_, err)| err)
 }
 
-/// The protocol belongs to the companion, not the contract language. Keep
-/// the original source boundary for audit locations and translation checks.
+/// Keep the contract boundary for companion diagnostics and translation checks.
 pub struct SuiteSource {
     pub text: String,
     // Only file-based suites have a separately buildable contract.
     contract_len: Option<usize>,
-    companion_header: String,
-    pub protocol: u32,
 }
 
 impl SuiteSource {
@@ -921,38 +918,16 @@ impl SuiteSource {
         Self {
             text,
             contract_len: None,
-            companion_header: String::new(),
-            protocol: crate::DEFAULT_PROTOCOL,
         }
     }
 
-    pub fn new(text: String, companion: Option<&str>) -> std::result::Result<Self, String> {
-        let mut suite = Self::inline(text);
-        suite.contract_len = Some(suite.text.len());
+    pub fn new(mut text: String, companion: Option<&str>) -> Self {
+        let contract_len = Some(text.len());
         if let Some(sidecar) = companion {
-            let diagnostic =
-                |(at, msg)| format!("companion:{}", crate::format_error(sidecar, at, msg));
-            let tokens = lex(sidecar).map_err(diagnostic)?;
-            let body = if tokens[0].0 == "protocol" {
-                let literal = tokens[1].0;
-                suite.protocol = literal
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|n| n.to_string() == literal)
-                    .ok_or_else(|| {
-                        diagnostic((tokens[1].1, "expected a protocol number".into()))
-                    })?;
-                crate::validate_protocol(suite.protocol)
-                    .map_err(|msg| diagnostic((tokens[1].1, msg)))?;
-                suite.companion_header.push_str(&sidecar[..tokens[2].1]);
-                &sidecar[tokens[2].1..]
-            } else {
-                sidecar
-            };
-            suite.text.push('\n');
-            suite.text.push_str(body);
+            text.push('\n');
+            text.push_str(sidecar);
         }
-        Ok(suite)
+        Self { text, contract_len }
     }
 
     pub fn contract(&self) -> &str {
@@ -962,12 +937,7 @@ impl SuiteSource {
     fn format_root_location(&self, at: usize) -> String {
         let end = self.contract().len();
         if at > end && at <= self.text.len() {
-            // Suite hashes and replay offsets omit the protocol header. Restore
-            // it only for diagnostics in the original companion file.
-            let mut companion = self.companion_header.clone();
-            companion.push_str(&self.text[end + 1..]);
-            let offset = self.companion_header.len() + at - end - 1;
-            let (line, col) = crate::diagnostic::line_col(&companion, offset);
+            let (line, col) = crate::diagnostic::line_col(&self.text[end + 1..], at - end - 1);
             return format!("companion:{line}:{col}");
         }
         let (line, col) = crate::diagnostic::line_col(self.contract(), at);

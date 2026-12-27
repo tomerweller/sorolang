@@ -55,7 +55,7 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 
 ## Conversion and decoding
 
-The executing host determines which StrKeys a contract can parse. Protocol 28 accepts `G…`, `C…` and `M…` in `muxed_address`; protocol 30 adds `W…`. A `protocol 28` test compiles for that target and rejects `W…` fixtures, but still runs contract code on the installed protocol 30 host. A successful contract call there does not establish that a protocol 28 host accepts the same input.
+On protocol 30, `muxed_address` accepts `G…`, `C…`, `M…` and `W…` StrKeys.
 
 ```soro
 contract Strkeys {
@@ -80,9 +80,9 @@ test "round trip" {
 
 | Signature | Behavior |
 | --- | --- |
-| `builtin:strkey` | Encode an address (`G…`/`C…`) or muxed address (`G…`/`C…`/`M…`/`W…`, protocol 26+) as a Stellar StrKey |
+| `builtin:strkey` | Encode an address (`G…`/`C…`) or muxed address (`G…`/`C…`/`M…`/`W…`) as a Stellar StrKey |
 | `builtin:address` | Extract the base address from a `MuxedAddress`, or parse a `G…`/`C…` StrKey; invalid input traps |
-| `builtin:muxed_address` | Parse a `G…`, `C…`, `M…` or `W…` StrKey (protocol 26+; `W…` requires protocol 30) or widen an `Address`; invalid input traps |
+| `builtin:muxed_address` | Parse a `G…`, `C…`, `M…` or `W…` StrKey or widen an `Address`; invalid input traps |
 | `builtin:muxed_id` | Extract the optional ID |
 | `interop::to_xdr(T) → Bytes` | Serialize a host value as XDR |
 | `builtin:interop::from_xdr` | Deserialize an XDR host value; invalid input traps |
@@ -91,7 +91,7 @@ test "round trip" {
 | `value as T` | Check the host representation of `T`, recursively for fixed-shape records, tuples and unions. Container elements are checked on access. |
 | `value as [Symbol: Any]` | Decode a field map for inspection |
 | `value as [Any]` | Decode a raw vector |
-| `unpack(Record) → void` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` (protocol 28+) |
+| `unpack(Record) → void` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` |
 
 A failed type check during decoding traps. Fixed-shape nested fields are validated recursively; vector and map elements are checked on access. Check raw values before decoding where a predicate exists.
 

@@ -33,6 +33,22 @@ fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
 }
 
 #[test]
+fn cli_rejects_protocol_overrides_before_opening_the_contract() {
+    for command in ["build", "emit-certora", "verify"] {
+        for version in ["28", "30"] {
+            let output = std::process::Command::new(env!("CARGO_BIN_EXE_soro"))
+                .args([command, "missing.soro", "--protocol", version])
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{command} --protocol {version}");
+            assert!(stderr.contains("usage:"), "{command}: {stderr}");
+            assert!(!stderr.contains("--protocol"), "{command}: {stderr}");
+        }
+    }
+}
+
+#[test]
 fn wasm_outputs_reject_option_names_as_paths() {
     for command in ["build", "emit-certora"] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_soro"))

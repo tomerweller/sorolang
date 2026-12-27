@@ -365,16 +365,15 @@ class TokenMutations(unittest.TestCase):
         cli = Path("target/debug/soro")
         release, bundle = root / "token.wasm", root / "token.certora.wasm"
         for command, output in [("build", release), ("emit-certora", bundle)]:
-            subprocess.run([cli, command, source, "--protocol", "28", "--out", output],
+            subprocess.run([cli, command, source, "--out", output],
                            check=True, stdout=subprocess.DEVNULL)
         inputs = [cli, Path(__file__), *sorted(root.glob("*.soro")), release, bundle]
-        print("PausableToken mutants, protocol 28:", {
+        print("PausableToken mutants, protocol 30:", {
             path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in inputs
         }, flush=True)
         start = time.monotonic()
-        # The temporary copy has no companion file to select protocol 28.
         result = subprocess.run(
-            [cli, "verify", source, "--infer", "--protocol", "28"],
+            [cli, "verify", source, "--infer"],
             env={
                 **os.environ,
                 "SORO_KEEP_CERTORA": "1",

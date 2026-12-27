@@ -499,7 +499,7 @@ mod tests {
             Label::Union("Full".into(), vec![Type::Bool, Type::U64])
         );
         assert_eq!(label(3), Label::None);
-        crate::backend::emit(&ir, 30).unwrap();
+        crate::backend::emit(&ir).unwrap();
     }
 
     #[test]
@@ -537,7 +537,7 @@ mod tests {
             read.kind,
             Kind::Require(Failure::Contract { code: 7, .. })
         ));
-        crate::backend::emit(&ir, 30).unwrap();
+        crate::backend::emit(&ir).unwrap();
     }
 
     #[test]
@@ -556,7 +556,7 @@ mod tests {
         assert_eq!(a[2].args[0].kind, Kind::Bytes(vec![0xab, 0]));
         assert_eq!(a[3].kind, Kind::Literal(Literal::Symbol("ready".into())));
         assert_eq!(a[4].kind, Kind::Literal(Literal::Text("a\nb".into())));
-        crate::backend::emit(&ir, 30).unwrap();
+        crate::backend::emit(&ir).unwrap();
     }
 
     #[test]

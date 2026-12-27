@@ -47,7 +47,8 @@ lists Soro and reference costs separately: CPU, memory, disk and memory read
 entries, write entries, disk read and write bytes, event bytes, persistent
 and temporary rent ledger-bytes and bumps, total fee, persistent and temporary
 rent fees, and persistent rent divided by 12. Fees use the repository's
-SDK snapshot. The protocol 28 modules run on the same protocol 30 host.
+SDK snapshot. The protocol 30 Soro module and protocol 28 Nethermind module run
+on the same protocol 30 host.
 
 ## Stock budget differences
 

@@ -290,15 +290,10 @@ impl Lower<'_> {
         ]);
         // Sparse unpack checks *all* keys for symbols, even those past the
         // last declared field. Looking up just the declared names cannot.
-        self.host(if self.protocol >= 28 {
-            "sparse_map_unpack_to_linear_memory"
-        } else {
-            "map_unpack_to_linear_memory"
-        });
+        self.host("sparse_map_unpack_to_linear_memory");
         // A stored value may be unpacked again through a local or a parameter.
         // Keep every validation of the same shape visible to the prover.
-        let read_back = self.protocol >= 28
-            && !self.choices.cache_reads
+        let read_back = !self.choices.cache_reads
             && self.contract.storage.values().any(|s| s.ty == *record)
             && self.flat_required(fields);
         // Nested validators share scratch memory. Read all siblings
@@ -322,7 +317,7 @@ impl Lower<'_> {
                 self.seq([I::LocalGet(source), I::LocalGet(key)]);
                 self.host("map_get");
             }
-            if self.protocol >= 28 && matches!(ty, Type::Fixed(_)) {
+            if matches!(ty, Type::Fixed(_)) {
                 // Reject a missing field before bytes_len raises its own error.
                 let value = self.slot();
                 self.seq([I::LocalTee(value), I::I64Const(2), I::I64Eq]);
@@ -894,12 +889,8 @@ impl Lower<'_> {
                     return Err((0, format!("unknown record {record}")));
                 };
                 let fields = self.record_defs[index].1;
-                let sparse = "sparse_map_new_from_linear_memory";
                 if self.contract.local_records.contains(record)
-                    || self.bulk
-                        && (1..=32).contains(&fields.len())
-                        && (!omits_void(record, fields)
-                            || crate::abi::available(sparse, self.protocol))
+                    || self.bulk && (1..=32).contains(&fields.len())
                 {
                     let kind = Conversion::Record(index);
                     if self.contract.local_records.contains(record) {

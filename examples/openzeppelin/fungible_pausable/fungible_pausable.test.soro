@@ -1,5 +1,3 @@
-protocol 28
-
 test "local::pause rejects repeated transitions and blocks mint before auth" {
     let owner = address(1)
     mock auth

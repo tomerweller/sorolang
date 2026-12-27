@@ -62,7 +62,7 @@ fn utf8_str<'a>(s: &'a ScString, what: &str) -> Result<&'a str> {
     std::str::from_utf8(s.0.as_slice()).map_err(|_| format!("invalid UTF-8 in {what}"))
 }
 
-fn parse_address_strkey(s: &ScString, muxed: bool, protocol: u32) -> Result<ScVal> {
+fn parse_address_strkey(s: &ScString, muxed: bool) -> Result<ScVal> {
     let text = utf8_str(s, "address StrKey")?;
     let addr = text.parse::<ScAddress>().map_err(|_| {
         if muxed {
@@ -71,7 +71,7 @@ fn parse_address_strkey(s: &ScString, muxed: bool, protocol: u32) -> Result<ScVa
             "invalid Stellar address StrKey; expected a G... account or C... contract"
         }
     })?;
-    test_address(addr, muxed, protocol)
+    test_address(addr, muxed)
 }
 
 fn contract_address<'a>(helper_name: &str, value: &'a ScVal) -> Result<&'a ContractId> {
@@ -828,12 +828,10 @@ impl Test<'_> {
                 ])
             }
             (helper::address, [U32(n)]) => Ok(address(&fixture_contract(*n))),
-            (helper::address, [String(s)]) => parse_address_strkey(s, false, self.protocol),
+            (helper::address, [String(s)]) => parse_address_strkey(s, false),
             (helper::account, [U32(n)]) => Ok(ScVal::Address(fixture_account(*n))),
-            (helper::muxed_address, [String(s)]) => parse_address_strkey(s, true, self.protocol),
-            (helper::muxed_address, [Address(base), U64(id)]) => {
-                make_muxed_address(base, *id, self.protocol)
-            }
+            (helper::muxed_address, [String(s)]) => parse_address_strkey(s, true),
+            (helper::muxed_address, [Address(base), U64(id)]) => make_muxed_address(base, *id),
             (helper::hex, [String(s)]) => Ok(Bytes(
                 hex(&s.to_utf8_string_lossy())?.try_into().map_err(err)?,
             )),

@@ -213,9 +213,10 @@ for standalone native, strict and supplemental Stellar and OpenZeppelin runs.
 It checks the Votes SDK facade against `votes.sha256`, the AMM and Governor
 SDKs against their marker manifests by profile, and Pulse and Beam against
 their pinned release hashes. PageBook uses the supplied SDK file.
-Rust reads `contractenvmetav0` from both WASMs. The reader checks native
-protocols independently: 30 for Stellar, 28 for its Groth16 and Privacy
-Pools contracts and OpenZeppelin, and 26 for the v1 upgrade companion.
+Rust reads `contractenvmetav0` from both WASMs. Soro targets protocol 30.
+Pinned SDK artifacts retain their original metadata, including protocol 28
+for Groth16, Privacy Pools and OpenZeppelin and 26 for the v1 upgrade companion.
+Both implementations run on the same protocol 30 host.
 Reading a journal requires Cargo. The reader runs the locked
 [Rust helper](paired_evidence.rs) once on the distinct typed values from
 the decoded observations. It uses the pinned host to convert XDR values,
@@ -231,11 +232,10 @@ check consistency. Only a successful paired execution measures work that
 leaves no visible change, including reads and rolled-back writes.
 
 [Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites,
-the Votes facade and the protocol-26 v1 companion. The v1 entry in
-`status.json` measures Soro at protocol 28. The Soroswap router trade uses
-a separate protocol-30 pair, pinned in [its checker](check_soroswap.py).
-Verify changes to these hashes against the production sources at the listed
-protocols. Strict upgrade scenarios must use the expected implementation
+and the Votes facade. The Soroswap router trade uses the production pair,
+pinned in [its checker](check_soroswap.py).
+Verify changes to these hashes against the production sources.
+Strict upgrade scenarios must use the expected implementation
 on each side of the upgrade, and every modular account trace must include
 its callback and the surrounding probe costs.
 The reader checks the first installation and subsequent code entries.
@@ -420,9 +420,8 @@ to check the six boundary runs and `python3 conformance/paired.py deposits
 target/deposits.jsonl` for the approved later deposit.
 
 For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
-for any inventory. It compiles Soro for the reference artifact's
-`contractenvmetav0` protocol (recording a gap if compilation at that protocol
-fails), compares raw WASM function signatures and full contract specs, probes
+for any inventory. It compiles Soro for protocol 30, compares raw WASM
+function signatures and full contract specs, probes
 pinned matching SDK linker markers on isolated hosts for identical failure,
 unchanged state and cost parity, then reports per-call costs even if metadata
 differs. Default-target deployments run through the host's
@@ -456,8 +455,8 @@ rent divided by twelve. Set `RUST_TEST_THREADS` to bound the comparison pool.
 
 ## Published interfaces
 
-CI compiles each port at the SDK artifact's `contractenvmetav0` protocol
-without fallback. It requires one stable interface version, compares exported
+CI compiles each port for protocol 30. It requires one stable interface
+version per module, compares exported
 WASM function names, parameters and results, and checks them against the
 published functions. It decodes **every** `contractspecv0` entry, ignoring
 only top-level entry order. Documentation, argument names, types, errors,
@@ -618,7 +617,7 @@ python3 conformance/check_soroswap.py
 ```
 
 Each run compares the full contract specs, raw function signatures,
-deployments and methods at the reference protocol. It also probes the
+deployments and methods on protocol 30. It also probes the
 undeclared `_` linker export on isolated hosts. Only the pinned library
 (SDK 22.0.3) and four other Soroswap builds (SDK 20.2.0) qualify for this
 check. Each operation must meet each inventory's resource limits. The
@@ -865,9 +864,7 @@ Other package-level tests, standalone fuzz targets and doctests are outside
 these inventories. Passing the replay does not establish ABI or behavioral
 equivalence for untested inputs.
 
-The default compiler target is protocol 30. Use `soro build FILE.soro --protocol 28`
-for the older SDK hosts used by OpenZeppelin v0.8.0, Privacy Pools and Groth16. The compiler
-checks imported host functions against the selected protocol.
+The compiler checks imported host functions against protocol 30.
 
 Privacy Pools uses the Soro BLS12-381 verifier in the replay. Its Poseidon
 matrices come from `soroban-poseidon` 28.0.0 (Apache-2.0). After fetching the

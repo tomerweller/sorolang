@@ -1,5 +1,3 @@
-protocol 28
-
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/multisig-smart-account/webauthn-verifier
 
 test "examples/multisig-smart-account/webauthn-verifier::package_webauthn::canonicalize_key_short_input_fails" {

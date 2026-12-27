@@ -1259,20 +1259,6 @@ fn eth_words_wrap_and_reject_truncated_input() {
 }
 
 #[test]
-fn older_targets_reject_newer_imports() {
-    let src = include_str!("../examples/soroban-examples/ml_dsa_account/ml_dsa_account.soro");
-    assert!(
-        soro::compile_for_protocol(src, 28)
-            .unwrap_err()
-            .contains("verify_sig_ml_dsa_65")
-    );
-    assert_eq!(
-        soro::compile_for_protocol(src, 30).unwrap(),
-        soro::compile(src).unwrap()
-    );
-}
-
-#[test]
 fn block_comments_preserve_literals_division_and_offsets() {
     let src = r#"/* 文 /* nested */ } */
 contract Demo {

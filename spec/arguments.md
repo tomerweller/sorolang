@@ -12,9 +12,8 @@ Validity is defined recursively:
   have the declared length. `Any` accepts any host value.
 * An option accepts void or a valid value of its inner type.
 * A named record uses symbol keys. Check every declared field against its
-  type. On protocol 28 and later, use Soroban sparse unpacking: omitted
-  fields yield void and unrecognized symbol keys are ignored. On earlier
-  protocols the key set must match exactly.
+  type. Use Soroban sparse unpacking: omitted
+  fields yield void and unrecognized symbol keys are ignored.
 * Tuples and positional structs require a vector of the declared length
   with valid values at each position.
 * A numeric enum accepts only its declared `u32` values. A symbolic enum
