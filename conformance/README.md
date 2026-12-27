@@ -759,12 +759,12 @@ select the first and last bits in each byte.
 
 The SDK replay is a separate check. It runs all 98 Pulse and Beam tests
 and 84 Governor workspace integration tests against Soro WASM, including
-the three WASM lifecycle tests. The replay uses the upstream SDK protocol
-(28 or 20); protocol 20 is a test-only compiler target. SDK 20 accumulates
-costs across transactions. The replay leaves all 16 tests with explicit
-budgets (64 jumps) alone. At the other 69 jump sites it starts a fresh
-default budget only if the ledger sequence increased. The adapter checks
-those counts and rejects helper-mediated jumps or budget changes.
+the three WASM lifecycle tests. The replay uses SDK 30 and host 30.0.1
+with separate test dependency locks. The original release builds retain
+their upstream locks. SDK 30 resets the meter per invocation. The Governor
+adapter checks all 16 tests with explicit budgets (64 jumps) and the other
+69 jump sites without changing budgets. It collects events after each
+invocation so intervening getters preserve the order expected by the tests.
 The workspaces also run
 35 oracle and 52 governance helper tests in Rust. Adjacent Soro fixtures
 exercise private logic such as mask boundaries, fixed-point division,
