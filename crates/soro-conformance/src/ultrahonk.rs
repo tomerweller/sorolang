@@ -98,7 +98,7 @@ impl Suite {
         assert_eq!(c.sha256, pins::sha256("ultrahonk_sdk30"));
         assert_eq!(wasm_protocol(&timing).unwrap(), 30);
         assert!(a.full <= c.full && a.core <= c.core);
-        let abi_error = abi::check("ultrahonk", &p, &timing, &c.sha256, work_root()).err();
+        let abi_error = abi::check_sdk30("ultrahonk", &p, &timing).err();
         let inventory = json!({
             "version": 1, "kind": "inventory", "suite": name,
             "full": [a.full, b.full], "core": [a.core, b.core], "sha256": [a.sha256, b.sha256],
@@ -199,6 +199,7 @@ impl<'a> Pair<'a> {
             && y.events == z.events
             && y.auth == z.auth
             && y.upgrade == z.upgrade
+            && y.exceeded == z.exceeded
             && y.success == z.success
             && y.outcome == z.outcome;
         let a = costs(x.resources.as_ref().unwrap());
@@ -279,10 +280,21 @@ impl<'a> Pair<'a> {
         } else {
             "EXACT"
         };
-        let timing_matches = same_behavior
-            && x.outcome == z.outcome
-            && x.success == z.success
-            && a.iter().zip(timing_costs).all(|(v, limit)| *v <= limit);
+        // Only the four fully authenticated original rejections can qualify.
+        // Require independent budget flags from the rebuilt host as well.
+        let timing_disposition = if !same_behavior
+            || disposition == "MISMATCH"
+            || x.exceeded != [false; 4]
+            || z.exceeded != [stock.is_some(), false, false, false]
+            || (z.cpu > STOCK_CPU) != stock.is_some()
+            || !a.iter().zip(timing_costs).all(|(v, limit)| *v <= limit)
+        {
+            "MISMATCH"
+        } else if stock.is_some() {
+            "APPROVED_DIFFERENCE"
+        } else {
+            "EXACT"
+        };
         let record = json!({
             "version": 1, "kind": "call",
             "suite": suite.name, "case": label, "operation": x.name, "ordinal": suite.ordinal,
@@ -293,11 +305,11 @@ impl<'a> Pair<'a> {
             "reference": {"sha256": pins::sha256("ultrahonk_reference"), "expected": outcome(reference_expected), "actual": outcome(&y.outcome),
                           "success": y.success, "costs": b},
             "sdk30": {"sha256": pins::sha256("ultrahonk_sdk30"), "matches_original": same_behavior,
-                      "disposition": if timing_matches { "EXACT" } else { "MISMATCH" },
+                      "disposition": timing_disposition, "exceeded": z.exceeded,
                       "actual": outcome(&z.outcome), "success": z.success, "costs": timing_costs},
         });
         writeln!(suite.file, "{record}").unwrap();
-        if disposition == "MISMATCH" || !timing_matches {
+        if timing_disposition == "MISMATCH" {
             suite.gaps.push(record.to_string());
         }
     }

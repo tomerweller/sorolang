@@ -157,7 +157,7 @@ impl Audit {
             assert_eq!(hash, pins[i]);
             assert_eq!(wasm_protocol(wasm).unwrap(), if i < 2 { 28 } else { 30 });
             if i == TIMING {
-                abi::check("oz_upgrade", &audit.program, wasm, pins[i], root).unwrap();
+                abi::check_sdk30("oz_upgrade", &audit.program, wasm).unwrap();
                 continue;
             }
             audit.evidence.borrow_mut().modules.push((ROLES[i], hash));

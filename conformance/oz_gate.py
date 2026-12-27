@@ -16,6 +16,11 @@ import oz_stock_controls
 import oz_upgrade as oz
 from paired import decode, unique
 
+# Independently reviewed complete stock journals, including all physical
+# ledger references, diagnostics, child frames and all recovery getters.
+STOCK_ORIGINAL = "ce006b7352035f78e2c56cae523266957642a1d8a465e24a1171cfee3eace490"
+STOCK_SDK30 = "760d3458dcdc65aa767c878ae6262eb13d881357b41e3da57d92783bd3e7af19"
+
 INVENTORY = {
     "registry_stock_depths": (40, 8),
     "registry_vectors": (36, 9),
@@ -60,14 +65,17 @@ def timing_rows(folder, suite):
     oz.require_regular(path)
     oz.require_regular(seal)
     with path.open("rb") as f:
-        oz.check(file_digest(f, "sha256").hexdigest() == seal.read_text(), f"{suite}: SDK30 seal")
+        digest = file_digest(f, "sha256").hexdigest()
+        oz.check(digest == seal.read_text(), f"{suite}: SDK30 seal")
+        if suite == "registry_stock_depths":
+            oz.check(digest == STOCK_SDK30, "unreviewed SDK30 stock journal")
         f.seek(0)
         for line in f:
             yield json.loads(line, object_pairs_hook=unique)
 
 
 def check_timing(row, observation, label, gaps):
-    """Check the rebuilt Rust contract independently of all original approvals."""
+    """Require the rebuilt Rust contract to reproduce the original Rust behavior."""
     ref, candidate = row["roles"][1:]
     timing = observation["role"]
     pin = oz.SHA256["oz_verifier_sdk30"]
@@ -92,10 +100,23 @@ def check_timing(row, observation, label, gaps):
     # The Rust journal compares the full physical ledgers, including TTLs,
     # after projecting only the verified registry executable and its code.
     for field in ("ledger", "target", "method", "args", "verify", "deployment", "upgrade",
-                  "success", "outcome", "events", "exceeded"):
+                  "success", "outcome", "result", "events", "exceeded"):
         if timing[field] != ref[field]:
             gaps.append(f"{label}: original vs SDK30 {field}")
-    if candidate["outcome"] != timing["outcome"] or candidate["success"] != timing["success"]:
+    # inspect() authenticates both full stock journals and runs the original
+    # fixture oracle before comparing any of these observations.
+    if row["suite"] == "registry_stock_depths" and row["ordinal"] in oz_stock.APPROVED:
+        oz.check(timing["method"] == "verify_proof" and timing["verify"]["circuit"] == 0
+                 and timing["diagnostics"] == ref["diagnostics"]
+                 and timing["before"] == timing["after"] and not timing["frames"]
+                 and timing["auth"] == timing["events"] == []
+                 and timing["success"] is ref["success"] is False
+                 and timing["outcome"] == ref["outcome"] == oz_stock.BUDGET.hex()
+                 and timing["exceeded"] == [True, False, False, False]
+                 and timing["costs"][0] > 100_000_000 and 0 < timing["costs"][1] <= 40 << 20
+                 and candidate["success"] is True and candidate["outcome"] == oz_stock.FALSE.hex(),
+                 f"{label}: unreviewed SDK30 rejection")
+    elif candidate["outcome"] != timing["outcome"] or candidate["success"] != timing["success"]:
         gaps.append(f"{label}: Soro vs SDK30 outcome {candidate['result']} vs {timing['result']}")
     for j, (a, b) in enumerate(zip(ref["frames"], timing["frames"], strict=True)):
         if {**a, "costs": b["costs"]} != b:
@@ -104,13 +125,17 @@ def check_timing(row, observation, label, gaps):
 
 
 def timing_controls(row, observation):
-    """A substituted module or changed observation cannot inherit the original decision."""
+    """A substituted module or changed observation must fail the reviewed decision."""
     original = row["roles"][1]
     timing = observation["role"]
     for edit in (dict(protocol=28), dict(ordinal=True), dict(sdk="28.0.0"),
                  dict(role=original), dict(role=timing | {"registry": original["registry"]}),
                  dict(role=timing | {"implementation": original["implementation"]}),
                  dict(role=timing | {"args": "00"}), dict(role=timing | {"events": ["00"]}),
+                 dict(role=timing | {"diagnostics": timing["diagnostics"][:-1]}),
+                 dict(role=timing | {"after": []}), dict(role=timing | {"success": True}),
+                 dict(role=timing | {"exceeded": [True, True, False, False]}),
+                 dict(role=timing | {"costs": [100_000_000, *timing["costs"][1:]]}),
                  dict(role=timing | {"outcome": row["roles"][2]["outcome"]})):
         gaps = []
         try:
@@ -129,6 +154,7 @@ def inspect(folder, suite, report):
     with path.open("rb") as f:
         oz.check(file_digest(f, "sha256").hexdigest() == seal, f"{suite}: journal seal")
     if suite == "registry_stock_depths":
+        oz.check(seal == STOCK_ORIGINAL, "unreviewed original stock journal")
         oz_stock_controls.controls(path, seal)
     if suite.startswith("oz_") and suite.endswith("_integration"):
         rows = [json.loads(line) for line in path.read_bytes().splitlines()]
@@ -187,7 +213,10 @@ def inspect(folder, suite, report):
                 oz.check(len(costs) == 16 and costs[0] > 0, f"{label}: malformed SDK30 costs")
                 higher = [k for k, (x, y) in enumerate(zip(candidate["costs"], costs, strict=True)) if x > y]
                 if higher:
-                    gaps.append(f"{label} frame {j}: Soro exceeds SDK30 dimensions {higher}")
+                    excess = {k: (candidate["costs"][k], costs[k]) for k in higher}
+                    frame = f"child {j-1}" if j else "root"
+                    gaps.append(f"{label} {frame} {ref['method']}: Soro exceeds SDK30 "
+                                f"dimensions {excess} (Soro, SDK30)")
                 oz.check(all(len(v) == 16 and v[0] > 0 and all(type(x) is int for x in v)
                              for v in vectors), f"{label}: malformed costs")
                 child = transfer and j == 3
@@ -198,7 +227,12 @@ def inspect(folder, suite, report):
                     oz.check(all(x <= y for x, y in zip(candidate["costs"], ref["costs"])),
                              f"{label} frame {j}: cost regression")
                 disposition = "APPROVED_DIFFERENCE" if child or (dual and j == 0) else "EXACT"
-                timing_disposition = "MISMATCH" if higher or (not j and not behavior_matches) else "EXACT"
+                timing_disposition = "EXACT"
+                if higher or (not j and not behavior_matches):
+                    timing_disposition = "MISMATCH"
+                elif dual and not j:
+                    timing_disposition = "APPROVED_DIFFERENCE"
+                counts["sdk30_" + timing_disposition] += 1
                 counts[disposition] += 1
                 counts["children" if j else "roots"] += 1
                 print(json.dumps(dict(suite=suite, ordinal=n, label=row["label"],
@@ -221,9 +255,14 @@ def validate(folder, report):
         summary, history[suite], findings = inspect(folder, suite, report)
         counts.update(summary)
         gaps.extend(findings)
-    oz.check(counts == {"roots": 1021, "children": 107, "EXACT": 1123, "APPROVED_DIFFERENCE": 5},
+    original = {k: v for k, v in counts.items() if not k.startswith("sdk30_")}
+    oz.check(original == {"roots": 1021, "children": 107, "EXACT": 1123, "APPROVED_DIFFERENCE": 5},
              f"unexpected registry totals: {counts}")
-    print("Canonical:", dict(counts))
+    print("Canonical:", original)
+    print("SDK30:", {k[6:]: v for k, v in counts.items() if k.startswith("sdk30_")})
+    if not gaps:
+        oz.check(counts["sdk30_EXACT"] == 1124 and counts["sdk30_APPROVED_DIFFERENCE"] == 4,
+                 "unexpected SDK30 totals")
     return history, gaps
 
 

@@ -27,6 +27,14 @@ STOCK = [
     "log=27/public=0/offset=1", "log=28/public=0/offset=1",
     "log=28/public=0/offset=268435456", "log=28/public=128/offset=1",
 ]
+# One-based round-limit ordinal -> reviewed SDK 30 CPU, memory and fee.
+# The remaining fields are the same two reads and zero writes/rent.
+SDK30_STOCK = {
+    15: (100_694_382, 4_405_964, 70_487),
+    19: (102_481_725, 4_474_033, 71_738),
+    23: (102_503_697, 4_474_642, 71_753),
+    27: (100_489_297, 5_010_997, 70_343),
+}
 
 
 def check_original(name, journal):
@@ -94,9 +102,9 @@ def check(name, journal):
     original = [{k: v for k, v in row.items() if k != "sdk30"} for row in journal[:-1]]
     check_original(name, [*original, *journal[-1:]])
     metadata = journal[0].get("sdk30")
-    require(type(metadata) is dict and metadata == dict(
-        core=20_828, full=22_276, protocol=30, sdk="30.0.0", sha256=SDK30,
-        abi_error=metadata.get("abi_error")), f"{name}: SDK30 inventory")
+    require(type(metadata) is dict and all(type(metadata.get(k)) is int for k in ("core", "full", "protocol"))
+            and metadata == dict(core=20_828, full=22_276, protocol=30, sdk="30.0.0", sha256=SDK30,
+                                 abi_error=metadata.get("abi_error")), f"{name}: SDK30 inventory")
     gaps = []
     if metadata["abi_error"] is not None:
         gaps.append(f"{name}: SDK30 ABI: {metadata['abi_error']}")
@@ -104,7 +112,7 @@ def check(name, journal):
         where = f"{name} #{row['ordinal']}/{row['case']}"
         timing = row.get("sdk30")
         require(type(timing) is dict and timing.keys() == {
-            "sha256", "actual", "success", "costs", "matches_original", "disposition"}
+            "sha256", "actual", "success", "costs", "matches_original", "disposition", "exceeded"}
             and timing["sha256"] == SDK30, f"{where}: SDK30 identity")
         ref, soro = row["reference"], row["soro"]
         require(timing["matches_original"] is True and timing["success"] is ref["success"]
@@ -113,13 +121,26 @@ def check(name, journal):
         require(len(costs) == 16 and costs[0] > 0 and 0 < costs[1] <= 40 * 1024**2
                 and (costs[0] > 100_000_000) == (timing["actual"] == "Error(Budget(ExceededLimit))"),
                 f"{where}: SDK30 costs")
-        if soro["actual"] != timing["actual"]:
+        approved = name == "nethermind_round_limits" and row["ordinal"] in SDK30_STOCK
+        require(decode(list[bool], timing["exceeded"]) == [approved, False, False, False],
+                f"{where}: SDK30 limit flags")
+        if approved:
+            cpu, memory, fee = SDK30_STOCK[row["ordinal"]]
+            require(row["disposition"] == "APPROVED_DIFFERENCE"
+                    and row["operation"] == "verify_proof" and row["case"] in STOCK
+                    and timing["actual"] == "Error(Budget(ExceededLimit))"
+                    and soro["actual"] == "Error(Contract(4))"
+                    and costs == [cpu, memory, 0, 2, *([0] * 8), fee, 0, 0, 0],
+                    f"{where}: unreviewed SDK30 rejection")
+        elif soro["actual"] != timing["actual"]:
             gaps.append(f"{where}: Soro {soro['actual']} vs SDK30 {timing['actual']}")
         higher = [i for i, (a, b) in enumerate(zip(soro["costs"], costs)) if a > b]
         if higher:
             gaps.append(f"{where}: Soro exceeds SDK30 dimensions {higher}")
-        matches = not higher and soro["actual"] == timing["actual"]
-        require(timing["disposition"] == ("EXACT" if matches else "MISMATCH"),
+        expected = "APPROVED_DIFFERENCE" if approved else "EXACT"
+        if higher or (not approved and soro["actual"] != timing["actual"]):
+            expected = "MISMATCH"
+        require(timing["disposition"] == expected,
                 f"{where}: wrong SDK30 disposition")
     return gaps
 
@@ -160,7 +181,9 @@ def negative_controls(name, journal):
         (("soro", "actual"), "Error(Contract(3))"), (("reference", "actual"), "Error(Contract(4))"),
         (("reference", "costs", 0), 100_000_000), (("soro", "costs", 0), 100_000_001),
         (("sdk30", "sha256"), WASM), (("sdk30", "matches_original"), False),
-        (("sdk30", "disposition"), "APPROVED_DIFFERENCE"),
+        (("sdk30", "disposition"), "EXACT"), (("sdk30", "success"), True),
+        (("sdk30", "exceeded", 0), False), (("sdk30", "exceeded", 1), True),
+        (("sdk30", "exceeded", 2), 0),
         (("sdk30", "actual"), "Error(Contract(4))"), (("sdk30", "costs", 0), 100_000_000),
         (("soro", "costs", 12), 1_000_000), (("soro", "costs", 3), False), (("effects_match",), False),
         (("rollback_checked",), False), (("disposition",), "EXACT"),
@@ -172,6 +195,12 @@ def negative_controls(name, journal):
             obj = obj[field]
         obj[path[-1]] = value
         reject(rows)
+    for i in SDK30_STOCK:
+        for k, value in enumerate(journal[i]["sdk30"]["costs"]):
+            rows = journal.copy()
+            rows[i] = deepcopy(rows[i])
+            rows[i]["sdk30"]["costs"][k] = value + 1
+            reject(rows)
 
 
 if __name__ == "__main__":
@@ -185,3 +214,4 @@ if __name__ == "__main__":
     print("Original UltraKeccak: 97 EXACT, 4 APPROVED_DIFFERENCE; negative controls passed")
     if gaps:
         sys.exit("SDK30 mismatches:\n" + "\n".join(gaps))
+    print("SDK30 UltraKeccak: 97 EXACT, 4 APPROVED_DIFFERENCE; negative controls passed")
