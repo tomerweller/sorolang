@@ -184,7 +184,16 @@ fn trade_pair(
 #[ignore = "requires conformance/amm.py"]
 fn soroswap_round_trip() {
     let mut children = vec![];
-    for inventory in ["reference", "first", "second"] {
+    for (inventory, original) in [
+        ("reference", "upstream"),
+        ("first", "upstream-first"),
+        ("second", "upstream-second"),
+    ] {
+        compare_trades(
+            "soroswap",
+            original,
+            [false, true].map(|rust| soroswap(rust, original, &mut vec![])),
+        );
         compare_trades(
             "soroswap",
             inventory,
@@ -328,7 +337,7 @@ fn compare_trades(suite: &str, inventory: &str, [mut s, mut r]: [Vec<Trace>; 2])
     }
 }
 
-fn aquarius(rust: bool) -> Vec<Trace> {
+fn aquarius(rust: bool, inventory: &str) -> Vec<Trace> {
     let e = env();
     // The audit fork's two-pool strict-receive transaction exceeds the
     // test host's default resource limits. Compare the full trace on both.
@@ -336,7 +345,7 @@ fn aquarius(rust: bool) -> Vec<Trace> {
     e.mock_all_auths();
     let code = |case, name| {
         if rust {
-            reference(&format!("aquarius_{case}"))
+            inventory_wasm(&format!("aquarius_{case}"), inventory)
         } else {
             example(&format!("aquarius/{name}.soro"))
         }
@@ -474,7 +483,13 @@ fn aquarius(rust: bool) -> Vec<Trace> {
 #[test]
 #[ignore = "requires conformance/amm.py"]
 fn aquarius_round_trip() {
-    compare_trades("aquarius", "reference", [false, true].map(aquarius));
+    for inventory in ["upstream", "reference"] {
+        compare_trades(
+            "aquarius",
+            inventory,
+            [false, true].map(|rust| aquarius(rust, inventory)),
+        );
+    }
 }
 
 fn example(file: &str) -> Vec<u8> {
@@ -678,13 +693,16 @@ fn aquarius_permissions() {
     assert_eq!(rows.len(), 8);
     parallel(rows.len(), |i| {
         let (case, file) = rows[i];
-        let [s, r] = [example(file), reference(case)].map(|wasm| permissions(case, &wasm));
-        assert_eq!(s.len(), r.len());
-        for (n, (a, b)) in s.iter().zip(&r).enumerate() {
-            assert_eq!(a.result, b.result, "{case} #{n}");
-            assert_eq!(a.ledger, b.ledger, "{case} #{n}");
-            assert_eq!(a.auth, b.auth, "{case} #{n}");
-            assert_eq!(a.events, b.events, "{case} #{n}");
+        let s = permissions(case, &example(file));
+        for inventory in ["upstream", "reference"] {
+            let r = permissions(case, &inventory_wasm(case, inventory));
+            assert_eq!(s.len(), r.len());
+            for (n, (a, b)) in s.iter().zip(&r).enumerate() {
+                assert_eq!(a.result, b.result, "{case} #{n}");
+                assert_eq!(a.ledger, b.ledger, "{case} #{n}");
+                assert_eq!(a.auth, b.auth, "{case} #{n}");
+                assert_eq!(a.events, b.events, "{case} #{n}");
+            }
         }
     });
 }

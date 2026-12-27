@@ -20,7 +20,8 @@ fn compare(case: &str, a: &Interface, b: &Interface) -> Result<()> {
 
 fn audit(case: &str, path: &Path, wasm: &str) -> String {
     let sdk = std::fs::read(wasm).unwrap_or_else(|e| panic!("{wasm}: {e}"));
-    let protocol = sdk_protocol(case, &sdk).unwrap();
+    let protocol = wasm_protocol(&sdk).unwrap();
+    assert_eq!(protocol, 30, "{case}");
     let soro = program(path);
     if case == "deep_contract_auth" {
         // Each split example must implement exactly its own method. None
@@ -53,8 +54,11 @@ fn audit(case: &str, path: &Path, wasm: &str) -> String {
         }
     }
     let hash = sha256(&sdk);
-    crate::children::oz_upgrade::check_pair(case, &hash, &soro.wasm);
-    match check(case, &soro, &sdk, &hash, path.parent().unwrap()) {
+    let original = upstream_wasm(case, "reference", &sdk);
+    let digest = sha256(&original);
+    crate::children::oz_upgrade::check_pair(case, &digest, &soro.wasm);
+    let verified = check(case, &soro, &original, &digest, path.parent().unwrap());
+    match verified.and_then(|_| check_sdk30(case, &soro, &sdk)) {
         Ok(()) => String::new(),
         Err(diff) => format!(
             "UNRESOLVED {case} {} sdk_protocol={protocol} sdk={hash}\n{diff}\n\n",

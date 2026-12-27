@@ -59,19 +59,8 @@ def revision(suite, case):
     return PINS[project][1]
 
 
-def sdk_protocol(case):
-    """Interface versions of the original SDK modules, independent of the ledger."""
-    if case == "pagebook":
-        return 27
-    if case == "soroswap_library" or case.startswith("aquarius_"):
-        return 22
-    if case.startswith(("governor_", "soroswap_")):
-        return 20
-    if case == V1:
-        return 26
-    if case.startswith(("examples/", "groth16_verifier/", "privacy-pools/", "reflector_")) or case == VOTES:
-        return 28
-    return 30
+def sdk_hashes(directory, project):
+    return unique((case, hashes) for case, *hashes in rows(directory / f"{project}-sdk30.txt"))
 
 
 def check_artifacts(inventory, root, native_artifacts, fixtures):
@@ -87,6 +76,12 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
         return json.loads((directory / "status.json").read_text(), object_pairs_hook=unique)["artifacts"]
 
     markers = cache(marker_hashes)
+    rebuilt = cache(sdk_hashes)
+
+    @cache
+    def originals(suite):
+        return unique(rows(directory / f"{suite}-upstream.txt"))
+
     soro = cache(soro_hashes)
     # CPU-only runs install the same Soro fixture on both hosts. These
     # dependencies have artifact pins but no module in the run inventory.
@@ -100,7 +95,7 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
         project = case.partition("_")[0]
         if module.revision != revision(module.suite, module.case):
             raise ValueError(f"wrong reference revision: {case}")
-        if role.protocol != 30 or role.sdk_protocol != sdk_protocol(case):
+        if role.protocol != 30 or role.sdk_protocol != 30:
             raise ValueError(f"protocol mismatch: {case}")
         if profile and project != "soroswap":
             raise ValueError(f"unexpected profile: {case}")
@@ -108,13 +103,21 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
             pair = native().get(case, {}).get("sha256")
             if pair != [[role.soro], role.sdk]:
                 raise ValueError(f"wrong native module hashes: {case}")
+            if case.startswith(("examples/", "groth16_verifier/", "privacy-pools/")):
+                if (originals(module.suite).get(case) != role.upstream
+                        or rebuilt(directory, module.suite).get(case) != [role.sdk]):
+                    raise ValueError(f"wrong rebuilt module hashes: {case}")
+            elif role.upstream != role.sdk:
+                raise ValueError(f"wrong upstream hash: {case}")
             continue
         elif case == "pagebook":
             wasm = root / "target/reference/matched/pagebook/reference.wasm"
-            if role.sdk != sha256(wasm.read_bytes()).hexdigest():
+            if (role.sdk != sha256(wasm.read_bytes()).hexdigest()
+                    or role.upstream != sha256(wasm.with_name("upstream.wasm").read_bytes()).hexdigest()):
                 raise ValueError("wrong PageBook reference hash")
             continue
         elif case == VOTES:
+            project = "oz"
             sdk = (directory / "votes.sha256").read_text().strip()
         elif case in REFLECTOR:
             sdk = REFLECTOR[case]
@@ -125,5 +128,7 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
             sdk = pins[case][profile]
         else:
             raise ValueError(f"unknown paired artifact: {case}")
-        if sdk != role.sdk or soro(directory).get(case) != role.soro:
+        hashes = rebuilt(directory, project).get(case, [])
+        if (len(hashes) != (3 if project == "soroswap" else 1) or hashes[profile] != role.sdk
+                or sdk != role.upstream or soro(directory).get(case) != role.soro):
             raise ValueError(f"wrong module hashes or protocol: {case}")

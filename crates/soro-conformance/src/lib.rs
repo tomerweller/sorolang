@@ -919,8 +919,8 @@ fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
 // This is the interface of the pinned reference, never a compiler or ledger
 // setting. In particular the host dispatches constructors using this metadata.
 #[cfg(test)]
-fn sdk_protocol(case: &str, wasm: &[u8]) -> Result<u32> {
-    let expected = match case {
+fn upstream_protocol(case: &str) -> u32 {
+    match case {
         "examples/upgradeable/v1" => 26,
         "pagebook" => 27,
         "soroswap_library" => 22,
@@ -939,7 +939,12 @@ fn sdk_protocol(case: &str, wasm: &[u8]) -> Result<u32> {
             28
         }
         _ => 30,
-    };
+    }
+}
+
+#[cfg(test)]
+fn sdk_protocol(case: &str, wasm: &[u8]) -> Result<u32> {
+    let expected = upstream_protocol(case);
     let actual = wasm_protocol(wasm)?;
     if actual != expected {
         return Err(format!(
@@ -947,6 +952,45 @@ fn sdk_protocol(case: &str, wasm: &[u8]) -> Result<u32> {
         ));
     }
     Ok(actual)
+}
+
+#[cfg(test)]
+fn upstream_wasm(case: &str, profile: &str, sdk: &[u8]) -> Vec<u8> {
+    assert_eq!(wasm_protocol(sdk), Ok(30), "{case}/{profile}");
+    if upstream_protocol(case) == 30 {
+        return sdk.to_vec();
+    }
+    let file = match profile {
+        "reference" => "upstream.wasm".into(),
+        "first" | "second" => format!("upstream-{profile}.wasm"),
+        _ => panic!("unknown profile {profile}"),
+    };
+    let path = if let Some(name) = case.strip_prefix("blend/") {
+        repo_path(format!("target/reference/blend_release_{name}.wasm"))
+    } else {
+        repo_path("target/reference/matched").join(case).join(file)
+    };
+    let wasm = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    sdk_protocol(case, &wasm).unwrap();
+    wasm
+}
+
+#[cfg(test)]
+fn check_rebuild(case: &str, name: &str, original: &[Call], rebuilt: &[Call]) {
+    assert_eq!(
+        original.len(),
+        rebuilt.len(),
+        "{case} {name}: SDK trace length"
+    );
+    for (i, (a, b)) in original.iter().zip(rebuilt).enumerate() {
+        let mut inputs = a.inputs.clone();
+        if name == "upgrade" && a.name == "upgrade" {
+            // check_chain verified the physical arguments before pairing.
+            inputs.args.clone_from(&b.inputs.args);
+        }
+        assert_eq!(inputs, b.inputs, "{case} {name} #{i}: SDK inputs");
+        assert_effects(case, name, i, a, b);
+    }
 }
 
 #[test]
@@ -1032,6 +1076,24 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
         y.name,
         format_scvals(&y.args)
     );
+}
+
+#[cfg(test)]
+fn verify_decision(original: Comparison, mut rebuilt: Comparison) -> Comparison {
+    assert_eq!(original.0.len(), rebuilt.0.len());
+    rebuilt.2.extend(original.2);
+    for (old, new) in original.0.iter().zip(&mut rebuilt.0) {
+        assert_eq!(old.sdk, new.sdk, "{} {}", old.case, old.method);
+        assert_eq!(old.soro, new.soro);
+        if old.disposition == Disposition::ApprovedDifference {
+            new.disposition = Disposition::Mismatch;
+            rebuilt.2.push(format!(
+                "{} {}: SDK 30 budget difference requires review for {}: {:?}",
+                new.case, new.method, new.implementations[1], new.costs
+            ));
+        }
+    }
+    rebuilt
 }
 
 #[cfg(test)]
@@ -1239,8 +1301,7 @@ fn compare_inventory(
                 "target/reference/matched/{case}/{profile}.wasm"
             )))
             .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
-            let reference_protocol = sdk_protocol(case, &rust)
-                .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
+            let upstream = upstream_wasm(case, profile, &rust);
             let soro = match compile_contract(contract) {
                 Ok(soro) => soro,
                 Err(error) => {
@@ -1259,13 +1320,15 @@ fn compare_inventory(
             }
             let case_idx = prepared.len();
             let hash = abi::sha256(&rust);
-            children::oz_upgrade::check_pair(case, &hash, &soro.wasm);
+            let original = abi::sha256(&upstream);
+            children::oz_upgrade::check_pair(case, &original, &soro.wasm);
             let mut module = evidence::Module {
                 suite: (*inventory).into(),
                 case: (*case).into(),
                 revision: evidence::revision(inventory, case),
                 protocol,
-                sdk_protocol: reference_protocol,
+                sdk_protocol: 30,
+                upstream: original.clone(),
                 soro: abi::sha256(&soro.wasm),
                 sdk: hash.clone(),
                 full: None,
@@ -1288,9 +1351,14 @@ fn compare_inventory(
                 }
             }
             if strict {
-                match abi::check_inventory(case, &soro, &rust, &hash, root, profile) {
+                match abi::check_inventory(case, &soro, &upstream, &original, root, profile) {
                     Ok(linker) => module.linker = linker,
                     Err(message) => gaps.push(format!("{case}: {message}")),
+                }
+                if upstream != rust
+                    && let Err(e) = abi::check_sdk30(case, &soro, &rust)
+                {
+                    gaps.push(format!("{case}: {e}"));
                 }
             }
             let prefix = format!("{case}::");
@@ -1316,6 +1384,7 @@ fn compare_inventory(
                 root.to_path_buf(),
                 soro,
                 rust,
+                upstream,
                 package,
                 upgrade,
             ));
@@ -1371,17 +1440,17 @@ fn compare_inventory(
         .min(work.len().max(1));
     let run = |idx: usize| {
         let (case_idx, name, checks) = &work[idx];
-        let (case, root, soro, rust, package, upgrade) = &prepared[*case_idx];
+        let (case, root, soro, rust, upstream, package, upgrade) = &prepared[*case_idx];
         let package = package.as_ref().filter(|p| p.applies(name));
-        let (case, soro, rust) = match package {
-            Some(p) => (roles::VOTES, &p.soro, &p.sdk),
-            None => (case.as_str(), soro, rust),
+        let (case, soro, rust, upstream) = match package {
+            Some(p) => (roles::VOTES, &p.soro, &p.sdk, &p.upstream),
+            None => (case.as_str(), soro, rust, upstream),
         };
         if liquidity::applies(case, name) {
-            return liquidity::compare(soro, rust, root, checks, strict);
+            return liquidity::compare(soro, upstream, rust, root, checks, strict);
         }
         if deposits::applies(case, name) {
-            return deposits::compare(soro, rust, root, checks, strict);
+            return deposits::compare(soro, upstream, rust, root, checks, strict);
         }
         let run = |wasm: &[u8]| {
             if strict && case == "modular_account" {
@@ -1395,11 +1464,16 @@ fn compare_inventory(
                 .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
         } else if let Some(upgrade) = upgrade {
             upgrade
-                .run(case, root, checks, soro, rust)
+                .run(case, root, checks, soro, rust, upstream)
                 .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
         } else {
             let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
             let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
+            if rust != upstream {
+                let original =
+                    run(upstream).unwrap_or_else(|e| panic!("upstream {case} {name}: {e}"));
+                check_rebuild(case, name, &original, &b);
+            }
             (a, b)
         };
         if let Some(p) = package {

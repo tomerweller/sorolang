@@ -210,13 +210,25 @@ the Votes facade and the v1-to-v2 upgrade; strict runs require these traces.
 `status.py` checks the native hashes against the rebuilt replay artifacts.
 The [artifact checker](paired_artifacts.py) uses [published hashes](status.json)
 for standalone native, strict and supplemental Stellar and OpenZeppelin runs.
-It checks the Votes SDK facade against `votes.sha256`, the AMM and Governor
-SDKs against their marker manifests by profile, and Pulse and Beam against
-their pinned release hashes. PageBook uses the supplied SDK file.
-Rust reads `contractenvmetav0` from both WASMs. Soro targets protocol 30.
-Pinned SDK artifacts retain their original metadata, including protocol 28
-for Groth16, Privacy Pools and OpenZeppelin and 26 for the v1 upgrade companion.
-Both implementations run on the same protocol 30 host.
+For every measured pair, Rust reads `contractenvmetav0` and requires protocol
+30 on both sides. The ledger uses host 30.0.1. When the pinned Rust source
+targets an older protocol, the builder also retains its original release in
+`upstream.wasm` and compiles a second copy with SDK 30.0.0 in `reference.wasm`.
+The journal records the original digest as `upstream` and the measured digest
+as `sdk`. They coincide for contracts already built with SDK 30.
+
+The paired runner replays the same scenarios on the original release and
+the rebuild, including failures, upgrades, authorization, events, storage
+and expiry. A behavioral mismatch fails the comparison. Strict checks
+also compare the published specs. SDK 30 can remove storage-only types
+and add event declarations. These differences remain failures even when
+all calls agree. A reviewed budget difference for an older SDK hash needs
+fresh review before it can pass for the rebuild.
+
+The original Votes digest lives in `votes.sha256`. Marker manifests pin the
+original AMM and Governor modules by profile. Pulse and Beam use pinned
+release hashes. The `*-sdk30.txt` manifests identify the rebuilds.
+PageBook checks both supplied files.
 Reading a journal requires Cargo. The reader runs the locked
 [Rust helper](paired_evidence.rs) once on the distinct typed values from
 the decoded observations. It uses the pinned host to convert XDR values,
@@ -500,7 +512,7 @@ never read them. Independent CI steps keep snapshot, stock and verifier
 checks running even when an interface comparison fails.
 
 Blend uses the same strict linker probes as the pinned AMM and Governor
-builds. The [three release digests](blend-markers.txt) bind each case to
+builds. The [three release digests](blend-release.txt) bind each case to
 SDK 22.0.7. Both modules must export the same undeclared `_ () -> ()`
 with the exact local no-op body. The probe deploys each on an isolated host
 with identical typed arguments, including a shared uploaded pool hash for
@@ -508,6 +520,8 @@ the factory and a nonempty backstop drop list. Only the pool constructor
 uses recording authorization. With enforcing authorization restored, `_`
 must fail identically without effects or a higher cost in any dimension.
 Missing or mismatched markers, unrecognized builds and spec differences fail.
+The [SDK 30 rebuilds](blend-markers.txt) use a global for `_`. Only the
+original releases have a callable linker probe.
 
 The matched test also uses the split A/B/C modules and numbered Swap as
 negative controls. It checks each split method against its SDK entry and
@@ -603,8 +617,10 @@ The builder maps Cargo home to the original `/home/weller/.cargo` prefix
 at compile time for this crate only. The fixed identities reproduce the SHA-256 values of the original cache
 (`legacy`) and two independent builds (`first` and `second`). No WASM is
 rewritten. The builder verifies each lockfile, SDK version and all fifteen
-digests, including on cache hits. The three outputs in each case directory
-are `reference.wasm` (legacy), `first.wasm` and `second.wasm`.
+digests, including on cache hits. Each directory holds the three original
+builds (`upstream.wasm`, `upstream-first.wasm`, `upstream-second.wasm`)
+and the [SDK 30 builds](soroswap-sdk30.txt) used for costs
+(`reference.wasm`, `first.wasm`, `second.wasm`).
 
 Run all three Soroswap inventories with the same strict checks as CI:
 
@@ -696,7 +712,7 @@ trees, upgrades, child storage, durability and expiry. Dependencies are held
 fixed. The first counter in each vector gives the CPU count. These
 reference builds are separate from the optimized Stellar benchmark series.
 
-The Governor references use `soroban-sdk` 20.5.0, which exports a linker
+The original Governor releases use `soroban-sdk` 20.5.0, which exports a linker
 function named `_` without listing it in `contractspecv0`. Its empty
 `() -> ()` body is not a Soroban method. The [marker inventory](sdk20-markers.txt)
 records the upstream revision, SDK version and exact WASM SHA-256 for each

@@ -7,6 +7,7 @@ pub(super) struct Upgrade {
     role: &'static str,
     dependency: Program,
     sdk: Vec<u8>,
+    upstream: Vec<u8>,
     initial_path: Option<&'static str>,
     target_path: &'static str,
 }
@@ -41,7 +42,14 @@ impl Upgrade {
         if let Err(message) = abi::check(role, &dependency, &sdk, &hash, root) {
             gaps.push(format!("{role}: {message}"));
         }
+        let upstream = upstream_wasm(role, "reference", &sdk);
+        if upstream != sdk
+            && let Err(e) = abi::check(role, &dependency, &upstream, &abi::sha256(&upstream), root)
+        {
+            gaps.push(format!("{role} upstream: {e}"));
+        }
         Some(Self {
+            upstream,
             role,
             dependency,
             sdk,
@@ -61,6 +69,7 @@ impl Upgrade {
         checks: &[Expr],
         soro: &Program,
         rust: &[u8],
+        upstream: &[u8],
     ) -> Result<(Vec<Call>, Vec<Call>)> {
         let order = |primary, dependency| {
             if self.initial_path.is_some() {
@@ -90,6 +99,12 @@ impl Upgrade {
         assert_ne!(destination, sdk_destination);
         check_chain(&mut a, digest(start), &destination, &destination)?;
         check_chain(&mut b, digest(sdk_start), &sdk_destination, &destination)?;
+        if upstream != rust || self.sdk != self.upstream {
+            let (first, last) = order(upstream, self.upstream.as_slice());
+            let mut original = run(first, last)?;
+            check_chain(&mut original, digest(first), &digest(last), &destination)?;
+            check_rebuild(case, "upgrade", &original, &b);
+        }
         Ok((a, b))
     }
 }
@@ -125,6 +140,9 @@ fn check_chain(
             }
         }
         if call.name == "upgrade" {
+            if call.inputs.args != xdr(&vector(call.args.clone())?) {
+                return Err("wrong physical upgrade arguments".into());
+            }
             pair_argument(&mut call.args, destination, paired)?;
             for (_, inv) in &mut call.auth {
                 if let SorobanAuthorizedFunction::ContractFn(f) = &mut inv.function

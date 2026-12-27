@@ -237,7 +237,7 @@ jobs:
           path: &stellar-paths |
             target/reference/*.wasm
             target/reference/.stellar-build-stamp
-          key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/build.py', 'conformance/blend.py', 'conformance/blend-markers.txt') }}
+          key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/build.py', 'conformance/blend*', 'conformance/adapters/**') }}
       - uses: *restore
         id: generated-cache
         with:
@@ -276,7 +276,7 @@ jobs:
           path: &amm-paths |
             target/reference/matched/soroswap_*
             target/reference/matched/aquarius_*
-          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt') }}
+          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
       - run: python3 conformance/amm.py
         env:
           RUSTUP_TOOLCHAIN: 1.95.0
@@ -286,12 +286,13 @@ jobs:
           path: &protocols-paths |
             target/reference/matched/reflector_*
             target/reference/matched/governor_*
-          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/protocols.py', 'conformance/protocol-tests.txt') }}
+          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/protocols.py', 'conformance/protocol-tests.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
       - run: python3 conformance/protocols.py
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
         id: correctness
       - name: Compare all three pinned Soroswap inventories
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           SORO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -314,9 +315,12 @@ jobs:
             target/soroswap-costs.json
             target/reference/matched/soroswap_*/*.revision
             conformance/soroswap-markers.txt
+            conformance/soroswap-sdk30.txt
             conformance/soroswap-limits.json
       - run: cargo test --locked --release -p soro-conformance --lib amm_invocations -- --ignored
+        if: ${{ !cancelled() }}
       - name: Compare pinned Aquarius deployments, calls and linker probes
+        if: ${{ !cancelled() }}
         run: |
           cargo test --locked --release -p soro-conformance --lib amm_invocations -- --ignored --nocapture
           python3 conformance/paired.py aquarius target/aquarius.jsonl
@@ -330,6 +334,7 @@ jobs:
           name: aquarius-costs
           path: target/aquarius.jsonl
       - name: Check Reflector specs, behavior and every resource field
+        if: ${{ !cancelled() }}
         env:
           SORO_STRICT_PARITY: '1'
           SORO_METER_CASE: reflector
@@ -344,9 +349,12 @@ jobs:
           name: reflector-costs
           path: |
             target/reflector-costs.jsonl
-            target/reference/matched/reflector_*/reference.revision
+            target/reference/matched/reflector_*/*.revision
+            conformance/reflector-sdk30.txt
       - run: cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --ignored --nocapture
+        if: ${{ !cancelled() }}
       - name: Check Governor interfaces, effects and per-call costs
+        if: ${{ !cancelled() }}
         shell: bash
         env:
           SORO_STRICT_PARITY: "1"
@@ -361,7 +369,8 @@ jobs:
           name: governor-costs
           path: |
             target/governor.jsonl
-            target/reference/matched/governor_*/reference.revision
+            target/reference/matched/governor_*/*.revision
+            conformance/governor-sdk30.txt
       - name: Check Stellar benchmark snapshots
         if: ${{ !cancelled() }}
         run: python3 conformance/check_snapshots.py stellar
@@ -494,7 +503,7 @@ jobs:
         id: matched-cache
         with:
           path: &matched-path target/reference/matched
-          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/replay.py', 'conformance/oz_upgrade.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt') }}
+          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/replay.py', 'conformance/oz_upgrade.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
           restore-keys: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-
       - uses: *restore
         id: replay-cache
@@ -526,20 +535,22 @@ jobs:
           python3 -m unittest discover -s conformance -p test_oz_seal.py
           python3 conformance/oz_gate.py
       - uses: *upload
-        if: matrix.suite == 'oz' && success()
+        if: matrix.suite == 'oz' && !cancelled()
         with:
           name: oz-registry-costs
           path: |
             target/oz-runs/*/costs.jsonl
             target/oz-runs/*/*/seal.json
             target/oz-runs/*/historical.json
+            target/oz-runs/*/sdk30-findings.json
+            target/oz-runs/*/*/sdk30.sha256
           if-no-files-found: error
       - name: Compress sealed registry journals together
-        if: matrix.suite == 'oz' && success()
+        if: matrix.suite == 'oz' && !cancelled()
         working-directory: target/oz-runs
         run: tar -I 'zstd -5 -T2' -cf ../oz-registry-journals.tar.zst -- */*/*
       - uses: *upload
-        if: matrix.suite == 'oz' && success()
+        if: matrix.suite == 'oz' && !cancelled()
         with:
           name: oz-registry-journals
           path: target/oz-registry-journals.tar.zst
@@ -547,6 +558,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
       - uses: *upload
+        if: ${{ !cancelled() }}
         with:
           name: replay-${{ matrix.suite }}
           path: |
@@ -577,13 +589,14 @@ jobs:
 
   benchmarks:
     needs: [changes, replay]
-    if: needs.changes.outputs.differential == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.differential == 'true' }}
     runs-on: *runner
     timeout-minutes: &bench-limit 15
     steps:
       - *start-clock
       - *checkout
-      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
+      - uses: ./.github/actions/install-stellar-tools
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: replay-*

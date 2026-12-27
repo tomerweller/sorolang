@@ -384,6 +384,12 @@ pub(super) fn check_inventory(
     Ok(linker)
 }
 
+pub(super) fn check_sdk30(case: &str, soro: &Program, sdk: &[u8]) -> Result<()> {
+    let a = Interface::read(&soro.wasm)?;
+    let b = Interface::read(sdk)?;
+    compare_interfaces(&[], case, &a, &b, "", |_| unreachable!())
+}
+
 fn compare_interfaces(
     policies: &[MarkerPolicy],
     case: &str,

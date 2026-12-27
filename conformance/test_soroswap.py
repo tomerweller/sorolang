@@ -11,7 +11,7 @@ from unittest.mock import patch
 import soroswap
 import soroswap_rustc
 from check_soroswap import CREATE, PAIR, PROFILES, TRADE_PAIR, check, compare, frozen_limits
-from paired_artifacts import revision, soro_hashes
+from paired_artifacts import revision, sdk_hashes, soro_hashes
 from paired_fixtures import linker, observation, observations
 from paired_observations import POOL, VOID, addr, encoded, mock_instance, u32, vec
 
@@ -20,17 +20,18 @@ class SoroswapCosts(unittest.TestCase):
     def test_profile_targets_children_and_linkers_are_binding(self):
         # Synthetic observations at the independently pinned ceilings.
         directory = Path(__file__).parent
-        pins = {case: hashes for case, _, _, _, *hashes in
+        upstream = {case: hashes for case, _, _, _, *hashes in
                 (line.split("\t") for line in (directory / "soroswap-markers.txt").read_text().splitlines()
                  if not line.startswith("#"))}
+        pins = sdk_hashes(directory, "soroswap")
         ceilings = frozen_limits((directory / "soroswap-limits.json").read_bytes())
         roots = {case: digest for case, digest in soro_hashes(directory).items() if case in pins}
         rows, trades = [], []
         for i, profile in enumerate(PROFILES):
             modules = {}
             for case, hashes in pins.items():
-                protocol = 22 if case == "soroswap_library" else 20
-                modules[case] = dict(case=case, suite="amm", protocol=30, sdk_protocol=protocol,
+                modules[case] = dict(case=case, suite="amm", protocol=30, sdk_protocol=30,
+                                     upstream=upstream[case][i],
                                      revision=revision("amm", case),
                                      soro=roots[case], sdk=hashes[i], full=[10, 12], core=[8, 9],
                                      companion=None)
@@ -134,7 +135,8 @@ class SoroswapCosts(unittest.TestCase):
             for obj, key, bad in [(child, "prior", 4096), (child, "instance", 518399),
                                   (child, "pair", "e" * 64), (child, "code", 518401),
                                   (rows[178], "profile", "second"), (rows[1], "implementations", ["a"*64]*2),
-                                  (modules[PAIR], "linker", None), (trades[1], "pair", pins[PAIR][2]),
+                                  (modules[PAIR], "linker", None), (trades[1], "pair", pins[PAIR][1]),
+                                  (modules[PAIR], "upstream", upstream[PAIR][0]),
                                   (trades[0], "rust", 0), (trades[5], "count", 1)]:
                 original = obj[key]
                 obj[key] = bad

@@ -6,7 +6,7 @@ import os
 import subprocess
 
 from paired import Child, decode, digest, read_runs, records, require, unique
-from paired_artifacts import PROFILES, marker_hashes
+from paired_artifacts import PROFILES, sdk_hashes
 from upstream import PINS, ROOT
 
 
@@ -45,7 +45,7 @@ def inventory(run, pins, index, limits):
     refs = unique((m.case, m.sdk) for m in modules)
     require(refs == {case: hashes[index] for case, hashes in pins.items()}, "wrong SDK inventory")
     roots = unique((m.case, m.soro) for m in modules
-                   if m.protocol == 30 and m.sdk_protocol == (22 if m.case == "soroswap_library" else 20))
+                   if m.protocol == m.sdk_protocol == 30)
     require(roots.keys() == pins.keys(), "missing Soro build or wrong protocol")
     # These identifiers belong to the immutable ceiling file. Never reparse
     # a formatted measurement or regenerate the ceilings from live data.
@@ -81,7 +81,7 @@ def compare(key, rows, ceiling):
 
 def check(journal, trades):
     revision = PINS["soroswap"][1]
-    pins = marker_hashes(ROOT / "conformance", "soroswap")
+    pins = sdk_hashes(ROOT / "conformance", "soroswap")
     limits = frozen_limits((ROOT / "conformance/soroswap-limits.json").read_bytes())
     require(len(pins) == 5 and len(limits) == 181 and CREATE in limits, "wrong fixture count")
     evidence = read_runs(journal, ("amm",), "soroswap_", profiles=PROFILES)

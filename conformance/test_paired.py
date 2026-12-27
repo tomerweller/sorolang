@@ -51,6 +51,14 @@ class PairedEvidence(unittest.TestCase):
         (self.root / "conformance/paired-soro.txt").write_text(
             VOTES + "\t" + "c" * 64 + "\n")
         (self.root / "conformance/votes.sha256").write_text("d" * 64)
+        directory = self.root / "conformance"
+        native = {k: v["sha256"][1] for k,v in artifacts.items() if k.startswith("examples/")}
+        (directory / "oz-upstream.txt").write_text("".join(
+            f"{case}\t{'e' * 64}\n" for case in native))
+        (directory / "stellar-upstream.txt").write_text(f"{DEPOSIT[0]}\t{'e' * 64}\n")
+        (directory / "oz-sdk30.txt").write_text("".join(
+            f"{case}\t{digest}\n" for case, digest in (native | {VOTES: "d" * 64}).items()))
+        (directory / "stellar-sdk30.txt").write_text(f"{DEPOSIT[0]}\t{APPROVALS[DEPOSIT]}\n")
         self.case = "alloc"
         self.suite(self.case, "alloc::test::space # · and punctuation")
         self.enterContext(patch.dict(call_inventory(), {
@@ -58,7 +66,7 @@ class PairedEvidence(unittest.TestCase):
             ("alloc", "alloc::second"): ["@", "sum"],
             ("counter", "counter::one"): ["@", "sum"],
         }))
-        self.module = dict(suite="stellar", case=self.case, protocol=30, sdk_protocol=30,
+        self.module = dict(suite="stellar", case=self.case, protocol=30, sdk_protocol=30, upstream="b"*64,
                            revision=revision("stellar", self.case),
                            soro="a" * 64, sdk="b" * 64, full=None, core=None, companion=None, linker=None)
         self.rows = [
@@ -77,7 +85,7 @@ class PairedEvidence(unittest.TestCase):
     def oz_suite(self, scenario):
         (self.root / "conformance/stellar-tests.txt").write_text("")
         self.suite(self.case, scenario, suite="oz")
-        self.module.update(suite="oz", revision=revision("oz", self.case), protocol=30, sdk_protocol=28)
+        self.module.update(suite="oz", revision=revision("oz", self.case), upstream="e"*64)
 
     def call(self, index, method):
         return dict(kind="call", case=self.case, scenario="alloc::test::space # · and punctuation",
@@ -140,11 +148,11 @@ class PairedEvidence(unittest.TestCase):
         scenario = self.case + "::package_votes::checkpoint"
         self.enterContext(patch.dict(call_inventory(), {(VOTES, scenario): ["@", "sum", "sum"]}))
         self.oz_suite(scenario)
-        self.module["companion"] = dict(case=VOTES, protocol=30, sdk_protocol=28, soro="c" * 64, sdk="d" * 64)
+        self.module["companion"] = dict(case=VOTES, protocol=30, sdk_protocol=30, upstream="d"*64, soro="c" * 64, sdk="d" * 64)
         for row in self.rows[1:-1]:
             row.update(case=VOTES, scenario=scenario, implementations=["c" * 64, "d" * 64])
         self.reject_substitutions(self.module["companion"])
-        with patch.dict(self.module["companion"], sdk_protocol=30), self.assertRaisesRegex(ValueError, "protocol"):
+        with patch.dict(self.module["companion"], sdk_protocol=28), self.assertRaisesRegex(ValueError, "protocol"):
             self.read()
 
     def test_amm_and_protocol_artifacts(self):
@@ -162,6 +170,8 @@ class PairedEvidence(unittest.TestCase):
                 wasm = self.root / "target/reference/matched/pagebook/reference.wasm"
                 wasm.parent.mkdir(parents=True)
                 wasm.write_bytes(b"local SDK")
+                wasm.with_name("upstream.wasm").write_bytes(b"original")
+                upstream = sha256(b"original").hexdigest()
                 protocol, left, sdk = 27, "a" * 64, sha256(wasm.read_bytes()).hexdigest()
             else:
                 left = soro[case]
@@ -171,15 +181,17 @@ class PairedEvidence(unittest.TestCase):
                 else:
                     sdk, = marker_hashes(directory, case.partition("_")[0])[case]
                     linker = probe(self.rows[1]["costs"])
-            self.module.update(case=case, suite=suite, protocol=30, sdk_protocol=protocol, soro=left,
+                upstream, sdk = sdk, "b"*64
+                (directory / f"{case.partition('_')[0]}-sdk30.txt").write_text(f"{case}\t{sdk}\n")
+            self.module.update(case=case, suite=suite, protocol=30, sdk_protocol=30, upstream=upstream, soro=left,
                                revision=revision(suite, case),
                                sdk=sdk, full=[10, 20], core=[8, 9], linker=linker)
             for row in self.rows[1:-1]:
                 row.update(case=case, implementations=[left, sdk])
-            for change in (dict(protocol=protocol), dict(sdk_protocol=30)):
+            for change in (dict(protocol=protocol), dict(sdk_protocol=protocol)):
                 with patch.dict(self.module, change), self.assertRaisesRegex(ValueError, "protocol mismatch"):
                     self.read(suites=(suite,))
-            self.reject_substitutions(self.module, (suite,), ("sdk",) if case == "pagebook" else ("soro", "sdk"))
+            self.reject_substitutions(self.module, (suite,), ("sdk", "upstream") if case == "pagebook" else ("soro", "sdk", "upstream"))
 
     def test_missing_module_or_scenario_even_after_recounting(self):
         self.case = self.rows[0]["filter"] = ""
@@ -365,7 +377,7 @@ class PairedEvidence(unittest.TestCase):
         scenario = self.case + "::test::test_mint_between_upgrade_and_migrate"
         self.oz_suite(scenario)
         self.module["case"] = self.rows[0]["filter"] = self.case
-        self.module["companion"] = dict(case="examples/upgradeable/v1", protocol=30, sdk_protocol=26,
+        self.module["companion"] = dict(case="examples/upgradeable/v1", protocol=30, sdk_protocol=30, upstream="e"*64,
                                         soro="c" * 64, sdk="d" * 64)
         methods = ["__constructor", "grant_role", "grant_role", "grant_role", "upgrade",
                    "mint", "total_supply", "migrate", "total_supply"]
@@ -399,7 +411,7 @@ class PairedEvidence(unittest.TestCase):
                 scenario = self.case + "::test::" + test
                 self.oz_suite(scenario)
                 self.module["companion"] = dict(case="examples/upgradeable/" + companion,
-                                                protocol=30, sdk_protocol=26 if companion == "v1" else 28,
+                                                protocol=30, sdk_protocol=30, upstream="e"*64,
                                                 soro="c" * 64, sdk="d" * 64)
                 old, new = ["a" * 64, "b" * 64], ["c" * 64, "d" * 64]
                 if version == "v2":
@@ -440,7 +452,7 @@ class PairedEvidence(unittest.TestCase):
         self.case = self.rows[0]["filter"] = self.module["case"] = STELLAR["stellar-upgrade"]
         scenario = self.case + "::test::test"
         self.suite(self.case, scenario)
-        self.module["companion"] = dict(case="upgradeable_contract/new_contract", protocol=30, sdk_protocol=30,
+        self.module["companion"] = dict(case="upgradeable_contract/new_contract", protocol=30, sdk_protocol=30, upstream="d"*64,
                                         soro="c" * 64, sdk="d" * 64)
         old, new = ["a" * 64, "b" * 64], ["c" * 64, "d" * 64]
         methods = ["__constructor", "version", "upgrade", "version", "new_v2_fn",
@@ -985,7 +997,7 @@ class PairedEvidence(unittest.TestCase):
     def deposit(self):
         self.case, scenario, _, method = DEPOSIT
         self.suite(self.case, scenario)
-        self.module.update(case=self.case, sdk=APPROVALS[DEPOSIT], protocol=30, sdk_protocol=28)
+        self.module.update(case=self.case, sdk=APPROVALS[DEPOSIT], upstream="e"*64)
         self.rows[0].update(filter=self.case, local=scenario)
         self.rows[1:4] = [dict(self.call(i, op), scenario=scenario)
                           for i, op in enumerate(("__constructor", method, method))]
@@ -1092,8 +1104,9 @@ class PairedEvidence(unittest.TestCase):
         for name in ("paired-soro.txt", "aquarius-markers.txt"):
             (self.root / "conformance" / name).write_bytes((ROOT / "conformance" / name).read_bytes())
         soro = soro_hashes(self.root / "conformance")[self.case]
+        (self.root / "conformance/aquarius-sdk30.txt").write_text(f"{self.case}\t{APPROVALS[LIQUIDITY]}\n")
         self.module.update(case=self.case, suite="amm", revision=revision("amm", self.case),
-                           sdk=APPROVALS[LIQUIDITY], soro=soro, protocol=30, sdk_protocol=22,
+                           sdk=APPROVALS[LIQUIDITY], soro=soro, upstream=APPROVALS[LIQUIDITY],
                            full=[10, 20], core=[8, 9], linker=probe(self.rows[1]["costs"]))
         self.rows[0]["filter"] = self.case
         methods = ["__constructor", "init_admin", "set_pools_plane", "get_liquidity", "get_pools_plane"]

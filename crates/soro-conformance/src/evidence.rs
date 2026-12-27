@@ -175,6 +175,7 @@ pub(super) struct Linker {
 
 #[derive(Serialize)]
 pub(super) struct Module {
+    pub upstream: String,
     pub suite: String,
     pub revision: &'static str,
     pub case: String,
@@ -190,6 +191,7 @@ pub(super) struct Module {
 
 #[derive(Serialize)]
 pub(super) struct Companion {
+    pub upstream: String,
     pub case: &'static str,
     pub protocol: u32,
     pub sdk_protocol: u32,
@@ -204,7 +206,8 @@ impl Companion {
         Self {
             case,
             protocol,
-            sdk_protocol: sdk_protocol(case, sdk).unwrap(),
+            sdk_protocol: wasm_protocol(sdk).unwrap(),
+            upstream: abi::sha256(&upstream_wasm(case, "reference", sdk)),
             soro: abi::sha256(&soro.wasm),
             sdk: abi::sha256(sdk),
         }

@@ -32,12 +32,26 @@ fn start<'a>(
 /// upstream tree library computes for the same commitments.
 pub(super) fn compare(
     soro: &Program,
+    original: &[u8],
     sdk: &[u8],
     root: &Path,
     checks: &[Expr],
     strict: bool,
 ) -> Comparison {
-    assert_eq!(abi::sha256(sdk), pins::sha256("privacy_pools_sdk"));
+    assert_eq!(abi::sha256(original), pins::sha256("privacy_pools_sdk"));
+    verify_decision(
+        compare_one(soro, original, root, checks, strict),
+        compare_one(soro, sdk, root, checks, strict),
+    )
+}
+
+fn compare_one(
+    soro: &Program,
+    sdk: &[u8],
+    root: &Path,
+    checks: &[Expr],
+    strict: bool,
+) -> Comparison {
     let deposits = checks
         .iter()
         .enumerate()

@@ -101,6 +101,7 @@ class Linker:
 @dataclass
 class Companion:
     case: str
+    upstream: str
     protocol: int
     sdk_protocol: int
     soro: str
