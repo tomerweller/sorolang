@@ -1,11 +1,11 @@
-//! Official Blend v2.0.0 release binaries, built with CLI 22.0.1.
+//! Locked SDK 30 rebuilds of Blend v2.0.0, optimized with CLI 30.0.1.
 use super::*;
 
 pub(super) fn policy() -> MarkerPolicy<'static> {
     MarkerPolicy {
-        label: "Blend SDK 22.0.7",
+        label: "Blend SDK 30.0.0",
         revision: pins::revision("blend"),
-        sdk: "22.0.7",
+        sdk: "30.0.0",
         manifest: include_str!("../../../../conformance/blend-markers.txt"),
         cases: &["blend/factory", "blend/pool", "blend/backstop"],
         setup,
@@ -60,6 +60,45 @@ fn setup(case: &str, test: &mut Test) -> Result<ProbeSetup> {
         args,
         mock_auth: case == "blend/pool",
     })
+}
+
+#[test]
+#[ignore = "requires python3 conformance/blend.py"]
+fn blend_sdk30_preserves_release_interfaces() {
+    let mut release = policy();
+    release.label = "Blend SDK 22.0.7";
+    release.sdk = "22.0.7";
+    release.manifest = include_str!("../../../../conformance/blend-release.txt");
+    let original = release.parse_manifest().unwrap();
+    let rebuilt = policy().parse_manifest().unwrap();
+    let root = repo_path("examples/blend");
+    let mut gaps = vec![];
+    for &case in release.cases {
+        let name = case.strip_prefix("blend/").unwrap();
+        let path = root.join(format!("{name}.soro"));
+        let src = std::fs::read_to_string(path).unwrap();
+        let soro = compile_contract(syntax::parse(&src, &root).unwrap()).unwrap();
+        for (prefix, protocol, manifest, policy) in [
+            ("blend_release", 22, &original, &release),
+            ("blend", 30, &rebuilt, &self::policy()),
+        ] {
+            let sdk =
+                std::fs::read(repo_path(format!("target/reference/{prefix}_{name}.wasm"))).unwrap();
+            assert_eq!(wasm_protocol(&sdk), Ok(protocol), "{case}");
+            let digest = sha256(&sdk);
+            assert_eq!(digest, manifest[case]);
+            let a = Interface::read(&soro.wasm).unwrap();
+            let b = Interface::read(&sdk).unwrap();
+            if let Err(diff) =
+                compare_interfaces(std::slice::from_ref(policy), case, &a, &b, &digest, |p| {
+                    probe_pair(p, case, &soro, &sdk, &root).map(|_| ())
+                })
+            {
+                gaps.push(format!("{case} protocol {protocol}: {diff}"));
+            }
+        }
+    }
+    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
 
 #[test]
