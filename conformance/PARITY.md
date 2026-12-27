@@ -98,12 +98,13 @@ standalone verifier's rolled-back `Contract(4)`.
 
 Use OZ `ddc327eb92d63709436da3a8455f641c2d5476c5` with the lock-only
 Nethermind 0.1.1 upgrade (`f512c202db5cadf564e79cb07319aea43f3aac8b`),
-protocol 28 modules, host 30.0.1, ledger protocol 30, 100,000,000 CPU
+protocol 28 SDK modules, protocol 30 Soro module, host 30.0.1,
+ledger protocol 30, 100,000,000 CPU
 and 40 MiB memory. Required WASM SHA-256:
 
 - Canonical: `554e956880a53e18635294cd46bef7f19c36d86eda61393567dd9fd95e338726`
 - Historical 0.1.0 control: `0640415b7665023de9b28c476ea6bd867b2a217e7244c1d114452325259b39bc`
-- Soro: `5ab612ad3087113b0404b001ba92095b65ac23fcf4d188d8b201f71724d8c37e`
+- Soro: `ad73127c8b278bc1064cff3f4511affbacb5c3fc006410442f384cc97b6ab42a`
 
 | Zero-based root ordinal | (log, public inputs, offset) | SHA-256 of stored key ‖ public inputs ‖ proof |
 | --- | --- | --- |
@@ -124,7 +125,7 @@ ledger, TTLs and code unchanged, with no authorizations or contract events.
 This decision covers no other circuit, deployment, inherited method,
 nested call or cost increase.
 Stock journal SHA-256:
-`347ff0682dba56b8beeebf17973f315554ee296e34237db34aac3fd30fc8b603`.
+`ce006b7352035f78e2c56cae523266957642a1d8a465e24a1171cfee3eace490`.
 
 ## Decision of 17 December 2026: one SAC memory measurement
 
@@ -149,10 +150,18 @@ equal child-local allocation. Lower root costs cannot offset an increase.
 | Proof | `36831e08bda915dceb1f44dd9d687ba9013c3edc34b51f0e4e339f30a9fca999` |
 | Verifier argument XDR | `d282dc877f8559767d5af3890e080f83bb1b1a03c53318134949539010b1ef1b` |
 | SAC argument XDR | `fe14b3c6c3bc5e69da98752efdb77cdd3e9ae82dc44c2d50360e143e3881442f` |
-| Complete ordered role records (compact sorted JSON) | `8fdd5b2109af9fc4f58688760d127c9912c97a78cb1bc4c564748adb0794e5ac` |
+| Complete ordered role records (compact sorted JSON) | `d25df3001cc96e176aa2bb21fe869645e5b92e7a53beda51c028e662b3f2970c` |
 | Decision evidence digest | `e959d40cdd195e57a391598f2d8e640d72e783b6eba933e410aba8f30d98eb89` |
 | Evidence manifest digest | `fc9b9580f411107403affceb6dce48a53885c4eb8a544710c6765ec4830a3386` |
-| Reviewed graph journal | `858432f47af8389b24443e422a8a9ce1e7fc85a321318087d3b02e6ebdf3754d` |
+| Reviewed graph journal | `be5f4a9762c1b631df7e879f9bb589eee424b11d6eb177a48ce8db82a02af707` |
+
+The protocol 30 registry differs from the previous Soro module
+`5ab612ad3087113b0404b001ba92095b65ac23fcf4d188d8b201f71724d8c37e`
+only in `contractenvmetav0`. Substituting the prior module and its hash
+in the physical ledger entries and recomputing their digests reproduces
+the prior ordered role digest
+`8fdd5b2109af9fc4f58688760d127c9912c97a78cb1bc4c564748adb0794e5ac`.
+All invocation counters and effects are unchanged.
 | Graph journal with the child decision recorded | `cc3ccef9721688be805cf58e87d9df059deff6a450904bf0ffccc7e1bbb1db09` |
 
 Require successful `Void` transfer and root, unchanged expected signer

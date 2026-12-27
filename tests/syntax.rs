@@ -595,11 +595,7 @@ fn operations_have_one_spelling_and_leave_other_names_free() {
     ] {
         compile(&contract(ty, result, current)).unwrap();
         let error = compile(&contract(ty, result, removed)).unwrap_err();
-        let expected = if removed.contains("??") {
-            "unknown function `get`".to_owned()
-        } else {
-            format!("unknown function `{name}`")
-        };
+        let expected = format!("unknown function `{name}`");
         assert!(error.contains(&expected), "{removed}: {error}");
     }
 
