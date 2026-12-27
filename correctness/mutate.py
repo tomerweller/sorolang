@@ -3,9 +3,9 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import tempfile
 
 root = Path(__file__).resolve().parents[1]
-work = root / "target/mutations/work"
 sign = """I::LocalTee(high),
                 I::I64Const(63),
                 I::I64ShrS,"""
@@ -40,9 +40,8 @@ def suite_for(test):
             "recoverable_call_outcomes": "calls"}.get(test, "correctness")
 
 
-def run(suite, tests, expected=None):
-    # Isolated copies inherit old mtimes. Force a fresh compiler even if the
-    # shared dependency cache still contains a mutant from a previous run.
+def run(work, suite, tests, expected=None):
+    # Rebuild the compiler between mutations, including after restoring a file.
     (work / "crates/soro-compiler/src/lib.rs").touch()
     (work / "src/lib.rs").touch()
     cmd = ["cargo", "test", "--locked", "--test", suite,
@@ -68,9 +67,10 @@ def detection(site):
     return "detected " + " ".join(site.split())
 
 
-def main():
-    # Reuse dependencies while compiling mutants from a distinct manifest.
-    os.environ.setdefault("CARGO_TARGET_DIR", str(root / "target"))
+def main(work):
+    # Integration tests also build the CLI. Never replace the compiler used
+    # by a concurrent replay, even when the caller sets CARGO_TARGET_DIR.
+    os.environ["CARGO_TARGET_DIR"] = str(work / "target")
     for item in ["Cargo.toml", "Cargo.lock"]:
         shutil.copy(root / item, work)
     for item in ["src", "crates", "conformance", "examples", "tests", "stdlib", "packages"]:
@@ -81,20 +81,17 @@ def main():
     for test in sorted({m[3] for m in mutants}):
         by_suite.setdefault(suite_for(test), []).append(test)
     for suite, tests in by_suite.items():
-        run(suite, tests)
+        run(work, suite, tests)
     for path, old, new, test, expected in mutants:
         file = work / "crates/soro-compiler/src" / path
         original = file.read_text()
         file.write_text(mutated(original, old, new))
-        run(suite_for(test), [test], expected)
+        run(work, suite_for(test), [test], expected)
         print(detection(old), flush=True)
         file.write_text(original)
 
 
 if __name__ == "__main__":
-    shutil.rmtree(work, ignore_errors=True)
-    work.mkdir(parents=True)
-    try:
-        main()
-    finally:
-        shutil.rmtree(work, ignore_errors=True)
+    (root / "target").mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="mutations-", dir=root / "target") as work:
+        main(Path(work))
