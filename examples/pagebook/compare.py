@@ -1,4 +1,4 @@
-"""Run the repository's paired host checks against a PageBook SDK WASM."""
+"""Check PageBook against its upstream and SDK 30 release WASMs."""
 
 import argparse
 import hashlib
@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
 from paired import cargo_executable, read_runs, report, require
 
 RUST_SHA256 = "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b"
+SDK30_SHA256 = "bd85a513ee90bf74dea0f4d2744ec5de3cbf17ab3a10d2fc0c9ec75d4aaa3f0a"
 
 
 def sparse():
@@ -56,16 +57,17 @@ def local_run(path, work, soro_sha256):
     run, = read_runs(path, ("protocol",), "", root=work)
     # read_runs binds every call to the inventory's ordered implementation pair.
     module, = run.inventory.modules
-    require((module.protocol, module.sdk_protocol) == (30, 27), "unexpected local PageBook module protocols")
-    require((module.soro, module.sdk) == (soro_sha256, RUST_SHA256),
+    require((module.protocol, module.sdk_protocol) == (30, 30), "unexpected local PageBook module protocols")
+    require((module.soro, module.sdk, module.upstream) == (soro_sha256, SDK30_SHA256, RUST_SHA256),
             "unexpected local PageBook WASM hashes")
     return run
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("wasm", type=Path)
-    reference = parser.parse_args().wasm.resolve(strict=True)
+    parser.add_argument("upstream", type=Path)
+    parser.add_argument("reference", type=Path)
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     runner = cargo_executable("test", "-p", "soro-conformance", "--lib", "--no-run")
     # The meter resolves both its inventory and its artifacts from cwd.
@@ -78,7 +80,8 @@ def main():
         (book / "pagebook.soro").symlink_to(root / "examples/pagebook/pagebook.soro")
         matched = work / "target/reference/matched/pagebook"
         matched.mkdir(parents=True)
-        (matched / "reference.wasm").symlink_to(reference)
+        (matched / "upstream.wasm").symlink_to(args.upstream.resolve(strict=True))
+        (matched / "reference.wasm").symlink_to(args.reference.resolve(strict=True))
         (work / "conformance").mkdir()
         suite = book / "pagebook.test.soro"
         suite.write_text((root / "examples/pagebook/pagebook.test.soro").read_text()
