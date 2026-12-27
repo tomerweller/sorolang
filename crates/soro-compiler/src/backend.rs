@@ -1032,16 +1032,12 @@ fn emit_module(
     // Byte folds often retain the same parser state for many iterations.
     // Keep the last constructed accumulator and its fields in WASM memory.
     let mut records = plan.records.clone();
-    records.retain(|name, offset| {
-        if bulk && !c.local_records.contains(name) {
-            // A map handle is never zero, so the cache starts out empty.
-            *offset = memory.buffers.next_multiple_of(8);
-            memory.buffers = *offset + (c.records[name].len() + 1) * 8;
-            true
-        } else {
-            false
-        }
-    });
+    // Keep literal offsets stable across lowering choices. A map handle
+    // is never zero, so each cache starts out empty.
+    for (name, offset) in &mut records {
+        *offset = memory.buffers.next_multiple_of(8);
+        memory.buffers = *offset + (c.records[name].len() + 1) * 8;
+    }
     let record_defs: Vec<(&String, &Vec<(String, Type)>)> = c.records.iter().collect();
     let mut bodies = vec![];
     let mut imports = ImportSection::new();
