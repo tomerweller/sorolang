@@ -58,6 +58,105 @@ macro_rules! calc {
         .ok_or("overflow or division by zero")
     }};
 }
+fn utf8_str<'a>(s: &'a ScString, what: &str) -> Result<&'a str> {
+    std::str::from_utf8(s.0.as_slice()).map_err(|_| format!("invalid UTF-8 in {what}"))
+}
+
+fn test_address(addr: ScAddress, muxed: bool, protocol: u32) -> Result<ScVal> {
+    match &addr {
+        ScAddress::Account(_) | ScAddress::Contract(_) => (),
+        ScAddress::MuxedAccount(_) | ScAddress::MuxedContract(_) if !muxed => {
+            return Err("address expects a G... account or C... contract; use muxed_address(...) for muxed addresses".into());
+        }
+        ScAddress::MuxedAccount(_) if protocol < 23 => {
+            return Err("muxed account requires protocol 23 or higher".into());
+        }
+        ScAddress::MuxedContract(_) if protocol < 30 => {
+            return Err("muxed contract requires protocol 30 or higher".into());
+        }
+        ScAddress::MuxedAccount(_) | ScAddress::MuxedContract(_) => (),
+        _ => return Err("unsupported Stellar StrKey for this address type".into()),
+    }
+    Ok(ScVal::Address(addr))
+}
+
+fn parse_address_strkey(s: &ScString, muxed: bool, protocol: u32) -> Result<ScVal> {
+    let text = utf8_str(s, "address StrKey")?;
+    let addr = text.parse::<ScAddress>().map_err(|_| {
+        if muxed {
+            "invalid Stellar muxed address StrKey; expected G..., C..., M... or W..."
+        } else {
+            "invalid Stellar address StrKey; expected a G... account or C... contract"
+        }
+    })?;
+    test_address(addr, muxed, protocol)
+}
+
+fn make_muxed_address(base: &ScAddress, id: u64, protocol: u32) -> Result<ScVal> {
+    let addr = match base {
+        ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(ed25519))) => {
+            ScAddress::MuxedAccount(MuxedEd25519Account {
+                id,
+                ed25519: ed25519.clone(),
+            })
+        }
+        ScAddress::Contract(contract_id) => ScAddress::MuxedContract(MuxedContract {
+            id,
+            contract_id: contract_id.clone(),
+        }),
+        other => {
+            return Err(format!(
+                "muxed_address(base, id) expects an unmuxed G... account or C... contract address, found {}",
+                format_address(other)
+            ));
+        }
+    };
+    test_address(addr, true, protocol)
+}
+
+fn contract_address<'a>(helper_name: &str, value: &'a ScVal) -> Result<&'a ContractId> {
+    match value {
+        ScVal::Address(ScAddress::Contract(id)) => Ok(id),
+        ScVal::Address(other) => Err(format!(
+            "{helper_name} requires a contract address (C...), found {}",
+            format_address(other)
+        )),
+        other => Err(format!(
+            "{helper_name} requires a contract address (C...), found {}",
+            format_scval(other)
+        )),
+    }
+}
+
+fn build_credit_asset(code: &ScString, issuer: &ScString) -> Result<Asset> {
+    let code = utf8_str(code, "asset code")?;
+    let bytes = code.as_bytes();
+    if bytes.is_empty() || bytes.len() > 12 || !bytes.iter().all(u8::is_ascii_alphanumeric) {
+        return Err(format!(
+            "invalid asset code {code:?}; expected 1 to 12 ASCII alphanumeric characters"
+        ));
+    }
+    let issuer_text = utf8_str(issuer, "asset issuer StrKey")?;
+    let issuer = issuer_text
+        .parse::<AccountId>()
+        .map_err(|_| "invalid asset issuer StrKey; expected a Stellar G... account")?;
+    if bytes.len() <= 4 {
+        let mut padded = [0u8; 4];
+        padded[..bytes.len()].copy_from_slice(bytes);
+        Ok(Asset::CreditAlphanum4(AlphaNum4 {
+            asset_code: AssetCode4(padded),
+            issuer,
+        }))
+    } else {
+        let mut padded = [0u8; 12];
+        padded[..bytes.len()].copy_from_slice(bytes);
+        Ok(Asset::CreditAlphanum12(AlphaNum12 {
+            asset_code: AssetCode12(padded),
+            issuer,
+        }))
+    }
+}
+
 // Only the raw storage helpers take a class symbol. Declared slots already
 // carry the host's StorageType.
 fn storage_class(kind: &ScSymbol) -> Result<StorageClass> {
@@ -659,21 +758,11 @@ impl Test<'_> {
             if !matches_type(self.schema, &v, ty) {
                 return Err(format!("expected {ty} from {method}"));
             }
-            let ScVal::Address(ScAddress::Contract(id)) = &id else {
-                return Err(format!(
-                    "unknown helper or invalid arguments for @env::{}",
-                    helper::mock
-                ));
-            };
+            let id = contract_address("mock call", &id)?;
             self.register_mock(id, &f.name, args, v, at)?;
             Ok(ScVal::Void)
         } else {
-            let ScVal::Address(ScAddress::Contract(id)) = &id else {
-                return Err(format!(
-                    "unknown helper or invalid arguments for @env::{}",
-                    helper::invoke_at
-                ));
-            };
+            let id = contract_address("call", &id)?;
             let mode = if catch {
                 CallMode::ExpectFail
             } else {
@@ -787,9 +876,16 @@ impl Test<'_> {
                 id[28..].copy_from_slice(&n.to_be_bytes());
                 Ok(address(&contract(id)))
             }
-            (helper::address, [String(s)]) => Ok(address(&contract(
-                hex(&s.to_utf8_string_lossy())?.try_into().map_err(err)?,
-            ))),
+            (helper::address, [String(s)]) => parse_address_strkey(s, false, self.protocol),
+            (helper::account, [U32(n)]) => {
+                let mut key = [0; 32];
+                key[28..].copy_from_slice(&n.to_be_bytes());
+                Ok(account(key))
+            }
+            (helper::muxed_address, [String(s)]) => parse_address_strkey(s, true, self.protocol),
+            (helper::muxed_address, [Address(base), U64(id)]) => {
+                make_muxed_address(base, *id, self.protocol)
+            }
             (helper::hex, [String(s)]) => Ok(Bytes(
                 hex(&s.to_utf8_string_lossy())?.try_into().map_err(err)?,
             )),
@@ -868,7 +964,8 @@ impl Test<'_> {
                 .map_err(err)?;
                 Ok(Void)
             }
-            (helper::adversary, [Address(ScAddress::Contract(id)), Symbol(mode)]) => {
+            (helper::adversary, [id, Symbol(mode)]) => {
+                let id = contract_address("env::adversary", id)?;
                 self.adversary(id, &mode.to_utf8_string_lossy())?;
                 Ok(Void)
             }
@@ -890,7 +987,8 @@ impl Test<'_> {
             (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
                 self.storage_op(name, storage_class(kind)?, key, None, catch)
             }
-            (helper::target, [Address(ScAddress::Contract(id))]) => {
+            (helper::target, [id]) => {
+                let id = contract_address("env::target", id)?;
                 self.current = id.clone();
                 self.deployed = self.has_instance(id)?;
                 Ok(Void)
@@ -898,15 +996,8 @@ impl Test<'_> {
             (helper::wasm_hash, [String(path)]) => {
                 self.upload_dependency(&path.to_utf8_string_lossy())
             }
-            (
-                helper::mock,
-                [
-                    Address(ScAddress::Contract(id)),
-                    Symbol(method),
-                    Vec(Some(v)),
-                    result,
-                ],
-            ) => {
+            (helper::mock, [id, Symbol(method), Vec(Some(v)), result]) => {
+                let id = contract_address("env::mock", id)?;
                 self.register_mock(
                     id,
                     &method.to_utf8_string_lossy(),
@@ -916,17 +1007,23 @@ impl Test<'_> {
                 )?;
                 Ok(Void)
             }
-            (helper::asset, [Bytes(b), rest @ ..]) => self.eval_env_asset(b, rest),
-            (helper::deploy, [Address(ScAddress::Contract(id)), String(path), rest @ ..]) => {
+            (helper::asset, [Bytes(b), rest @ ..]) => self.eval_env_asset_xdr(b, rest),
+            (helper::asset, [String(code), String(issuer), rest @ ..]) => {
+                self.eval_env_asset_credit(code, issuer, rest)
+            }
+            (helper::deploy, [id, String(path), rest @ ..]) => {
+                let id = contract_address("env::deploy", id)?;
                 self.eval_env_deploy(id, path, rest, mode, catch)
             }
-            (helper::init_at, [Address(ScAddress::Contract(id)), rest @ ..]) => {
+            (helper::init_at, [id, rest @ ..]) => {
+                let id = contract_address("env::init_at", id)?;
                 self.current = id.clone();
                 let val = self.invoke(id, None, rest, mode)?;
                 self.deployed = if catch { self.has_instance(id)? } else { true };
                 Ok(val)
             }
-            (helper::invoke_at, [Address(ScAddress::Contract(id)), Symbol(method), rest @ ..]) => {
+            (helper::invoke_at, [id, Symbol(method), rest @ ..]) => {
+                let id = contract_address("env::invoke_at", id)?;
                 self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)
             }
             (helper::init, _) => {
@@ -1091,13 +1188,29 @@ impl Test<'_> {
         Ok(())
     }
 
-    fn eval_env_asset(&self, b: &ScBytes, rest: &[ScVal]) -> Result<ScVal> {
+    fn eval_env_asset_xdr(&self, b: &ScBytes, rest: &[ScVal]) -> Result<ScVal> {
+        let asset = Asset::from_xdr(b.as_slice(), XDR_LIMITS).map_err(err)?;
+        self.register_asset(b.as_slice(), asset, rest)
+    }
+
+    fn eval_env_asset_credit(
+        &self,
+        code: &ScString,
+        issuer: &ScString,
+        rest: &[ScVal],
+    ) -> Result<ScVal> {
+        let asset = build_credit_asset(code, issuer)?;
+        let bytes = asset.to_xdr(XDR_LIMITS).map_err(err)?;
+        self.register_asset(&bytes, asset, rest)
+    }
+
+    fn register_asset(&self, bytes: &[u8], asset: Asset, rest: &[ScVal]) -> Result<ScVal> {
         let flags = match rest {
             [] => None,
             [ScVal::U32(f)] => Some(*f),
             _ => return Err("expected issuer flags".into()),
         };
-        let issuer = match Asset::from_xdr(b.as_slice(), XDR_LIMITS).map_err(err)? {
+        let issuer = match asset {
             Asset::CreditAlphanum4(asset) => Some(asset.issuer),
             Asset::CreditAlphanum12(asset) => Some(asset.issuer),
             Asset::Native => {
@@ -1133,7 +1246,7 @@ impl Test<'_> {
                 .map_err(err)?;
         }
         let a = h
-            .create_asset_contract(h.bytes_new_from_slice(b.as_slice()).map_err(err)?)
+            .create_asset_contract(h.bytes_new_from_slice(bytes).map_err(err)?)
             .map_err(err)?;
         ScVal::try_from_val(h, &a.to_val()).map_err(err)
     }

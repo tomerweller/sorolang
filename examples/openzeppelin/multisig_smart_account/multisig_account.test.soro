@@ -4,14 +4,14 @@ protocol 28
 
 test "examples/multisig-smart-account/account::auth_entries::auth_digest_matches_off_chain_encoding" with account {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert auth_digest(['account': self, 'context_rule_ids': [0, 1], 'signature_payload': hex("0707070707070707070707070707070707070707070707070707070707070707")]) == hex("d457a2b58a1439fc99567de84b68f1fd6a4568f23c66a8632d4dab97437b507d")
 }
 
 test "examples/multisig-smart-account/account::auth_entries::delegated_signer_authorizes_with_nested_auth_entry" with account {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(3), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     assert init() == unit
@@ -27,7 +27,7 @@ test "examples/multisig-smart-account/account::auth_entries::delegated_signer_au
 
 test "examples/multisig-smart-account/account::auth_entries::delegated_signer_invoking_account_fails" with account {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(1), "../../../tests/fixtures/probe.soro")
     assert init() == unit
     store('Persistent', ['SignerData', 0], ['count': 1, 'signer': ['Delegated', address(1)]])
@@ -42,7 +42,7 @@ test "examples/multisig-smart-account/account::auth_entries::delegated_signer_in
 
 test "examples/multisig-smart-account/account::auth_entries::delegated_signer_nested_entry_with_digest_argument_fails" with account {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(3), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     assert init() == unit
@@ -58,7 +58,7 @@ test "examples/multisig-smart-account/account::auth_entries::delegated_signer_ne
 
 test "examples/multisig-smart-account/account::auth_entries::delegated_signer_without_nested_auth_entry_fails" with account {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(3), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     assert init() == unit
@@ -74,7 +74,7 @@ test "examples/multisig-smart-account/account::auth_entries::delegated_signer_wi
 
 test "examples/multisig-smart-account/account::auth_entries::external_signer_authorizes_by_signing_auth_digest" with account {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(3), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "ed25519_verifier.soro")
     assert init() == unit
@@ -90,7 +90,7 @@ test "examples/multisig-smart-account/account::auth_entries::external_signer_aut
 
 test "examples/multisig-smart-account/account::auth_entries::external_signer_signing_signature_payload_fails" with account {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(3), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "ed25519_verifier.soro")
     assert init() == unit
@@ -106,19 +106,19 @@ test "examples/multisig-smart-account/account::auth_entries::external_signer_sig
 
 test "examples/multisig-smart-account/account::auth_entries::mutually_delegated_account_authorizes_with_partner_key" with account {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     deploy(address(2), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "ed25519_verifier.soro")
     assert init() == unit
-    assert deploy(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), "self") == unit
-    store('Persistent', ['SignerData', 0], ['count': 1, 'signer': ['Delegated', address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191")]])
+    assert deploy(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), "self") == unit
+    store('Persistent', ['SignerData', 0], ['count': 1, 'signer': ['Delegated', address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33")]])
     store('Persistent', ['SignerLookup', hex("e5feede8b6e8c02feb8f8dfc40c5652e09b9b74be24d0732e6ac50b5ae6b3ea8")], 0)
     store('Instance', ['NextSignerId'], 1)
     store('Persistent', ['ContextRuleData', 0], ['context_type': ['CallContract', address(2)], 'name': "call", 'policy_ids': [], 'signer_ids': [0], 'valid_until': unit])
     store('Instance', ['NextId'], 1)
     store('Instance', ['Count'], 1)
     let primary = self
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     store('Persistent', ['SignerData', 0], ['count': 1, 'signer': ['External', address(1), hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a")]])
     store('Persistent', ['SignerLookup', hex("9744d2e3ba734d77ee98f76185c5f2c76d6fb133dd016bb91b514d225001c81b")], 0)
     store('Instance', ['NextSignerId'], 1)
@@ -138,18 +138,18 @@ test "examples/multisig-smart-account/account::auth_entries::mutually_delegated_
 
 test "examples/multisig-smart-account/account::auth_entries::mutually_delegated_signers_without_keys_fail" with account {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(1), "../../../tests/fixtures/probe.soro")
     assert init() == unit
-    assert deploy(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"), "self") == unit
-    store('Persistent', ['SignerData', 0], ['count': 1, 'signer': ['Delegated', address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f")]])
+    assert deploy(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"), "self") == unit
+    store('Persistent', ['SignerData', 0], ['count': 1, 'signer': ['Delegated', address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P")]])
     store('Persistent', ['SignerLookup', hex("3f66027f78ce6101d92fddfc34e115a068e38599224fa94f3ac72a5add69a051")], 0)
     store('Instance', ['NextSignerId'], 1)
     store('Persistent', ['ContextRuleData', 0], ['context_type': ['CallContract', address(1)], 'name': "call", 'policy_ids': [], 'signer_ids': [0], 'valid_until': unit])
     store('Instance', ['NextId'], 1)
     store('Instance', ['Count'], 1)
     let primary = self
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     store('Persistent', ['SignerData', 0], ['count': 1, 'signer': ['Delegated', primary]])
     store('Persistent', ['SignerLookup', hex("2872c7e2e7349fdc39b83663d74e2719137de6d20dfe00b8c6483e91f284086a")], 0)
     store('Instance', ['NextSignerId'], 1)
@@ -163,7 +163,7 @@ test "examples/multisig-smart-account/account::auth_entries::mutually_delegated_
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_different_context_types" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "call_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "call_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "call_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -173,14 +173,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_duplicate_signer_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "test_rule", unit, [['Delegated', address(6)], ['Delegated', address(7)], ['Delegated', address(6)]], [address(4): unit, address(5): unit]) fails 3007
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_max_size_external_key_succeeds" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(2), 'batch_canonicalize_key', [[hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")]], [hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
     assert add_context_rule(['Default'], "max_key_rule", unit, [['External', address(2), hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")]], [:]) == ['context_type': ['Default'], 'id': 0, 'name': "max_key_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0], 'signers': [['External', address(2), hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")]], 'valid_until': unit]
@@ -188,7 +188,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_multiple_rules" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['Default'], "rule_1", 1000, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['Default'], 'id': 0, 'name': "rule_1", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': 1000]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['Default'], 'name': "rule_1", 'policy_ids': [], 'signer_ids': [0, 1], 'valid_until': 1000]]]
@@ -200,14 +200,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_name_too_long_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "name_that_is_way_too_long", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) fails 3015
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_next_id_overflow_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     store('Instance', ['NextId'], 4294967295)
     assert add_context_rule(['Default'], "overflow", unit, [['Delegated', address(3)]], [:]) fails 3012
@@ -215,7 +215,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_next_policy_id_overflow_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     store('Instance', ['NextPolicyId'], 4294967295)
     assert add_context_rule(['Default'], "overflow", unit, [], [address(3): unit]) fails 3012
@@ -223,7 +223,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_next_signer_id_overflow_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     store('Instance', ['NextSignerId'], 4294967295)
     assert add_context_rule(['Default'], "overflow", unit, [['Delegated', address(3)]], [:]) fails 3012
@@ -231,14 +231,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_oversized_external_key_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['Default'], "oversized_key_rule", unit, [['External', address(2), hex("0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")]], [:]) fails 3013
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_past_valid_until_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     ledger(100, 0u64)
     assert add_context_rule(['CallContract', address(5)], "expired_rule", 99, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) fails 3005
@@ -246,21 +246,21 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::add_context_rule_self_delegated_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['Default'], "self_delegated_rule", unit, [['Delegated', self]], [:]) fails 3018
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::authenticate_delegated_signer_authorizes_preimage" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert test_authenticate(['account': self, 'context_rule_ids': [0], 'signature_payload': hex("0101010101010101010101010101010101010101010101010101010101010101")], ['Delegated', address(2)], hex("")) == unit
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::authenticate_external_signer_verification_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(2), 'verify', [hex("257b30db7ed3a6d5db8e699a8b2aef7154b08bc38b6f0c9f2421684e6807da30"), hex("01020304"), hex("05060708")], false)
     assert test_authenticate(['account': self, 'context_rule_ids': [0], 'signature_payload': hex("0101010101010101010101010101010101010101010101010101010101010101")], ['External', address(2), hex("01020304")], hex("05060708")) fails 3003
@@ -268,7 +268,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::authenticate_mixed_signers_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert test_authenticate(['account': self, 'context_rule_ids': [0], 'signature_payload': hex("0101010101010101010101010101010101010101010101010101010101010101")], ['Delegated', address(4)], hex("")) == unit
     mock(address(2), 'verify', [hex("257b30db7ed3a6d5db8e699a8b2aef7154b08bc38b6f0c9f2421684e6807da30"), hex("0101010101010101010101010101010101010101010101010101010101010101"), hex("05060708")], true)
@@ -277,7 +277,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_authentication_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(2), 'batch_canonicalize_key', [[hex("01020304")]], [hex("01020304")])
     assert add_context_rule(['CallContract', address(4)], "external_rule", unit, [['External', address(2), hex("01020304")]], [:]) == ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "external_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0], 'signers': [['External', address(2), hex("01020304")]], 'valid_until': unit]
@@ -287,7 +287,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_context_rule_ids_length_mismatch_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -296,7 +296,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_context_validation_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "strict_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "strict_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "strict_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -305,20 +305,20 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_digest_bound_to_other_account_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
-    assert deploy(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"), "self") == unit
+    assert deploy(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"), "self") == unit
     mock(address(3), 'batch_canonicalize_key', [[hex("01020304")]], [hex("01020304")])
     assert add_context_rule(['CallContract', address(4)], "rule", unit, [['External', address(3), hex("01020304")]], [:]) == ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0], 'signers': [['External', address(3), hex("01020304")]], 'valid_until': unit]
     mock(address(3), 'batch_canonicalize_key', [[hex("01020304")]], [hex("01020304")])
-    assert invoke_at(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"), 'add_context_rule', ['CallContract', address(4)], "rule", unit, [['External', address(3), hex("01020304")]], [:]) == ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0], 'signers': [['External', address(3), hex("01020304")]], 'valid_until': unit]
+    assert invoke_at(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"), 'add_context_rule', ['CallContract', address(4)], "rule", unit, [['External', address(3), hex("01020304")]], [:]) == ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0], 'signers': [['External', address(3), hex("01020304")]], 'valid_until': unit]
     mock(address(3), 'verify', [hex("6520a8a09dd5066e65f5004fa72aa5014cd233e532a33a398da5304aaa9393a0"), hex("01020304"), hex("05060708")], false)
-    assert invoke_at(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"), '__check_auth', hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), ['context_rule_ids': [0], 'signers': [['External', address(3), hex("01020304")]: hex("05060708")]], [['Contract', ['args': [], 'contract': address(4), 'fn_name': 'test']]]) fails 3003
+    assert invoke_at(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"), '__check_auth', hex("72cd6e8422c407fb6d098690f1130b7ded7ec2f7f5e1d30bd9d521f015363793"), ['context_rule_ids': [0], 'signers': [['External', address(3), hex("01020304")]: hex("05060708")]], [['Contract', ['args': [], 'contract': address(4), 'fn_name': 'test']]]) fails 3003
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_multiple_contexts_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "rule1", unit, [['Delegated', address(5)], ['Delegated', address(6)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "rule1", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(5)], ['Delegated', address(6)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(5)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(6)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "rule1", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -329,7 +329,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_rule_selection_downgrade_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(2), 'batch_canonicalize_key', [[hex("01020304")]], [hex("01020304")])
     mock(address(5), 'install', [unit, ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "strict_rule", 'policies': [address(5), address(6)], 'policy_ids': [0, 1], 'signer_ids': [0], 'signers': [['External', address(2), hex("01020304")]], 'valid_until': unit], self], unit)
@@ -343,7 +343,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_rule_selection_matching_succeeds" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(2), 'batch_canonicalize_key', [[hex("01020304")]], [hex("01020304")])
     assert add_context_rule(['CallContract', address(4)], "target_rule", unit, [['External', address(2), hex("01020304")]], [:]) == ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "target_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0], 'signers': [['External', address(2), hex("01020304")]], 'valid_until': unit]
@@ -353,7 +353,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_single_context_with_policies_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(4), 'install', [unit, ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "policy_rule", 'policies': [address(4), address(5)], 'policy_ids': [0, 1], 'signer_ids': [], 'signers': [], 'valid_until': unit], self], unit)
     mock(address(5), 'install', [unit, ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "policy_rule", 'policies': [address(4), address(5)], 'policy_ids': [0, 1], 'signer_ids': [], 'signers': [], 'valid_until': unit], self], unit)
@@ -365,7 +365,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::do_check_auth_unauthorized_external_signer_rejected" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(4)], "legit_rule", unit, [['Delegated', address(5)], ['Delegated', address(6)]], [:]) == ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "legit_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(5)], ['Delegated', address(6)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(5)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(6)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(4)], 'name': "legit_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -374,7 +374,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_external_ref_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CreateContractExternalRef', address(3), "pool"], "external_ref_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CreateContractExternalRef', address(3), "pool"], 'id': 0, 'name': "external_ref_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CreateContractExternalRef', address(3), "pool"], 'name': "external_ref_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -383,7 +383,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_external_ref_with_ctor_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CreateContractExternalRef', address(3), "pool"], "ext_ref_ctor_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CreateContractExternalRef', address(3), "pool"], 'id': 0, 'name': "ext_ref_ctor_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CreateContractExternalRef', address(3), "pool"], 'name': "ext_ref_ctor_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -392,7 +392,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_host_fn_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CreateContract', hex("0707070707070707070707070707070707070707070707070707070707070707")], "create_contract_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CreateContract', hex("0707070707070707070707070707070707070707070707070707070707070707")], 'id': 0, 'name': "create_contract_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CreateContract', hex("0707070707070707070707070707070707070707070707070707070707070707")], 'name': "create_contract_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -401,7 +401,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_create_contract_with_ctor_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CreateContract', hex("0808080808080808080808080808080808080808080808080808080808080808")], "ctor_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CreateContract', hex("0808080808080808080808080808080808080808080808080808080808080808")], 'id': 0, 'name': "ctor_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CreateContract', hex("0808080808080808080808080808080808080808080808080808080808080808")], 'name': "ctor_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -410,7 +410,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_default_rule_matches_any_context" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['Default'], "default_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['Default'], 'id': 0, 'name': "default_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['Default'], 'name': "default_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -419,7 +419,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_default_rule_matches_external_ref" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['Default'], "default_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['Default'], 'id': 0, 'name': "default_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['Default'], 'name': "default_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -428,7 +428,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_direct_match_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "direct_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "direct_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "direct_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -437,7 +437,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_expired_rule_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "expiring_rule", 50, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "expiring_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': 50]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "expiring_rule", 'policy_ids': [], 'signer_ids': [0, 1], 'valid_until': 50]]]
@@ -447,7 +447,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_external_ref_rule_rejects_other_tag" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CreateContractExternalRef', address(3), "pool"], "external_ref_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CreateContractExternalRef', address(3), "pool"], 'id': 0, 'name': "external_ref_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CreateContractExternalRef', address(3), "pool"], 'name': "external_ref_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -456,7 +456,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_insufficient_signers_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "two_signer_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "two_signer_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "two_signer_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -465,14 +465,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_nonexistent_rule_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert get_validated_context_by_id(['Contract', ['args': [], 'contract': address(3), 'fn_name': 'test']], [], 999) fails 3000
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_not_yet_expired_succeeds" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     ledger(50, 0u64)
     assert add_context_rule(['CallContract', address(3)], "future_expiry_rule", 100, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "future_expiry_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': 100]
@@ -482,7 +482,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_wasm_rule_rejects_external_ref" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CreateContract', hex("0909090909090909090909090909090909090909090909090909090909090909")], "wasm_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CreateContract', hex("0909090909090909090909090909090909090909090909090909090909090909")], 'id': 0, 'name': "wasm_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CreateContract', hex("0909090909090909090909090909090909090909090909090909090909090909")], 'name': "wasm_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -491,7 +491,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_with_policies_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(4), 'install', [unit, ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "policy_rule", 'policies': [address(4), address(5)], 'policy_ids': [0, 1], 'signer_ids': [], 'signers': [], 'valid_until': unit], self], unit)
     mock(address(5), 'install', [unit, ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "policy_rule", 'policies': [address(4), address(5)], 'policy_ids': [0, 1], 'signer_ids': [], 'signers': [], 'valid_until': unit], self], unit)
@@ -501,7 +501,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::get_validated_context_by_id_wrong_context_type_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "contract_a_rule", unit, [['Delegated', address(5)], ['Delegated', address(6)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "contract_a_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(5)], ['Delegated', address(6)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(5)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(6)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "contract_a_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -510,14 +510,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::remove_context_rule_nonexistent_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert remove_context_rule(999) fails 3000
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::remove_context_rule_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -535,7 +535,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::update_context_rule_name_too_long_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -544,14 +544,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::update_context_rule_nonexistent_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert update_context_rule_name(999, "nonexistent") fails 3000
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::update_context_rule_past_valid_until_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -561,7 +561,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::update_context_rule_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(3)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(3)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(3)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -578,14 +578,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_delegated_duplicates" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert validate_no_canonical_duplicates([['Delegated', address(3)], ['Delegated', address(3)]]) fails 3007
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_different_verifiers_same_key" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(3), 'batch_canonicalize_key', [[hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa")]], [hex("0101010101010101010101010101010101010101010101010101010101010101")])
     mock(address(4), 'batch_canonicalize_key', [[hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa")]], [hex("0101010101010101010101010101010101010101010101010101010101010101")])
@@ -594,7 +594,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_no_duplicates" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(3), 'batch_canonicalize_key', [[hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa"), hex("0202020202020202020202020202020202020202020202020202020202020202bbbbbbbbbbbbbbbb")]], [hex("0101010101010101010101010101010101010101010101010101010101010101"), hex("0202020202020202020202020202020202020202020202020202020202020202")])
     assert validate_no_canonical_duplicates([['External', address(3), hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa")], ['External', address(3), hex("0202020202020202020202020202020202020202020202020202020202020202bbbbbbbbbbbbbbbb")]]) == unit
@@ -602,7 +602,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::context_rules::validate_no_canonical_duplicates_same_canonical_keys" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(3), 'batch_canonicalize_key', [[hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa"), hex("0101010101010101010101010101010101010101010101010101010101010101bbbbbbbbbbbbbbbb")]], [hex("0101010101010101010101010101010101010101010101010101010101010101"), hex("0101010101010101010101010101010101010101010101010101010101010101")])
     assert validate_no_canonical_duplicates([['External', address(3), hex("0101010101010101010101010101010101010101010101010101010101010101aaaaaaaaaaaaaaaa")], ['External', address(3), hex("0101010101010101010101010101010101010101010101010101010101010101bbbbbbbbbbbbbbbb")]]) fails 3007
@@ -610,7 +610,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_policy_duplicate_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(6)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(6)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(6)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -621,14 +621,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_policy_nonexistent_rule_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_policy(999, address(2), unit) fails 3000
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_policy_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(6)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(6)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(6)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -639,7 +639,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_duplicate_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -648,14 +648,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_nonexistent_rule_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_signer(999, ['Delegated', address(3)]) fails 3000
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_oversized_external_key_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -664,7 +664,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_self_delegated_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -673,7 +673,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::add_signer_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -684,7 +684,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::batch_add_signer_duplicate_signer_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -693,14 +693,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::batch_add_signer_nonexistent_rule_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert batch_add_signer(999, [['Delegated', address(3)]]) fails 3000
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::batch_add_signer_self_delegated_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -709,7 +709,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::batch_add_signer_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -720,14 +720,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::get_policy_id_not_found" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert get_policy_id(address(3)) fails 3008
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::get_policy_id_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(6)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(6)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(6)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -738,14 +738,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::get_signer_id_not_found" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert get_signer_id(['Delegated', address(3)]) fails 3006
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::get_signer_id_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -754,7 +754,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_last_one_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(2), 'install', [unit, ['context_type': ['Default'], 'id': 0, 'name': "policy_only_rule", 'policies': [address(2)], 'policy_ids': [0], 'signer_ids': [], 'signers': [], 'valid_until': unit], self], unit)
     assert add_context_rule(['Default'], "policy_only_rule", unit, [], [address(2): unit]) == ['context_type': ['Default'], 'id': 0, 'name': "policy_only_rule", 'policies': [address(2)], 'policy_ids': [0], 'signer_ids': [], 'signers': [], 'valid_until': unit]
@@ -765,14 +765,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_nonexistent_rule_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert remove_policy(999, 0) fails 3000
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_not_found_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -781,7 +781,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_shared_across_rules_decrements_count" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     mock(address(2), 'install', [unit, ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "pol_rule_a", 'policies': [address(2)], 'policy_ids': [0], 'signer_ids': [0], 'signers': [['Delegated', address(6)]], 'valid_until': unit], self], unit)
     assert add_context_rule(['CallContract', address(4)], "pol_rule_a", unit, [['Delegated', address(6)]], [address(2): unit]) == ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "pol_rule_a", 'policies': [address(2)], 'policy_ids': [0], 'signer_ids': [0], 'signers': [['Delegated', address(6)]], 'valid_until': unit]
@@ -794,7 +794,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(6)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(6)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(6)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -813,7 +813,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_policy_with_signers_present_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(6)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(6)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(6)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -827,7 +827,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_last_one_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -840,14 +840,14 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_nonexistent_rule_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert remove_signer(999, 0) fails 3000
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_not_found_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -856,7 +856,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_shared_across_rules_decrements_count" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(4)], "rule_a", unit, [['Delegated', address(2)], ['Delegated', address(6)]], [:]) == ['context_type': ['CallContract', address(4)], 'id': 0, 'name': "rule_a", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(2)], ['Delegated', address(6)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(2)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(6)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(4)], 'name': "rule_a", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -869,7 +869,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(5)], "test_rule", unit, [['Delegated', address(3)], ['Delegated', address(4)]], [:]) == ['context_type': ['CallContract', address(5)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(3)], ['Delegated', address(4)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(3)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(4)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(5)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -881,7 +881,7 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::remove_signer_with_policy_present_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert add_context_rule(['CallContract', address(6)], "test_rule", unit, [['Delegated', address(4)], ['Delegated', address(5)]], [:]) == ['context_type': ['CallContract', address(6)], 'id': 0, 'name': "test_rule", 'policies': [], 'policy_ids': [], 'signer_ids': [0, 1], 'signers': [['Delegated', address(4)], ['Delegated', address(5)]], 'valid_until': unit]
     assert events == [[self, ['signer_registered', 0], ['signer': ['Delegated', address(4)]]], [self, ['signer_registered', 1], ['signer': ['Delegated', address(5)]]], [self, ['context_rule_added', 0], ['context_type': ['CallContract', address(6)], 'name': "test_rule", 'policy_ids': [], 'signer_ids': [0, 1]]]]
@@ -898,35 +898,35 @@ test "examples/multisig-smart-account/account::auth_entries::smart_account::test
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_no_signers_and_policies_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert validate_ids([], []) fails 3004
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_success" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert validate_ids([0], [0]) == unit
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_policies_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert validate_ids([], [0, 1, 2, 3, 4, 5]) fails 3011
 }
 
 test "examples/multisig-smart-account/account::auth_entries::smart_account::test::signers_and_policies::validate_signers_and_policies_too_many_signers_fails" with storage {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert validate_ids([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], []) fails 3010
 }
 
 test "examples/multisig-smart-account/account::test::batch_add_signer_adds_all_signers" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     mock(address(1), 'batch_canonicalize_key', [[hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")]], [hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")])
     assert init([['External', address(1), hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")]], [:]) == unit
     mock(address(1), 'batch_canonicalize_key', [[hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239"), hex("31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131")]], [hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239"), hex("31313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131")])
@@ -936,7 +936,7 @@ test "examples/multisig-smart-account/account::test::batch_add_signer_adds_all_s
 
 test "examples/multisig-smart-account/account::test::create_account" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     mock(address(1), 'batch_canonicalize_key', [[hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239")]], [hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239"), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239")])
     mock(address(2), 'install', [['threshold': 2], ['context_type': ['Default'], 'id': 0, 'name': "multisig", 'policies': [address(2)], 'policy_ids': [0], 'signer_ids': [0, 1], 'signers': [['External', address(1), hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")], ['External', address(1), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239")]], 'valid_until': unit], self], unit)
     assert init([['External', address(1), hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")], ['External', address(1), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239")]], [address(2): ['threshold': 2]]) == unit

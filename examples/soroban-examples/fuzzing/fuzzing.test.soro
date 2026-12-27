@@ -7,7 +7,7 @@ test "fuzzing::proptest::test" {
         ledger(10, 12345u64)
         let deposit_amount = sample_i128(1, i)
         let claim_amount = sample_i128(2, i)
-        let token = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"))
+        let token = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")
         let depositor = address(1)
         let claimant = address(2)
         invoke_at(token, 'set_admin', address(3))

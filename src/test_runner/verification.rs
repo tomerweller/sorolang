@@ -318,7 +318,7 @@ fn example(
         Ok(true)
     };
     let seed = e.seed;
-    let inputs = |row| Seed::new(seed, row, "property").args(&p.schema, &case.params);
+    let inputs = |row| Seed::new(seed, row, "property").args(&p.schema, &case.params, protocol);
     for row in 0..count {
         let mut args = inputs(row)?;
         match run(&args, e) {
@@ -350,7 +350,7 @@ fn example(
                     .params
                     .iter()
                     .zip(&args)
-                    .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a)))
+                    .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a, protocol)))
                     .collect::<String>();
                 let start = case.checks[0].at;
                 let src = &input.text;

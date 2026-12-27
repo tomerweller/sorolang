@@ -4,9 +4,9 @@ protocol 28
 
 test "examples/sac-admin-generic::test::test_sac_generic" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 10)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 10)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"), hex("674dc47bbaa6e080e76bdc46baaa5e59a5532a02dbe9dda8a3ac4b091700757c"), 1000000000i128, 0i128) == unit
     assert __check_auth(hex("fbfe9062a505f2bcce9a903093be0c92e3f556647f3ba4eb488cd79dc1794ea0"), ['public_key': hex("674dc47bbaa6e080e76bdc46baaa5e59a5532a02dbe9dda8a3ac4b091700757c"), 'signature': hex("d9073ee9bac351c02eeaecf6e8bf09179947a15a6c140a488b3e10a2f1f8e610c56729e6db24820e94d03bbf2f49e0e8bd18d735f0fda7c1c5076e230a897a07")], [['Contract', ['args': [address(4), 1000i128], 'contract': token_1, 'fn_name': 'mint']]]) == unit
@@ -14,9 +14,9 @@ test "examples/sac-admin-generic::test::test_sac_generic" {
 
 test "examples/sac-admin-generic::test::test_sac_generic_e2e_mint_and_clawback" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 10)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 10)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, hex("674dc47bbaa6e080e76bdc46baaa5e59a5532a02dbe9dda8a3ac4b091700757c"), hex("674dc47bbaa6e080e76bdc46baaa5e59a5532a02dbe9dda8a3ac4b091700757c"), 1000000000i128, 0i128) == unit
     assert invoke_at(token_1, 'set_admin', self) == unit

@@ -4,7 +4,7 @@ protocol 28
 
 test "examples/fungible-vault::test::test_conversion_functions" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -30,7 +30,7 @@ test "examples/fungible-vault::test::test_conversion_functions" {
 
 test "examples/fungible-vault::test::test_deposit_exceeding_virtual_supply_bound_is_rejected" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 10) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -59,7 +59,7 @@ test "examples/fungible-vault::test::test_deposit_exceeding_virtual_supply_bound
 
 test "examples/fungible-vault::test::test_deposit_max_validation" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -72,7 +72,7 @@ test "examples/fungible-vault::test::test_deposit_max_validation" {
 
 test "examples/fungible-vault::test::test_max_functions" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -93,7 +93,7 @@ test "examples/fungible-vault::test::test_max_functions" {
 
 test "examples/fungible-vault::test::test_multiple_users_deposit_withdraw" {
     mock auth
-    target(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"))
+    target(address("CAZLY4W5HLJTS7F55I7ATXL24IZDSA7JKFS5HQI5TTY5HIIJ2O5TQRCV"))
     mock(address(4), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(4), 6) == unit
     mock(address(4), 'balance', [self], 0i128)
@@ -115,7 +115,7 @@ test "examples/fungible-vault::test::test_multiple_users_deposit_withdraw" {
 
 test "examples/fungible-vault::test::test_redeem_exceeds_max" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -127,7 +127,7 @@ test "examples/fungible-vault::test::test_redeem_exceeds_max" {
 
 test "examples/fungible-vault::test::test_vault_deposit" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -141,7 +141,7 @@ test "examples/fungible-vault::test::test_vault_deposit" {
 
 test "examples/fungible-vault::test::test_vault_initialization" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     mock(address(2), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(2), 6) == unit
     assert query_asset() == address(2)
@@ -154,7 +154,7 @@ test "examples/fungible-vault::test::test_vault_initialization" {
 
 test "examples/fungible-vault::test::test_vault_mint" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -171,7 +171,7 @@ test "examples/fungible-vault::test::test_vault_mint" {
 
 test "examples/fungible-vault::test::test_vault_redeem" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -187,7 +187,7 @@ test "examples/fungible-vault::test::test_vault_redeem" {
 
 test "examples/fungible-vault::test::test_vault_withdraw" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)
@@ -204,7 +204,7 @@ test "examples/fungible-vault::test::test_vault_withdraw" {
 
 test "examples/fungible-vault::test::test_withdraw_exceeds_max" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     mock(address(3), 'decimals', [], 18)
     assert init("Vault Token", "VLT", address(3), 6) == unit
     mock(address(3), 'balance', [self], 0i128)

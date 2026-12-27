@@ -9,9 +9,10 @@ use std::sync::Arc;
 pub use super::resources::costs as invocation_costs;
 pub use super::trace::{Call, Code, Snapshot, Storage, snapshot};
 pub use super::{
-    CallMode, InvocationTracker, Program, Test, XDR_LIMITS, address, compile_contract, contract,
-    default_contract_id, default_deployer, default_preimage, err, fresh, hex, instance_key, object,
-    read_suite, symbol, values, vector,
+    CallMode, InvocationTracker, Program, Test, XDR_LIMITS, account, address, compile_contract,
+    contract, default_contract_id, default_deployer, default_preimage, err, format_address,
+    format_scval, format_scvals, fresh, hex, instance_key, object, read_suite, symbol, values,
+    vector,
 };
 
 // Optional evidence at the same two snapshot boundaries as the paired meter.

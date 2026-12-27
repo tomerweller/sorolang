@@ -43,7 +43,7 @@ test "examples/rwa/compliance::test::bind_tokens_batch_works" {
 
 test "examples/rwa/compliance::test::created_hook_executes_modules" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1), address(2)) == unit
     assert bind_token(address(4), address(2)) == unit
     assert events == [[self, ['token_bound', address(4)], [:]]]
@@ -55,7 +55,7 @@ test "examples/rwa/compliance::test::created_hook_executes_modules" {
 
 test "examples/rwa/compliance::test::created_panics_when_module_rejects" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1), address(2)) == unit
     assert bind_token(address(4), address(2)) == unit
     assert events == [[self, ['token_bound', address(4)], [:]]]
@@ -67,7 +67,7 @@ test "examples/rwa/compliance::test::created_panics_when_module_rejects" {
 
 test "examples/rwa/compliance::test::destroyed_hook_executes_modules" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1), address(2)) == unit
     assert bind_token(address(4), address(2)) == unit
     assert events == [[self, ['token_bound', address(4)], [:]]]
@@ -97,7 +97,7 @@ test "examples/rwa/compliance::test::remove_unregistered_module_panics" {
 
 test "examples/rwa/compliance::test::transferred_hook_executes_modules" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1), address(2)) == unit
     assert bind_token(address(4), address(2)) == unit
     assert events == [[self, ['token_bound', address(4)], [:]]]
@@ -117,7 +117,7 @@ test "examples/rwa/compliance::test::transferred_no_modules_is_noop" {
 
 test "examples/rwa/compliance::test::transferred_panics_when_module_rejects" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1), address(2)) == unit
     assert bind_token(address(4), address(2)) == unit
     assert events == [[self, ['token_bound', address(4)], [:]]]

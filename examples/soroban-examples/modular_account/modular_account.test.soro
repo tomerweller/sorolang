@@ -1,7 +1,7 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/modular_account
 test "modular_account::test::test" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(3), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     assert init([address(1)]) == unit
@@ -14,7 +14,7 @@ test "modular_account::test::test" {
 test "modular_account::test::test_empty_delegates_is_rejected" {
     debug()
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     deploy(address(3), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     assert init([address(1)]) == unit
@@ -26,7 +26,7 @@ test "modular_account::test::test_empty_delegates_is_rejected" {
 test "modular_account::test::test_unknown_delegate_is_rejected" {
     debug()
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     deploy(address(4), "../../../tests/fixtures/probe.soro")
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     assert init([address(1)]) == unit

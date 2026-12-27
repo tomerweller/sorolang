@@ -127,8 +127,9 @@ fn scalar_type(value: &ScVal) -> Option<Type> {
         U256(_) => Type::U256,
         I256(_) => Type::I256,
         Bool(_) => Type::Bool,
-        Address(ScAddress::MuxedAccount(_)) => Type::MuxedAddress,
-        Address(_) => Type::Address,
+        Address(ScAddress::Account(_) | ScAddress::Contract(_)) => Type::Address,
+        Address(ScAddress::MuxedAccount(_) | ScAddress::MuxedContract(_)) => Type::MuxedAddress,
+        Address(_) => return None,
         Symbol(_) => Type::Symbol,
         Bytes(_) => Type::Bytes,
         String(_) => Type::String,
@@ -165,7 +166,16 @@ fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
             .iter()
             .all(|e| matches_type(c, &e.key, k) && matches_type(c, &e.val, t)),
         (Type::Tuple(fields), ScVal::Vec(Some(items))) => tuple(items, fields),
-        (Type::Val, _) | (Type::MuxedAddress, ScVal::Address(_)) => true,
+        (Type::Val, _)
+        | (
+            Type::MuxedAddress,
+            ScVal::Address(
+                ScAddress::Account(_)
+                | ScAddress::Contract(_)
+                | ScAddress::MuxedAccount(_)
+                | ScAddress::MuxedContract(_),
+            ),
+        ) => true,
 
         (Type::Named(name), ScVal::Map(Some(items))) => c.records.get(name).is_some_and(|fields| {
             fields.len() == items.len()
@@ -208,6 +218,72 @@ pub fn instance_key(id: &ContractId) -> Rc<LedgerKey> {
 }
 pub fn address(id: &ContractId) -> ScVal {
     ScVal::Address(ScAddress::Contract(id.clone()))
+}
+pub fn account(bytes: [u8; 32]) -> ScVal {
+    ScVal::Address(ScAddress::Account(AccountId(
+        PublicKey::PublicKeyTypeEd25519(Uint256(bytes)),
+    )))
+}
+pub fn format_address(addr: &ScAddress) -> String {
+    match addr {
+        ScAddress::Account(_) => format!("Account({addr})"),
+        ScAddress::Contract(_) => format!("Contract({addr})"),
+        ScAddress::MuxedAccount(_) => format!("MuxedAccount({addr})"),
+        ScAddress::MuxedContract(_) => format!("MuxedContract({addr})"),
+        ScAddress::ClaimableBalance(_) => format!("ClaimableBalance({addr})"),
+        ScAddress::LiquidityPool(_) => format!("LiquidityPool({addr})"),
+    }
+}
+pub fn format_scval(value: &ScVal) -> String {
+    match value {
+        ScVal::Address(addr) => format_address(addr),
+        ScVal::Vec(Some(items)) => format!(
+            "Vec([{}])",
+            items
+                .iter()
+                .map(format_scval)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        ScVal::Map(Some(entries)) => format!(
+            "Map([{}])",
+            entries
+                .iter()
+                .map(|entry| format!("{}: {}", format_scval(&entry.key), format_scval(&entry.val)))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        ScVal::ContractInstance(instance) => match &instance.storage {
+            Some(entries) => format!(
+                "ContractInstance(executable: {:?}, storage: [{}])",
+                instance.executable,
+                entries
+                    .iter()
+                    .map(|entry| format!(
+                        "{}: {}",
+                        format_scval(&entry.key),
+                        format_scval(&entry.val)
+                    ))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            None => format!(
+                "ContractInstance(executable: {:?}, storage: None)",
+                instance.executable
+            ),
+        },
+        _ => format!("{value:?}"),
+    }
+}
+pub fn format_scvals(values: &[ScVal]) -> String {
+    format!(
+        "[{}]",
+        values
+            .iter()
+            .map(format_scval)
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 pub fn contract(bytes: [u8; 32]) -> ContractId {
     ContractId(Hash(bytes))
@@ -362,9 +438,16 @@ impl ContractFunctionSet for Mock {
             expected: expected.map(|next| next.method),
             actual: actual.to_utf8_string_lossy(),
         };
-        self.failure
-            .borrow_mut()
-            .get_or_insert_with(|| (kind, format!("unexpected mock call {method:?} {got:?}")));
+        self.failure.borrow_mut().get_or_insert_with(|| {
+            (
+                kind,
+                format!(
+                    "unexpected mock call {} {}",
+                    format_scval(&method),
+                    format_scvals(&got)
+                ),
+            )
+        });
         None
     }
 }
@@ -600,7 +683,10 @@ impl<'a> Test<'a> {
             let result = match outcome {
                 Ok(val) => {
                     if val != address(id) {
-                        return Err(format!("deployed contract id mismatch: {val:?}"));
+                        return Err(format!(
+                            "deployed contract id mismatch: {}",
+                            format_scval(&val)
+                        ));
                     }
                     Ok(())
                 }
@@ -1004,8 +1090,10 @@ impl<'a> Test<'a> {
                     return self.failed(
                         ExpectationFailure::Assertion,
                         format!(
-                            "{} returned {actual:?}, expected {expected:?}",
-                            eval::expr_label(left)
+                            "{} returned {}, expected {}",
+                            eval::expr_label(left),
+                            format_scval(&actual),
+                            format_scval(&expected)
                         ),
                     );
                 }
@@ -1031,7 +1119,7 @@ impl<'a> Test<'a> {
                 if v != ScVal::Bool(true) {
                     return self.failed(
                         ExpectationFailure::Assertion,
-                        format!("assertion failed: {v:?}"),
+                        format!("assertion failed: {}", format_scval(&v)),
                     );
                 }
             }
@@ -1058,7 +1146,7 @@ impl<'a> Test<'a> {
                 if let Some(ty) = annotation
                     && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
                 {
-                    return Err(format!("expected {ty}, found {v:?}"));
+                    return Err(format!("expected {ty}, found {}", format_scval(&v)));
                 }
                 if reserved_var(name)
                     || self.schema.constants.contains_key(name)

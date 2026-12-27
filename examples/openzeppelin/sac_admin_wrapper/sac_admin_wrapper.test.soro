@@ -4,9 +4,9 @@ protocol 28
 
 test "examples/sac-admin-wrapper::test::test_sac_transfer" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF", 0)
+    assert token_1 == address("CACMVW2KK4H5FZDFF2AUCAKQTEJMZZWJUIZF23XMRVYQBSXYLHZ6BKWN")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f00000001000000000000000104cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0000000046d696e7400000002000000120000000100000000000000000000000000000000000000000000000000000000000000040000000a000000000000000000000000000003e800000000"))
@@ -24,9 +24,9 @@ test "examples/sac-admin-wrapper::test::test_sac_transfer" {
 
 test "examples/sac-admin-wrapper::test::test_transfer_admin" {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
-    assert token_1 == address("d63a954726751a876d37290072af1ee723d7d761eec3bf4191849d2116acdc73")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV", 0)
+    assert token_1 == address("CDLDVFKHEZ2RVB3NG4UQA4VPD3TSHV6XMHXMHP2BSGCJ2IIWVTOHGDSG")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(2), address(4), token_1) == unit
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")

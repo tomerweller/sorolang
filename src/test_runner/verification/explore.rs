@@ -57,11 +57,16 @@ impl PartialEq for Difference {
 }
 
 impl Sequence {
-    fn replay(&self, expected: &[trace::Call], difference: Option<&Difference>) -> Result<String> {
+    fn replay(
+        &self,
+        expected: &[trace::Call],
+        difference: Option<&Difference>,
+        protocol: u32,
+    ) -> Result<String> {
         let at = |step| difference.filter(|d| d.step == step);
         let list = |args: &[ScVal]| {
             args.iter()
-                .map(values::literal)
+                .map(|v| values::literal(v, protocol))
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -75,14 +80,14 @@ impl Sequence {
         if let Some(reference) = expected.first().filter(|call| !call.success) {
             text += &format!(
                 "    assert env::fails({init}) == {}\n",
-                values::literal(&reference.outcome)
+                values::literal(&reference.outcome, protocol)
             );
-            replay_effects(&mut text, reference, at(0))?;
+            replay_effects(&mut text, reference, at(0), protocol)?;
             return Ok(text + "}\n");
         }
         text += &format!("    assert {init} == unit\n");
         if let Some(reference) = expected.first() {
-            replay_effects(&mut text, reference, at(0))?;
+            replay_effects(&mut text, reference, at(0), protocol)?;
         }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
@@ -103,7 +108,7 @@ impl Sequence {
                 args
             );
             if let Some(reference) = expected.get(i + 1) {
-                let value = values::literal(&reference.outcome);
+                let value = values::literal(&reference.outcome, protocol);
                 let difference = at(i + 1);
                 if difference
                     .is_some_and(|d| equal(&d.candidate.outcome, &reference.outcome).is_err())
@@ -112,7 +117,7 @@ impl Sequence {
                 } else {
                     text += &format!("    assert {call} == {value}\n");
                 }
-                replay_effects(&mut text, reference, difference)?;
+                replay_effects(&mut text, reference, difference, protocol)?;
             } else {
                 text += &format!("    _ = {call}\n")
             }
@@ -126,7 +131,7 @@ impl Sequence {
         difference: &Difference,
     ) -> Result<String> {
         let trace = self.execute(s, reference)?;
-        let test = self.replay(&trace, Some(difference))?;
+        let test = self.replay(&trace, Some(difference), s.protocol)?;
         // Validate the assertions alone. The reference WASM doesn't inherit
         // the candidate's view declarations or other native requirements.
         let input = syntax::SuiteSource::new(s.input.contract().into(), Some(&test))?;
@@ -212,7 +217,11 @@ impl Sequence {
                     let mut message =
                         format!("differential mismatch: {} at step {i}: {field}", a.name);
                     if matches!(field, "success" | "outcome") {
-                        message += &format!(" {:?} vs {:?}", a.outcome, b.outcome);
+                        message += &format!(
+                            " {} vs {}",
+                            format_scval(&a.outcome),
+                            format_scval(&b.outcome)
+                        );
                     }
                     return Err(Failure::new(
                         FailureId::Differential(Box::new(Difference {
@@ -267,7 +276,9 @@ impl Sequence {
                 .iter()
                 .find(|f| f.name == best.steps[i].name)
                 .unwrap();
-            if let Ok(simple) = Seed::new(0, 0, "shrink").args(&s.program.schema, &f.params) {
+            if let Ok(simple) =
+                Seed::new(0, 0, "shrink").args(&s.program.schema, &f.params, s.protocol)
+            {
                 for (j, x) in simple.into_iter().enumerate() {
                     let mut candidate = best.clone();
                     candidate.steps[i].args[j] = x;
@@ -285,6 +296,7 @@ fn replay_effects(
     text: &mut String,
     reference: &trace::Call,
     difference: Option<&Difference>,
+    protocol: u32,
 ) -> Result<()> {
     // Keep the original mismatch ahead of any later differences. Only include
     // a ledger snapshot when that field is needed to reproduce the failure.
@@ -293,13 +305,13 @@ fn replay_effects(
     {
         *text += &format!(
             "    assert env::observed('{field}') == {}\n",
-            values::literal(&reference.observed(field)?)
+            values::literal(&reference.observed(field)?, protocol)
         );
     }
     *text += &format!(
         "    assert auths == {}\n    assert events == {}\n",
-        values::literal(&auths(&reference.auth)?),
-        values::literal(&vector(reference.events.clone())?)
+        values::literal(&auths(&reference.auth)?, protocol),
+        values::literal(&vector(reference.events.clone())?, protocol)
     );
     Ok(())
 }
@@ -319,7 +331,7 @@ pub(super) fn run(
         .find(|f| f.name == "__constructor")
         .map_or(&[][..], |f| &f.params);
     let seed = e.seed;
-    let ctor = |row| Seed::new(seed, row, "constructor").args(c, params);
+    let ctor = |row| Seed::new(seed, row, "constructor").args(c, params, s.protocol);
     let Some(initial) = e
         .witnesses
         .iter()
@@ -342,7 +354,7 @@ pub(super) fn run(
         .iter()
         .filter(|f| f.public && f.name != "__constructor")
     {
-        match Seed::new(seed, 1, "probe").args(c, &f.params) {
+        match Seed::new(seed, 1, "probe").args(c, &f.params, s.protocol) {
             Ok(_) => methods.push(f),
             Err(msg) => {
                 e.unsupported.insert(f.name.clone(), msg);
@@ -382,7 +394,7 @@ pub(super) fn run(
             {
                 args.clone()
             } else {
-                match sequence.child("step", j).args(c, &f.params) {
+                match sequence.child("step", j).args(c, &f.params, s.protocol) {
                     Ok(args) => args,
                     Err(msg) => {
                         e.unsupported.insert(f.name.clone(), msg);
@@ -462,12 +474,12 @@ pub(super) fn run(
                     minimal.differential_replay(s, p, difference)
                 }
                 (Some(FailureId::TraceLength), _) => Err("no matching reference step".into()),
-                _ => minimal.replay(&[], None),
+                _ => minimal.replay(&[], None, s.protocol),
             };
             match replay {
                 Ok(test) => e.replay = Some(test),
                 Err(reason) => {
-                    let history = minimal.replay(&[], None)?;
+                    let history = minimal.replay(&[], None, s.protocol)?;
                     e.reference_history = Some(format!(
                         "// Input history only; requires --reference.\n{history}"
                     ));

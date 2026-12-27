@@ -4,16 +4,16 @@ protocol 28
 
 test "examples/upgradeable/upgrader::test::test_upgrade_with_upgrader" {
     mock auth
-    target(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"))
-    assert deploy(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), "upgradeable_v1.soro", address(1), 1000i128) == unit
-    assert invoke_at(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), 'total_supply') == 1000i128
-    assert invoke_at(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), 'grant_role', address(2), 'manager', address(1)) == unit
-    assert events == [[address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), ['role_granted', 'manager', address(2)], ['caller': address(1)]]]
-    assert invoke_at(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), 'grant_role', address(3), 'migrator', address(1)) == unit
-    assert events == [[address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), ['role_granted', 'migrator', address(3)], ['caller': address(1)]]]
+    target(address("CAZLY4W5HLJTS7F55I7ATXL24IZDSA7JKFS5HQI5TTY5HIIJ2O5TQRCV"))
+    assert deploy(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), "upgradeable_v1.soro", address(1), 1000i128) == unit
+    assert invoke_at(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), 'total_supply') == 1000i128
+    assert invoke_at(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), 'grant_role', address(2), 'manager', address(1)) == unit
+    assert events == [[address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), ['role_granted', 'manager', address(2)], ['caller': address(1)]]]
+    assert invoke_at(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), 'grant_role', address(3), 'migrator', address(1)) == unit
+    assert events == [[address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), ['role_granted', 'migrator', address(3)], ['caller': address(1)]]]
     assert init(address(1)) == unit
-    assert upgrade_and_migrate(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), address(2), wasm_hash("upgradeable_v2.soro"), [address(3)]) == unit
-    assert invoke_at(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), 'total_supply') == 1000i128
-    assert invoke_at(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), 'balance', address(1)) == 1000i128
-    assert invoke_at(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"), 'migrate', address(1)) fails 2000
+    assert upgrade_and_migrate(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), address(2), wasm_hash("upgradeable_v2.soro"), [address(3)]) == unit
+    assert invoke_at(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), 'total_supply') == 1000i128
+    assert invoke_at(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), 'balance', address(1)) == 1000i128
+    assert invoke_at(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"), 'migrate', address(1)) fails 2000
 }

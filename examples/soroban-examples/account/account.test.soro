@@ -61,7 +61,7 @@ test "local::limited_burn_requires_a_signature" {
 }
 test "account::test::test_token_auth" {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init([hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3")]) == unit
     assert __check_auth(hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), [['public_key': hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]], [['Contract', ['args': [unit, unit, 1000i128], 'contract': address(2), 'fn_name': 'transfer']]]) == unit
     assert __check_auth(hex("2c87d34b1a9c8a2c7f634968dab2511e652bca2ae34701f49af0927f15055a7d"), [['public_key': hex("edd0f6de342a1e6a7236d6244f23d83eedfcecd059a386c85055701498e77033"), 'signature': hex("12eec7a976de78ed25f6b3c785ada0517b0136ac895706de1098325d3e72d22d9d3da6306a2f1ed7da8583762a1a699fbc106fd08a293407b421e59c3f94fd0c")]], [['Contract', ['args': [unit, unit, 1000i128], 'contract': address(2), 'fn_name': 'transfer']]]) == unit

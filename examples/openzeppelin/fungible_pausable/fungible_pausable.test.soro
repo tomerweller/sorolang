@@ -114,8 +114,8 @@ test "local::muxed_balance_on_host" {
     mock auth
     assert init("My Token", "TKN", address(1), 1000i128) == unit
     // Muxed account ID 42 and its underlying Ed25519 account.
-    let dest = xdr("0000001200000002000000000000002a0000000000000000000000000000000000000000000000000000000000000004")
-    let account = xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")
+    let dest = muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAFK6ZU")
+    let account = address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")
     assert transfer(address(1), dest, 100i128) == unit
     assert balance(address(1)) == 900i128
     assert balance(account) == 100i128

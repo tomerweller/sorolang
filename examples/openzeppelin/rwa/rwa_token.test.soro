@@ -17,7 +17,7 @@ test "examples/rwa/token::package_rwa::address_freezing" with package {
 
 test "examples/rwa/token::package_rwa::batch_burn_debits_every_account" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -49,7 +49,7 @@ test "examples/rwa/token::package_rwa::batch_burn_rejects_length_mismatch" with 
 
 test "examples/rwa/token::package_rwa::batch_forced_transfer_moves_every_pair" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(7), address(1)) == unit
@@ -96,7 +96,7 @@ test "examples/rwa/token::package_rwa::batch_forced_transfer_rejects_mismatched_
 
 test "examples/rwa/token::package_rwa::batch_freeze_and_unfreeze_partial_tokens" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -131,7 +131,7 @@ test "examples/rwa/token::package_rwa::batch_freeze_partial_tokens_rejects_lengt
 
 test "examples/rwa/token::package_rwa::batch_mint_credits_every_recipient" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -160,7 +160,7 @@ test "examples/rwa/token::package_rwa::batch_mint_rejects_length_mismatch" with 
 
 test "examples/rwa/token::package_rwa::batch_mint_stops_at_a_frozen_recipient" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -195,7 +195,7 @@ test "examples/rwa/token::package_rwa::batch_set_address_frozen_rejects_length_m
 
 test "examples/rwa/token::package_rwa::batch_transfer_credits_every_recipient" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(6), address(1)) == unit
@@ -218,7 +218,7 @@ test "examples/rwa/token::package_rwa::batch_transfer_credits_every_recipient" w
 
 test "examples/rwa/token::package_rwa::batch_transfer_fails_on_the_item_that_overspends" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(6), address(1)) == unit
@@ -260,7 +260,7 @@ test "examples/rwa/token::package_rwa::batch_transfer_rejects_length_mismatch" w
 
 test "examples/rwa/token::package_rwa::batch_transfer_reports_pause_ahead_of_identity" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -277,7 +277,7 @@ test "examples/rwa/token::package_rwa::batch_transfer_reports_pause_ahead_of_ide
 
 test "examples/rwa/token::package_rwa::batch_transfer_verifies_sender_independently_of_size" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -359,7 +359,7 @@ test "examples/rwa/token::package_rwa::burn_insufficient_balance_fails" with pac
 
 test "examples/rwa/token::package_rwa::burn_tokens" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -378,7 +378,7 @@ test "examples/rwa/token::package_rwa::burn_tokens" with package {
 
 test "examples/rwa/token::package_rwa::burn_with_token_unfreezing" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -402,7 +402,7 @@ test "examples/rwa/token::package_rwa::burn_with_token_unfreezing" with package 
 
 test "examples/rwa/token::package_rwa::capped_rwa_batch_mint_rejects_exceeding_cap" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -429,7 +429,7 @@ test "examples/rwa/token::package_rwa::capped_rwa_batch_mint_rejects_length_mism
 
 test "examples/rwa/token::package_rwa::capped_rwa_batch_mint_up_to_the_cap" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -449,7 +449,7 @@ test "examples/rwa/token::package_rwa::capped_rwa_batch_mint_up_to_the_cap" with
 
 test "examples/rwa/token::package_rwa::capped_rwa_contract_enforces_the_cap_through_the_trait" with package {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     assert init(address(3)) == unit
     store('Persistent', ['HasRole', address(3), 'manager'], 0)
     assert set_identity_verifier(address(1), address(3)) == unit
@@ -493,7 +493,7 @@ test "examples/rwa/token::package_rwa::capped_rwa_mint_keeps_rwa_checks" with pa
 
 test "examples/rwa/token::package_rwa::capped_rwa_mint_rejects_exceeding_cap" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -509,7 +509,7 @@ test "examples/rwa/token::package_rwa::capped_rwa_mint_rejects_exceeding_cap" wi
 
 test "examples/rwa/token::package_rwa::capped_rwa_mint_runs_the_rwa_mint_path" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -526,7 +526,7 @@ test "examples/rwa/token::package_rwa::capped_rwa_mint_runs_the_rwa_mint_path" w
 
 test "examples/rwa/token::package_rwa::capped_rwa_transfer_from_moves_tokens_through_rwa" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(6), address(1)) == unit
@@ -550,7 +550,7 @@ test "examples/rwa/token::package_rwa::capped_rwa_transfer_from_moves_tokens_thr
 
 test "examples/rwa/token::package_rwa::capped_rwa_transfer_keeps_rwa_checks" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -568,7 +568,7 @@ test "examples/rwa/token::package_rwa::capped_rwa_transfer_keeps_rwa_checks" wit
 
 test "examples/rwa/token::package_rwa::contract_overrides_transfer" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -588,7 +588,7 @@ test "examples/rwa/token::package_rwa::contract_overrides_transfer" with package
 
 test "examples/rwa/token::package_rwa::contract_overrides_transfer_from" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(6), address(1)) == unit
@@ -612,7 +612,7 @@ test "examples/rwa/token::package_rwa::contract_overrides_transfer_from" with pa
 
 test "examples/rwa/token::package_rwa::contract_overrides_transfer_preserves_muxed_id" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -623,16 +623,16 @@ test "examples/rwa/token::package_rwa::contract_overrides_transfer_preserves_mux
     mock(address(6), 'created', [['address': address(3), 'balance': 0i128, 'frozen': 0i128], 100i128, self], unit)
     assert mint(address(3), 100i128, address(1)) == unit
     mock(address(5), 'verify_identity', [address(3)], unit)
-    mock(address(5), 'verify_identity', [xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")], unit)
+    mock(address(5), 'verify_identity', [address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")], unit)
     mock(address(6), 'transferred', [['address': address(3), 'balance': 100i128, 'frozen': 0i128], xdr("0000001100000001000000030000000f00000007616464726573730000000012000000000000000000000000000000000000000000000000000000000000000000000000000000040000000f0000000762616c616e6365000000000a000000000000000000000000000000000000000f0000000666726f7a656e00000000000a00000000000000000000000000000000"), 30i128, ['Standard'], self], unit)
-    assert transfer(address(3), xdr("0000001200000002000000000000002a0000000000000000000000000000000000000000000000000000000000000004"), 30i128) == unit
+    assert transfer(address(3), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAFK6ZU"), 30i128) == unit
     assert balance(address(3)) == 70i128
-    assert balance(xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")) == 30i128
+    assert balance(address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")) == 30i128
 }
 
 test "examples/rwa/token::package_rwa::forced_transfer" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -651,7 +651,7 @@ test "examples/rwa/token::package_rwa::forced_transfer" with package {
 
 test "examples/rwa/token::package_rwa::forced_transfer_exact_unfreezing" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -676,7 +676,7 @@ test "examples/rwa/token::package_rwa::forced_transfer_exact_unfreezing" with pa
 
 test "examples/rwa/token::package_rwa::forced_transfer_fails_when_to_identity_unverified" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -692,7 +692,7 @@ test "examples/rwa/token::package_rwa::forced_transfer_fails_when_to_identity_un
 
 test "examples/rwa/token::package_rwa::forced_transfer_insufficient_balance_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -708,7 +708,7 @@ test "examples/rwa/token::package_rwa::forced_transfer_insufficient_balance_fail
 
 test "examples/rwa/token::package_rwa::forced_transfer_reports_forced_kind" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -725,7 +725,7 @@ test "examples/rwa/token::package_rwa::forced_transfer_reports_forced_kind" with
 
 test "examples/rwa/token::package_rwa::forced_transfer_succeeds_when_from_identity_unverified" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -744,7 +744,7 @@ test "examples/rwa/token::package_rwa::forced_transfer_succeeds_when_from_identi
 
 test "examples/rwa/token::package_rwa::forced_transfer_with_token_unfreezing" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -769,7 +769,7 @@ test "examples/rwa/token::package_rwa::forced_transfer_with_token_unfreezing" wi
 
 test "examples/rwa/token::package_rwa::forced_transfer_without_unfreezing_needed" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -794,7 +794,7 @@ test "examples/rwa/token::package_rwa::forced_transfer_without_unfreezing_needed
 
 test "examples/rwa/token::package_rwa::freeze_more_than_balance_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -809,7 +809,7 @@ test "examples/rwa/token::package_rwa::freeze_more_than_balance_fails" with pack
 
 test "examples/rwa/token::package_rwa::freeze_partial_tokens_negative_amount_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -860,7 +860,7 @@ test "examples/rwa/token::package_rwa::get_version" with package {
 
 test "examples/rwa/token::package_rwa::issuer_can_refuse_muxed_destinations" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     assert init("RWA", "RWA", address(1), address(1), address(3), address(2)) == unit
     mock(address(2), 'verify_identity', [address(1)], unit)
     mock(address(3), 'created', [['address': address(1), 'balance': 0i128, 'frozen': 0i128], 100i128, self], unit)
@@ -870,8 +870,8 @@ test "examples/rwa/token::package_rwa::issuer_can_refuse_muxed_destinations" {
     mock(address(3), 'transferred', [['address': address(1), 'balance': 100i128, 'frozen': 0i128], ['address': address(5), 'balance': 0i128, 'frozen': 0i128], 10i128, ['Standard'], self], unit)
     assert transfer(address(1), address(5), 10i128) == unit
     assert balance(address(5)) == 10i128
-    assert transfer(address(1), xdr("000000120000000200000000000000390000000000000000000000000000000000000000000000000000000000000006"), 10i128) fails 304
-    assert balance(xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000006")) == 0i128
+    assert transfer(address(1), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAHGEH4"), 10i128) fails 304
+    assert balance(address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF")) == 0i128
 }
 
 test "examples/rwa/token::package_rwa::mint_fails_when_contract_paused" with package {
@@ -889,7 +889,7 @@ test "examples/rwa/token::package_rwa::mint_fails_when_contract_paused" with pac
 
 test "examples/rwa/token::package_rwa::mint_fails_when_identity_verification_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -900,7 +900,7 @@ test "examples/rwa/token::package_rwa::mint_fails_when_identity_verification_fai
 
 test "examples/rwa/token::package_rwa::mint_fails_when_not_compliant" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -940,7 +940,7 @@ test "examples/rwa/token::package_rwa::mint_through_mint_overrides_keeps_rwa_che
 
 test "examples/rwa/token::package_rwa::mint_through_mint_overrides_runs_the_rwa_mint" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -956,7 +956,7 @@ test "examples/rwa/token::package_rwa::mint_through_mint_overrides_runs_the_rwa_
 
 test "examples/rwa/token::package_rwa::mint_tokens" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -972,7 +972,7 @@ test "examples/rwa/token::package_rwa::mint_tokens" with package {
 
 test "examples/rwa/token::package_rwa::mint_without_compliance_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -983,7 +983,7 @@ test "examples/rwa/token::package_rwa::mint_without_compliance_fails" with packa
 
 test "examples/rwa/token::package_rwa::muxed_destination_cannot_bypass_freeze" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -993,13 +993,13 @@ test "examples/rwa/token::package_rwa::muxed_destination_cannot_bypass_freeze" w
     mock(address(5), 'verify_identity', [address(3)], unit)
     mock(address(6), 'created', [['address': address(3), 'balance': 0i128, 'frozen': 0i128], 100i128, self], unit)
     assert mint(address(3), 100i128, address(1)) == unit
-    assert set_address_frozen(xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004"), true, address(1)) == unit
-    assert transfer(address(3), xdr("0000001200000002000000000000002a0000000000000000000000000000000000000000000000000000000000000004"), 30i128) fails 302
+    assert set_address_frozen(address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), true, address(1)) == unit
+    assert transfer(address(3), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAFK6ZU"), 30i128) fails 302
 }
 
 test "examples/rwa/token::package_rwa::muxed_destination_cannot_bypass_identity_verification" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1010,13 +1010,13 @@ test "examples/rwa/token::package_rwa::muxed_destination_cannot_bypass_identity_
     mock(address(6), 'created', [['address': address(3), 'balance': 0i128, 'frozen': 0i128], 100i128, self], unit)
     assert mint(address(3), 100i128, address(1)) == unit
     mock(address(5), 'verify_identity', [address(3)], unit)
-    mock(address(5), 'verify_identity', [xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")], error(304))
-    assert transfer(address(3), xdr("0000001200000002000000000000002a0000000000000000000000000000000000000000000000000000000000000004"), 30i128) fails 304
+    mock(address(5), 'verify_identity', [address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")], error(304))
+    assert transfer(address(3), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAFK6ZU"), 30i128) fails 304
 }
 
 test "examples/rwa/token::package_rwa::muxed_ids_do_not_fragment_balance" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1027,21 +1027,21 @@ test "examples/rwa/token::package_rwa::muxed_ids_do_not_fragment_balance" with p
     mock(address(6), 'created', [['address': address(3), 'balance': 0i128, 'frozen': 0i128], 100i128, self], unit)
     assert mint(address(3), 100i128, address(1)) == unit
     mock(address(5), 'verify_identity', [address(3)], unit)
-    mock(address(5), 'verify_identity', [xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")], unit)
+    mock(address(5), 'verify_identity', [address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")], unit)
     mock(address(6), 'transferred', [['address': address(3), 'balance': 100i128, 'frozen': 0i128], xdr("0000001100000001000000030000000f00000007616464726573730000000012000000000000000000000000000000000000000000000000000000000000000000000000000000040000000f0000000762616c616e6365000000000a000000000000000000000000000000000000000f0000000666726f7a656e00000000000a00000000000000000000000000000000"), 30i128, ['Standard'], self], unit)
-    assert transfer(address(3), xdr("000000120000000200000000000000010000000000000000000000000000000000000000000000000000000000000004"), 30i128) == unit
+    assert transfer(address(3), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAG2A6"), 30i128) == unit
     mock(address(5), 'verify_identity', [address(3)], unit)
-    mock(address(5), 'verify_identity', [xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")], unit)
+    mock(address(5), 'verify_identity', [address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")], unit)
     mock(address(6), 'transferred', [['address': address(3), 'balance': 70i128, 'frozen': 0i128], xdr("0000001100000001000000030000000f00000007616464726573730000000012000000000000000000000000000000000000000000000000000000000000000000000000000000040000000f0000000762616c616e6365000000000a0000000000000000000000000000001e0000000f0000000666726f7a656e00000000000a00000000000000000000000000000000"), 20i128, ['Standard'], self], unit)
-    assert transfer(address(3), xdr("000000120000000200000000000003e70000000000000000000000000000000000000000000000000000000000000004"), 20i128) == unit
-    assert balance(xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")) == 50i128
+    assert transfer(address(3), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAD44H4O"), 20i128) == unit
+    assert balance(address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")) == 50i128
     assert balance(address(3)) == 50i128
     assert total_supply() == 100i128
 }
 
 test "examples/rwa/token::package_rwa::negative_amount_mint_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -1054,7 +1054,7 @@ test "examples/rwa/token::package_rwa::negative_amount_mint_fails" with package 
 
 test "examples/rwa/token::package_rwa::partial_token_freezing" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -1075,7 +1075,7 @@ test "examples/rwa/token::package_rwa::partial_token_freezing" with package {
 
 test "examples/rwa/token::package_rwa::recover_balance" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1096,7 +1096,7 @@ test "examples/rwa/token::package_rwa::recover_balance" with package {
 
 test "examples/rwa/token::package_rwa::recover_balance_reports_recovery_kind" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1114,7 +1114,7 @@ test "examples/rwa/token::package_rwa::recover_balance_reports_recovery_kind" wi
 
 test "examples/rwa/token::package_rwa::recover_balance_with_both_frozen_tokens_and_address" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1142,7 +1142,7 @@ test "examples/rwa/token::package_rwa::recover_balance_with_both_frozen_tokens_a
 
 test "examples/rwa/token::package_rwa::recover_balance_with_frozen_address" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1166,7 +1166,7 @@ test "examples/rwa/token::package_rwa::recover_balance_with_frozen_address" with
 
 test "examples/rwa/token::package_rwa::recover_balance_with_frozen_tokens" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1190,7 +1190,7 @@ test "examples/rwa/token::package_rwa::recover_balance_with_frozen_tokens" with 
 
 test "examples/rwa/token::package_rwa::recover_balance_with_wrong_recovery_target_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(6), address(1)) == unit
@@ -1207,7 +1207,7 @@ test "examples/rwa/token::package_rwa::recover_balance_with_wrong_recovery_targe
 
 test "examples/rwa/token::package_rwa::recover_balance_with_zero_balance_preserves_frozen_address" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1226,7 +1226,7 @@ test "examples/rwa/token::package_rwa::recover_balance_with_zero_balance_preserv
 
 test "examples/rwa/token::package_rwa::recover_balance_without_recovery_target_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1243,7 +1243,7 @@ test "examples/rwa/token::package_rwa::recover_balance_without_recovery_target_f
 
 test "examples/rwa/token::package_rwa::recovery_with_zero_balance_returns_false" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1285,7 +1285,7 @@ test "examples/rwa/token::package_rwa::set_and_get_onchain_id" with package {
 
 test "examples/rwa/token::package_rwa::transfer_fails_when_contract_paused" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1302,7 +1302,7 @@ test "examples/rwa/token::package_rwa::transfer_fails_when_contract_paused" with
 
 test "examples/rwa/token::package_rwa::transfer_fails_when_from_address_frozen" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1319,7 +1319,7 @@ test "examples/rwa/token::package_rwa::transfer_fails_when_from_address_frozen" 
 
 test "examples/rwa/token::package_rwa::transfer_fails_when_insufficient_free_tokens" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1337,7 +1337,7 @@ test "examples/rwa/token::package_rwa::transfer_fails_when_insufficient_free_tok
 
 test "examples/rwa/token::package_rwa::transfer_fails_when_not_compliant" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1355,7 +1355,7 @@ test "examples/rwa/token::package_rwa::transfer_fails_when_not_compliant" with p
 
 test "examples/rwa/token::package_rwa::transfer_fails_when_to_address_frozen" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1372,7 +1372,7 @@ test "examples/rwa/token::package_rwa::transfer_fails_when_to_address_frozen" wi
 
 test "examples/rwa/token::package_rwa::transfer_with_compliance_and_identity_checks" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(5), address(1)) == unit
@@ -1392,7 +1392,7 @@ test "examples/rwa/token::package_rwa::transfer_with_compliance_and_identity_che
 
 test "examples/rwa/token::package_rwa::unfreeze_more_than_frozen_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -1409,7 +1409,7 @@ test "examples/rwa/token::package_rwa::unfreeze_more_than_frozen_fails" with pac
 
 test "examples/rwa/token::package_rwa::unfreeze_partial_tokens_negative_amount_fails" with package {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(address(1)) == unit
     store('Persistent', ['HasRole', address(1), 'manager'], 0)
     assert set_identity_verifier(address(4), address(1)) == unit
@@ -1426,7 +1426,7 @@ test "examples/rwa/token::package_rwa::unfreeze_partial_tokens_negative_amount_f
 
 test "local::snapshots_follow_each_operation" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     let m = address(2)
     let v = address(7)
     let c = address(6)

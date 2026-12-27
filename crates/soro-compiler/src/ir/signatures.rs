@@ -93,6 +93,7 @@ operations! {
     Log => "@log",
     MulDiv => "@mul_div",
     MulRem => "@mul_rem",
+    MuxedAddress => "@muxed_address",
     MuxedId => "@muxed_id",
     None => "none:",
     Optional => "read:",
@@ -198,7 +199,6 @@ pub(super) fn signature(op: B) -> Option<Signature> {
             Type::Bool,
             host,
         ),
-        B::Address => (vec![Type::MuxedAddress], Type::Address, None),
         B::Timestamp => (
             vec![],
             Type::U64,
@@ -296,7 +296,6 @@ pub(super) fn signature(op: B) -> Option<Signature> {
         B::BlsHashG2 => (vec![Type::Bytes, Type::Bytes], Type::Fixed(192), host),
         B::BnG1IsOnCurve => (vec![Type::Fixed(64)], Type::Bool, host),
         B::Upgrade => (vec![Type::Fixed(32)], Type::Void, Some(Effect::Upgrade)),
-        B::Strkey => (vec![Type::Address], Type::String, None),
         B::Sqrt => (vec![Type::I128], Type::I128, arithmetic),
         B::EmptyBytes => (vec![], Type::Bytes, None),
         B::VoidVal => (vec![], Type::Val, None),

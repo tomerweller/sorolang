@@ -1,10 +1,10 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/timelock
 test "timelock::test::test_deposit_after_claim_not_possible" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF", 0)
+    assert token_1 == address("CACMVW2KK4H5FZDFF2AUCAKQTEJMZZWJUIZF23XMRVYQBSXYLHZ6BKWN")
     assert invoke_at(token_1, 'set_admin', address(5)) == unit
     assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
     assert events == [[token_1, ['mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"], 1000i128]]
@@ -17,10 +17,10 @@ test "timelock::test::test_deposit_after_claim_not_possible" {
 
 test "timelock::test::test_deposit_and_claim" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF", 0)
+    assert token_1 == address("CACMVW2KK4H5FZDFF2AUCAKQTEJMZZWJUIZF23XMRVYQBSXYLHZ6BKWN")
     assert invoke_at(token_1, 'set_admin', address(5)) == unit
     assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
     assert events == [[token_1, ['mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"], 1000i128]]
@@ -39,10 +39,10 @@ test "timelock::test::test_deposit_and_claim" {
 
 test "timelock::test::test_double_claim_not_possible" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF", 0)
+    assert token_1 == address("CACMVW2KK4H5FZDFF2AUCAKQTEJMZZWJUIZF23XMRVYQBSXYLHZ6BKWN")
     assert invoke_at(token_1, 'set_admin', address(5)) == unit
     assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
     assert events == [[token_1, ['mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"], 1000i128]]
@@ -55,10 +55,10 @@ test "timelock::test::test_double_claim_not_possible" {
 
 test "timelock::test::test_double_deposit_not_possible" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF", 0)
+    assert token_1 == address("CACMVW2KK4H5FZDFF2AUCAKQTEJMZZWJUIZF23XMRVYQBSXYLHZ6BKWN")
     assert invoke_at(token_1, 'set_admin', address(5)) == unit
     assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
     assert events == [[token_1, ['mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"], 1000i128]]
@@ -69,10 +69,10 @@ test "timelock::test::test_double_deposit_not_possible" {
 
 test "timelock::test::test_out_of_time_bound_claim_not_possible" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF", 0)
+    assert token_1 == address("CACMVW2KK4H5FZDFF2AUCAKQTEJMZZWJUIZF23XMRVYQBSXYLHZ6BKWN")
     assert invoke_at(token_1, 'set_admin', address(5)) == unit
     assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
     assert events == [[token_1, ['mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"], 1000i128]]
@@ -83,10 +83,10 @@ test "timelock::test::test_out_of_time_bound_claim_not_possible" {
 
 test "timelock::test::test_unauthorized_claim_not_possible" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     ledger(0, 12345u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
-    assert token_1 == address("04cadb4a570fd2e4652e814101509912cce6c9a2325d6eec8d7100caf859f3e0")
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF", 0)
+    assert token_1 == address("CACMVW2KK4H5FZDFF2AUCAKQTEJMZZWJUIZF23XMRVYQBSXYLHZ6BKWN")
     assert invoke_at(token_1, 'set_admin', address(5)) == unit
     assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
     assert events == [[token_1, ['mint', address(1), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF"], 1000i128]]
@@ -97,9 +97,9 @@ test "timelock::test::test_unauthorized_claim_not_possible" {
 
 test "local::malformed_time_bound_kind_cannot_escrow_funds" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     ledger(0, 100u64)
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000006"), 0)
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAANHUF", 0)
     assert invoke_at(token_1, 'set_admin', address(5)) == unit
     assert invoke_at(token_1, 'mint', address(1), 1000i128) == unit
     assert init() == unit

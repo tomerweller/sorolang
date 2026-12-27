@@ -4,7 +4,7 @@ protocol 28
 
 test "examples/timelock-controller::package_timelock::cancel_operation_already_done" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(0, [address(1)], [], address(1)) == unit
     erase('Instance', ['MinDelay'])
     ledger(1000, 0u64)
@@ -44,7 +44,7 @@ test "examples/timelock-controller::package_timelock::cancel_operation_success" 
 
 test "examples/timelock-controller::package_timelock::execute_operation_already_done" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(0, [address(1)], [], address(1)) == unit
     erase('Instance', ['MinDelay'])
     ledger(1000, 0u64)
@@ -72,7 +72,7 @@ test "examples/timelock-controller::package_timelock::execute_operation_not_read
 
 test "examples/timelock-controller::package_timelock::execute_operation_success" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(0, [address(1)], [], address(1)) == unit
     erase('Instance', ['MinDelay'])
     ledger(1000, 0u64)
@@ -123,7 +123,7 @@ test "examples/timelock-controller::package_timelock::initial_operation_state" {
 
 test "examples/timelock-controller::package_timelock::operation_state_transitions" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(0, [address(1)], [], address(1)) == unit
     erase('Instance', ['MinDelay'])
     ledger(1000, 0u64)
@@ -146,7 +146,7 @@ test "examples/timelock-controller::package_timelock::operation_state_transition
 
 test "examples/timelock-controller::package_timelock::predecessor_dependency" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init(0, [address(1)], [], address(1)) == unit
     erase('Instance', ['MinDelay'])
     ledger(1000, 0u64)
@@ -268,7 +268,7 @@ test "examples/timelock-controller::test::initialization" {
 
 test "examples/timelock-controller::test::schedule_and_execute_operation" {
     mock auth
-    target(address("37e2c113aef71776492be6d5c6011fb2d01126f97e9eaac2af1cffca071b1191"))
+    target(address("CA36FQITV33RO5SJFPTNLRQBD6ZNAEJG7F7J5KWCV4OP7SQHDMIZCT33"))
     assert init(10, [address(1)], [address(2)], unit) == unit
     assert schedule(address(3), 'set_value', [42], hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 10, address(1)) == hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd")
     assert events == [[self, ['operation_scheduled', hex("f28ff9eef5d74aac496fc494f21802bb6263f2d0d6268e6a7a46a6c53878a0fd"), address(3)], ['args': [42], 'delay': 10, 'function': 'set_value', 'predecessor': hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt': hex("0000000000000000000000000000000000000000000000000000000000000000")]]]
@@ -284,7 +284,7 @@ test "examples/timelock-controller::test::schedule_and_execute_operation" {
 
 test "examples/timelock-controller::test::schedule_and_execute_operation_no_executors" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(10, [address(1)], [], unit) == unit
     assert schedule(address(2), 'set_value', [42], hex("0000000000000000000000000000000000000000000000000000000000000000"), hex("0000000000000000000000000000000000000000000000000000000000000000"), 10, address(1)) == hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9")
     assert events == [[self, ['operation_scheduled', hex("289af6f5396ebb959ee298219a23f471ab361d083bb8a8ee754d22b1479e6fd9"), address(2)], ['args': [42], 'delay': 10, 'function': 'set_value', 'predecessor': hex("0000000000000000000000000000000000000000000000000000000000000000"), 'salt': hex("0000000000000000000000000000000000000000000000000000000000000000")]]]
@@ -300,7 +300,7 @@ test "examples/timelock-controller::test::schedule_and_execute_operation_no_exec
 
 test "examples/timelock-controller::test::schedule_and_execute_self_admin_operation" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(10, [address(1)], [address(2)], unit) == unit
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f000000087363686564756c6500000007000000120000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f0000000f0000000c7570646174655f64656c6179000000100000000100000001000000030000002a0000000d0000002000000000000000000000000000000000000000000000000000000000000000000000000d000000200000000000000000000000000000000000000000000000000000000000000000000000030000000a0000001200000001000000000000000000000000000000000000000000000000000000000000000100000000"))
