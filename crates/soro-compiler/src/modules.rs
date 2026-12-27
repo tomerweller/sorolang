@@ -305,15 +305,18 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
         c.exports.retain(|e| e.module != alias);
         let mut names = Names::default();
+        // Source identifiers allow underscores, but never `$`. Nested members
+        // already start with the separator. Ledger symbols keep their own format.
+        let qualify = |name: &str| format!("${alias}${}", name.trim_start_matches('$'));
         for (name, value) in m.constants {
-            let id = format!("${alias}_{name}");
+            let id = qualify(&name);
             names.values.insert(name, id.clone());
             if c.constants.insert(id, value).is_some() {
                 return Err((at, "module constant collision".into()));
             }
         }
         for (n, mut st) in m.storage {
-            let id = format!("${alias}_{n}");
+            let id = qualify(&n);
             st.path = format!("{alias}.{}", st.path);
             // Packages implementing an existing ledger schema can retain its keys.
             if let StorageKey::ImplicitSymbol(symbol) = &mut st.key {
@@ -340,7 +343,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             let id = if exports.contains(n) {
                 n.clone()
             } else {
-                format!("${alias}_{n}")
+                qualify(n)
             };
             names.functions.insert(n.clone(), (id, f.params.len()));
         }
