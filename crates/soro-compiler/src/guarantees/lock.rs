@@ -3,7 +3,7 @@ use super::{BackendMeta, Channel, ClaimId, ClaimOrigin, Guarantees};
 use crate::{
     ir::{Contract, Kind, Label, Op as B, Type},
     spec::{RuleValue, Scenario, Term},
-    syntax::{RuleGoal, RuleStep, Schema},
+    syntax::{RuleGoal, RuleStep, Schema, UnaryOp},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -427,11 +427,19 @@ pub fn requirement(term: &Term, nested: bool) -> String {
         Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
         Term::Unary(op, x) => format!(
             "{}{}",
-            if op == "!" { "!" } else { "-" },
+            match op {
+                UnaryOp::Not => "!",
+                UnaryOp::Neg => "-",
+            },
             requirement(x, true)
         ),
         Term::Binary(op, x, y) => {
-            let text = format!("{} {op} {}", requirement(x, true), requirement(y, true));
+            let text = format!(
+                "{} {} {}",
+                requirement(x, true),
+                op.token(),
+                requirement(y, true)
+            );
             if nested { format!("({text})") } else { text }
         }
         Term::Read {

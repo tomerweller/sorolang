@@ -4,7 +4,7 @@ use crate::{
     guarantees::{Claim, ClaimKind},
     ir::{Contract, Type},
     spec::{RuleValue, Scenario, Term, uses_result},
-    syntax::{RuleGoal, RuleStep, Storage, StorageClass, StorageKey},
+    syntax::{BinaryOp, RuleGoal, RuleStep, Storage, StorageClass, StorageKey, UnaryOp},
 };
 
 // The CLI and the reference inventory use the same limitations as the
@@ -314,9 +314,9 @@ fn term_support_inner(
             }
             term_support_inner(c, who, in_branch)
         }
-        Term::Unary(op, inner) => term_support_inner(c, inner, in_branch || op == "!"),
+        Term::Unary(op, inner) => term_support_inner(c, inner, in_branch || *op == UnaryOp::Not),
         Term::Binary(op, a, b) => {
-            let branch = in_branch || op == "||";
+            let branch = in_branch || *op == BinaryOp::Or;
             term_support_inner(c, a, branch)?;
             term_support_inner(c, b, branch)
         }

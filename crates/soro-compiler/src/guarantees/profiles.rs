@@ -4,7 +4,7 @@ use super::{Claim, ClaimFacet, ClaimKind, ClaimOrigin, PolicyGuarantee};
 use crate::{
     ir::{Contract, Failure, Func, Kind, Literal, Type, Typed},
     spec::Term,
-    syntax::{StorageClass, StorageKey, single_return},
+    syntax::{BinaryOp, StorageClass, StorageKey, single_return},
 };
 
 pub(super) fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
@@ -132,7 +132,7 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
             for old in [true, false] {
                 let expected = next != old;
                 let pred = Term::Binary(
-                    "==".into(),
+                    BinaryOp::Eq,
                     Box::new(Term::Read {
                         old,
                         name: n.into(),
@@ -187,7 +187,7 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
                 });
             }
             let nonneg = Term::Binary(
-                ">=".into(),
+                BinaryOp::Ge,
                 Box::new(Term::Param(arg(i).into())),
                 Box::new(Term::Literal("0".into())),
             );
@@ -212,12 +212,12 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
                 }
                 if burn {
                     old = Box::new(Term::Binary(
-                        "-".into(),
+                        BinaryOp::Sub,
                         old,
                         Box::new(Term::Param(arg(i).into())),
                     ));
                 }
-                let pred = Term::Binary("==".into(), supply.clone(), old);
+                let pred = Term::Binary(BinaryOp::Eq, supply.clone(), old);
                 claims.push(Claim {
                     text: format!("total_supply() == old(total_supply()){delta}"),
                     origin: ClaimOrigin::Fungible,

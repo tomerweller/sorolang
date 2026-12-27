@@ -7,6 +7,7 @@ use crate::{
     },
     ir::Type,
     spec::{RuleValue, Term},
+    syntax::{BinaryOp, UnaryOp},
 };
 use std::collections::BTreeSet;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
@@ -98,10 +99,14 @@ impl RuleBuilder<'_> {
     // check), post-state values or call results (may be full-width objects).
     fn small_sum(&self, t: &Term, ops: &mut Vec<I<'static>>, budget: &mut usize) -> Option<()> {
         let local = match t {
-            Term::Binary(op, a, b) if matches!(op.as_str(), "+" | "-") => {
+            Term::Binary(op, a, b) if matches!(op, BinaryOp::Add | BinaryOp::Sub) => {
                 self.small_sum(a, ops, budget)?;
                 self.small_sum(b, ops, budget)?;
-                ops.push(if op == "+" { I::I64Add } else { I::I64Sub });
+                ops.push(if *op == BinaryOp::Add {
+                    I::I64Add
+                } else {
+                    I::I64Sub
+                });
                 return Some(());
             }
             Term::Read {
@@ -303,12 +308,12 @@ impl RuleBuilder<'_> {
             }
             Term::Unary(op, inner) => {
                 let sort = self.eval_term(inner)?;
-                match op.as_str() {
-                    "!" if sort == ValSort::Bool => {
+                match op {
+                    UnaryOp::Not if sort == ValSort::Bool => {
                         self.emit(I::I32Eqz);
                         Some(ValSort::Bool)
                     }
-                    "neg:" | "-" if is_int_sort(sort) => {
+                    UnaryOp::Neg if is_int_sort(sort) => {
                         self.negate_integer();
                         Some(ValSort::I128)
                     }
@@ -316,7 +321,7 @@ impl RuleBuilder<'_> {
                 }
             }
             Term::Binary(op, lhs, rhs) => {
-                if matches!(op.as_str(), "+" | "-") {
+                if matches!(op, BinaryOp::Add | BinaryOp::Sub) {
                     let mut sum = Vec::new();
                     let mut budget = 128;
                     if self.small_sum(term, &mut sum, &mut budget).is_some() {
@@ -327,40 +332,42 @@ impl RuleBuilder<'_> {
                 }
                 let ls = self.eval_term(lhs)?;
                 let rs = self.eval_term(rhs)?;
-                match op.as_str() {
-                    "&&" if ls == ValSort::Bool && rs == ValSort::Bool => {
+                match op {
+                    BinaryOp::And if ls == ValSort::Bool && rs == ValSort::Bool => {
                         self.emit(I::I32And);
                         Some(ValSort::Bool)
                     }
-                    "||" if ls == ValSort::Bool && rs == ValSort::Bool => {
+                    BinaryOp::Or if ls == ValSort::Bool && rs == ValSort::Bool => {
                         self.emit(I::I32Or);
                         Some(ValSort::Bool)
                     }
                     _ if ls == ValSort::Bool && rs == ValSort::Bool => {
-                        self.emit(match op.as_str() {
-                            "==" => I::I32Eq,
-                            "!=" => I::I32Ne,
-                            "<" => I::I32LtU,
-                            ">" => I::I32GtU,
-                            "<=" => I::I32LeU,
-                            ">=" => I::I32GeU,
+                        self.emit(match op {
+                            BinaryOp::Eq => I::I32Eq,
+                            BinaryOp::Ne => I::I32Ne,
+                            BinaryOp::Lt => I::I32LtU,
+                            BinaryOp::Gt => I::I32GtU,
+                            BinaryOp::Le => I::I32LeU,
+                            BinaryOp::Ge => I::I32GeU,
                             _ => return None,
                         });
                         Some(ValSort::Bool)
                     }
-                    "==" | "!=" if ls == ValSort::Address && rs == ValSort::Address => {
+                    BinaryOp::Eq | BinaryOp::Ne
+                        if ls == ValSort::Address && rs == ValSort::Address =>
+                    {
                         self.emit(I::Call(self.imp.obj_cmp_fn));
-                        self.emit(if op == "==" {
+                        self.emit(if *op == BinaryOp::Eq {
                             I::I64Eqz
                         } else {
                             I::I64Const(0)
                         });
-                        if op == "!=" {
+                        if *op == BinaryOp::Ne {
                             self.emit(I::I64Ne);
                         }
                         Some(ValSort::Bool)
                     }
-                    _ if is_int_sort(ls) && is_int_sort(rs) => self.integer_binary(op),
+                    _ if is_int_sort(ls) && is_int_sort(rs) => self.integer_binary(*op),
                     _ => None,
                 }
             }
@@ -485,7 +492,7 @@ impl RuleBuilder<'_> {
                         };
                         // Check the full mathematical value before packing its low bits.
                         let words = self.pop_integer();
-                        for (limit, op) in [(min, ">="), (max, "<=")] {
+                        for (limit, op) in [(min, BinaryOp::Ge), (max, BinaryOp::Le)] {
                             self.load_integer(words);
                             self.push_integer(limit < 0, limit.unsigned_abs().into());
                             self.integer_binary(op)?;
@@ -588,9 +595,9 @@ pub(super) fn rename_params(term: &Term, map: &BTreeSet<(String, String)>) -> Te
             default: default.as_ref().map(|d| Box::new(rename_params(d, map))),
         },
         Term::Authorized(who, opt) => Term::Authorized(Box::new(rename_params(who, map)), *opt),
-        Term::Unary(op, x) => Term::Unary(op.clone(), Box::new(rename_params(x, map))),
+        Term::Unary(op, x) => Term::Unary(*op, Box::new(rename_params(x, map))),
         Term::Binary(op, x, y) => Term::Binary(
-            op.clone(),
+            *op,
             Box::new(rename_params(x, map)),
             Box::new(rename_params(y, map)),
         ),
@@ -628,10 +635,8 @@ pub(super) fn mark_old(term: &Term) -> Term {
             default: default.as_ref().map(|d| Box::new(mark_old(d))),
         },
         Term::Authorized(who, opt) => Term::Authorized(Box::new(mark_old(who)), *opt),
-        Term::Unary(op, x) => Term::Unary(op.clone(), Box::new(mark_old(x))),
-        Term::Binary(op, x, y) => {
-            Term::Binary(op.clone(), Box::new(mark_old(x)), Box::new(mark_old(y)))
-        }
+        Term::Unary(op, x) => Term::Unary(*op, Box::new(mark_old(x))),
+        Term::Binary(op, x, y) => Term::Binary(*op, Box::new(mark_old(x)), Box::new(mark_old(y))),
         other => other.clone(),
     }
 }

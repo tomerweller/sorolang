@@ -12,7 +12,7 @@ pub use lock::requirement;
 use crate::{
     ir::{Func, Kind, Type, Typed},
     spec::{Scenario, Term},
-    syntax::StmtKind,
+    syntax::{BinaryOp, StmtKind},
 };
 use infer::{Summary, summarize};
 use lock::dependencies;
@@ -236,7 +236,8 @@ pub enum ClaimKind {
     Monotone {
         field: String,
         keys: Vec<Term>,
-        op: String,
+        #[serde(serialize_with = "crate::spec::binary_token")]
+        op: BinaryOp,
         when: Option<Term>,
     },
     AuthCount(usize),
@@ -497,7 +498,7 @@ pub fn extract(ir: &Typed) -> Guarantees {
             )
         };
         let term = Term::Binary(
-            ">=".into(),
+            BinaryOp::Ge,
             Box::new(Term::Read {
                 old: false,
                 name: field.clone(),
