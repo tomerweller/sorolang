@@ -354,7 +354,7 @@ impl Report<'_> {
         };
         let mutations = self.host.mutations.as_ref();
         let details = json!({
-            "contract": self.suite.program.schema.name, "protocol": self.suite.protocol,
+            "contract": self.suite.program.schema.name, "protocol": soro_compiler::PROTOCOL,
             "seed": e.seed, "cases": e.cases, "mode": self.mode,
             "suite_sha256": self.suite_sha256, "compiled_sha256": compiled,
             "audit": self.audit, "audit_lock": self.audit_lock, "spec_lock": self.spec_lock, "errors": self.errors,
@@ -383,11 +383,8 @@ impl Report<'_> {
         .map_err(err)
     }
 
-    pub(super) fn save(mut self, out: &Path) -> Result<()> {
-        let counterexample = if let Some(replay) = &mut self.host.evidence.replay {
-            if self.suite.protocol != crate::DEFAULT_PROTOCOL {
-                replay.insert_str(0, &format!("protocol {}\n", self.suite.protocol));
-            }
+    pub(super) fn save(self, out: &Path) -> Result<()> {
+        let counterexample = if let Some(replay) = &self.host.evidence.replay {
             let path = out.join("counterexample.test.soro");
             crate::output::publish(&path, replay.as_bytes())?;
             eprintln!("Counterexample: {}", path.display());
@@ -425,7 +422,7 @@ impl Report<'_> {
             } else {
                 "Failed"
             },
-            self.suite.protocol,
+            soro_compiler::PROTOCOL,
             e.seed,
             e.examples,
             e.properties,
@@ -503,7 +500,7 @@ impl Report<'_> {
         println!(
             "{} · protocol {} · seed {}\n{} examples, {} property cases ({} discarded), {} sequences, {} generated calls\nCertora: {} · {proven}/{formal} formal claims proven · {tested}/{runtime} runtime requirements tested · {audit} static requirements · {} partial methods · {} without observed success",
             self.suite.program.schema.name,
-            self.suite.protocol,
+            soro_compiler::PROTOCOL,
             e.seed,
             e.examples,
             e.properties,

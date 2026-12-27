@@ -54,7 +54,7 @@ soro verify
 Version 3 records `env(self)` for `deployed_address` and `host::deploy`. Version 2 could miss the removal of a dependency on the current contract address. Unversioned locks could also miss changes to ledger reads. Editing the header by hand can hide these changes.
 
 1. Restore the previously reviewed contract and its imports. Change any calls to the old deployment built-in to `host::deploy`, leaving calls to declared functions unchanged. Run `soro audit` with the current compiler. It prints the review and rejects the old lock.
-2. Review helpers named `contains`, `get`, `push` or `concat` in the contract and its imports. Operators such as `key in map` now always use the built-in, even if an earlier compiler called a helper. Test the intended behavior before relocking.
+2. Replace calls to removed built-ins with [collection syntax and casts](/library/collections/), such as `key in map` for `contains(map, key)` and `x as i128` for `wide(x)`. `in` evaluates the key first. A call to one of the old names now always means a function you declare. Test the intended behavior before relocking.
 3. Inspect the environment reads and dynamic calls. Run `soro audit --lock` on those reviewed sources and save the regenerated `.audit.lock` separately from the proposed code changes.
 4. Apply the proposed changes with the regenerated lock in place. Run `soro audit` and `soro verify --quick` to check for drift. If the reviewed sources are unavailable, review the full contract and its imports before establishing a new baseline.
 
@@ -68,6 +68,6 @@ Version 3 records `env(self)` for `deployed_address` and `host::deploy`. Version
 | Differential runs, SDK replay and resource comparisons | Selected compiler, contract, inventory and comparison inputs | Yes | [Conformance setup](https://github.com/tomerweller/sorolang/tree/main/conformance) |
 | PageBook SDK replay | Every PR | Yes | `python3 examples/pagebook/replay.py` |
 
-The [workflow filters](https://github.com/tomerweller/sorolang/blob/main/.github/workflows/ci.yml) select jobs, not proof coverage for every contract. A passing imported-name inventory does not establish that all upstream assertions ran. Protocol 30 differential checks do not cover the protocol 28 target. The [local Sunbeam probe](https://github.com/tomerweller/sorolang/tree/main/correctness/sunbeam) is separate from CI.
+The [workflow filters](https://github.com/tomerweller/sorolang/blob/main/.github/workflows/ci.yml) select jobs, not proof coverage for every contract. A passing imported-name inventory does not establish that all upstream assertions ran. The [local Sunbeam probe](https://github.com/tomerweller/sorolang/tree/main/correctness/sunbeam) is separate from CI.
 
 **Mutation** has three meanings here. Deep verification edits a contract to assess its tests. The proof suite deliberately changes obligations and checks the expected verdict changes. Compiler mutation tests edit the compiler and require targeted regressions to fail. See [verification status](/verification/status/) and the [contributor test guide](https://github.com/tomerweller/sorolang/blob/main/tests/README.md) for evidence and commands.

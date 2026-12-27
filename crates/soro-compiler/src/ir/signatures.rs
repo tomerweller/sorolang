@@ -1,5 +1,6 @@
 //! Resolve source spellings once. Backends dispatch on the checked operation;
-//! generic arguments are carried by the expression type.
+//! generic arguments are carried by the expression type. Source calls select
+//! `@` names. Casts, operators, indexing and collection methods select `=` names.
 macro_rules! operations {
     ($($variant:ident => $name:literal),* $(,)?) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -11,6 +12,10 @@ macro_rules! operations {
                     $(Self::$variant => $name,)*
                     Self::Bind(_) => "bind:",
                 }
+            }
+            /// Report spelling, without the marker for how source selects it.
+            pub fn label(self) -> &'static str {
+                self.name().trim_start_matches(['@', '='])
             }
             pub fn parse(name: &str) -> Option<Self> {
                 Some(match name {
@@ -26,16 +31,16 @@ operations! {
     OrElse => "or-else:",
     LookupOr => "lookup-or:",
     Address => "@address",
-    AsU128 => "@as_u128",
-    AsI128 => "@as_i128",
-    AsU256 => "@as_u256",
-    AsI256 => "@as_i256",
-    NarrowU128 => "@narrow_u128",
-    NarrowI128 => "@narrow_i128",
-    AsU64 => "@as_u64",
-    AsI64 => "@as_i64",
-    AsI32 => "@as_i32",
-    AsU32 => "@as_u32",
+    AsU128 => "=as_u128",
+    AsI128 => "=as_i128",
+    AsU256 => "=as_u256",
+    AsI256 => "=as_i256",
+    NarrowU128 => "=narrow_u128",
+    NarrowI128 => "=narrow_i128",
+    AsU64 => "=as_u64",
+    AsI64 => "=as_i64",
+    AsI32 => "=as_i32",
+    AsU32 => "=as_u32",
     AuthorizeCalls => "@interop::authorize_calls",
     Base64url32 => "@base64url32",
     BitAnd => "@bit_and",
@@ -55,10 +60,9 @@ operations! {
     BnG1Msm => "@bn_g1_msm",
     BnPairing => "@bn_pairing",
     BnRounds4 => "@bn_rounds4",
-    ByteAt => "@byte_at",
+    ByteAt => "=byte_at",
     Bytes => "@bytes",
-    Concat => "@concat",
-    Contains => "@contains",
+    Concat => "=concat",
     Decode => "@decode",
     Unpack => "@unpack",
     DelegateAuth => "@delegate_auth",
@@ -78,7 +82,7 @@ operations! {
     G1Add => "@g1_add",
     G1Mul => "@g1_mul",
     G1Neg => "@g1_neg",
-    Get => "@get",
+    Get => "=get",
     Hex => "@hex",
     IndexOf => "@index_of",
     Invoke => "@interop::invoke",
@@ -89,7 +93,7 @@ operations! {
     Keccak256 => "@keccak256",
     Keys => "@keys",
     LeadingZeros => "@leading_zeros",
-    Len => "@len",
+    Len => "=len",
     Log => "@log",
     MulDiv => "@mul_div",
     MulRem => "@mul_rem",
@@ -102,13 +106,13 @@ operations! {
     Poseidon2 => "@poseidon2",
     Prepend => "@prepend",
     Present => "exists:",
-    Push => "@push",
-    Put => "@put",
+    Push => "=push",
+    Put => "=put",
     Remove => "@remove",
     Repeat => "@repeat",
     RepeatWhile => "@repeat_while",
     Reverse => "@reverse",
-    SetByte => "@set_byte",
+    SetByte => "=set_byte",
     Sha256 => "@sha256",
     ShiftRight => "@shift_right",
     ShiftLeft => "@shift_left",
@@ -125,12 +129,12 @@ operations! {
     Utf8 => "@utf8",
     Values => "@interop::values",
     Vec => "vec:",
-    VecSet => "@vec_set",
+    VecSet => "=vec_set",
     VerifyEd25519 => "@verify_ed25519",
     VerifyMlDsa65 => "@verify_ml_dsa_65",
     VerifySecp256r1 => "@verify_secp256r1",
     VoidVal => "@interop::void_val",
-    Wide => "@wide",
+    Wide => "=wide",
     WrappingAdd => "@wrapping_add",
     Timestamp => "ledger_timestamp",
     Network => "network_id",
@@ -168,7 +172,6 @@ pub(super) fn unary_overloads(op: B) -> &'static [(Type, Type, Option<Effect>)] 
 
 pub(super) fn signature(op: B) -> Option<Signature> {
     let arithmetic = Some(Effect::Trap(Trap::Arithmetic));
-    let bounds = Some(Effect::Trap(Trap::Bounds));
     let host = Some(Effect::Trap(Trap::Host));
     Some(match op {
         B::MuxedId => (vec![Type::MuxedAddress], Type::U64.optional(), None),
@@ -304,8 +307,6 @@ pub(super) fn signature(op: B) -> Option<Signature> {
         B::Sha256 | B::Keccak256 => (vec![Type::Bytes], Type::Fixed(32), None),
         B::Reverse => (vec![Type::Bytes], Type::Bytes, None),
         B::Base64url32 => (vec![Type::Fixed(32)], Type::Bytes, None),
-        B::ByteAt => (vec![Type::Bytes, Type::U32], Type::U32, bounds),
-        B::SetByte => (vec![Type::Bytes, Type::U32, Type::U32], Type::Bytes, bounds),
         B::FromBe => (
             vec![Type::Bytes],
             Type::U256,

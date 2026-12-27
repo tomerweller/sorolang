@@ -28,7 +28,7 @@ def rwa_tests(tree, crate, src, run, root):
         check !exists ceiling || total_supply() + amount <= cap() else FungibleTokenError.ExceededCap""")
     test_src = crate / "package.soro"
     test_src.write_text(code)
-    run(root / "target/debug/soro", "build", test_src, "--protocol", "28")
+    run(root / "target/debug/soro", "build", test_src)
 
     text = (tree / "packages/tokens/src/rwa/test.rs").read_text()
     text = text.replace("use crate::{", "use stellar_tokens::{")

@@ -66,8 +66,9 @@ helpers. The [paired runner](../crates/soro-conformance/src/lib.rs) compares Sor
 WASM under the same test steps. Use `run_tests` for strings, `run_test_file` for paths with
 optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another
-directory, use `soro::Source::new(&text, directory).compile(30)` or call
-`analyze`, `format`, `guarantees` or `emit_certora` on the same `Source`.
+directory, use `soro::Source::new(&text, directory).compile()` or call
+`analyze`, `format`, `guarantees` or `emit_certora()` on the same `Source`.
+The constant `soro::PROTOCOL` identifies the only supported target, protocol 30.
 
 `Source::guarantees()` exposes method parameters, results and invariant binders
 as [`soro::Type`](../crates/soro-compiler/src/ir/types.rs). Match `Type::Named(name)` for a declared type
@@ -86,12 +87,4 @@ Use [the expression checker](../crates/soro-compiler/src/ir/expressions.rs) for 
 literal constraints. Implement the corresponding WASM lowering path, exercise both
 valid and rejected calls in the [test suites](../tests/) and document the
 signature and failure behavior in the [reference](../docs/README.md).
-When adding a host dependency, verify the protocol it requires. A successful
-default build alone does not establish protocol 28 compatibility.
-
-Internal replay can also target older contract protocols. Before protocol
-23, `bytes(String)` and `utf8(Bytes)` copy the original octets through
-reusable guest memory, without validating UTF-8. Before protocol 22,
-`host::deploy` uses `create_contract` only for `[] as [Any]`.
-Dynamic or nonempty constructor arguments still require protocol 22.
-These replay targets do not change the protocols accepted by the CLI.
+When adding a host dependency, verify that protocol 30 supports it.

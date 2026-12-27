@@ -54,7 +54,7 @@ Pausing blocks new trades and replacements but allows settlement.
 
 ## Compare with Rust
 
-With Python 3.11+, Git, Rust 1.95.0 and the `wasm32v1-none` target, run
+With Python 3.11+, Git, Stellar CLI 30.0.1, Rust 1.95.0 and the `wasm32v1-none` target, run
 the same check as [CI](../../.github/workflows/pagebook.yml):
 
 ```sh
@@ -62,18 +62,23 @@ python3 examples/pagebook/replay.py
 ```
 
 The [runner](replay.py) checks out the pinned revision under `target/`,
-builds the unchanged release contract, verifies its SHA-256 and runs the
-137 native tests with the original lockfile. Both WASMs then run on host
-30.0.1 at protocol 30. The reference build remaps the SDK source path
-embedded in a Rust panic location to reproduce the original release bytes
-regardless of the local Cargo directory.
+builds the unchanged SDK 27.0.6 release and runs the 137 native tests with
+the original lockfile. In a separate directory it builds the same source
+and release profile with SDK 30.0.0 and [sdk30.lock](sdk30.lock).
+`stellar contract build --locked --optimize=false` processes the SDK 30
+contract spec without a separate optimization pass. Both Rust builds remap
+the SDK source path embedded in a panic location and check their SHA-256
+against the pins in [compare.py](compare.py). The original release, SDK 30
+reference and Soro WASM all run on host 30.0.1 at protocol 30.
 
 - [compare.py](compare.py) checks function exports and every decoded
-  `contractspecv0` entry, ignoring only the order of independent entries.
+  `contractspecv0` entry against the SDK 27 release, ignoring only the
+  order of independent entries. The SDK 30 timing build omits six storage
+  declarations. Its callable exports must still match.
   It compares raw host calls in the companion and 24 [sparse histories](sparse.json).
   Each history stores maker tick/quantity pairs, cancellation nonces and
   taker tick/quantity/start triples. Even histories rest asks, odd ones bids.
-- The upstream test bodies run twice in a disposable SDK 30 workspace with
+- The upstream test bodies run three times in a disposable SDK 30 workspace with
   the same property seed. The [observer](observer.rs) records SDK calls
   including deployment, results and errors, ordered events, authorization
   trees and ledger snapshots with TTLs. Failed calls must roll back. The
@@ -83,24 +88,25 @@ regardless of the local Cargo directory.
   The original assertions include 32-word sweeps, 40-item replacements,
   four 128-slot partial fills and the fee and rent gates.
 
-`target/pagebook-rust.jsonl` and `target/pagebook-soro.jsonl` record each
+`target/pagebook-rust.jsonl`, `target/pagebook-sdk30.jsonl` and
+`target/pagebook-soro.jsonl` record each
 upstream invocation's side, WASM SHA-256, test name, ordinal, method, trace
 digest and 16 costs. The observer hashes the bytes registered with the SDK.
-The runner checks each row against the Rust release pin or the SHA-256 of
+The runner checks each row against its Rust release pin or the SHA-256 of
 the freshly built protocol 30 Soro module.
-`target/pagebook.csv` pairs these measurements by test and ordinal.
-Both journals must also match the pinned order of method calls within each
+`target/pagebook.csv` compares the three measurements by test and ordinal.
+Soro must match both traces and stay within each Rust build's costs for
+every metric. All journals must match the pinned order of method calls within each
 test. The inventory digest covers a compact, key-sorted JSON object mapping
 each of the 124 tests that call the contract to its list of method names.
 
 `target/pagebook-local.jsonl` retains every companion and sparse-history
 deployment and method call in the [paired meter format](../../conformance/README.md).
 Each call records the implementation hashes and both cost vectors in the
-same metric order. The local meter targets the Rust module's protocol 27.
-Its ordered hashes must match a separate protocol 27 build of the Soro
-source and the same Rust release pin. `target/pagebook-local.log` contains
+same metric order. The local inventory binds the protocol 30 Soro and
+SDK 30 builds to the original protocol 27 release hash. `target/pagebook-local.log` contains
 the run summary.
-CI publishes these files in `pagebook-per-operation`.
+CI publishes the comparison in `pagebook-per-operation`.
 The local runner installs instances manually;
 deployment costs come from SDK registration. Each call must stay within its
 Rust CPU, memory, disk and memory reads, writes, bytes, events, rent bumps,
@@ -111,5 +117,5 @@ size, network inclusion bids and RPC preparation.
 
 The queue walk keeps a cursor in invocation-local WASM memory and writes
 the final `Level` once. The 253-lot fill at depth 128 takes 1,804,869
-metered instructions (Rust: 5,322,732). The checks cover the recorded
+metered instructions (original Rust: 5,322,732). The checks cover the recorded
 inputs, not every possible trading history.

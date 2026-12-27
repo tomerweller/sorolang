@@ -45,7 +45,7 @@ contract PrivacyPools {
     /// Gets all commitments (leaves) in the merkle tree
     pub view fn get_commitments() -> [Bytes32] { return read leaves ?? [] }
     /// Gets the number of commitments (leaves) in the merkle tree
-    pub view fn get_commitment_count() -> u32 { return len(get_commitments()) }
+    pub view fn get_commitment_count() -> u32 { return get_commitments().length }
     pub view fn get_nullifiers() -> [Bytes32] { return read spent ?? [] }
     /// Gets the balance of the configured token held by the contract
     pub fn get_balance() -> i128 { return call Token(read asset else trap).balance(self) }
@@ -107,23 +107,23 @@ contract PrivacyPools {
         // The host reduces commitments modulo the field order, as the SDK does.
         let state = [0u256, from_be(bytes(left)), from_be(bytes(right))]
         let result = poseidon(state, 'BLS12_381', 3, 5, 8, 56, p.mds, p.rounds)
-        return to_be(get(result, 0)) as Bytes32
+        return to_be(result[0]) as Bytes32
     }
     view fn parent(acc: Parents, i: u32) -> Parents {
         let level = acc.level
         let r = i * 2 + 1
-        let right = if r < len(level.nodes) { get(level.nodes, r) } else { level.pad }
-        let digest = hash(level.params, get(level.nodes, i * 2), right)
-        return Parents(nodes: push(acc.nodes, digest), ..acc)
+        let right = if r < level.nodes.length { level.nodes[r] } else { level.pad }
+        let digest = hash(level.params, level.nodes[i * 2], right)
+        return Parents(nodes: acc.nodes.append(digest), ..acc)
     }
     view fn reduce(level: Level, i: u32) -> Level {
         let start = Parents(level: level, nodes: [])
-        let next = repeat((len(level.nodes) + 1) / 2, start, parent)
+        let next = repeat((level.nodes.length + 1) / 2, start, parent)
         return Level(nodes: next.nodes, pad: slice(level.params.empty_roots, i * 32, i * 32 + 32) as Bytes32, ..level)
     }
     view fn tree(nodes: [Bytes32]) -> Bytes32 {
         let last = repeat(20, Level(nodes: nodes, pad: zero(), params: params()), reduce)
-        return get(last.nodes, 0)
+        return last.nodes[0]
     }
     // SDK interface text below is verbatim. Both implementations transfer
     // 1,000,000,000 base units, not the "1 XLM" stated in the SDK docs.
@@ -158,9 +158,9 @@ contract PrivacyPools {
         auth from
         call Token(read asset else trap).transfer(from, self, AMOUNT)
         let commitments = get_commitments()
-        let index = len(commitments)
+        let index = commitments.length
         check index < 1048576 else TreeAtCapacity
-        let next = push(commitments, commitment)
+        let next = commitments.append(commitment)
         write leaves = next
         write root = tree(next)
         return index
@@ -171,12 +171,12 @@ contract PrivacyPools {
     struct Points { data: Bytes, points: [Bytes96] }
     struct Signals { data: Bytes, inputs: [u256] }
     view fn count(data: Bytes, offset: u32) -> u32 {
-        return byte_at(data, offset) * 16777216 + byte_at(data, offset + 1) * 65536
-            + byte_at(data, offset + 2) * 256 + byte_at(data, offset + 3)
+        return data[offset] * 16777216 + data[offset + 1] * 65536
+            + data[offset + 2] * 256 + data[offset + 3]
     }
     view fn point(acc: Points, i: u32) -> Points {
         let start = 676 + i * 96
-        return Points(points: push(acc.points, slice(acc.data, start, start + 96) as Bytes96), ..acc)
+        return Points(points: acc.points.append(slice(acc.data, start, start + 96) as Bytes96), ..acc)
     }
     view fn key(data: Bytes) -> VerificationKey {
         let ic = repeat(count(data, 672), Points(data: data, points: []), point)
@@ -192,7 +192,7 @@ contract PrivacyPools {
         // The verifier reads a signal modulo the BLS12-381 scalar order. Reduce it
         // first, or a spent nullifier plus that order would count as a new one.
         let order = from_be(bytes(hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")))
-        return Signals(inputs: push(acc.inputs, from_be(slice(acc.data, start, start + 32)) % order), ..acc)
+        return Signals(inputs: acc.inputs.append(from_be(slice(acc.data, start, start + 32)) % order), ..acc)
     }
     // Checks that need no decoding come first, in withdraw below.
     fn redeem(to: Address, token: Address, association_root: Bytes32, proof_bytes: Bytes, pub_signals_bytes: Bytes) -> [String] {
@@ -202,15 +202,15 @@ contract PrivacyPools {
         // In order: nullifier, amount, tree root and association root.
         // Like upstream, this ignores the amount and always pays AMOUNT.
         let inputs = signals.inputs
-        let nullifier = to_be(get(inputs, 0)) as Bytes32
-        let proven_root = to_be(get(inputs, 2)) as Bytes32
-        let proven_association = to_be(get(inputs, 3)) as Bytes32
+        let nullifier = to_be(inputs[0]) as Bytes32
+        let proven_root = to_be(inputs[2]) as Bytes32
+        let proven_association = to_be(inputs[3]) as Bytes32
         if proven_association != association_root { return ["Association set root mismatch"] }
         let nullifiers = get_nullifiers()
-        if contains(nullifiers, nullifier) { return ["Nullifier already used"] }
+        if nullifier in nullifiers { return ["Nullifier already used"] }
         let valid = proven_root == get_merkle_root() && call Verifier(read verifier else trap).verify_proof(vk, pi, inputs)
         if !valid { return ["Couldn't verify coin ownership proof"] }
-        write spent = push(nullifiers, nullifier)
+        write spent = nullifiers.append(nullifier)
         call Token(token).transfer(self, to, AMOUNT)
         return []
     }

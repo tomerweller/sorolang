@@ -6,7 +6,7 @@ pub(super) fn policy() -> MarkerPolicy<'static> {
         label: "Blend SDK 22.0.7",
         revision: pins::revision("blend"),
         sdk: "22.0.7",
-        manifest: include_str!("../../../../conformance/blend-markers.txt"),
+        manifest: include_str!("../../../../conformance/blend-release.txt"),
         cases: &["blend/factory", "blend/pool", "blend/backstop"],
         setup,
     }
@@ -73,7 +73,7 @@ fn blend_rejects_wrong_pins_and_unmatched_markers_before_probing() {
         let variant = |marked| {
             let mut c = syntax::parse(&src, &root).unwrap();
             c.sdk_linker = marked;
-            Interface::read(&compile_contract(c, 22).unwrap().wasm).unwrap()
+            Interface::read(&compile_contract(c).unwrap().wasm).unwrap()
         };
         let marked = variant(true);
         let plain = variant(false);

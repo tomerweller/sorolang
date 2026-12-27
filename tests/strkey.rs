@@ -5,9 +5,11 @@ use soroban_env_host::xdr::{
 };
 use std::{fs, process::Command};
 
-#[path = "host28/vectors.rs"]
-mod vectors;
-use vectors::{C, G, M, W};
+// Fixed vectors from soroban-env-host 30's address conversion tests.
+const G: &str = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
+const C: &str = "CA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUWDA";
+const M: &str = "MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAAAAACJUQ";
+const W: &str = "WA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAAAAAAWWC";
 
 #[test]
 fn muxed_record_crosses_the_abi() {
@@ -216,59 +218,20 @@ fn test_address_account_and_muxed_address_helpers_roundtrip_and_reject_malformed
 }
 
 #[test]
-fn muxed_contract_strkey_is_gated_to_protocol_30() {
-    let dir = std::env::temp_dir().join(format!("soro-strkey-proto-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let main = dir.join("main.soro");
-    let companion = dir.join("main.test.soro");
-    fs::write(&main, "contract C { pub fn ok() -> bool { return true } }").unwrap();
-
-    let m = muxed_account_strkey([0x22; 32], 7);
-    let w = muxed_contract_strkey([0x11; 32], 7);
-
-    // Protocol 28 accepts M... and muxed_address(account, id) but rejects W... and muxed_address(contract, id).
-    fs::write(
-        &companion,
-        format!(
-            "protocol 28\ntest \"muxed account\" {{
-                assert muxed_address(\"{m}\") == muxed_address(address(\"{}\"), 7u64)
-                assert ok()
-            }}",
-            account_strkey([0x22; 32])
-        ),
-    )
-    .unwrap();
-    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
-
-    for expr in [
-        format!("muxed_address(\"{w}\")"),
-        "muxed_address(address(1), 7u64)".to_owned(),
-    ] {
-        fs::write(
-            &companion,
-            format!("protocol 28\ntest \"reject w\" {{ _ = {expr}; assert ok() }}"),
-        )
-        .unwrap();
-        let err = soro::run_test_file(&main).unwrap_err();
-        assert!(err.contains("requires protocol 30"), "{expr}: {err}");
-    }
-
-    // Protocol 30 accepts both forms.
-    fs::write(
-        &companion,
-        format!(
-            "protocol 30\ntest \"accept w\" {{
-                assert muxed_address(\"{w}\") == muxed_address(address(\"{}\"), 7u64)
-                assert ok()
-            }}",
-            contract_strkey([0x11; 32])
-        ),
-    )
-    .unwrap();
-    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
-
-    let _ = fs::remove_dir_all(&dir);
+fn muxed_strkeys_match_account_and_contract_constructors() {
+    let src = format!(
+        r#"contract C {{ pub fn ok() -> bool {{ return true }} }}
+        test "muxed addresses" {{
+            assert muxed_address("{}") == muxed_address(address("{}"), 7u64)
+            assert muxed_address("{}") == muxed_address(address("{}"), 7u64)
+            assert ok()
+        }}"#,
+        muxed_account_strkey([0x22; 32], 7),
+        account_strkey([0x22; 32]),
+        muxed_contract_strkey([0x11; 32], 7),
+        contract_strkey([0x11; 32]),
+    );
+    assert_eq!(soro::run_tests(&src).unwrap(), 1);
 }
 
 #[test]
@@ -388,8 +351,7 @@ fn contract_side_strkey_builtins_roundtrip_and_trap_on_malformed() {
         }}"#
     );
     assert_eq!(soro::run_tests(&src).unwrap(), 1);
-    soro::compile_for_protocol(&src, 28).unwrap();
-    soro::compile_for_protocol(&src, 30).unwrap();
+    soro::compile(&src).unwrap();
 }
 
 #[test]

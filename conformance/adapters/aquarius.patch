@@ -1,0 +1,95 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -30,2 +30,2 @@
+-soroban-sdk = { version = "22.0.6" }
+-soroban-token-sdk = { version = "22.0.6" }
++soroban-sdk = { version = "=30.0.0" }
++soroban-token-sdk = { version = "=30.0.0" }
+--- a/fees_collector/Cargo.toml
++++ b/fees_collector/Cargo.toml
+@@ -20,4 +19,0 @@
+-cvlr = { workspace = true, default-features = false }
+-cvlr-soroban = { workspace = true }
+-cvlr-soroban-macros = { workspace = true }
+-cvlr-soroban-derive = { workspace = true }
+--- a/token/src/contract.rs
++++ b/token/src/contract.rs
+@@ -15 +14,0 @@
+-use soroban_sdk::token::{self, Interface as _};
+@@ -18 +17 @@
+-use soroban_token_sdk::TokenUtils;
++use soroban_sdk::symbol_short;
+@@ -60,7 +59,7 @@
+-        TokenUtils::new(&e).events().mint(admin, to, amount);
+-    }
+-}
+-
+-#[contractimpl]
+-impl token::Interface for Token {
+-    fn allowance(e: Env, from: Address, spender: Address) -> i128 {
++        e.events().publish((symbol_short!("mint"), admin, to), amount);
++    }
++}
++
++#[contractimpl]
++impl Token {
++    pub fn allowance(e: Env, from: Address, spender: Address) -> i128 {
+@@ -71 +70 @@
+-    fn approve(e: Env, from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
++    pub fn approve(e: Env, from: Address, spender: Address, amount: i128, expiration_ledger: u32) {
+@@ -79,6 +78,4 @@
+-        TokenUtils::new(&e)
+-            .events()
+-            .approve(from, spender, amount, expiration_ledger);
+-    }
+-
+-    fn balance(e: Env, id: Address) -> i128 {
++        e.events().publish((Symbol::new(&e, "approve"), from, spender), (amount, expiration_ledger));
++    }
++
++    pub fn balance(e: Env, id: Address) -> i128 {
+@@ -89 +86 @@
+-    fn transfer(e: Env, from: Address, to: Address, amount: i128) {
++    pub fn transfer(e: Env, from: Address, to: Address, amount: i128) {
+@@ -105,4 +102,4 @@
+-        TokenUtils::new(&e).events().transfer(from, to, amount);
+-    }
+-
+-    fn transfer_from(e: Env, spender: Address, from: Address, to: Address, amount: i128) {
++        e.events().publish((symbol_short!("transfer"), from, to), amount);
++    }
++
++    pub fn transfer_from(e: Env, spender: Address, from: Address, to: Address, amount: i128) {
+@@ -125,4 +122,4 @@
+-        TokenUtils::new(&e).events().transfer(from, to, amount)
+-    }
+-
+-    fn burn(e: Env, from: Address, amount: i128) {
++        e.events().publish((symbol_short!("transfer"), from, to), amount)
++    }
++
++    pub fn burn(e: Env, from: Address, amount: i128) {
+@@ -136,4 +133,4 @@
+-        TokenUtils::new(&e).events().burn(from, amount);
+-    }
+-
+-    fn burn_from(e: Env, spender: Address, from: Address, amount: i128) {
++        e.events().publish((symbol_short!("burn"), from), amount);
++    }
++
++    pub fn burn_from(e: Env, spender: Address, from: Address, amount: i128) {
+@@ -148,4 +145,4 @@
+-        TokenUtils::new(&e).events().burn(from, amount)
+-    }
+-
+-    fn decimals(e: Env) -> u32 {
++        e.events().publish((symbol_short!("burn"), from), amount)
++    }
++
++    pub fn decimals(e: Env) -> u32 {
+@@ -155 +152 @@
+-    fn name(e: Env) -> String {
++    pub fn name(e: Env) -> String {
+@@ -159 +156 @@
+-    fn symbol(e: Env) -> String {
++    pub fn symbol(e: Env) -> String {

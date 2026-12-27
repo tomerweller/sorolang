@@ -67,7 +67,7 @@ pub(super) fn emit(file: &mut File, suite: &str, case: &str, ordinal: usize, x: 
 // Evaluate the same companion fixture on each host. Capture the unmodified
 // result (including successful calls) before checking either side's oracle.
 fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr]) -> Vec<Call> {
-    let mut test = Test::new(wasm, schema, root, 30).unwrap();
+    let mut test = Test::new(wasm, schema, root).unwrap();
     test.paired_meter = true;
     for step in checks {
         let syntax::ExprKind::Assert(cond) = &step.kind else {
@@ -130,14 +130,13 @@ fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr]) -> Vec<
 fn account_security() {
     let root = repo_path("examples/soroban-examples/account");
     let input = read_suite(&root.join("account.soro")).unwrap();
-    assert_eq!(input.protocol, 30);
     let suite = input.parse(&root).unwrap();
-    let program = compile_contract(suite.contract, 30).unwrap();
+    let program = compile_contract(suite.contract).unwrap();
     let sdk = std::fs::read(repo_path("target/reference/matched/account/reference.wasm")).unwrap();
     for wasm in [&program.wasm, &sdk] {
         assert_eq!(wasm_protocol(wasm), Ok(30));
     }
-    abi::check("account", &program, &sdk, &abi::sha256(&sdk), &root, 30).unwrap();
+    abi::check("account", &program, &sdk, &abi::sha256(&sdk), &root).unwrap();
     let cases = suite
         .tests
         .iter()

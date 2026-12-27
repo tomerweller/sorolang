@@ -47,8 +47,7 @@ def marker_hashes(directory, project):
 
 
 def soro_hashes(directory):
-    return unique((case, (int(protocol), digest))
-                  for case, protocol, digest in rows(directory / "paired-soro.txt"))
+    return unique(rows(directory / "paired-soro.txt"))
 
 
 def revision(suite, case):
@@ -60,14 +59,8 @@ def revision(suite, case):
     return PINS[project][1]
 
 
-def native_protocol(case):
-    # Interface versions of the hash-pinned production artifacts. The
-    # protocol-26 v1 SDK only runs as a companion, with its own Soro pin.
-    if case == V1:
-        return 26
-    if case.startswith(("examples/", "groth16_verifier/", "privacy-pools/")) or case == VOTES:
-        return 28
-    return 30
+def sdk_hashes(directory, project):
+    return unique((case, hashes) for case, *hashes in rows(directory / f"{project}-sdk30.txt"))
 
 
 def check_artifacts(inventory, root, native_artifacts, fixtures):
@@ -83,6 +76,12 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
         return json.loads((directory / "status.json").read_text(), object_pairs_hook=unique)["artifacts"]
 
     markers = cache(marker_hashes)
+    rebuilt = cache(sdk_hashes)
+
+    @cache
+    def originals(suite):
+        return unique(rows(directory / f"{suite}-upstream.txt"))
+
     soro = cache(soro_hashes)
     # CPU-only runs install the same Soro fixture on both hosts. These
     # dependencies have artifact pins but no module in the run inventory.
@@ -96,28 +95,29 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
         project = case.partition("_")[0]
         if module.revision != revision(module.suite, module.case):
             raise ValueError(f"wrong reference revision: {case}")
-        if module.suite in REPOS and role.protocol != native_protocol(case):
-            raise ValueError(f"wrong native protocol: {case}")
+        if role.protocol != 30 or role.sdk_protocol != 30:
+            raise ValueError(f"protocol mismatch: {case}")
         if profile and project != "soroswap":
             raise ValueError(f"unexpected profile: {case}")
         if module.suite in REPOS and case != VOTES:
             pair = native().get(case, {}).get("sha256")
-            if case != V1 or role is module:
-                if pair != [[role.soro], role.sdk]:
-                    raise ValueError(f"wrong native module hashes: {case}")
-                continue
-            # Replay targets protocol 28; the strict v1 companion targets 26.
-            if not pair or len(pair) != 2:
-                raise ValueError(f"missing SDK hash: {case}")
-            sdk = pair[1]
+            if pair != [[role.soro], role.sdk]:
+                raise ValueError(f"wrong native module hashes: {case}")
+            if case.startswith(("examples/", "groth16_verifier/", "privacy-pools/")):
+                if (originals(module.suite).get(case) != role.upstream
+                        or rebuilt(directory, module.suite).get(case) != [role.sdk]):
+                    raise ValueError(f"wrong rebuilt module hashes: {case}")
+            elif role.upstream != role.sdk:
+                raise ValueError(f"wrong upstream hash: {case}")
+            continue
         elif case == "pagebook":
             wasm = root / "target/reference/matched/pagebook/reference.wasm"
-            if role.protocol != 27:
-                raise ValueError("wrong PageBook protocol")
-            if role.sdk != sha256(wasm.read_bytes()).hexdigest():
+            if (role.sdk != sha256(wasm.read_bytes()).hexdigest()
+                    or role.upstream != sha256(wasm.with_name("upstream.wasm").read_bytes()).hexdigest()):
                 raise ValueError("wrong PageBook reference hash")
             continue
         elif case == VOTES:
+            project = "oz"
             sdk = (directory / "votes.sha256").read_text().strip()
         elif case in REFLECTOR:
             sdk = REFLECTOR[case]
@@ -128,5 +128,7 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
             sdk = pins[case][profile]
         else:
             raise ValueError(f"unknown paired artifact: {case}")
-        if sdk != role.sdk or soro(directory).get(case) != (role.protocol, role.soro):
+        hashes = rebuilt(directory, project).get(case, [])
+        if (len(hashes) != (3 if project == "soroswap" else 1) or hashes[profile] != role.sdk
+                or sdk != role.upstream or soro(directory).get(case) != role.soro):
             raise ValueError(f"wrong module hashes or protocol: {case}")

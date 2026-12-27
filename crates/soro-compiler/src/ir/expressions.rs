@@ -22,7 +22,7 @@ pub(crate) fn integer_literal(
     Ok((value, ty))
 }
 
-/// Integers that `wide(x)` and `x as i128` convert without loss.
+/// Integers that widen to `i128` without loss.
 pub(super) fn is_word(ty: &Type) -> bool {
     ty.integer_bits().is_some_and(|bits| bits <= 64)
 }
@@ -283,7 +283,7 @@ impl Checker<'_> {
                 args.push(self.expr(base)?);
                 args.push(self.expr(&mut indices[0])?);
                 if args[1].ty != Type::U32 {
-                    return Err((at, format!("invalid arguments for {}", Op::Get.name())));
+                    return Err((at, "expected a u32 index".into()));
                 }
                 self.projection(&mut args, at)?
             }
@@ -335,7 +335,7 @@ impl Checker<'_> {
                         {
                             (Builtin(Op::Vec), first.ty.clone().vector())
                         }
-                        _ => return Err((at, format!("invalid arguments for {}", Op::Vec.name()))),
+                        _ => return Err((at, "vector elements must have the same type".into())),
                     }
                 }
             }
@@ -438,7 +438,6 @@ impl Checker<'_> {
         Ok(Expr::new(at, kind, ty, args))
     }
 
-    /// Check `left ++ right` or `concat(left, right)`.
     fn concat(
         &mut self,
         at: usize,
@@ -448,7 +447,7 @@ impl Checker<'_> {
     ) -> Result<Type> {
         let sequence = self.operand(left, args)?;
         if sequence != Type::Bytes && sequence.item().is_none() {
-            return Err((at, "concat expects bytes or vectors".into()));
+            return Err((at, "`++` expects bytes or vectors".into()));
         }
         args.push(self.typed(right, &sequence)?);
         Ok(sequence)
@@ -527,7 +526,7 @@ impl Checker<'_> {
     ) -> Result<Option<(Kind, Type)>> {
         let result = match operation {
             _ if !signatures::unary_overloads(operation).is_empty() => {
-                let name = operation.name().trim_start_matches('@');
+                let name = operation.label();
                 let [input] = a else {
                     // Allow a user function of the same name at another arity.
                     if self.c.functions.iter().any(|f| f.name == name)
@@ -554,7 +553,6 @@ impl Checker<'_> {
                 self.effects.extend(effect.iter().cloned());
                 result.clone()
             }
-            Op::Concat if let [left, right] = a => self.concat(at, left, right, args)?,
             _ if let Some((params, result, effect)) = signatures::signature(operation)
                 && params.len() == a.len() =>
             {
@@ -623,12 +621,6 @@ impl Checker<'_> {
                 }
                 Type::Val.vector()
             }
-            Op::Wide if a.len() == 1 => {
-                if !is_word(&self.operand(&mut a[0], args)?) {
-                    return Err((at, "wide expects a 32-bit or 64-bit integer".into()));
-                }
-                Type::I128
-            }
             Op::Unpack if a.len() == 1 => {
                 args.push(self.value(&mut a[0])?);
                 let row = &args[0].ty;
@@ -646,8 +638,8 @@ impl Checker<'_> {
             _ if matches!(
                 (operation, a.len()),
                 (Op::Deploy, _)
-                    | (Op::Len | Op::Bytes | Op::G1Neg, 1)
-                    | (Op::Get | Op::Remove | Op::G1Add | Op::G1Mul, 2)
+                    | (Op::Bytes | Op::G1Neg, 1)
+                    | (Op::Remove | Op::G1Add | Op::G1Mul, 2)
                     | (Op::VerifyEd25519 | Op::Slice, 3)
             ) =>
             {
@@ -655,13 +647,6 @@ impl Checker<'_> {
                     args.push(self.expr(arg)?);
                 }
                 match (operation, args.as_slice()) {
-                    (Op::Len, [a])
-                        if a.ty == Type::Bytes
-                            || a.ty.item().is_some()
-                            || a.ty.entries().is_some() =>
-                    {
-                        Type::U32
-                    }
                     (Op::Slice, [seq, start, end])
                         if (seq.ty == Type::Bytes || seq.ty.item().is_some())
                             && start.ty == Type::U32
@@ -683,9 +668,6 @@ impl Checker<'_> {
                     (Op::G1Neg, [x]) if matches!(x.ty, Type::Fixed(64 | 96)) => {
                         self.effects.insert(Effect::Trap(Trap::Host));
                         x.ty.clone()
-                    }
-                    (Op::Get, [_, index]) if index.ty == Type::U32 => {
-                        return self.projection(args, at).map(Some);
                     }
                     (Op::Remove, [seq, index])
                         if seq.ty.item().is_some() && index.ty == Type::U32 =>
@@ -714,23 +696,10 @@ impl Checker<'_> {
                         self.effects.insert(Effect::Trap(Trap::Signature));
                         Type::Void
                     }
-                    _ => return Err((at, format!("invalid arguments for {}", operation.name()))),
+                    _ => return Err((at, format!("invalid arguments for {}", operation.label()))),
                 }
             }
-            _ => return self.collection(at, operation, a, args),
-        };
-        Ok(Some((Kind::Builtin(operation), result)))
-    }
-
-    fn collection(
-        &mut self,
-        at: usize,
-        operation: Op,
-        a: &mut [syntax::Expr],
-        args: &mut Vec<Expr>,
-    ) -> Result<Option<(Kind, Type)>> {
-        let result = match operation {
-            Op::Push | Op::Prepend if a.len() == 2 => {
+            Op::Prepend if a.len() == 2 => {
                 let vector = self.operand(&mut a[0], args)?;
                 args.push(self.typed(
                     &mut a[1],
@@ -738,41 +707,19 @@ impl Checker<'_> {
                 )?);
                 vector
             }
-            Op::VecSet if a.len() == 3 => {
+            Op::IndexOf if a.len() == 2 => {
                 let vector = self.operand(&mut a[0], args)?;
-                args.push(self.typed(&mut a[1], &Type::U32)?);
                 args.push(self.typed(
-                    &mut a[2],
+                    &mut a[1],
                     vector.item().ok_or((at, "expected vector".into()))?,
                 )?);
-                self.effects.insert(Effect::Trap(Trap::Bounds));
-                vector
+                Type::U32.optional()
             }
-            Op::Contains | Op::IndexOf if a.len() == 2 => {
-                let collection = self.expr(&mut a[0])?;
-                let ty = match &collection.ty {
-                    Type::Vector(t) => t,
-                    Type::Map(k, _) if operation != Op::IndexOf => k,
-                    _ if operation == Op::IndexOf => return Err((at, "expected vector".into())),
-                    _ => return Err((at, "expected vector or map".into())),
-                };
-                let item = self.typed(&mut a[1], ty)?;
-                args.extend([collection, item]);
-                if operation == Op::IndexOf {
-                    Type::U32.optional()
-                } else {
-                    Type::Bool
-                }
-            }
-            _ if matches!((operation, a.len()), (Op::Put, 3) | (Op::Erase, 2)) => {
+            Op::Erase if a.len() == 2 => {
                 let map = self.operand(&mut a[0], args)?;
-                let (key, value) = map.entries().ok_or((at, "expected map".into()))?;
+                let (key, _) = map.entries().ok_or((at, "expected map".into()))?;
                 args.push(self.typed(&mut a[1], key)?);
-                if let Some(arg) = a.get_mut(2) {
-                    args.push(self.typed(arg, value)?);
-                } else {
-                    self.effects.insert(Effect::Trap(Trap::Bounds));
-                }
+                self.effects.insert(Effect::Trap(Trap::Bounds));
                 map
             }
             _ => return Ok(None),

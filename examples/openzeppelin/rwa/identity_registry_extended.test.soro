@@ -1,5 +1,3 @@
-protocol 28
-
 test "local::registry_role_administration" {
     mock auth
     let admin = address(1)

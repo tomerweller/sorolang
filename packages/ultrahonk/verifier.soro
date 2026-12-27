@@ -20,7 +20,7 @@ view fn new_points(data: Bytes) -> Points {
     let prime = bytes(hex("30644e72e131a029b85045b68181585d97816a916871ca8d3c208c16d87cfd47"))
     let zero = to_be(0u256)
     return Points(data: data, points: [] as [Bytes64], valid: true,
-        bound: concat(prime, zero) as Bytes64, prime: prime, infinity: concat(zero, zero) as Bytes64)
+        bound: (prime ++ zero) as Bytes64, prime: prime, infinity: (zero ++ zero) as Bytes64)
 }
 view fn on_curve(s: Points, p: Bytes64) -> bool {
     return if p == s.infinity || p >= s.bound || slice(bytes(p), 32, 64) >= s.prime { false } else {
@@ -34,10 +34,10 @@ view fn validate_key_point(s: Points, i: u32) -> Points {
 }
 view fn key_point(s: Points, i: u32) -> Points {
     let p = slice(s.data, 32 + i * 64, 96 + i * 64) as Bytes64
-    return Points(points: push(s.points, p), valid: on_curve(s, p), ..s)
+    return Points(points: s.points.append(p), valid: on_curve(s, p), ..s)
 }
 view fn key_error(vk: Bytes) -> u32 {
-    return if len(vk) != 1760 { 1 } else { key_parameters(vk) }
+    return if vk.length != 1760 { 1 } else { key_parameters(vk) }
 }
 // The header holds four u64 values: the circuit size and its logarithm, then
 // the number of public inputs and their offset. Compare them as 32-bit halves.
@@ -60,24 +60,24 @@ view fn coord(b: Bytes, pos: u32, zeros: Bytes) -> Bytes {
     let hi = slice(b, pos + 32, pos + 49)
     return if lo > zeros || hi > zeros {
         bytes(hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"))
-    } else { concat(slice(b, pos + 49, pos + 64), slice(b, pos + 15, pos + 32)) }
+    } else { slice(b, pos + 49, pos + 64) ++ slice(b, pos + 15, pos + 32) }
 }
 view fn proof_point(s: Points, i: u32) -> Points {
     let pos = if i < 8 { 512 + i * 128 } else { if i < 35 { 9984 + (i - 8) * 128 } else { 14336 + (i - 35) * 128 } }
-    let p = concat(coord(s.data, pos, bytes(s.infinity)), coord(s.data, pos + 64, bytes(s.infinity))) as Bytes64
-    return Points(points: push(s.points, p), valid: on_curve(s, p), ..s)
+    let p = (coord(s.data, pos, bytes(s.infinity)) ++ coord(s.data, pos + 64, bytes(s.infinity))) as Bytes64
+    return Points(points: s.points.append(p), valid: on_curve(s, p), ..s)
 }
 local struct Scalars { data: Bytes, start: u32, values: [u256], valid: bool }
 view fn more_scalars(s: Scalars, i: u32) -> bool { return s.valid }
 view fn scalar(s: Scalars, i: u32) -> Scalars {
     let x = word(s.data, s.start + i * 32)
-    return Scalars(values: push(s.values, x), valid: canonical(x), ..s)
+    return Scalars(values: s.values.append(x), valid: canonical(x), ..s)
 }
 view fn scalars(data: Bytes, start: u32, count: u32) -> Scalars {
     return repeat_while(count, Scalars(data: data, start: start, values: [] as [u256], valid: true), more_scalars, scalar)
 }
 view fn honk(vk: Bytes, keys: [Bytes64], inputs: Bytes, proof: Bytes) -> bool {
-    return if len(proof) != 14592 || len(inputs) % 32 != 0 || number(vk, 16) != 0 || number(vk, 20) != len(inputs) / 32 + 16 { false } else {
+    return if proof.length != 14592 || inputs.length % 32 != 0 || number(vk, 16) != 0 || number(vk, 20) != inputs.length / 32 + 16 { false } else {
         parse_proof(vk, keys, inputs, proof, number(vk, 12))
     }
 }
@@ -107,7 +107,7 @@ view fn validate_proof(vk: Bytes, keys: [Bytes64], inputs: Bytes, proof: Bytes, 
     let ps = repeat_while(29, head, more_points, tail_point)
     let ev = scalars(proof, 8704, 40)
     let gem = scalars(proof, 13440, logn)
-    let pi = scalars(concat(inputs, default_pair()), 0, len(inputs) / 32 + 16)
+    let pi = scalars(inputs ++ default_pair(), 0, inputs.length / 32 + 16)
     return if ps.valid && ev.valid && gem.valid && pi.valid {
         transcript(vk, keys, inputs, proof, logn, ps.points, ev.values, gem.values, pi.values)
     } else { false }
@@ -129,11 +129,11 @@ view fn absorb(prev: Bytes, proof: Bytes, start: u32, end: u32) -> Bytes {
 local struct Chain { prev: Bytes, values: [u256] }
 view fn alpha(s: Chain, i: u32) -> Chain {
     let x = digest(s.prev)
-    return Chain(prev: x, values: push(push(s.values, low(x)), high(x)))
+    return Chain(prev: x, values: s.values.append(low(x)).append(high(x)))
 }
 view fn gate(s: Chain, i: u32) -> Chain {
     let x = digest(s.prev)
-    return Chain(prev: x, values: push(s.values, low(x)))
+    return Chain(prev: x, values: s.values.append(low(x)))
 }
 local struct Product { num: u256, den: u256, top: u256, bottom: u256, beta: u256 }
 view fn factor(s: Product, x: u256, i: u32) -> Product {
@@ -147,20 +147,20 @@ view fn round_step(s: Rounds, i: u32) -> Rounds {
     let x = absorb(s.prev, s.proof, pos, pos + 256)
     // validate_head has already compared every word of the rounds with the
     // modulus. The padding rounds only feed the transcript.
-    return if i >= s.logn { Rounds(prev: x, ..s) } else { live_round(s, pos, x, low(x), get(s.gates, i)) }
+    return if i >= s.logn { Rounds(prev: x, ..s) } else { live_round(s, pos, x, low(x), s.gates[i]) }
 }
 view fn live_round(s: Rounds, pos: u32, x: Bytes, u: u256, g: u256) -> Rounds {
     let y0 = word(s.proof, pos)
     let y1 = word(s.proof, pos + 32)
-    return Rounds(prev: x, challenges: push(s.challenges, u),
+    return Rounds(prev: x, challenges: s.challenges.append(u),
         domain: bn_fr_mul(s.domain, bn_fr_add(1u256, bn_fr_mul(u, bn_fr_sub(g, 1u256)))),
         target: interpolate(s.proof, pos, y0, y1, u), valid: bn_fr_add(y0, y1) == s.target, ..s)
 }
 view fn transcript(vk: Bytes, keys: [Bytes64], inputs: Bytes, proof: Bytes, logn: u32, ps: [Bytes64], ev: [u256], gem: [u256], pi: [u256]) -> bool {
     let n = header(vk, 0)
     let off = header(vk, 24)
-    let pre = concat(concat(to_be(n), to_be(header(vk, 16))), to_be(off))
-    let first = digest(concat(concat(pre, inputs), slice(proof, 0, 896)))
+    let pre = to_be(n) ++ to_be(header(vk, 16)) ++ to_be(off)
+    let first = digest(pre ++ inputs ++ slice(proof, 0, 896))
     let second = digest(first)
     let bg = absorb(second, proof, 896, 1280)
     let beta = low(bg)

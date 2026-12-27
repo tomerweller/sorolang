@@ -26,8 +26,8 @@ pub fn initialize_boost_config(reward_boost_token: Address, reward_boost_feed: A
     write feed = reward_boost_feed
 }
 fn configure(config: (Address,Address,Address)) {
-    initialize_rewards_config(get(config,0))
-    initialize_boost_config(get(config,1),get(config,2))
+    initialize_rewards_config(config[0])
+    initialize_boost_config(config[1],config[2])
 }
 pub fn set_reward_boost_config(admin: Address, reward_boost_token: Address, reward_boost_feed: Address) {
     authorize(admin)
@@ -36,27 +36,27 @@ pub fn set_reward_boost_config(admin: Address, reward_boost_token: Address, rewa
 }
 // Each level aggregates 100 cells of the preceding level. Leaf pages
 // have fixed length; higher levels grow one cell at a time.
-view fn pad(v: [u128], i: u32) -> [u128] { return push(v,0u128) }
+view fn pad(v: [u128], i: u32) -> [u128] { return v.append(0u128) }
 struct Update { block: i128, delta: u128, limit: i128 }
 view fn more_levels(u: Update, level: u32) -> bool { return u.limit > 0i128 }
 fn add_cell(u: Update, level: u32) -> Update {
     let page = u.block/100i128
-    let slot = as_u32(u.block-page*100i128)
-    let id = as_u64(page)
+    let slot = (u.block-page*100i128) as u32
+    let id = page as u64
     let cells = read history[level,id] ?? if level == 0 { repeat(100,[] as [u128],pad) } else { [] }
-    write history[level,id] = if slot == len(cells) { push(cells,u.delta) } else {
-        vec_set(cells,slot,get(cells,slot)+u.delta)
+    write history[level,id] = if slot == cells.length { cells.append(u.delta) } else {
+        cells.with(slot, cells[slot]+u.delta)
     }
     extend history[level,id] to 3110400 threshold 2592000
     return Update(block: page,limit: u.limit/100i128, ..u)
 }
 struct SliceSum { cells: [u128], start: u32, sum: u128 }
 view fn add_slot(s: SliceSum, i: u32) -> SliceSum {
-    return SliceSum(sum: s.sum+get(s.cells,s.start+i), ..s)
+    return SliceSum(sum: s.sum+s.cells[s.start+i], ..s)
 }
 view fn subtotal(level: u32, page: i128, first: i128, end: i128) -> u128 {
-    let cells = read history[level,as_u64(page)] else ValueNotInitialized
-    return repeat(as_u32(end-first),SliceSum(cells: cells,start: as_u32(first),sum: 0u128),add_slot).sum
+    let cells = read history[level,page as u64] else ValueNotInitialized
+    return repeat((end-first) as u32,SliceSum(cells: cells,start: first as u32,sum: 0u128),add_slot).sum
 }
 // Sum the partial pages at either end of [first,end), carrying only
 // complete pages into the next level. A u64 has at most ten base-100 digits.
@@ -79,7 +79,7 @@ fn advance(old: PoolRewardData, now: u64, delta: u128, total: u128) -> PoolRewar
     let reward_per_share = if total == 0u128 { 0u128 } else { ratio(delta,10000000000000000000000u128,total) }
     let next = PoolRewardData(block: n,accumulated: old.accumulated+delta,last_time: now, ..old)
     write pool_data = next
-    let start = Update(block: wide(n),delta: reward_per_share,limit: (wide(n)+1i128)*100i128)
+    let start = Update(block: n as i128,delta: reward_per_share,limit: (n as i128 + 1i128)*100i128)
     _ = repeat_while(11,start,more_levels,add_cell)
     return next
 }
@@ -91,7 +91,7 @@ fn accrue(config: PoolRewardConfig) -> PoolRewardData {
     let now = if end < ledger_timestamp { end } else { ledger_timestamp }
     let pool = pool_now()
     let prev = pool.last_time
-    return if ledger_timestamp <= end || now > prev { advance(pool,now,(now-prev) as u128*config.tps,total) } else { pool }
+    return if ledger_timestamp <= end || now > prev { advance(pool,now,(now-prev) as u128 * config.tps,total) } else { pool }
 }
 pub fn set_rewards_config(admin: Address, expired_at: u64, tps: u128) {
     if admin != (read parent else Unauthorized) { reward_access(admin) } else { auth admin }
@@ -122,7 +122,7 @@ fn checkpoint_with(user: Address, shares: u128, b: Boost) -> UserRewardData {
     return current
 }
 fn settled(user: Address, balance: u128, old: UserRewardData, blank: UserRewardData) -> UserRewardData {
-    let interval = Interval(first: wide(old.last_block)+1i128,end: wide(blank.last_block)+1i128,sum: 0u128)
+    let interval = Interval(first: old.last_block as i128 + 1i128,end: blank.last_block as i128 + 1i128,sum: 0u128)
     let delta = if balance == 0u128 { 0u128 } else { repeat_while(10,interval,nonempty,tally).sum }
     let earned = ratio(delta,balance,10000000000000000000000u128)
     let next = UserRewardData(to_claim: old.to_claim+earned, ..blank)
@@ -130,7 +130,7 @@ fn settled(user: Address, balance: u128, old: UserRewardData, blank: UserRewardD
     return next
 }
 fn locked_balance(token: Address, user: Address) -> u128 {
-    return as_u128(try call Token(token).balance(user) ?? 0i128)
+    return (try call Token(token).balance(user) ?? 0i128) as u128
 }
 // The boost token balance and supply, or zero without a boost.
 local struct Boost { locked: u128, total: u128 }
@@ -165,11 +165,11 @@ pub fn get_total_configured_reward() -> u128 {
     let config = config_now()
     let total = accrue(config).accumulated
     let end = config.expired_at
-    return if end <= ledger_timestamp { total } else { total + (end-ledger_timestamp) as u128*config.tps }
+    return if end <= ledger_timestamp { total } else { total + (end-ledger_timestamp) as u128 * config.tps }
 }
 pub fn get_total_claimed_reward() -> u128 { return accrue(config_now()).claimed }
 fn current(user: Address) -> UserRewardData {
-    return checkpoint(user,as_u128(call Token(share_id()).balance(user)))
+    return checkpoint(user,call Token(share_id()).balance(user) as u128)
 }
 pub fn get_user_reward(user: Address) -> u128 { return current(user).to_claim }
 struct RewardsInfo {
@@ -183,17 +183,17 @@ pub fn get_rewards_info(user: Address) -> [Symbol: i128] {
     let old_balance = read weights[user] ?? 0u128
     let old_supply = read weight ?? 0u128
     let b = boost_of(user)
-    let account = checkpoint_with(user,as_u128(call Token(share_id()).balance(user)),b)
+    let account = checkpoint_with(user,call Token(share_id()).balance(user) as u128,b)
     let pool = pool_now()
     // A record is a map from its field names, built in one step.
     return interop::values(RewardsInfo(
-        tps: as_i128(config.tps),exp_at: wide(config.expired_at),supply: as_i128(get_total_shares()),
-        working_balance: as_i128(old_balance),working_supply: as_i128(old_supply),
-        boost_balance: as_i128(b.locked),boost_supply: as_i128(b.total),
-        acc: as_i128(pool.accumulated),last_time: wide(pool.last_time),
-        pool_acc: as_i128(account.pool_accumulated),block: wide(pool.block),usr_block: wide(account.last_block),
-        new_working_balance: as_i128(read weights[user] ?? 0u128),new_working_supply: as_i128(read weight ?? 0u128),
-        to_claim: as_i128(account.to_claim)
+        tps: config.tps as i128,exp_at: config.expired_at as i128,supply: get_total_shares() as i128,
+        working_balance: old_balance as i128,working_supply: old_supply as i128,
+        boost_balance: b.locked as i128,boost_supply: b.total as i128,
+        acc: pool.accumulated as i128,last_time: pool.last_time as i128,
+        pool_acc: account.pool_accumulated as i128,block: pool.block as i128,usr_block: account.last_block as i128,
+        new_working_balance: (read weights[user] ?? 0u128) as i128,new_working_supply: (read weight ?? 0u128) as i128,
+        to_claim: account.to_claim as i128
     ))[0] as [Symbol: i128]
 }
 pub fn claim(user: Address) -> u128 {
@@ -204,25 +204,25 @@ pub fn claim(user: Address) -> u128 {
     write accounts[user] = UserRewardData(to_claim: 0u128, ..account)
     write pool_data = PoolRewardData(claimed: pool.claimed+n, ..pool)
     let token = read reward else ValueNotInitialized
-    call Token(token).transfer(self,user,as_i128(n))
+    call Token(token).transfer(self,user,n as i128)
     let idx = index_of(get_tokens(),token)
     if is_some(idx) {
-        check get(get_reserves(),require idx else trap) <= as_u128(call Token(token).balance(self)) else InsufficientBalance
+        check get_reserves()[require idx else trap] <= call Token(token).balance(self) as u128 else InsufficientBalance
     }
-    emit(topics: ['claim_reward',token,user],data: [as_i128(n)])
+    emit(topics: ['claim_reward',token,user],data: [n as i128])
     return n
 }
 pub fn get_unused_reward() -> u128 {
     let token = read reward else ValueNotInitialized
     let index = index_of(get_tokens(),token)
-    let reserved = match index { Some(i) => get(get_reserves(),i), None => 0u128 }
-    let held = as_u128(call Token(token).balance(self))
+    let reserved = match index { Some(i) => get_reserves()[i], None => 0u128 }
+    let held = call Token(token).balance(self) as u128
     let owed = reserved + get_total_configured_reward() - get_total_claimed_reward()
     return if held > owed { held-owed } else { 0u128 }
 }
 pub fn return_unused_reward(admin: Address) -> u128 {
     reward_access(admin)
     let n = get_unused_reward()
-    if n > 0u128 { call Token(read reward else ValueNotInitialized).transfer(self,read parent else ValueNotInitialized,as_i128(n)) }
+    if n > 0u128 { call Token(read reward else ValueNotInitialized).transfer(self,read parent else ValueNotInitialized,n as i128) }
     return n
 }

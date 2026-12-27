@@ -3,8 +3,10 @@ import hashlib
 import io
 import json
 import os
+from pathlib import Path
 import subprocess
 import tarfile
+import tempfile
 from urllib.request import urlopen
 
 from upstream import PINS, ROOT, SHA256
@@ -56,6 +58,35 @@ def authenticate(repo):
             require(read(published) == (src / path).read_bytes(), f"crate differs: {path}")
 
 
+def build_sdk30(repo, out):
+    """Build the same release profile from an isolated archive, retaining the SDK 28 WASM."""
+    lock = (ROOT / "conformance/adapters/locks/nethermind.lock").read_bytes()
+    require(hashlib.sha256(lock).hexdigest() == SHA256["ultrahonk_sdk30_lock"],
+            "SDK 30 lock mismatch")
+    with tempfile.TemporaryDirectory(dir=TARGET) as tmp:
+        tree = Path(tmp)
+        with tempfile.TemporaryFile() as archive:
+            subprocess.run(["git", "--no-replace-objects", "-C", repo, "archive", REV],
+                           stdout=archive, check=True)
+            archive.seek(0)
+            with tarfile.open(fileobj=archive) as tar:
+                tar.extractall(tree, filter="data")
+        manifest = tree / "Cargo.toml"
+        old = 'soroban-sdk = { version = "28.0.0", default-features = false }'
+        original = manifest.read_text()
+        require(original.count(old) == 1, "unexpected Nethermind SDK declaration")
+        manifest.write_text(original.replace(old, old.replace("28.0.0", "=30.0.0")))
+        (tree / "Cargo.lock").write_bytes(lock)
+        subprocess.run(["stellar", "contract", "build", "--locked", "--manifest-path",
+                        tree / "contracts/rs-soroban-ultrahonk/Cargo.toml", "--out-dir", tree / "wasm"],
+                       env=dict(os.environ, CARGO_BUILD_JOBS="2",
+                                CARGO_TARGET_DIR=str(TARGET / "nethermind-build-sdk30")), check=True)
+        wasm = tree / "wasm/rs_soroban_ultrahonk.wasm"
+        require(hashlib.sha256(wasm.read_bytes()).hexdigest() == SHA256["ultrahonk_sdk30"]
+                and (tree / "Cargo.lock").read_bytes() == lock, "SDK 30 reference drift")
+        wasm.replace(out / "sdk30.wasm")
+
+
 def main():
     TARGET.mkdir(exist_ok=True)
     repo = TARGET / "nethermind"
@@ -75,6 +106,7 @@ def main():
                             CARGO_TARGET_DIR=str(TARGET / "nethermind-build")), check=True)
     require(hashlib.sha256((out / "rs_soroban_ultrahonk.wasm").read_bytes()).hexdigest() == WASM,
             "reference WASM digest mismatch")
+    build_sdk30(repo, out)
 
 
 if __name__ == "__main__":

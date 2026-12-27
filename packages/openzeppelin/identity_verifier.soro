@@ -85,8 +85,8 @@
     }
     fn check_issuer(s: Candidates, issuer: Address, i: u32) -> Candidates {
         if s.valid { return s }
-        let id = keccak256(concat(interop::to_xdr(issuer), s.suffix))
-        return Candidates(valid: contains(s.ids, id) && validate(s.identity, s.topic, issuer, id), ..s)
+        let id = keccak256(interop::to_xdr(issuer) ++ s.suffix)
+        return Candidates(valid: id in s.ids && validate(s.identity, s.topic, issuer, id), ..s)
     }
     fn check_topic(r: Requirements, topic: u32, i: u32) -> Requirements {
         let issuers = r.issuers[topic] ?? []
@@ -94,7 +94,7 @@
         // The upstream verifier fails on the last rejected issuer. An empty
         // issuer list has no such rejection, and a later issuer may succeed.
         let result = fold(issuers, Candidates(identity: r.identity, topic: topic, suffix: slice(interop::to_xdr(topic), 4, 8), ids: ids, valid: false), check_issuer)
-        check len(issuers) == 0 || result.valid else IdentityVerificationFailed
+        check issuers.length == 0 || result.valid else IdentityVerificationFailed
         return r
     }
     pub fn verify_identity(account: Address) {

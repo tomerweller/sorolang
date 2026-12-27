@@ -36,19 +36,19 @@ contract SacAdminGeneric {
     pub fn update_minting_limit(operator: Bytes32, new_limit: i128) {
         auth self
         let old = read limits[operator] else trap
-        write limits[operator] = Limit(new_limit, get(old, 1))
+        write limits[operator] = Limit(new_limit, old[1])
     }
     fn charge(caller: Bytes32, amount: i128) {
         let limit = read limits[caller] else trap
-        let next = get(limit, 1) + amount
-        check next <= get(limit, 0) else MintingLimitExceeded
-        write limits[caller] = Limit(get(limit, 0), next)
+        let next = limit[1] + amount
+        check next <= limit[0] else MintingLimitExceeded
+        write limits[caller] = Limit(limit[0], next)
     }
     fn operator_call(caller: Bytes32, ctx: ContractContext) {
         // SAC mint, clawback and set_authorized all carry their value at
         // index one. Only mint consumes the operator's allowance.
-        check len(ctx.args) > 1 else SACMissingFnParam
-        let arg = get(ctx.args, 1)
+        check ctx.args.length > 1 else SACMissingFnParam
+        let arg = ctx.args[1]
         let valid = if ctx.fn_name == 'set_authorized' { is_bool(arg) } else { is_i128(arg) }
         check valid else SACInvalidFnParam
         check read operators[caller] ?? false else Unauthorized

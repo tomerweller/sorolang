@@ -25,9 +25,8 @@ mod test_runner;
 #[doc(hidden)]
 pub use soro_compiler::wasm_bytes;
 pub use soro_compiler::{
-    DEFAULT_PROTOCOL, STANDARD, Source, TEST_HELPERS, Type, analyze, builtin_signatures, certora,
-    compile, compile_for_protocol, constant_contract, emit_certora, format_source, guarantees,
-    publish, validate_protocol,
+    PROTOCOL, STANDARD, Source, TEST_HELPERS, Type, analyze, builtin_signatures, certora, compile,
+    constant_contract, emit_certora, format_source, guarantees, publish,
 };
 #[doc(hidden)]
 #[cfg(feature = "meter-harness")]

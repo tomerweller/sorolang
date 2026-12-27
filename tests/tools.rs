@@ -33,6 +33,22 @@ fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
 }
 
 #[test]
+fn cli_rejects_protocol_overrides_before_opening_the_contract() {
+    for command in ["build", "emit-certora", "verify"] {
+        for version in ["28", "30"] {
+            let output = std::process::Command::new(env!("CARGO_BIN_EXE_soro"))
+                .args([command, "missing.soro", "--protocol", version])
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{command} --protocol {version}");
+            assert!(stderr.contains("usage:"), "{command}: {stderr}");
+            assert!(!stderr.contains("--protocol"), "{command}: {stderr}");
+        }
+    }
+}
+
+#[test]
 fn wasm_outputs_reject_option_names_as_paths() {
     for command in ["build", "emit-certora"] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_soro"))
@@ -84,7 +100,7 @@ fn failed_expectations_cannot_pass_as_contract_errors() {
     for check in [
         "assert env::fails(increment()) == env::error(1)",
         "assert env::fails(env::error(1)) == env::error(1)",
-        "assert env::fails(env::get([env::error(1)], 0)) == env::error(1)",
+        "assert env::fails([env::error(1)][0]) == env::error(1)",
         "assert env::fails(env::store('Persistent', 'k')) == env::error(0)",
         "assert env::fails(env::read('Persistent', 'k', 1)) == env::error(0)",
         "env::mock(env::address(1), 'foo', [], unit); assert increment() == 1",
@@ -176,8 +192,8 @@ fn test_runner_try_call_tuple_structs_and_resources() {
             check ok else Bad
         }
         pub fn ping(p: Pair) -> u32 {
-            emit(topics: ['ping'], data: get(p, 0))
-            return get(p, 0)
+            emit(topics: ['ping'], data: p[0])
+            return p[0]
         }
     }
     test "runner fixes" {
@@ -185,7 +201,7 @@ fn test_runner_try_call_tuple_structs_and_resources() {
         env::init(true)
         assert env::fails(env::init(false)) != unit
         assert env::try_call('ping', Pair(42, true)) == 42
-        assert env::len(events) == 1
+        assert events.length == 1
         let before = env::resources('disk_read_bytes')
         assert env::has('Persistent', 'missing') == false
         assert env::resources('disk_read_bytes') == before

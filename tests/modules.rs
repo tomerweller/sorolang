@@ -71,7 +71,7 @@ fn underscores_in_module_names_do_not_alias_members() {
         )
         .unwrap();
     }
-    let error = soro::Source::new(source, &root).compile(30).unwrap_err();
+    let error = soro::Source::new(source, &root).compile().unwrap_err();
     assert!(error.contains("aliased or oversized module key"), "{error}");
 }
 
@@ -113,7 +113,7 @@ fn export_docs_are_scoped_to_the_published_spec() {
             {exports}
         }}"#
         );
-        soro::Source::new(&source, &root).compile(30)
+        soro::Source::new(&source, &root).compile()
     };
     let inspect = |module: &str, exports: &str, read: &str, other: &str, error: &str| {
         let wasm = compile(module, exports).unwrap();
@@ -432,7 +432,7 @@ fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
     let ambiguous = src.replace("else Outer.Denied", "else Denied");
     assert!(
         soro::Source::new(&ambiguous, &root)
-            .compile(30)
+            .compile()
             .unwrap_err()
             .contains("ambiguous error")
     );
@@ -474,7 +474,7 @@ fn throws_checks_defining_scope_and_reexported_policy() {
         export checked from child
         pub fn call_child() throws Inner { child.checked() }
     }"#;
-    let compile = |src: &str| soro::Source::new(src, &root).compile(30);
+    let compile = |src: &str| soro::Source::new(src, &root).compile();
     compile(parent).unwrap();
     let guarded = parent.replace("always:", "when allowed() else Outer.Denied:");
     assert!(compile(&guarded).unwrap_err().contains("not in `Inner`"));
@@ -513,7 +513,7 @@ fn stellar_auth_context_is_independent_of_account_policies() {
     let src = r#"contract Custom {
         use "stellar/auth"
         authorize(p: Bytes32, s: Bytes64, c: [Context]) {
-            check len(c) > 0 else trap
+            check c.length > 0 else trap
         }
     }"#;
     let wasm = soro::compile(src).unwrap();
@@ -590,13 +590,13 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
         let source = format!(r#"contract App {{ use "{namespace}/local" }}"#);
         assert!(
             soro::Source::new(&source, &app)
-                .compile(30)
+                .compile()
                 .unwrap_err()
                 .contains("unknown standard import")
         );
         let relative = source.replace("use \"", "use \"./");
         soro::Source::new(&relative, &root.join("packages"))
-            .compile(30)
+            .compile()
             .unwrap();
     }
     fs::write(lib.join("core.soro"), "view fn value() -> u32 { return 7 }").unwrap();
@@ -613,7 +613,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     } test "answer" { assert get() == 7 }"#;
     fs::write(app.join("main.soro"), src).unwrap();
     let project = soro::Source::new(src, &app);
-    let wasm = project.compile(30).unwrap();
+    let wasm = project.compile().unwrap();
     assert_eq!(
         wasm,
         soro::compile(
@@ -663,14 +663,15 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     fs::write(&path, nested).unwrap();
     assert_eq!(soro::run_test_file(&path).unwrap(), 1);
     let sidecar = path.with_extension("test.soro");
-    fs::write(
-        &sidecar,
-        "// old target\r\nprotocol 28\r\ntest \"extra\" { assert number() == 7 }\r\n",
-    )
-    .unwrap();
+    let extra = "test \"extra\" { assert number() == 7 }\r\n";
+    fs::write(&sidecar, format!("// companion\r\n{extra}")).unwrap();
     assert_eq!(soro::run_test_file(&path).unwrap(), 2);
-    fs::write(&sidecar, "protocol 29\n").unwrap();
-    assert!(soro::run_test_file(&path).unwrap_err().contains("protocol"));
+    for version in [28, 30] {
+        let contents = format!("// companion\r\nprotocol {version}\r\n{extra}");
+        fs::write(&sidecar, contents).unwrap();
+        let error = soro::run_test_file(&path).unwrap_err();
+        assert!(error.starts_with("companion:2:1:"), "{error}");
+    }
     fs::remove_file(sidecar).unwrap();
     // The parent must not supply a missing dependency of a vendored module.
     fs::write(
@@ -684,7 +685,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
     );
     assert!(
         soro::Source::new(&capture, &app)
-            .compile(30)
+            .compile()
             .unwrap_err()
             .contains("accidental")
     );
@@ -699,13 +700,13 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
             .contains("circular import")
     );
     fs::write(lib.join("core.soro"), "view fn value() -> u32 { return 8 }").unwrap();
-    assert_ne!(project.compile(30).unwrap(), wasm);
+    assert_ne!(project.compile().unwrap(), wasm);
     fs::write(lib.join("core.soro"), r#"use "./math""#).unwrap();
-    assert!(project.compile(30).unwrap_err().contains("circular import"));
+    assert!(project.compile().unwrap_err().contains("circular import"));
     fs::write(lib.join("core.soro"), r#"use "../outside""#).unwrap();
     assert!(
         project
-            .compile(30)
+            .compile()
             .unwrap_err()
             .contains("invalid import path")
     );
@@ -729,7 +730,7 @@ fn deployment_calls_bind_in_the_defining_module() {
     }"#;
     let project = soro::Source::new(parent, &dir);
     fs::write(&child, src).unwrap();
-    let error = project.compile(30).unwrap_err();
+    let error = project.compile().unwrap_err();
     assert!(error.contains("unknown function `deploy`"), "{error}");
 
     fs::write(&child, src.replace("deploy(", "host::deploy(")).unwrap();
@@ -787,7 +788,7 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
             pub view fn ok() -> bool {
                 let v = [1] ++ [len()]
                 let m = [2: 3]
-                return v[1] in m && len(v.append(3)) == 3 && width([v]) == 2 && v.with(0, 9)[0] == 9
+                return v[1] in m && v.append(3).length == 3 && width([v]) == 2 && v.with(0, 9)[0] == 9
             }
         }"#,
     )
@@ -853,7 +854,7 @@ fn qualified_calls_use_the_exported_signature_even_for_builtin_names() {
     .unwrap();
     assert_eq!(soro::run_test_file(&wrapper).unwrap(), 1);
     fs::write(&child, src.replace("items: [u32]", "")).unwrap();
-    let error = soro::Source::new(parent, &dir).compile(30).unwrap_err();
+    let error = soro::Source::new(parent, &dir).compile().unwrap_err();
     assert!(error.contains("wrong argument count"), "{error}");
 }
 
@@ -875,7 +876,7 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
             view fn wide(n: u32, extra: u32) -> u32 { return n + extra }
             view fn repeat() -> u32 { return 1 }
             pub view fn convert(n: u32) -> i128 {
-                return wide(wide(n, repeat()))
+                return wide(n, repeat()) as i128
             }
             pub view fn inc(amount: u32) -> u32 {
                 let next = amount + 1
@@ -916,7 +917,7 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
         "instance other: u32 key ['abcdefghijklmnopqrstuvwxyz123456']",
     ] {
         let source = parent.replace("instance amount: u32", field);
-        let error = soro::Source::new(&source, &root).compile(30).unwrap_err();
+        let error = soro::Source::new(&source, &root).compile().unwrap_err();
         assert!(error.contains("aliased or oversized module key"), "{error}");
     }
     let wrapper = root.join("wrapper.soro");
@@ -963,7 +964,7 @@ fn imported_file_diagnostics_preserve_exact_locations() {
         "// line 1\nview fn helper() -> u32 {\n    let x =\n}\n",
     )
     .unwrap();
-    let syntax_err = soro::Source::new(use_root, &dir).compile(30).unwrap_err();
+    let syntax_err = soro::Source::new(use_root, &dir).compile().unwrap_err();
     assert!(
         syntax_err.starts_with("2:5: ./imported.soro:4:1: "),
         "{syntax_err}"
@@ -974,7 +975,7 @@ fn imported_file_diagnostics_preserve_exact_locations() {
         "// line 1\nview fn helper() -> u32 {\n      @\n}\n",
     )
     .unwrap();
-    let lex_err = soro::Source::new(use_root, &dir).compile(30).unwrap_err();
+    let lex_err = soro::Source::new(use_root, &dir).compile().unwrap_err();
     assert_eq!(lex_err, "2:5: ./imported.soro:3:7: unexpected character");
 
     // 3. Type, effect, and contract-wide errors inside `module m = "./child"()`.
@@ -999,7 +1000,7 @@ fn imported_file_diagnostics_preserve_exact_locations() {
         let expected = format!("{line}:5: {message}");
         assert_eq!(soro::compile(&child).unwrap_err(), expected);
         assert_eq!(
-            soro::Source::new(mod_root, &dir).compile(30).unwrap_err(),
+            soro::Source::new(mod_root, &dir).compile().unwrap_err(),
             format!("2:5: ./child.soro:{expected}")
         );
     }
@@ -1008,7 +1009,7 @@ fn imported_file_diagnostics_preserve_exact_locations() {
         "contract Child {\n    pub view fn run() -> u32 {\n        let x: bool = 42u32\n        return 1\n    }\n}\n",
     )
     .unwrap();
-    let type_err = soro::Source::new(mod_root, &dir).compile(30).unwrap_err();
+    let type_err = soro::Source::new(mod_root, &dir).compile().unwrap_err();
     assert!(
         type_err.starts_with("2:5: ./child.soro:3:23: "),
         "{type_err}"
@@ -1019,7 +1020,7 @@ fn imported_file_diagnostics_preserve_exact_locations() {
         "contract Child {\n    instance count: u32\n    pub view fn run() -> u32 {\n        write count = 1\n        return 1\n    }\n}\n",
     )
     .unwrap();
-    let effect_err = soro::Source::new(mod_root, &dir).compile(30).unwrap_err();
+    let effect_err = soro::Source::new(mod_root, &dir).compile().unwrap_err();
     assert_eq!(
         effect_err,
         "2:5: ./child.soro:3:5: effect forbidden in view"
@@ -1030,7 +1031,7 @@ fn imported_file_diagnostics_preserve_exact_locations() {
         "contract Child {\n    group G { missing }\n    pub view fn run() -> u32 { return 1 }\n}\n",
     )
     .unwrap();
-    let group_err = soro::Source::new(mod_root, &dir).compile(30).unwrap_err();
+    let group_err = soro::Source::new(mod_root, &dir).compile().unwrap_err();
     assert_eq!(
         group_err,
         "2:5: ./child.soro:2:5: invalid member `missing` in group `G`"
@@ -1048,9 +1049,7 @@ fn imported_file_diagnostics_preserve_exact_locations() {
     )
     .unwrap();
     let nested_root = "contract Root {\n    module a = \"./a\"()\n    export value from a\n}\n";
-    let nested_err = soro::Source::new(nested_root, &dir)
-        .compile(30)
-        .unwrap_err();
+    let nested_err = soro::Source::new(nested_root, &dir).compile().unwrap_err();
     assert_eq!(
         nested_err,
         "2:5: ./a.soro:3:5: ./b.soro:4:16: unknown value `nope`"
@@ -1065,20 +1064,20 @@ fn imported_file_diagnostics_preserve_exact_locations() {
     .unwrap();
     fs::write(
         main.with_extension("test.soro"),
-        "// companion header\nprotocol 28\n\nfixture broken {\n    use \"./imported\"\n}\ntest \"ok\" { assert ok() == 1 }\n",
+        "// companion header\n\nfixture broken {\n    use \"./imported\"\n}\ntest \"ok\" { assert ok() == 1 }\n",
     )
     .unwrap();
     let companion_err = soro::run_test_file(&main).unwrap_err();
     assert_eq!(
         companion_err,
-        "companion:5:5: ./imported.soro:3:7: unexpected character"
+        "companion:4:5: ./imported.soro:3:7: unexpected character"
     );
 
     // 6. Contract with a companion still reports imported-file errors (not "incomplete contract").
     fs::write(&main, use_root).unwrap();
     fs::write(
         main.with_extension("test.soro"),
-        "protocol 28\ntest \"ok\" { assert ok() == 1 }\n",
+        "test \"ok\" { assert ok() == 1 }\n",
     )
     .unwrap();
     assert_eq!(

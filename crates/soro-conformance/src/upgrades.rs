@@ -7,6 +7,7 @@ pub(super) struct Upgrade {
     role: &'static str,
     dependency: Program,
     sdk: Vec<u8>,
+    upstream: Vec<u8>,
     initial_path: Option<&'static str>,
     target_path: &'static str,
 }
@@ -33,16 +34,17 @@ impl Upgrade {
             "target/reference/matched/{role}/reference.wasm"
         )))
         .unwrap_or_else(|e| panic!("{role}: {e}"));
-        let protocol = wasm_protocol(&sdk).unwrap();
         let src = std::fs::read_to_string(root.join(initial_path.unwrap_or(target_path))).unwrap();
         let contract = syntax::parse(&src, root).unwrap();
-        let dependency = compile_contract(contract, protocol).unwrap();
-        assert_eq!(wasm_protocol(&dependency.wasm), Ok(protocol));
-        let hash = abi::sha256(&sdk);
-        if let Err(message) = abi::check(role, &dependency, &sdk, &hash, root, protocol) {
-            gaps.push(format!("{role}: {message}"));
+        let dependency = compile_contract(contract).unwrap();
+        assert_eq!(wasm_protocol(&dependency.wasm), Ok(30));
+        let upstream = upstream_wasm(role, "reference", &sdk);
+        if let Err(e) = abi::check_references(role, &dependency, &upstream, &sdk, root, "reference")
+        {
+            gaps.push(format!("{role}: {e}"));
         }
         Some(Self {
+            upstream,
             role,
             dependency,
             sdk,
@@ -62,6 +64,7 @@ impl Upgrade {
         checks: &[Expr],
         soro: &Program,
         rust: &[u8],
+        upstream: &[u8],
     ) -> Result<(Vec<Call>, Vec<Call>)> {
         let order = |primary, dependency| {
             if self.initial_path.is_some() {
@@ -73,7 +76,7 @@ impl Upgrade {
         let (start, end) = order(soro.wasm.as_slice(), self.dependency.wasm.as_slice());
         let (sdk_start, sdk_end) = order(rust, self.sdk.as_slice());
         let run = |first: &[u8], last: &[u8]| {
-            let mut t = Test::new(first, &soro.schema, root, wasm_protocol(first)?)?;
+            let mut t = Test::new(first, &soro.schema, root)?;
             t.paired_meter = true;
             t.paired_deployment = self.initial_path;
             t.paired_upgrade = Some((self.target_path, last));
@@ -91,6 +94,12 @@ impl Upgrade {
         assert_ne!(destination, sdk_destination);
         check_chain(&mut a, digest(start), &destination, &destination)?;
         check_chain(&mut b, digest(sdk_start), &sdk_destination, &destination)?;
+        if upstream != rust || self.sdk != self.upstream {
+            let (first, last) = order(upstream, self.upstream.as_slice());
+            let mut original = run(first, last)?;
+            check_chain(&mut original, digest(first), &digest(last), &destination)?;
+            check_rebuild(case, "upgrade", &original, &b);
+        }
         Ok((a, b))
     }
 }
@@ -126,6 +135,9 @@ fn check_chain(
             }
         }
         if call.name == "upgrade" {
+            if call.inputs.args != xdr(&vector(call.args.clone())?) {
+                return Err("wrong physical upgrade arguments".into());
+            }
             pair_argument(&mut call.args, destination, paired)?;
             for (_, inv) in &mut call.auth {
                 if let SorobanAuthorizedFunction::ContractFn(f) = &mut inv.function
@@ -158,11 +170,10 @@ fn check_chain(
 fn rejects_wrong_upgrade_roles_and_preserves_code_expiry() {
     let root = repo_path("examples/soroban-examples/upgrade");
     let input = read_suite(&root.join("old_contract.soro")).unwrap();
-    let protocol = input.protocol;
     let suite = input.parse(&root).unwrap();
     let test = &suite.tests[0];
-    let p = compile_contract(suite.contract, protocol).unwrap();
-    let run = || measure(&p.wasm, &root, protocol, "old", &p.schema, &test.checks).unwrap();
+    let p = compile_contract(suite.contract).unwrap();
+    let run = || measure(&p.wasm, &root, "old", &p.schema, &test.checks).unwrap();
     let mut calls = run();
     let initial = calls[0].implementation.clone().unwrap();
     let i = calls.iter().position(|c| c.upgrade.is_some()).unwrap();

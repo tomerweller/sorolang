@@ -10,7 +10,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("new DIR", "Create a counter contract and a test."),
     ("check [FILE.soro]", "Compile without writing WASM."),
     (
-        "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--protocol 28|30] [--bounded-i128]",
+        "verify [FILE.soro] [--quick|--deep|--infer|--lock] [--seed N] [--cases N] [--reference WASM] [--artifact WASM] [--deployment XDR --contract-id ID] [--bounded-i128]",
         "Host tests and audit with proofs unless --quick. --infer and --lock run proofs only. See soro --help verify.",
     ),
     (
@@ -18,7 +18,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Run inline and companion tests on the local host.",
     ),
     (
-        "build [FILE.soro] [--protocol 28|30] [--out FILE.wasm]",
+        "build [FILE.soro] [--out FILE.wasm]",
         "Write a WASM module.",
     ),
     ("modules", "List built-in standard imports."),
@@ -31,7 +31,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "Print inferred effects, including effects inherited from helpers.",
     ),
     (
-        "emit-certora [FILE.soro] [--protocol 28|30] [--out FILE.wasm]",
+        "emit-certora [FILE.soro] [--out FILE.wasm]",
         "Write a Certora verification WASM bundle and print its rule summary.",
     ),
     (
@@ -88,7 +88,6 @@ fn run() -> Result<(), String> {
     let mut path = None;
     let mut write_lock = None;
     let mut output = None;
-    let mut protocol = None;
     let mut seed = None;
     let mut deployment = None;
     let mut contract_id = None;
@@ -101,16 +100,6 @@ fn run() -> Result<(), String> {
             "--lock" if cmd == "audit" && write_lock.is_none() => write_lock = Some(true),
             "--infer" | "--lock" if cmd == "verify" && write_lock.is_none() && host.is_none() => {
                 write_lock = Some(arg == "--lock")
-            }
-            "--protocol"
-                if matches!(cmd.as_str(), "build" | "verify" | "emit-certora")
-                    && protocol.is_none() =>
-            {
-                let p: u32 = value()?.parse().map_err(|_| usage)?;
-                if cmd != "verify" {
-                    soro::validate_protocol(p)?;
-                }
-                protocol = Some(p);
             }
             "--out" if matches!(cmd.as_str(), "build" | "emit-certora") && output.is_none() => {
                 let out = PathBuf::from(value()?);
@@ -155,12 +144,11 @@ fn run() -> Result<(), String> {
     }
     if cmd == "verify" {
         if let Some(write) = write_lock {
-            let lock = verification::infer_lock(&path, protocol, write, bounded)?;
+            let lock = verification::infer_lock(&path, write, bounded)?;
             print!("{lock}");
             return Ok(());
         }
         let mut verify = host.unwrap_or_default();
-        verify.protocol = protocol;
         verify.accept_bounded_i128 = bounded;
         verify.deployment = match (deployment, contract_id) {
             (None, None) => None,
@@ -211,7 +199,7 @@ fn run() -> Result<(), String> {
     }
     if cmd == "emit-certora" {
         let bundle = source
-            .emit_certora(protocol.unwrap_or(soro::DEFAULT_PROTOCOL))
+            .emit_certora()
             .map_err(|msg| format!("{}:{msg}", path.display()))?;
         let out = output.unwrap_or_else(|| path.with_extension("certora.wasm"));
         publish(&out, bundle.wasm())?;
@@ -226,7 +214,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let wasm = source
-        .compile(protocol.unwrap_or(soro::DEFAULT_PROTOCOL))
+        .compile()
         .map_err(|msg| format!("{}:{msg}", path.display()))?;
     if cmd == "build" {
         let out = output.unwrap_or_else(|| path.with_extension("wasm"));

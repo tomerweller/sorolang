@@ -36,11 +36,11 @@
     /// * `key_data` - Bytes containing the 65-byte public key followed by an
     /// optional credential ID.
     pub view fn canonicalize_key(key_data: Bytes) -> Bytes {
-        check len(key_data) >= 65 else KeyDataInvalid
+        check key_data.length >= 65 else KeyDataInvalid
         return slice(key_data, 0, 65)
     }
     view fn append(keys: [Bytes], key: Bytes, i: u32) -> [Bytes] {
-        return push(keys, canonicalize_key(key))
+        return keys.append(canonicalize_key(key))
     }
     /// Canonicalizes a batch of WebAuthn keys.
     ///
@@ -52,7 +52,7 @@
         return fold(keys_data, [], append)
     }
     view fn validate_challenge(challenge: Bytes, payload: Bytes) {
-        check len(payload) >= 32 else SignaturePayloadInvalid
+        check payload.length >= 32 else SignaturePayloadInvalid
         check base64url32(slice(payload, 0, 32) as Bytes32) == challenge else ChallengeInvalid
     }
     view fn validate_expected_type(kind: Bytes) { check kind == bytes("webauthn.get") else TypeFieldInvalid }
@@ -90,7 +90,7 @@
     // Leave the current token and expect what `phase` allows.
     view fn enter(s: Json, phase: u32, field: u32) -> Json { return Json(phase: phase, field: field, mode: 0, ..s) }
     view fn end_key(s: Json, key: Bytes) -> Json {
-        return enter(s, 3, if len(s.stack) != 1 { 0 } else if key == bytes("type") { 1 } else if key == bytes("challenge") { 2 } else { 0 })
+        return enter(s, 3, if s.stack.length != 1 { 0 } else if key == bytes("type") { 1 } else if key == bytes("challenge") { 2 } else { 0 })
     }
     view fn end_type(s: Json, text: Bytes) -> Json {
         check !is_some(s.kind) else JsonParseError
@@ -124,18 +124,18 @@
     view fn open(s: Json, c: u32, i: u32) -> Json {
         check (s.phase == 0 && c == 123) || s.phase == 4 || s.phase == 7 else JsonParseError
         check s.field == 0 else JsonParseError
-        return Json(stack: concat(s.stack, slice(s.data, i, i + 1)), phase: if c == 123 { 1 } else { 7 }, ..s)
+        return Json(stack: s.stack ++ slice(s.data, i, i + 1), phase: if c == 123 { 1 } else { 7 }, ..s)
     }
     view fn close(s: Json, c: u32) -> Json {
         check s.phase == 1 || s.phase == 5 || s.phase == 7 else JsonParseError
-        let last = len(s.stack) - 1
+        let last = s.stack.length - 1
         // Each closing bracket is two code points after its opening one.
-        check byte_at(s.stack, last) == c - 2 else JsonParseError
+        check s.stack[last] == c - 2 else JsonParseError
         return Json(stack: slice(s.stack, 0, last), phase: if last == 0 { 6 } else { 5 }, ..s)
     }
     view fn comma(s: Json) -> Json {
         check s.phase == 5 else JsonParseError
-        return enter(s, if byte_at(s.stack, len(s.stack) - 1) == 123 { 2 } else { 4 }, 0)
+        return enter(s, if s.stack[s.stack.length - 1] == 123 { 2 } else { 4 }, 0)
     }
     view fn colon(s: Json) -> Json {
         check s.phase == 3 else JsonParseError
@@ -186,7 +186,7 @@
             else { s }
     }
     view fn verify_client(data: Bytes, payload: Bytes) {
-        check len(data) <= 1024 else ClientDataTooLong
+        check data.length <= 1024 else ClientDataTooLong
         let start = Json(data: data, stack: empty_bytes(), phase: 0, field: 0, start: 0, mode: 0, kind: none, challenge: none)
         let json = fold(data, start, scan)
         check json.phase == 6 else JsonParseError

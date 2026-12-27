@@ -7,7 +7,7 @@ fn aquarius_router_publishes_both_pool_not_found_codes() {
         include_str!("../examples/aquarius/liquidity_pool_router.soro"),
         std::path::Path::new("examples/aquarius"),
     );
-    let wasm = source.compile(30).unwrap();
+    let wasm = source.compile().unwrap();
     let mut cases = vec![];
     for payload in Parser::new(0).parse_all(&wasm) {
         if let Payload::CustomSection(section) = payload.unwrap()
@@ -105,9 +105,9 @@ fn check_dir(dir: &std::path::Path) {
             path.display()
         );
         let wasm = source
-            .compile(30)
+            .compile()
             .unwrap_or_else(|err| panic!("{}:{err}", path.display()));
         wasmparser::validate(&wasm).unwrap();
-        assert_eq!(wasm, source.compile(30).unwrap());
+        assert_eq!(wasm, source.compile().unwrap());
     }
 }

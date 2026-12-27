@@ -1,5 +1,3 @@
-protocol 28
-
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/claim-topics-and-issuers
 
 test "examples/rwa/claim-topics-and-issuers::test::add_and_get_claim_topics_works" {
@@ -172,5 +170,5 @@ test "local::issuer_topics_stay_linked" {
     assert remove_trusted_issuer(address(20), m) fails 371
     assert remove_trusted_issuer(address(22), m) == unit
     assert get_trusted_issuer_claim_topics(address(20)) fails 371
-    assert len(get_claim_topics_and_issuers()) == 5
+    assert get_claim_topics_and_issuers().length == 5
 }

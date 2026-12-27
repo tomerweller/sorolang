@@ -4,14 +4,16 @@ mod boundaries;
 mod coverage;
 mod evidence;
 
-const ROLES: [&str; 3] = ["0.1.0", "0.1.1", "soro"];
+const ROLES: [&str; 4] = ["0.1.0", "0.1.1", "soro", "sdk30"];
+const TIMING: usize = 3;
 const CANONICAL: usize = 1;
 
-fn registry_pins() -> [&'static str; 3] {
+fn registry_pins() -> [&'static str; 4] {
     [
         pins::sha256("oz_verifier_0_1_0"),
         pins::sha256("oz_verifier_0_1_1"),
         pins::sha256("oz_verifier_soro"),
+        pins::sha256("oz_verifier_sdk30"),
     ]
 }
 const REGISTER: &str = "register_verification_key";
@@ -28,6 +30,10 @@ pub(crate) fn check_pair(case: &str, sdk_hash: &str, soro: &[u8]) {
     let root = repo_path("target/reference/matched").join(case);
     let pins = registry_pins();
     assert_eq!(sdk_hash, pins[CANONICAL]);
+    assert_eq!(
+        abi::sha256(&std::fs::read(root.join("upstream.wasm")).unwrap()),
+        sdk_hash
+    );
     assert_eq!(abi::sha256(soro), pins[2]);
     assert_eq!(
         abi::sha256(&std::fs::read(root.join("historical/0.1.0/reference.wasm")).unwrap()),
@@ -86,6 +92,7 @@ struct Audit {
     program: Program,
     historical: Vec<u8>,
     canonical: Vec<u8>,
+    timing: Vec<u8>,
     scenario: RefCell<String>,
     failures: RefCell<Findings>,
     evidence: RefCell<evidence::Journal>,
@@ -112,7 +119,7 @@ impl Audit {
         let root = work_root();
         let src = include_str!("../../../../examples/openzeppelin/confidential/verifier.soro");
         let schema = syntax::parse(src, root).unwrap();
-        let program = compile_contract(schema, 28).unwrap();
+        let program = compile_contract(schema).unwrap();
         let reference = repo_path("target/reference/matched/examples/confidential/verifier");
         let load = |version: &str, path: &str| {
             let matched = std::fs::read(reference.join(path)).unwrap();
@@ -126,7 +133,8 @@ impl Audit {
         let audit = Self {
             program,
             historical: load(ROLES[0], "historical/0.1.0/reference.wasm"),
-            canonical: load(ROLES[CANONICAL], "reference.wasm"),
+            canonical: load(ROLES[CANONICAL], "upstream.wasm"),
+            timing: std::fs::read(reference.join("reference.wasm")).unwrap(),
             scenario: RefCell::default(),
             failures: RefCell::default(),
             evidence: RefCell::new(evidence::Journal::new(suite)),
@@ -142,14 +150,19 @@ impl Audit {
         println!("OZ_BYTES {sizes:?}");
         assert!(sizes[2].full <= sizes[CANONICAL].full);
         assert!(sizes[2].core <= sizes[CANONICAL].core);
+        assert!(sizes[2].full <= sizes[TIMING].full && sizes[2].core <= sizes[TIMING].core);
         let pins = registry_pins();
         for (i, wasm) in audit.modules().into_iter().enumerate() {
             let hash = abi::sha256(wasm);
             assert_eq!(hash, pins[i]);
+            assert_eq!(wasm_protocol(wasm).unwrap(), if i < 2 { 28 } else { 30 });
+            if i == TIMING {
+                abi::check_sdk30("oz_upgrade", &audit.program, wasm).unwrap();
+                continue;
+            }
             audit.evidence.borrow_mut().modules.push((ROLES[i], hash));
-            assert_eq!(wasm_protocol(wasm).unwrap(), 28);
             if i < 2 {
-                let comparison = abi::check("oz_upgrade", &audit.program, wasm, pins[i], root, 28);
+                let comparison = abi::check("oz_upgrade", &audit.program, wasm, pins[i], root);
                 if comparison.is_ok() {
                     audit.evidence.borrow_mut().abi_matches.push(ROLES[i]);
                 }
@@ -165,26 +178,31 @@ impl Audit {
         audit
     }
 
-    fn modules(&self) -> [&[u8]; 3] {
-        [&self.historical, &self.canonical, &self.program.wasm]
+    fn modules(&self) -> [&[u8]; 4] {
+        [
+            &self.historical,
+            &self.canonical,
+            &self.program.wasm,
+            &self.timing,
+        ]
     }
 
-    fn fresh_trio(&self) -> Trio<'_> {
+    fn fresh_hosts(&self) -> RegistryHosts<'_> {
         let hosts = self.modules().map(|wasm| {
-            let mut t = Test::new(wasm, &self.program.schema, Path::new("."), 28).unwrap();
+            let mut t = Test::new(wasm, &self.program.schema, Path::new(".")).unwrap();
             t.paired_meter = true;
             t.raw = Some(Default::default());
             t.h.enable_debug().unwrap();
             t.mock_auth().unwrap();
             t
         });
-        Trio { audit: self, hosts }
+        RegistryHosts { audit: self, hosts }
     }
 
-    fn deploy(&self, label: &str) -> Trio<'_> {
-        let mut trio = self.fresh_trio();
-        trio.call(label, "", &[addr(1), addr(2)], Some(ScVal::Void));
-        trio
+    fn deploy(&self, label: &str) -> RegistryHosts<'_> {
+        let mut hosts = self.fresh_hosts();
+        hosts.call(label, "", &[addr(1), addr(2)], Some(ScVal::Void));
+        hosts
     }
 
     fn finish(self, scenario: &str) {
@@ -213,9 +231,9 @@ impl Audit {
     }
 }
 
-struct Trio<'a> {
+struct RegistryHosts<'a> {
     audit: &'a Audit,
-    hosts: [Test<'a>; 3],
+    hosts: [Test<'a>; 4],
 }
 
 fn summary(v: &ScVal) -> String {
@@ -225,13 +243,13 @@ fn summary(v: &ScVal) -> String {
     }
 }
 
-impl Trio<'_> {
+impl RegistryHosts<'_> {
     fn call(&mut self, label: &str, method: &str, args: &[ScVal], expected: Option<ScVal>) {
         let calls = self.invoke_registry(method, args);
         self.compare(label, calls, expected);
     }
 
-    fn invoke_registry(&mut self, method: &str, args: &[ScVal]) -> [Call; 3] {
+    fn invoke_registry(&mut self, method: &str, args: &[ScVal]) -> [Call; 4] {
         self.hosts.each_mut().map(|t| {
             stock(&t.h);
             let id = t.current.clone();
@@ -262,7 +280,7 @@ impl Trio<'_> {
         })
     }
 
-    fn compare(&self, label: &str, calls: [Call; 3], expected: Option<ScVal>) {
+    fn compare(&self, label: &str, calls: [Call; 4], expected: Option<ScVal>) {
         let mut findings = Findings::default();
         let want = expected.as_ref().expect("missing expected result");
         let outcomes = self
@@ -273,7 +291,7 @@ impl Trio<'_> {
         let counters = calls
             .each_ref()
             .map(|c| costs(c.resources.as_ref().unwrap()));
-        for (i, c) in calls.iter().enumerate() {
+        for (i, c) in calls[..TIMING].iter().enumerate() {
             let role = ROLES[i];
             let name = &c.name;
             let result = summary(&c.outcome);
@@ -321,7 +339,7 @@ impl Trio<'_> {
                 assert_eq!(c.before_code, c.code);
             }
         }
-        for (a, b) in [(0, 1), (0, 2), (1, 2)] {
+        for (a, b) in [(0, 1), (0, 2), (1, 2), (CANONICAL, TIMING)] {
             let gaps = findings.for_reference(a);
             let (x, y) = (&calls[a], &calls[b]);
             let tag = format!("{label}/{} {}→{}", x.name, ROLES[a], ROLES[b]);
@@ -348,7 +366,7 @@ impl Trio<'_> {
             );
             // Distinct role expectations were checked individually above.
             // Even agreement is a mismatch if one side changed its result.
-            if outcomes[a] == outcomes[b] {
+            if b == TIMING || outcomes[a] == outcomes[b] {
                 same!(success, outcome);
             }
             if x.nested.len() != y.nested.len() {
@@ -363,6 +381,11 @@ impl Trio<'_> {
                 // Only the exact dual vectors in PARITY.md are admissible.
                 // Journal::write also checks the full three-role record,
                 // even on unexpected agreement or a decrease.
+                if b == TIMING {
+                    // The two Rust builds must agree on behavior. The SDK 30
+                    // cost comparison against Soro is gated in oz_gate.py.
+                    continue;
+                }
                 if a == CANONICAL && j == 2 && self.audit.evidence.borrow().clawback() {
                     assert_eq!(l.counters, evidence::OZ_TRANSFER);
                     assert_eq!(r.counters, evidence::SORO_TRANSFER);
@@ -372,6 +395,9 @@ impl Trio<'_> {
                 if !over.is_empty() {
                     gaps.push(format!("{tag} nested {j} higher dimensions {over:?}"));
                 }
+            }
+            if b == TIMING {
+                continue;
             }
             let over: Vec<_> = (0..16)
                 .filter(|&k| counters[b][k] > counters[a][k])
@@ -971,7 +997,7 @@ fn token_graph(expanded: bool) {
     let token_hash = Hash(Sha256::digest(&token_wasm).into());
     let auditor_hash = Hash(Sha256::digest(&auditor_wasm).into());
 
-    // Register verified committed OZ VKs on all 3 verifier implementations.
+    // Register verified committed OZ VKs on all verifier implementations.
     t.call(
         "verifier-register-vk-0",
         REGISTER,
@@ -1003,7 +1029,7 @@ fn token_graph(expanded: bool) {
         );
     }
 
-    // Set up SAC, real ConfidentialAuditor, and real ConfidentialCompliantToken on all 3 hosts.
+    // Set up SAC, real ConfidentialAuditor, and real ConfidentialCompliantToken on all hosts.
     let mut sac_id = None;
     for host in &mut t.hosts {
         let h = &host.h;
@@ -1069,7 +1095,7 @@ fn token_graph(expanded: bool) {
     }
     let sac_id = sac_id.unwrap();
 
-    // Helper to invoke any contract on all 3 hosts and strictly compare every field + 16 metered counters.
+    // Invoke any contract on all hosts and compare every field + 16 metered counters.
     let mut run_op = |label: &str,
                       target: &ContractId,
                       expected_impl: Option<&Hash>,

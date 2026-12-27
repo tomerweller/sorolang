@@ -101,7 +101,9 @@ class Linker:
 @dataclass
 class Companion:
     case: str
+    upstream: str
     protocol: int
+    sdk_protocol: int
     soro: str
     sdk: str
 
@@ -110,7 +112,6 @@ class Companion:
 class Module(Companion):
     suite: str
     revision: str
-    sdk_protocol: int
     full: list[int] | None
     core: list[int] | None
     linker: Linker | None
@@ -196,8 +197,8 @@ UPGRADE_COMPANIONS = {
 }
 COMPANIONS = {"examples/fungible-votes": VOTES, **UPGRADE_COMPANIONS}
 APPROVALS = {
-    DEPOSIT: SHA256["privacy_pools_sdk"],
-    LIQUIDITY: SHA256["aquarius_calculator_sdk"],
+    DEPOSIT: SHA256["privacy_pools_sdk30"],
+    LIQUIDITY: SHA256["aquarius_calculator_sdk30"],
 }
 # A matching edit to the journal and paired-calls.txt must not drop an
 # approval's setup or recovery, a callback, or any post-upgrade operation.
@@ -319,7 +320,6 @@ def check_modules(inventory, expected):
     targets = {}
     for m in inventory.modules:
         require(m.case not in targets and m.protocol and m.sdk_protocol, f"invalid module {m.case}")
-        require(m.protocol == m.sdk_protocol, f"protocol mismatch: {m.case}")
         targets[m.case] = [[digest(m.soro), digest(m.sdk)]]
         companion = COMPANIONS.get(m.case) if inventory.strict else None
         if companion:

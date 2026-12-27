@@ -62,7 +62,6 @@ fn soroswap_unmarked_contracts_fail_raw_comparison() {
     let manifest = manifests(PINS, "reference").unwrap();
     let policies = policies(&manifest);
     for policy in &policies {
-        let protocol = if policy.sdk == "22.0.3" { 22 } else { 20 };
         for (case, hash) in policy.parse_manifest().unwrap() {
             let name = case.strip_prefix("soroswap_").unwrap();
             let source = std::fs::read_to_string(root.join(format!("{name}.soro"))).unwrap();
@@ -71,7 +70,7 @@ fn soroswap_unmarked_contracts_fail_raw_comparison() {
                 if remove_marker {
                     contract.sdk_linker = false;
                 }
-                let program = compile_contract(contract, protocol).unwrap();
+                let program = compile_contract(contract).unwrap();
                 Interface::read(&program.wasm).unwrap()
             };
             let marked = interface(false);

@@ -6,15 +6,15 @@ view fn batch_eval(s: Batch, x: u256, i: u32) -> Batch {
     // The last five entities open the commitments of wires 27..31 again,
     // shifted. Each of these wires has one weight for both openings.
     return if i >= 35 { next } else {
-        Batch(weights: push(s.weights, bn_fr_mul(s.power, if i >= 27 && i < 32 { s.merged } else { s.plain })), ..next)
+        Batch(weights: s.weights.append(bn_fr_mul(s.power, if i >= 27 && i < 32 { s.merged } else { s.plain })), ..next)
     }
 }
 view fn square_power(v: [u256], i: u32) -> [u256] {
-    let x = get(v, i)
-    return push(v, bn_fr_mul(x, x))
+    let x = v[i]
+    return v.append(bn_fr_mul(x, x))
 }
 local struct Powers { factor: u256, values: [u256] }
-view fn next_power(s: Powers, i: u32) -> Powers { return Powers(values: push(s.values, bn_fr_mul(get(s.values, i), s.factor)), ..s) }
+view fn next_power(s: Powers, i: u32) -> Powers { return Powers(values: s.values.append(bn_fr_mul(s.values[i], s.factor)), ..s) }
 // Invert three values at the cost of one inversion. A zero among them makes
 // the product zero, which fails the proof.
 local struct Inverses { x: u256, y: u256, w: u256, valid: bool }
@@ -34,40 +34,40 @@ local struct Fold {
 }
 view fn valid_fold(s: Fold, i: u32) -> bool { return s.valid }
 view fn unfold(s: Fold, i: u32) -> Fold {
-    let j = len(s.u) - 1 - i
-    let r = get(s.powers, j)
-    let u = get(s.u, j)
-    let gem = get(s.gem, j)
+    let j = s.u.length - 1 - i
+    let r = s.powers[j]
+    let u = s.u[j]
+    let gem = s.gem[j]
     let t = bn_fr_mul(r, bn_fr_sub(1u256, u))
     let inverse = invert(bn_fr_sub(s.z, r), bn_fr_add(s.z, r), bn_fr_add(t, u))
     let num = bn_fr_sub(bn_fr_mul(r, bn_fr_add(s.current, s.current)), bn_fr_mul(gem, bn_fr_sub(t, u)))
     let current = bn_fr_mul(num, inverse.w)
-    let pos = bn_fr_mul(get(s.nus, j), inverse.x)
-    let neg = bn_fr_mul(bn_fr_mul(get(s.nus, j), s.nu), inverse.y)
+    let pos = bn_fr_mul(s.nus[j], inverse.x)
+    let neg = bn_fr_mul(bn_fr_mul(s.nus[j], s.nu), inverse.y)
     let next = Fold(current: current, total: bn_fr_add(s.total, bn_fr_add(bn_fr_mul(current, pos), bn_fr_mul(gem, neg))),
         valid: inverse.valid, ..s)
     // The first fold is the batched polynomial itself.
     return if j == 0 { next } else {
-        Fold(points: push(s.points, get(s.ps, 7 + j)), weights: push(s.weights, bn_fr_sub(0u256, bn_fr_add(pos, neg))), ..next)
+        Fold(points: s.points.append(s.ps[7 + j]), weights: s.weights.append(bn_fr_sub(0u256, bn_fr_add(pos, neg))), ..next)
     }
 }
 view fn kzg(ps: [Bytes64], s: Fold) -> bool {
-    let generator = concat(to_be(1u256), to_be(2u256)) as Bytes64
-    let q = get(ps, 36)
-    let msm = bn_g1_msm(push(push(s.points, generator), q), push(push(s.weights, s.total), s.z))
-    return bn_pairing([g1_add(msm, get(ps, 35)), g1_neg(q)], [rhs_g2(), lhs_g2()])
+    let generator = (to_be(1u256) ++ to_be(2u256)) as Bytes64
+    let q = ps[36]
+    let msm = bn_g1_msm(s.points.append(generator).append(q), s.weights.append(s.total).append(s.z))
+    return bn_pairing([g1_add(msm, ps[35]), g1_neg(q)], [rhs_g2(), lhs_g2()])
 }
 view fn reduce_claims(keys: [Bytes64], ps: [Bytes64], ev: [u256], gem: [u256], u: [u256], rho: u256, r: u256, nu: u256, z: u256) -> bool {
     let inverse = invert(bn_fr_sub(z, r), bn_fr_add(z, r), r)
     let neg = bn_fr_mul(nu, inverse.y)
     let plain = bn_fr_sub(0u256, bn_fr_add(inverse.x, neg))
     let shifted = bn_fr_mul(inverse.w, bn_fr_sub(neg, inverse.x))
-    let rho8 = get(repeat(3, [rho], square_power), 3)
+    let rho8 = repeat(3, [rho], square_power)[3]
     let batch = fold(ev, Batch(rho: rho, power: 1u256, evaluation: 0u256, weights: [], plain: plain,
             merged: bn_fr_add(plain, bn_fr_mul(rho8, shifted))), batch_eval)
-    let wires = push(push(push(push(push(push(push(push(keys, get(ps, 0)), get(ps, 1)), get(ps, 2)), get(ps, 5)), get(ps, 7)), get(ps, 6)), get(ps, 3)), get(ps, 4))
-    let nus = repeat(len(u) - 1, Powers(factor: bn_fr_mul(nu, nu), values: [1u256]), next_power).values
-    let s = repeat_while(len(u), Fold(ps: ps, u: u, gem: gem, powers: repeat(len(u) - 1, [r], square_power), nus: nus, nu: nu, z: z,
+    let wires = keys.append(ps[0]).append(ps[1]).append(ps[2]).append(ps[5]).append(ps[7]).append(ps[6]).append(ps[3]).append(ps[4])
+    let nus = repeat(u.length - 1, Powers(factor: bn_fr_mul(nu, nu), values: [1u256]), next_power).values
+    let s = repeat_while(u.length, Fold(ps: ps, u: u, gem: gem, powers: repeat(u.length - 1, [r], square_power), nus: nus, nu: nu, z: z,
             current: batch.evaluation, total: 0u256, points: wires, weights: batch.weights, valid: inverse.valid), valid_fold, unfold)
     return if s.valid { kzg(ps, s) } else { false }
 }

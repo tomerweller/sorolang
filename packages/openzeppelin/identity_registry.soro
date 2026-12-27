@@ -97,16 +97,16 @@
     /// * `index` - The index of the country data to retrieve.
     pub fn get_country_data(account: Address, index: u32) -> Any {
         let entries = profile_for(account).countries
-        check index < len(entries) else CountryDataNotFound
-        return get(entries, index)
+        check index < entries.length else CountryDataNotFound
+        return entries[index]
     }
     view fn validate_entry(metadata: [Symbol: String], key: Symbol, i: u32) -> [Symbol: String] {
-        check len(bytes(metadata[key] ?? "")) <= 100 else MetadataStringTooLong
+        check bytes(metadata[key] ?? "").length <= 100 else MetadataStringTooLong
         return metadata
     }
     view fn validate_map(metadata: [Symbol: String]) {
         let names = keys(metadata)
-        check len(names) <= 10 else MetadataTooManyEntries
+        check names.length <= 10 else MetadataTooManyEntries
         _ = fold(names, metadata, validate_entry)
     }
     // The conversion rejects malformed country data before it is stored.
@@ -125,8 +125,8 @@
     }
     fn insert(account: Address, identity: Address, entries: [Any]) {
         check !is_some(get_recovered_to(account)) else AccountRecovered
-        check len(entries) > 0 else EmptyCountryList
-        check len(entries) <= 15 else MaxCountryEntriesReached
+        check entries.length > 0 else EmptyCountryList
+        check entries.length <= 15 else MaxCountryEntriesReached
         _ = fold(entries, unit, validate)
         check !exists owners[account] else IdentityOverwrite
         write owners[account] = identity
@@ -139,12 +139,12 @@
         insert(account, identity, initial_profiles)
     }
     fn insert_one(batch: Batch, account: Address, i: u32) -> Batch {
-        insert(account, get(batch.identities, i), get(batch.profiles, i))
+        insert(account, batch.identities[i], batch.profiles[i])
         return batch
     }
     pub fn batch_add_identity(accounts: [Address], identities: [Address], initial_profiles: [[Any]], operator: Address) {
         authorize(operator)
-        check len(accounts) == len(identities) && len(accounts) == len(initial_profiles) else BatchSizeMismatch
+        check accounts.length == identities.length && accounts.length == initial_profiles.length else BatchSizeMismatch
         _ = fold(accounts, Batch(identities: identities, profiles: initial_profiles), insert_one)
     }
     fn check_balance(account: Address, token: Address, i: u32) -> Address {
@@ -185,13 +185,13 @@
         write sources[new_account] = old_account
         emit IdentityRecovered(old_account, new_account)
     }
-    view fn append(entries: [Any], raw: Any, i: u32) -> [Any] { return push(entries, raw) }
+    view fn append(entries: [Any], raw: Any, i: u32) -> [Any] { return entries.append(raw) }
     pub fn add_country_data_entries(account: Address, profiles: [Any], operator: Address) {
         authorize(operator)
-        check len(profiles) > 0 else EmptyCountryList
+        check profiles.length > 0 else EmptyCountryList
         _ = fold(profiles, unit, validate)
         let old = profile_for(account)
-        check len(old.countries) + len(profiles) <= 15 else MaxCountryEntriesReached
+        check old.countries.length + profiles.length <= 15 else MaxCountryEntriesReached
         write records[account] = IdentityProfile(countries: fold(profiles, old.countries, append), ..old)
         _ = fold(profiles, account, added)
     }
@@ -199,16 +199,16 @@
         authorize(operator)
         _ = validate(unit, profile, index)
         let old = profile_for(account)
-        check index < len(old.countries) else CountryDataNotFound
-        write records[account] = IdentityProfile(countries: vec_set(old.countries, index, profile), ..old)
+        check index < old.countries.length else CountryDataNotFound
+        write records[account] = IdentityProfile(countries: old.countries.with(index, profile), ..old)
         emit CountryDataModified(account, profile)
     }
     pub fn delete_country_data(account: Address, index: u32, operator: Address) {
         authorize(operator)
         let old = profile_for(account)
-        check len(old.countries) != 1 else EmptyCountryList
-        check index < len(old.countries) else CountryDataNotFound
-        let raw = get(old.countries, index)
+        check old.countries.length != 1 else EmptyCountryList
+        check index < old.countries.length else CountryDataNotFound
+        let raw = old.countries[index]
         write records[account] = IdentityProfile(countries: remove(old.countries, index), ..old)
         emit CountryDataRemoved(account, raw)
     }

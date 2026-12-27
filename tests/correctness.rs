@@ -240,7 +240,7 @@ fn critical() {
         pub fn plus(a: u32, b: u32) -> u32 { return a + b }
         pub fn times(a: u32, b: u32) -> u32 { return a * b }
         pub fn wide(a: i128, b: i128) -> i128 { return a + b }
-        pub fn widen(a: i128, b: i128) -> i128 { return narrow_i128(as_i256(a) + as_i256(b)) }
+        pub fn widen(a: i128, b: i128) -> i128 { return (a as i256 + b as i256) as i128 }
         pub fn product(a: i128, b: i128) -> i128 { return a * b }
         pub fn branch(a: u32, b: u32) -> u32 { return if a >= b { 1 } else { 1 / 0 } }
     }",

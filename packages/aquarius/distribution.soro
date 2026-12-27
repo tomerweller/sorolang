@@ -30,7 +30,7 @@ pub fn set_reward_boost_config(admin: Address, reward_boost_token: Address, rewa
 struct RewardsInfo { tps: i128, exp_at: i128 }
 pub view fn get_rewards_config() -> [Symbol: i128] {
     let config = read global ?? GlobalRewardsConfig(tps: 0u128,expired_at: 0u64)
-    return interop::values(RewardsInfo(tps: as_i128(config.tps),exp_at: wide(config.expired_at)))[0] as [Symbol: i128]
+    return interop::values(RewardsInfo(tps: config.tps as i128,exp_at: config.expired_at as i128))[0] as [Symbol: i128]
 }
 pub fn get_rewards_info(user: Address, tokens: [Address], pool_index: Bytes32) -> [Symbol: i128] {
     return call Rewards(get_pool(tokens,pool_index)).get_rewards_info(user)
@@ -61,9 +61,9 @@ fn outstanding(pool: Address, tokens: [Address]) -> u128 {
     let total = call Rewards(pool).get_total_configured_reward()
     let paid = call Rewards(pool).get_total_claimed_reward()
     let token = read reward else ValueNotInitialized
-    let held = as_u128(call Token(token).balance(pool))
+    let held = call Token(token).balance(pool) as u128
     let idx = index_of(tokens,token)
-    let reserve = match idx { Some(i) => get(call Pool(pool).get_reserves(),i), None => 0u128 }
+    let reserve = match idx { Some(i) => call Pool(pool).get_reserves()[i], None => 0u128 }
     let available = paid+held-reserve
     return if total > available { total-available } else { 0u128 }
 }
@@ -72,21 +72,21 @@ pub fn distribute_outstanding_reward(user: Address, from: Address, tokens: [Addr
     let pool = get_pool(tokens,pool_index)
     let n = outstanding(pool,tokens)
     let token = read reward else ValueNotInitialized
-    if from == self { call Token(token).transfer(self,pool,as_i128(n)) }
-    else { call Token(token).transfer_from(self,from,pool,as_i128(n)) }
+    if from == self { call Token(token).transfer(self,pool,n as i128) }
+    else { call Token(token).transfer_from(self,from,pool,n as i128) }
     return n
 }
 pub fn get_liquidity(tokens: [Address], pool_index: Bytes32) -> u256 {
-    return get(call Calculator(get_liquidity_calculator()).get_liquidity([get_pool(tokens,pool_index)]),0)
+    return call Calculator(get_liquidity_calculator()).get_liquidity([get_pool(tokens,pool_index)])[0]
 }
 struct Batch { pools: [Bytes32: LiquidityPoolData], ids: [Address] }
 view fn collect(b: Batch, id: Bytes32, i: u32) -> Batch {
-    return Batch(ids: push(b.ids,(require b.pools[id] else trap).address), ..b)
+    return Batch(ids: b.ids.append((require b.pools[id] else trap).address), ..b)
 }
 fn depths(pools: [Bytes32: LiquidityPoolData]) -> [u256] {
     let b = fold(keys(pools),Batch(pools: pools,ids: [] as [Address]),collect)
     let v = call Calculator(get_liquidity_calculator()).get_liquidity(b.ids)
-    check len(v) == len(b.ids) else LiquidityCalculationError
+    check v.length == b.ids.length else LiquidityCalculationError
     return v
 }
 view fn add(sum: u256, x: u256, i: u32) -> u256 { return sum + x }
@@ -94,7 +94,7 @@ pub fn get_total_liquidity(tokens: [Address]) -> u256 { return fold(depths(regis
 struct VoteList { rows: [[Address]: LiquidityPoolRewardInfo], result: [[Address]: (u32,bool,u256)] }
 view fn expose_vote(list: VoteList, tokens: [Address], i: u32) -> VoteList {
     let v = require list.rows[tokens] else trap
-    return VoteList(result: put(list.result,tokens,(v.voting_share,v.processed,v.total_liquidity)), ..list)
+    return VoteList(result: list.result.with(tokens, (v.voting_share,v.processed,v.total_liquidity)), ..list)
 }
 pub view fn get_tokens_for_reward() -> [[Address]: (u32,bool,u256)] {
     let rows = read votes ?? [:] as [[Address]: LiquidityPoolRewardInfo]
@@ -102,13 +102,13 @@ pub view fn get_tokens_for_reward() -> [[Address]: (u32,bool,u256)] {
 }
 struct Ballot { total: u32, entries: [[Address]: LiquidityPoolRewardInfo] }
 view fn vote(b: Ballot, entry: ([Address],u32), i: u32) -> Ballot {
-    let tokens = get(entry,0)
+    let tokens = entry[0]
     check_order(tokens)
-    let share = get(entry,1)
+    let share = entry[1]
     let info = LiquidityPoolRewardInfo(voting_share: share,processed: false,total_liquidity: 0u256)
     // A repeated token set replaces its earlier vote.
     let old = b.entries[tokens] ?? LiquidityPoolRewardInfo(voting_share: 0, ..info)
-    return Ballot(total: b.total-old.voting_share+share,entries: put(b.entries,tokens,info))
+    return Ballot(total: b.total-old.voting_share+share,entries: b.entries.with(tokens, info))
 }
 pub fn config_global_rewards(user: Address, reward_tps: u128, expired_at: u64, tokens_votes: [([Address],u32)]) {
     reward_access(user)
@@ -121,7 +121,7 @@ pub fn config_global_rewards(user: Address, reward_tps: u128, expired_at: u64, t
 }
 struct Distribution { rows: [Bytes32: (u256,bool)], depths: [u256] }
 view fn record(d: Distribution, id: Bytes32, i: u32) -> Distribution {
-    return Distribution(rows: put(d.rows,id,(get(d.depths,i),false)), ..d)
+    return Distribution(rows: d.rows.with(id, (d.depths[i],false)), ..d)
 }
 pub fn fill_liquidity(tokens: [Address]) {
     let key = key_for(tokens)
@@ -132,12 +132,12 @@ pub fn fill_liquidity(tokens: [Address]) {
     check !info.processed else LiquidityAlreadyFilled
     write allocations[key] = fold(keys(pools),Distribution(rows: [:] as [Bytes32: (u256,bool)],depths: v),record).rows
     extend allocations[key] to 120960 threshold 103680
-    write votes = put(m,tokens,LiquidityPoolRewardInfo(processed: true,total_liquidity: fold(v,0u256,add), ..info))
+    write votes = m.with(tokens, LiquidityPoolRewardInfo(processed: true,total_liquidity: fold(v,0u256,add), ..info))
     extend votes to 120960 threshold 103680
 }
 view fn amount(n: u256) -> i128 {
-    check n <= as_u256(340282366920938463463374607431768211455u128) else LiquidityCalculationError
-    return as_i128(narrow_u128(n))
+    check n <= 340282366920938463463374607431768211455u128 as u256 else LiquidityCalculationError
+    return n as u128 as i128
 }
 pub fn config_pool_rewards(tokens: [Address], pool_index: Bytes32) -> u128 {
     let key = key_for(tokens)
@@ -147,17 +147,17 @@ pub fn config_pool_rewards(tokens: [Address], pool_index: Bytes32) -> u128 {
     check info.processed else LiquidityNotFilled
     let rows = read allocations[key] else LiquidityNotFilled
     let row = rows[pool_index] ?? (0u256,false)
-    check !get(row,1) else RewardsAlreadyConfigured
+    check !row[1] else RewardsAlreadyConfigured
     let config = read global else RewardsNotConfigured
     let total = amount(info.total_liquidity)
-    let part = amount(get(row,0))
+    let part = amount(row[0])
     let tps = if total == 0i128 { 0u128 } else {
-        as_u128(mul_div(as_i128(config.tps)*wide(info.voting_share),part,total)/10000000i128)
+        (mul_div(config.tps as i128 * info.voting_share as i128,part,total)/10000000i128) as u128
     }
     let end = config.expired_at
     call Rewards(pool).set_rewards_config(self,end,tps)
     emit(topics: ['config_rewards',tokens],data: (pool,tps,end))
-    if tps > 0u128 { write allocations[key] = put(rows,pool_index,(get(row,0),true)) }
+    if tps > 0u128 { write allocations[key] = rows.with(pool_index, (row[0],true)) }
     extend allocations[key] to 120960 threshold 103680
     return tps
 }

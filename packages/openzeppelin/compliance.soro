@@ -82,14 +82,14 @@
     ///
     /// `true` if the module is registered for the hook, `false` otherwise.
     pub fn is_module_registered(hook: ComplianceHook, module: Address) -> bool {
-        return contains(get_modules_for_hook(hook), module)
+        return module in get_modules_for_hook(hook)
     }
     pub fn add_module_to(hook: ComplianceHook, module: Address, operator: Address) {
         authorize(operator)
         let old = get_modules_for_hook(hook)
-        check !contains(old, module) else ModuleAlreadyRegistered
-        check len(old) < 20 else ModuleBoundExceeded
-        write hooks[hook] = push(old, module)
+        check !(module in old) else ModuleAlreadyRegistered
+        check old.length < 20 else ModuleBoundExceeded
+        write hooks[hook] = old.append(module)
         emit ModuleAdded(hook, module)
     }
     pub fn remove_module_from(hook: ComplianceHook, module: Address, operator: Address) {
@@ -102,7 +102,7 @@
     }
     fn verify(token: Address) {
         auth token
-        check contains(linked_tokens(), token) else TokenNotBound
+        check token in linked_tokens() else TokenNotBound
     }
     fn notify_transfer(t: Transfer, module: Address, i: u32) -> Transfer {
         call Policy(module).on_transfer(t.from, t.to, t.amount, t.kind, t.token)

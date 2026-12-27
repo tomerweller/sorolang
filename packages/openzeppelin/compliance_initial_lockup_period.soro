@@ -57,7 +57,7 @@
     pub fn preset_locks(token: Address, wallet: Address, locks: [LockedTokens], operator: Address) {
         authorize(operator)
         check !is_preset_completed(token) else PresetAlreadyCompleted
-        check len(locks) <= 512 else LockBoundExceeded
+        check locks.length <= 512 else LockBoundExceeded
         let total = fold(locks, 0i128, sum)
         write schedules[token, wallet] = LockedDetails(total_locked: total, locks: locks)
         emit LockupStatePreset(token, wallet, total)
@@ -90,16 +90,16 @@
         return details.total_locked - fold(details.locks, 0i128, expired)
     }
     view fn prune(a: Active, lock: LockedTokens, i: u32) -> Active {
-        return if lock.release_ledger <= ledger_sequence { Active(total: a.total - lock.amount, ..a) } else { Active(locks: push(a.locks, lock), ..a) }
+        return if lock.release_ledger <= ledger_sequence { Active(total: a.total - lock.amount, ..a) } else { Active(locks: a.locks.append(lock), ..a) }
     }
     fn create(token: Address, wallet: Address, amount: i128, period: u32) {
         let old = get_locked_details(token, wallet)
         let active = fold(old.locks, Active(total: old.total_locked, locks: []), prune)
-        check len(active.locks) < 512 else LockBoundExceeded
+        check active.locks.length < 512 else LockBoundExceeded
         let now = ledger_sequence
         let release = if period > 4294967295 - now { 4294967295 } else { now + period }
         let lock = LockedTokens(amount: amount, release_ledger: release)
-        write schedules[token, wallet] = LockedDetails(total_locked: add(active.total, amount), locks: push(active.locks, lock))
+        write schedules[token, wallet] = LockedDetails(total_locked: add(active.total, amount), locks: active.locks.append(lock))
     }
     pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
         auth get_compliance_address(token)
@@ -111,21 +111,21 @@
        only. Recovery carries each consumed slice's original release ledger. */
     view fn consume(d: Debit, lock: LockedTokens, i: u32) -> Debit {
         if d.needed == 0i128 || !(d.forced || lock.release_ledger <= ledger_sequence) {
-            return Debit(kept: push(d.kept, lock), ..d)
+            return Debit(kept: d.kept.append(lock), ..d)
         }
         let used = if lock.amount <= d.needed { lock.amount } else { d.needed }
-        let kept = if used == lock.amount { d.kept } else { push(d.kept, LockedTokens(amount: lock.amount - used, ..lock)) }
-        let moved = if d.forced { push(d.moved, LockedTokens(amount: used, ..lock)) } else { d.moved }
+        let kept = if used == lock.amount { d.kept } else { d.kept.append(LockedTokens(amount: lock.amount - used, ..lock)) }
+        let moved = if d.forced { d.moved.append(LockedTokens(amount: used, ..lock)) } else { d.moved }
         return Debit(needed: d.needed - used, kept: kept, moved: moved, ..d)
     }
-    view fn append(locks: [LockedTokens], lock: LockedTokens, i: u32) -> [LockedTokens] { return push(locks, lock) }
+    view fn append(locks: [LockedTokens], lock: LockedTokens, i: u32) -> [LockedTokens] { return locks.append(lock) }
     // Mode 0 is an ordinary debit, 1 a seizure and 2 a recovery.
     fn spend(token: Address, from: Address, to: Address, details: LockedDetails, amount: i128, mode: u32) {
         let initial = Debit(needed: amount, forced: mode != 0, kept: [], moved: [])
         let result = fold(details.locks, initial, consume)
         check result.forced || result.needed == 0i128 else InsufficientUnlockedBalance
         write schedules[token, from] = LockedDetails(total_locked: details.total_locked - (amount - result.needed), locks: result.kept)
-        if mode == 2 && len(result.moved) > 0 {
+        if mode == 2 && result.moved.length > 0 {
             let old = get_locked_details(token, to)
             let locks = fold(result.moved, old.locks, append)
             write schedules[token, to] = LockedDetails(total_locked: add(old.total_locked, amount - result.needed), locks: locks)

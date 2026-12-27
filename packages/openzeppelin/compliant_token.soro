@@ -211,7 +211,7 @@
         let iv = 0x30000000000000000u256
         let state = [one, limb(slice(s, 0, 28)), limb(slice(s, 28, 56)), iv]
         let output = poseidon2(state, 'BN254', 4, 5, 8, 56, bn_diag4(), bn_rounds4())
-        return to_be(get(output, 0)) as Bytes32
+        return to_be(output[0]) as Bytes32
     }
     view fn zero() -> Bytes32 { return hex("0000000000000000000000000000000000000000000000000000000000000000") }
     view fn identity() -> Bytes64 { return hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000") }
@@ -228,7 +228,7 @@
         check (p.x == 0u256 && p.y == 0u256) || bn_fr_mul(p.y, p.y) == bn_fr_sub(bn_fr_mul(bn_fr_mul(p.x, p.x), p.x), 17u256) else InvalidPoint
         return p
     }
-    view fn encode(p: Point) -> Bytes64 { return concat(to_be(p.x), to_be(p.y)) as Bytes64 }
+    view fn encode(p: Point) -> Bytes64 { return (to_be(p.x) ++ to_be(p.y)) as Bytes64 }
     view fn chord(p: Point, q: Point, slope: u256) -> Point {
         let x = bn_fr_sub(bn_fr_sub(bn_fr_mul(slope, slope), p.x), q.x)
         return Point(x: x, y: bn_fr_sub(bn_fr_mul(slope, bn_fr_sub(p.x, x)), p.y))
@@ -402,12 +402,12 @@
     }
     fn verify(kind: u32, inputs: Bytes, proof: Bytes) {
         let prime = bytes(hex("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001"))
-        _ = repeat(len(inputs) / 32, Inputs(data: inputs, prime: prime), canonical)
+        _ = repeat(inputs.length / 32, Inputs(data: inputs, prime: prime), canonical)
         check call Verifier(read backend else VerifierNotSet).verify_proof(kind, inputs, proof) else InvalidProof
     }
     fn key(id: u32) -> Bytes { return bytes(call Auditor(read audit else AuditorNotSet).get_key(id)) }
     view fn separator() -> Bytes { return bytes(read domain else AddressAsFieldNotSet) }
-    view fn word(amount: i128) -> Bytes { return concat(slice(bytes(zero()), 0, 16), slice(interop::to_xdr(amount), 4, 20)) }
+    view fn word(amount: i128) -> Bytes { return slice(bytes(zero()), 0, 16) ++ slice(interop::to_xdr(amount), 4, 20) }
     struct RegisterPayload { y: Bytes64, pvk: Bytes64 }
     struct RegisterData { payload: RegisterPayload, proof: Bytes }
     view fn envelope(data: Bytes) -> Any {
@@ -747,7 +747,7 @@
         let dest = if is_some(destination) { address_field((require destination else trap)) } else { zero() }
         let n = clawback_nonce(account)
         verify(100, bytes(a.spendable_commitment) ++ bytes(a.receiving_commitment) ++ auditor_key ++ word(amount) ++
-            separator() ++ bytes(address_field(account)) ++ bytes(dest) ++ word(wide(n)), d.proof)
+            separator() ++ bytes(address_field(account)) ++ bytes(dest) ++ word(n as i128), d.proof)
         let seized = commitment(amount)
         let total = combine(point(a.spendable_commitment), point(a.receiving_commitment))
         save(account, a, encode(combine(total, Point(x: seized.x, y: bn_fr_sub(0u256, seized.y)))), identity())

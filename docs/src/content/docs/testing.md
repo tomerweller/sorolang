@@ -103,7 +103,7 @@ test "positive additions accumulate" (a: u32, b: u32) {
 }
 ```
 
-`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. All assumptions must come first, before setup, loops and assertions. Check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. For `Address`, generators mix deterministic contract fixtures (`1`–`4`) with Ed25519 accounts. For `MuxedAddress`, generators cover contract, account, muxed account (protocol 23+) and muxed contract (protocol 30+) variants respecting the target protocol. Use `address`, `account`, `muxed_address` or `xdr` for specific wire values.
+`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. All assumptions must come first, before setup, loops and assertions. Check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. For `Address`, generators mix deterministic contract fixtures (`1`–`4`) with Ed25519 accounts. For `MuxedAddress`, generators cover contract, account, muxed account and muxed contract variants. Use `address`, `account`, `muxed_address` or `xdr` for specific wire values.
 
 ## Check the same requirement on the host and in Certora
 
@@ -135,7 +135,7 @@ Soro locks the source through publication. It reads the contract and companion b
 
 When upgrading from reports with relative `source` paths, archive any evidence you need and clear `target/verification/` once while no verifier is running. Soro cannot identify the owner of those older reports.
 
-`suite_sha256` identifies the combined source and test companion text after removing the companion's protocol directive. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
+`suite_sha256` identifies the combined source and test companion text. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
 
 Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Certora Prover. If Certora Prover, Java 21 or solvers are missing, completed host results remain in the report, but a run that requires proofs still fails. Configure `SORO_CERTORA_JAR` (Certora Prover 8.22.0-soro.1) with Java 21 and `z3`/`cvc5` on `PATH` and rerun, or use `--quick` for host feedback.
 
@@ -197,7 +197,7 @@ These advisory results never update source or locks. [Compiler mutation tests](/
 
 `soro test` shrinks a failing property and prints bindings to standard error. Save the values yourself. Only unified `soro verify` writes replay files.
 
-On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and removes steps while retaining the failure. Copy the test into the companion **before rerunning**. If verification targeted protocol 28, the replay starts with `protocol 28` even when you selected it on the command line. Keep one protocol directive at the top of the companion.
+On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and removes steps while retaining the failure. Copy the test into the companion **before rerunning**.
 
 For a differential mismatch, shrinking keeps the same method and the complete observations from both sides of the failing call, including errors and ledger state before and after the call. This can retain extra setup steps. Soro checks that the generated assertions pass on the reference WASM and fail on the candidate. You can run the test with `soro test` without the reference. The test checks outcomes, authorizations and events throughout the history. A state mismatch adds a [ledger observation](/test-reference/#storage-and-ledger) at the failing step. This catches changes such as a missing deletion, a different expiry ledger or an upgrade to a different WASM, even when both calls return `unit`.
 
@@ -207,14 +207,14 @@ If Soro cannot reproduce the comparison with a test assertion, `report.json` con
 
 ```sh
 soro verify --deep --seed 42 --cases 64 --reference reference.wasm
-soro build --protocol 30 --out reviewed.wasm
-soro verify --protocol 30 --artifact reviewed.wasm
-soro verify --protocol 30 --deployment instance.xdr --contract-id "$CONTRACT_ID"
+soro build --out reviewed.wasm
+soro verify --artifact reviewed.wasm
+soro verify --deployment instance.xdr --contract-id "$CONTRACT_ID"
 ```
 
 `--reference` executes the same generated histories on a second WASM. It compares results, errors, storage including TTL, authorization, events and upgrades. Replay tests include the reference constructor outcome and, on successful deployment, its events and recorded authorizations. Choose a reference with the same ABI and storage layout. Agreement is evidence for those traces only.
 
-`--artifact` requires byte equality with the fresh build. By default the compiler targets protocol 30 or the companion's protocol directive. `--protocol 28` or `--protocol 30` overrides that target; it doesn't switch the installed Soroban host version.
+`--artifact` requires byte equality with the fresh build. Soro always builds for protocol 30.
 
 Byte equality identifies the build. It does not prove that the WASM preserves the behavior of the typed contract model.
 

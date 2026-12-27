@@ -62,12 +62,12 @@
         preset(token, identity, balance, 0)
     }
     fn apply_one(batch: Batch, identity: Address, index: u32) -> Batch {
-        preset(batch.token, identity, get(batch.balances, index), index)
+        preset(batch.token, identity, batch.balances[index], index)
         return batch
     }
     pub fn batch_preset_id_balances(token: Address, identities: [Address], balances: [i128], operator: Address) {
         authorize(operator)
-        check len(identities) == len(balances) else BatchSizeMismatch
+        check identities.length == balances.length else BatchSizeMismatch
         _ = fold(identities, Batch(token: token, balances: balances), apply_one)
     }
     fn credit(token: Address, id: Address, amount: i128, exempt: bool) {

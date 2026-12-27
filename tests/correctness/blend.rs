@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 fn compile_blend(name: &str) -> Vec<u8> {
     let dir = std::path::Path::new("examples/blend");
     let source = std::fs::read_to_string(dir.join(format!("{name}.soro"))).unwrap();
-    soro::Source::new(&source, dir).compile(30).unwrap()
+    soro::Source::new(&source, dir).compile().unwrap()
 }
 
 // Matching UDT names in signatures are not sufficient: clients must also
@@ -147,8 +147,30 @@ pub(super) fn api(
     check_callable_types(&functions, &declarations).unwrap();
     (functions, declarations)
 }
-fn check_pair(case: &str, rust: &[u8], soro: &[u8]) {
-    benchmark::artifact(case, soro, rust);
+fn reference(name: &str, release: bool) -> Vec<u8> {
+    use sha2::{Digest, Sha256};
+    let (prefix, pins) = if release {
+        (
+            "blend_release",
+            include_str!("../../conformance/blend-release.txt"),
+        )
+    } else {
+        ("blend", include_str!("../../conformance/blend-markers.txt"))
+    };
+    let wasm = std::fs::read(format!("target/reference/{prefix}_{name}.wasm")).unwrap();
+    let case = format!("blend/{name}\t");
+    let mut rows = pins.lines().filter(|line| line.starts_with(&case));
+    let digest = rows.next().unwrap().rsplit('\t').next().unwrap();
+    assert!(rows.next().is_none());
+    assert_eq!(
+        format!("{:x}", Sha256::digest(&wasm)),
+        digest,
+        "{prefix}_{name}"
+    );
+    wasm
+}
+
+fn check_pair(rust: &[u8], soro: &[u8]) {
     assert!(soro.len() <= rust.len(), "{} > {}", soro.len(), rust.len());
     let (rf, rs) = api(rust);
     let (sf, ss) = api(soro);
@@ -157,8 +179,56 @@ fn check_pair(case: &str, rust: &[u8], soro: &[u8]) {
         assert_eq!(rf[&name], f, "{name}");
     }
     for (name, s) in ss {
-        assert_eq!(rs[&name], s, "{name}");
+        assert_eq!(rs.get(&name), Some(&s), "{name}");
     }
+}
+
+struct Builds {
+    release: Vec<u8>,
+    rust: Vec<u8>,
+    soro: Vec<u8>,
+}
+
+impl Builds {
+    fn new(name: &str) -> Self {
+        let release = reference(name, true);
+        let rust = reference(name, false);
+        let soro = compile_blend(name);
+        benchmark::artifact(name, &soro, &rust);
+        Self {
+            release,
+            rust,
+            soro,
+        }
+    }
+
+    fn check_interfaces(&self) {
+        check_pair(&self.release, &self.soro);
+        assert!(self.soro.len() <= self.rust.len());
+        assert_eq!(api(&self.release).0, api(&self.rust).0, "SDK migration");
+    }
+
+    fn replay(&self, case: &str, expected: usize, run: impl Fn(Build) -> Vec<Step>) {
+        use sha2::{Digest, Sha256};
+        let release = run(Build {
+            wasm: &self.release,
+            release: Some(xdr::Hash(Sha256::digest(&self.release).into())),
+        });
+        let rust = run(Build {
+            wasm: &self.rust,
+            release: None,
+        });
+        let soro = run(Build {
+            wasm: &self.soro,
+            release: None,
+        });
+        compare(case, expected, release, rust, soro);
+    }
+}
+
+struct Build<'a> {
+    wasm: &'a [u8],
+    release: Option<xdr::Hash>,
 }
 
 #[contracttype]
@@ -214,27 +284,49 @@ fn deployed(e: &Env, wasm: &[u8], id: &Address, before: usize) -> Step {
     }
 }
 
-fn invoke_step(e: &Env, id: &Address, method: &'static str, args: soroban_sdk::Vec<Val>) -> Step {
-    let before = e.to_ledger_snapshot();
-    let input = ScVal::try_from_val(e, &args.to_val()).unwrap();
-    let trace = trace(e, id, method, args);
-    let costs = measured_costs(e);
-    if trace.result.is_err() {
-        assert_eq!(
-            before.ledger_entries,
-            e.to_ledger_snapshot().ledger_entries,
-            "{method} rollback"
-        );
-    }
-    Step {
-        method,
-        args: input,
-        trace,
-        costs,
+impl Build<'_> {
+    fn invoke_step(
+        &self,
+        e: &Env,
+        id: &Address,
+        method: &'static str,
+        args: soroban_sdk::Vec<Val>,
+    ) -> Step {
+        let before = e.to_ledger_snapshot();
+        let input = ScVal::try_from_val(e, &args.to_val()).unwrap();
+        // The release is a third behavioral control, outside the two-implementation
+        // benchmark journal. Capture the same ledger, auth and event observations.
+        let trace = if let Some(hash) = &self.release {
+            let auth = e.to_snapshot().auth.0.len();
+            let result =
+                match e.try_invoke_contract::<Val, Error>(id, &Symbol::new(e, method), args) {
+                    Ok(Ok(v)) => Ok(ScVal::try_from_val(e, &v).unwrap()),
+                    Err(Ok(err)) => Err(err.try_into().unwrap()),
+                    _ => panic!("invalid release outcome"),
+                };
+            capture(e, hash, auth, result)
+        } else {
+            trace(e, id, method, args)
+        };
+        let costs = measured_costs(e);
+        if trace.result.is_err() {
+            assert_eq!(
+                before.ledger_entries,
+                e.to_ledger_snapshot().ledger_entries,
+                "{method} rollback"
+            );
+        }
+        Step {
+            method,
+            args: input,
+            trace,
+            costs,
+        }
     }
 }
 
-fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
+fn factory(build: Build, pool: &[u8]) -> Vec<Step> {
+    let wasm = build.wasm;
     let e = env();
     e.host().enable_debug().unwrap();
     let meta = PoolInitMeta {
@@ -248,7 +340,7 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
     let admin = Address::generate(&e);
     let oracle = Address::generate(&e);
     let deploy = |rate: u32, positions: u32, min: i128, salt: u8| {
-        invoke_step(
+        build.invoke_step(
             &e,
             &id,
             "deploy",
@@ -264,7 +356,7 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
                 .into_val(&e),
         )
     };
-    let unknown = invoke_step(&e, &id, "is_pool", (&oracle,).into_val(&e));
+    let unknown = build.invoke_step(&e, &id, "is_pool", (&oracle,).into_val(&e));
     assert_eq!(unknown.trace.result, Ok(ScVal::Bool(false)));
     log.push(unknown);
     e.set_auths(&[]);
@@ -281,7 +373,7 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
         let t = deploy(r, n, m, s);
         let child = Address::try_from_val(&e, t.trace.result.as_ref().unwrap()).unwrap();
         log.push(t);
-        let found = invoke_step(&e, &id, "is_pool", (&child,).into_val(&e));
+        let found = build.invoke_step(&e, &id, "is_pool", (&child,).into_val(&e));
         assert_eq!(found.trace.result, Ok(ScVal::Bool(true)));
         log.push(found);
         let duplicate = deploy(r, n, m, s);
@@ -293,19 +385,24 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
 fn factory_parity() {
-    let pool = std::fs::read("target/reference/blend_pool.wasm").unwrap();
-    let rust = std::fs::read("target/reference/blend_factory.wasm").unwrap();
-    let soro = compile_blend("factory");
-    check_pair("factory", &rust, &soro);
-    let a = factory(&rust, &pool);
-    let b = factory(&soro, &pool);
-    compare("factory", 13, a, b);
+    // Keep the original constructor input (including the pool hash) on all sides.
+    let pool = reference("pool", true);
+    let builds = Builds::new("factory");
+    builds.replay("factory", 13, |build| factory(build, &pool));
+    builds.check_interfaces();
 }
-fn compare(case: &str, expected: usize, rust: Vec<Step>, soro: Vec<Step>) {
-    assert_eq!([rust.len(), soro.len()], [expected; 2]);
+fn compare(case: &str, expected: usize, release: Vec<Step>, rust: Vec<Step>, soro: Vec<Step>) {
+    assert_eq!([release.len(), rust.len(), soro.len()], [expected; 3]);
     let mut overruns = vec![];
     for (i, (r, s)) in rust.iter().zip(&soro).enumerate() {
         let label = format!("{case} #{i} {}", r.method);
+        let original = &release[i];
+        assert_eq!(
+            (original.method, &original.args),
+            (r.method, &r.args),
+            "{label} SDK migration"
+        );
+        assert_eq!(original.trace, r.trace, "{label} SDK migration");
         assert_eq!((r.method, &r.args), (s.method, &s.args), "{label}");
         assert_eq!(r.trace, s.trace, "{label}");
         if std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
@@ -325,13 +422,15 @@ fn compare(case: &str, expected: usize, rust: Vec<Step>, soro: Vec<Step>) {
                 }),
             );
         }
-        for costs in [s.costs, r.costs] {
+        for costs in [s.costs, r.costs, original.costs] {
             assert!(costs[0] > 0 && costs[1] > 0 && costs[12] > 0, "{label}");
         }
-        for (j, (a, b)) in s.costs.into_iter().zip(r.costs).enumerate() {
-            assert!(a >= 0 && b >= 0);
-            if a > b {
-                overruns.push(format!("{label} cost[{j}]: {a} > {b}"));
+        for (role, costs) in [("SDK 30", r.costs), ("release", original.costs)] {
+            for (j, (a, b)) in s.costs.into_iter().zip(costs).enumerate() {
+                assert!(a >= 0 && b >= 0);
+                if a > b {
+                    overruns.push(format!("{label} cost[{j}]: {a} > {b} ({role})"));
+                }
             }
         }
     }
@@ -478,7 +577,8 @@ impl Market {
         })
     }
 }
-fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
+fn pool(build: Build, test_caps: bool) -> Vec<Step> {
+    let wasm = build.wasm;
     let e = env();
     e.mock_all_auths_allowing_non_root_auth();
     e.host().enable_debug().unwrap();
@@ -508,7 +608,7 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
     );
     let mut log = vec![deployed(&e, wasm, &id, before)];
     let mut call = |name, args, err: Option<u32>| {
-        let t = invoke_step(&e, &id, name, args);
+        let t = build.invoke_step(&e, &id, name, args);
         assert_eq!(
             t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
@@ -832,7 +932,8 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
     log
 }
 
-fn rewards(wasm: &[u8]) -> Vec<Step> {
+fn rewards(build: Build) -> Vec<Step> {
+    let wasm = build.wasm;
     let e = env();
     e.mock_all_auths();
     e.host().enable_debug().unwrap();
@@ -853,7 +954,7 @@ fn rewards(wasm: &[u8]) -> Vec<Step> {
     );
     let mut log = vec![deployed(&e, wasm, &id, before)];
     let mut call = |name, args, err: Option<u32>| {
-        let t = invoke_step(&e, &id, name, args);
+        let t = build.invoke_step(&e, &id, name, args);
         assert_eq!(
             t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
@@ -899,7 +1000,8 @@ fn rewards(wasm: &[u8]) -> Vec<Step> {
     call("user_balance", (&pool, &user).into_val(&e), None);
     log
 }
-fn backstop(wasm: &[u8]) -> Vec<Step> {
+fn backstop(build: Build) -> Vec<Step> {
+    let wasm = build.wasm;
     let e = env();
     e.mock_all_auths();
     e.host().enable_debug().unwrap();
@@ -908,8 +1010,8 @@ fn backstop(wasm: &[u8]) -> Vec<Step> {
         .register_stellar_asset_contract_v2(admin.clone())
         .address();
     StellarAssetClient::new(&e, &token).mint(&user, &10000);
-    let pool_wasm = std::fs::read("target/reference/blend_pool.wasm").unwrap();
-    let factory_wasm = std::fs::read("target/reference/blend_factory.wasm").unwrap();
+    let pool_wasm = reference("pool", true);
+    let factory_wasm = reference("factory", true);
     let deployer = e
         .deployer()
         .with_address(admin.clone(), BytesN::from_array(&e, &[1; 32]));
@@ -948,7 +1050,7 @@ fn backstop(wasm: &[u8]) -> Vec<Step> {
             .into_val(&e),
     );
     let mut call = |name, args, err: Option<u32>| {
-        let t = invoke_step(&e, &id, name, args);
+        let t = build.invoke_step(&e, &id, name, args);
         assert_eq!(
             t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
@@ -983,18 +1085,16 @@ fn backstop(wasm: &[u8]) -> Vec<Step> {
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
 fn pool_setup() {
-    let rust = std::fs::read("target/reference/blend_pool.wasm").unwrap();
-    let soro = compile_blend("pool");
-    check_pair("pool", &rust, &soro);
-    compare("pool", 107, pool(&rust, false), pool(&soro, false));
-    compare("pool_caps", 46, pool(&rust, true), pool(&soro, true));
+    let builds = Builds::new("pool");
+    builds.replay("pool", 107, |build| pool(build, false));
+    builds.replay("pool_caps", 46, |build| pool(build, true));
+    builds.check_interfaces();
 }
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
 fn backstop_lifecycle() {
-    let rust = std::fs::read("target/reference/blend_backstop.wasm").unwrap();
-    let soro = compile_blend("backstop");
-    check_pair("backstop", &rust, &soro);
-    compare("backstop", 20, backstop(&rust), backstop(&soro));
-    compare("rewards", 22, rewards(&rust), rewards(&soro));
+    let builds = Builds::new("backstop");
+    builds.replay("backstop", 20, backstop);
+    builds.replay("rewards", 22, rewards);
+    builds.check_interfaces();
 }

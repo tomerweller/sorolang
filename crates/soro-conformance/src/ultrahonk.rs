@@ -64,7 +64,7 @@ fn latest() -> (Program, Vec<u8>, [wasm_bytes::Sizes; 2]) {
     let artifact = repo_path("target/nethermind-reference/rs_soroban_ultrahonk.wasm");
     let root = work_root();
     let contract = syntax::parse(src, root).unwrap();
-    let p = compile_contract(contract, 28).unwrap();
+    let p = compile_contract(contract).unwrap();
     let reference = std::fs::read(&artifact).unwrap();
     let a = wasm_bytes::measure(&p.wasm).unwrap();
     let b = wasm_bytes::measure(&reference).unwrap();
@@ -76,8 +76,8 @@ fn latest() -> (Program, Vec<u8>, [wasm_bytes::Sizes; 2]) {
         "Soro exceeds SDK: {a:?} vs {b:?}"
     );
     assert_eq!(wasm_protocol(&reference).unwrap(), 28);
-    assert_eq!(wasm_protocol(&p.wasm).unwrap(), 28);
-    abi::check("ultrahonk", &p, &reference, latest, root, 28).unwrap();
+    assert_eq!(wasm_protocol(&p.wasm).unwrap(), 30);
+    abi::check("ultrahonk", &p, &reference, latest, root).unwrap();
     (p, reference, [a, b])
 }
 
@@ -90,12 +90,19 @@ struct Suite {
 }
 
 impl Suite {
-    fn start(name: &'static str) -> (Program, Vec<u8>, Self) {
+    fn start(name: &'static str) -> (Program, [Vec<u8>; 2], Self) {
         let mut file = stock::journal(name);
         let (p, reference, [a, b]) = latest();
+        let timing = std::fs::read(repo_path("target/nethermind-reference/sdk30.wasm")).unwrap();
+        let c = wasm_bytes::measure(&timing).unwrap();
+        assert_eq!(c.sha256, pins::sha256("ultrahonk_sdk30"));
+        assert_eq!(wasm_protocol(&timing).unwrap(), 30);
+        assert!(a.full <= c.full && a.core <= c.core);
+        let abi_error = abi::check_sdk30("ultrahonk", &p, &timing).err();
         let inventory = json!({
             "version": 1, "kind": "inventory", "suite": name,
             "full": [a.full, b.full], "core": [a.core, b.core], "sha256": [a.sha256, b.sha256],
+            "sdk30": {"full": c.full, "core": c.core, "sha256": c.sha256, "protocol": 30, "sdk": "30.0.0", "abi_error": abi_error},
             "host_version": soroban_env_host::VERSION.pkg, "cpu_limit": STOCK_CPU, "memory_limit": STOCK_MEMORY,
         });
         writeln!(file, "{inventory}").unwrap();
@@ -104,18 +111,13 @@ impl Suite {
             file,
             ordinal: 0,
             differences: vec![],
-            gaps: vec![],
+            gaps: abi_error.into_iter().collect(),
         };
-        (p, reference, suite)
+        (p, [reference, timing], suite)
     }
 
     fn finish(mut self, count: usize) {
         assert_eq!(self.ordinal, count, "{}", self.name);
-        assert!(
-            self.gaps.is_empty(),
-            "parity failures:\n{}",
-            self.gaps.join("\n")
-        );
         if self.name == "nethermind_round_limits" {
             assert_eq!(
                 self.differences,
@@ -129,6 +131,11 @@ impl Suite {
             "calls": self.ordinal, "approved": self.differences,
         });
         writeln!(self.file, "{summary}").unwrap();
+        assert!(
+            self.gaps.is_empty(),
+            "parity failures:\n{}",
+            self.gaps.join("\n")
+        );
     }
 }
 
@@ -142,27 +149,29 @@ fn outcome(value: &ScVal) -> String {
 struct Pair<'a> {
     soro: Test<'a>,
     reference: Test<'a>,
+    timing: Test<'a>,
     suite: &'a mut Suite,
     key: Vec<u8>,
 }
 
 impl<'a> Pair<'a> {
-    fn new(p: &'a Program, reference: &'a [u8], suite: &'a mut Suite) -> Self {
+    fn new(p: &'a Program, reference: &'a [Vec<u8>; 2], suite: &'a mut Suite) -> Self {
         let host = |wasm| {
-            let mut t = Test::new(wasm, &p.schema, Path::new("."), 28).unwrap();
+            let mut t = Test::new(wasm, &p.schema, Path::new(".")).unwrap();
             assert_eq!(t.h.get_ledger_protocol_version().unwrap(), 30);
             t.paired_meter = true;
             t
         };
         Self {
             soro: host(&p.wasm),
-            reference: host(reference),
+            reference: host(&reference[0]),
+            timing: host(&reference[1]),
             suite,
             key: vec![],
         }
     }
     fn check(&mut self, label: &str, method: Option<&str>, args: &[ScVal], expected: &ScVal) {
-        for t in [&mut self.reference, &mut self.soro] {
+        for t in [&mut self.reference, &mut self.soro, &mut self.timing] {
             t.h.with_budget(|b| b.reset_default()).unwrap();
             let budget = t.h.budget_cloned();
             assert_eq!(budget.get_cpu_insns_remaining().unwrap(), STOCK_CPU as u64);
@@ -172,6 +181,27 @@ impl<'a> Pair<'a> {
         }
         let x = self.soro.calls.pop().unwrap();
         let y = self.reference.calls.pop().unwrap();
+        let z = self.timing.calls.pop().unwrap();
+        let timing_costs = costs(z.resources.as_ref().unwrap());
+        assert_eq!(
+            z.implementation,
+            Some(Hash(Sha256::digest(self.timing.wasm).into()))
+        );
+        let same_behavior = y.deployment == z.deployment
+            && y.id == z.id
+            && y.ledger == z.ledger
+            && y.name == z.name
+            && y.args == z.args
+            && y.before == z.before
+            && y.before_code == z.before_code
+            && y.storage == z.storage
+            && y.code == z.code
+            && y.events == z.events
+            && y.auth == z.auth
+            && y.upgrade == z.upgrade
+            && y.exceeded == z.exceeded
+            && y.success == z.success
+            && y.outcome == z.outcome;
         let a = costs(x.resources.as_ref().unwrap());
         let b = costs(y.resources.as_ref().unwrap());
         assert_eq!(
@@ -250,6 +280,21 @@ impl<'a> Pair<'a> {
         } else {
             "EXACT"
         };
+        // Only the four fully authenticated original rejections can qualify.
+        // Require independent budget flags from the rebuilt host as well.
+        let timing_disposition = if !same_behavior
+            || disposition == "MISMATCH"
+            || x.exceeded != [false; 4]
+            || z.exceeded != [stock.is_some(), false, false, false]
+            || (z.cpu > STOCK_CPU) != stock.is_some()
+            || !a.iter().zip(timing_costs).all(|(v, limit)| *v <= limit)
+        {
+            "MISMATCH"
+        } else if stock.is_some() {
+            "APPROVED_DIFFERENCE"
+        } else {
+            "EXACT"
+        };
         let record = json!({
             "version": 1, "kind": "call",
             "suite": suite.name, "case": label, "operation": x.name, "ordinal": suite.ordinal,
@@ -259,9 +304,12 @@ impl<'a> Pair<'a> {
                      "success": x.success, "costs": a},
             "reference": {"sha256": pins::sha256("ultrahonk_reference"), "expected": outcome(reference_expected), "actual": outcome(&y.outcome),
                           "success": y.success, "costs": b},
+            "sdk30": {"sha256": pins::sha256("ultrahonk_sdk30"), "matches_original": same_behavior,
+                      "disposition": timing_disposition, "exceeded": z.exceeded,
+                      "actual": outcome(&z.outcome), "success": z.success, "costs": timing_costs},
         });
         writeln!(suite.file, "{record}").unwrap();
-        if disposition == "MISMATCH" {
+        if timing_disposition == "MISMATCH" {
             suite.gaps.push(record.to_string());
         }
     }
@@ -439,7 +487,7 @@ fn raised_cpu_diagnostic() {
     for (log, count, offset) in [(27, 0, 1), (28, 0, 1), (28, 0, 1 << 28), (28, 128, 1)] {
         let (key, args) = depth_case(log, count, offset);
         for (role, wasm) in [("reference", &reference), ("soro", &p.wasm)] {
-            let mut t = Test::new(wasm, &p.schema, Path::new("."), 28).unwrap();
+            let mut t = Test::new(wasm, &p.schema, Path::new(".")).unwrap();
             t.paired_meter = true;
             let id = t.current.clone();
             t.invoke(&id, None, std::slice::from_ref(&key), CallMode::Normal)

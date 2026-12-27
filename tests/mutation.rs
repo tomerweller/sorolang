@@ -14,12 +14,12 @@ fn deep(name: &str, source: &str) -> Value {
         )
         .unwrap();
     }
-    // Exercise the host report independently of installed proof tools. Protocol
-    // 28 has no translation step; the separate proof stage must fail closed.
+    // Exercise the host report independently of installed proof tools.
+    // With an empty PATH, the separate proof stage must fail closed.
     let out = Command::new(env!("CARGO_BIN_EXE_soro"))
         .current_dir(&dir)
         .env("PATH", &dir)
-        .args(["verify", "--deep", "--cases", "2", "--protocol", "28"])
+        .args(["verify", "--deep", "--cases", "2"])
         .output()
         .unwrap();
     assert!(!out.status.success());

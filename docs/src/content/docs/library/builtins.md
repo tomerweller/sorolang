@@ -22,7 +22,7 @@ Read these names without parentheses.
 ```soro
 contract Rates {
     pub view fn percent(amount: i128, rate: u32) -> i128 {
-        return mul_div(amount, wide(rate), 100i128)
+        return mul_div(amount, rate as i128, 100i128)
     }
 }
 test "quarter" { assert percent(80i128, 25) == 20i128 }
@@ -30,14 +30,7 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 
 | Signature | Behavior |
 | --- | --- |
-| `wide(u32) → i128`, `wide(i32) → i128`, `wide(u64) → i128`, `wide(i64) → i128` | Widen a 32-bit or 64-bit integer |
-| `builtin:as_i32`, `builtin:as_i64` | Trap outside the destination's signed range |
-| `builtin:as_u256`, `builtin:as_i256` | Widen a 128-bit integer without changing signedness |
-| `builtin:narrow_u128`, `builtin:narrow_i128` | Narrow a 256-bit integer, trapping if it does not fit |
-| `builtin:as_u64` | Trap outside the unsigned 64-bit range |
-| `builtin:as_u32` | Convert an `i128` to a `u32`, trapping on negative values or values above 4,294,967,295 |
-| `builtin:as_u128` | Convert a nonnegative amount; negative values trap |
-| `builtin:as_i128` | Convert an unsigned amount to a token amount; values above the signed maximum trap |
+| `x as T` | Convert between integer types. Traps if the value does not fit in `T`. See below. |
 | `builtin:plus_seconds` | Checked timestamp addition |
 | `builtin:mul_div` | Multiply in `i256`, divide by the third operand and narrow |
 | `builtin:mul_rem` | Euclidean remainder of the wide product |
@@ -51,11 +44,13 @@ test "quarter" { assert percent(80i128, 25) == 20i128 }
 | `builtin:shl256` | Logical left shift, discarding high bits; counts ≥ 256 trap |
 | `builtin:shr256` | Logical right shift; counts ≥ 256 trap |
 
+`x as T` converts 32-bit and 64-bit integers to any other integer type, and `i128` to any type except `u256`. `u128` converts to `i128` or `u256`, `u256` to `u128`, and `i256` to `i128`. Chain casts for the rest, as in `n as u128 as u256` for an `i128`. A cast binds more tightly than arithmetic: `a * n as i128` converts `n`, and `(a * n) as i128` converts the product.
+
 Division by zero and out-of-range narrowing trap. Use `mul_div` when the product may exceed `i128` but the quotient fits.
 
 ## Conversion and decoding
 
-The executing host determines which StrKeys a contract can parse. Protocol 28 accepts `G…`, `C…` and `M…` in `muxed_address`; protocol 30 adds `W…`. A `protocol 28` test compiles for that target and rejects `W…` fixtures, but still runs contract code on the installed protocol 30 host. A successful contract call there does not establish that a protocol 28 host accepts the same input.
+On protocol 30, `muxed_address` accepts `G…`, `C…`, `M…` and `W…` StrKeys.
 
 ```soro
 contract Strkeys {
@@ -80,9 +75,9 @@ test "round trip" {
 
 | Signature | Behavior |
 | --- | --- |
-| `builtin:strkey` | Encode an address (`G…`/`C…`) or muxed address (`G…`/`C…`/`M…`/`W…`, protocol 26+) as a Stellar StrKey |
+| `builtin:strkey` | Encode an address (`G…`/`C…`) or muxed address (`G…`/`C…`/`M…`/`W…`) as a Stellar StrKey |
 | `builtin:address` | Extract the base address from a `MuxedAddress`, or parse a `G…`/`C…` StrKey; invalid input traps |
-| `builtin:muxed_address` | Parse a `G…`, `C…`, `M…` or `W…` StrKey (protocol 26+; `W…` requires protocol 30) or widen an `Address`; invalid input traps |
+| `builtin:muxed_address` | Parse a `G…`, `C…`, `M…` or `W…` StrKey or widen an `Address`; invalid input traps |
 | `builtin:muxed_id` | Extract the optional ID |
 | `interop::to_xdr(T) → Bytes` | Serialize a host value as XDR |
 | `builtin:interop::from_xdr` | Deserialize an XDR host value; invalid input traps |
@@ -91,7 +86,7 @@ test "round trip" {
 | `value as T` | Check the host representation of `T`, recursively for fixed-shape records, tuples and unions. Container elements are checked on access. |
 | `value as [Symbol: Any]` | Decode a field map for inspection |
 | `value as [Any]` | Decode a raw vector |
-| `unpack(Record) → void` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` (protocol 28+) |
+| `unpack(Record) → void` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` |
 
 A failed type check during decoding traps. Fixed-shape nested fields are validated recursively; vector and map elements are checked on access. Check raw values before decoding where a predicate exists.
 
@@ -104,14 +99,14 @@ A failed type check during decoding traps. Fixed-shape nested fields are validat
 | `bytes(String) → Bytes`, `bytes(BytesN) → Bytes` | Text bytes or remove a fixed-length type |
 | `data as Bytes32` | Require exact length; substitute the desired `BytesN` |
 | `builtin:utf8` | Convert bytes to text |
-| `concat(Bytes, Bytes) → Bytes`, `concat([T], [T]) → [T]` | Append the second sequence without changing either input |
+| `a ++ b` | Join two byte strings or two vectors without changing either |
 | `builtin:reverse` | Reverse byte order |
-| `builtin:byte_at` | Read at a zero-based index |
+| `data[i]` | Read a byte as `u32` at a zero-based index |
 | `builtin:base64url32` | Encode a 32-byte digest as 43 unpadded URL-safe Base64 characters |
-| `builtin:set_byte` | Return bytes with one position replaced |
+| `data.with(i, byte)` | Return bytes with one position replaced |
 | `builtin:from_be` | Read a 32-byte big-endian integer |
 | `builtin:to_be` | Write a 32-byte big-endian integer |
-| `len(Bytes) → u32`, `slice(Bytes, u32, u32) → Bytes` | Length and half-open subrange |
+| `data.length`, `slice(Bytes, u32, u32) → Bytes` | Length and half-open subrange |
 
 ## Invocations and lifecycle
 

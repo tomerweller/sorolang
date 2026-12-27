@@ -663,7 +663,7 @@ mod tests {
                 }}"
             );
             let source = crate::Source::new(&text, std::path::Path::new("."));
-            let bundle = source.emit_certora(30).unwrap();
+            let bundle = source.emit_certora().unwrap();
             assert!(bundle.bounded_i128());
             assert!(bundle.skipped().is_empty());
             let ordinary = crate::emit_certora(&text.replace("i128", "u64")).unwrap();
@@ -677,7 +677,7 @@ mod tests {
                 .claims[0];
             let lock = |report: &ProveReport| {
                 guarantees.render_lock_with_coverage(
-                    crate::certora::lock_metadata(30),
+                    crate::certora::lock_metadata(),
                     &report.checked_claims,
                     &report.partial_claims,
                 )

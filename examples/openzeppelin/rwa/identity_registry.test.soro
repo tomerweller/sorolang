@@ -1,5 +1,3 @@
-protocol 28
-
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/identity-registry
 
 test "local::registry_manager_only" {
@@ -41,7 +39,7 @@ test "local::batched_token_binding" {
     assert unbind_token(address(100), m) == unit
     assert unbind_token(address(229), m) == unit
     assert unbind_token(address(999), m) fails 330
-    assert len(linked_tokens()) == 58
+    assert linked_tokens().length == 58
 }
 test "local::empty_binding_batch" {
     mock auth

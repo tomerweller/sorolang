@@ -8,7 +8,7 @@ contract Timelock {
     instance escrow: ClaimableBalance key ['Balance']
 
     pub fn deposit(from: Address, token: Address, amount: i128, claimants: [Address], time_bound: TimeBound) {
-        check len(claimants) <= 10 else trap
+        check claimants.length <= 10 else trap
         check !exists initialized else "contract has been already initialized"
         auth from
         call Token(token).transfer(from, self, amount)
@@ -24,7 +24,7 @@ contract Timelock {
             Before => ledger_timestamp <= bound.timestamp,
             After => ledger_timestamp >= bound.timestamp
         } else "time predicate is not fulfilled"
-        check contains(entry.claimants, claimant) else "claimant is not allowed to claim this balance"
+        check claimant in entry.claimants else "claimant is not allowed to claim this balance"
         call Token(entry.token).transfer(self, claimant, entry.amount)
         delete escrow
     }

@@ -1,5 +1,3 @@
-protocol 28
-
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/privacy-pools/contract
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/privacy-pools/libs
 
@@ -216,7 +214,7 @@ test "local::deposits fill left and right subtrees" {
     let order = hex("73eda753299d7d483339d80809a1d80553bda402fffe5bfeffffffff00000001")
     mock(token, 'transfer', [address(6), self, 1000000000i128], unit)
     assert deposit(address(6), order) == 5
-    assert get(get_commitments(), 5) == order
+    assert get_commitments()[5] == order
     assert get_merkle_root() == hex("13fbc5ac1287f304e67bc7fba8d09e276121497af8657c01dd657c8f4a9cdd5c")
 }
 
@@ -345,7 +343,7 @@ test "privacy-pools/libs/lean-imt::tests::test_depth_2_tree_proof" with imt {
     unlimited()
     assert init(2) == unit
     for i in 4 { insert(1 + i) }
-    for i in 4 { assert len(siblings(i)) == 2 }
+    for i in 4 { assert siblings(i).length == 2 }
     assert siblings(0) == [word(2), node(1, 1)]
 }
 
@@ -372,11 +370,11 @@ test "privacy-pools/libs/lean-imt::tests::test_path_recomputation_efficiency" wi
     assert get_commitment_count() == 10
     for i in 10 {
         let path = path_indices(i)
-        assert len(path) == 4
-        assert get(path, 0) < 16
-        assert get(path, 1) < 8
-        assert get(path, 2) < 4
-        assert get(path, 3) < 2
+        assert path.length == 4
+        assert path[0] < 16
+        assert path[1] < 8
+        assert path[2] < 4
+        assert path[3] < 2
     }
 }
 
@@ -388,16 +386,16 @@ test "privacy-pools/libs/lean-imt::tests::test_depth_20_tree_with_leaves" with i
     assert get_commitment_count() == 20
     assert get_merkle_root() != word(0)
     for i in 20 { assert node(0, i) == word(1 + i) }
-    for i in 5 { assert node(0, get([20, 120, 500, 1000, 1023], i)) == unit }
+    for i in 5 { assert node(0, [20, 120, 500, 1000, 1023][i]) == unit }
 }
 
 test "privacy-pools/libs/lean-imt::tests::test_depth_20_tree_proof_generation" with imt {
     unlimited()
     assert init(20) == unit
     for i in 10 { insert(1 + i) }
-    for i in 5 { assert len(siblings(get([0, 1, 2, 5, 9], i))) == 20 }
-    assert get(siblings(0), 0) == word(2)
-    for i in 6 { assert siblings(get([10, 60, 200, 500, 1000, 1023], i)) == unit }
+    for i in 5 { assert siblings([0, 1, 2, 5, 9][i]).length == 20 }
+    assert siblings(0)[0] == word(2)
+    for i in 6 { assert siblings([10, 60, 200, 500, 1000, 1023][i]) == unit }
 }
 
 test "privacy-pools/libs/lean-imt::tests::test_depth_20_tree_creation" with imt {
@@ -420,7 +418,7 @@ test "privacy-pools/libs/lean-imt::tests::test_from_storage_deserialization" wit
     assert get_commitment_count() == 3
     assert get_merkle_root() == original
     assert node(1, 0) != unit
-    assert len(siblings(0)) == 4
+    assert siblings(0).length == 4
 }
 
 test "privacy-pools/libs/lean-imt::tests::test_storage_serialization_comprehensive" with imt {
@@ -433,7 +431,7 @@ test "privacy-pools/libs/lean-imt::tests::test_storage_serialization_comprehensi
     assert get_merkle_root() == empty
     reset()
     init(4)
-    for i in 4 { insert(get([42, 123, 456, 789], i)) }
+    for i in 4 { insert([42, 123, 456, 789][i]) }
     let original = get_merkle_root()
     let leaves = get_commitments()
     let paths = collect(4, i, siblings(i))
@@ -445,7 +443,7 @@ test "privacy-pools/libs/lean-imt::tests::test_storage_serialization_comprehensi
     assert get_commitment_count() == 4
     assert get_merkle_root() == original
     assert get_commitments() == leaves
-    for i in 4 { assert siblings(i) == get(paths, i) }
+    for i in 4 { assert siblings(i) == paths[i] }
     insert(999)
     assert get_commitment_count() == 5
     assert get_merkle_root() != original
@@ -461,9 +459,9 @@ test "privacy-pools/libs/lean-imt::tests::test_storage_roundtrip_consistency" wi
         assert get_merkle_root() == original
         assert get_merkle_depth() == 6
         assert get_commitment_count() == 3
-        assert len(siblings(0)) == 6
-        assert len(siblings(1)) == 6
-        assert len(siblings(2)) == 6
+        assert siblings(0).length == 6
+        assert siblings(1).length == 6
+        assert siblings(2).length == 6
     }
 }
 
@@ -491,8 +489,8 @@ test "privacy-pools/libs/lean-imt::tests::test_capacity_for_various_depths" with
     unlimited()
     for i in 7 {
         reset()
-        init(get([0, 1, 2, 3, 4, 5, 10], i))
-        assert capacity() == get([1, 2, 4, 8, 16, 32, 1024], i)
+        init([0, 1, 2, 3, 4, 5, 10][i])
+        assert capacity() == [1, 2, 4, 8, 16, 32, 1024][i]
     }
 }
 
@@ -579,7 +577,7 @@ fixture imt {
         write root = tree(get_commitments())
     }
     pub view fn word(value: u32) -> Bytes32 {
-        return concat(slice(bytes(zero()), 0, 28), slice(interop::to_xdr(value), 4, 8)) as Bytes32
+        return (slice(bytes(zero()), 0, 28) ++ slice(interop::to_xdr(value), 4, 8)) as Bytes32
     }
     pub view fn roundtrip(value: Bytes32) -> Bytes32 {
         return to_be(from_be(bytes(value))) as Bytes32
@@ -589,7 +587,7 @@ fixture imt {
     pub view fn full() -> bool { return get_commitment_count() >= capacity() }
     pub fn insert(value: u32) {
         check !full() else TreeAtCapacity
-        let next = push(get_commitments(), word(value))
+        let next = get_commitments().append(word(value))
         write leaves = next
         write root = tree(next)
     }
@@ -597,7 +595,7 @@ fixture imt {
         return Level(nodes: values, pad: zero(), params: params())
     }
     view fn at_level(layer: Level, index: u32) -> Bytes32 {
-        return if index < len(layer.nodes) { get(layer.nodes, index) } else { layer.pad }
+        return if index < layer.nodes.length { layer.nodes[index] } else { layer.pad }
     }
     view fn tree(nodes: [Bytes32]) -> Bytes32 {
         return at_level(repeat(get_merkle_depth(), start(nodes), reduce), 0)
@@ -613,7 +611,7 @@ fixture imt {
     }
     view fn ascend(p: Path, i: u32) -> Path {
         let j = if bit_and(p.index, 1) == 0 { p.index + 1 } else { p.index - 1 }
-        return Path(level: reduce(p.level, i), index: p.index / 2, hashes: push(p.hashes, at_level(p.level, j)), indices: push(p.indices, j))
+        return Path(level: reduce(p.level, i), index: p.index / 2, hashes: p.hashes.append(at_level(p.level, j)), indices: p.indices.append(j))
     }
     view fn branch(index: u32) -> Path {
         let initial = Path(level: start(get_commitments()), index: index, hashes: [] as [Bytes32], indices: [] as [u32])
@@ -642,18 +640,18 @@ fixture zk {
         let result = repeat(count(data, 0), Signals(data: data, inputs: [] as [u256]), signal)
         return result.inputs
     }
-    view fn append_point(data: Bytes, p: Bytes96, i: u32) -> Bytes { return concat(data, bytes(p)) }
+    view fn append_point(data: Bytes, p: Bytes96, i: u32) -> Bytes { return data ++ bytes(p) }
     pub view fn pack_key(vk: VerificationKey) -> Bytes {
-        let first = concat(bytes(vk.alpha), bytes(vk.beta))
-        let rest = concat(bytes(vk.gamma), bytes(vk.delta))
-        let size = slice(interop::to_xdr(len(vk.ic)), 4, 8)
-        return fold(vk.ic, concat(concat(first, rest), size), append_point)
+        let first = bytes(vk.alpha) ++ bytes(vk.beta)
+        let rest = bytes(vk.gamma) ++ bytes(vk.delta)
+        let size = slice(interop::to_xdr(vk.ic.length), 4, 8)
+        return fold(vk.ic, first ++ rest ++ size, append_point)
     }
     pub view fn pack_proof(pi: Proof) -> Bytes {
-        return concat(concat(bytes(pi.a), bytes(pi.b)), bytes(pi.c))
+        return bytes(pi.a) ++ bytes(pi.b) ++ bytes(pi.c)
     }
-    view fn append_signal(data: Bytes, value: u256, i: u32) -> Bytes { return concat(data, to_be(value)) }
+    view fn append_signal(data: Bytes, value: u256, i: u32) -> Bytes { return data ++ to_be(value) }
     pub view fn pack_signals(values: [u256]) -> Bytes {
-        return fold(values, slice(interop::to_xdr(len(values)), 4, 8), append_signal)
+        return fold(values, slice(interop::to_xdr(values.length), 4, 8), append_signal)
     }
 }

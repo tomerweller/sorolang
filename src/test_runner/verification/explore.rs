@@ -57,16 +57,11 @@ impl PartialEq for Difference {
 }
 
 impl Sequence {
-    fn replay(
-        &self,
-        expected: &[trace::Call],
-        difference: Option<&Difference>,
-        protocol: u32,
-    ) -> Result<String> {
+    fn replay(&self, expected: &[trace::Call], difference: Option<&Difference>) -> Result<String> {
         let at = |step| difference.filter(|d| d.step == step);
         let list = |args: &[ScVal]| {
             args.iter()
-                .map(|v| values::literal(v, protocol))
+                .map(values::literal)
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -80,14 +75,14 @@ impl Sequence {
         if let Some(reference) = expected.first().filter(|call| !call.success) {
             text += &format!(
                 "    assert env::fails({init}) == {}\n",
-                values::literal(&reference.outcome, protocol)
+                values::literal(&reference.outcome)
             );
-            replay_effects(&mut text, reference, at(0), protocol)?;
+            replay_effects(&mut text, reference, at(0))?;
             return Ok(text + "}\n");
         }
         text += &format!("    assert {init} == unit\n");
         if let Some(reference) = expected.first() {
-            replay_effects(&mut text, reference, at(0), protocol)?;
+            replay_effects(&mut text, reference, at(0))?;
         }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
@@ -108,7 +103,7 @@ impl Sequence {
                 args
             );
             if let Some(reference) = expected.get(i + 1) {
-                let value = values::literal(&reference.outcome, protocol);
+                let value = values::literal(&reference.outcome);
                 let difference = at(i + 1);
                 if difference
                     .is_some_and(|d| equal(&d.candidate.outcome, &reference.outcome).is_err())
@@ -117,7 +112,7 @@ impl Sequence {
                 } else {
                     text += &format!("    assert {call} == {value}\n");
                 }
-                replay_effects(&mut text, reference, difference, protocol)?;
+                replay_effects(&mut text, reference, difference)?;
             } else {
                 text += &format!("    _ = {call}\n")
             }
@@ -131,10 +126,10 @@ impl Sequence {
         difference: &Difference,
     ) -> Result<String> {
         let trace = self.execute(s, reference)?;
-        let test = self.replay(&trace, Some(difference), s.protocol)?;
+        let test = self.replay(&trace, Some(difference))?;
         // Validate the assertions alone. The reference WASM doesn't inherit
         // the candidate's view declarations or other native requirements.
-        let input = syntax::SuiteSource::new(s.input.contract().into(), Some(&test))?;
+        let input = syntax::SuiteSource::new(s.input.contract().into(), Some(&test));
         let ast = input.parse(s.root)?;
         let case = ast.tests.last().ok_or("missing replay test")?;
         let run = |t: &mut Test| {
@@ -143,13 +138,8 @@ impl Sequence {
             }
             t.verify_mocks()
         };
-        run(&mut Test::new(
-            &reference.wasm,
-            &reference.schema,
-            s.root,
-            s.protocol,
-        )?)?;
-        let mut candidate = Test::new(&s.program.wasm, &s.program.schema, s.root, s.protocol)?;
+        run(&mut Test::new(&reference.wasm, &reference.schema, s.root)?)?;
+        let mut candidate = Test::new(&s.program.wasm, &s.program.schema, s.root)?;
         let Err(reason) = run(&mut candidate) else {
             return Err("the candidate also passed the test".into());
         };
@@ -166,7 +156,7 @@ impl Sequence {
         }
     }
     fn execute(&self, s: &Suite, p: &Program) -> Result<Vec<trace::Call>> {
-        let mut t = Test::new(&p.wasm, &p.schema, s.root, s.protocol)?;
+        let mut t = Test::new(&p.wasm, &p.schema, s.root)?;
         let id = t.current.clone();
         t.mock_auth()?;
         if let Some(mode) = self.adversary {
@@ -276,9 +266,7 @@ impl Sequence {
                 .iter()
                 .find(|f| f.name == best.steps[i].name)
                 .unwrap();
-            if let Ok(simple) =
-                Seed::new(0, 0, "shrink").args(&s.program.schema, &f.params, s.protocol)
-            {
+            if let Ok(simple) = Seed::new(0, 0, "shrink").args(&s.program.schema, &f.params) {
                 for (j, x) in simple.into_iter().enumerate() {
                     let mut candidate = best.clone();
                     candidate.steps[i].args[j] = x;
@@ -296,7 +284,6 @@ fn replay_effects(
     text: &mut String,
     reference: &trace::Call,
     difference: Option<&Difference>,
-    protocol: u32,
 ) -> Result<()> {
     // Keep the original mismatch ahead of any later differences. Only include
     // a ledger snapshot when that field is needed to reproduce the failure.
@@ -305,13 +292,13 @@ fn replay_effects(
     {
         *text += &format!(
             "    assert env::observed('{field}') == {}\n",
-            values::literal(&reference.observed(field)?, protocol)
+            values::literal(&reference.observed(field)?)
         );
     }
     *text += &format!(
         "    assert auths == {}\n    assert events == {}\n",
-        values::literal(&auths(&reference.auth)?, protocol),
-        values::literal(&vector(reference.events.clone())?, protocol)
+        values::literal(&auths(&reference.auth)?),
+        values::literal(&vector(reference.events.clone())?)
     );
     Ok(())
 }
@@ -331,7 +318,7 @@ pub(super) fn run(
         .find(|f| f.name == "__constructor")
         .map_or(&[][..], |f| &f.params);
     let seed = e.seed;
-    let ctor = |row| Seed::new(seed, row, "constructor").args(c, params, s.protocol);
+    let ctor = |row| Seed::new(seed, row, "constructor").args(c, params);
     let Some(initial) = e
         .witnesses
         .iter()
@@ -354,7 +341,7 @@ pub(super) fn run(
         .iter()
         .filter(|f| f.public && f.name != "__constructor")
     {
-        match Seed::new(seed, 1, "probe").args(c, &f.params, s.protocol) {
+        match Seed::new(seed, 1, "probe").args(c, &f.params) {
             Ok(_) => methods.push(f),
             Err(msg) => {
                 e.unsupported.insert(f.name.clone(), msg);
@@ -406,7 +393,7 @@ pub(super) fn run(
             {
                 args.clone()
             } else {
-                match sequence.child("step", j).args(c, &f.params, s.protocol) {
+                match sequence.child("step", j).args(c, &f.params) {
                     Ok(args) => args,
                     Err(msg) => {
                         e.unsupported.insert(f.name.clone(), msg);
@@ -474,12 +461,12 @@ pub(super) fn run(
                     minimal.differential_replay(s, p, difference)
                 }
                 (Some(FailureId::TraceLength), _) => Err("no matching reference step".into()),
-                _ => minimal.replay(&[], None, s.protocol),
+                _ => minimal.replay(&[], None),
             };
             match replay {
                 Ok(test) => e.replay = Some(test),
                 Err(reason) => {
-                    let history = minimal.replay(&[], None, s.protocol)?;
+                    let history = minimal.replay(&[], None)?;
                     e.reference_history = Some(format!(
                         "// Input history only; requires --reference.\n{history}"
                     ));
@@ -518,10 +505,9 @@ fn seeded_history_reuses_a_prefix_and_replays_the_minimized_failure() {
         spec { elapsed() { ensures result == 0 } }
     }";
     let root = Path::new(".");
-    let input = syntax::SuiteSource::new(source.into(), None).unwrap();
+    let input = syntax::SuiteSource::new(source.into(), None);
     let ast = input.parse(root).unwrap();
-    let (suite, _, ()) =
-        Suite::compile(root, &input, ast, input.protocol, false, |_, _| ()).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ()).unwrap();
     let generate = || {
         let mut evidence = Evidence {
             hash: digest(&suite.program.wasm),

@@ -1,5 +1,3 @@
-protocol 28
-
 // Upstream: https://github.com/OpenZeppelin/stellar-contracts/tree/ddc327eb92d63709436da3a8455f641c2d5476c5/examples/rwa/compliance-time-transfers-limits
 
 test "examples/rwa/compliance-time-transfers-limits::test::batch_set_and_remove_time_transfer_limits_work" {
@@ -164,7 +162,7 @@ test "local::batched_limits_and_windows" {
     assert batch_set_time_transfer_limit(t, [['limit_duration': 103, 'limit_value': 61i128], ['limit_duration': 300, 'limit_value': -1i128]], m) fails 390
     assert set_time_transfer_limit(t, ['limit_duration': 103, 'limit_value': -1i128], m) fails 390
     assert set_time_transfer_limit(t, ['extra': 1, 'limit_duration': 104, 'limit_value': 55i128], m) == unit
-    assert len(get_time_transfer_limits(t)) == 8
+    assert get_time_transfer_limits(t).length == 8
     assert on_transfer(from, to, 1i128, ['Standard'], t) fails 396
     assert set_identity_registry_storage(t, address(10), m) == unit
     mock(address(10), 'stored_identity', [address(5)], address(7))
@@ -182,5 +180,5 @@ test "local::batched_limits_and_windows" {
     assert batch_remove_time_transfer_limit(t, [100, 200, 103], m) == unit
     assert remove_time_transfer_limit(t, 101, m) == unit
     assert remove_time_transfer_limit(t, 101, m) fails 385
-    assert len(get_time_transfer_limits(t)) == 4
+    assert get_time_transfer_limits(t).length == 4
 }

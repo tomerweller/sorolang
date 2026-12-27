@@ -35,14 +35,15 @@ pub(super) fn encode(op: &Op, out: &mut Vec<u8>) {
             i.encode(out);
         }
         Op::LocalCall(i) => tagged(1, *i as usize),
-        Op::End => tagged(2, 0),
         Op::Exit(n) => tagged(3, *n),
         Op::Host(name) => {
             out.push(5);
             out.extend(name.as_bytes());
             out.push(0);
         }
-        Op::Convert(_) | Op::Place(..) => unreachable!("helpers are resolved before optimization"),
+        Op::ArithDomain { .. } | Op::Convert(_) | Op::Place(..) => {
+            unreachable!("helpers are resolved before optimization")
+        }
     }
 }
 
@@ -281,6 +282,7 @@ impl Program {
         let ops = self.bodies.iter().flat_map(|b| &b.ops);
         ops.filter_map(|op| match op {
             Op::Host(n) => Some(*n),
+            Op::ArithDomain { unsigned: true } => Some("u256_sub"),
             _ => None,
         })
         .collect()
@@ -291,31 +293,16 @@ impl Program {
     /// gives the same result and the same error.
     fn select_imports(&mut self) {
         let hosts = self.hosts();
-        // Every 256-bit operation raises the same error for its domain.
-        let raise = |ops: &[Op]| {
-            matches!(
-                ops,
-                [
-                    Op::Wasm(I::I64Const(13)),
-                    Op::Wasm(I::I64Const(13)),
-                    Op::Host("i256_div"),
-                    Op::Wasm(I::Unreachable),
-                ]
-            )
-        };
-        let divisions = self.bodies.iter().flat_map(|b| &b.ops);
-        let divisions = divisions
-            .filter(|op| matches!(op, Op::Host("i256_div")))
-            .count();
-        let raises = self.bodies.iter().flat_map(|b| b.ops.windows(4));
-        let only_raises = raises.filter(|w| raise(w)).count() == divisions;
-        let raiser = [
+        // Tagged 0 - 1 or 0 / 0 raises the same host error.
+        let (raiser, a, b) = [
+            ("i256_div", 13, 13),
             ("u256_sub", 12, 268),
             ("u256_div", 12, 12),
             ("u256_rem_euclid", 12, 12),
         ]
         .into_iter()
-        .find(|(n, ..)| only_raises && hosts.contains(n));
+        .find(|(n, ..)| hosts.contains(n))
+        .unwrap_or(("i256_div", 13, 13));
         let empty = hosts.contains("bytes_new_from_linear_memory");
         // A literal converted to bytes never needs to be a string first.
         let text = |ops: &[Op]| {
@@ -349,45 +336,33 @@ impl Program {
             && hosts.contains("obj_to_i128_hi64")
             && hosts.contains("obj_to_i128_lo64");
         let compare = self.bodies.len() as u32;
+        let mut scratch = Vec::new();
         for body in &mut self.bodies {
-            for i in 0..body.ops.len() {
-                if let Some((name, a, b)) = raiser
-                    && body.ops.get(i..i + 4).is_some_and(raise)
-                {
-                    body.ops[i] = Op::Wasm(I::I64Const(a));
-                    body.ops[i + 1] = Op::Wasm(I::I64Const(b));
-                    body.ops[i + 2] = Op::Host(name);
-                }
-                if matches!(body.ops[i], Op::Host("obj_cmp:i128")) {
-                    body.ops[i] = if limbs {
-                        Op::LocalCall(compare)
-                    } else {
-                        Op::Host("obj_cmp")
-                    };
-                }
-            }
-            if bytes {
-                let mut i = 0;
-                while i + 1 < body.ops.len() {
-                    if text(&body.ops[i..i + 2]) {
-                        body.ops[i] = Op::Host("bytes_new_from_linear_memory");
-                        body.ops.remove(i + 1);
+            std::mem::swap(&mut scratch, &mut body.ops);
+            let mut ops = scratch.drain(..).peekable();
+            body.ops.reserve(ops.len());
+            while let Some(op) = ops.next() {
+                match op {
+                    Op::ArithDomain { .. } => body.ops.extend([
+                        Op::Wasm(I::I64Const(a)),
+                        Op::Wasm(I::I64Const(b)),
+                        Op::Host(raiser),
+                    ]),
+                    Op::Host("bytes_new") if empty => body.ops.extend([
+                        Op::Wasm(I::I64Const(4)),
+                        Op::Wasm(I::I64Const(4)),
+                        Op::Host("bytes_new_from_linear_memory"),
+                    ]),
+                    Op::Host("string_new_from_linear_memory")
+                        if bytes && matches!(ops.peek(), Some(Op::Host("string_to_bytes"))) =>
+                    {
+                        ops.next();
+                        body.ops.push(Op::Host("bytes_new_from_linear_memory"));
                     }
-                    i += 1;
+                    Op::Host("obj_cmp:i128") if limbs => body.ops.push(Op::LocalCall(compare)),
+                    Op::Host("obj_cmp:i128") => body.ops.push(Op::Host("obj_cmp")),
+                    op => body.ops.push(op),
                 }
-            }
-            if empty {
-                body.ops = std::mem::take(&mut body.ops)
-                    .into_iter()
-                    .flat_map(|op| match op {
-                        Op::Host("bytes_new") => vec![
-                            Op::Wasm(I::I64Const(4)),
-                            Op::Wasm(I::I64Const(4)),
-                            Op::Host("bytes_new_from_linear_memory"),
-                        ],
-                        op => vec![op],
-                    })
-                    .collect();
             }
         }
         if limbs {

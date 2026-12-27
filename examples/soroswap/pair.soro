@@ -59,7 +59,7 @@ contract SoroswapPair {
     record SkimEvent { skimmed_0: i128, skimmed_1: i128 }
     fn short(token: Address) -> Bytes {
         let text = bytes(call Token(token).symbol())
-        return slice(text, 0, if len(text) > 6 { 6 } else { len(text) })
+        return slice(text, 0, if text.length > 6 { 6 } else { text.length })
     }
     /// Initializes a new Soroswap pair by setting token addresses, factory, and initial reserves.
     ///
@@ -77,8 +77,8 @@ contract SoroswapPair {
         write right = token_1
         write ra = 0i128
         write rb = 0i128
-        let prefix = concat(concat(short(token_0), bytes("-")), short(token_1))
-        write metadata = TokenMetadata(decimal: 7, name: utf8(concat(prefix, bytes(" Soroswap LP Token"))), symbol: utf8(concat(prefix, bytes("-SOROSWAP-LP"))))
+        let prefix = short(token_0) ++ bytes("-") ++ short(token_1)
+        write metadata = TokenMetadata(decimal: 7, name: utf8(prefix ++ bytes(" Soroswap LP Token")), symbol: utf8(prefix ++ bytes("-SOROSWAP-LP")))
     }
     fn renew() { extend instance to 518400 threshold 501120 }
     /// Returns the address of the first token in the Soroswap pair.

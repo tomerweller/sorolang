@@ -4,11 +4,11 @@ struct Decimal { digits: Bytes, rest: u32, text: Bytes }
 view fn more_digits(d: Decimal, i: u32) -> bool { return d.rest != 0 }
 view fn add_digit(d: Decimal, i: u32) -> Decimal {
     let n = d.rest % 10
-    return Decimal(rest: d.rest / 10, text: concat(slice(d.digits, n, n + 1), d.text), ..d)
+    return Decimal(rest: d.rest / 10, text: slice(d.digits, n, n + 1) ++ d.text, ..d)
 }
 view fn compose(prefix: Bytes, id: u32) -> String {
     let digits = bytes("0123456789")
     let last = id % 10
     let start = Decimal(digits: digits, rest: id / 10, text: slice(digits, last, last + 1))
-    return utf8(concat(prefix, repeat_while(9, start, more_digits, add_digit).text))
+    return utf8(prefix ++ repeat_while(9, start, more_digits, add_digit).text)
 }

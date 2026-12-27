@@ -7,7 +7,7 @@ use wasmparser::{Parser, Payload};
 fn sibling_peak_control() {
     let compile = |src| {
         let c = syntax::parse(src, Path::new(".")).unwrap();
-        compile_contract(c, 30).unwrap().wasm
+        compile_contract(c).unwrap().wasm
     };
     let parent = compile(
         r#"contract Parent {

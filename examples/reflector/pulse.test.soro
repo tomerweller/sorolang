@@ -3,7 +3,7 @@ test "full 256-asset updates and history boundary" {
     ledger(100,10000u64)
     let a = address(1)
     let all = collect(256,i,['Stellar',address(i+10)])
-    let x = get(all,255)
+    let x = all[255]
     assert config(['admin':a,'assets':all,'base_asset':['Other','USD'],'cache_size':2,'decimals':8,'fee_config':['None'],'history_retention_period':86400000u64,'resolution':1000]) == unit
     assert add_assets([['Other','BTC']]) fails 6
     let row = ['mask':hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"),'prices':collect(256,i,123i128)]
@@ -114,13 +114,13 @@ fixture internals {
     pub view fn version_state() -> (u32,u64) { return (read protocol_id ?? 1,read scheduled ?? 0u64) }
     pub view fn v1(id: u32, t: u64) -> PriceData? { return old_price(id,t) }
     pub fn gap(n: u32) {
-        let a = if n == 256 { to_be(0u256) } else { to_be(shl256(from_be(set_byte(to_be(0u256),31,1)),n)) }
-        write history = concat(a,set_byte(to_be(0u256),31,1))
+        let a = if n == 256 { to_be(0u256) } else { to_be(shl256(from_be(to_be(0u256).with(31, 1)),n)) }
+        write history = a ++ to_be(0u256).with(31, 1)
     }
     // The reference's internal fixed-point division is not an oracle entry point.
     view fn digits_left(v: i128, i: u32) -> i128 { return v/10i128 }
     view fn feed(v: [Asset], i: u32) -> [Asset] {
-        return push(v,Asset.Stellar(deployed_address(sha256(interop::to_xdr(i)))))
+        return v.append(Asset.Stellar(deployed_address(sha256(interop::to_xdr(i)))))
     }
     pub fn seed(a: Address, count: u32) {
         write owner = a
@@ -129,21 +129,21 @@ fixture internals {
         write protocol_id = 2
         write feeds = repeat(count,[] as [Asset],feed)
     }
-    view fn hundred(v: [i128], i: u32) -> [i128] { return push(v,100i128) }
+    view fn hundred(v: [i128], i: u32) -> [i128] { return v.append(100i128) }
     pub fn full(t: u64) {
         set_price(PriceUpdate(prices: repeat(255,[] as [i128],hundred),mask: bytes(hex("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"))),t)
     }
-    pub view fn first() -> Asset { return get(assets(),0) }
+    pub view fn first() -> Asset { return assets()[0] }
     pub fn period(i: u32) {
         let mask = 2+if i%2 == 0 { 4 } else { 0 }
         let n = mask+(if i%3 == 0 { 8 } else { 0 })+(if i%4 == 0 { 16 } else { 0 })
-        set_price(PriceUpdate(prices: repeat(5,[] as [i128],hundred),mask: set_byte(to_be(0u256),0,n)),as_u64((wide(i)+1i128)*300000i128))
+        set_price(PriceUpdate(prices: repeat(5,[] as [i128],hundred),mask: to_be(0u256).with(0, n)),((i as i128 + 1i128)*300000i128) as u64)
     }
     struct Pattern { round: u32, bits: Bytes }
     view fn mark(p: Pattern, i: u32) -> Pattern {
         let b = i/8
         let n = repeat(i%8,1,double)
-        return if bit_and(p.round,i) == 0 { Pattern(bits: set_byte(p.bits,b,byte_at(p.bits,b)+n), ..p) } else { p }
+        return if bit_and(p.round,i) == 0 { Pattern(bits: p.bits.with(b, p.bits[b]+n), ..p) } else { p }
     }
     view fn double(n: u32, i: u32) -> u32 { return n*2 }
     view fn verify(p: Pattern, i: u32) -> Pattern {
@@ -290,16 +290,16 @@ test "partial chunks at byte, query and history boundaries" {
         reset()
         mock auth
         ledger(100,10000u64)
-        let n = get(sizes,k%14)
+        let n = sizes[k%14]
         let all = collect(n,i,['Stellar',address(i+10)])
         assert config(['admin':a,'assets':all,'base_asset':['Other','USD'],'cache_size':2,'decimals':8,'fee_config':['Some',[t,86400i128]],'history_retention_period':86400000u64,'resolution':1000]) == unit
-        let mask = get(get([full,sparse],k/14),k%14)
-        let count = get([n,n/8+(n+7)/8],k/14)
+        let mask = [full,sparse][k/14][k%14]
+        let count = [n,n/8+(n+7)/8][k/14]
         let row = ['mask':mask,'prices':collect(count,i,123i128)]
         assert set_price(row,600000u64) == unit
         assert set_price(row,601000u64) == unit
-        let last = get([n-1,(n-1)/8*8],k/14)
-        assert lastprice(get(all,last)) == ['price':123i128,'timestamp':601u64]
+        let last = [n-1,(n-1)/8*8][k/14]
+        assert lastprice(all[last]) == ['price':123i128,'timestamp':601u64]
     }
 }
 
@@ -316,14 +316,14 @@ test "long listings reject duplicates in input order" {
     let x = ['Other','BTC']
     let y = ['Other','a_symbol_longer_than_nine']
     // The first, a middle and the last stored asset, then the base.
-    assert add_assets(next ++ [get(first,0),x]) fails 3
-    assert add_assets(next ++ [x,get(first,31)]) fails 3
-    assert add_assets(next ++ [x,get(first,59)]) fails 3
+    assert add_assets(next ++ [first[0],x]) fails 3
+    assert add_assets(next ++ [x,first[31]]) fails 3
+    assert add_assets(next ++ [x,first[59]]) fails 3
     assert add_assets(next ++ [y,base]) fails 3
     assert add_assets([base] ++ next) fails 3
     // Repeated input, adjacent or far apart.
     assert add_assets([y,y] ++ next) fails 3
-    assert add_assets(next ++ [get(next,0)]) fails 3
+    assert add_assets(next ++ [next[0]]) fails 3
     assert add_assets(next ++ [y,x,y]) fails 3
     // Assets are decoded in order: a duplicate wins only if it comes first.
     assert add_assets(next ++ [x,x,3]) fails 3
@@ -332,13 +332,13 @@ test "long listings reject duplicates in input order" {
     assert assets() == first
     assert add_assets(next ++ [y,x]) == unit
     assert assets() == first ++ next ++ [y,x]
-    assert expires(get(first,59)) == 15562000u64
-    assert expires(get(next,0)) == 15572000u64
+    assert expires(first[59]) == 15562000u64
+    assert expires(next[0]) == 15572000u64
     assert expires(x) == 15572000u64
     assert add_assets([]) == unit
     assert add_assets([y]) fails 3
     assert add_assets(collect(136,i,['Stellar',address(3000-i)])) == unit
-    assert len(assets()) == 256
+    assert assets().length == 256
     assert expires(['Stellar',address(3000-135)]) == 15572000u64
     assert add_assets([['Other','ETH']]) fails 6
 }

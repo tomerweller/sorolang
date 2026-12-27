@@ -11,13 +11,13 @@
     }
     view fn predict(factory: Address, token_a: Address, token_b: Address) -> Address {
         let tokens = sorted_pair(token_a, token_b)
-        let salt = sha256(concat(interop::to_xdr(get(tokens, 0)), interop::to_xdr(get(tokens, 1))))
+        let salt = sha256(interop::to_xdr(tokens[0]) ++ interop::to_xdr(tokens[1]))
         return contract_id(factory, salt)
     }
     fn reserves(pair: Address, token_a: Address, token_b: Address) -> Market {
         let r = call Pair(pair).get_reserves()
-        let x = get(r, 0)
-        let y = get(r, 1)
+        let x = r[0]
+        let y = r[1]
         return if token_a < token_b { Market(pair: pair, a: x, b: y) } else { Market(pair: pair, a: y, b: x) }
     }
     fn fetch(factory: Address, token_a: Address, token_b: Address) -> Market {
@@ -48,23 +48,23 @@
     local struct Route { factory: Address, path: [Address], token: Address, amounts: [i128], pairs: [Address] }
     fn forward(r: Route, token: Address, i: u32) -> Route {
         let m = fetch(r.factory, r.token, token)
-        let out = output(get(r.amounts, i), m.a, m.b)
-        return Route(token: token, amounts: push(r.amounts, out), pairs: push(r.pairs, m.pair), ..r)
+        let out = output(r.amounts[i], m.a, m.b)
+        return Route(token: token, amounts: r.amounts.append(out), pairs: r.pairs.append(m.pair), ..r)
     }
     fn outputs(factory: Address, amount_in: i128, path: [Address]) -> Route {
-        check_path(len(path) >= 2)
-        let r = Route(factory: factory, path: path, token: get(path, 0), amounts: [amount_in], pairs: [])
-        return fold(slice(path, 1, len(path)), r, forward)
+        check_path(path.length >= 2)
+        let r = Route(factory: factory, path: path, token: path[0], amounts: [amount_in], pairs: [])
+        return fold(slice(path, 1, path.length), r, forward)
     }
     fn backward(r: Route, i: u32) -> Route {
-        let token = get(r.path, len(r.path) - 2 - i)
+        let token = r.path[r.path.length - 2 - i]
         let m = fetch(r.factory, token, r.token)
-        let cost = input(get(r.amounts, 0), m.a, m.b)
+        let cost = input(r.amounts[0], m.a, m.b)
         return Route(token: token, amounts: prepend(r.amounts, cost), pairs: prepend(r.pairs, m.pair), ..r)
     }
     fn inputs(factory: Address, amount_out: i128, path: [Address]) -> Route {
-        check_path(len(path) >= 2)
-        let last = len(path) - 1
-        let r = Route(factory: factory, path: path, token: get(path, last), amounts: [amount_out], pairs: [])
+        check_path(path.length >= 2)
+        let last = path.length - 1
+        let r = Route(factory: factory, path: path, token: path[last], amounts: [amount_out], pairs: [])
         return repeat(last, r, backward)
     }

@@ -5,9 +5,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 
-from upstream import PINS, REFERENCE as REF, ROOT, artifact_stamp, cache_matches, ensure_source, tool_stamp
+from adapters import sdk30
+from paired_artifacts import REFLECTOR
+from upstream import (PINS, REFERENCE as REF, ROOT, artifact_stamp, cache_matches,
+                      ensure_source, extract_archive, tool_stamp)
 
 SUITES = ("reflector", "governor")
 ROWS = [line.split() for line in (ROOT / "conformance/protocol-tests.txt").read_text().splitlines()]
@@ -41,27 +45,22 @@ def verify_governor(rows):
         raise SystemExit("Governor reference artifacts disagree with sdk20-markers.txt")
 
 
-def build(suite):
-    rows = [(case, artifact, REF / "matched" / case / "reference.wasm")
-            for case, _, artifact in inventory(suite)]
-    revision = tool_stamp(PINS[suite][1], hashlib.sha256(Path(__file__).read_bytes()).hexdigest(), ROWS)
-    if all(cache_matches(out.with_suffix(".revision"), revision + case + "\n", [out])
-           for case, _, out in rows):
-        if suite == "governor":
-            verify_governor(rows)
-        return
-    tree = ensure_source(suite)
-    release = tree / "target/wasm32v1-none/release"
-    env = dict(os.environ, CARGO_TARGET_DIR=str(tree / "target"))
-    if suite == "reflector":
-        subprocess.run(["stellar", "contract", "build", "--locked"], cwd=tree, env=env, check=True)
-    else:
+def compile_contracts(suite, rows, tree, target, performance):
+    release = target / "wasm32v1-none/release"
+    env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+    if suite == "governor" or performance:
         # Rust panic locations embed dependency paths. Reproduce the original
         # CI binaries even when Cargo's registry is under a different home.
         home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
         flags = env.get("CARGO_ENCODED_RUSTFLAGS", "\x1f".join(env.get("RUSTFLAGS", "").split()))
         remap = f"--remap-path-prefix={home}=/home/runner/.cargo"
+        if performance:
+            remap += f"\x1f--remap-path-prefix={tree}=/workspace/{suite}"
         env["CARGO_ENCODED_RUSTFLAGS"] = f"{flags}\x1f{remap}" if flags else remap
+    stellar = ["stellar", "contract", "build", "--locked"]
+    if suite == "reflector":
+        subprocess.run(stellar, cwd=tree, env=env, check=True)
+    else:
         # Governor imports the bonding client at compile time.
         rows.sort(key=lambda row: row[0] == "governor_core")
     for case, artifact, out in rows:
@@ -70,8 +69,11 @@ def build(suite):
             package = {"governor_core": "soroban-governor", "governor_subcall": "mock-subcall"}.get(case, "soroban-votes")
             features = {"governor_admin": "clawback", "governor_token": "sep-0041"}.get(case)
             args = ["--no-default-features", "--features", features] if features else []
-            subprocess.run(["cargo", "build", "--locked", "--release", "--target", "wasm32v1-none",
-                            "-p", package, *args], cwd=tree, env=env, check=True)
+            # SDK 30 requires CLI spec shaking. Governor's original Cargo
+            # release does not use the CLI's additional optimization pass.
+            command = (stellar + ["--optimize=false", "--package", package] if performance else
+                       ["cargo", "build", "--locked", "--release", "--target", "wasm32v1-none", "-p", package])
+            subprocess.run([*command, *args], cwd=tree, env=env, check=True)
             wasm = release / (package.replace("-", "_") + ".wasm")
             if case == "governor_bonding":
                 imports = tree / "target/wasm32-unknown-unknown/release"
@@ -80,9 +82,46 @@ def build(suite):
         subprocess.run(["wasm-tools", "validate", wasm], check=True)
         out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm, out)
-        out.with_suffix(".revision").write_text(artifact_stamp(revision + case + "\n", [out]))
-    if suite == "governor":
-        verify_governor(rows)
+
+
+def verify(suite, rows, performance):
+    if performance:
+        manifest = ROOT / f"conformance/{suite}-sdk30.txt"
+        pins = [line.split("\t") for line in manifest.read_text().splitlines()]
+    elif suite == "governor":
+        return verify_governor(rows)
+    else:
+        pins = [[case, digest] for case, digest in REFLECTOR.items()]
+    actual = [[case, hashlib.sha256(out.read_bytes()).hexdigest()] for case, _, out in rows]
+    if sorted(actual) != sorted(pins):
+        raise SystemExit(f"{suite}: unexpected {rows[0][2].name} hashes: {actual}")
+
+
+def build(suite):
+    cases = inventory(suite)
+    inputs = [Path(__file__), Path(sdk30.__file__), sdk30.LOCKS / f"{suite}.lock"]
+    revision = tool_stamp(PINS[suite][1], cases, *(hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs))
+    for name in ("upstream", "reference"):
+        performance = name == "reference"
+        rows = [(case, artifact, REF / "matched" / case / f"{name}.wasm")
+                for case, _, artifact in cases]
+        stamp = revision + name + "\n"
+        cached = all(cache_matches(out.with_suffix(".revision"), stamp + case + "\n", [out])
+                     for case, _, out in rows)
+        if not cached:
+            if performance:
+                with tempfile.TemporaryDirectory(dir=REF) as tmp:
+                    tree = Path(tmp)
+                    extract_archive(suite, tree)
+                    with sdk30.test_host(tree, suite):
+                        compile_contracts(suite, rows, tree, REF / f"{suite}-sdk30/target", True)
+            else:
+                tree = ensure_source(suite)
+                compile_contracts(suite, rows, tree, tree / "target", False)
+        verify(suite, rows, performance)
+        if not cached:
+            for case, _, out in rows:
+                out.with_suffix(".revision").write_text(artifact_stamp(stamp + case + "\n", [out]))
 
 
 if __name__ == "__main__":

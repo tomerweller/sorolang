@@ -18,7 +18,7 @@ contract Leaderboard {
     fn save(user: Address, score: Score) {
         write versions[user] = 2
         // Packing the record in a raw argument list drops its static type.
-        write scores[user] = get(interop::values(score), 0)
+        write scores[user] = interop::values(score)[0]
     }
     /// Returns the score for `user`. If the entry was written by v1 (no
     /// version marker), it is converted to v2 format and written back before

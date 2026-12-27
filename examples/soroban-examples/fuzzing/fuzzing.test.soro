@@ -21,7 +21,7 @@ test "fuzzing::proptest::test" {
         assert balance >= 0i128
         assert before == unit || before.amount <= deposit_amount
         assert before == unit || before.amount == balance
-        assert before == unit || len(before.claimants) > 0
+        assert before == unit || before.claimants.length > 0
 
         _ = try_call('claim', claimant, claim_amount)
         let after = read('Persistent', ['Balance'])
@@ -30,6 +30,6 @@ test "fuzzing::proptest::test" {
         assert remaining >= 0i128
         assert after == unit || after.amount <= deposit_amount
         assert after == unit || after.amount == remaining
-        assert after == unit || len(after.claimants) > 0
+        assert after == unit || after.claimants.length > 0
     }
 }

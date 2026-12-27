@@ -17,7 +17,8 @@ Run from a fresh checkout, stopping on any error. The scripts fetch missing
 [pinned checkouts](upstream.py) and cache artifacts under `target/reference/`.
 To reuse local checkouts, set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
 to clean Git working trees at the exact pinned revisions. `blend.py` downloads
-published binaries; `status.py` uses the Blend checkout for source counts.
+the published binaries and builds SDK 30 references from the pinned sources.
+`status.py` uses the Blend checkout for source counts.
 Use a fresh run ID for each comparison, including retries. If you run `replay.py`
 without `--run`, it generates and prints an ID. Pass that ID to `status.py`.
 Use separate checkouts for concurrent refreshes: the journals are isolated,
@@ -210,12 +211,25 @@ the Votes facade and the v1-to-v2 upgrade; strict runs require these traces.
 `status.py` checks the native hashes against the rebuilt replay artifacts.
 The [artifact checker](paired_artifacts.py) uses [published hashes](status.json)
 for standalone native, strict and supplemental Stellar and OpenZeppelin runs.
-It checks the Votes SDK facade against `votes.sha256`, the AMM and Governor
-SDKs against their marker manifests by profile, and Pulse and Beam against
-their pinned release hashes. PageBook uses the supplied SDK file.
-Rust reads `contractenvmetav0` from both WASMs. The reader checks native
-protocols independently: 30 for Stellar, 28 for its Groth16 and Privacy
-Pools contracts and OpenZeppelin, and 26 for the v1 upgrade companion.
+For every measured pair, Rust reads `contractenvmetav0` and requires protocol
+30 on both sides. The ledger uses host 30.0.1. When the pinned Rust source
+targets an older protocol, the builder also retains its original release in
+`upstream.wasm` and compiles a second copy with SDK 30.0.0 in `reference.wasm`.
+The journal records the original digest as `upstream` and the measured digest
+as `sdk`. They coincide for contracts already built with SDK 30.
+
+The paired runner replays the same scenarios on the original release and
+the rebuild, including failures, upgrades, authorization, events, storage
+and expiry. A behavioral mismatch fails the comparison. Strict checks
+compare the complete published spec and raw exports against the original
+release. They check the SDK 30 build's callable exports separately:
+SDK 30 can remove storage-only types and add event declarations.
+See [the comparison policy](PARITY.md) for scope and reviewed outcomes.
+
+The original Votes digest lives in `votes.sha256`. Marker manifests pin the
+original AMM and Governor modules by profile. Pulse and Beam use pinned
+release hashes. The `*-sdk30.txt` manifests identify the rebuilds.
+PageBook checks both supplied files.
 Reading a journal requires Cargo. The reader runs the locked
 [Rust helper](paired_evidence.rs) once on the distinct typed values from
 the decoded observations. It uses the pinned host to convert XDR values,
@@ -230,12 +244,11 @@ a TTL extension alone can incur rent without a write. These lower bounds
 check consistency. Only a successful paired execution measures work that
 leaves no visible change, including reads and rolled-back writes.
 
-[Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites,
-the Votes facade and the protocol-26 v1 companion. The v1 entry in
-`status.json` measures Soro at protocol 28. The Soroswap router trade uses
-a separate protocol-30 pair, pinned in [its checker](check_soroswap.py).
-Verify changes to these hashes against the production sources at the listed
-protocols. Strict upgrade scenarios must use the expected implementation
+[Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites
+and the Votes facade. The Soroswap router trade uses the production pair,
+pinned in [its checker](check_soroswap.py).
+Verify changes to these hashes against the production sources.
+Strict upgrade scenarios must use the expected implementation
 on each side of the upgrade, and every modular account trace must include
 its callback and the surrounding probe costs.
 The reader checks the first installation and subsequent code entries.
@@ -420,9 +433,8 @@ to check the six boundary runs and `python3 conformance/paired.py deposits
 target/deposits.jsonl` for the approved later deposit.
 
 For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
-for any inventory. It compiles Soro for the reference artifact's
-`contractenvmetav0` protocol (recording a gap if compilation at that protocol
-fails), compares raw WASM function signatures and full contract specs, probes
+for any inventory. It compiles Soro for protocol 30, compares raw WASM
+function signatures and full contract specs, probes
 pinned matching SDK linker markers on isolated hosts for identical failure,
 unchanged state and cost parity, then reports per-call costs even if metadata
 differs. Default-target deployments run through the host's
@@ -456,8 +468,9 @@ rent divided by twelve. Set `RUST_TEST_THREADS` to bound the comparison pool.
 
 ## Published interfaces
 
-CI compiles each port at the SDK artifact's `contractenvmetav0` protocol
-without fallback. It requires one stable interface version, compares exported
+CI compiles each port for protocol 30. Against the pinned original release,
+it requires one stable interface
+version per module, compares exported
 WASM function names, parameters and results, and checks them against the
 published functions. It decodes **every** `contractspecv0` entry, ignoring
 only top-level entry order. Documentation, argument names, types, errors,
@@ -501,7 +514,7 @@ never read them. Independent CI steps keep snapshot, stock and verifier
 checks running even when an interface comparison fails.
 
 Blend uses the same strict linker probes as the pinned AMM and Governor
-builds. The [three release digests](blend-markers.txt) bind each case to
+builds. The [three release digests](blend-release.txt) bind each case to
 SDK 22.0.7. Both modules must export the same undeclared `_ () -> ()`
 with the exact local no-op body. The probe deploys each on an isolated host
 with identical typed arguments, including a shared uploaded pool hash for
@@ -509,6 +522,8 @@ the factory and a nonempty backstop drop list. Only the pool constructor
 uses recording authorization. With enforcing authorization restored, `_`
 must fail identically without effects or a higher cost in any dimension.
 Missing or mismatched markers, unrecognized builds and spec differences fail.
+The [SDK 30 rebuilds](blend-markers.txt) use a global for `_`. Only the
+original releases have a callable linker probe.
 
 The matched test also uses the split A/B/C modules and numbered Swap as
 negative controls. It checks each split method against its SDK entry and
@@ -604,8 +619,10 @@ The builder maps Cargo home to the original `/home/weller/.cargo` prefix
 at compile time for this crate only. The fixed identities reproduce the SHA-256 values of the original cache
 (`legacy`) and two independent builds (`first` and `second`). No WASM is
 rewritten. The builder verifies each lockfile, SDK version and all fifteen
-digests, including on cache hits. The three outputs in each case directory
-are `reference.wasm` (legacy), `first.wasm` and `second.wasm`.
+digests, including on cache hits. Each directory holds the three original
+builds (`upstream.wasm`, `upstream-first.wasm`, `upstream-second.wasm`)
+and the [SDK 30 builds](soroswap-sdk30.txt) used for costs
+(`reference.wasm`, `first.wasm`, `second.wasm`).
 
 Run all three Soroswap inventories with the same strict checks as CI:
 
@@ -618,7 +635,7 @@ python3 conformance/check_soroswap.py
 ```
 
 Each run compares the full contract specs, raw function signatures,
-deployments and methods at the reference protocol. It also probes the
+deployments and methods on protocol 30. It also probes the
 undeclared `_` linker export on isolated hosts. Only the pinned library
 (SDK 22.0.3) and four other Soroswap builds (SDK 20.2.0) qualify for this
 check. Each operation must meet each inventory's resource limits. The
@@ -629,10 +646,10 @@ hash and child count in order after the host checks pass.
 The `soroswap-costs` CI artifact records the source and upstream revisions,
 each deployed implementation hash, the raw child identities and expiries,
 and all 16 resource fields for every operation in each inventory. The
-[frozen limits](soroswap-limits.json) are the field-by-field SDK minima at
+[frozen limits](soroswap-limits.json) are the field-by-field [SDK 30 minima](soroswap-sdk30.md) at
 `2adfed2e30cdc37a9d783509be3f89c84b7a1186` with source-account deployments
-and protocol-20 pair fixture SHA-256
-`2416a0dd9033fdeef41356386ad07b69a26b7ac4d1583ec433a7291315adfd35`.
+and protocol-30 pair fixture SHA-256
+`6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3`.
 The [CI verifier](check_soroswap.py) checks the limits file's SHA-256
 before reading any ceilings. The three inventories must agree on the full
 host observations for every deployment, method and linker probe.
@@ -697,7 +714,7 @@ trees, upgrades, child storage, durability and expiry. Dependencies are held
 fixed. The first counter in each vector gives the CPU count. These
 reference builds are separate from the optimized Stellar benchmark series.
 
-The Governor references use `soroban-sdk` 20.5.0, which exports a linker
+The original Governor releases use `soroban-sdk` 20.5.0, which exports a linker
 function named `_` without listing it in `contractspecv0`. Its empty
 `() -> ()` body is not a Soroban method. The [marker inventory](sdk20-markers.txt)
 records the upstream revision, SDK version and exact WASM SHA-256 for each
@@ -760,12 +777,12 @@ select the first and last bits in each byte.
 
 The SDK replay is a separate check. It runs all 98 Pulse and Beam tests
 and 84 Governor workspace integration tests against Soro WASM, including
-the three WASM lifecycle tests. The replay uses the upstream SDK protocol
-(28 or 20); protocol 20 is a test-only compiler target. SDK 20 accumulates
-costs across transactions. The replay leaves all 16 tests with explicit
-budgets (64 jumps) alone. At the other 69 jump sites it starts a fresh
-default budget only if the ledger sequence increased. The adapter checks
-those counts and rejects helper-mediated jumps or budget changes.
+the three WASM lifecycle tests. The replay uses SDK 30 and host 30.0.1
+with separate test dependency locks. The original release builds retain
+their upstream locks. SDK 30 resets the meter per invocation. The Governor
+adapter checks all 16 tests with explicit budgets (64 jumps) and the other
+69 jump sites without changing budgets. It collects events after each
+invocation so intervening getters preserve the order expected by the tests.
 The workspaces also run
 35 oracle and 52 governance helper tests in Rust. Adjacent Soro fixtures
 exercise private logic such as mask boundaries, fixed-point division,
@@ -865,9 +882,7 @@ Other package-level tests, standalone fuzz targets and doctests are outside
 these inventories. Passing the replay does not establish ABI or behavioral
 equivalence for untested inputs.
 
-The default compiler target is protocol 30. Use `soro build FILE.soro --protocol 28`
-for the older SDK hosts used by OpenZeppelin v0.8.0, Privacy Pools and Groth16. The compiler
-checks imported host functions against the selected protocol.
+The compiler checks imported host functions against protocol 30.
 
 Privacy Pools uses the Soro BLS12-381 verifier in the replay. Its Poseidon
 matrices come from `soroban-poseidon` 28.0.0 (Apache-2.0). After fetching the
@@ -882,9 +897,10 @@ without downloading reference contracts.
 ### Confidential verifier
 
 The [registry example](../examples/openzeppelin/confidential/verifier.soro)
-uses the OpenZeppelin revision in [upstream.py](upstream.py) with **only**
-the UltraHonk lock entry upgraded to 0.1.1. All other examples keep the
-original lock. [The selector](oz_upgrade.py) authenticates both archived
+uses the OpenZeppelin revision in [upstream.py](upstream.py). Its published
+reference changes only the UltraHonk lock entry to 0.1.1. The performance
+reference builds that verifier with SDK 30.0.0. All other examples keep
+the original lock for their published ABI. [The selector](oz_upgrade.py) authenticates both archived
 trees, the patch, crate checksums and both optimized WASMs. No fallback to
 the 0.1.0 control is permitted. Run from the repository root:
 
@@ -899,7 +915,7 @@ python3 conformance/paired.py oz target/oz-paired.jsonl
 ```
 
 Replay runs five example tests and ten package tests on the native SDK,
-the canonical WASM and Soro. The package adapter keeps the outer contract
+the canonical WASM, the SDK 30 rebuild and Soro. The package adapter keeps the outer contract
 as the authorized manager. The serial differential gate measures 1,021
 root calls and 107 children, covering all 18 exports, deployment, role
 capacity, expiry, recovery, proof controls and two fixed token graphs.
@@ -910,7 +926,10 @@ stock results and one child memory counter. The gate also mutates the
 observations to ensure these decisions cannot cover unrelated changes.
 
 Each registry gate run writes a fresh directory under `target/oz-runs`. `costs.jsonl`
-lists canonical and Soro vectors in [meter order](../src/test_runner/resources.rs).
+lists canonical, SDK 30 and Soro vectors in [meter order](../src/test_runner/resources.rs).
+The [SDK 30 review](verifier-sdk30.md) records the exact child memory
+difference and the four stock outcomes. Each `sdk30.jsonl` has a separate
+seal; the stock and token-auditor journals also have independent digest pins.
 Each suite's `seal.json` records the journal SHA-256, root and child counts,
 module hashes and successful ABI comparisons. The reader checks the seal
 against the pinned inventory and `calls.jsonl` before comparing observations.

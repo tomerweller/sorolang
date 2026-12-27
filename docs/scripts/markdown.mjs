@@ -7,7 +7,7 @@ import { toMarkdown } from 'mdast-util-to-markdown';
 import { visit } from 'unist-util-visit';
 
 const revision = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const edition = `Soro · experimental · default protocol 30 · [source](https://github.com/tomerweller/sorolang/tree/${revision})`;
+const edition = `Soro · experimental · protocol 30 · [source](https://github.com/tomerweller/sorolang/tree/${revision})`;
 const entries = new Map();
 
 // Use the built article so MDX tables, example inclusions and signatures match the site.

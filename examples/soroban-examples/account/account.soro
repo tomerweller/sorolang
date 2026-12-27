@@ -14,7 +14,7 @@ contract Account {
     instance limits[account: Address]: i128 key ['SpendLimit', account]
 
     init(signers: [Bytes32]) {
-        check len(signers) > 0 else NotEnoughSigners
+        check signers.length > 0 else NotEnoughSigners
         write count = fold(signers, 0, register)
     }
     fn register(n: u32, key: Bytes32, index: u32) -> u32 {
@@ -27,15 +27,15 @@ contract Account {
         write limits[token] = limit
     }
     authorize(signature_payload: Bytes32, signatures: [AccSignature], auth_context: [Context]) -> Unit throws AccError {
-        check len(signatures) > 0 else NotEnoughSigners
+        check signatures.length > 0 else NotEnoughSigners
         let verified = fold(signatures, Verification(payload: signature_payload, signatures: signatures), verify)
-        let all = len(verified.signatures) == (read count else trap)
+        let all = verified.signatures.length == (read count else trap)
         // Spending limits apply only when some signer is missing.
         if !all { _ = fold(auth_context, [:], authorize) }
         return unit
     }
     fn verify(v: Verification, sig: AccSignature, i: u32) -> Verification {
-        check i == 0 || get(v.signatures, i - 1).public_key < sig.public_key else BadSignatureOrder
+        check i == 0 || v.signatures[i - 1].public_key < sig.public_key else BadSignatureOrder
         check exists registered[sig.public_key] else UnknownSigner
         verify_ed25519(sig.public_key, v.payload, sig.signature)
         return v
@@ -54,7 +54,7 @@ contract Account {
         let arg = if method == 'burn' { 1 } else { 2 }
         if !spend { return left }
         return match read limits[call_ctx.contract] {
-            Some(limit) => charge(left, call_ctx.contract, limit, get(call_ctx.args, arg) as i128),
+            Some(limit) => charge(left, call_ctx.contract, limit, call_ctx.args[arg] as i128),
             None => left
         }
     }
@@ -63,6 +63,6 @@ contract Account {
         let available = left[token] ?? limit
         check spent >= 0i128 else NegativeAmount
         check spent <= available else NotEnoughSigners
-        return put(left, token, available - spent)
+        return left.with(token, available - spent)
     }
 }

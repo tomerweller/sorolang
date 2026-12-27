@@ -15,11 +15,10 @@ pub(super) fn applies(case: &str, name: &str) -> bool {
 fn start<'a>(
     wasm: &'a [u8],
     root: &'a Path,
-    protocol: u32,
     schema: &'a ir::Contract,
     checks: &[Expr],
 ) -> Test<'a> {
-    let mut test = Test::new(wasm, schema, root, protocol).unwrap();
+    let mut test = Test::new(wasm, schema, root).unwrap();
     test.paired_meter = true;
     for step in checks {
         test.step(step).unwrap();
@@ -33,13 +32,27 @@ fn start<'a>(
 /// upstream tree library computes for the same commitments.
 pub(super) fn compare(
     soro: &Program,
+    original: &[u8],
     sdk: &[u8],
     root: &Path,
-    protocol: u32,
     checks: &[Expr],
     strict: bool,
 ) -> Comparison {
-    assert_eq!(abi::sha256(sdk), pins::sha256("privacy_pools_sdk"));
+    assert_eq!(abi::sha256(original), pins::sha256("privacy_pools_sdk"));
+    assert_eq!(abi::sha256(sdk), pins::sha256("privacy_pools_sdk30"));
+    verify_decision(
+        compare_one(soro, original, root, checks, strict),
+        compare_one(soro, sdk, root, checks, strict),
+    )
+}
+
+fn compare_one(
+    soro: &Program,
+    sdk: &[u8],
+    root: &Path,
+    checks: &[Expr],
+    strict: bool,
+) -> Comparison {
     let deposits = checks
         .iter()
         .enumerate()
@@ -62,8 +75,8 @@ pub(super) fn compare(
     let [_, second] = deposits[..] else {
         panic!("expected two deposits");
     };
-    let mut a = start(&soro.wasm, root, protocol, &soro.schema, &checks[..second]);
-    let mut b = start(sdk, root, protocol, &soro.schema, &checks[..second]);
+    let mut a = start(&soro.wasm, root, &soro.schema, &checks[..second]);
+    let mut b = start(sdk, root, &soro.schema, &checks[..second]);
     let names = |t: &Test| t.calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&a), ["__constructor", METHOD]);
     assert_eq!(names(&a), names(&b));

@@ -72,8 +72,8 @@
     }
     fn new_group(role: Symbol) {
         let roles = get_existing_roles()
-        check len(roles) < 256 else MaxRolesExceeded
-        write groups = push(roles, role)
+        check roles.length < 256 else MaxRolesExceeded
+        write groups = roles.append(role)
     }
     fn append(account: Address, role: Symbol, caller: Address) {
         let n = read sizes[role] ?? 0

@@ -134,8 +134,6 @@ pub struct BackendMeta {
     pub name: &'static str,
     /// Version, execution mode and verification bounds.
     pub assumptions: &'static str,
-    /// Protocol of the release module.
-    pub protocol: u32,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]

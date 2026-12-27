@@ -53,5 +53,5 @@
         let override = read specific[token_id]
         if is_some(override) { extend specific[token_id] to 518400 threshold 501120 }
         let rate = override ?? (read standard ?? RoyaltyInfo(receiver: self, basis_points: 0))
-        return (rate.receiver, sale_price * wide(rate.basis_points) / 10000i128)
+        return (rate.receiver, sale_price * rate.basis_points as i128 / 10000i128)
     }

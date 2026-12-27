@@ -39,7 +39,7 @@ contract BondingVotes {
             return old.index
         }
         let end = if ledger_timestamp > cfg.expiration { cfg.expiration } else { ledger_timestamp }
-        let next = old.index+mul_div((wide(end)-wide(old.last_time))*wide(cfg.eps),10000000i128,total)
+        let next = old.index+mul_div((end as i128 - old.last_time as i128)*cfg.eps as i128,10000000i128,total)
         write emission = EmissionData(index: next,last_time: ledger_timestamp)
         return next
     }
@@ -86,8 +86,8 @@ contract BondingVotes {
         check expiration > ledger_timestamp && tokens > 0i128 else InvalidEmissionConfigError
         let stored = read config
         let old = stored ?? EmissionConfig(expiration: 0u64,eps: 0u64)
-        let carry = if old.expiration > ledger_timestamp { (wide(old.expiration)-wide(ledger_timestamp))*wide(old.eps) } else { 0i128 }
-        let rate = as_u64((tokens+carry)/(wide(expiration)-wide(ledger_timestamp)))
+        let carry = if old.expiration > ledger_timestamp { (old.expiration as i128 - ledger_timestamp as i128)*old.eps as i128 } else { 0i128 }
+        let rate = ((tokens+carry)/(expiration as i128 - ledger_timestamp as i128)) as u64
         let index = match stored { Some(cfg) => update(cfg,total), None => 0i128 }
         write emission = EmissionData(index: index,last_time: ledger_timestamp)
         write config = EmissionConfig(expiration: expiration,eps: rate)

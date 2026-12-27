@@ -20,7 +20,7 @@ contract ModularAccount {
     }
     authorize(signature_payload: Bytes32, signatures: Unit, auth_contexts: [Context]) -> Unit throws Error {
         let signers = delegated_signers()
-        check len(signers) > 0 else InsufficientDelegates
+        check signers.length > 0 else InsufficientDelegates
         // Validate the entire list before delegating the first authorization.
         _ = fold(signers, unit, verify)
         _ = fold(signers, unit, delegate)

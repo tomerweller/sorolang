@@ -17,8 +17,15 @@ pub(super) fn applies(case: &str, name: &str) -> bool {
 }
 
 /// Run the companion test, replacing its assertion about the expensive call.
-fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr], cpu: u64) -> Vec<Call> {
-    let mut test = Test::new(wasm, schema, root, 30).unwrap();
+fn run(
+    wasm: &[u8],
+    root: &Path,
+    schema: &ir::Contract,
+    checks: &[Expr],
+    cpu: u64,
+    exhausted: bool,
+) -> Vec<Call> {
+    let mut test = Test::new(wasm, schema, root).unwrap();
     test.paired_meter = true;
     let mut measured = false;
     for step in checks {
@@ -51,12 +58,11 @@ fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr], cpu: u6
         let pools = test.eval(arg, false).unwrap();
         test.invoke(&id, Some(METHOD), &[pools], CallMode::Try)
             .unwrap();
-        let expected =
-            if cpu == LIMITS[0] && abi::sha256(wasm) == pins::sha256("aquarius_calculator_sdk") {
-                EXHAUSTED
-            } else {
-                vector(vec![u256(LIQUIDITY)]).unwrap()
-            };
+        let expected = if exhausted {
+            EXHAUSTED
+        } else {
+            vector(vec![u256(LIQUIDITY)]).unwrap()
+        };
         test.calls.last_mut().unwrap().expectation.1 = xdr(&expected);
         test.h
             .with_budget(|b| b.reset_limits(LIMITS[0], LIMITS[1]))
@@ -121,13 +127,32 @@ fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr], cpu: u6
 /// Compare every other call exactly. Return the usual rows and gaps.
 pub(super) fn compare(
     soro: &Program,
+    original: &[u8],
     sdk: &[u8],
     root: &Path,
     checks: &[Expr],
     strict: bool,
 ) -> Comparison {
-    assert_eq!(abi::sha256(sdk), pins::sha256("aquarius_calculator_sdk"));
-    let [a, b] = [&soro.wasm[..], sdk].map(|wasm| run(wasm, root, &soro.schema, checks, LIMITS[0]));
+    assert_eq!(
+        abi::sha256(original),
+        pins::sha256("aquarius_calculator_sdk")
+    );
+    assert_eq!(abi::sha256(sdk), pins::sha256("aquarius_calculator_sdk30"));
+    verify_decision(
+        compare_one(soro, original, root, checks, strict),
+        compare_one(soro, sdk, root, checks, strict),
+    )
+}
+
+fn compare_one(
+    soro: &Program,
+    sdk: &[u8],
+    root: &Path,
+    checks: &[Expr],
+    strict: bool,
+) -> Comparison {
+    let a = run(&soro.wasm, root, &soro.schema, checks, LIMITS[0], false);
+    let b = run(sdk, root, &soro.schema, checks, LIMITS[0], true);
     let names = |calls: &[Call]| calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
     let order = [
         "__constructor",
@@ -175,7 +200,7 @@ pub(super) fn compare(
         "{left:?} vs {right:?}"
     );
     // The answer itself comes from the reference, not from Soro.
-    let raised = run(sdk, root, &soro.schema, checks, 4 * LIMITS[0]);
+    let raised = run(sdk, root, &soro.schema, checks, 4 * LIMITS[0], false);
     assert_eq!((raised[3].success, &raised[3].outcome), (true, &answer));
     assert_effects("aquarius_calculator", TEST, 3, x, &raised[3]);
     let mut approved = Row::new(

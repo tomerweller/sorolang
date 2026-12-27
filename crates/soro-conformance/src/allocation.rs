@@ -8,7 +8,7 @@ const BUDGET: ScVal = ScVal::Error(ScError::Budget(ScErrorCode::ExceededLimit));
 const OVERFLOW: ScVal = ScVal::Error(ScError::WasmVm(ScErrorCode::InvalidAction));
 
 fn probe(wasm: &[u8], root: &Path, schema: &ir::Contract, count: u32) -> Vec<Call> {
-    let mut test = Test::new(wasm, schema, root, 30).unwrap();
+    let mut test = Test::new(wasm, schema, root).unwrap();
     test.paired_meter = true;
     let id = test.current.clone();
     test.invoke(&id, None, &[], CallMode::Try).unwrap();
@@ -36,11 +36,11 @@ fn paired_allocation_limits() {
     let src = std::fs::read_to_string(root.join("alloc.soro")).unwrap();
     let sdk = std::fs::read(repo_path("target/reference/matched/alloc/reference.wasm")).unwrap();
     let contract = syntax::parse(&src, &root).unwrap();
-    let program = compile_contract(contract, 30).unwrap();
+    let program = compile_contract(contract).unwrap();
     for wasm in [&program.wasm, &sdk] {
         assert_eq!(wasm_protocol(wasm), Ok(30));
     }
-    abi::check("alloc", &program, &sdk, &abi::sha256(&sdk), &root, 30).unwrap();
+    abi::check("alloc", &program, &sdk, &abi::sha256(&sdk), &root).unwrap();
     let mut probes = BTreeMap::new();
     let mut observe = |count| {
         let pair = probes.entry(count).or_insert_with(|| {

@@ -111,10 +111,10 @@ contract PageBook {
     view fn load_market(id: u32) -> Market { return read markets[id] else UnknownMarket }
     view fn bounds(m: Market) {
         // Divide the i128 headroom by positive factors before multiplying anything.
-        let lots = wide(m.level_cap) * wide(m.max_order_lots)
+        let lots = m.level_cap as i128 * m.max_order_lots as i128
         check lots <= 18446744073709551615i128 else Overflow
         let room = 170141183460469231731687303715884105727i128 / 16i128 / lots
-        check wide(m.tick_size) * wide(m.tick_max) <= room && wide(m.lot_size) <= room else Overflow
+        check m.tick_size as i128 * m.tick_max as i128 <= room && m.lot_size as i128 <= room else Overflow
     }
     pub fn create_market(base: Address, quote: Address, lot_size: u64, tick_size: u64,
         tick_min: u32, tick_max: u32, taker_fee_bps: u32, min_order_lots: u64, max_order_lots: u64) -> u32 {
@@ -157,13 +157,13 @@ contract PageBook {
     }
     view fn word(id: u32, side: bool, w: u32) -> Bytes { return read words[id, side, w] ?? blank() }
     view fn marked(bits: Bytes, bit: u32) -> bool {
-        return bit_and(byte_at(bits, bit / 8), shift_left(1, bit % 8)) != 0
+        return bit_and(bits[bit / 8], shift_left(1, bit % 8)) != 0
     }
     // Absent when the bit already has the requested value.
     view fn flip(bits: Bytes, bit: u32, on: bool) -> Bytes? {
         let mask = shift_left(1, bit % 8)
-        let n = byte_at(bits, bit / 8)
-        return if (bit_and(n, mask) != 0) == on { none } else { some(set_byte(bits, bit / 8, bit_xor(n, mask))) }
+        let n = bits[bit / 8]
+        return if (bit_and(n, mask) != 0) == on { none } else { some(bits.with(bit / 8, bit_xor(n, mask))) }
     }
     // Take the tick's current word and return the updated one, so a walk
     // reads each word once.
@@ -201,7 +201,7 @@ contract PageBook {
     view fn scan(bits: Bytes, start: u32, up: bool) -> u32 {
         let i = start / 8
         let mask = if up { 256 - shift_left(1, start % 8) } else { shift_left(2, start % 8) - 1 }
-        let n = bit_and(byte_at(bits, i), mask)
+        let n = bit_and(bits[i], mask)
         let lo = if up { i + 1 } else { 0 }
         let hi = if up { 256 } else { i }
         return if n != 0 { i * 8 + edge(n, up) } else {
@@ -211,7 +211,7 @@ contract PageBook {
     view fn locate(start: Search) -> u32 {
         if slice(start.bits, start.lo, start.hi) <= start.zeros { return 2048 }
         let s = repeat(8, start, halve)
-        return s.lo * 8 + edge(byte_at(s.bits, s.lo), s.up)
+        return s.lo * 8 + edge(s.bits[s.lo], s.up)
     }
     view fn beyond(bits: Bytes, pos: u32, up: bool) -> u32 {
         return if up {
@@ -250,7 +250,7 @@ contract PageBook {
     }
     pub view fn level(market: u32, is_bid: bool, tick: u32) -> LevelInfo {
         let l = load_level(market, is_bid, tick)
-        return LevelInfo(generation: l.generation, head_seq: l.head_seq, depth: len(l.slots), open_lots: l.open_lots)
+        return LevelInfo(generation: l.generation, head_seq: l.head_seq, depth: l.slots.length, open_lots: l.open_lots)
     }
     view fn check_qty(m: Market, qty: u64) {
         check qty >= m.min_order_lots && qty <= m.max_order_lots else QtyOutOfBounds
@@ -262,11 +262,11 @@ contract PageBook {
         check reuse || !exists orders[id, owner, nonce] else OrderExists
         let prev = load_level(id, bid, tick)
         let empty = prev.open_lots == 0u64
-        let l = if empty && len(prev.slots) > 0 { reset(prev) } else { prev }
-        let seq = len(l.slots)
+        let l = if empty && prev.slots.length > 0 { reset(prev) } else { prev }
+        let seq = l.slots.length
         check seq < m.level_cap else LevelFull
         check l.open_lots <= 18446744073709551615u64 - qty else Overflow
-        write levels[id, bid, tick] = Level(open_lots: l.open_lots + qty, slots: push(l.slots, qty), ..l)
+        write levels[id, bid, tick] = Level(open_lots: l.open_lots + qty, slots: l.slots.append(qty), ..l)
         if empty { _ = mark(id, bid, tick, true, word(id, bid, tick / 2048)) }
         let old = top(id, bid)
         if old.empty || !crosses(bid, tick, old.tick) {
@@ -281,7 +281,7 @@ contract PageBook {
     view fn refundable(o: Order, l: Level) -> u64 {
         let past = o.generation < l.generation || (o.generation == l.generation && o.seq < l.head_seq)
         let head = o.generation == l.generation && o.seq == l.head_seq
-        let slot = if head && o.seq < len(l.slots) { get(l.slots, o.seq) } else { 0u64 }
+        let slot = if head && o.seq < l.slots.length { l.slots[o.seq] } else { 0u64 }
         return if past { 0u64 } else { if head && slot < o.qty_lots { slot } else { o.qty_lots } }
     }
     pub view fn order(market: u32, owner: Address, nonce: u64) -> OrderInfo {
@@ -292,23 +292,23 @@ contract PageBook {
     }
     local struct Cursor { slots: [u64], head: u32, left: u64 }
     view fn tombstone(c: Cursor, i: u32) -> bool {
-        return get(c.slots, c.head) == 0u64
+        return c.slots[c.head] == 0u64
     }
     view fn advance(c: Cursor, i: u32) -> Cursor { return Cursor(head: c.head + 1, ..c) }
     view fn skip_empty(l: Level) -> u32 {
         let first = Cursor(slots: l.slots, head: l.head_seq + 1, left: 0u64)
-        return repeat_while(len(l.slots) - first.head, first, tombstone, advance).head
+        return repeat_while(l.slots.length - first.head, first, tombstone, advance).head
     }
     view fn cancel(l: Level, seq: u32, qty: u64) -> Level {
         check l.open_lots >= qty else Overflow
         let next = Level(open_lots: l.open_lots - qty, ..l)
         return if seq == l.head_seq {
             Level(head_seq: skip_empty(l), ..next)
-        } else { Level(slots: vec_set(l.slots, seq, 0u64), ..next) }
+        } else { Level(slots: l.slots.with(seq, 0u64), ..next) }
     }
     view fn input(m: Market, bid: bool) -> Address { return if bid { m.quote } else { m.base } }
     view fn escrow(m: Market, bid: bool, tick: u32, qty: u64) -> i128 {
-        return if bid { wide(qty) * wide(tick) * wide(m.tick_size) } else { wide(qty) * wide(m.lot_size) }
+        return if bid { qty as i128 * tick as i128 * m.tick_size as i128 } else { qty as i128 * m.lot_size as i128 }
     }
     local struct Payout { bid: bool, paid: i128, refunded: i128 }
     fn exit(owner: Address, id: u32, m: Market, nonce: u64, remove_order: bool) -> Payout {
@@ -363,7 +363,7 @@ contract PageBook {
     }
     view fn bump(amounts: [Address: i128], token: Address, amount: i128) -> [Address: i128] {
         if amount == 0i128 { return amounts }
-        return put(amounts, token, add(amounts[token] ?? 0i128, amount))
+        return amounts.with(token, add(amounts[token] ?? 0i128, amount))
     }
     local struct Payments { from: Address, to: Address, amounts: [Address: i128] }
     fn send(p: Payments, token: Address, i: u32) -> Payments {
@@ -384,7 +384,7 @@ contract PageBook {
     }
     view fn unique(seen: [u64: bool], item: ReplaceItem, i: u32) -> [u64: bool] {
         check !(item.nonce in seen) else OrderExists
-        return put(seen, item.nonce, true)
+        return seen.with(item.nonce, true)
     }
     fn move_order(b: Batch, item: ReplaceItem, i: u32) -> Batch {
         let opp = top(b.id, !item.is_bid)
@@ -398,14 +398,14 @@ contract PageBook {
         let amount = escrow(b.m, item.is_bid, item.tick, item.qty_lots)
         let incoming = bump(b.net.incoming, input(b.m, item.is_bid), amount)
         let net = Net(backed: backed, incoming: incoming, unspent: b.net.unspent)
-        return Batch(net: net, results: push(b.results, (r.paid, r.refunded)), ..b)
+        return Batch(net: net, results: b.results.append((r.paid, r.refunded)), ..b)
     }
     /// Batched replace (architecture §10): one auth, one pause check, settlement
     /// deltas netted, one transfer per token. All-or-nothing.
     pub fn replace_batch(owner: Address, market: u32, items: [ReplaceItem]) -> [(i128, i128)] {
         auth owner
         live()
-        check len(items) <= 40 else BatchTooLarge
+        check items.length <= 40 else BatchTooLarge
         let m = load_market(market)
         _ = fold(items, [:], unique)
         let init_batch = Batch(owner: owner, id: market, m: m, net: empty_net(), results: [])
@@ -415,7 +415,7 @@ contract PageBook {
     }
     pub fn replace(owner: Address, market: u32, nonce: u64, is_bid: bool, tick: u32, qty_lots: u64) -> (i128, i128) {
         let item = ReplaceItem(nonce: nonce, is_bid: is_bid, tick: tick, qty_lots: qty_lots)
-        return get(replace_batch(owner, market, [item]), 0)
+        return replace_batch(owner, market, [item])[0]
     }
 
     // A full sweep discards the queue in one write. Partial fills walk
@@ -424,11 +424,11 @@ contract PageBook {
         return p.left > 0u64
     }
     view fn consume(p: Cursor, i: u32) -> Cursor {
-        let open = get(p.slots, p.head)
+        let open = p.slots[p.head]
         return if open <= p.left {
             Cursor(head: p.head + 1, left: p.left - open, ..p)
         } else {
-            Cursor(slots: vec_set(p.slots, p.head, open - p.left), left: 0u64, ..p)
+            Cursor(slots: p.slots.with(p.head, open - p.left), left: 0u64, ..p)
         }
     }
     // `bits` is the word that contains the current tick, once it is read.
@@ -465,13 +465,13 @@ contract PageBook {
         let l = load_level(w.id, side, w.cur)
         let full = l.open_lots <= w.left
         let take = if full { l.open_lots } else { w.left }
-        let q = wide(take) * wide(w.cur) * wide(w.size)
+        let q = take as i128 * w.cur as i128 * w.size as i128
         if w.apply {
             if full {
                 if take > 0u64 { write levels[w.id, side, w.cur] = reset(l) }
             } else {
                 let start = Cursor(slots: l.slots, head: l.head_seq, left: take)
-                let p = repeat_while(len(l.slots) - start.head, start, consuming, consume)
+                let p = repeat_while(l.slots.length - start.head, start, consuming, consume)
                 write levels[w.id, side, w.cur] = Level(head_seq: p.head, open_lots: l.open_lots - take, slots: p.slots, ..l)
             }
             if take > 0u64 {
@@ -479,7 +479,7 @@ contract PageBook {
                 if full { emit(topics: ['swept', w.id], data: (side, w.cur, l.generation)) }
             }
         }
-        let trace = if w.apply { w.crossed } else { push(w.crossed, CrossedLevel(tick: w.cur, open_lots: l.open_lots)) }
+        let trace = if w.apply { w.crossed } else { w.crossed.append(CrossedLevel(tick: w.cur, open_lots: l.open_lots)) }
         let next = Walk(budget: w.budget - 1, left: w.left - take, quote: add(w.quote, q), crossed: trace, moved: true, ..w)
         if !full { return next }
         let bits = w.bits ?? word(w.id, side, w.cur / 2048)
@@ -505,23 +505,23 @@ contract PageBook {
 
     local struct Band { id: u32, side: bool, lo: u32, entries: [DataKey] }
     view fn level_key(b: Band, c: CrossedLevel, i: u32) -> Band {
-        return Band(entries: push(b.entries, DataKey.Level(b.id, b.side, c.tick)), ..b)
+        return Band(entries: b.entries.append(DataKey.Level(b.id, b.side, c.tick)), ..b)
     }
     view fn word_key(b: Band, i: u32) -> Band {
-        return Band(entries: push(b.entries, DataKey.TickWord(b.id, b.side, b.lo + i)), ..b)
+        return Band(entries: b.entries.append(DataKey.TickWord(b.id, b.side, b.lo + i)), ..b)
     }
     view fn footprint(w: Walk, m: Market, start: u32) -> [DataKey] {
         let a = start / 2048
         let b = w.limit / 2048
         let lo = if a < b { a } else { b }
         let hi = if a > b { a } else { b }
-        let seed = if len(w.crossed) == 0 { [DataKey.Level(w.id, !w.bid, start)] } else { [] }
+        let seed = if w.crossed.length == 0 { [DataKey.Level(w.id, !w.bid, start)] } else { [] }
         let band = Band(id: w.id, side: !w.bid, lo: lo, entries: seed)
         let entries = repeat(hi - lo + 1, fold(w.crossed, band, level_key), word_key).entries
-        let opp = push(push(entries, DataKey.TickSummary(w.id, !w.bid)), DataKey.BestTick(w.id, !w.bid))
-        let own = push(push(opp, DataKey.Level(w.id, w.bid, w.limit)), DataKey.TickWord(w.id, w.bid, b))
-        let both = push(push(own, DataKey.TickSummary(w.id, w.bid)), DataKey.BestTick(w.id, w.bid))
-        return push(push(both, DataKey.FeeAccrual(w.id, m.base)), DataKey.FeeAccrual(w.id, m.quote))
+        let opp = entries.append(DataKey.TickSummary(w.id, !w.bid)).append(DataKey.BestTick(w.id, !w.bid))
+        let own = opp.append(DataKey.Level(w.id, w.bid, w.limit)).append(DataKey.TickWord(w.id, w.bid, b))
+        let both = own.append(DataKey.TickSummary(w.id, w.bid)).append(DataKey.BestTick(w.id, w.bid))
+        return both.append(DataKey.FeeAccrual(w.id, m.base)).append(DataKey.FeeAccrual(w.id, m.quote))
     }
     pub fn quote_place(market: u32, is_bid: bool, limit_tick: u32, qty: u64) -> QuoteResult {
         let m = load_market(market)
@@ -545,14 +545,14 @@ contract PageBook {
         let token = input(m, bid)
         let total = escrow(m, bid, leg.limit_tick, leg.qty_lots)
         let locked = if rested { escrow(m, bid, leg.limit_tick, w.left) } else { 0i128 }
-        let base = wide(filled) * wide(m.lot_size)
+        let base = filled as i128 * m.lot_size as i128
         let spent = if bid { w.quote } else { base }
         let back = total - spent - locked
         let output = if bid { base } else { w.quote }
         let received = input(m, !bid)
         // Round up once per leg. The market bounds leave 16x headroom,
         // so split before multiplying by up to 1000 basis points.
-        let bps = wide(m.taker_fee_bps)
+        let bps = m.taker_fee_bps as i128
         let fee = if output == 0i128 || bps == 0i128 { 0i128 } else {
             output / 10000i128 * bps + (output % 10000i128 * bps + 9999i128) / 10000i128
         }
@@ -568,7 +568,7 @@ contract PageBook {
     view fn prepare(r: Route, leg: PlaceLeg, i: u32) -> Route {
         let m = load_market(leg.market)
         let budget = if m.max_levels_crossed < r.budget { m.max_levels_crossed } else { r.budget }
-        return Route(budget: budget, books: push(r.books, m), ..r)
+        return Route(budget: budget, books: r.books.append(m), ..r)
     }
     view fn prevent_cross(leg: PlaceLeg, prior: PlaceLeg, i: u32) -> PlaceLeg {
         check prior.market != leg.market || prior.is_bid == leg.is_bid ||
@@ -591,13 +591,13 @@ contract PageBook {
         return Execution(budget: w.budget, rested: rested, net: account(net, m, leg, w, rested), out: out)
     }
     fn execute_leg(r: Route, item: PlaceLeg, i: u32) -> Route {
-        let m = get(r.books, i)
+        let m = r.books[i]
         _ = fold(r.rests, item, prevent_cross)
         let leg = Leg(market: item.market, is_bid: item.is_bid, limit_tick: item.limit_tick, qty_lots: item.qty_lots,
             start_tick: item.start_tick, nonce: item.nonce, flags: item.flags)
         let x = trade(r.taker, m, leg, r.budget, r.net)
-        let rests = if x.rested { push(r.rests, item) } else { r.rests }
-        return Route(budget: x.budget, rests: rests, net: x.net, results: push(r.results, x.out), ..r)
+        let rests = if x.rested { r.rests.append(item) } else { r.rests }
+        return Route(budget: x.budget, rests: rests, net: x.net, results: r.results.append(x.out), ..r)
     }
     /// Multi-leg atomic route (architecture §8): one auth, one pause check, ONE
     /// shared level budget across all legs (clamped to every leg market's
@@ -605,7 +605,7 @@ contract PageBook {
     pub fn route(taker: Address, legs: [PlaceLeg]) -> [(bool, u64, i128)] {
         auth taker
         live()
-        check len(legs) <= 4 else TooManyLegs
+        check legs.length <= 4 else TooManyLegs
         let initial = Route(taker: taker, budget: 4294967295, books: [], rests: [],
             net: empty_net(), results: [])
         let prepared = fold(legs, initial, prepare)

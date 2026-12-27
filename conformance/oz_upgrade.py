@@ -163,7 +163,7 @@ def provenance():
 
 def destinations():
     return {HISTORICAL: MATCHED / "historical/0.1.0/reference.wasm",
-            CANONICAL: MATCHED / "reference.wasm"}
+            CANONICAL: MATCHED / "upstream.wasm"}
 
 
 def provenance_bytes():

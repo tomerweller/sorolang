@@ -101,7 +101,7 @@ fn environment_reads_are_distinct_from_storage_through_helpers() {
             _ = read sequence ?? ledger_sequence
             _ = read timestamp ?? ledger_timestamp
             _ = read network ?? network_id
-            _ = read delegates ?? len(delegated_signers())
+            _ = read delegates ?? delegated_signers().length
             _ = bounds()
         }
     }";
@@ -253,7 +253,7 @@ fn membership_tracks_authorization_in_source_order() {
     assert!(report.contains("write seen[(1 in values)]"), "{report}");
     let explicit = audit(&src.replace(
         "item(user) in items(values)",
-        "contains(items(values), item(user))",
+        "(let all = items(values); item(user) in all)",
     ));
     assert!(explicit.contains("write x after unknown"), "{explicit}");
 }

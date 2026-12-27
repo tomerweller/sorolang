@@ -86,8 +86,8 @@
         emit SpendingLimitChanged(smart_account, context_rule.id, spending_limit)
     }
     view fn amount_of(ctx: ContractContext) -> i128 {
-        check ctx.fn_name == 'transfer' && len(ctx.args) > 2 else NotAllowed
-        let raw = get(ctx.args, 2)
+        check ctx.fn_name == 'transfer' && ctx.args.length > 2 else NotAllowed
+        let raw = ctx.args[2]
         check is_i128(raw) else NotAllowed
         return raw as i128
     }
@@ -95,7 +95,7 @@
     // and stop at the first that still counts.
     view fn expiring(w: Window, i: u32) -> bool { return w.first == i }
     view fn expire(w: Window, i: u32) -> Window {
-        let entry = get(w.history, i)
+        let entry = w.history[i]
         return if entry.ledger_sequence <= w.cutoff {
             Window(first: i + 1, total: w.total - entry.amount, ..w)
         } else { w }
@@ -105,12 +105,12 @@
         let cutoff = if now > data.period_ledgers { now - data.period_ledgers } else { 0 }
         let history = data.spending_history
         let start = Window(history: history, cutoff: cutoff, first: 0, total: data.cached_total_spent)
-        let w = repeat_while(len(history), start, expiring, expire)
+        let w = repeat_while(history.length, start, expiring, expire)
         let total = w.total + amount
         check total <= data.spending_limit else SpendingLimitExceeded
-        check len(history) - w.first < 815 else HistoryCapacityExceeded
-        let kept = if w.first == 0 { history } else { slice(history, w.first, len(history)) }
-        let next = push(kept, SpendingEntry(amount: amount, ledger_sequence: now))
+        check history.length - w.first < 815 else HistoryCapacityExceeded
+        let kept = if w.first == 0 { history } else { slice(history, w.first, history.length) }
+        let next = kept.append(SpendingEntry(amount: amount, ledger_sequence: now))
         write limits[account, id] = SpendingLimitData(spending_history: next, cached_total_spent: total, ..data)
         emit SpendingLimitEnforced(account, context, id, amount, total)
     }

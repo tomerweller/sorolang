@@ -35,7 +35,7 @@ Next: [store a tally per address and test authorization](/tallies/), or deploy t
 
 ## Deploy to testnet
 
-Install the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) and check the network protocol before deployment. Soro targets protocol 30 by default. For a protocol 28 host, rebuild with `soro build demo/main.soro --protocol 28`. See [build targets](/cli/#build).
+Install the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) and check the network protocol before deployment. Soro [builds](/cli/#build) only for protocol 30.
 
 Create a funded testnet identity and deploy the counter:
 

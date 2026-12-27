@@ -2,32 +2,18 @@
 //! Check the returned address against physical entries, not just equal snapshots.
 use super::*;
 
-// Component minima over the three pinned SDK inventories with the original
-// protocol-20 pair fixture (SHA-256 2416a0dd9033fdeef41356386ad07b69a26b7ac4d1583ec433a7291315adfd35).
-// A larger fixture increases rent on BOTH hosts and can hide a regression.
-const CREATE_PAIR_LIMIT: [i64; 16] = [
-    1_555_041,
-    1_620_878,
-    0,
-    9,
-    4,
-    0,
-    1120,
-    300,
-    156_656_608_785,
-    4,
-    0,
-    0,
-    1_510_992_591,
-    1_510_972_827,
-    0,
-    125_914_402,
-];
+// Growing the shared pair increases rent on both hosts. Use the same frozen
+// SDK 30 minima whose digest the independent journal reader verifies.
+fn create_pair_limit() -> [i64; 16] {
+    let limits: std::collections::BTreeMap<String, [i64; 16]> =
+        serde_json::from_str(include_str!("../../../conformance/soroswap-limits.json")).unwrap();
+    limits[r#"PAIRED soroswap_factory "create pair in reverse order" #2 create_pair"#]
+}
 
-fn pair_hash(root: &Path, protocol: u32) -> Hash {
+fn pair_hash(root: &Path) -> Hash {
     let source = std::fs::read_to_string(root.join("pair.soro")).unwrap();
     let contract = syntax::parse(&source, root).unwrap();
-    Hash(Sha256::digest(compile_contract(contract, protocol).unwrap().wasm).into())
+    Hash(Sha256::digest(compile_contract(contract).unwrap().wasm).into())
 }
 
 fn child_key(call: &Call) -> Result<LedgerKey> {
@@ -68,25 +54,18 @@ fn child(call: &Call, pair: &Hash) -> Result<(u32, u32)> {
     Ok((*instance_ttl, *code_ttl))
 }
 
-pub(super) fn check(
-    root: &Path,
-    protocol: u32,
-    name: &str,
-    a: &[Call],
-    b: &[Call],
-    rows: &mut [Row],
-) {
+pub(super) fn check(root: &Path, name: &str, a: &[Call], b: &[Call], rows: &mut [Row]) {
     let mut created = 0;
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
         if x.name != "create_pair" || !x.success {
             continue;
         }
-        let pair = pair_hash(root, protocol);
+        let pair = pair_hash(root);
         let expiry = child(x, &pair).unwrap();
         assert_eq!(child(y, &pair).unwrap(), expiry);
         if name.contains("create pair in reverse order") {
             let measured = costs(x.resources.as_ref().expect("unmetered create_pair"));
-            for (i, (actual, limit)) in measured.into_iter().zip(CREATE_PAIR_LIMIT).enumerate() {
+            for (i, (actual, limit)) in measured.into_iter().zip(create_pair_limit()).enumerate() {
                 assert!(
                     actual <= limit,
                     "create_pair metric {i}: {actual} exceeds frozen {limit}"
@@ -123,13 +102,13 @@ fn factory_rejects_wrong_pair_and_independent_expiry_changes() {
         .find(|t| t.name.contains("create pair in reverse order"))
         .unwrap()
         .checks;
-    let p = compile_contract(suite.contract, 20).unwrap();
-    let mut call = measure(&p.wasm, &root, 20, "soroswap_factory", &p.schema, checks)
+    let p = compile_contract(suite.contract).unwrap();
+    let mut call = measure(&p.wasm, &root, "soroswap_factory", &p.schema, checks)
         .unwrap()
         .into_iter()
         .find(|c| c.success && c.name == "create_pair")
         .unwrap();
-    let pair = pair_hash(&root, 20);
+    let pair = pair_hash(&root);
     let (instance, code) = child(&call, &pair).unwrap();
     let key = child_key(&call).unwrap();
     let original = call.storage[&key].clone();

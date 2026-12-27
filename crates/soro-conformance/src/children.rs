@@ -73,7 +73,6 @@ struct Pair {
     sdk: Vec<u8>,
     left: Hash,
     right: Hash,
-    protocol: u32,
 }
 
 impl Pair {
@@ -87,18 +86,22 @@ impl Pair {
         )))
         .map_err(err)?;
         let protocol = wasm_protocol(&sdk)?;
+        if protocol != 30 {
+            return Err(format!("{case}: expected SDK protocol 30, got {protocol}"));
+        }
         let src = std::fs::read_to_string(path).map_err(err)?;
         let root = path.parent().unwrap();
         let program = syntax::parse(&src, root)
-            .and_then(|contract| compile_contract(contract, protocol))
+            .and_then(compile_contract)
             .map_err(|(at, msg)| format_error(&src, at, msg))?;
         let left = Hash(Sha256::digest(&program.wasm).into());
         let right = Hash(Sha256::digest(&sdk).into());
-        if left == right || wasm_protocol(&program.wasm)? != protocol {
+        if left == right || wasm_protocol(&program.wasm)? != 30 {
             return Err(format!("invalid implementation pair: {case}"));
         }
-        println!("ROLE {role} protocol={protocol} {left} {right}");
-        if let Err(e) = abi::check(case, &program, &sdk, &abi::sha256(&sdk), root, protocol) {
+        println!("ROLE {role} protocol=30 sdk_protocol={protocol} {left} {right}");
+        let original = upstream_wasm(case, "reference", &sdk);
+        if let Err(e) = abi::check_references(case, &program, &original, &sdk, root, "reference") {
             gaps.push(format!("{role}: {e}"));
         }
         Ok(Self {
@@ -107,7 +110,6 @@ impl Pair {
             sdk,
             left,
             right,
-            protocol,
         })
     }
 
@@ -165,6 +167,13 @@ pub(super) fn deep_auth(
 }
 
 impl Graph {
+    fn use_upstream(&mut self) {
+        for pair in std::iter::once(&mut self.root).chain(self.dependencies.values_mut()) {
+            pair.sdk = upstream_wasm(&pair.case, "reference", &pair.sdk);
+            pair.right = Hash(Sha256::digest(&pair.sdk).into());
+        }
+    }
+
     // Resolve each nested frame against the compared ledger, not the role of
     // the enclosing operation. Migration runs after v1 installs v2.
     fn nested_role<'a>(
@@ -227,12 +236,7 @@ impl Graph {
             .iter()
             .map(|(&path, pair)| (path, pair.bytes(sdk)))
             .collect();
-        let mut t = Test::new(
-            self.root.bytes(sdk),
-            &self.root.program.schema,
-            root,
-            self.root.protocol,
-        )?;
+        let mut t = Test::new(self.root.bytes(sdk), &self.root.program.schema, root)?;
         t.paired_children = Some(&bindings);
         t.h.enable_debug().map_err(err)?;
         for check in checks {
@@ -477,10 +481,10 @@ fn graph_shadow_failure_is_not_a_contract_failure() {
     let root = Path::new(".");
     let contract =
         syntax::parse("contract Graph { pub fn ping() -> u32 { return 1 } }", root).unwrap();
-    let p = compile_contract(contract, 30).unwrap();
+    let p = compile_contract(contract).unwrap();
     let bindings = BTreeMap::new();
     for mode in [CallMode::Normal, CallMode::Try, CallMode::ExpectFail] {
-        let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+        let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
         t.paired_children = Some(&bindings);
         t.h.enable_debug().unwrap();
         let id = t.current.clone();
@@ -511,7 +515,7 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
     let pair = |file: &str, case: &str| {
         let src = std::fs::read_to_string(root.join(file)).unwrap();
         let contract = syntax::parse(&src, &root).unwrap();
-        let program = compile_contract(contract, 30).unwrap();
+        let program = compile_contract(contract).unwrap();
         let left = Hash(Sha256::digest(&program.wasm).into());
         Pair {
             case: case.into(),
@@ -520,7 +524,6 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
             // No reference is executed by this Soro-side negative control.
             sdk: vec![],
             right: Hash([7; 32]),
-            protocol: 30,
         }
     };
     let graph = Graph {
@@ -606,7 +609,7 @@ fn paired_child_roles() {
             let path = repo_path("examples").join(fields.next().unwrap());
             let root = path.parent().unwrap();
             let suite = read_suite(&path).unwrap().parse(root).unwrap();
-            let graph = Graph {
+            let mut load = || Graph {
                 root: Pair::load(case, &path, &mut gaps).unwrap(),
                 dependencies: edges(case)
                     .iter()
@@ -618,6 +621,12 @@ fn paired_child_roles() {
                     })
                     .collect(),
             };
+            let graph = load();
+            let original = (upstream_protocol(case) != 30).then(|| {
+                let mut original = load();
+                original.use_upstream();
+                original
+            });
             let start = total;
             for test in suite.tests {
                 let name = &test.name;
@@ -634,6 +643,11 @@ fn paired_child_roles() {
                 let b = graph
                     .run(root, &test.checks, true)
                     .unwrap_or_else(|e| panic!("{name} SDK: {e}"));
+                if let Some(original) = &original {
+                    let upstream = original.run(root, &test.checks, true).unwrap();
+                    let rebuilt = graph.run(root, &test.checks, true).unwrap();
+                    check_graph_rebuild(name, original, upstream, &graph, rebuilt);
+                }
                 total += compare_graph(&graph, name, a, b, &mut gaps);
             }
             assert!(total > start, "{case}: no measured calls");
@@ -642,6 +656,28 @@ fn paired_child_roles() {
     println!("Measured {total} graph calls");
     assert!(total > 0);
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+}
+
+fn check_graph_rebuild(name: &str, original: &Graph, mut a: Trace, rebuilt: &Graph, mut b: Trace) {
+    assert_eq!(a.mocks, b.mocks, "{name}");
+    assert_eq!(a.calls.len(), b.calls.len(), "{name}");
+    for (i, (x, y)) in a.calls.iter_mut().zip(&mut b.calls).enumerate() {
+        let role = original.normalize(x, true, &a.mocks).unwrap();
+        assert_eq!(rebuilt.normalize(y, true, &b.mocks).unwrap(), role);
+        assert_effects(&role, name, i, x, y);
+        check_nested(name, i, x, y);
+    }
+}
+
+fn check_nested(name: &str, i: usize, x: &Call, y: &Call) {
+    assert_eq!(x.nested.len(), y.nested.len(), "{name} #{i} nested count");
+    for (j, (l, r)) in x.nested.iter().zip(&y.nested).enumerate() {
+        assert_eq!(
+            (&l.identity, l.depth, &l.caller, l.failed, &l.data),
+            (&r.identity, r.depth, &r.caller, r.failed, &r.data),
+            "{name} #{i}.{j}"
+        );
+    }
 }
 
 fn compare_graph(
@@ -664,17 +700,10 @@ fn compare_graph(
             "{name} #{i}"
         );
         assert_effects(&role, name, i, x, y);
-        assert_eq!(x.nested.len(), y.nested.len(), "{name} #{i} nested count");
+        check_nested(name, i, x, y);
         for (j, (l, r)) in x.nested.iter().zip(&y.nested).enumerate() {
-            assert_eq!(
-                (&l.identity, l.depth, &l.caller, l.failed),
-                (&r.identity, r.depth, &r.caller, r.failed),
-                "{name} #{i}.{j}"
-            );
             let child = graph.nested_role(&role, x, l, &a.mocks).unwrap();
             let left = l.data.to_xdr(Limits::none()).unwrap();
-            let right = r.data.to_xdr(Limits::none()).unwrap();
-            assert_eq!(left, right, "{name} #{i}.{j} nested fn_call data");
             let row = format!(
                 "NESTED {child} {name} #{i}.{j} depth={} ({}, {}) args={} {:?} {:?}",
                 l.depth,

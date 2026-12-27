@@ -19,13 +19,13 @@ test "sum" { assert sum(4) == 7 }
 
 `[T]` stores a sequence of like-typed elements. Indices start at zero. `[1, 2]` infers `[u32]`; write `let ids: [u32] = []` for an empty vector. Nested types such as `[[u32]]` are supported.
 
-`[1, 2] ++ [3]` joins two vectors without flattening nested elements. Use `items.length`, `items[i]` and `item in items` for length, indexing and membership. `items.with(i, x)` replaces an element in a copy. Bytes support the same indexing, replacement and concatenation syntax.
+`[1, 2] ++ [3]` joins two vectors without flattening nested elements. Use `items.length`, `items[i]` and `item in items` for length, indexing and membership. `items.append(x)` adds an element to a copy and `items.with(i, x)` replaces one. Bytes support the same indexing, replacement and concatenation syntax.
 
 `[K: V]` holds typed keys and values. Both can be named types, including a union key. `Unit` is not a valid map key or value. `let scores: [Symbol: u32] = [:]` starts empty. `scores.with('bob', 3)` returns an updated map. To persist changes, use `write slot = scores.with('bob', 3)`. For per-key ledger lifetimes use [indexed storage](/language/storage/) instead.
 
 Invalid sequence indices trap. Use `key in scores` to check map membership. `scores[key] ?? fallback` evaluates the fallback only for a missing key. A map literal accepts up to 48 pairs; later pairs replace earlier values for the same key.
 
-Membership evaluates each operand once, from left to right. In `item() in collection()`, `collection()` sees any writes made by `item()`. If `item()` fails, `collection()` never runs. The calls `contains(collection(), item())` and `index_of(items(), item())` evaluate the collection first.
+Membership evaluates each operand once, from left to right. In `item() in collection()`, `collection()` sees any writes made by `item()`. If `item()` fails, `collection()` never runs. To evaluate the collection first, bind it: `(let all = collection(); item() in all)`. The call `index_of(items(), item())` also evaluates the collection first.
 
 ## Options and tuples
 

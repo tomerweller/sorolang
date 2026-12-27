@@ -9,7 +9,7 @@ contract Beam {
     // Requests often follow the listing order. Try the feed after the last
     // match before scanning, unless the scan is short anyway.
     view fn feed_after(all: [Asset], asset: Asset, next: u32) -> u32 {
-        let guess = next > 3 && next < 256 && next < len(all) && get(all,next) == asset
+        let guess = next > 3 && next < 256 && next < all.length && all[next] == asset
         return if guess { next } else { index_of(all,asset) ?? UNKNOWN_ASSET }
     }
     // Once a guess fails, `next` moves past every feed and later assets are
@@ -21,53 +21,53 @@ contract Beam {
         let next = if id >= 256 || q.next == SCAN { q.next } else { if q.next > 3 && id != q.next { SCAN } else { id+1 } }
         let value = if id < 256 { (q.entries[id] ?? 0u64)/1000u64 } else { if id == BASE_ASSET { 32503680000u64 } else { 0u64 } }
         // Batch appends so long queries don't copy the whole result per feed.
-        let chunk = push(q.chunk,value)
+        let chunk = q.chunk.append(value)
         return if i%24 == 23 {
-            Query(result: concat(q.result,chunk),chunk: [],next: next, ..q)
+            Query(result: q.result ++ chunk,chunk: [],next: next, ..q)
         } else { Query(chunk: chunk,next: next, ..q) }
     }
     pub view fn tracked_until(consumer: Address, assets: [Asset]) -> [u64] {
         let empty: [u64] = []
         let q = fold(assets,Query(entries: subscriptions(consumer),result: empty,feeds: assets(),denom: base(),chunk: empty,next: 0),until)
-        return concat(q.result,q.chunk)
+        return q.result ++ q.chunk
     }
     local struct Request { feeds: [Asset], denom: Asset, ids: [u32], next: u32 }
     view fn validate(r: Request, asset: Asset, i: u32) -> Request {
         let id = if asset == r.denom { BASE_ASSET } else { feed_after(r.feeds,asset,r.next) }
         // Every earlier id is below next, or is the base asset's.
         let ahead = id >= r.next && id != BASE_ASSET
-        check id != UNKNOWN_ASSET && (ahead || !contains(r.ids,id)) else InvalidRequest
-        return Request(ids: push(r.ids,id),next: if ahead { id+1 } else { r.next }, ..r)
+        check id != UNKNOWN_ASSET && (ahead || !(id in r.ids)) else InvalidRequest
+        return Request(ids: r.ids.append(id),next: if ahead { id+1 } else { r.next }, ..r)
     }
     local struct Access { entries: [u32: u64], horizon: u64, original: [u32: u64], time: i128 }
     view fn prune(a: Access, id: u32, i: u32) -> Access {
         let t = a.original[id] ?? 0u64
-        return if wide(t) < a.time { a } else {
-            Access(entries: put(a.entries,id,t),horizon: if t > a.horizon { t } else { a.horizon }, ..a)
+        return if t as i128 < a.time { a } else {
+            Access(entries: a.entries.with(id, t),horizon: if t > a.horizon { t } else { a.horizon }, ..a)
         }
     }
     local struct Purchase { state: Access, duration: i128, expiry: [u64], tracked: [Asset: u64], result: [u64], ids: [u32] }
     view fn buy(p: Purchase, asset: Asset, i: u32) -> Purchase {
-        let id = get(p.ids,i)
-        if id == BASE_ASSET { return Purchase(result: push(p.result,32503680000u64), ..p) }
+        let id = p.ids[i]
+        if id == BASE_ASSET { return Purchase(result: p.result.append(32503680000u64), ..p) }
         let state = p.state
-        let current = wide(state.entries[id] ?? 0u64)
-        let end = as_u64((if current > state.time { current } else { state.time })+p.duration)
-        let expiry = if get(p.expiry,id) < end { vec_set(p.expiry,id,end) } else { p.expiry }
+        let current = (state.entries[id] ?? 0u64) as i128
+        let end = ((if current > state.time { current } else { state.time })+p.duration) as u64
+        let expiry = if p.expiry[id] < end { p.expiry.with(id, end) } else { p.expiry }
         let until = end/1000u64
-        let a = Access(entries: put(state.entries,id,end),horizon: if end > state.horizon { end } else { state.horizon }, ..state)
-        return Purchase(state: a,expiry: expiry,tracked: put(p.tracked,asset,until),result: push(p.result,until), ..p)
+        let a = Access(entries: state.entries.with(id, end),horizon: if end > state.horizon { end } else { state.horizon }, ..state)
+        return Purchase(state: a,expiry: expiry,tracked: p.tracked.with(asset, until),result: p.result.append(until), ..p)
     }
     struct TrackEvent { sponsor: Address, amount: i128, assets: [Asset: u64] }
     pub fn track(sponsor: Address, consumer: Address, assets: [Asset], amount: i128) -> [u64] {
         auth sponsor
-        check len(assets) > 0 else InvalidRequest
+        check assets.length > 0 else InvalidRequest
         check amount > 0i128 else InvalidAmount
         let f = cost()
-        let duration = amount/wide(len(assets))*86400000i128/get(f,1)/1000i128*1000i128
+        let duration = amount/assets.length as i128 * 86400000i128/f[1]/1000i128*1000i128
         check duration > 0i128 && duration <= 18446744073709551615i128 else InvalidAmount
         let request = fold(assets,Request(feeds: assets(),denom: base(),ids: [],next: 0),validate)
-        call Token(get(f,0)).burn(sponsor,amount)
+        call Token(f[0]).burn(sponsor,amount)
         let entries = subscriptions(consumer)
         let state = fold(keys(entries),Access(entries: [:],horizon: 0u64,original: entries,time: now()),prune)
         let start = Purchase(state: state,duration: duration,expiry: read ends else trap,tracked: [:],result: [],ids: request.ids)
@@ -75,10 +75,10 @@ contract Beam {
         if request.next > 0 {
             if p.expiry != start.expiry { write ends = p.expiry }
             write access[consumer] = p.state.entries
-            let target = (wide(p.state.horizon)-p.state.time)/5000i128
+            let target = (p.state.horizon as i128 - p.state.time)/5000i128
             // Cover the last access, at least 30 days. The host shortens an
             // extension past the network's maximum, so only fit the u32 here.
-            let ttl = if target < 518400i128 { 518400 } else { if target > 2147483647i128 { 2147483647 } else { as_u32(target) } }
+            let ttl = if target < 518400i128 { 518400 } else { if target > 2147483647i128 { 2147483647 } else { target as u32 } }
             extend access[consumer] to ttl threshold ttl
         }
         emit(topics: ['REFLECTOR','track',consumer],data: TrackEvent(sponsor: sponsor,amount: amount,assets: p.tracked))
@@ -86,7 +86,7 @@ contract Beam {
     }
     view fn subscribed(caller: Address, id: u32) -> bool {
         return match read access[caller] {
-            Some(entries) => wide(entries[id] ?? 0u64) >= now(),
+            Some(entries) => (entries[id] ?? 0u64) as i128 >= now(),
             None => false
         }
     }

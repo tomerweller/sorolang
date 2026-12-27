@@ -18,7 +18,7 @@ contract LiquidityPoolPlane {
         let stored = read data[pool]
         if is_some(stored) { extend data[pool] to 3110400 threshold 2592000 }
         let row = stored ?? PoolPlane(pool_type: 'standard', init_args: [30u128], reserves: [0u128, 0u128])
-        return push(rows, (row.pool_type, row.init_args, row.reserves))
+        return rows.append((row.pool_type, row.init_args, row.reserves))
     }
     pub fn get(pools: [Address]) -> [(Symbol,[u128],[u128])] {
         return fold(pools, [], collect)

@@ -211,11 +211,11 @@ contract SoroswapFactory {
     pub fn create_pair(token_a: Address, token_b: Address) -> Address throws FactoryError {
         let key = sorted(token_a, token_b)
         check !exists pairs[key] else FactoryError.CreatePairAlreadyExists
-        let a = get(key, 0)
-        let b = get(key, 1)
+        let a = key[0]
+        let b = key[1]
         let hash = read code else FactoryError.NotInitialized
         extend code to PAIR_TTL threshold PAIR_THRESHOLD
-        let pair = host::deploy(hash, sha256(concat(interop::to_xdr(a), interop::to_xdr(b))), [] as [Any])
+        let pair = host::deploy(hash, sha256(interop::to_xdr(a) ++ interop::to_xdr(b)), [] as [Any])
         call PairContract(pair).initialize(self, a, b)
         let n = read count else FactoryError.NotInitialized
         write pairs[key] = pair

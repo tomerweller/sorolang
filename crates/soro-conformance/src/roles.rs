@@ -8,10 +8,11 @@ const SOURCE: &str = "../../../packages/openzeppelin/votes.soro";
 pub(super) struct Package {
     pub soro: Program,
     pub sdk: Vec<u8>,
+    pub upstream: Vec<u8>,
 }
 
 impl Package {
-    pub fn load(case: &str, root: &Path, protocol: u32, gaps: &mut Vec<String>) -> Option<Self> {
+    pub fn load(case: &str, root: &Path, gaps: &mut Vec<String>) -> Option<Self> {
         if case != "examples/fungible-votes" {
             return None;
         }
@@ -22,18 +23,23 @@ impl Package {
         let path = root.join(SOURCE);
         let src = std::fs::read_to_string(&path).unwrap();
         let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
-        let soro = compile_contract(contract, protocol).unwrap();
-        assert_eq!(wasm_protocol(&sdk), Ok(protocol));
-        assert_eq!(wasm_protocol(&soro.wasm), Ok(protocol));
-        let hash = abi::sha256(&sdk);
+        let soro = compile_contract(contract).unwrap();
+        let upstream = upstream_wasm(VOTES, "reference", &sdk);
+        assert_eq!(wasm_protocol(&soro.wasm), Ok(30));
         assert_eq!(
-            hash,
+            abi::sha256(&upstream),
             include_str!("../../../conformance/votes.sha256").trim()
         );
-        if let Err(message) = abi::check(VOTES, &soro, &sdk, &hash, root, protocol) {
+        if let Err(message) =
+            abi::check_references(VOTES, &soro, &upstream, &sdk, root, "reference")
+        {
             gaps.push(format!("{VOTES}: {message}"));
         }
-        Some(Self { soro, sdk })
+        Some(Self {
+            soro,
+            sdk,
+            upstream,
+        })
     }
 
     pub fn applies(&self, name: &str) -> bool {

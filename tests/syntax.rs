@@ -548,48 +548,135 @@ fn expected_types_reach_match_arms_bindings_and_required_values() {
 }
 
 #[test]
-fn named_and_operator_forms_share_conversion_and_concat_rules() {
+fn operations_have_one_spelling_and_leave_other_names_free() {
     let contract = |ty: &str, result: &str, body: &str| {
         format!("contract Forms {{ pub view fn f(x: {ty}) -> {result} {{ return {body} }} }}")
     };
-    for (ty, result, named, operator) in [
-        ("u32", "i128", "wide(x)", "x as i128"),
-        ("i32", "i128", "wide(x)", "x as i128"),
-        ("u64", "i128", "wide(x)", "x as i128"),
-        ("i64", "i128", "wide(x)", "x as i128"),
-        ("i128", "u128", "as_u128(x)", "x as u128"),
-        ("u128", "u256", "as_u256(x)", "x as u256"),
-        ("i256", "i128", "narrow_i128(x)", "x as i128"),
-        ("u32", "u256", "as_u256(as_u128(wide(x)))", "x as u256"),
-        ("[u64]", "[u64]", "concat(x, [1])", "x ++ [1]"),
-        ("Bytes", "Bytes", "concat(x, x)", "x ++ x"),
+    for (name, ty, result, removed, current) in [
+        ("wide", "u32", "i128", "wide(x)", "x as i128"),
+        ("as_u32", "i128", "u32", "as_u32(x)", "x as u32"),
+        ("as_i32", "i128", "i32", "as_i32(x)", "x as i32"),
+        ("as_u64", "i128", "u64", "as_u64(x)", "x as u64"),
+        ("as_i64", "i128", "i64", "as_i64(x)", "x as i64"),
+        ("as_u128", "i128", "u128", "as_u128(x)", "x as u128"),
+        ("as_i128", "u128", "i128", "as_i128(x)", "x as i128"),
+        ("as_u256", "u128", "u256", "as_u256(x)", "x as u256"),
+        ("as_i256", "i128", "i256", "as_i256(x)", "x as i256"),
+        ("narrow_u128", "u256", "u128", "narrow_u128(x)", "x as u128"),
+        ("narrow_i128", "i256", "i128", "narrow_i128(x)", "x as i128"),
+        ("concat", "[u64]", "[u64]", "concat(x, [1])", "x ++ [1]"),
+        ("push", "[u64]", "[u64]", "push(x, 1)", "x.append(1)"),
+        (
+            "vec_set",
+            "[u64]",
+            "[u64]",
+            "vec_set(x, 0, 1)",
+            "x.with(0, 1)",
+        ),
+        (
+            "put",
+            "[u32: u64]",
+            "[u32: u64]",
+            "put(x, 0, 1)",
+            "x.with(0, 1)",
+        ),
+        (
+            "set_byte",
+            "Bytes",
+            "Bytes",
+            "set_byte(x, 0, 1)",
+            "x.with(0, 1)",
+        ),
+        ("byte_at", "Bytes", "u32", "byte_at(x, 0)", "x[0]"),
+        ("get", "[u64]", "u64", "get(x, 0)", "x[0]"),
+        ("get", "[u32: u64]", "u64", "get(x, 0) ?? 1", "x[0] ?? 1"),
+        ("len", "[u64]", "u32", "len(x)", "x.length"),
+        ("contains", "[u64]", "bool", "contains(x, 1)", "1 in x"),
     ] {
-        let (named, operator) = (contract(ty, result, named), contract(ty, result, operator));
-        assert_eq!(
-            compile(&named).unwrap(),
-            compile(&operator).unwrap(),
-            "{operator}"
-        );
-        assert_eq!(
-            soro::analyze(&named).unwrap(),
-            soro::analyze(&operator).unwrap(),
-            "{operator}"
-        );
+        compile(&contract(ty, result, current)).unwrap();
+        let error = compile(&contract(ty, result, removed)).unwrap_err();
+        let expected = format!("unknown function `{name}`");
+        assert!(error.contains(&expected), "{removed}: {error}");
     }
-    for body in ["concat(x, x)", "x ++ x"] {
+
+    // A helper with one of these names never changes what syntax means.
+    let source = r#"contract Names {
+        view fn get(v: [u32], i: u32) -> u32 { return 100 + v[i] }
+        view fn len(v: [u32]) -> u32 { return 100 + v.length }
+        view fn wide(n: u32) -> i128 { return 100i128 + n as i128 }
+        view fn contains(v: [u32], n: u32) -> bool { return !(n in v) }
+        pub view fn helpers(v: [u32]) -> (u32, u32, i128, bool) {
+            return (get(v, 0), len(v), wide(v[0]), contains(v, 3))
+        }
+        pub view fn syntax(v: [u32]) -> (u32, u32, i128, bool) {
+            return (v[0], v.length, v[0] as i128, 3 in v)
+        }
+    }
+    test "names" {
+        assert helpers([3, 4]) == (103, 102, 103i128, false)
+        assert syntax([3, 4]) == (3, 2, 3i128, true)
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+
+    for body in ["x ++ x", "x ++ [1]"] {
         assert!(
             compile(&contract("u32", "u32", body))
                 .unwrap_err()
-                .contains("concat expects bytes or vectors")
+                .contains("`++` expects bytes or vectors")
         );
     }
-    for ty in ["bool", "u128", "i128", "u256", "i256"] {
-        assert!(
-            compile(&contract(ty, "i128", "wide(x)"))
-                .unwrap_err()
-                .contains("wide expects a 32-bit or 64-bit integer"),
-            "{ty}"
-        );
+    assert!(
+        compile(&contract("[u32]", "u32", "x[0u64]"))
+            .unwrap_err()
+            .contains("expected a u32 index")
+    );
+    assert!(compile(&contract("bool", "i128", "x as i128")).is_err());
+}
+
+#[test]
+fn cast_operands_bind_before_arithmetic_and_keep_their_width() {
+    let source = r#"contract Casts {
+        pub view fn scaled(n: u32, x: i128) -> i128 { return x - n as i128 * 2i128 }
+        pub view fn negated(n: i32) -> i128 { return -n as i128 }
+        pub view fn chained(n: i128) -> u32 { return n as u128 as i128 as u32 }
+        pub view fn summed(n: u32) -> i128 { return (n + 1) as i128 }
+    }
+    test "casts" {
+        assert scaled(3, 10i128) == 4i128
+        assert negated(-2147483648i32) == 2147483648i128
+        assert chained(7i128) == 7
+        assert fails(chained(-1i128)) != unit
+        assert fails(summed(4294967295)) != unit
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn test_expressions_index_and_measure_like_contract_code() {
+    let source = r#"contract Values { pub view fn noop() {} }
+    test "values" {
+        noop()
+        let rows = [5, 6]
+        let scores = ['a': 7, 'b': unit]
+        assert rows[1] == 6 && rows.length == 2
+        assert hex("0a0b")[1] == 11 && hex("0a0b").length == 2
+        assert scores['a'] == 7 && scores.length == 2
+        assert scores['missing'] == unit
+        assert (scores['missing'] ?? 9) == 9
+        assert (scores['b'] ?? 9) == unit
+        assert ([unit][0] ?? 9) == 9
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+    for (bad, message) in [
+        ("rows[2] == 6", "index out of range"),
+        ("hex(\"0a\")[1] == 6", "byte index out of bounds"),
+        ("rows['a'] == 6", "invalid collection index"),
+        ("len(rows) == 2", "len"),
+        ("get(rows, 1) == 6", "get"),
+        ("env::len(rows) == 2", "unknown test helper `env::len`"),
+    ] {
+        let error = run_tests(&source.replace("rows[1] == 6", bad)).unwrap_err();
+        assert!(error.contains(message), "{bad}: {error}");
     }
 }
 
@@ -740,7 +827,7 @@ fn typed_scenarios_preserve_exact_observations_and_mock_order() {
             write counts[owner]=next
             emit Added(owner,next,none)
         }
-        pub view fn len() -> u32 { return 7 }
+        pub view fn unordered() -> u32 { return 7 }
     }
     test "storage, authorization and events" {
         let user=address(2)
@@ -754,7 +841,7 @@ fn typed_scenarios_preserve_exact_observations_and_mock_order() {
         assert counts[user] == 7u64
         assert add(user,0u64) fails Empty
         assert try add(user,0u64) == error(Empty)
-        assert len() == 7 && env::len([3,4]) == 2
+        assert unordered() == 7 && env::unordered([4,3]) == [3,4]
         mock call Feed(user).quote(7) => 4
         assert call Feed(user).quote(7) == 4
     }"#;
@@ -904,10 +991,10 @@ fn syntax_errors_are_not_silent_reinterpretations() {
 
 #[test]
 fn fixture_order_and_helper_names_are_explicit() {
-    let src = r#"contract C { pub fn len() -> u32 { return 2 } }
-        fixture other { pub fn len() -> u32 { return 5 } }
-        test "override" with other { assert len() == 5 }
-        test "regular" { assert len() == env::len([4, 5]) }"#;
+    let src = r#"contract C { pub fn unordered() -> [u32] { return [4, 5] } }
+        fixture other { pub fn unordered() -> [u32] { return [5] } }
+        test "override" with other { assert unordered() == [5] }
+        test "regular" { assert unordered() == env::unordered([5, 4]) }"#;
     assert_eq!(run_tests(src).unwrap(), 2);
     assert!(run_tests(&src.replace("with other", "with missing")).is_err());
 }
@@ -923,8 +1010,8 @@ fn malformed_constructors_and_capture_are_rejected() {
         "contract C { errors { trap = 4 } pub fn bad() {} }",
         "contract C { fn v() {} pub fn bad() { _ = (v(),) } }",
         "contract C { const LIMIT = 9; pub fn bad(n:u32?) -> u32 { return match n { Some(LIMIT) => LIMIT, None => 0 } } }",
-        "contract C { fn len(x:Bytes)->u32 { return 4 } pub fn bad(x:Bytes)->u32 { return len(x) } }",
-        "contract C { fn get(m:[u32:u32], i:u32)->u32? { return none } pub fn bad(m:[u32:u32])->u32 { return get(m, 1) ?? 0 } }",
+        "contract C { fn reverse(x:Bytes)->Bytes { return x } pub fn bad(x:Bytes)->Bytes { return reverse(x) } }",
+        "contract C { fn index_of(v:[u32], i:u32)->u32? { return none } pub fn bad(v:[u32])->u32 { return index_of(v, 1) ?? 0 } }",
         "contract C { group mint { mint } pub fn mint() {} }",
     ] {
         assert!(compile(source).is_err(), "{source}");
@@ -1031,7 +1118,7 @@ fn test_annotations_check_record_fields_and_union_payloads() {
     }
     test "typed observations" {
         let rows: [Change] = [Change.Set(Row(amount: 7i128)), Change.Clear]
-        assert env::len(rows) == 2
+        assert rows.length == 2
     }"#;
     soro::run_tests(source).unwrap();
     assert!(
