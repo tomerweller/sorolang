@@ -328,14 +328,14 @@ test "pagebook::depth::full_queue_and_generation_isolation" {
         16u64, 17u64, 18u64, 19u64, 20u64, 21u64, 22u64, 23u64, 24u64, 25u64, 26u64, 27u64, 28u64, 29u64, 30u64, 31u64,
         32u64, 33u64, 34u64, 35u64, 36u64, 37u64, 38u64, 39u64, 40u64, 41u64, 42u64, 43u64, 44u64, 45u64, 46u64, 47u64,
         48u64, 49u64, 50u64, 51u64, 52u64, 53u64, 54u64, 55u64, 56u64, 57u64, 58u64, 59u64, 60u64, 61u64, 62u64, 63u64]
-    for i in 64 { _ = place(maker, 0, false, 10, 2u64, 10, get(nonces, i), f) }
+    for i in 64 { _ = place(maker, 0, false, 10, 2u64, 10, nonces[i], f) }
     assert place(maker, 0, false, 10, 2u64, 10, 64u64, f) fails LevelFull
     _ = settle(maker, 0, 40u64)
     assert place(maker, 0, false, 10, 2u64, 10, 64u64, f) fails LevelFull
     set_market_caps(0, 32, 0, 1u64, 1000u64, 128)
     let second = address(5)
     invoke_at(base, 'mint', second, 128i128)
-    for i in 64 { _ = place(second, 0, false, 10, 2u64, 10, get(nonces, i), f) }
+    for i in 64 { _ = place(second, 0, false, 10, 2u64, 10, nonces[i], f) }
     assert place(taker, 0, true, 10, 253u64, 10, 1u64, f) == (false, 253u64, 2530i128)
     assert level(0, false, 10) == LevelInfo(generation: 0, head_seq: 127, depth: 128, open_lots: 1u64)
     assert place(taker, 0, true, 10, 1u64, 10, 1u64, f) == (false, 1u64, 10i128)

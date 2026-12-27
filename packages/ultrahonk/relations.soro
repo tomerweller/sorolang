@@ -9,46 +9,46 @@ view fn range_term(x: u256) -> u256 {
     return bn_fr_mul(bn_fr_mul(bn_fr_mul(x, bn_fr_sub(x, 1u256)), bn_fr_sub(x, 2u256)), bn_fr_sub(x, 3u256))
 }
 view fn relations(p: [u256], a: [u256], eta: u256, eta2: u256, eta3: u256, beta: u256, gamma: u256, delta: u256, domain: u256) -> u256 {
-    let qm = get(p, 0)
-    let qc = get(p, 1)
-    let ql = get(p, 2)
-    let qr = get(p, 3)
-    let qo = get(p, 4)
-    let q4 = get(p, 5)
-    let qlookup = get(p, 6)
-    let qarith = get(p, 7)
-    let qrange = get(p, 8)
-    let qelliptic = get(p, 9)
-    let qaux = get(p, 10)
-    let qposeidon2external = get(p, 11)
-    let qposeidon2internal = get(p, 12)
-    let sigma1 = get(p, 13)
-    let sigma2 = get(p, 14)
-    let sigma3 = get(p, 15)
-    let sigma4 = get(p, 16)
-    let id1 = get(p, 17)
-    let id2 = get(p, 18)
-    let id3 = get(p, 19)
-    let id4 = get(p, 20)
-    let table1 = get(p, 21)
-    let table2 = get(p, 22)
-    let table3 = get(p, 23)
-    let table4 = get(p, 24)
-    let lagrangefirst = get(p, 25)
-    let lagrangelast = get(p, 26)
-    let wl = get(p, 27)
-    let wr = get(p, 28)
-    let wo = get(p, 29)
-    let w4 = get(p, 30)
-    let zperm = get(p, 31)
-    let lookupinverses = get(p, 32)
-    let lookupreadcounts = get(p, 33)
-    let lookupreadtags = get(p, 34)
-    let wlshift = get(p, 35)
-    let wrshift = get(p, 36)
-    let woshift = get(p, 37)
-    let w4shift = get(p, 38)
-    let zpermshift = get(p, 39)
+    let qm = p[0]
+    let qc = p[1]
+    let ql = p[2]
+    let qr = p[3]
+    let qo = p[4]
+    let q4 = p[5]
+    let qlookup = p[6]
+    let qarith = p[7]
+    let qrange = p[8]
+    let qelliptic = p[9]
+    let qaux = p[10]
+    let qposeidon2external = p[11]
+    let qposeidon2internal = p[12]
+    let sigma1 = p[13]
+    let sigma2 = p[14]
+    let sigma3 = p[15]
+    let sigma4 = p[16]
+    let id1 = p[17]
+    let id2 = p[18]
+    let id3 = p[19]
+    let id4 = p[20]
+    let table1 = p[21]
+    let table2 = p[22]
+    let table3 = p[23]
+    let table4 = p[24]
+    let lagrangefirst = p[25]
+    let lagrangelast = p[26]
+    let wl = p[27]
+    let wr = p[28]
+    let wo = p[29]
+    let w4 = p[30]
+    let zperm = p[31]
+    let lookupinverses = p[32]
+    let lookupreadcounts = p[33]
+    let lookupreadtags = p[34]
+    let wlshift = p[35]
+    let wrshift = p[36]
+    let woshift = p[37]
+    let w4shift = p[38]
+    let zpermshift = p[39]
     // Arithmetic
     let nh = 0x183227397098d014dc2822db40c0ac2e9419f4243cdcb848a1f0fac9f8000000u256
     let base = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(bn_fr_mul(bn_fr_mul(bn_fr_mul(bn_fr_sub(qarith, 3u256), qm), wr), wl), nh), bn_fr_mul(ql, wl)), bn_fr_mul(qr, wr)), bn_fr_mul(qo, wo)), bn_fr_mul(q4, w4)), qc)
@@ -117,11 +117,11 @@ view fn relations(p: [u256], a: [u256], eta: u256, eta2: u256, eta3: u256, beta:
     let r24 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(wo, 0x00544b8338791518b2c7645a50392798b21f75bb60e3596170067d00141cac15u256), usum), woshift), qposeidon2internal)
     let r25 = bn_fr_mul(bn_fr_sub(bn_fr_add(bn_fr_mul(w4, 0x222c01175718386f2e2e82eb122789e352e105a3b8fa852613bc534433ee428bu256), usum), w4shift), qposeidon2internal)
     // Only the lookup balance (5) is summed without the gate separator.
-    let batch0 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(r0, bn_fr_mul(r1, get(a, 0))), bn_fr_mul(r2, get(a, 1))), bn_fr_mul(r3, get(a, 2))), bn_fr_mul(r4, get(a, 3)))
-    let batch5 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r6, get(a, 5)), bn_fr_mul(r7, get(a, 6))), bn_fr_mul(r8, get(a, 7))), bn_fr_mul(r9, get(a, 8)))
-    let batch10 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r10, get(a, 9)), bn_fr_mul(r11, get(a, 10))), bn_fr_mul(r12, get(a, 11))), bn_fr_mul(r13, get(a, 12))), bn_fr_mul(r14, get(a, 13)))
-    let batch15 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r15, get(a, 14)), bn_fr_mul(r16, get(a, 15))), bn_fr_mul(r17, get(a, 16))), bn_fr_mul(r18, get(a, 17))), bn_fr_mul(r19, get(a, 18)))
-    let batch20 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r20, get(a, 19)), bn_fr_mul(r21, get(a, 20))), bn_fr_mul(r22, get(a, 21))), bn_fr_mul(r23, get(a, 22))), bn_fr_mul(r24, get(a, 23)))
-    let batch25 = bn_fr_mul(r25, get(a, 24))
-    return bn_fr_add(bn_fr_mul(domain, bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(batch0, batch5), batch10), batch15), batch20), batch25)), bn_fr_mul(r5, get(a, 4)))
+    let batch0 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(r0, bn_fr_mul(r1, a[0])), bn_fr_mul(r2, a[1])), bn_fr_mul(r3, a[2])), bn_fr_mul(r4, a[3]))
+    let batch5 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r6, a[5]), bn_fr_mul(r7, a[6])), bn_fr_mul(r8, a[7])), bn_fr_mul(r9, a[8]))
+    let batch10 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r10, a[9]), bn_fr_mul(r11, a[10])), bn_fr_mul(r12, a[11])), bn_fr_mul(r13, a[12])), bn_fr_mul(r14, a[13]))
+    let batch15 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r15, a[14]), bn_fr_mul(r16, a[15])), bn_fr_mul(r17, a[16])), bn_fr_mul(r18, a[17])), bn_fr_mul(r19, a[18]))
+    let batch20 = bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_mul(r20, a[19]), bn_fr_mul(r21, a[20])), bn_fr_mul(r22, a[21])), bn_fr_mul(r23, a[22])), bn_fr_mul(r24, a[23]))
+    let batch25 = bn_fr_mul(r25, a[24])
+    return bn_fr_add(bn_fr_mul(domain, bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(bn_fr_add(batch0, batch5), batch10), batch15), batch20), batch25)), bn_fr_mul(r5, a[4]))
 }

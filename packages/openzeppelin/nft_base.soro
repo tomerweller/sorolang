@@ -12,14 +12,14 @@
     temporary approvals[id: u32]: ApprovalData key ['Approval', id]
     temporary operators[owner: Address, operator: Address]: u32 key ['ApprovalForAll', owner, operator]
     fn set_metadata(uri: String, name: String, symbol: String) {
-        check len(bytes(uri)) <= 200 else BaseUriMaxLenExceeded
-        check len(bytes(name)) <= 40 else NameMaxLenExceeded
-        check len(bytes(symbol)) <= 10 else SymbolMaxLenExceeded
+        check bytes(uri).length <= 200 else BaseUriMaxLenExceeded
+        check bytes(name).length <= 40 else NameMaxLenExceeded
+        check bytes(symbol).length <= 10 else SymbolMaxLenExceeded
         write metadata = Metadata(base_uri: uri, name: name, symbol: symbol)
     }
     view fn uri_of(id: u32) -> String {
         let prefix = bytes((read metadata else UnsetMetadata).base_uri)
-        return if len(prefix) == 0 { "" } else { compose(prefix, id) }
+        return if prefix.length == 0 { "" } else { compose(prefix, id) }
     }
     fn count_of(account: Address) -> u32 {
         let stored = read balances[account]

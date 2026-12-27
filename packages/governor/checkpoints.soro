@@ -6,18 +6,18 @@ const UNITS = 79228162514264337593543950336u128
 temporary sequences: [u32] key 'VOTE_SEQ'
 temporary supply_history: [u128] key 'SPLYCHECK'
 temporary unit_history[account: Address]: [u128] key ['VotesCheck', account]
-view fn seq(word: u128) -> u32 { return as_u32(as_i128(word/UNITS)) }
-view fn units(word: u128) -> i128 { return as_i128(word%UNITS) }
+view fn seq(word: u128) -> u32 { return (word/UNITS) as i128 as u32 }
+view fn units(word: u128) -> i128 { return (word%UNITS) as i128 }
 view fn pack(amount: i128) -> u128 {
     check amount >= 0i128 && amount < 79228162514264337593543950336i128 else InvalidCheckpointError
-    return ledger_sequence as u128*UNITS+as_u128(amount)
+    return ledger_sequence as u128 * UNITS+amount as u128
 }
 local struct Schedule { target: u32, oldest: u32, added: bool, items: [u32] }
 view fn schedule(s: Schedule, n: u32, i: u32) -> Schedule {
     if n < s.oldest { return s }
     let insert = !s.added && n > s.target
-    let v = if insert { push(s.items,s.target) } else { s.items }
-    return Schedule(added: s.added || insert || n == s.target,items: push(v,n), ..s)
+    let v = if insert { s.items.append(s.target) } else { s.items }
+    return Schedule(added: s.added || insert || n == s.target,items: v.append(n), ..s)
 }
 pub fn set_vote_sequence(sequence: u32) {
     let g = read gov else trap
@@ -25,7 +25,7 @@ pub fn set_vote_sequence(sequence: u32) {
     bump()
     let oldest = if ledger_sequence < 259200 { 0 } else { ledger_sequence-259200 }
     let s = fold(read sequences ?? [],Schedule(target: sequence,oldest: oldest,added: false,items: []),schedule)
-    write sequences = if s.added { s.items } else { push(s.items,sequence) }
+    write sequences = if s.added { s.items } else { s.items.append(sequence) }
     extend sequences to 535680 threshold 535680
 }
 local struct Search { target: u32, index: u32 }
@@ -34,26 +34,26 @@ view fn earlier(s: Search, n: u32, i: u32) -> Search {
 }
 local struct History { first: u128, items: [u128] }
 view fn prune(h: History, word: u128, i: u32) -> History {
-    return History(items: if word <= h.first { [word] } else { push(h.items,word) }, ..h)
+    return History(items: if word <= h.first { [word] } else { h.items.append(word) }, ..h)
 }
 // The last checkpoint is obsolete if no vote started between it and `word`.
 view fn append(dates: [u32], next: u32, items: [u128], word: u128, at: u32) -> [u128] {
-    let n = len(items)
+    let n = items.length
     if n == 0 { return [word] }
-    let last = seq(get(items,n-1))
-    let replace = last == at || (next > 0 && last > get(dates,next-1))
-    return if replace { vec_set(items,n-1,word) } else { push(items,word) }
+    let last = seq(items[n-1])
+    let replace = last == at || (next > 0 && last > dates[next-1])
+    return if replace { items.with(n-1, word) } else { items.append(word) }
 }
 // Save the old `word` if a vote started while it was current, then drop
 // all but one of the checkpoints from before the oldest vote.
 view fn checkpoint(dates: [u32], old: [u128], word: u128) -> [u128] {
     let target = seq(word)
     let next = fold(dates,Search(target: target,index: 0),earlier).index
-    let start = if next < len(dates) { get(dates,next) } else { 0 }
+    let start = if next < dates.length { dates[next] } else { 0 }
     let items = if start >= target && start < ledger_sequence { append(dates,next,old,word,target) } else { old }
-    let first = get(dates,0) as u128*UNITS
+    let first = dates[0] as u128 * UNITS
     // Checkpoints ascend, so there is nothing to drop until the second is old.
-    return if len(items) > 1 && get(items,1) <= first {
+    return if items.length > 1 && items[1] <= first {
         fold(items,History(first: first,items: []),prune).items
     } else { items }
 }
@@ -64,7 +64,7 @@ view fn upper(r: Lookup, word: u128, i: u32) -> Lookup {
 view fn past(word: u128, sequence: u32, items: [u128]) -> i128 {
     check sequence < ledger_sequence else SequenceNotClosedError
     // Every checkpoint from `sequence` or earlier is below this word.
-    let end = (sequence+1) as u128*UNITS
+    let end = (sequence+1) as u128 * UNITS
     return units(if word < end { word } else { fold(items,Lookup(end: end,word: 0u128),upper).word })
 }
 pub fn get_past_total_supply(sequence: u32) -> i128 {

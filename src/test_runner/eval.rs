@@ -150,6 +150,7 @@ pub(super) fn expr_label(e: &Expr) -> String {
             let prefix = if *try_call { "try" } else { "call" };
             format!("{prefix}:{method}")
         }
+        ExprKind::Index { .. } => "index".into(),
         ExprKind::Inspect { slot, .. } => format!("@inspect:{slot}"),
         ExprKind::Setup { slot, .. } => format!("@setup:{slot}"),
         _ => "expression".into(),
@@ -270,6 +271,10 @@ impl Test<'_> {
                 .ok_or_else(|| format!("required value missing: {error}")),
             ExprKind::Tuple(items) | ExprKind::Vec { items, .. } => vector(self.eval_all(items)?),
             ExprKind::Map { entries, .. } => self.eval_map(entries),
+            ExprKind::Index { base, indices } => {
+                let collection = self.eval(base, false)?;
+                Ok(self.eval_index(&collection, indices)?.unwrap_or(Void))
+            }
             ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
             ExprKind::Call { name, args, .. } => self.eval_call(name, args, catch),
             ExprKind::NamespacedCall {
@@ -408,33 +413,34 @@ impl Test<'_> {
         }
     }
 
+    /// Only a missing map key returns `None`.
+    fn eval_index(&mut self, collection: &ScVal, indices: &[Expr]) -> Result<Option<ScVal>> {
+        use ScVal::*;
+        let [index] = indices else {
+            return Err("expected one index".into());
+        };
+        Ok(match (collection, self.eval(index, false)?) {
+            (Map(Some(m)), key) => m
+                .iter()
+                .find(|row| row.key == key)
+                .map(|row| row.val.clone()),
+            (Vec(Some(v)), U32(i)) => Some(v.get(i as usize).ok_or("index out of range")?.clone()),
+            (Bytes(v), U32(i)) => {
+                let byte = v.get(i as usize).ok_or("byte index out of bounds")?;
+                Some(U32(*byte as u32))
+            }
+            _ => return Err("invalid collection index".into()),
+        })
+    }
+
     fn eval_optional(&mut self, source: &Expr) -> Result<Option<ScVal>> {
         use ScVal::*;
-        if let ExprKind::NamespacedCall {
-            ns: Namespace::Env,
-            name,
-            args,
-        } = &source.kind
-            && name == helper::get
-            && let [col, key] = args.as_slice()
-        {
-            let collection = self.eval(col, false)?;
-            let key = self.eval(key, false)?;
-            Ok(match (collection, key) {
-                (Map(Some(m)), key) => m
-                    .iter()
-                    .find(|row| row.key == key)
-                    .map(|row| row.val.clone()),
-                (Vec(Some(v)), U32(i)) => {
-                    Some(v.get(i as usize).ok_or("index out of range")?.clone())
-                        .filter(|v| *v != Void)
-                }
-                (Bytes(v), U32(i)) => Some(U32(*v
-                    .get(i as usize)
-                    .ok_or("byte index out of bounds")?
-                    as u32)),
-                _ => return Err("invalid collection index".into()),
-            })
+        if let ExprKind::Index { base, indices } = &source.kind {
+            let collection = self.eval(base, false)?;
+            // A map can hold a void value. Its presence comes from the key.
+            let map = matches!(collection, Map(_));
+            let value = self.eval_index(&collection, indices)?;
+            Ok(value.filter(|v| map || *v != Void))
         } else {
             let value = self.eval(source, false)?;
             Ok((value != Void).then_some(value))
@@ -749,21 +755,6 @@ impl Test<'_> {
         };
         match (name, args.as_slice()) {
             (helper::same_value, [a, b]) => Ok(Bool(a == b)),
-            (helper::len, [Vec(Some(v))]) => Ok(U32(v.len() as u32)),
-            (helper::len, [Map(Some(v))]) => Ok(U32(v.len() as u32)),
-            (helper::len, [Bytes(v)]) => Ok(U32(v.len() as u32)),
-            (helper::get, [Bytes(v), U32(i)]) => v
-                .get(*i as usize)
-                .map(|b| U32(*b as u32))
-                .ok_or("byte index out of bounds".into()),
-            (helper::get, [Map(Some(m)), key]) => Ok(m
-                .iter()
-                .find(|e| e.key == *key)
-                .map_or(Void, |e| e.val.clone())),
-            (helper::get, [Vec(Some(v)), U32(i)]) => v
-                .get(*i as usize)
-                .cloned()
-                .ok_or_else(|| "index out of range".into()),
             (helper::unordered, [Vec(Some(v))]) => {
                 let mut items = v.to_vec();
                 items.sort();

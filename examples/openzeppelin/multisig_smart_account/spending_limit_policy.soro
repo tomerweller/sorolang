@@ -11,7 +11,7 @@ contract SpendingLimitPolicy {
     /// spending history.
     pub fn enforce(context: Context, authenticated_signers: [Signer], context_rule: ContextRule, smart_account: Address) {
         auth smart_account
-        check len(authenticated_signers) > 0 else NotAllowed
+        check authenticated_signers.length > 0 else NotAllowed
         let data = get_spending_limit_data(context_rule.id, smart_account)
         let amount = match context {
             Contract(ctx) => amount_of(ctx),

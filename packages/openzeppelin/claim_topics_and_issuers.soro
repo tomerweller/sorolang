@@ -84,7 +84,7 @@
         return result
     }
     fn collect(result: [u32: [Address]], topic: u32, i: u32) -> [u32: [Address]] {
-        return put(result, topic, get_claim_topic_issuers(topic))
+        return result.with(topic, get_claim_topic_issuers(topic))
     }
     /// Returns all the claim topics and their corresponding trusted issuers as
     /// a Mapping.
@@ -101,7 +101,7 @@
     ///
     /// * `e` - Access to the Soroban environment.
     /// * `issuer` - The address of the claim issuer contract.
-    pub fn is_trusted_issuer(issuer: Address) -> bool { return contains(get_trusted_issuers(), issuer) }
+    pub fn is_trusted_issuer(issuer: Address) -> bool { return issuer in get_trusted_issuers() }
     /// Checks if the trusted claim issuer is allowed to emit a certain claim
     /// topic.
     ///
@@ -117,14 +117,14 @@
     /// * [`ClaimTopicsAndIssuersError::IssuerDoesNotExist`] - If the trusted
     /// issuer does not exist.
     pub fn has_claim_topic(issuer: Address, claim_topic: u32) -> bool {
-        return contains(get_trusted_issuer_claim_topics(issuer), claim_topic)
+        return claim_topic in get_trusted_issuer_claim_topics(issuer)
     }
     pub fn add_claim_topic(claim_topic: u32, operator: Address) {
         authorize(operator)
         let old = get_claim_topics()
-        check len(old) < 15 else MaxClaimTopicsLimitReached
-        check !contains(old, claim_topic) else ClaimTopicAlreadyExists
-        write topics = push(old, claim_topic)
+        check old.length < 15 else MaxClaimTopicsLimitReached
+        check !(claim_topic in old) else ClaimTopicAlreadyExists
+        write topics = old.append(claim_topic)
         write by_topic[claim_topic] = []
         emit ClaimTopicAdded(claim_topic)
     }
@@ -147,22 +147,22 @@
         return all
     }
     view fn exists(all: [u32], topic: u32, i: u32) -> [u32] {
-        check contains(all, topic) else ClaimTopicDoesNotExist
+        check topic in all else ClaimTopicDoesNotExist
         return all
     }
     fn validate(selected: [u32]) {
-        check len(selected) != 0 else ClaimTopicsSetCannotBeEmpty
-        check len(selected) <= 15 else MaxClaimTopicsLimitReached
+        check selected.length != 0 else ClaimTopicsSetCannotBeEmpty
+        check selected.length <= 15 else MaxClaimTopicsLimitReached
         _ = fold(selected, selected, unique)
         _ = fold(selected, get_claim_topics(), exists)
     }
     // Update only the set difference so retained issuers keep their order.
     fn link(d: Diff, topic: u32, i: u32) -> Diff {
-        if !contains(d.exclude, topic) { write by_topic[topic] = push(get_claim_topic_issuers(topic), d.issuer) }
+        if !(topic in d.exclude) { write by_topic[topic] = get_claim_topic_issuers(topic).append(d.issuer) }
         return d
     }
     fn unlink(d: Diff, topic: u32, i: u32) -> Diff {
-        if !contains(d.exclude, topic) {
+        if !(topic in d.exclude) {
             let old = get_claim_topic_issuers(topic)
             let index = index_of(old, d.issuer)
             if is_some(index) { write by_topic[topic] = remove(old, require index else trap) }
@@ -173,9 +173,9 @@
         authorize(operator)
         validate(claim_topics)
         let old = get_trusted_issuers()
-        check len(old) < 50 else MaxIssuersLimitReached
-        check !contains(old, trusted_issuer) else IssuerAlreadyExists
-        write trusted = push(old, trusted_issuer)
+        check old.length < 50 else MaxIssuersLimitReached
+        check !(trusted_issuer in old) else IssuerAlreadyExists
+        write trusted = old.append(trusted_issuer)
         write by_issuer[trusted_issuer] = claim_topics
         _ = fold(claim_topics, Diff(issuer: trusted_issuer, exclude: []), link)
         emit TrustedIssuerAdded(trusted_issuer, claim_topics)

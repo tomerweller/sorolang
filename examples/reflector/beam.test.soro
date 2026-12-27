@@ -13,12 +13,12 @@ test "full 256-asset subscription" {
     assert track(a,a,all,256i128) == collect(256,i,10002u64)
     ledger(101,10003u64)
     mock(t,'burn',[a,1i128],unit)
-    assert track(a,a,[get(all,255)],1i128) == [10004u64]
+    assert track(a,a,[all[255]],1i128) == [10004u64]
     // The default 100M instruction ceiling is exhausted resolving the last
     // feed repeatedly. Check Budget(ExceededLimit), not a contract error.
-    let requests = collect(1024,i,get(all,255))
+    let requests = collect(1024,i,all[255])
     assert fails(tracked_until(a,requests)) == xdr("000000020000000700000005")
-    assert tracked_until(a,[get(all,255)]) == [10004u64]
+    assert tracked_until(a,[all[255]]) == [10004u64]
 }
 
 test "paid access, base asset and expiration" {
@@ -86,10 +86,10 @@ test "partial chunks at byte, query and history boundaries" {
         reset()
         mock auth
         ledger(100,10000u64)
-        let n = get(sizes,k)
+        let n = sizes[k]
         let all = collect(n,i,['Stellar',address(i+10)])
         assert config(['admin':a,'assets':all,'base_asset':['Other','USD'],'cache_size':2,'decimals':8,'fee_config':['Some',[t,86400i128]],'history_retention_period':86400000u64,'resolution':1000]) == unit
-        let amount = get([7i128,8i128,9i128,31i128,32i128,33i128,63i128,64i128,65i128,73i128,127i128,128i128,129i128,255i128],k)
+        let amount = [7i128,8i128,9i128,31i128,32i128,33i128,63i128,64i128,65i128,73i128,127i128,128i128,129i128,255i128][k]
         mock(t,'burn',[a,amount],unit)
         let result = collect(n,i,10001u64)
         assert track(a,a,all,amount) == result
@@ -110,23 +110,23 @@ test "requests in any order, with gaps and repeats" {
     assert tracked_until(a,[]) == []
     mock(t,'burn',[a,10i128],unit)
     // Positions 2, 4, 6 and so on, the base in between, then position 0.
-    let some_assets = [get(all,2),get(all,4),get(all,5),get(all,6),base,get(all,7),get(all,8),get(all,39),get(all,38),get(all,0)]
+    let some_assets = [all[2],all[4],all[5],all[6],base,all[7],all[8],all[39],all[38],all[0]]
     assert track(a,a,some_assets,10i128) == [10001u64,10001u64,10001u64,10001u64,32503680000u64,10001u64,10001u64,10001u64,10001u64,10001u64]
-    assert tracked_until(a,[get(all,5),missing,get(all,6),base,get(all,7),get(all,7),get(all,1),get(all,0)]) == [10001u64,0u64,10001u64,32503680000u64,10001u64,10001u64,0u64,10001u64]
-    let reverse = collect(40,i,get(all,39-i))
+    assert tracked_until(a,[all[5],missing,all[6],base,all[7],all[7],all[1],all[0]]) == [10001u64,0u64,10001u64,32503680000u64,10001u64,10001u64,0u64,10001u64]
+    let reverse = collect(40,i,all[39-i])
     let bought = [0,2,4,5,6,7,8,38,39]
     let expected = collect(40,i,if (39-i) in bought { 10001u64 } else { 0u64 })
     assert tracked_until(a,reverse) == expected
     // A repeat fails next to its first use, further back and for the base.
-    assert track(a,a,[get(all,5),get(all,6),get(all,6)],10i128) fails 103
-    assert track(a,a,[get(all,5),get(all,6),get(all,7),get(all,5)],10i128) fails 103
-    assert track(a,a,[get(all,7),get(all,3),get(all,3)],10i128) fails 103
-    assert track(a,a,[base,get(all,7),base],10i128) fails 103
-    assert track(a,a,[get(all,5),missing],10i128) fails 103
+    assert track(a,a,[all[5],all[6],all[6]],10i128) fails 103
+    assert track(a,a,[all[5],all[6],all[7],all[5]],10i128) fails 103
+    assert track(a,a,[all[7],all[3],all[3]],10i128) fails 103
+    assert track(a,a,[base,all[7],base],10i128) fails 103
+    assert track(a,a,[all[5],missing],10i128) fails 103
     assert track(a,a,[missing,missing],10i128) fails 103
     // Decoding stops at the first problem.
-    assert track(a,a,[get(all,7),get(all,7),3],10i128) fails 103
-    assert fails(track(a,a,[get(all,7),3,get(all,7)],10i128)) == xdr("000000020000000100000006")
+    assert track(a,a,[all[7],all[7],3],10i128) fails 103
+    assert fails(track(a,a,[all[7],3,all[7]],10i128)) == xdr("000000020000000100000006")
     mock(t,'burn',[a,40i128],unit)
     assert track(a,a,reverse,40i128) == collect(40,i,if (39-i) in bought { 10002u64 } else { 10001u64 })
 }
@@ -137,7 +137,7 @@ test "a full request in reverse order" {
     let a = address(1)
     let t = address(2)
     let all = collect(256,i,['Stellar',address(i+10)])
-    let reverse = collect(256,i,get(all,255-i))
+    let reverse = collect(256,i,all[255-i])
     assert config(['admin':a,'assets':all,'base_asset':['Other','USD'],'cache_size':2,'decimals':8,'fee_config':['Some',[t,86400i128]],'history_retention_period':86400000u64,'resolution':1000]) == unit
     mock(t,'burn',[a,256i128],unit)
     assert track(a,a,reverse,256i128) == collect(256,i,10001u64)

@@ -24,7 +24,7 @@ Each block gets a fresh host with an empty authorization list. Calls within a bl
 
 Use `assert submit(101) fails TooHigh` to require an exact contract error. A qualified name such as `Limits.TooHigh` or a numeric code works too. `try submit(101)` returns the value or error for further inspection. `fails` checks direct calls against declared public methods. To test a method outside that interface, use `fails(invoke_at(self, 'method', 101))`.
 
-Call test helpers directly. If the contract exports a method with the same name, the contract wins: `len()` calls the contract and `env::len(values)` counts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `error(Paused)` or by code with `error(1)`.
+Call test helpers directly. If the contract exports a method with the same name, the contract wins: `unordered()` calls the contract and `env::unordered(values)` sorts test values. Construct declared data just as in the contract, for example `Entry(amount: 5, status: Status.Open)`. Refer to declared errors by name with `error(Paused)` or by code with `error(1)`.
 
 | Expression | Meaning inside a test |
 | --- | --- |
@@ -37,7 +37,8 @@ Call test helpers directly. If the contract exports a method with the same name,
 | `helper:xdr`, `helper:to_xdr` | Decode a hex-encoded Soroban value or serialize a test value to bytes. In contract code use `interop::from_xdr` and `interop::to_xdr`. |
 | `[a, b]`, `(a, b)`, `['key': value]` | Vector, tuple and map literals. Test map keys must be unique. |
 | `helper:same_value` | Compare exact host representations, including integer tags. `same_value(1, 1u64)` is false. |
-| `helper:get`, `helper:len`, `helper:unordered` | Index, count or sort a vector for order-insensitive comparison |
+| `items[i]`, `items.length` | Index or count a collection, as in contract code. In tests a missing map key gives `unit`. |
+| `helper:unordered` | Sort a vector for order-insensitive comparison |
 | `helper:fails`, `helper:error` | Require a failure and inspect the error, or construct an expected contract error |
 | `helper:try_call` | Invoke the target by symbol and return the host result or error. Like a direct call, this deploys the target with no constructor arguments if needed. The host rejects direct calls to `__constructor`, including through `invoke_at`; use `init` for deployment. Tests can inspect a budget rejection and check rollback on a subsequent call. The runner retains the exhausted invocation's measured costs and applies the same limits to the next call. |
 

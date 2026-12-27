@@ -147,7 +147,7 @@ contract Backstop {
         extend drops to USER_TTL threshold USER_THRESHOLD
         write source = emitter
     }
-    view fn sum_drop(total: i128, item: (Address,i128), i: u32) -> i128 { return total + get(item, 1) }
+    view fn sum_drop(total: i128, item: (Address,i128), i: u32) -> i128 { return total + item[1] }
     fn renew() { extend instance to INSTANCE_TTL threshold INSTANCE_THRESHOLD }
     pub view fn backstop_token() -> Address { return read lp else trap }
     pub fn reward_zone() -> [Address] {
@@ -182,11 +182,11 @@ contract Backstop {
     pub fn add_reward(to_add: Address, to_remove: Address?) {
         renew()
         let list = reward_zone()
-        check !contains(list, to_add) else BadRequest
+        check !(to_add in list) else BadRequest
         let data = pool_data(to_add)
         check eligible(data) else InvalidRewardZoneEntry
-        check len(list) == 0 || recent() else BadRequest
-        let rest = if len(list) < 30 { list } else { replace(list, to_remove, data.tokens) }
+        check list.length == 0 || recent() else BadRequest
+        let rest = if list.length < 30 { list } else { replace(list, to_remove, data.tokens) }
         save_zone(prepend(rest, to_add))
         emit(topics: ['rw_zone_add'], data: (to_add, to_remove))
     }
@@ -204,7 +204,7 @@ contract Backstop {
     }
     pub fn drop() {
         let list = read drops else trap
-        call Emitter(read source else trap).drop(push(list, (self, backfill_amount())))
+        call Emitter(read source else trap).drop(list.append((self, backfill_amount())))
     }
     fn cap(n: i128) -> i128 {
         let old = backfill_amount()
@@ -229,10 +229,10 @@ contract Backstop {
     struct Distribution { total: i128, active: [i128], amount: i128 }
     fn include(d: Distribution, pool: Address, i: u32) -> Distribution {
         let tokens = active(balance(pool))
-        return Distribution(total: d.total + tokens, active: push(d.active, tokens), ..d)
+        return Distribution(total: d.total + tokens, active: d.active.append(tokens), ..d)
     }
     fn allocate(d: Distribution, pool: Address, i: u32) -> Distribution {
-        let share = get(d.active, i) * SCALAR_7 / d.total
+        let share = d.active[i] * SCALAR_7 / d.total
         let data = pending(pool)
         set_pending(pool, RzEmissions(accrued: data.accrued + share * d.amount / SCALAR_7, ..data))
         return d
@@ -241,7 +241,7 @@ contract Backstop {
         check delta >= 0i128 else trap
         check delta >= 5i128 else BadRequest
         let list = reward_zone()
-        check len(list) > 0 else BadRequest
+        check list.length > 0 else BadRequest
         let n = delta * SCALAR_7
         let amount = if fallback { cap(n) } else { n }
         let d = fold(list, Distribution(total: 0i128, active: [], amount: amount), include)
@@ -263,8 +263,8 @@ contract Backstop {
         if known != some(fallback) { write backfill = fallback }
         extend backfill to SHARED_TTL threshold SHARED_THRESHOLD
         let now = response ?? ledger_timestamp
-        let old = wide(last_time())
-        let n = if old == 0i128 || (prior && !fallback) { 0i128 } else { divide(wide(now) - old, fallback) }
+        let old = last_time() as i128
+        let n = if old == 0i128 || (prior && !fallback) { 0i128 } else { divide(now as i128 - old, fallback) }
         write last = now
         extend last to SHARED_TTL threshold SHARED_THRESHOLD
         emit(topics: ['distribute'], data: n)
@@ -283,7 +283,7 @@ contract Backstop {
         return if old.last_time >= old.expiration || old.last_time == ledger_timestamp || old.eps == 0u64 || p.shares == 0i128 {
             old
         } else { save_stream(pool, BackstopEmissionData(index: old.index +
-            (if shares == 0i128 { 0i128 } else { (wide(end) - wide(old.last_time)) * wide(old.eps) * SCALAR_7 / shares }), last_time: ledger_timestamp, ..old)) }
+            (if shares == 0i128 { 0i128 } else { (end as i128 - old.last_time as i128) * old.eps as i128 * SCALAR_7 / shares }), last_time: ledger_timestamp, ..old)) }
     }
     fn schedule(pool: Address, p: PoolBalance, amount: i128, portion: i128) {
         let token = read blnd else trap
@@ -295,9 +295,9 @@ contract Backstop {
             None => BackstopEmissionData(expiration: ledger_timestamp, eps: 0u64, index: 0i128, last_time: ledger_timestamp)
         }
         let left = if data.expiration > ledger_timestamp {
-            wide(data.eps) * (wide(data.expiration) - wide(ledger_timestamp)) / SCALAR_7
+            data.eps as i128 * (data.expiration as i128 - ledger_timestamp as i128) / SCALAR_7
         } else { 0i128 }
-        let eps = as_u64((amount + left) * SCALAR_7 / 604_800i128)
+        let eps = ((amount + left) * SCALAR_7 / 604_800i128) as u64
         _ = save_stream(pool, BackstopEmissionData(expiration: ledger_timestamp + WEEK, eps: eps, index: data.index, last_time: ledger_timestamp))
     }
     pub fn gulp_emissions(pool: Address) -> i128 {
@@ -338,7 +338,7 @@ contract Backstop {
         let u = user_balance(pool, c.user)
         let n = reward(pool, c.user, p, u, true)
         check !(pool in c.owed) else BadRequest
-        return Claims(total: c.total + n, owed: put(c.owed, pool, some(Owed(amount: n, pool: p, user: u))), ..c)
+        return Claims(total: c.total + n, owed: c.owed.with(pool, some(Owed(amount: n, pool: p, user: u))), ..c)
     }
     fn credit(pool: Address, user: Address, p: PoolBalance, u: UserBalance, amount: i128, minted: i128) {
         save_pool(pool, PoolBalance(shares: p.shares + minted, tokens: p.tokens + amount, ..p))
@@ -364,7 +364,7 @@ contract Backstop {
     pub fn claim(from: Address, pool_addresses: [Address], min_lp_tokens_out: i128) -> i128 {
         renew()
         auth from
-        check len(pool_addresses) > 0 else BadRequest
+        check pool_addresses.length > 0 else BadRequest
         let c = fold(pool_addresses, Claims(user: from, total: 0i128, owed: [:], output: 0i128), collect)
         let n = if c.total > 0i128 { convert(c, pool_addresses, min_lp_tokens_out) } else { 0i128 }
         emit(topics: ['claim', from], data: n)
@@ -445,9 +445,9 @@ contract Backstop {
         let u = user_balance(pool_address, from)
         _ = reward(pool_address, from, p, u, false)
         check u.shares >= amount else BalanceError
-        check len(u.q4w) < 20 else TooManyQ4WEntries
+        check u.q4w.length < 20 else TooManyQ4WEntries
         let entry = Q4W(amount: amount, exp: ledger_timestamp + 1_468_800u64)
-        save_user(pool_address, from, UserBalance(shares: u.shares - amount, q4w: push(u.q4w, entry)))
+        save_user(pool_address, from, UserBalance(shares: u.shares - amount, q4w: u.q4w.append(entry)))
         save_pool(pool_address, PoolBalance(q4w: p.q4w + amount, ..p))
         emit(topics: ['queue_withdrawal', pool_address, from], data: (amount, entry.exp))
         return entry
@@ -456,18 +456,18 @@ contract Backstop {
     // Take shares from one end of the queue. An entry only partly used keeps
     // its place and expiration.
     view fn consume(c: Cursor, i: u32) -> Cursor {
-        let index = if c.newest { len(c.queue) - 1 } else { 0 }
-        let item = get(c.queue, index)
+        let index = if c.newest { c.queue.length - 1 } else { 0 }
+        let item = c.queue[index]
         check c.newest || item.exp <= ledger_timestamp else NotExpired
         if item.amount > c.remaining {
             let rest = remove(c.queue, index)
             let left = Q4W(amount: item.amount - c.remaining, ..item)
-            return Cursor(remaining: 0i128, queue: if c.newest { push(rest, left) } else { prepend(rest, left) }, done: true, ..c)
+            return Cursor(remaining: 0i128, queue: if c.newest { rest.append(left) } else { prepend(rest, left) }, done: true, ..c)
         }
         return Cursor(remaining: c.remaining - item.amount, queue: remove(c.queue, index), done: item.amount == c.remaining, ..c)
     }
     view fn take_queued(queue: [Q4W], amount: i128, newest: bool) -> Cursor {
-        return repeat_while(len(queue), Cursor(remaining: amount, queue: queue, newest: newest, done: false), open, consume)
+        return repeat_while(queue.length, Cursor(remaining: amount, queue: queue, newest: newest, done: false), open, consume)
     }
     pub fn dequeue_withdrawal(from: Address, pool_address: Address, amount: i128) {
         start(from, amount)
@@ -484,7 +484,7 @@ contract Backstop {
     pub fn withdraw(from: Address, pool_address: Address, amount: i128) -> i128 {
         start(from, amount)
         let pos = call Pool(pool_address).get_positions(self)
-        check len(pos.liabilities) == 0 else BadDebtExists
+        check pos.liabilities.length == 0 else BadDebtExists
         let p = balance(pool_address)
         let u = user_balance(pool_address, from)
         let c = take_queued(u.q4w, amount, false)

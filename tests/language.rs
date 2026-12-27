@@ -28,7 +28,7 @@ fn inferred_tuple_arity_matches_declared_tuples() {
             pub fn read() -> u32 {
                 let first = (3,)
                 let last = (1,2,3,4,5,6,7,8,9,10,11,12)
-                return get(first, 0) + get(last, 11)
+                return first[0] + last[11]
             }
         }",
     );
@@ -184,7 +184,7 @@ fn logical_shifts_cross_limbs_and_trap_on_overshift() {
         r#"contract Shift {
         pub view fn roundtrip(n: u32) -> u32 {
             let one = from_be(bytes(hex("0000000000000000000000000000000000000000000000000000000000000001")))
-            return byte_at(to_be(shr256(shl256(one,n),n)),31)
+            return to_be(shr256(shl256(one,n),n))[31]
         }
     }"#,
     );
@@ -473,7 +473,7 @@ fn nested_map_read_rejects_wrong_leaf_type() {
     let c = Contract::new(
         "contract Nested {
             pub fn read(rows: [[bool: u32]]) -> u32 {
-                return get(rows, 0)[true] ?? 7
+                return rows[0][true] ?? 7
             }
         }",
     );
@@ -515,7 +515,7 @@ fn map_lookups_validate_host_values_and_static_types() {
 #[test]
 fn tuple_projection_checks_host_shape_and_generic_decode() {
     let src = "contract C {
-        pub view fn read(t: (bool, u32)) -> u32 { return get(t, 1) }
+        pub view fn read(t: (bool, u32)) -> u32 { return t[1] }
         pub view fn nested(ts: [(bool, u32)]) -> u32 { return ts[0][1] }
         pub view fn raw(v: Any) -> u32 {
             return (v as [u32])[0]
@@ -535,7 +535,7 @@ fn tuple_projection_checks_host_shape_and_generic_decode() {
     assert_eq!(c.number("nested", &[vector(&[valid])]), 7);
     assert!(c.call("nested", &[vector(&[malformed])]).is_err());
     assert!(c.call("raw", &[vector(&[false.into()])]).is_err());
-    assert!(soro::compile(&src.replace("get(t, 1)", "get(t, 2)")).is_err());
+    assert!(soro::compile(&src.replace("t[1]", "t[2]")).is_err());
 }
 
 #[test]
@@ -659,8 +659,8 @@ fn typed_maps_preserve_vector_values_and_key_order() {
     let src = "contract C {
         pub fn read() -> u32 {
             let m: [u32: [u32]] = [9: [42]]
-            let ordered = put(m, 2, [17])
-            return get(ordered[get(keys(ordered), 0)] ?? [0], 0)
+            let ordered = m.with(2, [17])
+            return (ordered[keys(ordered)[0]] ?? [0])[0]
         }
     }";
     assert_eq!(Contract::new(src).number("read", &[]), 17);
@@ -781,13 +781,13 @@ fn wide_literals_conversions_and_recoverable_calls() {
     let src = r#"contract Widths {
         interface Peer { fn price() -> u256 }
         pub fn price_of(a:Address) -> u256? { return try call Peer(a).price() }
-        pub fn widen(n:i64) -> i128 { return wide(n) }
+        pub fn widen(n:i64) -> i128 { return n as i128 }
         pub fn negate(n:i256) -> i256 { return -n }
         pub fn max() -> u256 { return 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffu256 }
-        pub fn unsigned(n:u256) -> u128 { return narrow_u128(n) }
-        pub fn signed(n:i256) -> i128 { return narrow_i128(n) }
-        pub fn short(n:i128) -> i32 { return as_i32(n) }
-        pub fn long(n:i128) -> i64 { return as_i64(n) }
+        pub fn unsigned(n:u256) -> u128 { return n as u128 }
+        pub fn signed(n:i256) -> i128 { return n as i128 }
+        pub fn short(n:i128) -> i32 { return n as i32 }
+        pub fn long(n:i128) -> i64 { return n as i64 }
         pub fn bits(n:u32, count:u32) -> u32 { return bit_xor(shift_left(n,count),bit_not(n)) }
     }"#;
     let c = Contract::new(src);
@@ -886,9 +886,9 @@ fn bounded_iteration_stops_before_the_first_rejected_step() {
 fn signed_arithmetic_with_widened_prices() {
     let c = Contract::new(
         "contract Prices {
-        pub fn mul(x:i128,y:u32)->i128 { return x*wide(y) }
-        pub fn div(x:i128,y:u32)->i128 { return x/wide(y) }
-        pub fn rem(x:i128,y:u32)->i128 { return x%wide(y) }
+        pub fn mul(x:i128,y:u32)->i128 { return x*y as i128 }
+        pub fn div(x:i128,y:u32)->i128 { return x/y as i128 }
+        pub fn rem(x:i128,y:u32)->i128 { return x%y as i128 }
     }",
     );
     for x in [
@@ -995,10 +995,10 @@ fn unsigned_128_checked_operations_cross_both_limb_boundaries() {
         pub fn sub(a:u128,b:u128)->u128 { return a-b }
         pub fn mul(a:u128,b:u128)->u128 { return a*b }
         pub fn div(a:u128,b:u128)->u128 { return a/b }
-        pub fn cast(a:i128)->u128 { return as_u128(a) }
-        pub fn signed(a:u128)->i128 { return as_i128(a) }
-        pub fn index(a:i128)->u32 { return as_u32(a) }
-        pub fn via_object()->u32 { return as_u32(as_i128(7u128)) }
+        pub fn cast(a:i128)->u128 { return a as u128 }
+        pub fn signed(a:u128)->i128 { return a as i128 }
+        pub fn index(a:i128)->u32 { return a as u32 }
+        pub fn via_object()->u32 { return 7u128 as i128 as u32 }
         pub fn max()->u128 { return 340282366920938463463374607431768211455u128 }
     }";
     let read = |c: &Contract, name, args: &[Val]| {
@@ -1153,16 +1153,16 @@ fn tuple_struct_fields_use_checked_literal_indices() {
         struct Entry(u32, bool)
         pub fn read(n: u32) -> u32 {
             let entry = Entry(n, true)
-            return if get(entry, 1) { get(entry, 0) } else { 0 }
+            return if entry[1] { entry[0] } else { 0 }
         }
     }";
     assert_eq!(Contract::new(src).number("read", &[42u32.into()]), 42);
     for invalid in [
         src.replace("Entry(n, true)", "Entry(true, n)"),
         src.replace("Entry(n, true)", "Entry(n)"),
-        src.replace("get(entry, 0)", "get(entry, 2)"),
-        src.replace("get(entry, 0)", "get(entry, n)"),
-        src.replace("get(entry, 0)", "get(entry, 1)"),
+        src.replace("entry[0]", "entry[2]"),
+        src.replace("entry[0]", "entry[n]"),
+        src.replace("entry[0]", "entry[1]"),
     ] {
         assert!(soro::compile(&invalid).is_err(), "{invalid}");
     }
@@ -1444,8 +1444,8 @@ fn membership_evaluates_each_operand_once_in_source_order() {
         pub fn vector() -> bool { return item() in items() }
         pub fn map() -> bool { return item() in scores() }
         pub fn nested() -> bool { return (item() in items()) in [item() in scores()] }
-        pub fn explicit_vector() -> bool { return contains(items(), item()) }
-        pub fn explicit_map() -> bool { return contains(scores(), item()) }
+        pub fn explicit_vector() -> bool { return (let all = items(); item() in all) }
+        pub fn explicit_map() -> bool { return (let all = scores(); item() in all) }
     }
     test "vector" {
         assert vector()
@@ -1498,7 +1498,7 @@ fn membership_with_local_or_immediate_operands_needs_no_extra_wasm() {
     ] {
         assert_eq!(
             compile(&format!("{item} in {collection}")),
-            compile(&format!("contains({collection}, {item})")),
+            compile(&format!("(let all = {collection}; {item} in all)")),
             "{item} in {collection}"
         );
     }
@@ -1516,8 +1516,8 @@ fn membership_propagates_the_first_failure() {
         pub fn bounds() -> bool { return item() in [[0][1]] }
         pub fn out_of_bounds() -> u32 { return [0][1] }
         pub fn left_bounds() -> bool { return [0][1] in scores() }
-        pub fn explicit_vector() -> bool { return contains(items(), item()) }
-        pub fn explicit_map() -> bool { return contains(scores(), item()) }
+        pub fn explicit_vector() -> bool { return (let all = items(); item() in all) }
+        pub fn explicit_map() -> bool { return (let all = scores(); item() in all) }
         pub fn index() -> u32? { return index_of(items(), item()) }
     }
     test "first failure" {
@@ -1636,7 +1636,7 @@ fn symbol_ordering_unit_comparisons_empty_string_and_tuple_enum_validation() {
                 else if b { Paint(Red: Color.Blue, v: 2) }
                 else { Paint(Red: Color.Red, v: 3) }.v
         }
-        pub view fn first(p: Pair) -> u32 { return get(p, 0) }
+        pub view fn first(p: Pair) -> u32 { return p[0] }
         pub view fn tag(c: Color) -> u32 { return match c { Red => 1, Blue => 2 } }
         pub fn scoped_auth(who: Address, n: i32) {
             auth who for (n, -1i32, true, 'ok', "hi")

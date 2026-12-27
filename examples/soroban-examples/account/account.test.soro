@@ -19,7 +19,7 @@ test "local::distinct_signers" {
     reset()
     assert init([key]) == unit
     assert __check_auth(payload, sigs, [ctx]) == unit
-    assert __check_auth(payload, [get(sigs, 0), get(sigs, 0)], [ctx]) fails 3
+    assert __check_auth(payload, [sigs[0], sigs[0]], [ctx]) fails 3
     reset()
     assert init([key, hex("f0cefb5d782144c8186c7d3a69cac7cb3d5657d2528d19506a77d2ee95dbe7f3")]) == unit
     assert __check_auth(payload, sigs, [ctx]) fails 1

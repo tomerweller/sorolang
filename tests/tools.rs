@@ -100,7 +100,7 @@ fn failed_expectations_cannot_pass_as_contract_errors() {
     for check in [
         "assert env::fails(increment()) == env::error(1)",
         "assert env::fails(env::error(1)) == env::error(1)",
-        "assert env::fails(env::get([env::error(1)], 0)) == env::error(1)",
+        "assert env::fails([env::error(1)][0]) == env::error(1)",
         "assert env::fails(env::store('Persistent', 'k')) == env::error(0)",
         "assert env::fails(env::read('Persistent', 'k', 1)) == env::error(0)",
         "env::mock(env::address(1), 'foo', [], unit); assert increment() == 1",
@@ -192,8 +192,8 @@ fn test_runner_try_call_tuple_structs_and_resources() {
             check ok else Bad
         }
         pub fn ping(p: Pair) -> u32 {
-            emit(topics: ['ping'], data: get(p, 0))
-            return get(p, 0)
+            emit(topics: ['ping'], data: p[0])
+            return p[0]
         }
     }
     test "runner fixes" {
@@ -201,7 +201,7 @@ fn test_runner_try_call_tuple_structs_and_resources() {
         env::init(true)
         assert env::fails(env::init(false)) != unit
         assert env::try_call('ping', Pair(42, true)) == 42
-        assert env::len(events) == 1
+        assert events.length == 1
         let before = env::resources('disk_read_bytes')
         assert env::has('Persistent', 'missing') == false
         assert env::resources('disk_read_bytes') == before

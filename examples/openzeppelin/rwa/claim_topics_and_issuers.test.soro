@@ -170,5 +170,5 @@ test "local::issuer_topics_stay_linked" {
     assert remove_trusted_issuer(address(20), m) fails 371
     assert remove_trusted_issuer(address(22), m) == unit
     assert get_trusted_issuer_claim_topics(address(20)) fails 371
-    assert len(get_claim_topics_and_issuers()) == 5
+    assert get_claim_topics_and_issuers().length == 5
 }

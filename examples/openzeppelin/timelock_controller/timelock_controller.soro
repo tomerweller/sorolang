@@ -102,8 +102,8 @@ contract TimelockController {
     /// * `predecessor` - The predecessor operation ID.
     /// * `salt` - The salt for uniqueness.
     pub view fn hash_operation(target: Address, function: Symbol, args: [Any], predecessor: Bytes32, salt: Bytes32) -> Bytes32 {
-        let invocation = concat(concat(interop::to_xdr(target), interop::to_xdr(function)), interop::to_xdr(args))
-        return keccak256(concat(invocation, concat(bytes(predecessor), bytes(salt))))
+        let invocation = interop::to_xdr(target) ++ interop::to_xdr(function) ++ interop::to_xdr(args)
+        return keccak256(invocation ++ (bytes(predecessor) ++ bytes(salt)))
     }
     /// Returns the ledger sequence number at which an operation becomes ready.
     ///
@@ -182,7 +182,7 @@ contract TimelockController {
     }
     fn verify(entries: [OperationMeta], context: Context, i: u32) -> [OperationMeta] {
         return match context {
-            Contract(ctx) => self_call(entries, ctx, get(entries, i)),
+            Contract(ctx) => self_call(entries, ctx, entries[i]),
             CreateContractHostFn(..) => fail TimelockError.Unauthorized,
             CreateContractWithCtorHostFn(..) => fail TimelockError.Unauthorized
         }
@@ -207,7 +207,7 @@ contract TimelockController {
     /// executed.
     authorize(signature_payload: Bytes32, context_meta: [OperationMeta], auth_contexts: [Context]) -> Unit throws TimelockError
         panics(TimelockControllerError.Mismatch, AccessControlError.Unauthorized) {
-        check len(auth_contexts) == len(context_meta) else Mismatch
+        check auth_contexts.length == context_meta.length else Mismatch
         _ = fold(auth_contexts, context_meta, verify)
         return unit
     }

@@ -11,14 +11,14 @@ Collection updates return a value. Keep the result, or the update is lost. See [
 | `[x, y]` | Vector of elements of the same type |
 | `[] as [T]` | Empty typed sequence |
 | `interop::values(…) → [Any]` | Raw arguments, possibly heterogeneous or empty |
-| `len([T]) → u32` | Number of elements |
-| `get([T], u32) → T` | Element at an index |
-| `get(Bytes, u32) → u32` | Byte at an index, trapping if out of range |
-| `push([T], T) → [T]`, `prepend([T], T) → [T]` | Insert at end or beginning |
-| `vec_set([T], u32, T) → [T]` | Replace the indexed element |
+| `items.length` | Number of elements as `u32` |
+| `items[i]` | Element at a `u32` index |
+| `a ++ b` | Elements of `a` followed by those of `b` |
+| `items.append(x)`, `prepend([T], T) → [T]` | Insert at end or beginning |
+| `items.with(i, x)` | Replace the indexed element |
 | `remove([T], u32) → [T]` | Delete one element, shifting the suffix left |
 | `slice([T], u32, u32) → [T]` | Start inclusive, end exclusive |
-| `contains([T], T) → bool` | Membership |
+| `x in items` | Membership. Evaluates `x` first. |
 | `index_of([T], T) → u32?` | First matching index, absent on a miss |
 | `fold([T], A, step) → A` | Apply `step(A, T, u32) → A` in order |
 | `fold(Bytes, A, step) → A` | Apply `step(A, u32, u32) → A` to each byte and its zero-based index |
@@ -33,7 +33,7 @@ Indices are zero-based. Invalid positions or slice bounds can trap.
 ```soro
 contract Scores {
     pub view fn score(id: u32) -> i128 {
-        let scores = put([:] as [u32: i128], 7, 42i128)
+        let scores = ([:] as [u32: i128]).with(7, 42i128)
         return scores[id] ?? 0i128
     }
 }
@@ -48,13 +48,13 @@ test "lookup" {
 | `m[k] ?? fallback → V` | Evaluate the map and key once. Evaluate the fallback only when the key is absent. |
 | `require m[k] else Missing → V` | Return the value or fail if the key is absent |
 | `[:] as [K: V]` | Construct an empty typed map, for example `[:] as [Address: [Bytes]]` |
-| `put(M, K, V) → M` | Insert or replace a key in the same map type |
-| `contains(M, K) → bool` | Whether the map contains the key |
+| `m.with(k, v)` | Insert or replace a key |
+| `k in m` | Whether the map contains the key. Evaluates `k` first. |
 | `keys(M) → [K]` | Keys in host map order |
-| `len(M) → u32` | Entry count |
+| `m.length` | Entry count as `u32` |
 | `erase([K: V], K) → [K: V]` | Remove a key, trapping if absent |
 
-`M` stands for `[K: V]`. Maps can also appear inside other types, such as `[Symbol: String]?` and `[u32: [Address]]`.
+Here `m` is a map of type `[K: V]`, and `M` stands for that type. Maps can also appear inside other types, such as `[Symbol: String]?` and `[u32: [Address]]`.
 
 For a map of optional values, a present `none` is a hit. To check both kinds of absence, use `(m[k] ?? none) ?? fallback`. To evaluate a default even on a hit, bind it first: `let fallback = compute()` followed by `m[k] ?? fallback`. Inside an expression, `(let fallback = compute(); m[k] ?? fallback)` limits the binding to the parentheses. Bindings run once, from left to right.
 
@@ -79,4 +79,4 @@ An option can hold any valid value type `T` except `Unit`, `Any` and another opt
 | Example | Result |
 | --- | --- |
 | `(a, b)` | Positional values; write `(a,)` for a single element |
-| `get(item, 0)` | Field at a literal position in a tuple or tuple struct |
+| `item[0]` | Field at a literal position in a tuple or tuple struct |

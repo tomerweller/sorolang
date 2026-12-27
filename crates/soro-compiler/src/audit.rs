@@ -137,7 +137,7 @@ impl Review<'_> {
             operation @ (Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange),
         ) = e.kind
         {
-            let op = operation.name().trim_start_matches('@');
+            let op = operation.label();
             let (n, facts) = self.expr(&e.args[0], ctx);
             self.expr(&e.args[1], ctx);
             let bound = if e.kind == Kind::Builtin(Op::Fold) {
@@ -204,7 +204,7 @@ impl Review<'_> {
             ),
             Kind::Require(_) => args[0].clone(),
             Kind::Builtin(operation @ (Op::AuthorizeCalls | Op::DelegateAuth)) => {
-                let op = operation.name().trim_start_matches('@');
+                let op = operation.label();
                 self.note(format!("{op}({joined})"));
                 self.review(
                     "delegated-authority",
@@ -239,7 +239,7 @@ impl Review<'_> {
             Kind::Call(_) | Kind::TryCall(_) | Kind::Builtin(Op::Invoke) => {
                 let op = match &e.kind {
                     Kind::Call(m) | Kind::TryCall(m) => &m.qualified,
-                    _ => Op::Invoke.name().trim_start_matches('@'),
+                    _ => Op::Invoke.label(),
                 };
                 self.count("calls", ctx);
                 let mode = if matches!(e.kind, Kind::TryCall(_)) {
@@ -313,7 +313,7 @@ impl Review<'_> {
             Kind::Compare(op) => format!("({} {} {})", args[0], op.token(), args[1]),
             Kind::Builtin(Op::In) => format!("({} in {})", args[0], args[1]),
             Kind::Logic(op) => format!("{}({joined})", op.token()),
-            Kind::Builtin(op) => format!("{}({joined})", op.name().trim_start_matches('@')),
+            Kind::Builtin(op) => format!("{}({joined})", op.label()),
             Kind::Fail(ref error) => format!("fail:{error}()"),
             Kind::Construct if matches!(e.ty, Type::Tuple(_)) => {
                 format!("tuple:({joined})")

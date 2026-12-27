@@ -249,9 +249,9 @@ contract SoroswapRouter {
         let pair = predict(f, token_a, token_b)
         call Token(pair).transfer(to, pair, liquidity)
         let r = call Pool(pair).withdraw(to)
-        let q = if token_a < token_b { r } else { (get(r,1), get(r,0)) }
-        let a = get(q,0)
-        let b = get(q,1)
+        let q = if token_a < token_b { r } else { (r[1], r[0]) }
+        let a = q[0]
+        let b = q[1]
         check a >= amount_a_min else CombinedRouterError.RouterInsufficientAAmount
         check b >= amount_b_min else CombinedRouterError.RouterInsufficientBAmount
         emit(topics: ["SoroswapRouter", 'remove'], data: RemoveLiquidityEvent(token_a: token_a, token_b: token_b, pair: pair, amount_a: a, amount_b: b, liquidity: liquidity, to: to))
@@ -261,14 +261,14 @@ contract SoroswapRouter {
     local struct Trade { route: Route, to: Address }
     fn hop(t: Trade, pair: Address, i: u32) -> Trade {
         let r = t.route
-        let out = get(r.amounts, i+1)
-        let dest = if i+1 < len(r.pairs) { get(r.pairs, i+1) } else { t.to }
-        let sorted = get(r.path, i) < get(r.path, i+1)
+        let out = r.amounts[i+1]
+        let dest = if i+1 < r.pairs.length { r.pairs[i+1] } else { t.to }
+        let sorted = r.path[i] < r.path[i+1]
         call Pool(pair).swap(if sorted { 0i128 } else { out }, if sorted { out } else { 0i128 }, dest)
         return t
     }
     fn execute(r: Route, to: Address) -> [i128] {
-        call Token(get(r.path, 0)).transfer(to, get(r.pairs, 0), get(r.amounts, 0))
+        call Token(r.path[0]).transfer(to, r.pairs[0], r.amounts[0])
         _ = fold(r.pairs, Trade(route: r, to: to), hop)
         emit(topics: ["SoroswapRouter", 'swap'], data: SwapEvent(path: r.path, amounts: r.amounts, to: to))
         return r.amounts
@@ -291,7 +291,7 @@ contract SoroswapRouter {
     pub fn swap_exact_tokens_for_tokens(amount_in: i128, amount_out_min: i128, path: [Address], to: Address, deadline: u64) -> [i128] throws CombinedRouterError {
         let f = validate(to, deadline, amount_in >= 0i128 && amount_out_min >= 0i128)
         let r = outputs(f, amount_in, path)
-        check get(r.amounts, len(r.pairs)) >= amount_out_min else CombinedRouterError.RouterInsufficientOutputAmount
+        check r.amounts[r.pairs.length] >= amount_out_min else CombinedRouterError.RouterInsufficientOutputAmount
         return execute(r, to)
     }
     /// Swaps tokens for an exact amount of output token, following the specified trading route.
@@ -311,7 +311,7 @@ contract SoroswapRouter {
     pub fn swap_tokens_for_exact_tokens(amount_out: i128, amount_in_max: i128, path: [Address], to: Address, deadline: u64) -> [i128] throws CombinedRouterError {
         let f = validate(to, deadline, amount_out >= 0i128 && amount_in_max >= 0i128)
         let r = inputs(f, amount_out, path)
-        check get(r.amounts, 0) <= amount_in_max else CombinedRouterError.RouterExcessiveInputAmount
+        check r.amounts[0] <= amount_in_max else CombinedRouterError.RouterExcessiveInputAmount
         return execute(r, to)
     }
 }

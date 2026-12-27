@@ -213,10 +213,10 @@ contract Governor {
         let a = if bit_and(counting,4) != 0 { v.against } else { 0i128 }
         let b = if bit_and(counting,2) != 0 { v._for } else { 0i128 }
         let c = if bit_and(counting,1) != 0 { v.abstain } else { 0i128 }
-        return a+b+c > total*wide(quorum)/10000i128
+        return a+b+c > total*quorum as i128 / 10000i128
     }
     view fn over_threshold(v: VoteCount, threshold: u32) -> bool {
-        return v._for > (v._for+v.against)*wide(threshold)/10000i128
+        return v._for > (v._for+v.against)*threshold as i128 / 10000i128
     }
     fn passed(s: GovernorSettings, v: VoteCount, start: u32) -> bool {
         let total = call Voting(vote_token()).get_past_total_supply(start)
@@ -245,29 +245,29 @@ contract Governor {
     struct Frame { node: Calldata, children: [Any] }
     local struct Walk { current: Frame, parents: [Frame] }
     view fn descend(w: Walk, i: u32) -> Walk {
-        let child = get(w.current.node.auths,i)
-        return Walk(current: Frame(node: child,children: interop::values()),parents: push(w.parents,w.current))
+        let child = w.current.node.auths[i]
+        return Walk(current: Frame(node: child,children: interop::values()),parents: w.parents.append(w.current))
     }
     view fn ascend(w: Walk) -> Walk {
-        let n = len(w.parents)-1
-        let parent = get(w.parents,n)
+        let n = w.parents.length-1
+        let parent = w.parents[n]
         let c = w.current.node
         let ctx = Context(contract: c.contract_id,fn_name: c.function,args: c.args)
         let entry = interop::values('Contract',Invocation(context: ctx,sub_invocations: w.current.children))
-        let frame = Frame(children: push(parent.children,get(interop::values(entry),0)), ..parent)
+        let frame = Frame(children: parent.children.append(interop::values(entry)[0]), ..parent)
         return Walk(current: frame,parents: remove(w.parents,n))
     }
     view fn walking(w: Walk, i: u32) -> bool {
-        return len(w.parents) > 0 || len(w.current.children) < len(w.current.node.auths)
+        return w.parents.length > 0 || w.current.children.length < w.current.node.auths.length
     }
     view fn walk(w: Walk, i: u32) -> Walk {
-        let n = len(w.current.children)
-        return if n < len(w.current.node.auths) { descend(w,n) } else { ascend(w) }
+        let n = w.current.children.length
+        return if n < w.current.node.auths.length { descend(w,n) } else { ascend(w) }
     }
     fn dispatch(c: Calldata) {
         let start = Walk(current: Frame(node: c,children: interop::values()),parents: [] as [Frame])
-        let w = repeat_while(len(interop::to_xdr(c.auths))/40,start,walking,walk)
-        check len(w.parents) == 0 && len(w.current.children) == len(c.auths) else InvalidProposalActionError
+        let w = repeat_while(interop::to_xdr(c.auths).length/40,start,walking,walk)
+        check w.parents.length == 0 && w.current.children.length == c.auths.length else InvalidProposalActionError
         interop::authorize_calls(w.current.children)
         _ = interop::invoke(c.contract_id,c.function,c.args)
     }

@@ -1262,10 +1262,10 @@ fn generated_choices_and_collection_lengths_can_differ() {
         ("u32?", "(a == unit) == (b == unit)"),
         ("Color", "a == b"),
         ("Code", "a == b"),
-        ("Change", "get(a, 0) == get(b, 0)"),
-        ("[u32]", "len(a) == len(b)"),
-        ("[Symbol: u32]", "len(a) == len(b)"),
-        ("Bytes", "len(a) == len(b)"),
+        ("Change", "a[0] == b[0]"),
+        ("[u32]", "a.length == b.length"),
+        ("[Symbol: u32]", "a.length == b.length"),
+        ("Bytes", "a.length == b.length"),
         ("String", "a == b"),
     ] {
         let property = format!(r#"test "equal" (a: {ty}, b: {ty}) {{ assert {equality} }}"#);
@@ -1276,7 +1276,7 @@ fn generated_choices_and_collection_lengths_can_differ() {
         );
     }
     // Choosing one symbol per row collapsed every nonempty map to a single key.
-    let property = r#"test "singleton" (m: [Symbol: u32]) { assert len(m) <= 1 }"#;
+    let property = r#"test "singleton" (m: [Symbol: u32]) { assert m.length <= 1 }"#;
     let error = soro::run_tests(&format!("{source}\n{property}")).unwrap_err();
     assert!(error.contains("assertion failed: Bool(false)"), "{error}");
 }

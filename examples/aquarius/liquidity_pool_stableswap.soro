@@ -29,14 +29,14 @@ contract StableSwap {
     pub view fn pool_type() -> Symbol { return 'stable' }
     pub view fn get_decimals() -> [u32] { return read decimals else ValueNotInitialized }
     fn read_precision(v: [u32], token: Address, i: u32) -> [u32] {
-        return push(v,call Token(token).decimals())
+        return v.append(call Token(token).decimals())
     }
     view fn largest(n: u32, x: u32, i: u32) -> u32 { return if n > x { n } else { x } }
     view fn ten(p: u128, i: u32) -> u128 { return p*10u128 }
     view fn precision(digits: [u32]) -> u128 { return repeat(fold(digits,0,largest),1u128,ten) }
     struct Factors { precision: u128, values: [u128] }
     view fn factor_for(f: Factors, n: u32, i: u32) -> Factors {
-        return Factors(values: push(f.values,f.precision/repeat(n,1u128,ten)), ..f)
+        return Factors(values: f.values.append(f.precision/repeat(n,1u128,ten)), ..f)
     }
     // One multiplier per coin, scaling its amounts to the largest precision.
     view fn derive_factors() -> [u128] {
@@ -50,7 +50,7 @@ contract StableSwap {
         if !is_some(stored) { write multipliers = m }
         return m
     }
-    view fn adjust(v: [u128], amount: u128, i: u32) -> [u128] { return vec_set(v,i,get(v,i)*amount) }
+    view fn adjust(v: [u128], amount: u128, i: u32) -> [u128] { return v.with(i, v[i]*amount) }
     view fn xp(reserves: [u128], m: [u128]) -> [u128] { return fold(reserves,m,adjust) }
     fn plan_amp(x: u128, y: u128, end: u64) {
         write initial = x
@@ -76,10 +76,10 @@ contract StableSwap {
     }
     fn publish_pool(r: [u128]) { call Plane(get_pools_plane()).update(self,'stable',parameters(),xp(r,factors())) }
     fn announce(tag: Symbol, t: [Address], data: [i128]) {
-        let n = len(t)
-        if n == 2 { emit(topics: [tag,get(t,0),get(t,1)],data: data) }
-        if n == 3 { emit(topics: [tag,get(t,0),get(t,1),get(t,2)],data: data) }
-        if n == 4 { emit(topics: [tag,get(t,0),get(t,1),get(t,2),get(t,3)],data: data) }
+        let n = t.length
+        if n == 2 { emit(topics: [tag,t[0],t[1]],data: data) }
+        if n == 3 { emit(topics: [tag,t[0],t[1],t[2]],data: data) }
+        if n == 4 { emit(topics: [tag,t[0],t[1],t[2],t[3]],data: data) }
     }
     pub view fn a() -> u128 {
         let t1 = (read end_time else trap) as u128
@@ -88,7 +88,7 @@ contract StableSwap {
     }
     struct Info { pool_type: Symbol, fee: u32, a: u128, n_tokens: u32 }
     pub view fn get_info() -> [Symbol: Any] {
-        let info = Info(pool_type: pool_type(),fee: get_fee_fraction(),a: a(),n_tokens: len(get_tokens()))
+        let info = Info(pool_type: pool_type(),fee: get_fee_fraction(),a: a(),n_tokens: get_tokens().length)
         return interop::values(info)[0] as [Symbol: Any]
     }
     pub fn ramp_a(admin: Address, future_a: u128, future_time: u64) {
@@ -143,8 +143,8 @@ contract StableSwap {
         let m = cache_factors()
         let v = xp(r,m)
         let amp = a()
-        let y = solve(vec_set(v,i,get(v,i)+dx*get(m,i)),j,amp,invariant(v,amp))
-        return if y == 0u128 { 0u128 } else { after_fee((get(v,j)-y-1u128)/get(m,j)) }
+        let y = solve(v.with(i, v[i]+dx*m[i]),j,amp,invariant(v,amp))
+        return if y == 0u128 { 0u128 } else { after_fee((v[j]-y-1u128)/m[j]) }
     }
     pub fn get_dx(i: u32, j: u32, dy: u128) -> u128 {
         _ = traded(i,j)
@@ -154,31 +154,31 @@ contract StableSwap {
         let m = cache_factors()
         let v = xp(r,m)
         let amp = a()
-        let amount = gross(dy)*get(m,j)
-        check amount < get(v,j) else InsufficientBalance
-        let x = solve(vec_set(v,j,get(v,j)-amount),i,amp,invariant(v,amp))
-        return (x-get(v,i)+1u128)/get(m,i)
+        let amount = gross(dy)*m[j]
+        check amount < v[j] else InsufficientBalance
+        let x = solve(v.with(j, v[j]-amount),i,amp,invariant(v,amp))
+        return (x-v[i]+1u128)/m[i]
     }
     pub fn estimate_swap(in_idx: u32, out_idx: u32, in_amount: u128) -> u128 { return get_dy(in_idx,out_idx,in_amount) }
     pub fn estimate_swap_strict_receive(in_idx: u32, out_idx: u32, out_amount: u128) -> u128 { return get_dx(in_idx,out_idx,out_amount) }
 
     struct Change { old: [u128], next: [u128], add: bool }
     view fn change(c: Change, n: u128, i: u32) -> Change {
-        let x = get(c.old,i)
-        return Change(next: push(c.next,if c.add { x+n } else { x-n }), ..c)
+        let x = c.old[i]
+        return Change(next: c.next.append(if c.add { x+n } else { x-n }), ..c)
     }
     struct Fees { rate: u128, old: [u128], next: [u128], d0: u128, d1: u128 }
     view fn deduct(f: Fees, n: u128, i: u32) -> Fees {
-        let ideal = ratio(f.d1,get(f.old,i),f.d0)
+        let ideal = ratio(f.d1,f.old[i],f.d0)
         let diff = if n > ideal { n-ideal } else { ideal-n }
         let count = f.old.length as u128
         let divisor = 40000u128*(count-1u128)
         let fee = (diff*f.rate*count+divisor-1u128)/divisor
-        return Fees(next: push(f.next,n-fee), ..f)
+        return Fees(next: f.next.append(n-fee), ..f)
     }
     view fn shares_for(amounts: [u128], add: bool, charge: bool) -> u128 {
         let old = get_reserves()
-        check len(amounts) == len(old) else WrongInputVecSize
+        check amounts.length == old.length else WrongInputVecSize
         let v = fold(amounts,Change(old: old,next: [] as [u128],add: add),change).next
         let amp = a()
         let m = factors()
@@ -192,16 +192,16 @@ contract StableSwap {
     }
     pub view fn calc_token_amount(amounts: [u128], deposit: bool) -> u128 { return shares_for(amounts,deposit,false) }
     fn receive(f: Flow, token: Address, i: u32) -> Flow {
-        let n = get(f.amounts,i)
-        if n > 0u128 { call Token(token).transfer(f.user,self,as_i128(n)) }
-        return Flow(reserves: vec_set(f.reserves,i,get(f.reserves,i)+n), ..f)
+        let n = f.amounts[i]
+        if n > 0u128 { call Token(token).transfer(f.user,self,n as i128) }
+        return Flow(reserves: f.reserves.with(i, f.reserves[i]+n), ..f)
     }
     pub fn deposit(user: Address, amounts: [u128], min_shares: u128) -> ([u128],u128) {
         auth user
         check !get_is_killed_deposit() else PoolDepositKilled
         let tokens = get_tokens()
-        check len(amounts) == len(tokens) else WrongInputVecSize
-        check get_total_shares() > 0u128 || !contains(amounts,0u128) else AllCoinsRequired
+        check amounts.length == tokens.length else WrongInputVecSize
+        check get_total_shares() > 0u128 || !(0u128 in amounts) else AllCoinsRequired
         let n = shares_for(amounts,true,true)
         check n > 0u128 else InvalidDepositAmount
         check n >= min_shares else OutMinNotSatisfied
@@ -219,8 +219,8 @@ contract StableSwap {
         check burned <= max_burn_amount else TooManySharesBurned
         let h = holder_of(user)
         // Burn the caller's limit, then return the excess.
-        call Token(h.token).burn(user,as_i128(max_burn_amount))
-        if max_burn_amount > burned { call Share(h.token).mint(user,as_i128(max_burn_amount-burned)) }
+        call Token(h.token).burn(user,max_burn_amount as i128)
+        if max_burn_amount > burned { call Share(h.token).mint(user,(max_burn_amount-burned) as i128) }
         let tokens = get_tokens()
         let flow = Flow(user: user,amounts: amounts,reserves: get_reserves(),skip_zero: true)
         settle(h,tokens,amounts,burned,fold(tokens,flow,send).reserves,false)
@@ -233,23 +233,23 @@ contract StableSwap {
         let d0 = invariant(v,amp)
         let d1 = d0-ratio(share_amount,d0,get_total_shares())
         let y = solve(v,i,amp,d1)
-        let next = vec_set(v,i,y)
+        let next = v.with(i, y)
         let reduced = fold(next,Fees(rate: get_fee_fraction() as u128,old: v,next: [],d0: d0,d1: d1),deduct).next
-        let x = vec_set(reduced,i,get(v,i)-(y-get(reduced,i)))
-        return (get(x,i)-solve(x,i,amp,d1)-1u128)/get(m,i)
+        let x = reduced.with(i, v[i]-(y-reduced[i]))
+        return (x[i]-solve(x,i,amp,d1)-1u128)/m[i]
     }
     pub fn withdraw_one_coin(user: Address, share_amount: u128, i: u32, min_amount: u128) -> [u128] {
         auth user
         let n = calc_withdraw_one_coin(share_amount,i)
         check n >= min_amount else InMinNotSatisfied
         let tokens = get_tokens()
-        let amounts = vec_set(fold(tokens,[],zeros),i,n)
+        let amounts = fold(tokens,[],zeros).with(i, n)
         let h = holder_of(user)
-        call Token(h.token).burn(user,as_i128(share_amount))
+        call Token(h.token).burn(user,share_amount as i128)
         // Only the chosen coin moves, even if its amount rounds down to zero.
-        call Token(get(tokens,i)).transfer(self,user,as_i128(n))
+        call Token(tokens[i]).transfer(self,user,n as i128)
         let r = get_reserves()
-        settle(h,tokens,amounts,share_amount,vec_set(r,i,get(r,i)-n),false)
+        settle(h,tokens,amounts,share_amount,r.with(i, r[i]-n),false)
         return amounts
     }
 }

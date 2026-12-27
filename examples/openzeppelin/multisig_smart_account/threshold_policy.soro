@@ -35,7 +35,7 @@ contract ThresholdPolicy {
         return value
     }
     fn store(account: Address, rule: ContextRule, value: u32) {
-        check value > 0 && value <= len(rule.signers) else InvalidThreshold
+        check value > 0 && value <= rule.signers.length else InvalidThreshold
         write thresholds[account, rule.id] = value
     }
     /// Install the threshold policy for a smart account.
@@ -60,7 +60,7 @@ contract ThresholdPolicy {
     /// emits an event.
     pub fn enforce(context: Context, authenticated_signers: [Signer], context_rule: ContextRule, smart_account: Address) {
         auth smart_account
-        check len(authenticated_signers) >= get_threshold(context_rule.id, smart_account) else NotAllowed
+        check authenticated_signers.length >= get_threshold(context_rule.id, smart_account) else NotAllowed
         emit SimpleEnforced(smart_account, context, context_rule.id, authenticated_signers)
     }
     /// Uninstall the threshold policy for a smart account.

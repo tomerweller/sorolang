@@ -952,11 +952,11 @@ fixture storage {
     }
     pub fn get_validated_context_by_id(context: Context, signers: [Signer], id: u32) -> (ContextRule,Context,[Signer]) {
         let start = Plan(ids: [id], supplied: signers, allowed: [] as [Signer], contexts: [] as [Validated])
-        let v = get(resolve(start, context, 0).contexts, 0)
+        let v = resolve(start, context, 0).contexts[0]
         return (v.rule, v.context, v.matched)
     }
     pub fn test_authenticate(preimage: AuthDigestPreimage, signer: Signer, sig: Bytes) {
-        let signatures = put([:] as [Signer: Bytes], signer, sig)
+        let signatures = ([:] as [Signer: Bytes]).with(signer, sig)
         let a = Authentication(preimage: preimage, signatures: signatures, allowed: [signer], contexts: [] as [Context])
         let checked = authenticate(a, signer, 0)
     }

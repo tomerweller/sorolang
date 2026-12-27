@@ -513,7 +513,7 @@ fn stellar_auth_context_is_independent_of_account_policies() {
     let src = r#"contract Custom {
         use "stellar/auth"
         authorize(p: Bytes32, s: Bytes64, c: [Context]) {
-            check len(c) > 0 else trap
+            check c.length > 0 else trap
         }
     }"#;
     let wasm = soro::compile(src).unwrap();
@@ -788,7 +788,7 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
             pub view fn ok() -> bool {
                 let v = [1] ++ [len()]
                 let m = [2: 3]
-                return v[1] in m && len(v.append(3)) == 3 && width([v]) == 2 && v.with(0, 9)[0] == 9
+                return v[1] in m && v.append(3).length == 3 && width([v]) == 2 && v.with(0, 9)[0] == 9
             }
         }"#,
     )
@@ -876,7 +876,7 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
             view fn wide(n: u32, extra: u32) -> u32 { return n + extra }
             view fn repeat() -> u32 { return 1 }
             pub view fn convert(n: u32) -> i128 {
-                return wide(wide(n, repeat()))
+                return wide(n, repeat()) as i128
             }
             pub view fn inc(amount: u32) -> u32 {
                 let next = amount + 1

@@ -386,7 +386,7 @@ contract OzGovernor {
     /// * `description_hash` - The keccak256 hash of the description's raw
     /// bytes.
     pub view fn get_proposal_id(targets: [Address], functions: [Symbol], args: [[Any]], description_hash: Bytes32) -> Bytes32 {
-        return keccak256(concat(concat(interop::to_xdr(targets), interop::to_xdr(functions)), concat(interop::to_xdr(args), bytes(description_hash))))
+        return keccak256(interop::to_xdr(targets) ++ interop::to_xdr(functions) ++ (interop::to_xdr(args) ++ bytes(description_hash)))
     }
     view fn advance(start: u32, amount: u32) -> u32 {
         check amount <= 4294967295 - start else MathOverflow
@@ -421,10 +421,10 @@ contract OzGovernor {
     /// been
     pub fn propose(targets: [Address], functions: [Symbol], args: [[Any]], description: String, proposer: Address) -> Bytes32 {
         auth proposer
-        check len(targets) > 0 else EmptyProposal
-        check len(targets) == len(functions) && len(targets) == len(args) else InvalidProposalLength
+        check targets.length > 0 else EmptyProposal
+        check targets.length == functions.length && targets.length == args.length else InvalidProposalLength
         let text = bytes(description)
-        check len(text) <= 4096 else DescriptionTooLong
+        check text.length <= 4096 else DescriptionTooLong
         let power = call Votes(get_token_contract()).get_votes_at_checkpoint(proposer, ledger_sequence - 1)
         check power >= proposal_threshold() else InsufficientProposerVotes
         let id = get_proposal_id(targets, functions, args, keccak256(text))
@@ -508,7 +508,7 @@ contract OzGovernor {
         return id
     }
     fn dispatch(batch: Calls, target: Address, i: u32) -> Calls {
-        _ = interop::invoke(target, get(batch.functions, i), get(batch.args, i))
+        _ = interop::invoke(target, batch.functions[i], batch.args[i])
         return batch
     }
     /// Executes a queued proposal by invoking the real target contracts.

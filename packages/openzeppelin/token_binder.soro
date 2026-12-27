@@ -31,9 +31,9 @@ contract OzTokenBinder {
     }
     pub fn bind_token(token: Address) {
         let old = linked_tokens()
-        check !contains(old, token) else TokenAlreadyBound
-        check len(old) < 75 else MaxTokensReached
-        write bound = push(old, token)
+        check !(token in old) else TokenAlreadyBound
+        check old.length < 75 else MaxTokensReached
+        write bound = old.append(token)
         emit TokenBound(token)
     }
     view fn unique(all: [Address], token: Address, i: u32) -> [Address] {
@@ -41,20 +41,20 @@ contract OzTokenBinder {
         return all
     }
     fn bind(old: [Address], token: Address, i: u32) -> [Address] {
-        check !contains(old, token) else TokenAlreadyBound
+        check !(token in old) else TokenAlreadyBound
         emit TokenBound(token)
-        return push(old, token)
+        return old.append(token)
     }
     fn first_batch(seen: [Address], token: Address, i: u32) -> [Address] {
-        check !contains(seen, token) else BindBatchDuplicates
+        check !(token in seen) else BindBatchDuplicates
         emit TokenBound(token)
-        return push(seen, token)
+        return seen.append(token)
     }
     pub fn bind_tokens(tokens: [Address]) {
         let old = linked_tokens()
-        check len(old) + len(tokens) <= 75 else MaxTokensReached
+        check old.length + tokens.length <= 75 else MaxTokensReached
         // An empty list only needs the duplicate check, so one pass is enough.
-        if len(old) == 0 { write bound = fold(tokens, old, first_batch) } else {
+        if old.length == 0 { write bound = fold(tokens, old, first_batch) } else {
             _ = fold(tokens, tokens, unique)
             write bound = fold(tokens, old, bind)
         }
@@ -62,8 +62,8 @@ contract OzTokenBinder {
     pub fn unbind_token(token: Address) {
         let old = linked_tokens()
         let index = require index_of(old, token) else TokenNotFound
-        let last = len(old) - 1
-        let swapped = if index == last { old } else { vec_set(old, index, get(old, last)) }
+        let last = old.length - 1
+        let swapped = if index == last { old } else { old.with(index, old[last]) }
         write bound = remove(swapped, last)
         emit TokenUnbound(token)
     }

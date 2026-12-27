@@ -349,9 +349,9 @@ fn unsigned_limbs_match_widening_including_host_errors() {
         ("div", "/"),
         ("rem", "%"),
     ];
-    let contract = |a: &str, b: &str, wrap: &str| {
+    let contract = |a: &str, b: &str, cast: &str| {
         let methods = operators.map(|(name, op)| {
-            format!("pub fn {name}(a:u128,b:u128)->u128 {{ return {wrap}({a} {op} {b}) }}")
+            format!("pub fn {name}(a:u128,b:u128)->u128 {{ return ({a} {op} {b}){cast} }}")
         });
         format!("contract C {{ {} }}", methods.join("\n"))
     };
@@ -366,7 +366,7 @@ fn unsigned_limbs_match_widening_including_host_errors() {
         u128::MAX,
     ];
     let native = compile(&contract("a", "b", "")).unwrap();
-    let wide = compile(&contract("as_u256(a)", "as_u256(b)", "narrow_u128")).unwrap();
+    let wide = compile(&contract("a as u256", "b as u256", " as u128")).unwrap();
     assert!(!imports(&native).contains(&"obj_from_u256_pieces"));
     assert!(imports(&wide).contains(&"u256_mul"));
     let h = Host::test_host_with_recording_footprint();
@@ -438,7 +438,7 @@ fn dynamic_metadata_preserves_octets_and_live_records() {
         pub fn convert(input: Bytes) -> Bytes {
             let saved = Saved(data: bytes("!"))
             let data = bytes(utf8(input))
-            return concat(data, saved.data)
+            return data ++ saved.data
         }
     }"#;
     let h = Host::test_host_with_recording_footprint();

@@ -1,28 +1,28 @@
 // SPDX-License-Identifier: MIT
 contract Pulse {
     use "reflector/oracle"
-    view fn initial_expiration() -> u64 { return as_u64(now()+15552000000i128) }
+    view fn initial_expiration() -> u64 { return (now()+15552000000i128) as u64 }
     pub fn set_fee_config(fee_config: FeeConfig) { set_fees(fee_config) }
     pub view fn estimate_retention_cost(period: u64) -> (Address,i128) {
         let ms = period*1000u64
         let f = cost()
-        let v = wide(ms)*get(f,1)
-        return (get(f,0),v/86400000i128+if v%86400000i128 == 0i128 { 0i128 } else { 1i128 })
+        let v = ms as i128 * f[1]
+        return (f[0],v/86400000i128+if v%86400000i128 == 0i128 { 0i128 } else { 1i128 })
     }
     pub fn extend_asset_ttl(sponsor: Address, asset: Asset, amount: i128) -> u64 {
         auth sponsor
         check amount > 0i128 else InvalidAmount
         let i = index(asset)
         let f = cost()
-        let bump = amount*86400000i128/get(f,1)
+        let bump = amount*86400000i128/f[1]
         check bump > 0i128 else InvalidAmount
-        call Token(get(f,0)).burn(sponsor,amount)
+        call Token(f[0]).burn(sponsor,amount)
         let v = read ends else trap
-        let old = wide(get(v,i))
-        let end = as_u64((if old < now() { now() } else { old })+bump)
+        let old = v[i] as i128
+        let end = ((if old < now() { now() } else { old })+bump) as u64
         // Splice instead of calling vec_set. Nothing else needs that host
         // function, and each import raises the cost of every method.
-        write ends = concat(push(slice(v,0,i),end),slice(v,i+1,len(v)))
+        write ends = slice(v,0,i).append(end) ++ slice(v,i+1,v.length)
         return end/1000u64
     }
     pub fn price(asset: Asset, timestamp: u64) -> PriceData? { return at(position(asset),timestamp) }

@@ -74,6 +74,6 @@
     pub fn set_signer_weight(signer: Signer, weight: u32, context_rule: ContextRule, smart_account: Address) {
         auth smart_account
         let p = read params[smart_account, context_rule.id] else SmartAccountNotInstalled
-        store(smart_account, context_rule.id, WeightedThresholdAccountParams(signer_weights: put(p.signer_weights, signer, weight), ..p))
+        store(smart_account, context_rule.id, WeightedThresholdAccountParams(signer_weights: p.signer_weights.with(signer, weight), ..p))
         emit WeightedSignerWeightChanged(smart_account, context_rule.id, signer, weight)
     }

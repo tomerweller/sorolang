@@ -63,12 +63,12 @@
         owner_role.only_owner()
         call Issuer(issuer).is_claim_valid(self, topic, scheme, signature, data)
         // Renewing a claim from the same issuer replaces it in place.
-        let id = keccak256(concat(interop::to_xdr(issuer), slice(interop::to_xdr(topic), 4, 8)))
+        let id = keccak256(interop::to_xdr(issuer) ++ slice(interop::to_xdr(topic), 4, 8))
         let exists = exists claims[id]
         let claim = Claim(topic: topic, scheme: scheme, issuer: issuer, signature: signature, data: data, uri: uri)
         write claims[id] = claim
         if exists { emit ClaimChanged(claim) } else {
-            write indices[topic] = push(read indices[topic] ?? [], id)
+            write indices[topic] = (read indices[topic] ?? []).append(id)
             emit ClaimAdded(claim)
         }
         return id
@@ -81,7 +81,7 @@
         let index = index_of(ids, claim_id)
         if is_some(index) {
             let remaining = remove(ids, require index else trap)
-            if len(remaining) == 0 { delete indices[claim.topic] } else { write indices[claim.topic] = remaining }
+            if remaining.length == 0 { delete indices[claim.topic] } else { write indices[claim.topic] = remaining }
         }
         emit ClaimRemoved(claim)
     }

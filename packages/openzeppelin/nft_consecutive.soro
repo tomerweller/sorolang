@@ -42,8 +42,8 @@
     view fn set_end(m: Marks, pos: u32) -> Marks {
         let slot = pos / 32
         let mask = shift_right(2147483648, pos - slot * 32)
-        let old = get(m.words, slot)
-        return if bit_and(old, mask) != 0 { m } else { Marks(words: vec_set(m.words, slot, bit_or(old, mask)), changed: true) }
+        let old = m.words[slot]
+        return if bit_and(old, mask) != 0 { m } else { Marks(words: m.words.with(slot, bit_or(old, mask)), changed: true) }
     }
     // Marks `id` as the end of a range and, if `pair`, the ID before it,
     // which must be in the same bucket.
@@ -60,14 +60,14 @@
     }
     view fn unmarked(s: Scan, i: u32) -> bool { return s.bits == 0 }
     view fn next_word(s: Scan, i: u32) -> Scan {
-        return Scan(slot: s.slot + 1, bits: get(s.words, s.slot + 1), ..s)
+        return Scan(slot: s.slot + 1, bits: s.words[s.slot + 1], ..s)
     }
     view fn find_end(s: Search, index: u32, words: [u32]) -> Search {
         let base = index * 3200
         let skip = if s.first > base { s.first - base } else { 0 }
         let slot = skip / 32
         // Ignore the ends of ranges before the token in its own word.
-        let bits = bit_and(get(words, slot), shift_right(4294967295, skip - slot * 32))
+        let bits = bit_and(words[slot], shift_right(4294967295, skip - slot * 32))
         let scan = repeat_while(99 - slot, Scan(words: words, slot: slot, bits: bits), unmarked, next_word)
         return if scan.bits == 0 { s } else { Search(end: base + scan.slot * 32 + leading_zeros(scan.bits), ..s) }
     }

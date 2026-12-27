@@ -13,13 +13,13 @@ contract Matcher {
     }
     fn settle(book: Book, ask: SwapSpec, index: u32) -> Book {
         unpack(ask)
-        return repeat_while(len(book.orders), Scan(book: book, seller: ask.address,
+        return repeat_while(book.orders.length, Scan(book: book, seller: ask.address,
             offer: ask.amount, minimum: ask.min_recv, active: true), open, attempt).book
     }
     fn open(scan: Scan, index: u32) -> bool { return scan.active }
     fn attempt(scan: Scan, index: u32) -> Scan {
         let book = scan.book
-        let bid = get(book.orders, index)
+        let bid = book.orders[index]
         unpack(bid)
         // A failed swap rolls back on its own, so the bid stays for a later try.
         let filled = scan.offer >= bid.min_recv && scan.minimum <= bid.amount &&

@@ -322,11 +322,11 @@
     struct Batch { from: Address, amounts: [i128] }
     struct ForcedBatch { to: [Address], amounts: [i128] }
     fn send_one(b: Batch, to: Address, i: u32) -> Batch {
-        standard(b.from, to, get(b.amounts, i), none, true, none)
+        standard(b.from, to, b.amounts[i], none, true, none)
         return b
     }
     fn force_one(b: ForcedBatch, from: Address, i: u32) -> ForcedBatch {
-        force(from, get(b.to, i), get(b.amounts, i))
+        force(from, b.to[i], b.amounts[i])
         return b
     }
     /// Transfers tokens to several recipients in a single call, moving
@@ -359,58 +359,58 @@
     /// the [module documentation](crate::rwa) for how to size a batch.
     pub fn batch_transfer(from: Address, recipients: [Address], amounts: [i128]) {
         auth from
-        check len(recipients) == len(amounts) else BatchSizeMismatch
+        check recipients.length == amounts.length else BatchSizeMismatch
         check !paused() else EnforcedPause
         verify(from)
         _ = fold(recipients, Batch(from: from, amounts: amounts), send_one)
     }
     pub fn batch_forced_transfer(from_list: [Address], to_list: [Address], amounts: [i128], operator: Address) {
         manager(operator)
-        check len(from_list) == len(to_list) && len(from_list) == len(amounts) else BatchSizeMismatch
+        check from_list.length == to_list.length && from_list.length == amounts.length else BatchSizeMismatch
         _ = fold(from_list, ForcedBatch(to: to_list, amounts: amounts), force_one)
     }
     fn mint_one(amounts: [i128], a: Address, i: u32) -> [i128] {
-        create(a, get(amounts, i))
+        create(a, amounts[i])
         return amounts
     }
     fn burn_one(amounts: [i128], a: Address, i: u32) -> [i128] {
-        destroy(a, get(amounts, i))
+        destroy(a, amounts[i])
         return amounts
     }
     fn freeze_one(amounts: [i128], a: Address, i: u32) -> [i128] {
-        freeze_tokens(a, get(amounts, i))
+        freeze_tokens(a, amounts[i])
         return amounts
     }
     fn thaw_one(amounts: [i128], a: Address, i: u32) -> [i128] {
-        thaw(a, get(amounts, i))
+        thaw(a, amounts[i])
         return amounts
     }
     fn block_one(flags: [bool], a: Address, i: u32) -> [bool] {
-        block_account(a, get(flags, i))
+        block_account(a, flags[i])
         return flags
     }
     pub fn batch_mint(to_list: [Address], amounts: [i128], operator: Address) {
         manager(operator)
-        check len(to_list) == len(amounts) else BatchSizeMismatch
+        check to_list.length == amounts.length else BatchSizeMismatch
         _ = fold(to_list, amounts, mint_one)
     }
     pub fn batch_burn(user_addresses: [Address], amounts: [i128], operator: Address) {
         manager(operator)
-        check len(user_addresses) == len(amounts) else BatchSizeMismatch
+        check user_addresses.length == amounts.length else BatchSizeMismatch
         _ = fold(user_addresses, amounts, burn_one)
     }
     pub fn batch_set_address_frozen(user_addresses: [Address], freeze_list: [bool], operator: Address) {
         manager(operator)
-        check len(user_addresses) == len(freeze_list) else BatchSizeMismatch
+        check user_addresses.length == freeze_list.length else BatchSizeMismatch
         _ = fold(user_addresses, freeze_list, block_one)
     }
     pub fn batch_freeze_partial_tokens(user_addresses: [Address], amounts: [i128], operator: Address) {
         manager(operator)
-        check len(user_addresses) == len(amounts) else BatchSizeMismatch
+        check user_addresses.length == amounts.length else BatchSizeMismatch
         _ = fold(user_addresses, amounts, freeze_one)
     }
     pub fn batch_unfreeze_partial_tokens(user_addresses: [Address], amounts: [i128], operator: Address) {
         manager(operator)
-        check len(user_addresses) == len(amounts) else BatchSizeMismatch
+        check user_addresses.length == amounts.length else BatchSizeMismatch
         _ = fold(user_addresses, amounts, thaw_one)
     }

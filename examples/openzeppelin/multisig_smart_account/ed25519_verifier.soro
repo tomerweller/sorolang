@@ -24,7 +24,7 @@ contract Ed25519Verifier {
     /// * `key_data` - The 32-byte Ed25519 public key
     pub view fn canonicalize_key(key_data: Bytes32) -> Bytes { return bytes(key_data) }
     view fn append(keys: [Bytes], key: Bytes32, i: u32) -> [Bytes] {
-        return push(keys, canonicalize_key(key))
+        return keys.append(canonicalize_key(key))
     }
     /// Canonicalizes a batch of Ed25519 public keys.
     ///

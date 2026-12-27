@@ -22,7 +22,7 @@ pub fn deposit(user: Address, tokens: [Address], pool_index: Bytes32, desired_am
     auth user
     let pool = get_pool(tokens,pool_index)
     let result = call Pool(pool).deposit(user,desired_amounts,min_shares)
-    emit(topics: ['deposit',tokens,user],data: (pool,get(result,0),get(result,1)))
+    emit(topics: ['deposit',tokens,user],data: (pool,result[0],result[1]))
     return result
 }
 pub fn withdraw(user: Address, tokens: [Address], pool_index: Bytes32, share_amount: u128, min_amounts: [u128]) -> [u128] {
@@ -46,14 +46,14 @@ pub fn swap(user: Address, tokens: [Address], token_in: Address, token_out: Addr
 use "soro/invocation"
 struct Route { user: Address, token: Address, amount: u128, limit: u128, length: u32, required: [u128] }
 fn hop(r: Route, step: ([Address],Bytes32,Address), i: u32) -> Route {
-    let tokens = get(step,0)
-    let pool = get_pool(tokens,get(step,1))
-    let out = get(step,2)
-    authorize call Token(r.token).transfer(self,pool,as_i128(r.amount))
+    let tokens = step[0]
+    let pool = get_pool(tokens,step[1])
+    let out = step[2]
+    authorize call Token(r.token).transfer(self,pool,r.amount as i128)
     let x = position(tokens,r.token)
     let y = position(tokens,out)
-    let strict = len(r.required) > 0
-    let target = if strict { get(r.required,r.length-i-1) } else { if i+1 == r.length { r.limit } else { 0u128 } }
+    let strict = r.required.length > 0
+    let target = if strict { r.required[r.length-i-1] } else { if i+1 == r.length { r.limit } else { 0u128 } }
     let n = if strict { call Pool(pool).swap_strict_receive(self,x,y,target,r.amount) } else { call Pool(pool).swap(self,x,y,r.amount,target) }
     let received = if strict { target } else { n }
     emit(topics: ['swap',tokens,r.user],data: (pool,r.token,out,if strict { n } else { r.amount },received))
@@ -61,33 +61,33 @@ fn hop(r: Route, step: ([Address],Bytes32,Address), i: u32) -> Route {
 }
 struct Reverse { chain: [([Address],Bytes32,Address)], first: Address, required: [u128] }
 fn estimate(r: Reverse, i: u32) -> Reverse {
-    let j = len(r.chain)-1-i
-    let step = get(r.chain,j)
-    let tokens = get(step,0)
-    let pool = get_pool(tokens,get(step,1))
-    let input = if j == 0 { r.first } else { get(get(r.chain,j-1),2) }
-    let n = call Pool(pool).estimate_swap_strict_receive(position(tokens,input),position(tokens,get(step,2)),get(r.required,i))
-    return Reverse(required: push(r.required,n), ..r)
+    let j = r.chain.length-1-i
+    let step = r.chain[j]
+    let tokens = step[0]
+    let pool = get_pool(tokens,step[1])
+    let input = if j == 0 { r.first } else { r.chain[j-1][2] }
+    let n = call Pool(pool).estimate_swap_strict_receive(position(tokens,input),position(tokens,step[2]),r.required[i])
+    return Reverse(required: r.required.append(n), ..r)
 }
 pub fn swap_chained(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, in_amount: u128, out_min: u128) -> u128 {
     auth user
-    let n = len(swaps_chain)
+    let n = swaps_chain.length
     check n > 0 else PathIsEmpty
-    call Token(token_in).transfer(user,self,as_i128(in_amount))
+    call Token(token_in).transfer(user,self,in_amount as i128)
     let r = fold(swaps_chain,Route(user: user,token: token_in,amount: in_amount,limit: out_min,length: n,required: [] as [u128]),hop)
-    call Token(r.token).transfer(self,user,as_i128(r.amount))
+    call Token(r.token).transfer(self,user,r.amount as i128)
     return r.amount
 }
 pub fn swap_chained_strict_receive(user: Address, swaps_chain: [([Address],Bytes32,Address)], token_in: Address, out_amount: u128, max_in: u128) -> u128 {
     auth user
-    let n = len(swaps_chain)
+    let n = swaps_chain.length
     check n > 0 else PathIsEmpty
     let required = repeat(n,Reverse(chain: swaps_chain,first: token_in,required: [out_amount]),estimate).required
-    let cost = get(required,n)
+    let cost = required[n]
     check cost <= max_in else InMaxNotSatisfied
-    call Token(token_in).transfer(user,self,as_i128(max_in))
-    if max_in > cost { call Token(token_in).transfer(self,user,as_i128(max_in-cost)) }
+    call Token(token_in).transfer(user,self,max_in as i128)
+    if max_in > cost { call Token(token_in).transfer(self,user,(max_in-cost) as i128) }
     let r = fold(swaps_chain,Route(user: user,token: token_in,amount: cost,limit: 0u128,length: n,required: required),hop)
-    call Token(r.token).transfer(self,user,as_i128(out_amount))
+    call Token(r.token).transfer(self,user,out_amount as i128)
     return cost
 }

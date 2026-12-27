@@ -15,7 +15,6 @@ macro_rules! helpers {
 helpers! {
     address("2", "\"strkey\""), account("1"), muxed_address("\"strkey\"", "addr, id"),
     hex("\"ff\""), xdr("\"…\""), to_xdr("value"),
-    get("items, i"), len("items"),
     event("contract, topics, data"), auth("principal, contract, method, args", "principal, contract, method, args, children"),
     same_value("left, right"),
     unordered("items"), fails("call(…)"), error("n"), try_call("'method', …"),

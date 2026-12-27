@@ -592,14 +592,10 @@ impl Lower<'_> {
                 }
                 self.host("map_put");
             }
-            B::In | B::Contains => {
-                let (collection, item) = if op == B::In {
-                    (&a[1], &a[0])
-                } else {
-                    (&a[0], &a[1])
-                };
+            B::In => {
+                let (item, collection) = (&a[0], &a[1]);
                 // Both host calls take the collection first.
-                if op == B::Contains || matches!(collection.kind, Kind::Local(_)) {
+                if matches!(collection.kind, Kind::Local(_)) {
                     self.expr(collection)?;
                     self.expr(item)?;
                 } else {

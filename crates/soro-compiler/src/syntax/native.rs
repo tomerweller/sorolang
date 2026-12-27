@@ -179,17 +179,13 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
             })
     };
     match &mut e.kind {
-        ExprKind::Index { base, indices } => {
+        ExprKind::Index { base, indices }
             if let ExprKind::Ident(slot) = &base.kind
-                && c.storage.contains_key(slot)
-            {
-                let slot = slot.clone();
-                let indices = std::mem::take(indices);
-                e.kind = ExprKind::Inspect { slot, indices };
-            } else if indices.len() == 1 {
-                let args = vec![Expr::clone(base), indices.remove(0)];
-                *e = Expr::env(e.at, test_helpers::helper::get, args);
-            }
+                && c.storage.contains_key(slot) =>
+        {
+            let slot = slot.clone();
+            let indices = std::mem::take(indices);
+            e.kind = ExprKind::Inspect { slot, indices };
         }
         ExprKind::Call {
             name,

@@ -33,13 +33,13 @@ contract Token {
     }
     fn before_move(from: Address, to: Address) {
         let pool = read owner else RoleNotFound
-        if from != pool { call Pool(pool).checkpoint_reward(self, from, as_u128(read_balance(from))) }
-        if to != pool { call Pool(pool).checkpoint_reward(self, to, as_u128(read_balance(to))) }
+        if from != pool { call Pool(pool).checkpoint_reward(self, from, read_balance(from) as u128) }
+        if to != pool { call Pool(pool).checkpoint_reward(self, to, read_balance(to) as u128) }
     }
     fn after_move(from: Address, to: Address) {
         let pool = read owner else RoleNotFound
-        if from != pool { call Pool(pool).checkpoint_working_balance(self, from, as_u128(read_balance(from))) }
-        if to != pool { call Pool(pool).checkpoint_working_balance(self, to, as_u128(read_balance(to))) }
+        if from != pool { call Pool(pool).checkpoint_working_balance(self, from, read_balance(from) as u128) }
+        if to != pool { call Pool(pool).checkpoint_working_balance(self, to, read_balance(to) as u128) }
     }
     pub fn upgrade(admin: Address, new_wasm_hash: Bytes32) {
         authorize(admin)

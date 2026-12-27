@@ -124,12 +124,12 @@ fn vector_concat_preserves_order_aliases_and_element_boundaries() {
     contract Join {
         pub view fn join(a: [u32], b: [u32]) -> [[u32]] {
             let alias = a
-            return [concat(a,b),alias,concat(alias,a)]
+            return [a ++ b,alias,alias ++ a]
         }
         pub view fn nested(a: [[u32]]) -> [[u32]] {
-            return concat(a,[[3]])
+            return a ++ [[3]]
         }
-        pub view fn bytes_join(a: Bytes, b: Bytes) -> Bytes { return concat(a,b) }
+        pub view fn bytes_join(a: Bytes, b: Bytes) -> Bytes { return a ++ b }
     }
     test "append" {
         let a = [1,2]
@@ -350,7 +350,7 @@ fn record_keys_are_checked_even_for_unused_and_nested_fields() {
             unpack(batch)
             return batch.count
         }
-        pub fn first(orders: [Order]) -> u32 { return get(orders, 0).amount }
+        pub fn first(orders: [Order]) -> u32 { return orders[0].amount }
     }
     test "all keys must be symbols" {
         let unexpected = env::xdr("000000020000000800000008")
@@ -559,7 +559,7 @@ fn unpack_validates_records_and_preserves_cached_fields() {
             return first.amount + bonus
         }
         pub fn check_head(orders: [Order]) {
-            unpack(get(orders, 0))
+            unpack(orders[0])
         }
         pub fn direct(order: Order) -> i128? { return order.note }
     }
@@ -942,7 +942,7 @@ fn long_type_names_reach_constructors_and_xdr_without_widening_symbols() {
         pub fn make() -> UnionName { return UnionName.Item(RecordName(value: 7)) }
         pub fn first() -> EnumName { return EnumName.First }
         pub fn read(x: UnionName) -> u32 { return match x { Item(r) => r.value } }
-        pub fn count(xs: [RecordName]) -> u32 { return len(xs) }
+        pub fn count(xs: [RecordName]) -> u32 { return xs.length }
     }
     test "construct" { assert read(make()) == 7 }"#
         .replace("RecordName", &name)
@@ -1554,12 +1554,12 @@ fn nested_record_validation_is_recursive_for_storage_and_casts() {
         pub fn read_saved() -> u32 { return (read saved else trap).inner.n }
         pub fn decode_any(raw: Any) -> u32 { let outer = raw as Outer; return outer.inner.n }
         pub fn unpack_first(items: [Outer]) -> u32 {
-            let outer = get(items, 0u32)
+            let outer = items[0u32]
             unpack(outer)
             return outer.inner.n
         }
         pub fn project_first(items: [Outer]) -> u32 {
-            return get(items, 0u32).inner.n
+            return items[0u32].inner.n
         }
     }
     test "recursive boundary validation" {

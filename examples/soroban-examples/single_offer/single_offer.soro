@@ -13,7 +13,7 @@ contract SingleOffer {
     pub fn trade(buyer: Address, buy_token_amount: i128, min_sell_token_amount: i128) {
         auth buyer
         let offer = get_offer()
-        let out = buy_token_amount * wide(offer.sell_price) / wide(offer.buy_price)
+        let out = buy_token_amount * offer.sell_price as i128 / offer.buy_price as i128
         check out >= min_sell_token_amount else "price is too low"
         call Token(offer.buy_token).transfer(buyer, self, buy_token_amount)
         call Token(offer.sell_token).transfer(self, buyer, out)

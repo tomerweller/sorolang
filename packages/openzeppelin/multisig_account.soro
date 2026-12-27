@@ -142,12 +142,12 @@
     fn load_signer(out: [Signer], id: u32, i: u32) -> [Signer] {
         let item = read signer_data[id] else trap
         extend signer_data[id] to 518400 threshold 501120
-        return push(out, item.signer)
+        return out.append(item.signer)
     }
     fn load_policy(out: [Address], id: u32, i: u32) -> [Address] {
         let item = read policy_data[id] else trap
         extend policy_data[id] to 518400 threshold 501120
-        return push(out, item.policy)
+        return out.append(item.policy)
     }
     fn entry(id: u32) -> ContextRuleEntry {
         let data = read rules[id] else ContextRuleNotFound
@@ -202,7 +202,7 @@
             None => new_signer(signer, hash)
         }
     }
-    fn collect_signer(ids: [u32], signer: Signer, i: u32) -> [u32] { return push(ids, register_signer(signer)) }
+    fn collect_signer(ids: [u32], signer: Signer, i: u32) -> [u32] { return ids.append(register_signer(signer)) }
     fn release_signer(done: Unit, id: u32, i: u32) -> Unit {
         let item = read signer_data[id] else trap
         if item.count <= 1 {
@@ -234,7 +234,7 @@
             None => new_policy(policy)
         }
     }
-    fn collect_policy(ids: [u32], policy: Address, i: u32) -> [u32] { return push(ids, register_policy(policy)) }
+    fn collect_policy(ids: [u32], policy: Address, i: u32) -> [u32] { return ids.append(register_policy(policy)) }
     fn release_policy(id: u32) {
         let item = read policy_data[id] else trap
         if item.count <= 1 {
@@ -252,19 +252,19 @@
         }
     }
     view fn check_delegate(account: Address) { check account != self else SelfDelegatedSigner }
-    view fn check_key(data: Bytes) { check len(data) <= 256 else KeyDataTooLarge }
+    view fn check_key(data: Bytes) { check data.length <= 256 else KeyDataTooLarge }
     view fn vet(done: Unit, signer: Signer, i: u32) -> Unit {
         check_signer(signer)
         return done
     }
     view fn append_checked(all: [Signer], signer: Signer, i: u32) -> [Signer] {
         check_signer(signer)
-        return push(all, signer)
+        return all.append(signer)
     }
     view fn validate_ids(signers: [u32], policies: [u32]) {
-        check len(signers) <= 15 else TooManySigners
-        check len(policies) <= 5 else TooManyPolicies
-        check len(signers) != 0 || len(policies) != 0 else NoSignersAndPolicies
+        check signers.length <= 15 else TooManySigners
+        check policies.length <= 5 else TooManyPolicies
+        check signers.length != 0 || policies.length != 0 else NoSignersAndPolicies
     }
     view fn active(expiry: u32?) -> bool {
         return match expiry { Some(last) => last >= ledger_sequence, None => true }
@@ -275,7 +275,7 @@
         return s
     }
     fn create(kind: ContextRuleType, name: String, expiry: u32?, signers: [Signer], policies: [Address: Any]) -> ContextRule {
-        check len(bytes(name)) <= 20 else NameTooLong
+        check bytes(name).length <= 20 else NameTooLong
         let id = read next_rule ?? 0
         _ = fold(signers, unit, vet)
         checks.validate_unique(signers)
@@ -355,7 +355,7 @@
     /// [`storage::update_context_rule_name`].
     pub fn update_context_rule_name(context_rule_id: u32, name: String) -> ContextRule {
         auth self
-        check len(bytes(name)) <= 20 else NameTooLong
+        check bytes(name).length <= 20 else NameTooLong
         let data = read rules[context_rule_id] else ContextRuleNotFound
         return update_meta(context_rule_id, data, name, data.valid_until)
     }
@@ -399,7 +399,7 @@
     }
     fn uninstall(rule: ContextRule, policy: Address, i: u32) -> ContextRule {
         _ = try call Policy(policy).uninstall(rule, self)
-        release_policy(get(rule.policy_ids, i))
+        release_policy(rule.policy_ids[i])
         return rule
     }
     /// Removes a context rule and cleans up all associated data. This function
@@ -481,9 +481,9 @@
         check_signer(signer)
         let data = entry(context_rule_id)
         let current = fold(data.signer_ids, [], load_signer)
-        checks.validate_unique(push(current, signer))
+        checks.validate_unique(current.append(signer))
         let id = register_signer(signer)
-        _ = save(context_rule_id, data, push(data.signer_ids, id), data.policy_ids)
+        _ = save(context_rule_id, data, data.signer_ids.append(id), data.policy_ids)
         emit SignerAdded(context_rule_id, id)
         return id
     }
@@ -491,7 +491,7 @@
     fn add_one(batch: Batch, signer: Signer, i: u32) -> Batch {
         let id = register_signer(signer)
         emit SignerAdded(batch.id, id)
-        return Batch(ids: push(batch.ids, id), ..batch)
+        return Batch(ids: batch.ids.append(id), ..batch)
     }
     pub fn batch_add_signer(context_rule_id: u32, signers: [Signer]) {
         auth self
@@ -569,8 +569,8 @@
         auth self
         let data = entry(context_rule_id)
         let id = register_policy(policy)
-        check !contains(data.policy_ids, id) else DuplicatePolicy
-        let saved = save(context_rule_id, data, data.signer_ids, push(data.policy_ids, id))
+        check !(id in data.policy_ids) else DuplicatePolicy
+        let saved = save(context_rule_id, data, data.signer_ids, data.policy_ids.append(id))
         call Policy(policy).install(install_param, expand(context_rule_id, saved), self)
         emit PolicyAdded(context_rule_id, id)
         return id
@@ -608,7 +608,7 @@
         let data = entry(context_rule_id)
         let pos = require index_of(data.policy_ids, policy_id) else PolicyNotFound
         let rule = expand(context_rule_id, data)
-        _ = try call Policy(get(rule.policies, pos)).uninstall(rule, self)
+        _ = try call Policy(rule.policies[pos]).uninstall(rule, self)
         _ = save(context_rule_id, data, data.signer_ids, remove(data.policy_ids, pos))
         release_policy(policy_id)
         emit PolicyRemoved(context_rule_id, policy_id)
@@ -634,17 +634,17 @@
     }
     // A supplied signer is allowed once any selected rule matches it.
     view fn filter(s: MatchSet, signer: Signer, i: u32) -> MatchSet {
-        return if contains(s.supplied, signer) {
-            MatchSet(matched: push(s.matched, signer), allowed: push(s.allowed, signer), ..s)
+        return if signer in s.supplied {
+            MatchSet(matched: s.matched.append(signer), allowed: s.allowed.append(signer), ..s)
         } else { s }
     }
     fn resolve(p: Plan, context: Context, i: u32) -> Plan {
-        let rule = get_context_rule(get(p.ids, i))
+        let rule = get_context_rule(p.ids[i])
         check active(rule.valid_until) else UnvalidatedContext
         check rule.context_type == ContextRuleType.Default || rule.context_type == required_type(context) else UnvalidatedContext
         let found = fold(rule.signers, MatchSet(supplied: p.supplied, matched: [], allowed: p.allowed), filter)
-        check len(rule.policies) > 0 || len(rule.signers) == len(found.matched) else UnvalidatedContext
-        return Plan(allowed: found.allowed, contexts: push(p.contexts, Validated(rule: rule, context: context, matched: found.matched)), ..p)
+        check rule.policies.length > 0 || rule.signers.length == found.matched.length else UnvalidatedContext
+        return Plan(allowed: found.allowed, contexts: p.contexts.append(Validated(rule: rule, context: context, matched: found.matched)), ..p)
     }
     view fn exclude(account: Address, context: Context, i: u32) -> Address {
         let conflict = match context {
@@ -664,7 +664,7 @@
         check valid else ExternalVerificationFailed
     }
     fn authenticate(a: Authentication, signer: Signer, i: u32) -> Authentication {
-        check contains(a.allowed, signer) else UnauthorizedSigner
+        check signer in a.allowed else UnauthorizedSigner
         let sig = require a.signatures[signer] else trap
         _ = match signer {
             Delegated(account) => delegated_auth(account, a.preimage, a.contexts),
@@ -699,7 +699,7 @@
     /// * `Err(SmartAccountError)` if authorization fails
     authorize(signature_payload: Bytes32, signatures: AuthPayload, auth_contexts: [Context]) -> Unit throws SmartAccountError {
         let ids = signatures.context_rule_ids
-        check len(ids) == len(auth_contexts) else ContextRuleIdsLengthMismatch
+        check ids.length == auth_contexts.length else ContextRuleIdsLengthMismatch
         let signers = keys(signatures.signers)
         let start = Plan(ids: ids, supplied: signers, allowed: [] as [Signer], contexts: [] as [Validated])
         let plan = fold(auth_contexts, start, resolve)

@@ -389,20 +389,6 @@ impl Checker<'_> {
                 }
                 Some((base.as_mut(), &mut indices[0]))
             }
-            ExprKind::Call {
-                name,
-                scope: scope @ (CallScope::Local | CallScope::Builtin),
-                args,
-            } if name == "get" && args.len() == 2 => {
-                // The lookup shortcut bypasses normal call resolution.
-                if *scope == CallScope::Local {
-                    self.check_builtin_name(source.at, "get", 2)?;
-                }
-                let [map, key] = args.as_mut_slice() else {
-                    unreachable!()
-                };
-                Some((map, key))
-            }
             _ => None,
         };
         if let Some((map, key)) = lookup {

@@ -172,7 +172,7 @@ fn audit_unsupported_paths_and_storage_identity() {
     let vector = r#"contract Vector {
     pub fn hit(x: bool) -> bool {
         if x {
-            return contains([1u32,2u32],2u32)
+            return 2u32 in [1u32,2u32]
         }
         return false
     }
@@ -183,7 +183,7 @@ fn audit_unsupported_paths_and_storage_identity() {
             .unwrap_err()
             .contains("vec_first_index_of")
     );
-    let membership = vector.replace("contains([1u32,2u32],2u32)", "2 in [1u32,2u32]");
+    let membership = vector.replace("2u32 in [1u32,2u32]", "2 in [1u32,2u32]");
     assert!(
         soro::emit_certora(&membership)
             .unwrap_err()
@@ -367,7 +367,7 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
             return next
         }
         pub fn batch(items: [u32]) -> u32 {
-            return len(items)
+            return items.length
         }
         spec {
             invariant read count ?? 0 >= 0
@@ -775,7 +775,7 @@ fn policy_lock_tracks_checked_types_branches_reads_and_failures() {
     assert_eq!(original, lock("", "return read stop ?? false", 4));
     assert_ne!(
         guard("return (read stop else Other) in [read other else Other]"),
-        guard("return contains([read other else Other], read stop else Other)")
+        guard("let all = [read other else Other]; return (read stop else Other) in all")
     );
     assert_ne!(
         guard("if true { if false {} else {} } else { return false }; return true"),
@@ -886,7 +886,7 @@ fn policy_lock_tracks_numeric_variant_values() {
         .replace("repeat(1,", "fold([Mode.A],");
     for validated in [
         folded,
-        guard.replace("Mode.A < Mode.B", "get([Mode.A], 0) == Mode.B"),
+        guard.replace("Mode.A < Mode.B", "[Mode.A][0] == Mode.B"),
         guard
             .replace("instance stop: bool", "instance stop: Mode")
             .replace("Mode.A < Mode.B", "(read stop ?? Mode.A) == Mode.B"),
@@ -2026,7 +2026,7 @@ const BRANCHES: &str = r#"contract Branches {
 
 const OBJECTS: &str = r#"contract Objects {
     pub fn size(b: Bytes32, m: [Any: Any]) -> u32 {
-        return len(m)
+        return m.length
     }
     spec {
         rule fresh_objects() {

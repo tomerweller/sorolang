@@ -18,7 +18,7 @@ contract AccountFactory {
     /// instantiates.
     pub view fn pinned_account_wasm_hash() -> Bytes32 { return read pinned else trap }
     view fn insert(signers: [Signer: bool], signer: Signer, i: u32) -> [Signer: bool] {
-        return put(signers, signer, true)
+        return signers.with(signer, true)
     }
     // Map keys come back in host order, so every ordering of the same signers
     // predicts the same address.
