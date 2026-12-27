@@ -192,6 +192,7 @@ pub(super) struct Module {
 pub(super) struct Companion {
     pub case: &'static str,
     pub protocol: u32,
+    pub sdk_protocol: u32,
     pub soro: String,
     pub sdk: String,
 }
@@ -199,10 +200,11 @@ pub(super) struct Companion {
 impl Companion {
     pub fn new(case: &'static str, soro: &Program, sdk: &[u8]) -> Self {
         let protocol = wasm_protocol(&soro.wasm).unwrap();
-        assert_eq!(protocol, wasm_protocol(sdk).unwrap());
+        assert_eq!(protocol, 30);
         Self {
             case,
             protocol,
+            sdk_protocol: sdk_protocol(case, sdk).unwrap(),
             soro: abi::sha256(&soro.wasm),
             sdk: abi::sha256(sdk),
         }
@@ -400,8 +402,8 @@ impl Journal {
 fn call_schema_keeps_names_and_counters_separate() {
     let root = Path::new(".");
     let contract = syntax::parse("contract Sample { init() {} }", root).unwrap();
-    let p = compile_contract(contract, 30).unwrap();
-    let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    let p = compile_contract(contract).unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
     t.invoke(&t.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
     let seen = Observation::new(&t.calls[0]);

@@ -18,7 +18,7 @@ pub(super) fn applies(case: &str, name: &str) -> bool {
 
 /// Run the companion test, replacing its assertion about the expensive call.
 fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr], cpu: u64) -> Vec<Call> {
-    let mut test = Test::new(wasm, schema, root, 30).unwrap();
+    let mut test = Test::new(wasm, schema, root).unwrap();
     test.paired_meter = true;
     let mut measured = false;
     for step in checks {

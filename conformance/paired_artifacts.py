@@ -60,12 +60,17 @@ def revision(suite, case):
     return PINS[project][1]
 
 
-def native_protocol(case):
-    # Interface versions of the hash-pinned production artifacts. The
-    # protocol-26 v1 SDK only runs as a companion, with its own Soro pin.
+def sdk_protocol(case):
+    """Interface versions of the original SDK modules, independent of the ledger."""
+    if case == "pagebook":
+        return 27
+    if case == "soroswap_library" or case.startswith("aquarius_"):
+        return 22
+    if case.startswith(("governor_", "soroswap_")):
+        return 20
     if case == V1:
         return 26
-    if case.startswith(("examples/", "groth16_verifier/", "privacy-pools/")) or case == VOTES:
+    if case.startswith(("examples/", "groth16_verifier/", "privacy-pools/", "reflector_")) or case == VOTES:
         return 28
     return 30
 
@@ -96,24 +101,17 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
         project = case.partition("_")[0]
         if module.revision != revision(module.suite, module.case):
             raise ValueError(f"wrong reference revision: {case}")
-        if module.suite in REPOS and role.protocol != native_protocol(case):
-            raise ValueError(f"wrong native protocol: {case}")
+        if role.protocol != 30 or role.sdk_protocol != sdk_protocol(case):
+            raise ValueError(f"protocol mismatch: {case}")
         if profile and project != "soroswap":
             raise ValueError(f"unexpected profile: {case}")
         if module.suite in REPOS and case != VOTES:
             pair = native().get(case, {}).get("sha256")
-            if case != V1 or role is module:
-                if pair != [[role.soro], role.sdk]:
-                    raise ValueError(f"wrong native module hashes: {case}")
-                continue
-            # Replay targets protocol 28; the strict v1 companion targets 26.
-            if not pair or len(pair) != 2:
-                raise ValueError(f"missing SDK hash: {case}")
-            sdk = pair[1]
+            if pair != [[role.soro], role.sdk]:
+                raise ValueError(f"wrong native module hashes: {case}")
+            continue
         elif case == "pagebook":
             wasm = root / "target/reference/matched/pagebook/reference.wasm"
-            if role.protocol != 27:
-                raise ValueError("wrong PageBook protocol")
             if role.sdk != sha256(wasm.read_bytes()).hexdigest():
                 raise ValueError("wrong PageBook reference hash")
             continue

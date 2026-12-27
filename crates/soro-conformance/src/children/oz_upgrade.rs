@@ -112,7 +112,7 @@ impl Audit {
         let root = work_root();
         let src = include_str!("../../../../examples/openzeppelin/confidential/verifier.soro");
         let schema = syntax::parse(src, root).unwrap();
-        let program = compile_contract(schema, 28).unwrap();
+        let program = compile_contract(schema).unwrap();
         let reference = repo_path("target/reference/matched/examples/confidential/verifier");
         let load = |version: &str, path: &str| {
             let matched = std::fs::read(reference.join(path)).unwrap();
@@ -147,9 +147,9 @@ impl Audit {
             let hash = abi::sha256(wasm);
             assert_eq!(hash, pins[i]);
             audit.evidence.borrow_mut().modules.push((ROLES[i], hash));
-            assert_eq!(wasm_protocol(wasm).unwrap(), 28);
+            assert_eq!(wasm_protocol(wasm).unwrap(), if i < 2 { 28 } else { 30 });
             if i < 2 {
-                let comparison = abi::check("oz_upgrade", &audit.program, wasm, pins[i], root, 28);
+                let comparison = abi::check("oz_upgrade", &audit.program, wasm, pins[i], root);
                 if comparison.is_ok() {
                     audit.evidence.borrow_mut().abi_matches.push(ROLES[i]);
                 }
@@ -171,7 +171,7 @@ impl Audit {
 
     fn fresh_trio(&self) -> Trio<'_> {
         let hosts = self.modules().map(|wasm| {
-            let mut t = Test::new(wasm, &self.program.schema, Path::new("."), 28).unwrap();
+            let mut t = Test::new(wasm, &self.program.schema, Path::new(".")).unwrap();
             t.paired_meter = true;
             t.raw = Some(Default::default());
             t.h.enable_debug().unwrap();

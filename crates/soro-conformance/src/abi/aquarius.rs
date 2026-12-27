@@ -69,7 +69,7 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
             if remove_marker {
                 schema.sdk_linker = false;
             }
-            compile_contract(schema, 22).unwrap()
+            compile_contract(schema).unwrap()
         };
         let program = compile(false);
         let marked = Interface::read(&program.wasm).unwrap();
@@ -84,7 +84,7 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
         })
         .unwrap_err();
         assert!(error.contains("raw function export mismatch"), "{error}");
-        let mut host = Test::new(&program.wasm, &program.schema, &root, 22).unwrap();
+        let mut host = Test::new(&program.wasm, &program.schema, &root).unwrap();
         let args = setup(case, &mut host).unwrap().args;
         if case == "aquarius_provider_factory" {
             let provider = host
@@ -101,7 +101,6 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
             let deploy = measure(
                 &program.wasm,
                 &root,
-                22,
                 case,
                 &program.schema,
                 &suite.tests[0].checks,
@@ -111,7 +110,7 @@ fn aquarius_rejects_wrong_builds_and_missing_markers() {
             assert!(deploy.deployment);
             assert_eq!(deploy.name, "__constructor");
             assert_eq!(args, deploy.args, "{case} deployment input mismatch");
-            assert!(probe(&program.wasm, &program.schema, &root, 22, case, empty_setup).is_err());
+            assert!(probe(&program.wasm, &program.schema, &root, case, empty_setup).is_err());
         } else {
             assert!(args.is_empty());
         }

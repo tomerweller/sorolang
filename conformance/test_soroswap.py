@@ -30,7 +30,7 @@ class SoroswapCosts(unittest.TestCase):
             modules = {}
             for case, hashes in pins.items():
                 protocol = 22 if case == "soroswap_library" else 20
-                modules[case] = dict(case=case, suite="amm", protocol=protocol, sdk_protocol=protocol,
+                modules[case] = dict(case=case, suite="amm", protocol=30, sdk_protocol=protocol,
                                      revision=revision("amm", case),
                                      soro=roots[case], sdk=hashes[i], full=[10, 12], core=[8, 9],
                                      companion=None)

@@ -2,16 +2,16 @@
 //! no executable production test. Use the same pinned probes as strict runs.
 use super::*;
 
-fn program(path: &Path, protocol: u32) -> Program {
+fn program(path: &Path) -> Program {
     let src = std::fs::read_to_string(path).unwrap();
     let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
-    let soro = compile_contract(contract, protocol).unwrap();
-    assert_eq!(wasm_protocol(&soro.wasm), Ok(protocol), "{path:?}");
+    let soro = compile_contract(contract).unwrap();
+    assert_eq!(wasm_protocol(&soro.wasm), Ok(30), "{path:?}");
     soro
 }
 
-fn interface(path: &Path, protocol: u32) -> Interface {
-    Interface::read(&program(path, protocol).wasm).unwrap()
+fn interface(path: &Path) -> Interface {
+    Interface::read(&program(path).wasm).unwrap()
 }
 
 fn compare(case: &str, a: &Interface, b: &Interface) -> Result<()> {
@@ -20,8 +20,8 @@ fn compare(case: &str, a: &Interface, b: &Interface) -> Result<()> {
 
 fn audit(case: &str, path: &Path, wasm: &str) -> String {
     let sdk = std::fs::read(wasm).unwrap_or_else(|e| panic!("{wasm}: {e}"));
-    let protocol = wasm_protocol(&sdk).unwrap();
-    let soro = program(path, protocol);
+    let protocol = sdk_protocol(case, &sdk).unwrap();
+    let soro = program(path);
     if case == "deep_contract_auth" {
         // Each split example must implement exactly its own method. None
         // alone implements the single published three-function interface.
@@ -31,7 +31,7 @@ fn audit(case: &str, path: &Path, wasm: &str) -> String {
             ("b.soro", "authorized_fn_b"),
             ("c.soro", "authorized_fn_c"),
         ] {
-            let child = interface(&path.with_file_name(file), protocol);
+            let child = interface(&path.with_file_name(file));
             let mismatch = compare(case, &child, &b).unwrap_err();
             assert!(
                 mismatch.contains("raw function export mismatch")
@@ -54,10 +54,10 @@ fn audit(case: &str, path: &Path, wasm: &str) -> String {
     }
     let hash = sha256(&sdk);
     crate::children::oz_upgrade::check_pair(case, &hash, &soro.wasm);
-    match check(case, &soro, &sdk, &hash, path.parent().unwrap(), protocol) {
+    match check(case, &soro, &sdk, &hash, path.parent().unwrap()) {
         Ok(()) => String::new(),
         Err(diff) => format!(
-            "UNRESOLVED {case} {} protocol={protocol} sdk={hash}\n{diff}\n\n",
+            "UNRESOLVED {case} {} sdk_protocol={protocol} sdk={hash}\n{diff}\n\n",
             path.display()
         ),
     }
@@ -98,8 +98,8 @@ fn strict_jobs_cover_all_amm_and_protocol_rows() {
 #[test]
 fn doc_and_signature_drift_fail_independently() {
     let path = repo_path("examples/soroban-examples/alloc/alloc.soro");
-    let mut a = interface(&path, 30);
-    let mut b = interface(&path, 30);
+    let mut a = interface(&path);
+    let mut b = interface(&path);
     assert!(compare("alloc", &a, &b).is_ok());
     let ScSpecEntry::FunctionV0(sum) = &mut b.spec[0] else {
         unreachable!()
@@ -116,9 +116,9 @@ fn doc_and_signature_drift_fail_independently() {
     sum.inputs.iter_mut().next().unwrap().type_ = ScSpecTypeDef::I32;
     let combined = compare("alloc", &a, &b).unwrap_err();
     assert!(combined.contains("SDK documentation") && combined.contains("i32"));
-    let b = interface(&path, 30);
+    let b = interface(&path);
     assert!(compare("alloc", &a, &b).unwrap_err().contains("i32"));
-    a = interface(&path, 30);
+    a = interface(&path);
     a.exports.insert("sum".into(), FuncType::new([], []));
     assert!(
         compare("alloc", &a, &b)
@@ -165,7 +165,7 @@ fn missing_duplicate_and_malformed_metadata_fail() {
 
 #[test]
 fn blend_error_type_marker_and_event_drift_fail_independently() {
-    let factory = || interface(&repo_path("examples/blend/factory.soro"), 22);
+    let factory = || interface(&repo_path("examples/blend/factory.soro"));
     let original = factory();
     let reject = |a: Interface| compare("blend/factory", &a, &original).unwrap_err();
     let mut errors = factory();
@@ -209,7 +209,7 @@ fn matched_metadata() {
             if case == "atomic_swap" {
                 assert_eq!(path, repo_path(SDK_SWAP));
                 let sdk = std::fs::read(&wasm).unwrap();
-                let numbered = interface(&repo_path(NUMBERED_SWAP), wasm_protocol(&sdk).unwrap());
+                let numbered = interface(&repo_path(NUMBERED_SWAP));
                 let reference = Interface::read(&sdk).unwrap();
                 assert_eq!(numbered.exports, reference.exports);
                 let mismatch = compare("numbered_swap", &numbered, &reference).unwrap_err();
@@ -217,7 +217,7 @@ fn matched_metadata() {
             }
             if case == "examples/fungible-votes" {
                 let mut gaps = vec![];
-                roles::Package::load(case, path.parent().unwrap(), 28, &mut gaps).unwrap();
+                roles::Package::load(case, path.parent().unwrap(), &mut gaps).unwrap();
                 differences += &gaps.join("\n");
             }
         }

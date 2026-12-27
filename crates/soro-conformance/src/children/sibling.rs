@@ -23,10 +23,10 @@ fn workload(path: &Path, label: &str) -> syntax::TestCase {
     test
 }
 
-fn compile(path: &Path, protocol: u32) -> Program {
+fn compile(path: &Path) -> Program {
     let src = std::fs::read_to_string(path).unwrap();
     let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
-    compile_contract(contract, protocol).unwrap()
+    compile_contract(contract).unwrap()
 }
 
 // Check the physical executable on each ledger before role normalization.
@@ -68,7 +68,7 @@ fn paired_sdk_sibling() {
     let root = path.parent().unwrap();
     let sibling = Pair::load_as("atomic_swap", "sdk_swap", &path, &mut gaps).unwrap();
     let numbered = repo_path(NUMBERED_SWAP);
-    let control = compile(&numbered, sibling.protocol);
+    let control = compile(&numbered);
     assert_ne!(
         abi::sha256(&control.wasm),
         abi::sha256(&sibling.program.wasm)
@@ -79,7 +79,6 @@ fn paired_sdk_sibling() {
         measure(
             wasm,
             numbered.parent().unwrap(),
-            sibling.protocol,
             "numbered_swap",
             &control.schema,
             &success.checks,
@@ -172,11 +171,11 @@ fn paired_sdk_sibling() {
 fn numbered_swap_cannot_supply_sibling_fills() {
     let path = repo_path(MULTI);
     let root = path.parent().unwrap();
-    let parent = compile(&path, 30);
-    let numbered = compile(&repo_path(NUMBERED_SWAP), 30);
-    let sibling = compile(&repo_path(SDK_SWAP), 30);
+    let parent = compile(&path);
+    let numbered = compile(&repo_path(NUMBERED_SWAP));
+    let sibling = compile(&repo_path(SDK_SWAP));
     let bindings = BTreeMap::from([(CHILD, numbered.wasm.as_slice())]);
-    let mut t = Test::new(&parent.wasm, &parent.schema, root, 30).unwrap();
+    let mut t = Test::new(&parent.wasm, &parent.schema, root).unwrap();
     t.paired_children = Some(&bindings);
     t.h.enable_debug().unwrap();
     let test = workload(&path, MULTI_CASE);

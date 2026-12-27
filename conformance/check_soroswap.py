@@ -11,7 +11,7 @@ from upstream import PINS, ROOT
 
 
 PAIR = "soroswap_pair"
-# The router round trip compiles at protocol 30, the paired factory at 20.
+# The router round trip and paired factory use the same Soro pair.
 TRADE_PAIR = "6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3"
 CREATE = 'PAIRED soroswap_factory "create pair in reverse order" #2 create_pair'
 # SDK 2adfed2e30cdc37a9d783509be3f89c84b7a1186, host 30.0.1, source-account
@@ -45,7 +45,7 @@ def inventory(run, pins, index, limits):
     refs = unique((m.case, m.sdk) for m in modules)
     require(refs == {case: hashes[index] for case, hashes in pins.items()}, "wrong SDK inventory")
     roots = unique((m.case, m.soro) for m in modules
-                   if m.protocol == (22 if m.case == "soroswap_library" else 20))
+                   if m.protocol == 30 and m.sdk_protocol == (22 if m.case == "soroswap_library" else 20))
     require(roots.keys() == pins.keys(), "missing Soro build or wrong protocol")
     # These identifiers belong to the immutable ceiling file. Never reparse
     # a formatted measurement or regenerate the ceilings from live data.
@@ -88,6 +88,7 @@ def check(journal, trades):
     runs = [inventory(run, pins, i, limits) for i, run in enumerate(evidence)]
     roots = runs[0][0]
     require(all(r == roots for r, _, _ in runs), "Soro build changed between inventories")
+    require(roots[PAIR] == TRADE_PAIR, "factory and router pair builds differ")
     # read_runs has already required exact agreement within each pair.
     # Check the same ordered operations across all three SDK builds, too.
     reference = evidence[0]

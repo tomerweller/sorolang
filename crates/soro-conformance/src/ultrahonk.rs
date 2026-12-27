@@ -64,7 +64,7 @@ fn latest() -> (Program, Vec<u8>, [wasm_bytes::Sizes; 2]) {
     let artifact = repo_path("target/nethermind-reference/rs_soroban_ultrahonk.wasm");
     let root = work_root();
     let contract = syntax::parse(src, root).unwrap();
-    let p = compile_contract(contract, 28).unwrap();
+    let p = compile_contract(contract).unwrap();
     let reference = std::fs::read(&artifact).unwrap();
     let a = wasm_bytes::measure(&p.wasm).unwrap();
     let b = wasm_bytes::measure(&reference).unwrap();
@@ -76,8 +76,8 @@ fn latest() -> (Program, Vec<u8>, [wasm_bytes::Sizes; 2]) {
         "Soro exceeds SDK: {a:?} vs {b:?}"
     );
     assert_eq!(wasm_protocol(&reference).unwrap(), 28);
-    assert_eq!(wasm_protocol(&p.wasm).unwrap(), 28);
-    abi::check("ultrahonk", &p, &reference, latest, root, 28).unwrap();
+    assert_eq!(wasm_protocol(&p.wasm).unwrap(), 30);
+    abi::check("ultrahonk", &p, &reference, latest, root).unwrap();
     (p, reference, [a, b])
 }
 
@@ -149,7 +149,7 @@ struct Pair<'a> {
 impl<'a> Pair<'a> {
     fn new(p: &'a Program, reference: &'a [u8], suite: &'a mut Suite) -> Self {
         let host = |wasm| {
-            let mut t = Test::new(wasm, &p.schema, Path::new("."), 28).unwrap();
+            let mut t = Test::new(wasm, &p.schema, Path::new(".")).unwrap();
             assert_eq!(t.h.get_ledger_protocol_version().unwrap(), 30);
             t.paired_meter = true;
             t
@@ -439,7 +439,7 @@ fn raised_cpu_diagnostic() {
     for (log, count, offset) in [(27, 0, 1), (28, 0, 1), (28, 0, 1 << 28), (28, 128, 1)] {
         let (key, args) = depth_case(log, count, offset);
         for (role, wasm) in [("reference", &reference), ("soro", &p.wasm)] {
-            let mut t = Test::new(wasm, &p.schema, Path::new("."), 28).unwrap();
+            let mut t = Test::new(wasm, &p.schema, Path::new(".")).unwrap();
             t.paired_meter = true;
             let id = t.current.clone();
             t.invoke(&id, None, std::slice::from_ref(&key), CallMode::Normal)

@@ -92,12 +92,11 @@ const SDK_SWAP: &str = "examples/soroban-examples/atomic_swap/sdk_swap.soro";
 fn measure(
     wasm: &[u8],
     root: &Path,
-    protocol: u32,
     case: &str,
     schema: &ir::Contract,
     checks: &[Expr],
 ) -> Result<Vec<Call>> {
-    let mut test = Test::new(wasm, schema, root, protocol)?;
+    let mut test = Test::new(wasm, schema, root)?;
     test.paired_meter = true;
     test.entries = Some(Default::default());
     test.paired_deployment = roles::deployment(case);
@@ -148,7 +147,7 @@ fn suite_parsing_checks_the_root_before_metering() {
     let tests = "} test \"ping\" { assert ping() == unit }";
     let inline = syntax::SuiteSource::inline(format!("{contract}\n{tests}"));
     assert!(inline.parse(root).is_ok());
-    let input = syntax::SuiteSource::new(contract.into(), Some(tests)).unwrap();
+    let input = syntax::SuiteSource::new(contract.into(), Some(tests));
     let error = input.parse(root).err().unwrap();
     assert!(
         error.contains("incomplete contract before companion"),
@@ -170,8 +169,8 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     }";
     std::fs::write(dir.join("child.soro"), src).unwrap();
     let parsed = syntax::parse(src, &dir).unwrap();
-    let p = compile_contract(parsed, 30).unwrap();
-    let mut t = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    let p = compile_contract(parsed).unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, &dir).unwrap();
     let id = t.current.clone();
     t.invoke(&id, None, &[], CallMode::Normal).unwrap();
     // Upload happens before the constructor snapshot; root code entry is normalized to None.
@@ -201,8 +200,8 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         }
     }";
     let fail_parsed = syntax::parse(fail_init_src, &dir).unwrap();
-    let p_fail = compile_contract(fail_parsed, 30).unwrap();
-    let mut t_fail = Test::new(&p_fail.wasm, &p_fail.schema, &dir, 30).unwrap();
+    let p_fail = compile_contract(fail_parsed).unwrap();
+    let mut t_fail = Test::new(&p_fail.wasm, &p_fail.schema, &dir).unwrap();
     let fail_id = t_fail.current.clone();
     t_fail
         .invoke(&fail_id, None, &[], CallMode::ExpectFail)
@@ -215,7 +214,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     // Shared-fixture logical code role: when a child fixture has identical bytes to
     // the Soro root, snapshot reports both the normalized root role (None) and the
     // dependency role (Some(root_hash)) with matching TTLs.
-    let mut t_shared = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    let mut t_shared = Test::new(&p.wasm, &p.schema, &dir).unwrap();
     let child_id = contract([5; 32]);
     let child = t_shared.dependency("child.soro").unwrap();
     t_shared
@@ -240,8 +239,8 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         }
     }";
     let alt_parsed = syntax::parse(alt_src, &dir).unwrap();
-    let p_alt = compile_contract(alt_parsed, 30).unwrap();
-    let mut t_alt = Test::new(&p_alt.wasm, &p_alt.schema, &dir, 30).unwrap();
+    let p_alt = compile_contract(alt_parsed).unwrap();
+    let mut t_alt = Test::new(&p_alt.wasm, &p_alt.schema, &dir).unwrap();
     let alt_id = t_alt.current.clone();
     t_alt.invoke(&alt_id, None, &[], CallMode::Normal).unwrap();
     t_alt
@@ -273,8 +272,8 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     );
 
     // Negative control 2: TTL-only mutation in post-code (with identical storage) fails.
-    let mut ttl_only_a = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
-    let mut ttl_only_b = Test::new(&p_alt.wasm, &p_alt.schema, &dir, 30).unwrap();
+    let mut ttl_only_a = Test::new(&p.wasm, &p.schema, &dir).unwrap();
+    let mut ttl_only_b = Test::new(&p_alt.wasm, &p_alt.schema, &dir).unwrap();
     ttl_only_a
         .invoke(&ttl_only_a.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
@@ -297,7 +296,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     );
 
     // Negative control 3: missing ContractCode entry (in pre-code or post-code) fails.
-    let mut missing_code = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    let mut missing_code = Test::new(&p.wasm, &p.schema, &dir).unwrap();
     missing_code
         .invoke(&missing_code.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
@@ -314,7 +313,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
         })
         .is_err()
     );
-    let mut missing_pre_code = Test::new(&p.wasm, &p.schema, &dir, 30).unwrap();
+    let mut missing_pre_code = Test::new(&p.wasm, &p.schema, &dir).unwrap();
     missing_pre_code
         .invoke(
             &missing_pre_code.current.clone(),
@@ -340,13 +339,38 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+// Model an older SDK reference without building any Soro code for an old
+// protocol. ping() returns the Soroban Val for U32(1).
+#[cfg(test)]
+fn pre22_reference() -> Vec<u8> {
+    use wasm_encoder::{
+        CodeSection, CustomSection, ExportKind, ExportSection, Function, FunctionSection,
+        Instruction, Module, TypeSection, ValType,
+    };
+    let mut m = Module::new();
+    let mut types = TypeSection::new();
+    types.ty().function([], [ValType::I64]);
+    m.section(&types);
+    m.section(FunctionSection::new().function(0));
+    m.section(ExportSection::new().export("ping", ExportKind::Func, 0));
+    let mut ping = Function::new([]);
+    ping.instruction(&Instruction::I64Const((1 << 32) | 4))
+        .instruction(&Instruction::End);
+    m.section(CodeSection::new().function(&ping));
+    m.section(&CustomSection {
+        name: "contractenvmetav0".into(),
+        data: [0u32, 20, 0].map(u32::to_be_bytes).concat().into(),
+    });
+    m.finish()
+}
+
 #[test]
 fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     let root = Path::new(".");
     let src = "contract Sample { instance n: u32 init() { write n = 7 } }";
     let parsed = syntax::parse(src, root).unwrap();
-    let p = compile_contract(parsed, 30).unwrap();
-    let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    let p = compile_contract(parsed).unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
     let id = t.current.clone();
     t.invoke(&id, None, &[], CallMode::Normal).unwrap();
     let call = &t.calls[0];
@@ -383,9 +407,13 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
         .parse(root)
         .unwrap();
     let checks = &legacy.tests[0].checks;
-    let p20 = compile_contract(legacy.contract, 20).unwrap();
-    let calls20 = measure(&p20.wasm, root, 20, "legacy", &p20.schema, checks).unwrap();
+    let schema = compile_contract(legacy.contract).unwrap().schema;
+    let sdk = pre22_reference();
+    assert_eq!(sdk_protocol("governor_admin", &sdk), Ok(20));
+    assert!(sdk_protocol("governor_admin", &p.wasm).is_err());
+    let calls20 = measure(&sdk, root, "legacy", &schema, checks).unwrap();
     assert_eq!(calls20.len(), 2);
+    assert!(calls20.iter().all(|call| call.inputs.protocol == 30));
     let deploy20 = &calls20[0];
     let res20 = deploy20.resources.as_ref().unwrap();
     assert_eq!(deploy20.name, "__constructor");
@@ -396,13 +424,13 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     assert_eq!(res20.write_bytes, 104);
     assert_eq!(
         deploy20.implementation,
-        Some(Hash(Sha256::digest(&p20.wasm).into()))
+        Some(Hash(Sha256::digest(&sdk).into()))
     );
     assert_eq!(calls20[1].name, "ping");
     assert_eq!(calls20[1].outcome, ScVal::U32(1));
 
     // Pre-22 deployment rejects constructor arguments, rolls back, and still meters.
-    let mut t20_bad = Test::new(&p20.wasm, &p20.schema, root, 20).unwrap();
+    let mut t20_bad = Test::new(&sdk, &schema, root).unwrap();
     let id20_bad = t20_bad.current.clone();
     let rej = t20_bad
         .invoke(&id20_bad, None, &[ScVal::U32(1)], CallMode::ExpectFail)
@@ -419,7 +447,7 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
     // Custom explicit IDs have no CreateContractV2 preimage: post-22 still meters
     // constructor execution, while pre-22 stays fail-closed (no upload substitution).
     let custom = contract([7; 32]);
-    let mut t_custom30 = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    let mut t_custom30 = Test::new(&p.wasm, &p.schema, root).unwrap();
     t_custom30.current = custom.clone();
     t_custom30
         .invoke(&custom, None, &[], CallMode::Normal)
@@ -433,7 +461,7 @@ fn real_deployment_meters_modern_and_pre22_without_charging_upload() {
         1
     );
 
-    let mut t_custom20 = Test::new(&p20.wasm, &p20.schema, root, 20).unwrap();
+    let mut t_custom20 = Test::new(&sdk, &schema, root).unwrap();
     t_custom20.current = custom.clone();
     t_custom20
         .invoke(&custom, None, &[], CallMode::Normal)
@@ -455,11 +483,11 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
         }
     }";
     let parsed = syntax::parse(src, root).unwrap();
-    let p = compile_contract(parsed, 30).unwrap();
+    let p = compile_contract(parsed).unwrap();
     let admin = address(&contract([1; 32]));
 
     // Without mock_auth, CreateContractV2 must still reject constructor require_auth.
-    let mut enforcing = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    let mut enforcing = Test::new(&p.wasm, &p.schema, root).unwrap();
     let id = enforcing.current.clone();
     let denied = enforcing
         .invoke(
@@ -477,7 +505,7 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
     assert_eq!(enforcing.calls[0].inputs.auth_mode, "recording_root");
 
     // With mock_auth, constructor auth succeeds and keeps the admin signer entry.
-    let mut recorded = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+    let mut recorded = Test::new(&p.wasm, &p.schema, root).unwrap();
     recorded.mock_auth().unwrap();
     let id = recorded.current.clone();
     recorded
@@ -549,8 +577,8 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
         pub fn touch(caller: Address) { auth caller }
     }";
     let open = syntax::parse(no_auth_ctor, root).unwrap();
-    let p_open = compile_contract(open, 30).unwrap();
-    let mut t = Test::new(&p_open.wasm, &p_open.schema, root, 30).unwrap();
+    let p_open = compile_contract(open).unwrap();
+    let mut t = Test::new(&p_open.wasm, &p_open.schema, root).unwrap();
     let id = t.current.clone();
     t.invoke(&id, None, &[], CallMode::Normal).unwrap();
     let method_denied = t
@@ -583,14 +611,14 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         .unwrap();
     let checks = &suite.tests[0].checks;
     let heavy_c = syntax::parse(heavy_src, root).unwrap();
-    let light = compile_contract(suite.contract, 20).unwrap();
-    let heavy = compile_contract(heavy_c, 20).unwrap();
-    assert_eq!(wasm_protocol(&light.wasm).unwrap(), 20);
-    assert_eq!(wasm_protocol(&heavy.wasm).unwrap(), 20);
+    let light = compile_contract(suite.contract).unwrap();
+    let heavy = compile_contract(heavy_c).unwrap();
+    assert_eq!(wasm_protocol(&light.wasm).unwrap(), 30);
+    assert_eq!(wasm_protocol(&heavy.wasm).unwrap(), 30);
     assert!(wasm_protocol(&[0, 0x61, 0x73, 0x6d, 1, 0, 0, 0]).is_err());
 
-    let a_light = measure(&light.wasm, root, 20, "pair", &light.schema, checks).unwrap();
-    let b_heavy = measure(&heavy.wasm, root, 20, "pair", &light.schema, checks).unwrap();
+    let a_light = measure(&light.wasm, root, "pair", &light.schema, checks).unwrap();
+    let b_heavy = measure(&heavy.wasm, root, "pair", &light.schema, checks).unwrap();
     // Lighter Soro vs heavier reference passes strict deployment and method gates.
     let (rows, regressions, missing) = compare_trace("pair", "t", &a_light, &b_heavy, true);
     assert!(missing.is_empty(), "{missing:?}");
@@ -627,8 +655,15 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         .parse(root)
         .unwrap();
     let custom_checks = &custom.tests[0].checks;
-    let a_custom = measure(&light.wasm, root, 20, "pair", &light.schema, custom_checks).unwrap();
-    let b_custom = measure(&heavy.wasm, root, 20, "pair", &light.schema, custom_checks).unwrap();
+    let a_custom = measure(&light.wasm, root, "pair", &light.schema, custom_checks).unwrap();
+    let b_custom = measure(
+        &pre22_reference(),
+        root,
+        "pair",
+        &light.schema,
+        custom_checks,
+    )
+    .unwrap();
     let (_, _, unmetered) = compare_trace("pair", "t", &a_custom, &b_custom, true);
     assert!(
         unmetered
@@ -660,18 +695,11 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         .unwrap();
     let auth_checks = &auth.tests[0].checks;
     let no_auth_c = syntax::parse(no_auth_src, root).unwrap();
-    let p_auth = compile_contract(auth.contract, 30).unwrap();
-    let p_no_auth = compile_contract(no_auth_c, 30).unwrap();
-    let calls_auth = measure(&p_auth.wasm, root, 30, "auth", &p_auth.schema, auth_checks).unwrap();
-    let calls_no_auth = measure(
-        &p_no_auth.wasm,
-        root,
-        30,
-        "auth",
-        &p_auth.schema,
-        auth_checks,
-    )
-    .unwrap();
+    let p_auth = compile_contract(auth.contract).unwrap();
+    let p_no_auth = compile_contract(no_auth_c).unwrap();
+    let calls_auth = measure(&p_auth.wasm, root, "auth", &p_auth.schema, auth_checks).unwrap();
+    let calls_no_auth =
+        measure(&p_no_auth.wasm, root, "auth", &p_auth.schema, auth_checks).unwrap();
     assert_ne!(calls_auth[0].auth, calls_no_auth[0].auth);
     assert!(
         std::panic::catch_unwind(|| {
@@ -689,9 +717,9 @@ fn paired_observations_reject_shadow_exhaustion_but_keep_real_budget_errors() {
         pub fn run(n: u32) -> u32 { return repeat(n, 0, inc) }
     }";
     let contract = syntax::parse(src, root).unwrap();
-    let p = compile_contract(contract, 30).unwrap();
+    let p = compile_contract(contract).unwrap();
     let deployed = || {
-        let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+        let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
         t.paired_meter = true;
         t.invoke(&t.current.clone(), None, &[], CallMode::Normal)
             .unwrap();
@@ -761,11 +789,11 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
         .unwrap();
     let checks = &suite.tests[0].checks;
     let heavy_c = syntax::parse(heavy_src, root).unwrap();
-    let light = compile_contract(suite.contract, 30).unwrap();
-    let heavy = compile_contract(heavy_c, 30).unwrap();
+    let light = compile_contract(suite.contract).unwrap();
+    let heavy = compile_contract(heavy_c).unwrap();
 
-    let a = measure(&light.wasm, root, 30, "reserved", &light.schema, checks).unwrap();
-    let b = measure(&heavy.wasm, root, 30, "reserved", &light.schema, checks).unwrap();
+    let a = measure(&light.wasm, root, "reserved", &light.schema, checks).unwrap();
+    let b = measure(&heavy.wasm, root, "reserved", &light.schema, checks).unwrap();
     assert_eq!(a.len(), 4);
     assert!(a[0].deployment && a[0].success && a[0].name == "__constructor");
     assert!(!a[0].auth.is_empty());
@@ -823,16 +851,15 @@ fn protocol_invocations() {
     compare(&["protocol"], false);
 }
 
-// The local meter matches the pinned SDK's protocol, which the public CLI
-// cannot target. Build the expected module separately, without the test suite.
+// Build the expected PageBook module independently of the test suite.
 #[test]
 #[ignore = "requires the examples/pagebook/compare.py workspace"]
 fn pagebook_replay_wasm() {
     let dir = repo_path("examples/pagebook");
     let src = std::fs::read_to_string(dir.join("pagebook.soro")).unwrap();
     let contract = syntax::parse(&src, &dir).unwrap();
-    let program = compile_contract(contract, 27).unwrap();
-    std::fs::write(repo_path("target/pagebook-27.wasm"), program.wasm).unwrap();
+    let program = compile_contract(contract).unwrap();
+    std::fs::write(repo_path("target/pagebook-30.wasm"), program.wasm).unwrap();
 }
 
 #[cfg(test)]
@@ -864,8 +891,39 @@ fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
     protocol.ok_or_else(|| "missing contractenvmetav0".into())
 }
 
-// SDK 20 loads only protocol-20 modules. Keep this test-only target out of
-// the public compiler and check every imported host function as usual.
+// This is the interface of the pinned reference, never a compiler or ledger
+// setting. In particular the host dispatches constructors using this metadata.
+#[cfg(test)]
+fn sdk_protocol(case: &str, wasm: &[u8]) -> Result<u32> {
+    let expected = match case {
+        "examples/upgradeable/v1" => 26,
+        "pagebook" => 27,
+        "soroswap_library" => 22,
+        roles::VOTES => 28,
+        _ if case.starts_with("aquarius_") || case.starts_with("blend/") => 22,
+        _ if case.starts_with("governor_") || case.starts_with("soroswap_") => 20,
+        _ if [
+            "examples/",
+            "groth16_verifier/",
+            "privacy-pools/",
+            "reflector_",
+        ]
+        .iter()
+        .any(|prefix| case.starts_with(prefix)) =>
+        {
+            28
+        }
+        _ => 30,
+    };
+    let actual = wasm_protocol(wasm)?;
+    if actual != expected {
+        return Err(format!(
+            "{case}: expected SDK protocol {expected}, got {actual}"
+        ));
+    }
+    Ok(actual)
+}
+
 #[test]
 #[ignore = "emits WASMs for upstream protocol SDK tests"]
 fn protocol_replay_wasms() {
@@ -877,12 +935,7 @@ fn protocol_replay_wasms() {
         let path = repo_path("examples").join(fields.next().unwrap());
         let src = std::fs::read_to_string(&path).unwrap();
         let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
-        let protocol = if case.starts_with("governor_") {
-            20
-        } else {
-            28
-        };
-        let program = compile_contract(contract, protocol)
+        let program = compile_contract(contract)
             .unwrap_or_else(|(at, msg)| panic!("{case}: {}", format_error(&src, at, msg)));
         std::fs::write(dir.join(format!("{case}.wasm")), program.wasm).unwrap();
     }
@@ -903,6 +956,11 @@ fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
 
 #[cfg(test)]
 fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
+    assert_eq!(
+        [x.inputs.protocol, y.inputs.protocol],
+        [30, 30],
+        "{case} {name} #{i}"
+    );
     assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
     assert!(
         x.id == y.id,
@@ -1043,8 +1101,9 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
     } else {
         &["reference"]
     };
+    let mut failures = vec![];
     for profile in profiles {
-        compare_inventory(
+        let gaps = compare_inventory(
             inventories,
             enforce_cost,
             &filter,
@@ -1052,8 +1111,10 @@ fn compare(inventories: &[&str], enforce_cost: bool) {
             profile,
             &mut journal,
         );
+        failures.extend(gaps.into_iter().map(|gap| format!("[{profile}] {gap}")));
     }
     journal.flush();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 #[cfg(test)]
@@ -1119,7 +1180,7 @@ fn compare_inventory(
     strict: bool,
     profile: &str,
     journal: &mut Journal,
-) {
+) -> Vec<String> {
     let extra = std::env::var("SORO_METER_LOCAL").ok();
     if let Some(label) = &extra {
         assert!(
@@ -1153,22 +1214,22 @@ fn compare_inventory(
                 "target/reference/matched/{case}/{profile}.wasm"
             )))
             .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
-            let reference_protocol = wasm_protocol(&rust)
+            let reference_protocol = sdk_protocol(case, &rust)
                 .unwrap_or_else(|e| panic!("{case}: invalid reference protocol: {e}"));
-            let soro = match compile_contract(contract, reference_protocol) {
+            let soro = match compile_contract(contract) {
                 Ok(soro) => soro,
                 Err(error) => {
                     let compile_err = input.diagnostic(error);
                     gaps.push(format!(
-                        "{case}: cannot compile for reference protocol {reference_protocol}: {compile_err}"
+                        "{case}: cannot compile for protocol 30: {compile_err}"
                     ));
                     continue;
                 }
             };
             let protocol = wasm_protocol(&soro.wasm)
                 .unwrap_or_else(|e| panic!("{case}: invalid Soro protocol: {e}"));
-            if protocol != reference_protocol {
-                gaps.push(format!("{case}: protocol mismatch"));
+            if protocol != 30 {
+                gaps.push(format!("{case}: expected Soro protocol 30, got {protocol}"));
                 continue;
             }
             let case_idx = prepared.len();
@@ -1187,8 +1248,7 @@ fn compare_inventory(
                 linker: None,
                 companion: None,
             };
-            // These inventories also target older protocols. Measure the
-            // actual invocation bytes, not a rebuild at the CLI default.
+            // Measure the actual invocation bytes.
             if matches!(*inventory, "amm" | "protocol") {
                 let a = wasm_bytes::measure(&soro.wasm).unwrap();
                 let b = wasm_bytes::measure(&rust).unwrap();
@@ -1203,14 +1263,14 @@ fn compare_inventory(
                 }
             }
             if strict {
-                match abi::check_inventory(case, &soro, &rust, &hash, root, protocol, profile) {
+                match abi::check_inventory(case, &soro, &rust, &hash, root, profile) {
                     Ok(linker) => module.linker = linker,
                     Err(message) => gaps.push(format!("{case}: {message}")),
                 }
             }
             let prefix = format!("{case}::");
             let package = if strict {
-                roles::Package::load(case, root, protocol, &mut gaps)
+                roles::Package::load(case, root, &mut gaps)
             } else {
                 None
             };
@@ -1229,7 +1289,6 @@ fn compare_inventory(
             prepared.push((
                 (*case).to_string(),
                 root.to_path_buf(),
-                protocol,
                 soro,
                 rust,
                 package,
@@ -1287,7 +1346,7 @@ fn compare_inventory(
         .min(work.len().max(1));
     let run = |idx: usize| {
         let (case_idx, name, checks) = &work[idx];
-        let (case, root, protocol, soro, rust, package, upgrade) = &prepared[*case_idx];
+        let (case, root, soro, rust, package, upgrade) = &prepared[*case_idx];
         let package = package.as_ref().filter(|p| p.applies(name));
         let (case, soro, rust) = match package {
             Some(p) => (roles::VOTES, &p.soro, &p.sdk),
@@ -1297,13 +1356,13 @@ fn compare_inventory(
             return liquidity::compare(soro, rust, root, checks, strict);
         }
         if deposits::applies(case, name) {
-            return deposits::compare(soro, rust, root, *protocol, checks, strict);
+            return deposits::compare(soro, rust, root, checks, strict);
         }
         let run = |wasm: &[u8]| {
             if strict && case == "modular_account" {
-                callback::measure_account(wasm, root, *protocol, &soro.schema, checks)
+                callback::measure_account(wasm, root, &soro.schema, checks)
             } else {
-                measure(wasm, root, *protocol, case, &soro.schema, checks)
+                measure(wasm, root, case, &soro.schema, checks)
             }
         };
         let (a, b) = if case == "deep_contract_auth" {
@@ -1323,7 +1382,7 @@ fn compare_inventory(
         }
         let mut comparison = compare_trace(case, name, &a, &b, strict);
         if strict && case == "soroswap_factory" {
-            factory::check(root, *protocol, name, &a, &b, &mut comparison.0);
+            factory::check(root, name, &a, &b, &mut comparison.0);
         }
         comparison
     };
@@ -1373,11 +1432,15 @@ fn compare_inventory(
     if enforce_cost || strict {
         gaps.extend(regressions);
     }
-    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+    // Keep failed journals incomplete, but still measure subsequent profiles.
+    if !gaps.is_empty() {
+        return gaps;
+    }
     journal.write(Record::Summary {
         calls: total,
         constructors,
         approved,
         regressions: failures,
     });
+    gaps
 }

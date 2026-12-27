@@ -266,11 +266,10 @@ fn probe(
     wasm: &[u8],
     schema: &ir::Contract,
     root: &Path,
-    protocol: u32,
     case: &str,
     setup: fn(&str, &mut Test) -> Result<ProbeSetup>,
 ) -> Result<Call> {
-    let mut t = Test::new(wasm, schema, root, protocol)?;
+    let mut t = Test::new(wasm, schema, root)?;
     t.paired_meter = true;
     let cfg = setup(case, &mut t)?;
     if cfg.mock_auth {
@@ -319,11 +318,11 @@ fn probe_pair(
     soro: &Program,
     rust: &[u8],
     root: &Path,
-    protocol: u32,
 ) -> Result<evidence::Linker> {
-    let a = probe(&soro.wasm, &soro.schema, root, protocol, case, policy.setup)?;
-    let b = probe(rust, &soro.schema, root, protocol, case, policy.setup)?;
-    if a.before != b.before
+    let a = probe(&soro.wasm, &soro.schema, root, case, policy.setup)?;
+    let b = probe(rust, &soro.schema, root, case, policy.setup)?;
+    if a.inputs.protocol != 30
+        || a.before != b.before
         || a.inputs != b.inputs
         || a.storage != b.storage
         || a.before_code != b.before_code
@@ -360,9 +359,8 @@ pub(super) fn check(
     rust: &[u8],
     hash: &str,
     root: &Path,
-    protocol: u32,
 ) -> Result<()> {
-    check_inventory(case, soro, rust, hash, root, protocol, "reference").map(|_| ())
+    check_inventory(case, soro, rust, hash, root, "reference").map(|_| ())
 }
 
 pub(super) fn check_inventory(
@@ -371,7 +369,6 @@ pub(super) fn check_inventory(
     rust: &[u8],
     hash: &str,
     root: &Path,
-    protocol: u32,
     profile: &str,
 ) -> Result<Option<evidence::Linker>> {
     let a = Interface::read(&soro.wasm)?;
@@ -381,7 +378,7 @@ pub(super) fn check_inventory(
     policies.extend(soroswap::policies(&manifests));
     let mut linker = None;
     compare_interfaces(&policies, case, &a, &b, hash, |policy| {
-        linker = Some(probe_pair(policy, case, soro, rust, root, protocol)?);
+        linker = Some(probe_pair(policy, case, soro, rust, root)?);
         Ok(())
     })?;
     Ok(linker)
@@ -672,7 +669,7 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
 
     let compile = |src: &str| {
         let c = syntax::parse(src, &dir).unwrap();
-        compile_contract(c, 22).unwrap()
+        compile_contract(c).unwrap()
     };
     let light = compile(light_src);
     let heavy = compile(heavy_src);
@@ -713,7 +710,7 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
 
     // A dependency upload can lose observations before the next invocation
     // clears the counters. The marker gate must already be active in setup.
-    let failure = probe(&light.wasm, &light.schema, &dir, 22, "sample", |case, t| {
+    let failure = probe(&light.wasm, &light.schema, &dir, "sample", |case, t| {
         t.h.set_shadow_budget_limits(1, 40 * 1024 * 1024)
             .map_err(err)?;
         no_auth_setup(case, t)
@@ -726,40 +723,18 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
     );
 
     // Lighter Soro vs heavier Reference with typed constructor args + dependencies passes.
-    probe_pair(
-        &policy(typed_setup),
-        "sample",
-        &light,
-        &heavy.wasm,
-        &dir,
-        22,
-    )
-    .unwrap();
+    probe_pair(&policy(typed_setup), "sample", &light, &heavy.wasm, &dir).unwrap();
     // Reversed (heavier Soro vs lighter Reference) fails cost gate.
     assert!(
-        probe_pair(
-            &policy(typed_setup),
-            "sample",
-            &heavy,
-            &light.wasm,
-            &dir,
-            22
-        )
-        .unwrap_err()
-        .contains("linker cost regression")
+        probe_pair(&policy(typed_setup), "sample", &heavy, &light.wasm, &dir)
+            .unwrap_err()
+            .contains("linker cost regression")
     );
     // Identical WASMs fail distinct-WASM gate.
     assert!(
-        probe_pair(
-            &policy(typed_setup),
-            "sample",
-            &light,
-            &light.wasm,
-            &dir,
-            22
-        )
-        .unwrap_err()
-        .contains("distinct WASMs")
+        probe_pair(&policy(typed_setup), "sample", &light, &light.wasm, &dir)
+            .unwrap_err()
+            .contains("distinct WASMs")
     );
     // Divergent post-constructor state fails state check.
     assert!(
@@ -769,23 +744,12 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
             &light,
             &diff_state.wasm,
             &dir,
-            22
         )
         .unwrap_err()
         .contains("state mismatch")
     );
     // Missing mock_auth fails constructor auth check.
-    assert!(
-        probe_pair(
-            &policy(no_auth_setup),
-            "sample",
-            &light,
-            &heavy.wasm,
-            &dir,
-            22
-        )
-        .is_err()
-    );
+    assert!(probe_pair(&policy(no_auth_setup), "sample", &light, &heavy.wasm, &dir).is_err());
     // Wrong constructor args fail deployment.
     assert!(
         probe_pair(
@@ -794,7 +758,6 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
             &light,
             &heavy.wasm,
             &dir,
-            22
         )
         .is_err()
     );

@@ -24,10 +24,10 @@ const CREATE_PAIR_LIMIT: [i64; 16] = [
     125_914_402,
 ];
 
-fn pair_hash(root: &Path, protocol: u32) -> Hash {
+fn pair_hash(root: &Path) -> Hash {
     let source = std::fs::read_to_string(root.join("pair.soro")).unwrap();
     let contract = syntax::parse(&source, root).unwrap();
-    Hash(Sha256::digest(compile_contract(contract, protocol).unwrap().wasm).into())
+    Hash(Sha256::digest(compile_contract(contract).unwrap().wasm).into())
 }
 
 fn child_key(call: &Call) -> Result<LedgerKey> {
@@ -68,20 +68,13 @@ fn child(call: &Call, pair: &Hash) -> Result<(u32, u32)> {
     Ok((*instance_ttl, *code_ttl))
 }
 
-pub(super) fn check(
-    root: &Path,
-    protocol: u32,
-    name: &str,
-    a: &[Call],
-    b: &[Call],
-    rows: &mut [Row],
-) {
+pub(super) fn check(root: &Path, name: &str, a: &[Call], b: &[Call], rows: &mut [Row]) {
     let mut created = 0;
     for (i, (x, y)) in a.iter().zip(b).enumerate() {
         if x.name != "create_pair" || !x.success {
             continue;
         }
-        let pair = pair_hash(root, protocol);
+        let pair = pair_hash(root);
         let expiry = child(x, &pair).unwrap();
         assert_eq!(child(y, &pair).unwrap(), expiry);
         if name.contains("create pair in reverse order") {
@@ -123,13 +116,13 @@ fn factory_rejects_wrong_pair_and_independent_expiry_changes() {
         .find(|t| t.name.contains("create pair in reverse order"))
         .unwrap()
         .checks;
-    let p = compile_contract(suite.contract, 20).unwrap();
-    let mut call = measure(&p.wasm, &root, 20, "soroswap_factory", &p.schema, checks)
+    let p = compile_contract(suite.contract).unwrap();
+    let mut call = measure(&p.wasm, &root, "soroswap_factory", &p.schema, checks)
         .unwrap()
         .into_iter()
         .find(|c| c.success && c.name == "create_pair")
         .unwrap();
-    let pair = pair_hash(&root, 20);
+    let pair = pair_hash(&root);
     let (instance, code) = child(&call, &pair).unwrap();
     let key = child_key(&call).unwrap();
     let original = call.storage[&key].clone();

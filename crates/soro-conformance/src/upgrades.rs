@@ -33,13 +33,12 @@ impl Upgrade {
             "target/reference/matched/{role}/reference.wasm"
         )))
         .unwrap_or_else(|e| panic!("{role}: {e}"));
-        let protocol = wasm_protocol(&sdk).unwrap();
         let src = std::fs::read_to_string(root.join(initial_path.unwrap_or(target_path))).unwrap();
         let contract = syntax::parse(&src, root).unwrap();
-        let dependency = compile_contract(contract, protocol).unwrap();
-        assert_eq!(wasm_protocol(&dependency.wasm), Ok(protocol));
+        let dependency = compile_contract(contract).unwrap();
+        assert_eq!(wasm_protocol(&dependency.wasm), Ok(30));
         let hash = abi::sha256(&sdk);
-        if let Err(message) = abi::check(role, &dependency, &sdk, &hash, root, protocol) {
+        if let Err(message) = abi::check(role, &dependency, &sdk, &hash, root) {
             gaps.push(format!("{role}: {message}"));
         }
         Some(Self {
@@ -73,7 +72,7 @@ impl Upgrade {
         let (start, end) = order(soro.wasm.as_slice(), self.dependency.wasm.as_slice());
         let (sdk_start, sdk_end) = order(rust, self.sdk.as_slice());
         let run = |first: &[u8], last: &[u8]| {
-            let mut t = Test::new(first, &soro.schema, root, wasm_protocol(first)?)?;
+            let mut t = Test::new(first, &soro.schema, root)?;
             t.paired_meter = true;
             t.paired_deployment = self.initial_path;
             t.paired_upgrade = Some((self.target_path, last));
@@ -158,11 +157,10 @@ fn check_chain(
 fn rejects_wrong_upgrade_roles_and_preserves_code_expiry() {
     let root = repo_path("examples/soroban-examples/upgrade");
     let input = read_suite(&root.join("old_contract.soro")).unwrap();
-    let protocol = input.protocol;
     let suite = input.parse(&root).unwrap();
     let test = &suite.tests[0];
-    let p = compile_contract(suite.contract, protocol).unwrap();
-    let run = || measure(&p.wasm, &root, protocol, "old", &p.schema, &test.checks).unwrap();
+    let p = compile_contract(suite.contract).unwrap();
+    let run = || measure(&p.wasm, &root, "old", &p.schema, &test.checks).unwrap();
     let mut calls = run();
     let initial = calls[0].implementation.clone().unwrap();
     let i = calls.iter().position(|c| c.upgrade.is_some()).unwrap();

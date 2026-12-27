@@ -11,7 +11,7 @@ pub(super) struct Package {
 }
 
 impl Package {
-    pub fn load(case: &str, root: &Path, protocol: u32, gaps: &mut Vec<String>) -> Option<Self> {
+    pub fn load(case: &str, root: &Path, gaps: &mut Vec<String>) -> Option<Self> {
         if case != "examples/fungible-votes" {
             return None;
         }
@@ -22,15 +22,15 @@ impl Package {
         let path = root.join(SOURCE);
         let src = std::fs::read_to_string(&path).unwrap();
         let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
-        let soro = compile_contract(contract, protocol).unwrap();
-        assert_eq!(wasm_protocol(&sdk), Ok(protocol));
-        assert_eq!(wasm_protocol(&soro.wasm), Ok(protocol));
+        let soro = compile_contract(contract).unwrap();
+        assert_eq!(wasm_protocol(&sdk), Ok(28));
+        assert_eq!(wasm_protocol(&soro.wasm), Ok(30));
         let hash = abi::sha256(&sdk);
         assert_eq!(
             hash,
             include_str!("../../../conformance/votes.sha256").trim()
         );
-        if let Err(message) = abi::check(VOTES, &soro, &sdk, &hash, root, protocol) {
+        if let Err(message) = abi::check(VOTES, &soro, &sdk, &hash, root) {
             gaps.push(format!("{VOTES}: {message}"));
         }
         Some(Self { soro, sdk })

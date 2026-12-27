@@ -5,11 +5,10 @@ use super::*;
 pub(super) fn measure_account(
     wasm: &[u8],
     root: &Path,
-    protocol: u32,
     schema: &ir::Contract,
     checks: &[Expr],
 ) -> Result<Vec<Call>> {
-    let mut t = Test::new(wasm, schema, root, protocol)?;
+    let mut t = Test::new(wasm, schema, root)?;
     t.h.enable_debug().map_err(err)?;
     t.paired_meter = true;
     t.paired_probe = true;
@@ -41,10 +40,9 @@ pub(super) fn measure_account(
 fn a_shared_probe_is_not_evidence_of_a_specific_callback() {
     let root = repo_path("examples/soroban-examples/modular_account");
     let input = read_suite(&root.join("modular_account.soro")).unwrap();
-    let protocol = input.protocol;
     let suite = input.parse(&root).unwrap();
-    let p = compile_contract(suite.contract, protocol).unwrap();
-    let mut test = Test::new(&p.wasm, &p.schema, &root, protocol).unwrap();
+    let p = compile_contract(suite.contract).unwrap();
+    let mut test = Test::new(&p.wasm, &p.schema, &root).unwrap();
     test.h.enable_debug().unwrap();
     test.paired_meter = true;
     test.paired_probe = true;

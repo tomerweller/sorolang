@@ -73,7 +73,6 @@ struct Pair {
     sdk: Vec<u8>,
     left: Hash,
     right: Hash,
-    protocol: u32,
 }
 
 impl Pair {
@@ -86,19 +85,19 @@ impl Pair {
             "target/reference/matched/{case}/reference.wasm"
         )))
         .map_err(err)?;
-        let protocol = wasm_protocol(&sdk)?;
+        let protocol = sdk_protocol(case, &sdk)?;
         let src = std::fs::read_to_string(path).map_err(err)?;
         let root = path.parent().unwrap();
         let program = syntax::parse(&src, root)
-            .and_then(|contract| compile_contract(contract, protocol))
+            .and_then(compile_contract)
             .map_err(|(at, msg)| format_error(&src, at, msg))?;
         let left = Hash(Sha256::digest(&program.wasm).into());
         let right = Hash(Sha256::digest(&sdk).into());
-        if left == right || wasm_protocol(&program.wasm)? != protocol {
+        if left == right || wasm_protocol(&program.wasm)? != 30 {
             return Err(format!("invalid implementation pair: {case}"));
         }
-        println!("ROLE {role} protocol={protocol} {left} {right}");
-        if let Err(e) = abi::check(case, &program, &sdk, &abi::sha256(&sdk), root, protocol) {
+        println!("ROLE {role} protocol=30 sdk_protocol={protocol} {left} {right}");
+        if let Err(e) = abi::check(case, &program, &sdk, &abi::sha256(&sdk), root) {
             gaps.push(format!("{role}: {e}"));
         }
         Ok(Self {
@@ -107,7 +106,6 @@ impl Pair {
             sdk,
             left,
             right,
-            protocol,
         })
     }
 
@@ -227,12 +225,7 @@ impl Graph {
             .iter()
             .map(|(&path, pair)| (path, pair.bytes(sdk)))
             .collect();
-        let mut t = Test::new(
-            self.root.bytes(sdk),
-            &self.root.program.schema,
-            root,
-            self.root.protocol,
-        )?;
+        let mut t = Test::new(self.root.bytes(sdk), &self.root.program.schema, root)?;
         t.paired_children = Some(&bindings);
         t.h.enable_debug().map_err(err)?;
         for check in checks {
@@ -477,10 +470,10 @@ fn graph_shadow_failure_is_not_a_contract_failure() {
     let root = Path::new(".");
     let contract =
         syntax::parse("contract Graph { pub fn ping() -> u32 { return 1 } }", root).unwrap();
-    let p = compile_contract(contract, 30).unwrap();
+    let p = compile_contract(contract).unwrap();
     let bindings = BTreeMap::new();
     for mode in [CallMode::Normal, CallMode::Try, CallMode::ExpectFail] {
-        let mut t = Test::new(&p.wasm, &p.schema, root, 30).unwrap();
+        let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
         t.paired_children = Some(&bindings);
         t.h.enable_debug().unwrap();
         let id = t.current.clone();
@@ -511,7 +504,7 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
     let pair = |file: &str, case: &str| {
         let src = std::fs::read_to_string(root.join(file)).unwrap();
         let contract = syntax::parse(&src, &root).unwrap();
-        let program = compile_contract(contract, 30).unwrap();
+        let program = compile_contract(contract).unwrap();
         let left = Hash(Sha256::digest(&program.wasm).into());
         Pair {
             case: case.into(),
@@ -520,7 +513,6 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
             // No reference is executed by this Soro-side negative control.
             sdk: vec![],
             right: Hash([7; 32]),
-            protocol: 30,
         }
     };
     let graph = Graph {

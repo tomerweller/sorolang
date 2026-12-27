@@ -102,6 +102,7 @@ class Linker:
 class Companion:
     case: str
     protocol: int
+    sdk_protocol: int
     soro: str
     sdk: str
 
@@ -110,7 +111,6 @@ class Companion:
 class Module(Companion):
     suite: str
     revision: str
-    sdk_protocol: int
     full: list[int] | None
     core: list[int] | None
     linker: Linker | None
@@ -319,7 +319,6 @@ def check_modules(inventory, expected):
     targets = {}
     for m in inventory.modules:
         require(m.case not in targets and m.protocol and m.sdk_protocol, f"invalid module {m.case}")
-        require(m.protocol == m.sdk_protocol, f"protocol mismatch: {m.case}")
         targets[m.case] = [[digest(m.soro), digest(m.sdk)]]
         companion = COMPANIONS.get(m.case) if inventory.strict else None
         if companion:
