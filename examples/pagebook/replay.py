@@ -14,6 +14,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "conformance")]
+from adapters.sdk30 import require_test_host
 from compare import RUST_SHA256
 from paired import decode, digest as sha256_digest, records, require
 
@@ -132,6 +133,7 @@ impl Host {
     crate::store::trace::stop()""")
         path.write_text(text)
     lock = HERE / "replay.lock"
+    require_test_host(lock)
     shutil.copy(lock, WORK / "Cargo.lock")
     result = run("cargo", "test", "--locked", "-p", "pagebook", "--lib",
                  "--no-run", "--message-format=json-render-diagnostics", cwd=WORK, stdout=subprocess.PIPE)

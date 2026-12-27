@@ -18,7 +18,7 @@ def confidential_tests(tree, src, root, run):
     for name, body in [("host", code), ("bare", re.sub(r"    init\(.*?\n    }", "", code, count=1, flags=re.S))]:
         path = package / f"{name}.soro"
         path.write_text(body)
-        run(root / "target/debug/soro", "build", path, "--protocol", "28")
+        run(root / "target/debug/soro", "build", path)
 
     def wasm(name):
         return f'include_bytes!(r"{package}/{name}.wasm").as_slice()'

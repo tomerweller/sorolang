@@ -95,7 +95,7 @@ class LocalObservations(unittest.TestCase):
         self.enterContext(patch("compare.RUST_SHA256", sdk))
 
         def check(soro, sdk):
-            module = dict(suite="protocol", case="pagebook", protocol=27, sdk_protocol=27,
+            module = dict(suite="protocol", case="pagebook", protocol=30, sdk_protocol=27,
                           revision=replay.REV,
                           soro=soro, sdk=sdk, full=[1, 2], core=[1, 2], companion=None, linker=None)
             call = dict(kind="call", case="pagebook", scenario=scenario, implementations=[soro, sdk],

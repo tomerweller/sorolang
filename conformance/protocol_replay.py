@@ -7,12 +7,13 @@ import subprocess
 import sys
 import tempfile
 
+from adapters.sdk30 import test_host
 from protocols import SUITES, inventory
 from upstream import REFERENCE as REF, ROOT, extract_archive
 
 
 def governor_budgets(contracts):
-    """Adapt only standalone jumps in the pinned default-budget SDK tests."""
+    """Check the pinned budgets and jumps without rewriting either."""
     tests = contracts / "tests/tests"
     counts = [0, 0, 0, 0]
     for path in contracts.rglob("*.rs"):
@@ -24,7 +25,7 @@ def governor_budgets(contracts):
         parts = source.split("#[test]")
         if ".budget(" in parts[0] or ".jump(" in parts[0]:
             raise RuntimeError(f"unexpected Governor test helper in {path}")
-        for i, test in enumerate(parts[1:], 1):
+        for test in parts[1:]:
             # No helper functions in these test bodies. Fail closed if upstream
             # moves a budget setting out of the test that owns it.
             if len(re.findall(r"\bfn\s+\w+", test)) != 1:
@@ -37,25 +38,41 @@ def governor_budgets(contracts):
                 counts[1] += 1
                 counts[2] += jumps
                 continue
-            # SDK 20 accumulates costs across transactions. Check the actual
-            # sequence after the jump: a zero or saturated jump is no boundary.
-            parts[i], n = re.subn(
-                r"(?m)^    (e\.jump\([^;\n]+\);)$",
-                r"""    {
-        use soroban_sdk::testutils::Ledger as _;
-        let before = e.ledger().sequence();
-        \1
-        if e.ledger().sequence() > before {
-            e.budget().reset_default();
-        }
-    }""", test)
-            if n != jumps:
+            if len(re.findall(r"(?m)^    e\.jump\([^;\n]+\);$", test)) != jumps:
                 raise RuntimeError(f"unexpected Governor jump in {path}")
-            counts[3] += n
-        path.write_text("#[test]".join(parts))
-    # Integration tests, explicit budgets, untouched jumps, guarded jumps.
+            counts[3] += jumps
     if counts != [84, 16, 64, 69]:
         raise RuntimeError(f"unexpected Governor replay budget inventory: {counts}")
+
+
+def governor_tests(contracts):
+    # The SDK 30 meter resets at each invocation. Keep all explicit budgets;
+    # there is no need to infer transaction boundaries from ledger jumps.
+    governor_budgets(contracts)
+    helper = Path(__file__).parent / "adapters/governor_events.rs"
+    with (contracts / "tests/src/lib.rs").open("a") as lib:
+        lib.write(helper.read_text())
+    reads = getters = 0
+    for path in contracts.rglob("*.rs"):
+        text = path.read_text().replace("protocol_version: 20,", "protocol_version: 30,")
+        # SDK 30 retains only the most recent invocation. Collect the same
+        # ordered suffix, including events from any intervening getters.
+        parts = text.split("    let events = e.events().all();")
+        for i, part in enumerate(parts[:-1]):
+            calls = list(re.finditer(
+                r"(?:governor|votes)_client\.(?:cancel|close|execute|propose|vote|mint|set_admin|"
+                r"clawback|delegate|deposit|set_emis|claim|withdraw)\([^;]*;", part))
+            pos = calls[-1].end()
+            tail, count = re.subn(r"(\w+_client\.[^;]+;)",
+                                  r"\1\n    events.append(&tests::invocation_events(&e));", part[pos:])
+            if count != part[pos:].count("_client."):
+                raise RuntimeError(f"unexpected Governor getter in {path}")
+            parts[i] = part[:pos] + "\n    let mut events = tests::invocation_events(&e);" + tail
+            getters += count
+            reads += 1
+        path.write_text("".join(parts))
+    if (reads, getters) != (18, 51):
+        raise RuntimeError(f"unexpected Governor event inventory: {reads}, {getters}")
 
 
 def adapt(tree, suite, wasm):
@@ -74,14 +91,14 @@ def adapt(tree, suite, wasm):
         ))
         return
 
-    # SDK 20 contractimport! reads these paths relative to the crate manifest.
-    legacy = tree / "target/wasm32-unknown-unknown"
+    # Governor contractimport! reads these paths relative to the crate manifest.
+    imports = tree / "target/wasm32-unknown-unknown"
     for case, _, artifact in inventory(suite):
-        dest = legacy / ("release" if case == "governor_subcall" else "optimized")
+        dest = imports / ("release" if case == "governor_subcall" else "optimized")
         dest.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(wasm / f"{case}.wasm", dest / f"{artifact}.wasm")
-    shutil.copyfile(wasm / "governor_bonding.wasm", legacy / "release/soroban_votes.wasm")
-    governor_budgets(tree / "contracts")
+    shutil.copyfile(wasm / "governor_bonding.wasm", imports / "release/soroban_votes.wasm")
+    governor_tests(tree / "contracts")
     for path in (tree / "contracts/tests").rglob("*.rs"):
         text = path.read_text().replace(
             "e.register_contract(None, GovernorContract {})",
@@ -103,10 +120,11 @@ def replay(suite):
         adapt(tree, suite, ROOT / "target/protocol-replay")
         env = dict(os.environ, CARGO_PROFILE_TEST_DEBUG="0",
                    CARGO_TARGET_DIR=str(REF / f"replay-build-{suite}"))
-        result = subprocess.run(
-            ["cargo", "test", "--locked", "--workspace", "--tests", "--no-fail-fast"],
-            env=env, cwd=tree, text=True, stdout=subprocess.PIPE,
-        )
+        with test_host(tree, suite):
+            result = subprocess.run(
+                ["cargo", "test", "--locked", "--workspace", "--tests", "--no-fail-fast"],
+                env=env, cwd=tree, text=True, stdout=subprocess.PIPE,
+            )
         print(result.stdout, flush=True)
         result.check_returncode()
         counts = sorted(int(n) for n in re.findall(

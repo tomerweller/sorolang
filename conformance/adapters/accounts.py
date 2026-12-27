@@ -29,7 +29,7 @@ def account_storage_tests(package, helper, run, root):
 """
     storage = helper.with_name("storage.soro")
     storage.write_text(code)
-    run(root / "target/debug/soro", "build", storage, "--protocol", "28")
+    run(root / "target/debug/soro", "build", storage)
     folder = package / "src/smart_account/test"
     api = (folder.parent / "storage.rs").read_text()
     # Generate forwarding functions from the pinned signatures. The surrounding

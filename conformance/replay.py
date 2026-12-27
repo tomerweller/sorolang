@@ -4,6 +4,7 @@ Keep upstream clients, fixtures and expected errors. Replace registrations and
 imports; check the one WASM-specific TTL assertion against both implementations.
 """
 import argparse
+from contextlib import nullcontext
 from functools import partial
 from hashlib import sha256
 import json
@@ -17,13 +18,14 @@ import tempfile
 import tomllib
 from uuid import uuid4
 
+from adapters.sdk30 import require_test_host, test_host
 from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
 import oz_upgrade
 from oz_replay import replay_registry
-from sizes import protocol_for, replay_header, replay_path
+from sizes import replay_header, replay_path
 from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
 
@@ -182,7 +184,7 @@ def policy_tests(tree, crate, binary, policy, client):
         return total_weight(signers, get_signer_weights(context_rule, smart_account))
     }
     pub fn enforce("""))
-        run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
+        run(ROOT / "target/debug/soro", "build", helper)
         source = source.replace("policies::weighted_threshold::*", "policies::weighted_threshold::WeightedThresholdAccountParams")
     elif policy == "spending_limit":
         source = source.replace("policies::spending_limit::*",
@@ -222,7 +224,7 @@ def account_auth_tests(tree, src):
     helper = tests / "account.soro"
     helper.write_text(re.sub(r"    init\(signers:.*?\n    }", "    init() { checks.init() }",
                              src.read_text(), count=1, flags=re.S))
-    run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
+    run(ROOT / "target/debug/soro", "build", helper)
     source = (package / "src/smart_account/test/auth_entries.rs").read_text()
     source = source.replace("use crate::{", "use stellar_accounts::{")
     source = source.replace("e.register(SmartAccountContract, ())",
@@ -238,7 +240,7 @@ def webauthn_tests(tree, crate, src):
     # Export them only from a disposable build.
     helper = crate / "validators.soro"
     helper.write_text(src.read_text().replace("    view fn validate_", "    pub view fn validate_"))
-    run(ROOT / "target/debug/soro", "build", helper, "--protocol", "28")
+    run(ROOT / "target/debug/soro", "build", helper)
     source = (tree / "packages/accounts/src/verifiers/test/webauthn.rs").read_text()
     source = source.replace("use crate::verifiers::{", """
 use soroban_sdk::xdr::ToXdr;
@@ -265,7 +267,7 @@ def votes_tests(tree, crate):
     # Deploy the module directly to test the package's internal unit-moving
     # API without exposing it in the production voting tokens.
     module = tree / "soro/packages/openzeppelin/votes.soro"
-    run(ROOT / "target/debug/soro", "build", module, "--protocol", "28")
+    run(ROOT / "target/debug/soro", "build", module)
     shutil.copyfile(module.with_suffix(".wasm"), crate / "votes.wasm")
     source = (tree / "packages/governance/src/votes/test.rs").read_text()
     source = re.sub(r"use crate::votes::\{[^}]+\};",
@@ -295,8 +297,7 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env, *, si
     artifact = package + ".wasm"
     registry = oz_upgrade.select_registry(case, name, symbol, artifact, PINS["oz"][1])
     src = tree / f"soro/examples/{name}.soro"
-    protocol = protocol_for(name)
-    run(ROOT / "target/debug/soro", "build", src, "--protocol", protocol)
+    run(ROOT / "target/debug/soro", "build", src)
     binary = src.with_suffix(".wasm")
     bindings = {symbol: binary} if symbol else {}
     # Both governance workspaces keep their integration tests in the token crate.
@@ -345,7 +346,23 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env, *, si
 
 
 def replay(tree, case, name, symbol, pair, cached_reference=False, build_env=None):
-    src, bindings, reference = pair(tree, case, name, symbol, cached_reference, build_env)
+    artifacts = pair(tree, case, name, symbol, cached_reference, build_env)
+    workspace = case.split("/", 1)[0]
+    host = nullcontext()
+    if name.startswith("openzeppelin/"):
+        host = test_host(tree, "oz")
+    elif workspace in {"groth16_verifier", "privacy-pools"}:
+        host = test_host(tree / workspace, workspace)
+    else:
+        crate = tree / case
+        lock = next(path / "Cargo.lock" for path in (crate, *crate.parents)
+                    if path.is_relative_to(tree) and (path / "Cargo.lock").is_file())
+        require_test_host(lock)
+    with host:
+        return replay_tests(tree, case, name, symbol, *artifacts)
+
+
+def replay_tests(tree, case, name, symbol, src, bindings, reference):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     artifact = reference.name
@@ -519,7 +536,14 @@ def replay_suite(tree, key, rebuild_reference=False):
                     isolated = Path(tmp)
                     extract_archive("oz", isolated)
                     shutil.copytree(tree / "soro", isolated / "soro")
-                    tests = replay_registry(isolated, pair, run)
+
+                    def registry_test(*args, **kwargs):
+                        # The registry adapter verifies the release lock before
+                        # and after running its native, Rust and Soro tests.
+                        with test_host(isolated, "oz"):
+                            return run(*args, **kwargs)
+
+                    tests = replay_registry(isolated, pair, registry_test)
                 results[case] = (name, tests)
                 continue
             package = tomllib.loads((tree / case / "Cargo.toml").read_text())["package"]

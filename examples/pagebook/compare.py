@@ -56,7 +56,7 @@ def local_run(path, work, soro_sha256):
     run, = read_runs(path, ("protocol",), "", root=work)
     # read_runs binds every call to the inventory's ordered implementation pair.
     module, = run.inventory.modules
-    require(module.protocol == 27, "unexpected local PageBook module protocol")
+    require((module.protocol, module.sdk_protocol) == (30, 27), "unexpected local PageBook module protocols")
     require((module.soro, module.sdk) == (soro_sha256, RUST_SHA256),
             "unexpected local PageBook WASM hashes")
     return run
@@ -93,7 +93,7 @@ def main():
             [runner, "pagebook_replay_wasm", "--exact", "--ignored"],
             cwd=work, check=True,
         )
-        soro_sha256 = hashlib.sha256((work / "target/pagebook-27.wasm").read_bytes()).hexdigest()
+        soro_sha256 = hashlib.sha256((work / "target/pagebook-30.wasm").read_bytes()).hexdigest()
         subprocess.run(
             [runner, "protocol_invocations", "--exact", "--ignored", "--nocapture"],
             cwd=work, check=True,

@@ -461,7 +461,7 @@ jobs:
             target/reference/replay-build-${{ matrix.suite }}/debug/deps
             target/reference/replay-build-${{ matrix.suite }}/debug/build
             target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
-          key: protocol-replay-${{ matrix.suite }}-1.95.0-${{ hashFiles('Cargo.lock', 'conformance/protocols.py', 'conformance/protocol_replay.py', 'conformance/upstream.py') }}
+          key: protocol-replay-${{ matrix.suite }}-1.95.0-${{ hashFiles('Cargo.lock', 'conformance/protocols.py', 'conformance/protocol_replay.py', 'conformance/adapters/**', 'conformance/upstream.py') }}
       - run: python3 conformance/protocol_replay.py ${{ matrix.suite }}
       - name: Prune test binaries before cache save
         if: steps.replay-cache.outputs.cache-hit != 'true'
@@ -509,7 +509,7 @@ jobs:
             target/reference/replay-build-${{ matrix.suite }}/debug/deps
             target/reference/replay-build-${{ matrix.suite }}/debug/build
             target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
-          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/upstream.py', 'conformance/replay.py') }}
+          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/upstream.py', 'conformance/replay.py', 'conformance/adapters/**') }}
       - name: Replay upstream suite
         shell: bash
         run: |
@@ -760,7 +760,6 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
-      - run: cargo test --locked --manifest-path tests/host28/Cargo.toml --target-dir target
       - run: cargo test --locked --example wasm_sizes
       - run: cargo run --locked --example answer
       - run: cargo run --locked -- new target/demo
