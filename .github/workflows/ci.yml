@@ -535,6 +535,7 @@ jobs:
         run: |
           python3 conformance/oz_selector_checks.py
           python3 -m unittest discover -s conformance -p test_oz_seal.py
+          python3 -m unittest discover -s conformance -p test_verifier_sdk30.py
           python3 conformance/oz_gate.py
       - uses: *upload
         if: matrix.suite == 'oz' && !cancelled()

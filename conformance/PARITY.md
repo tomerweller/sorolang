@@ -277,8 +277,14 @@ requires matching observations, including rollback, before reporting an
   Soro returns under stock limits. This decision does not cover
   `init_admin` or any increase in rent.
 
-The Governor `execute` CPU increase, Aquarius rent increases and the
-registry SAC transfer memory increase against SDK 30 have no waiver.
+The [verifier review](verifier-sdk30.md) records the four approved depth
+cases on each interface. After reviewing the host traces, the user
+separately approved the SDK 30 peak-memory difference only for
+`oz_token_auditor_integration`, root 37 (`claw-valid`), child 2, SAC
+`transfer`. Require exactly 29,934 bytes for Soro and zero for SDK 30,
+the complete pinned graph journals, vectors and root peaks in that review.
+The parent has no exception. Governor CPU and Aquarius rent remain subject
+to all limits.
 
 ## Required evidence
 

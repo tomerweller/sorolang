@@ -70,10 +70,10 @@ per reference. The checker authenticates the original ordered inventory
 first, then independently requires SDK 30 identity, observed limit flags,
 behavior, all 16 counters for each reviewed call and no cost increase.
 
-## Registry transfer remains a mismatch
+## Reviewed registry transfer
 
-`python3 conformance/oz_gate.py` reports 1,123 exact SDK 30 comparisons,
-four approved differences and one mismatch. In `oz_token_auditor_integration`
+`python3 conformance/oz_gate.py` requires 1,123 exact SDK 30 comparisons,
+four approved depth differences and one approved memory difference. In `oz_token_auditor_integration`
 root 37 (`claw-valid`), child index 2 is the native SAC `transfer` after
 the verifier has returned `true`. The SDK 30 and Soro transfer vectors are:
 
@@ -82,8 +82,10 @@ SDK 30 [141808,     0, 1, 2, 2, 116, 340, 240, 0, 0, 0, 0, 11303, 0, 0, 0]
 Soro   [141808, 29934, 1, 2, 2, 116, 340, 240, 0, 0, 0, 0, 11303, 0, 0, 0]
 ```
 
-The original transfer decision applies only to the archived comparison.
-All 16 SDK 30 dimensions remain mandatory for every root and child.
+The SDK 30 decision covers only this child. Both full journals below,
+both peaks and all 16 transfer counters must match, including the increase.
+The report retains dimension 1 as higher and labels the child
+`APPROVED_DIFFERENCE`. The root must still match exactly.
 
 ### Why the same native transfer increases only Soro's measured peak
 
@@ -114,4 +116,4 @@ the verifier returns. During transfer, live usage rises by 29,934 bytes
 on both paths. Rust remains below its earlier peak. The registry has
 already returned and cannot change the caller or the native transfer.
 Padding the verifier to raise its peak or substituting live usage for the
-stock counter would conceal the regression. The gate remains blocked.
+stock counter would conceal the measured difference.

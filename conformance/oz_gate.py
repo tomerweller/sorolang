@@ -20,6 +20,9 @@ from paired import decode, unique
 # ledger references, diagnostics, child frames and all recovery getters.
 STOCK_ORIGINAL = "ce006b7352035f78e2c56cae523266957642a1d8a465e24a1171cfee3eace490"
 STOCK_SDK30 = "760d3458dcdc65aa767c878ae6262eb13d881357b41e3da57d92783bd3e7af19"
+AUDITOR = "oz_token_auditor_integration"
+AUDITOR_ORIGINAL = "be5f4a9762c1b631df7e879f9bb589eee424b11d6eb177a48ce8db82a02af707"
+AUDITOR_SDK30 = "f811dfddaf429e011d0620234c97b4c854bfd5b28e5bc84b4ed5574e46f70738"
 
 INVENTORY = {
     "registry_stock_depths": (40, 8),
@@ -69,6 +72,8 @@ def timing_rows(folder, suite):
         oz.check(digest == seal.read_text(), f"{suite}: SDK30 seal")
         if suite == "registry_stock_depths":
             oz.check(digest == STOCK_SDK30, "unreviewed SDK30 stock journal")
+        if suite == AUDITOR:
+            oz.check(digest == AUDITOR_SDK30, "unreviewed SDK30 auditor journal")
         f.seek(0)
         for line in f:
             yield json.loads(line, object_pairs_hook=unique)
@@ -161,6 +166,7 @@ def inspect(folder, suite, report):
         if suite == "oz_two_key_integration":
             oz_graph.check(rows, expanded=False)
         else:
+            oz.check(suite == AUDITOR and seal == AUDITOR_ORIGINAL, "unreviewed auditor journal")
             oz_graph_controls.controls(rows)
     counts = Counter()
     blobs = set()
@@ -176,7 +182,7 @@ def inspect(folder, suite, report):
             dual = suite == "registry_stock_depths" and n in oz_stock.APPROVED
             if dual:
                 timing_controls(row, observation)
-            transfer = suite == "oz_token_auditor_integration" and n == 37
+            transfer = suite == AUDITOR and n == 37
             oz.check(row["suite"] == suite and row["ordinal"] == n and row["revision"] == oz.OZ
                      and row["host"] == "30.0.1" and row["reference"] == oz.CANONICAL
                      and row["protocol"] == 28 and row["limits"] == [100_000_000, 40 << 20]
@@ -212,26 +218,28 @@ def inspect(folder, suite, report):
                 costs = decode(list[int], sdk30["costs"])
                 oz.check(len(costs) == 16 and costs[0] > 0, f"{label}: malformed SDK30 costs")
                 higher = [k for k, (x, y) in enumerate(zip(candidate["costs"], costs, strict=True)) if x > y]
-                if higher:
+                child = transfer and j == 3
+                if child:
+                    oz.check(behavior_matches and row["label"] == "claw-valid"
+                             and sdk30["method"] == "transfer" and higher == [1]
+                             and timing["costs"][1] == 5_450_322 and roles[2]["costs"][1] == 3_410_434
+                             and costs == oz_graph.OZ_TRANSFER
+                             and vectors == [oz_graph.OZ_TRANSFER, oz_graph.OZ_TRANSFER,
+                                             oz_graph.SORO_TRANSFER], f"{label}: transfer")
+                elif higher:
                     excess = {k: (candidate["costs"][k], costs[k]) for k in higher}
                     frame = f"child {j-1}" if j else "root"
                     gaps.append(f"{label} {frame} {ref['method']}: Soro exceeds SDK30 "
                                 f"dimensions {excess} (Soro, SDK30)")
                 oz.check(all(len(v) == 16 and v[0] > 0 and all(type(x) is int for x in v)
                              for v in vectors), f"{label}: malformed costs")
-                child = transfer and j == 3
-                if child:
-                    oz.check(vectors == [oz_graph.OZ_TRANSFER, oz_graph.OZ_TRANSFER,
-                                         oz_graph.SORO_TRANSFER], f"{label}: transfer")
-                else:
+                if not child:
                     oz.check(all(x <= y for x, y in zip(candidate["costs"], ref["costs"])),
                              f"{label} frame {j}: cost regression")
                 disposition = "APPROVED_DIFFERENCE" if child or (dual and j == 0) else "EXACT"
-                timing_disposition = "EXACT"
-                if higher or (not j and not behavior_matches):
+                timing_disposition = disposition
+                if (higher and not child) or (not j and not behavior_matches):
                     timing_disposition = "MISMATCH"
-                elif dual and not j:
-                    timing_disposition = "APPROVED_DIFFERENCE"
                 counts["sdk30_" + timing_disposition] += 1
                 counts[disposition] += 1
                 counts["children" if j else "roots"] += 1
@@ -261,7 +269,7 @@ def validate(folder, report):
     print("Canonical:", original)
     print("SDK30:", {k[6:]: v for k, v in counts.items() if k.startswith("sdk30_")})
     if not gaps:
-        oz.check(counts["sdk30_EXACT"] == 1124 and counts["sdk30_APPROVED_DIFFERENCE"] == 4,
+        oz.check(counts["sdk30_EXACT"] == 1123 and counts["sdk30_APPROVED_DIFFERENCE"] == 5,
                  "unexpected SDK30 totals")
     return history, gaps
 

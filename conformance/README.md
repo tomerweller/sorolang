@@ -897,9 +897,10 @@ without downloading reference contracts.
 ### Confidential verifier
 
 The [registry example](../examples/openzeppelin/confidential/verifier.soro)
-uses the OpenZeppelin revision in [upstream.py](upstream.py) with **only**
-the UltraHonk lock entry upgraded to 0.1.1. All other examples keep the
-original lock. [The selector](oz_upgrade.py) authenticates both archived
+uses the OpenZeppelin revision in [upstream.py](upstream.py). Its published
+reference changes only the UltraHonk lock entry to 0.1.1. The performance
+reference builds that verifier with SDK 30.0.0. All other examples keep
+the original lock for their published ABI. [The selector](oz_upgrade.py) authenticates both archived
 trees, the patch, crate checksums and both optimized WASMs. No fallback to
 the 0.1.0 control is permitted. Run from the repository root:
 
@@ -914,7 +915,7 @@ python3 conformance/paired.py oz target/oz-paired.jsonl
 ```
 
 Replay runs five example tests and ten package tests on the native SDK,
-the canonical WASM and Soro. The package adapter keeps the outer contract
+the canonical WASM, the SDK 30 rebuild and Soro. The package adapter keeps the outer contract
 as the authorized manager. The serial differential gate measures 1,021
 root calls and 107 children, covering all 18 exports, deployment, role
 capacity, expiry, recovery, proof controls and two fixed token graphs.
@@ -925,7 +926,10 @@ stock results and one child memory counter. The gate also mutates the
 observations to ensure these decisions cannot cover unrelated changes.
 
 Each registry gate run writes a fresh directory under `target/oz-runs`. `costs.jsonl`
-lists canonical and Soro vectors in [meter order](../src/test_runner/resources.rs).
+lists canonical, SDK 30 and Soro vectors in [meter order](../src/test_runner/resources.rs).
+The [SDK 30 review](verifier-sdk30.md) records the exact child memory
+difference and the four stock outcomes. Each `sdk30.jsonl` has a separate
+seal; the stock and token-auditor journals also have independent digest pins.
 Each suite's `seal.json` records the journal SHA-256, root and child counts,
 module hashes and successful ABI comparisons. The reader checks the seal
 against the pinned inventory and `calls.jsonl` before comparing observations.
