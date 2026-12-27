@@ -336,45 +336,33 @@ impl Program {
             && hosts.contains("obj_to_i128_hi64")
             && hosts.contains("obj_to_i128_lo64");
         let compare = self.bodies.len() as u32;
+        let mut scratch = Vec::new();
         for body in &mut self.bodies {
-            let mut expand = empty;
-            for op in &mut body.ops {
-                expand |= matches!(op, Op::ArithDomain { .. });
-                if matches!(op, Op::Host("obj_cmp:i128")) {
-                    *op = if limbs {
-                        Op::LocalCall(compare)
-                    } else {
-                        Op::Host("obj_cmp")
-                    };
-                }
-            }
-            if bytes {
-                let mut i = 0;
-                while i + 1 < body.ops.len() {
-                    if text(&body.ops[i..i + 2]) {
-                        body.ops[i] = Op::Host("bytes_new_from_linear_memory");
-                        body.ops.remove(i + 1);
+            std::mem::swap(&mut scratch, &mut body.ops);
+            let mut ops = scratch.drain(..).peekable();
+            body.ops.reserve(ops.len());
+            while let Some(op) = ops.next() {
+                match op {
+                    Op::ArithDomain { .. } => body.ops.extend([
+                        Op::Wasm(I::I64Const(a)),
+                        Op::Wasm(I::I64Const(b)),
+                        Op::Host(raiser),
+                    ]),
+                    Op::Host("bytes_new") if empty => body.ops.extend([
+                        Op::Wasm(I::I64Const(4)),
+                        Op::Wasm(I::I64Const(4)),
+                        Op::Host("bytes_new_from_linear_memory"),
+                    ]),
+                    Op::Host("string_new_from_linear_memory")
+                        if bytes && matches!(ops.peek(), Some(Op::Host("string_to_bytes"))) =>
+                    {
+                        ops.next();
+                        body.ops.push(Op::Host("bytes_new_from_linear_memory"));
                     }
-                    i += 1;
+                    Op::Host("obj_cmp:i128") if limbs => body.ops.push(Op::LocalCall(compare)),
+                    Op::Host("obj_cmp:i128") => body.ops.push(Op::Host("obj_cmp")),
+                    op => body.ops.push(op),
                 }
-            }
-            if expand {
-                body.ops = std::mem::take(&mut body.ops)
-                    .into_iter()
-                    .flat_map(|op| match op {
-                        Op::ArithDomain { .. } => vec![
-                            Op::Wasm(I::I64Const(a)),
-                            Op::Wasm(I::I64Const(b)),
-                            Op::Host(raiser),
-                        ],
-                        Op::Host("bytes_new") if empty => vec![
-                            Op::Wasm(I::I64Const(4)),
-                            Op::Wasm(I::I64Const(4)),
-                            Op::Host("bytes_new_from_linear_memory"),
-                        ],
-                        op => vec![op],
-                    })
-                    .collect();
             }
         }
         if limbs {
