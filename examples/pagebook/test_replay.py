@@ -16,6 +16,21 @@ def write(path, rows):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
 
+class PublishedStorage(unittest.TestCase):
+    def test_only_the_spec_section_changes(self):
+        header = b"\0asm\x01\0\0\0"
+        code = b"\x0a\x01\0"
+        spec = b"\x0econtractspecv0"
+        meta = b"\x00\x04\x03end"
+        module = header + code + b"\x00\x0f" + spec + meta
+        storage = b"x" * 128
+        self.assertEqual(replay.publish_entries(module, storage),
+                         header + code + b"\x00\x8f\x01" + spec + storage + meta)
+        for malformed in (header, module + b"\x00\x0f" + spec, module[:-1]):
+            with self.assertRaises(ValueError):
+                replay.publish_entries(malformed, storage)
+
+
 class UpstreamObservations(unittest.TestCase):
     def setUp(self):
         target = Path(self.enterContext(tempfile.TemporaryDirectory()))

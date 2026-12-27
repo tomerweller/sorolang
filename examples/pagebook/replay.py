@@ -24,7 +24,9 @@ WORK = TARGET / "pagebook-replay"
 REV = "557bdd1e2fb4ba24f40bae23e083f2c5acf53da0"
 WASM = TARGET / "pagebook-wasm/wasm32v1-none/release/pagebook.wasm"
 SDK30 = TARGET / "pagebook-sdk30"
-REFERENCE = SDK30 / "target/wasm32v1-none/release/pagebook.wasm"
+REFERENCE = TARGET / "pagebook-reference.wasm"
+SDK30_BUILD = SDK30 / "target/wasm32v1-none/release/pagebook.wasm"
+SDK30_CLI_SHA256 = "bd85a513ee90bf74dea0f4d2744ec5de3cbf17ab3a10d2fc0c9ec75d4aaa3f0a"
 
 
 def run(*args, cwd=ROOT, **kwargs):
@@ -42,6 +44,14 @@ def prepare():
     if run("git", "status", "--porcelain", cwd=SOURCE, capture_output=True).stdout:
         raise RuntimeError("dirty upstream checkout")
     release(SOURCE, WASM, "27.0.6", RUST_SHA256)
+    prepare_reference()
+    run("cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib")
+    run("cargo", "run", "--locked", "--", "build", HERE / "pagebook.soro",
+        "--out", TARGET / "pagebook.wasm")
+    return hashlib.sha256((TARGET / "pagebook.wasm").read_bytes()).hexdigest()
+
+
+def prepare_reference():
     # Keep the observer and its patched host out of both release workspaces.
     SDK30.mkdir(exist_ok=True)
     for name in ("contracts", "crates"):
@@ -50,11 +60,49 @@ def prepare():
         shutil.copytree(SOURCE / name, SDK30 / name)
     (SDK30 / "Cargo.toml").write_text(sdk30_manifest())
     shutil.copy(HERE / "sdk30.lock", SDK30 / "Cargo.lock")
-    release(SDK30, REFERENCE, "30.0.0", SDK30_SHA256)
-    run("cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib")
-    run("cargo", "run", "--locked", "--", "build", HERE / "pagebook.soro",
-        "--out", TARGET / "pagebook.wasm")
-    return hashlib.sha256((TARGET / "pagebook.wasm").read_bytes()).hexdigest()
+    # SDK 30 rejects contracttype(export = true). Publish the six public
+    # storage types via their own SDK-generated XDR, independent of SDK 27.
+    binaries = SDK30 / "crates/pagebook-types/src/bin"
+    binaries.mkdir()
+    shutil.copy(HERE / "entries.rs", binaries)
+    release(SDK30, SDK30_BUILD, "30.0.0", SDK30_CLI_SHA256)
+    entries = subprocess.check_output(["cargo", "run", "--locked", "-p", "pagebook-types",
+                                       "--bin", "entries"], cwd=SDK30)
+    reference = publish_entries(SDK30_BUILD.read_bytes(), entries)
+    digest = hashlib.sha256(reference).hexdigest()
+    require(digest == SDK30_SHA256, f"unexpected PageBook SDK 30 reference {digest}")
+    REFERENCE.write_bytes(reference)
+
+
+def publish_entries(wasm, storage):
+    """Merge the storage declarations into the CLI's single contract spec."""
+    def size(n):
+        return bytes([n]) if n < 128 else bytes([128 | (n & 127)]) + size(n >> 7)
+
+    spec = b"\x0econtractspecv0"
+    sections = []
+    cursor = 8
+    while cursor < len(wasm):
+        start = cursor
+        cursor += 1
+        length = shift = 0
+        while True:
+            byte = wasm[cursor]
+            cursor += 1
+            length |= (byte & 127) << shift
+            if byte < 128:
+                break
+            shift += 7
+        end = cursor + length
+        require(end <= len(wasm), "truncated PageBook section")
+        sections.append((wasm[start:end], wasm[cursor:end] if wasm[start] == 0 else b""))
+        cursor = end
+    public, = [data for _, data in sections if data.startswith(spec)]
+    combined = public + storage
+    return wasm[:8] + b"".join(
+        b"\0" + size(len(combined)) + combined if data == public else raw
+        for raw, data in sections
+    )
 
 
 def sdk30_manifest():
