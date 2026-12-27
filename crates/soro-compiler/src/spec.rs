@@ -178,10 +178,7 @@ pub enum Term {
         keys: Vec<Term>,
     },
     AddressField {
-        storage: String,
-        field: String,
-    },
-    OldAddressField {
+        old: bool,
         storage: String,
         field: String,
     },
@@ -193,8 +190,27 @@ pub enum Term {
         default: Option<Box<Term>>,
     },
     Authorized(Box<Term>, bool),
-    Unary(String, Box<Term>),
-    Binary(String, Box<Term>, Box<Term>),
+    Unary(#[serde(serialize_with = "unary_token")] UnaryOp, Box<Term>),
+    Binary(
+        #[serde(serialize_with = "binary_token")] BinaryOp,
+        Box<Term>,
+        Box<Term>,
+    ),
+}
+
+// Obligation digests in `.spec.lock` files bind these spellings.
+fn unary_token<S: serde::Serializer>(op: &UnaryOp, s: S) -> std::result::Result<S::Ok, S::Error> {
+    s.serialize_str(match op {
+        UnaryOp::Not => "!",
+        UnaryOp::Neg => "neg:",
+    })
+}
+
+pub(crate) fn binary_token<S: serde::Serializer>(
+    op: &BinaryOp,
+    s: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    s.serialize_str(op.token())
 }
 
 pub(crate) fn uses_result(t: &Term) -> bool {
@@ -667,27 +683,21 @@ impl Context<'_> {
                 }
                 Ok((
                     Sort::OptionalAddress,
-                    if old {
-                        Term::OldAddressField {
-                            storage: storage.clone(),
-                            field: field.clone(),
-                        }
-                    } else {
-                        Term::AddressField {
-                            storage: storage.clone(),
-                            field: field.clone(),
-                        }
+                    Term::AddressField {
+                        old,
+                        storage: storage.clone(),
+                        field: field.clone(),
                     },
                 ))
             }
             ExprKind::Unary { op, operand } => {
-                let (ty, token) = match op {
-                    UnaryOp::Not => (Sort::Bool, "!"),
-                    UnaryOp::Neg => (Sort::Int, "neg:"),
+                let ty = match op {
+                    UnaryOp::Not => Sort::Bool,
+                    UnaryOp::Neg => Sort::Int,
                 };
                 Ok((
                     ty,
-                    Term::Unary(token.into(), Box::new(self.expect(operand, old, ty)?)),
+                    Term::Unary(*op, Box::new(self.expect(operand, old, ty)?)),
                 ))
             }
             ExprKind::Binary { op, left, right } => {
@@ -705,11 +715,7 @@ impl Context<'_> {
                 };
                 Ok((
                     out,
-                    Term::Binary(
-                        op.token().into(),
-                        Box::new(x),
-                        Box::new(self.expect(right, old, lhs)?),
-                    ),
+                    Term::Binary(*op, Box::new(x), Box::new(self.expect(right, old, lhs)?)),
                 ))
             }
             ExprKind::Bool(b) => Ok((
@@ -801,7 +807,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     checked.fungible = true;
     checked.invariants.push((
         ClaimOrigin::Fungible,
-        Term::Binary(">=".into(), now, Box::new(Term::Literal("0".into()))),
+        Term::Binary(BinaryOp::Ge, now, Box::new(Term::Literal("0".into()))),
     ));
     checked
         .methods
@@ -814,7 +820,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
             ),
             (
                 ClaimOrigin::Fungible,
-                Term::Binary("==".into(), after, before),
+                Term::Binary(BinaryOp::Eq, after, before),
             ),
         ]);
 
@@ -858,11 +864,11 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         let before = ctx.expect(view, true, Sort::Int).ok()?;
         let after = ctx.expect(view, false, Sort::Int).ok()?;
         let sum = Term::Binary(
-            "+".into(),
+            BinaryOp::Add,
             Box::new(before),
             Box::new(Term::Param(amount.clone())),
         );
-        Some(Term::Binary("==".into(), Box::new(after), Box::new(sum)))
+        Some(Term::Binary(BinaryOp::Eq, Box::new(after), Box::new(sum)))
     };
     if let (Some(balance), Some(supply)) = (credit(&balance), credit(&getter)) {
         checked.methods.insert(
@@ -1100,4 +1106,33 @@ pub fn check(c: &Contract) -> Result<Checked> {
         );
     }
     Ok(checked)
+}
+
+#[test]
+fn operators_keep_the_spellings_bound_by_lock_digests() {
+    let x = || Box::new(Term::Param("x".into()));
+    for (op, token) in [(UnaryOp::Not, "!"), (UnaryOp::Neg, "neg:")] {
+        assert_eq!(
+            serde_json::to_value(Term::Unary(op, x())).unwrap(),
+            serde_json::json!({"Unary": [token, {"Param": "x"}]})
+        );
+    }
+    for (op, token) in [
+        (BinaryOp::Add, "+"),
+        (BinaryOp::Sub, "-"),
+        (BinaryOp::Mul, "*"),
+        (BinaryOp::Eq, "=="),
+        (BinaryOp::Ne, "!="),
+        (BinaryOp::Lt, "<"),
+        (BinaryOp::Le, "<="),
+        (BinaryOp::Gt, ">"),
+        (BinaryOp::Ge, ">="),
+        (BinaryOp::And, "&&"),
+        (BinaryOp::Or, "||"),
+    ] {
+        assert_eq!(
+            serde_json::to_value(Term::Binary(op, x(), x())).unwrap(),
+            serde_json::json!({"Binary": [token, {"Param": "x"}, {"Param": "x"}]})
+        );
+    }
 }

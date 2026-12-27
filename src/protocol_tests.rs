@@ -3,9 +3,48 @@ use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val, xdr::ScVal};
 use std::path::Path;
 use wasmparser::{Parser, Payload};
 
+#[test]
+fn paired_wasm_pins_match_production_sources() {
+    use sha2::{Digest, Sha256};
+    let pins = include_str!("../conformance/paired-soro.txt")
+        .lines()
+        .filter(|s| !s.starts_with('#'))
+        .map(|s| s.split_once('\t').unwrap())
+        .collect::<std::collections::BTreeMap<_, _>>();
+    for line in [
+        include_str!("../conformance/amm-tests.txt"),
+        include_str!("../conformance/protocol-tests.txt"),
+    ]
+    .iter()
+    .flat_map(|s| s.lines())
+    {
+        let fields: Vec<_> = line.split('\t').collect();
+        let name = fields[0];
+        let file = Path::new("examples").join(fields[1]);
+        let (protocol, expected) = pins[name].split_once('\t').unwrap();
+        let protocol = protocol.parse().unwrap();
+        let wasm = compile_in(
+            file.parent().unwrap(),
+            &std::fs::read_to_string(&file).unwrap(),
+            protocol,
+        )
+        .unwrap();
+        imports(&wasm, protocol);
+        assert_eq!(
+            format!("{:x}", Sha256::digest(wasm)),
+            expected,
+            "{name} at protocol {protocol}"
+        );
+    }
+}
+
 // Replay targets are internal; don't expand the public set of build protocols.
 fn compile(src: &str, protocol: u32) -> Result<Vec<u8>, String> {
-    Source::new(src, Path::new(".")).compile_for_internal_protocol(protocol)
+    compile_in(Path::new("."), src, protocol)
+}
+
+fn compile_in(dir: &Path, src: &str, protocol: u32) -> Result<Vec<u8>, String> {
+    Source::new(src, dir).process(|ir| crate::backend::emit(ir, protocol))
 }
 
 fn imports(wasm: &[u8], protocol: u32) -> Vec<&'static str> {
@@ -41,6 +80,52 @@ fn square_root_needs_no_wide_host_arithmetic() {
         let names = imports(&wasm, protocol);
         assert!(!names.iter().any(|name| name.contains("256")), "{names:?}");
     }
+}
+
+#[test]
+fn tuple_fields_are_validated_once_at_entry() {
+    let wasm = compile(
+        "contract C { pub view fn sum(t: (u32, u32, u32, u32)) -> u32 {
+            return t[0] + t[1] + t[2] + t[3]
+        } }",
+        30,
+    )
+    .unwrap();
+    let hosts = imports(&wasm, 30);
+    let mut calls = vec![];
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CodeSectionEntry(body) = payload.unwrap() {
+            for op in body.get_operators_reader().unwrap() {
+                if let wasmparser::Operator::Call { function_index } = op.unwrap()
+                    && let Some(name) = hosts.get(function_index as usize)
+                {
+                    calls.push(*name);
+                }
+            }
+        }
+    }
+    assert_eq!(calls.iter().filter(|&&n| n == "vec_len").count(), 1);
+    // Four validations and four projections.
+    assert_eq!(calls.iter().filter(|&&n| n == "vec_get").count(), 8);
+}
+
+#[test]
+fn repeated_keys_preserve_inlined_argument_effects() {
+    let src = r#"contract Rows {
+        errors { Denied = 1 }
+        persistent rows[x: u32, y: u32]: u32 key ['DelegateCheckpoint', x, y]
+        fn guard(ok: bool) -> u32 { check ok else Denied; return 0 }
+        pub fn run(x: u32, ok: bool) -> u32 {
+            let a = read rows[x, 0] ?? 0
+            let b = read rows[x, guard(ok)] ?? 0
+            return a + b
+        }
+    }
+    test "inlined guard" {
+        assert run(5, true) == 0
+        assert run(5, false) fails Denied
+    }"#;
+    assert_eq!(crate::run_tests(src).unwrap(), 1);
 }
 
 #[test]
@@ -135,9 +220,7 @@ fn soroswap_replay_uses_the_pinned_host_interface() {
         let dir = Path::new("examples/soroswap");
         let text = std::fs::read_to_string(dir.join(format!("{file}.soro"))).unwrap();
         for protocol in [20, boundary - 1, boundary, 30] {
-            let wasm = Source::new(&text, dir)
-                .compile_for_internal_protocol(protocol)
-                .unwrap();
+            let wasm = compile_in(dir, &text, protocol).unwrap();
             let names = imports(&wasm, protocol);
             assert_eq!(names.contains(&legacy), protocol < boundary);
             assert_eq!(names.contains(&modern), protocol >= boundary);

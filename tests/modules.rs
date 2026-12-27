@@ -1,12 +1,85 @@
 use soroban_sdk::{Address, Env, Symbol, testutils::Address as _, token::TokenClient};
 const HARBOR: &str = include_str!("../examples/harbor/harbor.soro");
 
+struct Project(std::path::PathBuf);
+
+impl Project {
+    fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        loop {
+            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir().join(format!("soro-module-{}-{id}", std::process::id()));
+            match std::fs::create_dir(&dir) {
+                Ok(()) => return Self(dir),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => panic!("creating {}: {e}", dir.display()),
+            }
+        }
+    }
+}
+
+impl std::ops::Deref for Project {
+    type Target = std::path::Path;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn underscores_in_module_names_do_not_alias_members() {
+    let root = Project::new();
+    let source = r#"contract Parent {
+        module a = "./left"()
+        module a_b = "./right"()
+        pub view fn sum() -> u32 { return a.b_c() + a_b.c() }
+    }"#;
+    for (file, prefix, value) in [("left", "b_", 1), ("right", "", 2)] {
+        std::fs::write(
+            root.join(format!("{file}.soro")),
+            format!(
+                "contract Child {{
+                const {prefix}K = {value}
+                pub view fn {prefix}c() -> u32 {{ return {prefix}K }}
+            }}"
+            ),
+        )
+        .unwrap();
+    }
+    let main = root.join("main.soro");
+    std::fs::write(
+        &main,
+        format!("{source}\ntest \"distinct\" {{ assert sum() == 3 }}"),
+    )
+    .unwrap();
+    assert_eq!(soro::run_test_file(&main).unwrap(), 1);
+    for (file, prefix) in [("left", "b_"), ("right", "")] {
+        std::fs::write(
+            root.join(format!("{file}.soro")),
+            format!(
+                "contract Child {{
+                persistent {prefix}key: u32
+                pub view fn {prefix}c() -> u32 {{ return 0 }}
+            }}"
+            ),
+        )
+        .unwrap();
+    }
+    let error = soro::Source::new(source, &root).compile(30).unwrap_err();
+    assert!(error.contains("aliased or oversized module key"), "{error}");
+}
+
 #[test]
 fn export_docs_are_scoped_to_the_published_spec() {
     use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
     use wasmparser::{Parser, Payload};
-    let root = std::env::temp_dir().join(format!("soro-export-docs-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = Project::new();
     std::fs::write(
         root.join("child.soro"),
         r#"contract Child {
@@ -148,7 +221,6 @@ fn export_docs_are_scoped_to_the_published_spec() {
             "{invalid}"
         );
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -308,8 +380,7 @@ fn delegated_roles_survive_admin_renunciation_and_reindex_members() {
 #[test]
 fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
     use std::fs;
-    let root = std::env::temp_dir().join(format!("soro-error-scopes-{}", std::process::id()));
-    fs::create_dir_all(&root).unwrap();
+    let root = Project::new();
     fs::write(
         root.join("child.soro"),
         r#"contract Child {
@@ -383,14 +454,12 @@ fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
     assert!(nested.contains("else Outer.Denied"));
     fs::write(&main, ambiguous.replacen("404", "405", 1)).unwrap();
     assert_ne!(nested, lock(wrapper));
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 fn throws_checks_defining_scope_and_reexported_policy() {
     use std::fs;
-    let root = std::env::temp_dir().join(format!("soro-throws-{}", std::process::id()));
-    fs::create_dir_all(&root).unwrap();
+    let root = Project::new();
     let child = root.join("child.soro");
     let inner = "contract Child {
         errors Inner { Denied = 301 }
@@ -415,7 +484,6 @@ fn throws_checks_defining_scope_and_reexported_policy() {
             .unwrap_err()
             .contains("unknown error group `Outer`")
     );
-    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -510,15 +578,7 @@ fn extensions_share_hooks_but_reject_collisions() {
 #[test]
 fn project_sources_resolve_from_entry_and_importer_without_registration() {
     use std::{fs, process::Command};
-    struct Cleanup(std::path::PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let root = std::env::temp_dir().join(format!("soro-imports-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    let _cleanup = Cleanup(root.clone());
+    let root = Project::new();
     let lib = root.join("packages/local-math");
     let app = root.join("src");
     fs::create_dir_all(&lib).unwrap();
@@ -654,8 +714,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
 #[test]
 fn deployment_calls_bind_in_the_defining_module() {
     use std::fs;
-    let dir = std::env::temp_dir().join(format!("soro-deploy-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let dir = Project::new();
     let child = dir.join("child.soro");
     let parent = r#"contract Parent {
         module child = "./child"()
@@ -689,7 +748,7 @@ fn deployment_calls_bind_in_the_defining_module() {
     .unwrap();
     assert_eq!(
         project.analyze().unwrap(),
-        "$child_deploy: env:self\ncreate: env:self\n"
+        "$child$deploy: env:self\ncreate: env:self\n"
     );
 
     // Test helper resolution also has to see methods exported via groups.
@@ -712,14 +771,12 @@ fn deployment_calls_bind_in_the_defining_module() {
     )
     .unwrap();
     assert_eq!(soro::run_test_file(&main).unwrap(), 1);
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
     use std::fs;
-    let dir = std::env::temp_dir().join(format!("soro-operators-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let dir = Project::new();
     fs::write(
         dir.join("child.soro"),
         r#"contract Child {
@@ -761,14 +818,12 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
     )
     .unwrap();
     assert_eq!(soro::run_test_file(&wrapper).unwrap(), 1);
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn qualified_calls_use_the_exported_signature_even_for_builtin_names() {
     use std::fs;
-    let dir = std::env::temp_dir().join(format!("soro-qualified-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let dir = Project::new();
     let child = dir.join("child.soro");
     let src = r#"contract Child {
         group API { len, some }
@@ -800,22 +855,12 @@ fn qualified_calls_use_the_exported_signature_even_for_builtin_names() {
     fs::write(&child, src.replace("items: [u32]", "")).unwrap();
     let error = soro::Source::new(parent, &dir).compile(30).unwrap_err();
     assert!(error.contains("wrong argument count"), "{error}");
-    fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn module_hygiene_shared_imports_and_32_char_vector_keys() {
     use std::fs;
-    struct Cleanup(std::path::PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let root = std::env::temp_dir().join(format!("soro-hygiene-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).unwrap();
-    let _cleanup = Cleanup(root.clone());
+    let root = Project::new();
     fs::write(
         root.join("child.soro"),
         r#"contract Child {
@@ -894,16 +939,7 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
 #[test]
 fn imported_file_diagnostics_preserve_exact_locations() {
     use std::fs;
-    struct Cleanup(std::path::PathBuf);
-    impl Drop for Cleanup {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let dir = std::env::temp_dir().join(format!("soro-sourcemap-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
-    let _cleanup = Cleanup(dir.clone());
+    let dir = Project::new();
 
     // 1. Root-file errors keep the exact "{line}:{col}: {msg}" format.
     let root_err = soro::compile(
@@ -911,6 +947,13 @@ fn imported_file_diagnostics_preserve_exact_locations() {
     )
     .unwrap_err();
     assert_eq!(root_err, "3:16: unknown value `missing`");
+    let cycle = soro::compile(
+        "contract Root {\n    pub fn start() { first() }\n    fn first() { second() }\n    fn second() { first() }\n}",
+    ).unwrap_err();
+    assert_eq!(
+        cycle,
+        "3:5: recursive call cycle involving first -> second -> first"
+    );
 
     // 2. Syntax and lexer errors inside `./imported.soro` report its exact line and column.
     let use_root =
@@ -936,6 +979,30 @@ fn imported_file_diagnostics_preserve_exact_locations() {
 
     // 3. Type, effect, and contract-wide errors inside `module m = "./child"()`.
     let mod_root = "contract Parent {\n    module m = \"./child\"()\n    export run from m\n}\n";
+    for (declaration, message) in [
+        ("const self = 3", "invalid constant name"),
+        ("struct Bad { value: Missing }", "unknown record field type"),
+        (
+            "union Bad { Case(Missing) }",
+            "invalid ABI schema field type",
+        ),
+        (
+            "local struct Scratch { value: u32 }\n    instance saved: Scratch",
+            "local record in a wire type or container",
+        ),
+    ] {
+        let child = format!(
+            "contract Child {{\n    pub view fn run() -> u32 {{ return 1 }}\n    {declaration}\n}}"
+        );
+        fs::write(dir.join("child.soro"), &child).unwrap();
+        let line = child.lines().count() - 1;
+        let expected = format!("{line}:5: {message}");
+        assert_eq!(soro::compile(&child).unwrap_err(), expected);
+        assert_eq!(
+            soro::Source::new(mod_root, &dir).compile(30).unwrap_err(),
+            format!("2:5: ./child.soro:{expected}")
+        );
+    }
     fs::write(
         dir.join("child.soro"),
         "contract Child {\n    pub view fn run() -> u32 {\n        let x: bool = 42u32\n        return 1\n    }\n}\n",
@@ -964,7 +1031,10 @@ fn imported_file_diagnostics_preserve_exact_locations() {
     )
     .unwrap();
     let group_err = soro::Source::new(mod_root, &dir).compile(30).unwrap_err();
-    assert_eq!(group_err, "2:5: m: invalid member `missing` in group `G`");
+    assert_eq!(
+        group_err,
+        "2:5: ./child.soro:2:5: invalid member `missing` in group `G`"
+    );
 
     // 4. Nested imports (`root -> a -> b`) preserve the full import chain and coordinates in `b`.
     fs::write(

@@ -1,9 +1,9 @@
 //! Canonical `.spec.lock` rendering, term formatting, and obligation SHA-256 digesting.
 use super::{BackendMeta, Channel, ClaimId, ClaimOrigin, Guarantees};
 use crate::{
-    ir::{Contract, Kind, Label, Op as B, Type},
+    ir::{Contract, Kind, Op as B, Type},
     spec::{RuleValue, Scenario, Term},
-    syntax::{RuleGoal, RuleStep, Schema},
+    syntax::{RuleGoal, RuleStep, Schema, UnaryOp},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -337,11 +337,6 @@ pub(super) fn dependencies(c: &Contract) -> [u8; 32] {
                     }
                     Kind::Builtin(B::Unpack) => validated.push(&e.args[0].ty),
                     Kind::Builtin(B::Fold) => validated.extend(e.args[0].ty.item()),
-                    Kind::Project { ref fields, .. }
-                    | Kind::Arm {
-                        label: Label::Union(_, ref fields),
-                        ..
-                    } => validated.extend(fields),
                     _ => {}
                 }
                 work.extend(e.args.iter().rev());
@@ -422,16 +417,30 @@ pub fn requirement(term: &Term, nested: bool) -> String {
                 format!("present({key})")
             }
         }
-        Term::AddressField { storage, field } => format!("{storage}.{field}"),
-        Term::OldAddressField { storage, field } => format!("old({storage}.{field})"),
+        Term::AddressField {
+            old,
+            storage,
+            field,
+        } => {
+            let path = format!("{storage}.{field}");
+            if *old { format!("old({path})") } else { path }
+        }
         Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
         Term::Unary(op, x) => format!(
             "{}{}",
-            if op == "!" { "!" } else { "-" },
+            match op {
+                UnaryOp::Not => "!",
+                UnaryOp::Neg => "-",
+            },
             requirement(x, true)
         ),
         Term::Binary(op, x, y) => {
-            let text = format!("{} {op} {}", requirement(x, true), requirement(y, true));
+            let text = format!(
+                "{} {} {}",
+                requirement(x, true),
+                op.token(),
+                requirement(y, true)
+            );
             if nested { format!("({text})") } else { text }
         }
         Term::Read {

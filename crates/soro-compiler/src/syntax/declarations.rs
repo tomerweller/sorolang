@@ -541,8 +541,12 @@ impl Parser<'_> {
 
     fn parse_const(&mut self, c: &mut Contract, at: usize) -> Result<()> {
         let name = self.ident()?;
+        if crate::ir::reserved(&name) {
+            return Err((at, "invalid constant name".into()));
+        }
         self.need("=")?;
         let negative = self.eat("-");
+        let literal_at = self.at();
         let token = self.token();
         if !token.starts_with(|c: char| c.is_ascii_digit()) {
             return Err((at, "expected integer constant".into()));
@@ -551,6 +555,7 @@ impl Parser<'_> {
         if negative && !expressions::negate_signed(&mut value) {
             return Err((at, "negative constant requires a signed suffix".into()));
         }
+        crate::ir::integer_literal(&value.digits, value.suffix.as_ref(), literal_at)?;
         self.pos += 1;
         if c.constants.insert(name, value).is_some() {
             return Err((at, "duplicate constant".into()));
@@ -566,7 +571,7 @@ impl Parser<'_> {
             methods.push(self.ident()?);
         }
         self.need("}")?;
-        if c.groups.insert(name, methods).is_some() {
+        if c.groups.insert(name, Group { at, methods }).is_some() {
             return Err((at, "duplicate export group".into()));
         }
         Ok(())
@@ -635,7 +640,7 @@ impl Parser<'_> {
                 }
             }
         }
-        if c.policies.insert(module, rules).is_some() {
+        if c.policies.insert(module, Policy { at, rules }).is_some() {
             return Err((at, "duplicate policy".into()));
         }
         Ok(())
@@ -738,6 +743,7 @@ impl Parser<'_> {
         }
         self.document(c, doc, format!("type {n}"))?;
         Self::check_type_name(c, &n, at)?;
+        c.type_positions.insert(n.clone(), at);
         if record && self.token() == "(" {
             let types = self.payload(c, Some(&n))?;
             c.schemas.insert(n, Schema::Tuple(types));

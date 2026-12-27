@@ -429,6 +429,171 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
 }
 
 #[test]
+fn expected_types_reach_match_arms_bindings_and_required_values() {
+    let source = r#"contract Context {
+        errors { Missing = 9 }
+        union Choice { Empty, Amount(u64), Pair(u64, u64) }
+        pub view fn literal_first(o: u64?) -> u64 {
+            return match o { None => 0, Some(x) => x }
+        }
+        pub view fn negative(o: i128?) -> i128 {
+            let n: i128 = match o { None => -1, Some(x) => x }
+            return n
+        }
+        pub view fn list(o: u64?) -> [u64] {
+            return match o { None => [], Some(x) => [x, 2] }
+        }
+        pub view fn table(o: u64?) -> [Symbol: u64] {
+            return match o { None => [:], Some(x) => ['a': x] }
+        }
+        pub view fn nested(c: Choice, w: bool) -> u64? {
+            return match c {
+                Empty => none,
+                Amount(x) => if w { some(1) } else { some(x) },
+                Pair(a, _b) => some(a)
+            }
+        }
+        pub view fn bound() -> u64 { return (let a = 1; let b = a + 1; 7) }
+        pub view fn required(o: u64?, w: bool) -> u64 {
+            return require (if w { some(0) } else { o }) else Missing
+        }
+        pub view fn defaulted(o: u64?, w: bool) -> u64 {
+            return (if w { some(4) } else { o }) ?? match o { None => 6, Some(x) => x }
+        }
+        pub view fn kept(o: u32?) -> u32? {
+            let saved: [u32: u32?] = [1: o]
+            return saved[1] ?? some(8)
+        }
+        pub view fn combined(o: u64?) -> [u64] {
+            return (let seed = 3u64; match o { None => [], Some(x) => [1, x, seed] })
+        }
+    }
+    test "expected types" {
+        assert literal_first(unit) == 0u64
+        assert literal_first(5u64) == 5u64
+        assert negative(unit) == -1i128
+        assert negative(4i128) == 4i128
+        assert list(unit) == []
+        assert list(1u64) == [1u64, 2u64]
+        assert table(unit) == [:]
+        assert table(6u64) == ['a': 6u64]
+        assert nested(Choice.Empty, true) == unit
+        assert nested(Choice.Amount(8u64), true) == 1u64
+        assert nested(Choice.Amount(8u64), false) == 8u64
+        assert nested(Choice.Pair(9u64, 2u64), false) == 9u64
+        assert bound() == 7u64
+        assert required(unit, true) == 0u64
+        assert required(3u64, false) == 3u64
+        assert required(unit, false) fails Missing
+        assert defaulted(unit, true) == 4u64
+        assert defaulted(unit, false) == 6u64
+        assert defaulted(5u64, false) == 5u64
+        assert kept(unit) == unit
+        assert kept(3) == 3
+        let fallback: u64 = defaulted(5u64, false) ?? 1
+        assert fallback == 5u64
+        let missing: u64 = none ?? 1
+        assert missing == 1u64
+        assert combined(unit) == []
+        assert combined(2u64) == [1u64, 2u64, 3u64]
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+
+    // Inferred and explicitly suffixed literals are the same program.
+    for (inferred, explicit) in [
+        ("None => 0,", "None => 0u64,"),
+        ("None => -1,", "None => -1i128,"),
+        ("some(1)", "some(1u64)"),
+        ("a + 1; 7)", "a + 1; 7u64)"),
+        ("some(0)", "some(0u64)"),
+        ("some(4)", "some(4u64)"),
+        ("None => 6,", "None => 6u64,"),
+    ] {
+        let changed = source.replace(inferred, explicit);
+        assert_ne!(changed, source, "{inferred}");
+        assert_eq!(
+            compile(source).unwrap(),
+            compile(&changed).unwrap(),
+            "{inferred}"
+        );
+    }
+
+    // Context supplies missing types. It never converts typed values.
+    for (good, bad, expected) in [
+        ("None => 0,", "None => 0u32,", "expected u32, found u64"),
+        (
+            "None => 0,",
+            "None => -1,",
+            "negation requires a signed integer",
+        ),
+        ("a + 1; 7)", "a + 1; b)", "expected u64, found u32"),
+        ("some(0)", "some(0u32)", "expected u32?, found u64?"),
+        ("some(4)", "some(4u32)", "expected u32?, found u64?"),
+        ("None => 6,", "None => 6u32,", "expected u32, found u64"),
+        ("[x, 2]", "[true]", "expected [u64], found [bool]"),
+    ] {
+        let changed = source.replace(good, bad);
+        assert_ne!(changed, source, "{good}");
+        let error = compile(&changed).unwrap_err();
+        assert!(error.contains(expected), "{bad}: {error}");
+    }
+    // Without an expected type, the first value arm still decides.
+    assert!(
+        compile(
+            "contract Bad { pub fn f(o: u64?) { let n = match o { None => 0, Some(x) => x } } }"
+        )
+        .unwrap_err()
+        .contains("expected u32, found u64")
+    );
+}
+
+#[test]
+fn named_and_operator_forms_share_conversion_and_concat_rules() {
+    let contract = |ty: &str, result: &str, body: &str| {
+        format!("contract Forms {{ pub view fn f(x: {ty}) -> {result} {{ return {body} }} }}")
+    };
+    for (ty, result, named, operator) in [
+        ("u32", "i128", "wide(x)", "x as i128"),
+        ("i32", "i128", "wide(x)", "x as i128"),
+        ("u64", "i128", "wide(x)", "x as i128"),
+        ("i64", "i128", "wide(x)", "x as i128"),
+        ("i128", "u128", "as_u128(x)", "x as u128"),
+        ("u128", "u256", "as_u256(x)", "x as u256"),
+        ("i256", "i128", "narrow_i128(x)", "x as i128"),
+        ("u32", "u256", "as_u256(as_u128(wide(x)))", "x as u256"),
+        ("[u64]", "[u64]", "concat(x, [1])", "x ++ [1]"),
+        ("Bytes", "Bytes", "concat(x, x)", "x ++ x"),
+    ] {
+        let (named, operator) = (contract(ty, result, named), contract(ty, result, operator));
+        assert_eq!(
+            compile(&named).unwrap(),
+            compile(&operator).unwrap(),
+            "{operator}"
+        );
+        assert_eq!(
+            soro::analyze(&named).unwrap(),
+            soro::analyze(&operator).unwrap(),
+            "{operator}"
+        );
+    }
+    for body in ["concat(x, x)", "x ++ x"] {
+        assert!(
+            compile(&contract("u32", "u32", body))
+                .unwrap_err()
+                .contains("concat expects bytes or vectors")
+        );
+    }
+    for ty in ["bool", "u128", "i128", "u256", "i256"] {
+        assert!(
+            compile(&contract(ty, "i128", "wide(x)"))
+                .unwrap_err()
+                .contains("wide expects a 32-bit or 64-bit integer"),
+            "{ty}"
+        );
+    }
+}
+
+#[test]
 fn nested_declarations_propagate_context_and_keep_source_spelling() {
     let source = r#"contract Values {
         struct Batch { rows: [(u64, bool): [i128?]] }

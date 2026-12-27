@@ -638,11 +638,23 @@ pub struct Export {
 }
 
 impl Export {
-    pub fn methods<'a>(&'a self, groups: &'a BTreeMap<String, Vec<String>>) -> &'a [String] {
+    pub fn methods<'a>(&'a self, groups: &'a BTreeMap<String, Group>) -> &'a [String] {
         groups
             .get(&self.item)
-            .map_or(std::slice::from_ref(&self.item), Vec::as_slice)
+            .map_or(std::slice::from_ref(&self.item), |g| &g.methods)
     }
+}
+
+#[derive(Clone)]
+pub struct Group {
+    pub at: usize,
+    pub methods: Vec<String>,
+}
+
+#[derive(Clone, Default)]
+pub struct Policy {
+    pub at: usize,
+    pub rules: BTreeMap<String, Option<Guard>>,
 }
 
 #[derive(Default, Clone)]
@@ -661,15 +673,15 @@ pub struct Contract {
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
     pub modules: BTreeMap<String, (Contract, usize, bool)>,
-    pub groups: BTreeMap<String, Vec<String>>,
+    pub groups: BTreeMap<String, Group>,
     imported: std::collections::BTreeSet<std::path::PathBuf>,
     pub exports: Vec<Export>,
     pub error_docs: Vec<Export>,
-    pub policies:
-        std::collections::BTreeMap<String, std::collections::BTreeMap<String, Option<Guard>>>,
+    pub policies: BTreeMap<String, Policy>,
     pub functions: Vec<Func>,
     pub interfaces: std::collections::BTreeMap<String, Func>,
     pub storage: std::collections::BTreeMap<String, Storage>,
+    pub(crate) type_positions: BTreeMap<String, usize>,
     pub records: std::collections::BTreeMap<String, Vec<(String, Type)>>,
     pub enums: std::collections::BTreeMap<String, Vec<String>>,
     pub schemas: std::collections::BTreeMap<String, Schema>,
@@ -737,6 +749,9 @@ impl Contract {
             self.events.entry(name).or_insert(event);
         }
         self.errors.merge(take(&mut source.errors), at)?;
+        for (name, pos) in take(&mut source.type_positions) {
+            self.type_positions.entry(name).or_insert(pos);
+        }
         for (name, fields) in take(&mut source.records) {
             if self.enums.contains_key(&name)
                 || self.schemas.contains_key(&name)

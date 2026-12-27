@@ -162,10 +162,7 @@ pub enum Kind {
     LocalCall(#[serde(skip)] FuncId),
     Construct,
     Field(usize),
-    Project {
-        index: usize,
-        fields: Vec<Type>,
-    },
+    Project(usize),
     Variant(Label),
     Match,
     Branch,
@@ -531,13 +528,7 @@ mod tests {
             panic!()
         };
         let projection = &condition.args[0];
-        assert_eq!(
-            projection.kind,
-            Kind::Project {
-                index: 1,
-                fields: vec![Type::U32, Type::U32]
-            }
-        );
+        assert_eq!(projection.kind, Kind::Project(1));
         assert_eq!(projection.args.len(), 1);
         let Return(read) = &body[3].kind else {
             panic!()

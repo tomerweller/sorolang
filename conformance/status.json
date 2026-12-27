@@ -1,7 +1,7 @@
 {
   "modules": {
     "account": [
-      5978,
+      5892,
       6957
     ],
     "alloc": [
@@ -61,7 +61,7 @@
       916
     ],
     "fuzzing": [
-      2415,
+      2400,
       3300
     ],
     "groth16_verifier/contracts/bls12_381_verifier": [
@@ -141,7 +141,7 @@
       4404
     ],
     "timelock": [
-      1863,
+      1848,
       3005
     ],
     "token": [
@@ -245,7 +245,7 @@
       4577
     ],
     "examples/multisig-smart-account/account": [
-      34812,
+      34437,
       47601
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -253,11 +253,11 @@
       1823
     ],
     "examples/multisig-smart-account/factory": [
-      5867,
+      5810,
       7159
     ],
     "examples/multisig-smart-account/spending-limit-policy": [
-      13937,
+      13783,
       16423
     ],
     "examples/multisig-smart-account/threshold-policy": [
@@ -301,7 +301,7 @@
       2619
     ],
     "examples/rwa/claim-issuer": [
-      8297,
+      8214,
       13439
     ],
     "examples/rwa/claim-topics-and-issuers": [
@@ -313,19 +313,19 @@
       30223
     ],
     "examples/rwa/compliance-country-allow": [
-      23992,
+      23648,
       28228
     ],
     "examples/rwa/compliance-country-restrict": [
-      24057,
+      23713,
       28296
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      25325,
+      25253,
       30248
     ],
     "examples/rwa/compliance-max-balance": [
-      22969,
+      22897,
       27585
     ],
     "examples/rwa/compliance-supply-limit": [
@@ -333,11 +333,11 @@
       25561
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      24729,
+      24657,
       28582
     ],
     "examples/rwa/compliance-transfer-allow": [
-      20781,
+      20709,
       24575
     ],
     "examples/rwa/identity": [
@@ -357,7 +357,7 @@
       41575
     ],
     "examples/sac-admin-generic": [
-      7992,
+      7718,
       10155
     ],
     "examples/sac-admin-wrapper": [
@@ -365,7 +365,7 @@
       18005
     ],
     "examples/timelock-controller": [
-      23922,
+      23836,
       29162
     ],
     "examples/upgradeable/lazy-v1": [
@@ -389,7 +389,7 @@
       28429
     ],
     "blend/backstop": [
-      16742,
+      16696,
       30772
     ],
     "blend/factory": [
@@ -403,7 +403,7 @@
   },
   "core": {
     "account": [
-      3144,
+      3058,
       3925
     ],
     "alloc": [
@@ -463,7 +463,7 @@
       472
     ],
     "fuzzing": [
-      1977,
+      1962,
       2664
     ],
     "groth16_verifier/contracts/bls12_381_verifier": [
@@ -543,7 +543,7 @@
       3560
     ],
     "timelock": [
-      1445,
+      1430,
       2389
     ],
     "token": [
@@ -647,7 +647,7 @@
       3124
     ],
     "examples/multisig-smart-account/account": [
-      12625,
+      12250,
       25179
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -655,11 +655,11 @@
       738
     ],
     "examples/multisig-smart-account/factory": [
-      1737,
+      1680,
       2794
     ],
     "examples/multisig-smart-account/spending-limit-policy": [
-      5403,
+      5249,
       7654
     ],
     "examples/multisig-smart-account/threshold-policy": [
@@ -703,7 +703,7 @@
       1630
     ],
     "examples/rwa/claim-issuer": [
-      3667,
+      3584,
       8574
     ],
     "examples/rwa/claim-topics-and-issuers": [
@@ -715,19 +715,19 @@
       13057
     ],
     "examples/rwa/compliance-country-allow": [
-      8738,
+      8394,
       12739
     ],
     "examples/rwa/compliance-country-restrict": [
-      8759,
+      8415,
       12763
     ],
     "examples/rwa/compliance-initial-lockup-period": [
-      8470,
+      8398,
       13158
     ],
     "examples/rwa/compliance-max-balance": [
-      7095,
+      7023,
       11476
     ],
     "examples/rwa/compliance-supply-limit": [
@@ -735,11 +735,11 @@
       9840
     ],
     "examples/rwa/compliance-time-transfers-limits": [
-      8070,
+      7998,
       11688
     ],
     "examples/rwa/compliance-transfer-allow": [
-      5699,
+      5627,
       9258
     ],
     "examples/rwa/identity": [
@@ -759,7 +759,7 @@
       19297
     ],
     "examples/sac-admin-generic": [
-      3434,
+      3160,
       5362
     ],
     "examples/sac-admin-wrapper": [
@@ -767,7 +767,7 @@
       7492
     ],
     "examples/timelock-controller": [
-      7487,
+      7401,
       12492
     ],
     "examples/upgradeable/lazy-v1": [
@@ -791,7 +791,7 @@
       11099
     ],
     "blend/backstop": [
-      12816,
+      12770,
       26652
     ],
     "blend/factory": [
@@ -806,11 +806,11 @@
   "artifacts": {
     "account": {
       "full": [
-        5978,
+        5892,
         6957
       ],
       "core": [
-        3144,
+        3058,
         3925
       ],
       "custom": [
@@ -823,7 +823,7 @@
       ],
       "sha256": [
         [
-          "3d0c182dced3e886856f7afdbe2034ebc309440a23edc34ee9bc44215ec65658"
+          "2c7aa3b7de0edf320cbcb745c4a14965acaefc6f3102d4df1dcb69c128d35ce9"
         ],
         "c16f700f250991b7ca5315bf671e74927e319c1fb2f31a0ed8bda38ea54ff80f"
       ]
@@ -1166,11 +1166,11 @@
     },
     "fuzzing": {
       "full": [
-        2415,
+        2400,
         3300
       ],
       "core": [
-        1977,
+        1962,
         2664
       ],
       "custom": [
@@ -1183,7 +1183,7 @@
       ],
       "sha256": [
         [
-          "23d90056ef6223416eb70a50cac95744a759f06c760b133e53705f9e1ab2f678"
+          "979fb67208798dec3a6d9190055e50acecb569c8ab52a1543bcaa4077fa48947"
         ],
         "b8927ae6198f5c2120fa82fa10f7404bbd01a63ed5e59f8440f53e83b7a2e7d2"
       ]
@@ -1646,11 +1646,11 @@
     },
     "timelock": {
       "full": [
-        1863,
+        1848,
         3005
       ],
       "core": [
-        1445,
+        1430,
         2389
       ],
       "custom": [
@@ -1663,7 +1663,7 @@
       ],
       "sha256": [
         [
-          "81c717199f76c4a1dd341fb202154e0f8cb4635b4dd9ffd6091c389b491bbb84"
+          "289572e1388f5dd799a9d02abfd0a06e23b615433b4e3fcffb4152fe10d1951c"
         ],
         "59ef9c5634b07d4fd6ef361957771b00c2469aacd0e1069fd889c309a6b4e4b0"
       ]
@@ -2270,11 +2270,11 @@
     },
     "examples/multisig-smart-account/account": {
       "full": [
-        34812,
+        34437,
         47601
       ],
       "core": [
-        12625,
+        12250,
         25179
       ],
       "custom": [
@@ -2287,7 +2287,7 @@
       ],
       "sha256": [
         [
-          "1c1a5a92e2f94c9543b6dcfc3fb52a7bda3e2476f074f6f0825ea0009600ff7b"
+          "e4345a84111c9a8d5ce07d5504885ca20fbe9df179c0447988769ab973be1fdc"
         ],
         "7fc5e8340f2e788f1d3c8935e18a34e9a92e03bc55aefd373877a6f71971b9e1"
       ]
@@ -2318,11 +2318,11 @@
     },
     "examples/multisig-smart-account/factory": {
       "full": [
-        5867,
+        5810,
         7159
       ],
       "core": [
-        1737,
+        1680,
         2794
       ],
       "custom": [
@@ -2335,18 +2335,18 @@
       ],
       "sha256": [
         [
-          "447b20c02dd4042db67dc58497814fb9712f7b45ca17086c032bedfe982af2d1"
+          "a2fbf7745320c822cb76efb1bec02d3f06d3edad4264dca210f71f0024d244e5"
         ],
         "a5ecc9376e6b9c85f92e5190ceaf4337b45c54014b7687463f9e265e25d4d1c7"
       ]
     },
     "examples/multisig-smart-account/spending-limit-policy": {
       "full": [
-        13937,
+        13783,
         16423
       ],
       "core": [
-        5403,
+        5249,
         7654
       ],
       "custom": [
@@ -2359,7 +2359,7 @@
       ],
       "sha256": [
         [
-          "083658435057ffdf3a45f5ffbae6940d7321aeac1fc8df797ebaf4f52b5fe0b0"
+          "e47f6b6dde2f74ac28fea4f4205f6cfd1889124be84ef78e49e74bec2e135aeb"
         ],
         "7ac7b7fb44ca804e2d33d44cbabaed3103bc7f5aac0cb6ffc0d443935699a51e"
       ]
@@ -2606,11 +2606,11 @@
     },
     "examples/rwa/claim-issuer": {
       "full": [
-        8297,
+        8214,
         13439
       ],
       "core": [
-        3667,
+        3584,
         8574
       ],
       "custom": [
@@ -2623,7 +2623,7 @@
       ],
       "sha256": [
         [
-          "3d812c0147842a74cf6d1c51741bd549840d91946c988f1076291f02b787b205"
+          "63114f6bb3528aa0714b81db02125f541e6a56ee5e3dc9a157ca033cfa2f1607"
         ],
         "e43a0e93cac86f04dad1a60de0dc3c694f04fbde2a3d777cc0594d901c156c5e"
       ]
@@ -2678,11 +2678,11 @@
     },
     "examples/rwa/compliance-country-allow": {
       "full": [
-        23992,
+        23648,
         28228
       ],
       "core": [
-        8738,
+        8394,
         12739
       ],
       "custom": [
@@ -2695,18 +2695,18 @@
       ],
       "sha256": [
         [
-          "66c93dea7524658a585282c87efd7a1f32dcd38a0ffa1e0043c96c3aa34c3ce8"
+          "c3b88cd2eafca5433395a8c9d47f71c0a79b58d3d9e12d57b710cc23f154c5d6"
         ],
         "8cee4cc682531409f18463f12be147a58ea6ec1641619a346f27ae0a01913c35"
       ]
     },
     "examples/rwa/compliance-country-restrict": {
       "full": [
-        24057,
+        23713,
         28296
       ],
       "core": [
-        8759,
+        8415,
         12763
       ],
       "custom": [
@@ -2719,18 +2719,18 @@
       ],
       "sha256": [
         [
-          "f01cc14df8beb9cdeacb6c01954ffc64c9c5b6c22626a668a4bb0b9e191bd861"
+          "0b441fdfc03c64de1e3eda22733c3ea21ffbd917ad1a07065b4d0e48a9ec7e14"
         ],
         "4ccc195a61a75bebd7dbf9a52cb13f0f6226c0c6b27ff9d64011e57125ca2981"
       ]
     },
     "examples/rwa/compliance-initial-lockup-period": {
       "full": [
-        25325,
+        25253,
         30248
       ],
       "core": [
-        8470,
+        8398,
         13158
       ],
       "custom": [
@@ -2743,18 +2743,18 @@
       ],
       "sha256": [
         [
-          "5810cd009a6bbde6c0a51eb5f37b1afd3330653502fcfa5279a9756fd45acbf9"
+          "755a8cb534ba9312c73840e7efbdb3c98613ed4638d5cba27080eaca9c19591d"
         ],
         "b585bbeb27b4394f39379e2e2a2618522ee7dc13dd55aab26e346529b2409fb5"
       ]
     },
     "examples/rwa/compliance-max-balance": {
       "full": [
-        22969,
+        22897,
         27585
       ],
       "core": [
-        7095,
+        7023,
         11476
       ],
       "custom": [
@@ -2767,7 +2767,7 @@
       ],
       "sha256": [
         [
-          "1bc4bb0059878c4fae72609030a64f1b64b184bc7b5ffdc157df652a06165a61"
+          "15a82cacd9ef1abf7d895ce009f3f5beb9ffcd05c8855abe80ad59d6682cfa4d"
         ],
         "f69048fde43ea63ba35095d8250a2a2daa390c8a6397d8b0966d78aa3dd8fe9c"
       ]
@@ -2798,11 +2798,11 @@
     },
     "examples/rwa/compliance-time-transfers-limits": {
       "full": [
-        24729,
+        24657,
         28582
       ],
       "core": [
-        8070,
+        7998,
         11688
       ],
       "custom": [
@@ -2815,18 +2815,18 @@
       ],
       "sha256": [
         [
-          "08f1363808655c8f6246e20f8c6094a0a85740776aae3ebbf102bbce3f6caf68"
+          "696d579f23757918ff0d492cbeed497938544240d776aa6f17a878683dca2bf9"
         ],
         "94170e02ba20dd31370e9eb3464874e2d08eb5cae9f1df661772c1af520da8bf"
       ]
     },
     "examples/rwa/compliance-transfer-allow": {
       "full": [
-        20781,
+        20709,
         24575
       ],
       "core": [
-        5699,
+        5627,
         9258
       ],
       "custom": [
@@ -2839,7 +2839,7 @@
       ],
       "sha256": [
         [
-          "952d7302ab71fe94e6333a14f108826056f11bc833d016d0fa541dc06da93931"
+          "32637d4c6879f5733eb64123ae11d6fefe017b1a93babb22bc9c6bf0ba722795"
         ],
         "dc442a4cfb10d3194a508c62b8c5d76d140ba837d74417d91cb418ff64948b4d"
       ]
@@ -2942,11 +2942,11 @@
     },
     "examples/sac-admin-generic": {
       "full": [
-        7992,
+        7718,
         10155
       ],
       "core": [
-        3434,
+        3160,
         5362
       ],
       "custom": [
@@ -2959,7 +2959,7 @@
       ],
       "sha256": [
         [
-          "9f0ee686c0e4559e46c7f1a3fadd5f35cc51b9ef9ad8524e6b7af562ac8c0fe9"
+          "3f572fb5995df582e24b0374183b6480922e84b861e979753c4148adab616366"
         ],
         "9b0bb5db46eec12d8a36d30f498418bfd4b370ac41cc853469bc7d02fccc42eb"
       ]
@@ -2990,11 +2990,11 @@
     },
     "examples/timelock-controller": {
       "full": [
-        23922,
+        23836,
         29162
       ],
       "core": [
-        7487,
+        7401,
         12492
       ],
       "custom": [
@@ -3007,7 +3007,7 @@
       ],
       "sha256": [
         [
-          "155ea641b085efa602e16530192ab841d2b9dad0bd4ef4cd57969f280b66388a"
+          "04dbcb6e9165e6a4ef4e94301ce4acd30fcc4e74caa19638b7ece280525d4e5f"
         ],
         "d9cea47b89be53c311f1a9e941c456a8e0ef910b296fb0d51a56ff5ee8f7e747"
       ]
@@ -3134,11 +3134,11 @@
     },
     "blend/backstop": {
       "full": [
-        16742,
+        16696,
         30772
       ],
       "core": [
-        12816,
+        12770,
         26652
       ],
       "custom": [
@@ -3151,7 +3151,7 @@
       ],
       "sha256": [
         [
-          "3785536fb7c3ed6850cbe22503aa753431ba5c8d5e65dc836d38e838304993fd"
+          "558ef6c15616fd4c31df31cad6a9caead2b5983a6eff489aac3b3f7a9f066a78"
         ],
         "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2"
       ]
@@ -5677,11 +5677,11 @@
       389934
     ],
     "examples/multisig-smart-account/account \u00b7 batch_add_signer": [
-      924229,
+      920293,
       1298794
     ],
     "examples/multisig-smart-account/account \u00b7 get_context_rule": [
-      520764,
+      520383,
       832179
     ],
     "examples/multisig-smart-account/ed25519-verifier \u00b7 batch_canonicalize_key": [
@@ -5697,35 +5697,35 @@
       1011373
     ],
     "examples/multisig-smart-account/factory \u00b7 deploy": [
-      1623539,
-      1802163
+      1619247,
+      1799209
     ],
     "examples/multisig-smart-account/factory \u00b7 predict_address": [
-      352584,
-      497148
+      350363,
+      497292
     ],
     "examples/multisig-smart-account/factory \u00b7 pinned_account_wasm_hash": [
-      239373,
-      406286
+      239229,
+      406142
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 install": [
-      322124,
+      319660,
       481762
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 enforce": [
-      4843136,
+      4838730,
       4997669
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 get_spending_limit_data": [
-      299137,
+      298901,
       450516
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 set_spending_limit": [
-      378528,
+      378292,
       516235
     ],
     "examples/multisig-smart-account/spending-limit-policy \u00b7 uninstall": [
-      289894,
+      289658,
       452641
     ],
     "examples/multisig-smart-account/threshold-policy \u00b7 enforce": [
@@ -6061,91 +6061,91 @@
       584568
     ],
     "examples/rwa/compliance-country-allow \u00b7 add_allowed_country": [
-      365046,
+      364928,
       549261
     ],
     "examples/rwa/compliance-country-allow \u00b7 is_country_allowed": [
-      294925,
+      294807,
       457531
     ],
     "examples/rwa/compliance-country-allow \u00b7 remove_allowed_country": [
-      359930,
+      359812,
       550427
     ],
     "examples/rwa/compliance-country-allow \u00b7 batch_allow_countries": [
-      407869,
+      407751,
       603855
     ],
     "examples/rwa/compliance-country-allow \u00b7 batch_disallow_countries": [
-      359995,
+      359877,
       555755
     ],
     "examples/rwa/compliance-country-allow \u00b7 get_compliance_address": [
-      295511,
+      295393,
       458709
     ],
     "examples/rwa/compliance-country-allow \u00b7 set_identity_registry_storage": [
-      335879,
+      335761,
       523009
     ],
     "examples/rwa/compliance-country-allow \u00b7 on_transfer": [
-      476940,
+      459643,
       714608
     ],
     "examples/rwa/compliance-country-allow \u00b7 on_created": [
-      462014,
+      445416,
       694907
     ],
     "examples/rwa/compliance-country-allow \u00b7 name": [
-      283514,
+      283396,
       443784
     ],
     "examples/rwa/compliance-country-allow \u00b7 set_compliance_address": [
-      325202,
+      325084,
       495720
     ],
     "examples/rwa/compliance-country-restrict \u00b7 is_country_restricted": [
-      295033,
+      294915,
       457640
     ],
     "examples/rwa/compliance-country-restrict \u00b7 add_country_restriction": [
-      364486,
+      364368,
       548702
     ],
     "examples/rwa/compliance-country-restrict \u00b7 remove_country_restriction": [
-      358934,
+      358816,
       549434
     ],
     "examples/rwa/compliance-country-restrict \u00b7 batch_restrict_countries": [
-      403902,
+      403784,
       599889
     ],
     "examples/rwa/compliance-country-restrict \u00b7 batch_unrestrict_countries": [
-      359865,
+      359747,
       555628
     ],
     "examples/rwa/compliance-country-restrict \u00b7 get_compliance_address": [
-      295516,
+      295398,
       458715
     ],
     "examples/rwa/compliance-country-restrict \u00b7 set_identity_registry_storage": [
-      335884,
+      335766,
       523015
     ],
     "examples/rwa/compliance-country-restrict \u00b7 on_transfer": [
-      472827,
+      455674,
       710638
     ],
     "examples/rwa/compliance-country-restrict \u00b7 on_created": [
-      466544,
+      450090,
       699580
     ],
     "examples/rwa/compliance-country-restrict \u00b7 name": [
-      283519,
+      283401,
       443790
     ],
     "examples/rwa/compliance-country-restrict \u00b7 set_compliance_address": [
-      325207,
+      325089,
       495726
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 is_preset_completed": [
@@ -6185,7 +6185,7 @@
       605455
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 on_transfer": [
-      451456,
+      450757,
       620277
     ],
     "examples/rwa/compliance-initial-lockup-period \u00b7 preset_locks": [
@@ -6337,7 +6337,7 @@
       633327
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 on_transfer": [
-      485037,
+      484338,
       658541
     ],
     "examples/rwa/compliance-time-transfers-limits \u00b7 get_transfer_counter": [
@@ -6381,7 +6381,7 @@
       440242
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 on_transfer": [
-      309435,
+      308736,
       478496
     ],
     "examples/rwa/compliance-transfer-allow \u00b7 set_compliance_address": [
@@ -6453,7 +6453,7 @@
       550559
     ],
     "examples/sac-admin-generic \u00b7 __check_auth": [
-      1063728,
+      1055095,
       1242187
     ],
     "examples/sac-admin-wrapper \u00b7 mint": [
@@ -6465,47 +6465,47 @@
       695671
     ],
     "examples/timelock-controller \u00b7 update_delay": [
-      370134,
+      369957,
       545838
     ],
     "examples/timelock-controller \u00b7 schedule": [
-      628223,
+      628046,
       821587
     ],
     "examples/timelock-controller \u00b7 execute": [
-      449409,
+      449088,
       627979
     ],
     "examples/timelock-controller \u00b7 cancel": [
-      403918,
+      403741,
       595577
     ],
     "examples/timelock-controller \u00b7 hash_operation": [
-      351804,
+      351627,
       511129
     ],
     "examples/timelock-controller \u00b7 get_operation_state": [
-      349681,
+      349504,
       517897
     ],
     "examples/timelock-controller \u00b7 get_min_delay": [
-      322885,
+      322708,
       482191
     ],
     "examples/timelock-controller \u00b7 get_operation_ledger": [
-      326307,
+      326130,
       483793
     ],
     "examples/timelock-controller \u00b7 has_role": [
-      341519,
+      341342,
       515633
     ],
     "examples/timelock-controller \u00b7 get_admin": [
-      323594,
+      323417,
       486156
     ],
     "examples/timelock-controller \u00b7 __check_auth": [
-      721927,
+      717425,
       926099
     ],
     "examples/upgradeable/lazy-v1 \u00b7 set_score": [
@@ -6529,11 +6529,11 @@
       1186936
     ],
     "account \u00b7 __check_auth": [
-      1783936,
+      1783759,
       1960279
     ],
     "account \u00b7 add_limit": [
-      263313,
+      263136,
       406367
     ],
     "alloc \u00b7 sum": [
@@ -6593,7 +6593,7 @@
       614297
     ],
     "fuzzing \u00b7 claim": [
-      465305,
+      464602,
       626863
     ],
     "groth16_verifier/contracts/bls12_381_verifier \u00b7 verify_proof": [
@@ -6749,7 +6749,7 @@
       586594
     ],
     "timelock \u00b7 claim": [
-      424129,
+      423426,
       593234
     ],
     "token \u00b7 mint": [
@@ -6819,9 +6819,9 @@
   },
   "nativeCount": 3652,
   "summary": {
-    "modules": "27.3%",
+    "modules": "27.6%",
     "lines": "64.3%",
-    "cpu": "27.6%",
+    "cpu": "27.7%",
     "core": "45.8%"
   }
 }

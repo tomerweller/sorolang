@@ -95,8 +95,8 @@ def expected_rules(contract):
         rules["__certora_inv_0_init_reach"] = "FAIL"
         rules["__certora_policy_sat_paused_neg"] = "FAIL"
         for method in [
-            "_token_burn_from_untracked", "_token_burn_untracked",
-            "_token_increase_supply", "_token_issue", "_token_issue_untracked",
+            "5_token_19_burn_from_untracked", "5_token_14_burn_untracked",
+            "5_token_15_increase_supply", "5_token_5_issue", "5_token_15_issue_untracked",
             "burn", "burn_from", "transfer", "transfer_from",
         ]:
             rules[f"__certora_policy_0_{method}"] = "SUCCESS"

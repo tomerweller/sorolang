@@ -10,7 +10,7 @@ use crate::{
     },
     ir::Type,
     spec::{RuleValue, Scenario, Term},
-    syntax::{RuleGoal, RuleStep},
+    syntax::{BinaryOp, RuleGoal, RuleStep, UnaryOp},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{Function, Instruction as I, ValType};
@@ -442,7 +442,8 @@ impl BundleContext<'_> {
                             keys: keys.clone(),
                             default: None,
                         };
-                        let eq = Term::Binary("==".into(), Box::new(read), Box::new(value.clone()));
+                        let eq =
+                            Term::Binary(BinaryOp::Eq, Box::new(read), Box::new(value.clone()));
                         let sort = rb.eval_term(&eq)?;
                         if sort != ValSort::Bool {
                             return None;
@@ -478,12 +479,12 @@ impl BundleContext<'_> {
                             keys: keys.clone(),
                             default: Some(Box::new(Term::Literal("0".into()))),
                         };
-                        let cmp = Term::Binary(op.clone(), Box::new(lhs), Box::new(rhs));
+                        let cmp = Term::Binary(*op, Box::new(lhs), Box::new(rhs));
                         let full = if let Some(cond) = when {
                             // cond => cmp  <=>  !cond || cmp
                             Term::Binary(
-                                "||".into(),
-                                Box::new(Term::Unary("!".into(), Box::new(cond.clone()))),
+                                BinaryOp::Or,
+                                Box::new(Term::Unary(UnaryOp::Not, Box::new(cond.clone()))),
                                 Box::new(cmp),
                             )
                         } else {

@@ -1,9 +1,9 @@
 //! Bounded straight-line symbolic inference and body summarization.
 use super::{Claim, ClaimFacet, ClaimKind, ClaimOrigin, requirement};
 use crate::{
-    ir::{Arithmetic, Contract, Expr, Func, Kind, Literal, Logic, Op as B, Type},
+    ir::{Arithmetic, Comparison, Contract, Expr, Func, Kind, Literal, Logic, Op as B, Type},
     spec::Term,
-    syntax::{StmtKind, StorageClass},
+    syntax::{BinaryOp, StmtKind, StorageClass, UnaryOp},
 };
 
 #[derive(Clone, PartialEq, Eq)]
@@ -110,7 +110,7 @@ impl Summary {
             Kind::Logic(Logic::Not) => {
                 let x = self.expr(c, env, &args[0])?;
                 Value::new(
-                    Term::Unary("!".into(), Box::new(x.term)),
+                    Term::Unary(UnaryOp::Not, Box::new(x.term)),
                     format!("!{}", x.text),
                 )
             }
@@ -169,12 +169,19 @@ impl Summary {
                 let x = self.expr(c, env, &args[0])?;
                 let y = self.expr(c, env, &args[1])?;
                 let op = match e.kind {
-                    Kind::Checked(op) => op.token(),
-                    Kind::Compare(op) => op.token(),
+                    Kind::Checked(Arithmetic::Add) => BinaryOp::Add,
+                    Kind::Checked(Arithmetic::Sub) => BinaryOp::Sub,
+                    Kind::Checked(Arithmetic::Mul) => BinaryOp::Mul,
+                    Kind::Compare(Comparison::Eq) => BinaryOp::Eq,
+                    Kind::Compare(Comparison::Ne) => BinaryOp::Ne,
+                    Kind::Compare(Comparison::Lt) => BinaryOp::Lt,
+                    Kind::Compare(Comparison::Le) => BinaryOp::Le,
+                    Kind::Compare(Comparison::Gt) => BinaryOp::Gt,
+                    Kind::Compare(Comparison::Ge) => BinaryOp::Ge,
                     _ => unreachable!(),
                 };
-                let text = format!("({} {op} {})", x.text, y.text);
-                let term = Term::Binary(op.into(), Box::new(x.term), Box::new(y.term.clone()));
+                let text = format!("({} {} {})", x.text, op.token(), y.text);
+                let term = Term::Binary(op, Box::new(x.term), Box::new(y.term.clone()));
                 if matches!(e.kind, Kind::Checked(_)) {
                     let t = &e.ty;
                     self.add(
@@ -341,18 +348,22 @@ impl Summary {
                             ClaimKind::Monotone {
                                 field: n.clone(),
                                 keys: loc.keys.clone(),
-                                op: ">=".into(),
+                                op: BinaryOp::Ge,
                                 when: None,
                             },
                         );
                         if let Some(positive) = constant {
-                            let op = if *positive { ">" } else { "==" };
+                            let op = if *positive {
+                                BinaryOp::Gt
+                            } else {
+                                BinaryOp::Eq
+                            };
                             self.add(
-                                format!("{label} {op} {old}"),
+                                format!("{label} {} {old}", op.token()),
                                 ClaimKind::Monotone {
                                     field: n.clone(),
                                     keys: loc.keys.clone(),
-                                    op: op.into(),
+                                    op,
                                     when: None,
                                 },
                             );
@@ -362,9 +373,9 @@ impl Summary {
                                 ClaimKind::Monotone {
                                     field: n.clone(),
                                     keys: loc.keys.clone(),
-                                    op: ">".into(),
+                                    op: BinaryOp::Gt,
                                     when: Some(Term::Binary(
-                                        ">".into(),
+                                        BinaryOp::Gt,
                                         Box::new(delta.clone()),
                                         Box::new(Term::Literal("0".into())),
                                     )),
@@ -375,9 +386,9 @@ impl Summary {
                                 ClaimKind::Monotone {
                                     field: n.clone(),
                                     keys: loc.keys.clone(),
-                                    op: "==".into(),
+                                    op: BinaryOp::Eq,
                                     when: Some(Term::Binary(
-                                        "==".into(),
+                                        BinaryOp::Eq,
                                         Box::new(delta.clone()),
                                         Box::new(Term::Literal("0".into())),
                                     )),
@@ -435,7 +446,7 @@ pub(super) fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
     let result = summary.body(c, f, env)?;
     if f.output != Type::Void {
         let eq = Term::Binary(
-            "==".into(),
+            BinaryOp::Eq,
             Box::new(Term::Result),
             Box::new(result.term.clone()),
         );

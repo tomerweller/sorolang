@@ -58,10 +58,7 @@ impl Program {
         self.select_imports();
         self.dedupe();
         self.inline_single_use();
-        // The host rejects re-entry, except to authorize an account
-        // contract's own calls through its `__check_auth`.
-        let reentrant = self.exports.iter().any(|(n, _)| n == "__check_auth");
-        facts::reuse(&mut self.bodies, self.literals, reentrant);
+        facts::reuse(&mut self.bodies, self.literals);
         for body in &mut self.bodies {
             body.tidy();
         }
@@ -403,8 +400,7 @@ impl Program {
 /// false for i32, as in the outliner's operand stack.
 pub(super) type StackTypes = (&'static [bool], Option<bool>);
 
-/// Fixed signatures shared by outlining and fact reuse. Instructions that
-/// only fact reuse can track by arity belong in `facts::arity`.
+/// Fixed signatures for outlining.
 pub(super) fn stack_types(op: &I<'_>) -> Option<StackTypes> {
     const I32: bool = false;
     const I64: bool = true;

@@ -864,7 +864,7 @@ fn suite_diagnostics_stay_with_the_declaration_that_failed() {
         (
             ID.to_owned(),
             "protocol 28\nfixture good {}\n  fixture bad { group G { missing } }",
-            "companion:3:3: invalid member `missing` in group `G`",
+            "companion:3:17: invalid member `missing` in group `G`",
         ),
     ] {
         fs::write(&path, root).unwrap();

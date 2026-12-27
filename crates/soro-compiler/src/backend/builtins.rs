@@ -836,8 +836,6 @@ impl Lower<'_> {
             B::Present => {
                 let (_, st) = a[0].storage();
                 self.key(st, &a[0].args)?;
-                let k = self.slot();
-                self.push(I::LocalTee(k));
                 self.push(I::I64Const(st.class as i64));
                 self.host("has_contract_data");
             }

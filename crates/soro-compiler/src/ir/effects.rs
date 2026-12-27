@@ -1,5 +1,59 @@
 //! Effects propagate through the checked call graph. Only reports assign
 //! labels to them; a storage name never identifies a host operation.
+use super::{Func, Map, Result, Set};
+
+type Effects = Map<String, Set<Effect>>;
+
+/// Visit public roots first to discover every reachable function, including
+/// fold callbacks and policy guards. Check unused declarations afterwards.
+pub(super) fn propagate(
+    functions: &[Func],
+    graph: &Map<String, (Set<Effect>, Set<String>)>,
+) -> Result<(Effects, Set<String>)> {
+    let mut effects = Effects::new();
+    let mut reachable = Set::new();
+    let mut active = Set::new();
+    let mut path = Vec::new();
+    let roots = functions.iter().filter(|f| f.public);
+    for root in roots.chain(functions) {
+        if effects.contains_key(&root.name) {
+            continue;
+        }
+        // Complete callees before callers without recursion on the Rust stack.
+        path.push((&root.name, graph[&root.name].1.iter()));
+        active.insert(&root.name);
+        while let Some((name, calls)) = path.last_mut() {
+            if let Some(next) = calls.find(|n| !effects.contains_key(*n)) {
+                if !active.insert(next) {
+                    let at = functions.iter().find(|f| f.name == *next).unwrap().at;
+                    let cycle = path
+                        .iter()
+                        .map(|(n, _)| n.as_str())
+                        .skip_while(|n| *n != next)
+                        .chain([next.as_str()])
+                        .collect::<Vec<_>>()
+                        .join(" -> ");
+                    return Err((at, format!("recursive call cycle involving {cycle}")));
+                }
+                path.push((next, graph[next].1.iter()));
+                continue;
+            }
+            let (own, callees) = &graph[*name];
+            let mut all = own.clone();
+            for callee in callees {
+                all.extend(effects[callee].iter().cloned());
+            }
+            if root.public {
+                reachable.insert((*name).clone());
+            }
+            effects.insert((*name).clone(), all);
+            active.remove(*name);
+            path.pop();
+        }
+    }
+    Ok((effects, reachable))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Effect {
     Read(String),

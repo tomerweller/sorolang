@@ -3,7 +3,7 @@
 //! Keep a symmetric range so negation and absolute value are always exact.
 //! No division, trapping instructions or assumptions in the arithmetic.
 use super::{RuleBuilder, ValSort};
-use crate::ir::Type;
+use crate::{ir::Type, syntax::BinaryOp};
 use wasm_encoder::{Instruction as I, ValType};
 
 const MASK: i64 = u32::MAX as i64;
@@ -73,26 +73,29 @@ impl RuleBuilder<'_> {
         }
     }
 
-    fn compare(&mut self, a: Words, b: Words, op: &str) {
-        if matches!(op, "==" | "!=") {
+    fn compare(&mut self, a: Words, b: Words, op: BinaryOp) {
+        if matches!(op, BinaryOp::Eq | BinaryOp::Ne) {
             for i in 0..5 {
                 self.seq(&[I::LocalGet(a[i]), I::LocalGet(b[i]), I::I64Eq]);
                 if i != 0 {
                     self.emit(I::I32And);
                 }
             }
-            if op == "!=" {
+            if op == BinaryOp::Ne {
                 self.emit(I::I32Eqz);
             }
             return;
         }
         // More significant unequal digits override the lower comparison.
-        let (a, b) = if matches!(op, ">" | ">=") {
+        let (a, b) = if matches!(op, BinaryOp::Gt | BinaryOp::Ge) {
             (b, a)
         } else {
             (a, b)
         };
-        self.emit(I::I32Const(i32::from(matches!(op, "<=" | ">="))));
+        self.emit(I::I32Const(i32::from(matches!(
+            op,
+            BinaryOp::Le | BinaryOp::Ge
+        ))));
         for i in 0..5 {
             self.seq(&[
                 I::LocalGet(a[i]),
@@ -113,10 +116,10 @@ impl RuleBuilder<'_> {
         let x = self.pop_integer();
         self.push_integer(signed, if signed { end } else { 0 });
         let min = self.pop_integer();
-        self.compare(min, x, "<=");
+        self.compare(min, x, BinaryOp::Le);
         self.push_integer(false, end - 1);
         let max = self.pop_integer();
-        self.compare(x, max, "<=");
+        self.compare(x, max, BinaryOp::Le);
         self.emit(I::I32And);
         Some(())
     }
@@ -244,13 +247,18 @@ impl RuleBuilder<'_> {
         self.apply_sign(product, sign)
     }
 
-    pub(super) fn integer_binary(&mut self, op: &str) -> Option<ValSort> {
+    pub(super) fn integer_binary(&mut self, op: BinaryOp) -> Option<ValSort> {
         let b = self.pop_integer();
         let a = self.pop_integer();
         let out = match op {
-            "+" | "-" => self.add_sub(a, b, op == "-"),
-            "*" => self.multiply(a, b),
-            "==" | "!=" | "<" | "<=" | ">" | ">=" => {
+            BinaryOp::Add | BinaryOp::Sub => self.add_sub(a, b, op == BinaryOp::Sub),
+            BinaryOp::Mul => self.multiply(a, b),
+            BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Le
+            | BinaryOp::Gt
+            | BinaryOp::Ge => {
                 self.compare(a, b, op);
                 return Some(ValSort::Bool);
             }

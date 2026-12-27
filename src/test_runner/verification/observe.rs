@@ -3,7 +3,7 @@
 use super::*;
 use crate::guarantees::{ClaimFacet, ClaimKind, Guarantees, requirement};
 use crate::spec::Term;
-use crate::syntax::{StorageClass, StorageKey};
+use crate::syntax::{BinaryOp, StorageClass, StorageKey, UnaryOp};
 use num_bigint::BigInt;
 use trace::{Call, Storage};
 
@@ -416,13 +416,13 @@ impl Frame<'_> {
                 Bool(false) => self.eval(b)?,
                 _ => return Err("expected Boolean condition".into()),
             },
-            Term::OldAddressField { storage, field } | Term::AddressField { storage, field } => {
+            Term::AddressField {
+                old,
+                storage,
+                field,
+            } => {
                 let key = symbol(field)?;
-                let state = if matches!(t, Term::OldAddressField { .. }) {
-                    &call.before
-                } else {
-                    &call.storage
-                };
+                let state = if *old { &call.before } else { &call.storage };
                 match read(state, &call.id, &self.c.storage[storage], vec![])? {
                     Some(ScVal::Map(Some(map))) => {
                         let entry = map
@@ -466,17 +466,17 @@ impl Frame<'_> {
                 Bool(call.auth.iter().any(|(a,i)|principal==Address(Some(a.clone()))&&matches!(&i.function,SorobanAuthorizedFunction::ContractFn(f) if f.contract_address==ScAddress::Contract(call.id.clone()) && f.function_name.to_utf8_string_lossy()==call.name)))
             }
             Term::Unary(op, x) => match self.eval(x)? {
-                Bool(v) if op == "!" => Bool(!v),
-                Int(n) => Int(-n),
+                Bool(v) if *op == UnaryOp::Not => Bool(!v),
+                Int(n) if *op == UnaryOp::Neg => Int(-n),
                 _ => return Err("invalid unary term".into()),
             },
-            Term::Binary(op, x, y) => match (op.as_str(), self.eval(x)?, self.eval(y)?) {
-                ("==", a, b) => Bool(a == b),
-                ("!=", a, b) => Bool(a != b),
-                ("+", Int(a), Int(b)) => Int(a + b),
-                ("-", Int(a), Int(b)) => Int(a - b),
-                ("*", Int(a), Int(b)) => Int(a * b),
-                (op @ ("<" | "<=" | ">" | ">="), a, b) => {
+            Term::Binary(op, x, y) => match (op, self.eval(x)?, self.eval(y)?) {
+                (BinaryOp::Eq, a, b) => Bool(a == b),
+                (BinaryOp::Ne, a, b) => Bool(a != b),
+                (BinaryOp::Add, Int(a), Int(b)) => Int(a + b),
+                (BinaryOp::Sub, Int(a), Int(b)) => Int(a - b),
+                (BinaryOp::Mul, Int(a), Int(b)) => Int(a * b),
+                (BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, a, b) => {
                     // Inference also observes executable comparisons on bool
                     // and Address. The host compares addresses by ScAddress::Ord.
                     let order = match (a, b) {
@@ -486,15 +486,14 @@ impl Frame<'_> {
                         _ => return Err("invalid ordering operands".into()),
                     };
                     Bool(match op {
-                        "<" => order.is_lt(),
-                        "<=" => order.is_le(),
-                        ">" => order.is_gt(),
-                        ">=" => order.is_ge(),
-                        _ => unreachable!(),
+                        BinaryOp::Lt => order.is_lt(),
+                        BinaryOp::Le => order.is_le(),
+                        BinaryOp::Gt => order.is_gt(),
+                        _ => order.is_ge(),
                     })
                 }
-                ("&&", Bool(a), Bool(b)) => Bool(a && b),
-                ("||", Bool(a), Bool(b)) => Bool(a || b),
+                (BinaryOp::And, Bool(a), Bool(b)) => Bool(a && b),
+                (BinaryOp::Or, Bool(a), Bool(b)) => Bool(a || b),
                 _ => return Err("invalid binary term".into()),
             },
         })

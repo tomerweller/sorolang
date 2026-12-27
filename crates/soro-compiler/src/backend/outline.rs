@@ -398,12 +398,8 @@ pub(super) fn outline(bodies: &mut Vec<Body>) {
 }
 
 #[test]
-fn fact_reuse_tracks_more_instructions_than_outlining() {
-    for (op, can_reuse, can_outline) in [
-        (I::I32Add, true, true),
-        (I::I32Mul, true, false),
-        (I::I32DivU, false, false),
-    ] {
+fn fact_reuse_preserves_intervening_arithmetic_even_when_it_cannot_be_outlined() {
+    for (op, can_outline) in [(I::I32Add, true), (I::I32Mul, false), (I::I32DivU, false)] {
         let mut body = Body {
             arity: 0,
             slots: 0,
@@ -424,11 +420,13 @@ fn fact_reuse_tracks_more_instructions_than_outlining() {
         let candidate = runs.iter().any(|r| r.start == 2 && r.end == 5);
         assert_eq!(candidate, can_outline, "{op:?}");
 
-        facts::reuse(std::slice::from_mut(&mut body), 0, false);
-        let reused = matches!(
+        facts::reuse(std::slice::from_mut(&mut body), 0);
+        assert!(matches!(
             body.ops.as_slice(),
-            [.., Op::Wasm(I::LocalGet(0)), Op::Wasm(I::End)]
-        );
-        assert_eq!(reused, can_reuse, "{op:?}");
+            [Op::Host("get_ledger_sequence"), Op::Wasm(I::LocalTee(0)), ..,
+             Op::Wasm(actual), Op::Wasm(I::I64ExtendI32S), Op::Wasm(I::Drop),
+             Op::Wasm(I::LocalGet(0)), Op::Wasm(I::End)]
+                if std::mem::discriminant(actual) == std::mem::discriminant(&op)
+        ));
     }
 }

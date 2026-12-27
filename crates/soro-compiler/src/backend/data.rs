@@ -228,7 +228,14 @@ impl Lower<'_> {
         if let Some(slot) = lookup
             && let Some(&(cached, _)) = self.fields.get(&(slot, field.to_owned()))
         {
-            self.seq([I::Drop, I::LocalGet(cached)]);
+            // Avoid interrupting a pure key expression with a discarded load.
+            // An unwrap, on the other hand, must still run its check.
+            if matches!(self.ops.last(), Some(super::Op::Wasm(I::LocalGet(_)))) {
+                self.ops.pop();
+            } else {
+                self.push(I::Drop);
+            }
+            self.push(I::LocalGet(cached));
             return Ok(());
         }
         if self.contract.local_records.contains(record) {
@@ -805,14 +812,6 @@ impl Lower<'_> {
                     None
                 };
                 if !direct && matches!(label, Label::Enum(..) | Label::Union(..)) {
-                    if union.is_none() {
-                        let value = self.slot();
-                        self.push(I::LocalTee(value));
-                        self.host("vec_len");
-                        self.seq([I::I64Const((1 << 32) | 4), I::I64Ne]);
-                        self.trap_if();
-                        self.push(I::LocalGet(value));
-                    }
                     self.push(I::I64Const(4));
                     self.host("vec_get");
                 }
@@ -848,22 +847,15 @@ impl Lower<'_> {
                         }
                     }
                     self.push(I::If(BlockType::Result(I64)));
-                    // A matching symbol alone must not select a privileged
-                    // branch if the encoded case has the wrong payload.
-                    if let (Some(value), Label::Union(_, fields)) = (union, label) {
-                        self.push(I::LocalGet(value));
-                        self.host("vec_len");
-                        self.seq([I::I64Const(((1 + fields.len() as i64) << 32) | 4), I::I64Ne]);
-                        self.trap_if();
-                        for (i, field) in fields.iter().enumerate() {
-                            self.seq([I::LocalGet(value), I::I64Const(((1 + i as i64) << 32) | 4)]);
+                    // Entry validators check the entire immutable payload,
+                    // including unbound fields, when it crosses the host boundary.
+                    if let Some(value) = union {
+                        for (i, id) in bindings.iter().enumerate() {
+                            self.seq([I::LocalGet(value), builtins::val(1 + i)]);
                             self.host("vec_get");
-                            if let Some(id) = bindings.get(i) {
-                                let slot = self.slot();
-                                self.push(I::LocalTee(slot));
-                                self.locals.insert(*id, slot);
-                            }
-                            self.validate_argument(field);
+                            let slot = self.slot();
+                            self.push(I::LocalSet(slot));
+                            self.locals.insert(*id, slot);
                         }
                     }
                     self.expr(&arm.args[0])?;
@@ -883,28 +875,11 @@ impl Lower<'_> {
                 return Ok(());
             }
             Kind::Variant(ref label) => return self.variant(label.name(), a),
-            Kind::Project { index, ref fields } => {
-                // A host tuple is a vector. Check its arity and all fields,
-                // including those the caller does not project.
-                use builtins::val;
-                let v = self.slot();
+            Kind::Project(index) => {
+                // Tuple shape and sibling types are checked by validate_argument.
                 self.expr(&a[0])?;
-                self.push(I::LocalTee(v));
-                self.host("vec_len");
-                self.seq([val(fields.len()), I::I64Ne]);
-                self.trap_if();
-                for (i, ty) in fields.iter().enumerate() {
-                    self.seq([I::LocalGet(v), val(i)]);
-                    self.host("vec_get");
-                    if i == index {
-                        let field = self.slot();
-                        self.push(I::LocalTee(field));
-                        self.validate_argument(ty);
-                        self.push(I::LocalGet(field));
-                    } else {
-                        self.validate_argument(ty);
-                    }
-                }
+                self.push(builtins::val(index));
+                self.host("vec_get");
             }
             Kind::Field(_) => return self.projection(e, false),
             Kind::Construct if e.ty.tuple_fields(self.contract).is_some() => self.vector_of(a)?,

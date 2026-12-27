@@ -86,7 +86,7 @@ fn run() -> Result<(), String> {
             .map_err(|e| e.to_string());
     }
     let mut path = None;
-    let mut mode = None;
+    let mut write_lock = None;
     let mut output = None;
     let mut protocol = None;
     let mut seed = None;
@@ -98,9 +98,9 @@ fn run() -> Result<(), String> {
         let mut value = || args.next().filter(|v| !v.starts_with("--")).ok_or(usage);
         match arg.as_str() {
             "--bounded-i128" if cmd == "verify" && !bounded => bounded = true,
-            "--lock" if cmd == "audit" && mode.is_none() => mode = Some(arg),
-            "--infer" | "--lock" if cmd == "verify" && mode.is_none() && host.is_none() => {
-                mode = Some(arg)
+            "--lock" if cmd == "audit" && write_lock.is_none() => write_lock = Some(true),
+            "--infer" | "--lock" if cmd == "verify" && write_lock.is_none() && host.is_none() => {
+                write_lock = Some(arg == "--lock")
             }
             "--protocol"
                 if matches!(cmd.as_str(), "build" | "verify" | "emit-certora")
@@ -122,7 +122,7 @@ fn run() -> Result<(), String> {
             other if !other.starts_with("--") && path.is_none() => {
                 path = Some(PathBuf::from(other));
             }
-            flag if cmd == "verify" && mode.is_none() => {
+            flag if cmd == "verify" && write_lock.is_none() => {
                 let options = host.get_or_insert_default();
                 match flag {
                     "--quick" if options.mode == Mode::Default => options.mode = Mode::Quick,
@@ -154,8 +154,8 @@ fn run() -> Result<(), String> {
         return Err(usage.into());
     }
     if cmd == "verify" {
-        if let Some(flag) = mode.as_deref() {
-            let lock = verification::infer_lock(&path, protocol, flag == "--lock", bounded)?;
+        if let Some(write) = write_lock {
+            let lock = verification::infer_lock(&path, protocol, write, bounded)?;
             print!("{lock}");
             return Ok(());
         }
@@ -194,7 +194,7 @@ fn run() -> Result<(), String> {
             .map_err(|msg| format!("{}:{msg}", path.display()))?;
         print!("{report}");
         let lock = path.with_extension("audit.lock");
-        if mode.is_some() {
+        if write_lock == Some(true) {
             publish(&lock, baseline.as_bytes())?;
             println!("Saved {}", lock.display());
         } else {

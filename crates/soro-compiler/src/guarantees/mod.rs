@@ -12,11 +12,11 @@ pub use lock::requirement;
 use crate::{
     ir::{Func, Kind, Type, Typed},
     spec::{Scenario, Term},
-    syntax::StmtKind,
+    syntax::{BinaryOp, StmtKind},
 };
 use infer::{Summary, summarize};
 use lock::dependencies;
-use profiles::{Profile, extract_policies, select_profile};
+use profiles::{extract_policies, profile_claims};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -236,7 +236,8 @@ pub enum ClaimKind {
     Monotone {
         field: String,
         keys: Vec<Term>,
-        op: String,
+        #[serde(serialize_with = "crate::spec::binary_token")]
+        op: BinaryOp,
         when: Option<Term>,
     },
     AuthCount(usize),
@@ -447,13 +448,7 @@ impl Guarantees {
 pub fn extract(ir: &Typed) -> Guarantees {
     let c = &ir.contract;
     let policies = extract_policies(c);
-    let profiles: BTreeMap<String, Profile> = c
-        .functions
-        .iter()
-        .filter(|f| f.public)
-        .filter_map(|f| select_profile(ir, f).map(|p| (f.name.clone(), p)))
-        .collect();
-    let checked = c.spec.is_some() || ir.spec.fungible || !profiles.is_empty();
+    let mut checked = c.spec.is_some() || ir.spec.fungible;
 
     let mut invariants = vec![];
     for (origin, term) in &ir.spec.invariants {
@@ -503,7 +498,7 @@ pub fn extract(ir: &Typed) -> Guarantees {
             )
         };
         let term = Term::Binary(
-            ">=".into(),
+            BinaryOp::Ge,
             Box::new(Term::Read {
                 old: false,
                 name: field.clone(),
@@ -538,11 +533,9 @@ pub fn extract(ir: &Typed) -> Guarantees {
     let invariants = unique;
     let mut methods = BTreeMap::new();
     for (f, summary) in entries {
-        let mut claims = vec![];
-        let profile = profiles.get(&f.name);
-        if let Some(p) = profile {
-            claims.extend(p.claims.iter().cloned());
-        }
+        let profile = profile_claims(ir, f);
+        checked |= profile.is_some();
+        let mut claims = profile.unwrap_or_default();
         let post = ir.spec.methods.get(&f.name);
         if let Some(terms) = post {
             for (origin, term) in terms {

@@ -84,6 +84,7 @@ struct OperationCounts {
     products: usize,
     buffered: bool,
     hot: bool,
+    narrow_unsigned: bool,
     // A specialized helper sees only the operations it implements.
     helper_signed: Option<bool>,
 }
@@ -109,8 +110,6 @@ struct Lower<'a> {
     validators: &'a mut Vec<Type>,
     /// Build host aggregates from linear memory. The module has some anyway.
     bulk: bool,
-    bulk_records: bool,
-    func: &'a Func,
     locals: BTreeMap<LocalId, u32>,
     slots: u32,
     ops: Vec<Op>,
@@ -653,15 +652,14 @@ impl Lower<'_> {
         }
         Ok(())
     }
-    fn lower(mut self) -> Result<(u32, Vec<Op>)> {
-        let f = self.func;
+    fn lower(mut self, f: &Func) -> Result<(u32, Vec<Op>)> {
         self.slots = f.params.len() as u32;
         for (idx, (_, t)) in f.params.iter().enumerate() {
             let i = idx as u32;
             self.locals.insert(LocalId(idx), i);
             if f.public {
                 self.push(I::LocalGet(i));
-                if self.bulk_records && self.contract.record(t).is_some() {
+                if self.choices.bulk_records && self.contract.record(t).is_some() {
                     self.validate(t);
                     self.unpack(t, data::Unpack::Parameter(i));
                     self.push(I::Drop);
@@ -824,28 +822,37 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
 /// keep the one the host charges less to instantiate.
 pub fn emit(ir: &crate::ir::Typed, protocol: u32) -> std::result::Result<Vec<u8>, Diagnostic> {
     let declared = &ir.contract;
+    let plan = plan(declared, protocol)?;
     let mut choices = Choices {
         narrow: false,
-        bulk_records: !declared.local_records.is_empty(),
+        bulk_records: plan.record_params && !declared.local_records.is_empty(),
         cache_reads: false,
     };
-    let (mut best, mut cost) = settle(declared, protocol, choices, u64::MAX)?.unwrap();
+    let (mut best, mut cost) = settle(declared, &plan, choices, u64::MAX)?.unwrap();
     let mut contract = declared;
     let mut inferred = declared.clone();
     inferred.local_records = crate::ir::infer_local(declared);
     if inferred.local_records != declared.local_records {
         // Reading and building local records is far cheaper too, so only
         // reject them when they bring in memory or imports.
-        if let Some((module, other)) = settle(&inferred, protocol, choices, cost)? {
+        if let Some((module, other)) = settle(&inferred, &plan, choices, cost)? {
             (best, cost, contract) = (module, other, &inferred);
         }
     }
-    let toggles: [fn(&mut Choices); 2] = [|c| c.bulk_records ^= true, |c| c.narrow = true];
-    for toggle in toggles {
-        let mut next = choices;
-        toggle(&mut next);
-        if let Some((module, other)) = settle(contract, protocol, next, cost - 1)? {
-            (best, cost, choices) = (module, other, next);
+    if plan.record_params {
+        choices.bulk_records ^= true;
+        if let Some((module, other)) = settle(contract, &plan, choices, cost.saturating_sub(1))? {
+            (best, cost) = (module, other);
+        } else {
+            choices.bulk_records ^= true;
+        }
+    }
+    if plan.arithmetic.narrow_unsigned {
+        choices.narrow = true;
+        // Only bulk lowering uses the alternate unsigned conversion.
+        if let Some((module, _)) = arrange(contract, &plan, choices, true, cost.saturating_sub(1))?
+        {
+            best = module;
         }
     }
     Ok(best)
@@ -866,13 +873,13 @@ struct Choices {
 /// None if both cost more than `limit`.
 fn settle(
     c: &Contract,
-    protocol: u32,
+    plan: &Plan,
     choices: Choices,
     limit: u64,
 ) -> std::result::Result<Option<(Vec<u8>, u64)>, Diagnostic> {
     let (bulk, steps) = std::thread::scope(|scope| {
-        let steps = scope.spawn(|| arrange(c, protocol, choices, false, limit));
-        let bulk = arrange(c, protocol, choices, true, limit);
+        let steps = scope.spawn(|| arrange(c, plan, choices, false, limit));
+        let bulk = arrange(c, plan, choices, true, limit);
         (bulk, steps.join().unwrap())
     });
     Ok(match (bulk?, steps) {
@@ -886,7 +893,7 @@ fn settle(
 /// Repeat emission until the memory layout it assumes is the one it needs.
 fn arrange(
     c: &Contract,
-    protocol: u32,
+    plan: &Plan,
     mut choices: Choices,
     bulk: bool,
     mut limit: u64,
@@ -896,7 +903,7 @@ fn arrange(
     loop {
         // Addresses depend on how much scratch lowering needs. Its size only
         // depends on the program, so the second pass at each setting agrees.
-        match emit_module(c, protocol, bulk, choices, layout, limit)? {
+        match emit_module(c, plan, bulk, choices, layout, limit)? {
             Emitted::Module(module, cost, blocked) => {
                 // Certora models map_get but not map unpack's memory writes.
                 // Both optimized import sets must already preclude a bundle.
@@ -906,13 +913,13 @@ fn arrange(
                 best = Some((module, cost));
                 if choices.cache_reads
                     || !blocked
-                    || protocol < 28
+                    || plan.protocol < 28
                     || !c.storage.values().any(|s| c.record(&s.ty).is_some())
                 {
                     return Ok(best);
                 }
                 choices.cache_reads = true;
-                limit = cost - 1;
+                limit = cost.saturating_sub(1);
             }
             Emitted::TooCostly => return Ok(best),
             Emitted::Needs(memory) => layout = memory,
@@ -928,15 +935,17 @@ enum Emitted {
     Needs(Memory),
 }
 
-/// Emit with the memory layout found by an earlier pass.
-fn emit_module(
-    c: &Contract,
+/// Shared by all memory layouts and local-record choices for a contract.
+struct Plan {
     protocol: u32,
-    bulk: bool,
-    choices: Choices,
-    layout: Memory,
-    limit: u64,
-) -> std::result::Result<Emitted, Diagnostic> {
+    specs: Vec<u8>,
+    arithmetic: OperationCounts,
+    hot: std::collections::BTreeSet<FuncId>,
+    record_params: bool,
+    records: BTreeMap<String, usize>,
+}
+
+fn plan(c: &Contract, protocol: u32) -> std::result::Result<Plan, Diagnostic> {
     fn count_ops<'a>(
         e: &'a Expr,
         counts: &mut OperationCounts,
@@ -949,6 +958,7 @@ fn emit_module(
                 *constructors.entry(name).or_default() += 1;
             }
             Kind::Builtin(crate::ir::Op::BufferedRange) => counts.buffered = true,
+            Kind::Builtin(crate::ir::Op::NarrowU128) => counts.narrow_unsigned = true,
             Kind::Checked(op) if matches!(e.ty, Type::I128 | Type::U128) => {
                 *counts.wide.entry((op, e.ty.is_signed())).or_default() += 1;
             }
@@ -968,28 +978,51 @@ fn emit_module(
     let mut arithmetic = OperationCounts::default();
     let mut constructors = BTreeMap::new();
     let mut records = BTreeMap::new();
+    let mut specs = spec::definitions(c)?;
+    let mut record_params = false;
     for f in &c.functions {
+        if f.public {
+            specs.extend(spec::function(c, f)?);
+            record_params |= f.params.iter().any(|(_, t)| c.record(t).is_some());
+        }
         for expr in f.expressions() {
             count_ops(expr, &mut arithmetic, &mut constructors, &mut records);
         }
     }
     let hot = hot_functions(c);
     arithmetic.hot = hot_arithmetic(c, &hot);
-    // Contracts with a local record arena already use linear memory. When
-    // they also unpack public records, use the same scratch area for record
-    // construction and retain validated fields for direct projections.
-    // This can eliminate map_new, map_put and long-symbol imports, whose
-    // instantiation costs apply even to calls that never touch a record.
-    let bulk_records = choices.bulk_records
-        && c.functions
-            .iter()
-            .any(|f| f.public && f.params.iter().any(|(_, t)| c.record(t).is_some()));
+    records.retain(|name, _| {
+        c.records
+            .get(name)
+            .is_some_and(|fields| (4..=32).contains(&fields.len()))
+            && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
+    });
+    Ok(Plan {
+        protocol,
+        specs,
+        arithmetic,
+        hot,
+        record_params,
+        records,
+    })
+}
+
+/// Emit with the memory layout found by an earlier pass.
+fn emit_module(
+    c: &Contract,
+    plan: &Plan,
+    bulk: bool,
+    choices: Choices,
+    layout: Memory,
+    limit: u64,
+) -> std::result::Result<Emitted, Diagnostic> {
+    let protocol = plan.protocol;
+    let arithmetic = &plan.arithmetic;
     let mut module = Module::new();
     let mut types = TypeSection::new();
     let mut functions = FunctionSection::new();
     let mut exports = ExportSection::new();
     let mut code = CodeSection::new();
-    let mut specs = spec::definitions(c)?;
     let mut literals = vec![0; layout.literals];
     let mut memory = Memory {
         scratch: 0,
@@ -998,19 +1031,13 @@ fn emit_module(
     };
     // Byte folds often retain the same parser state for many iterations.
     // Keep the last constructed accumulator and its fields in WASM memory.
-    records.retain(|name, offset| {
-        if let Some(fields) = c.records.get(name)
-            && (4..=32).contains(&fields.len())
-            && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
-        {
-            // A map handle is never zero, so the cache starts out empty.
-            *offset = memory.buffers.next_multiple_of(8);
-            memory.buffers = *offset + (fields.len() + 1) * 8;
-            true
-        } else {
-            false
-        }
-    });
+    let mut records = plan.records.clone();
+    // Keep literal offsets stable across lowering choices. A map handle
+    // is never zero, so each cache starts out empty.
+    for (name, offset) in &mut records {
+        *offset = memory.buffers.next_multiple_of(8);
+        memory.buffers = *offset + (c.records[name].len() + 1) * 8;
+    }
     let record_defs: Vec<(&String, &Vec<(String, Type)>)> = c.records.iter().collect();
     let mut bodies = vec![];
     let mut imports = ImportSection::new();
@@ -1025,30 +1052,25 @@ fn emit_module(
     };
     let mut validators = Vec::new();
     for (index, f) in c.functions.iter().enumerate() {
-        if f.public {
-            specs.extend(spec::function(c, f)?);
-        }
         let (slots, ops) = Lower {
             protocol,
             records: &records,
             record_defs: &record_defs,
             fields: BTreeMap::new(),
             depth: 0,
-            arithmetic: &arithmetic,
-            hot: hot.contains(&FuncId(index)),
+            arithmetic,
+            hot: plan.hot.contains(&FuncId(index)),
             choices,
             contract: c,
             validators: &mut validators,
             bulk,
-            bulk_records,
-            func: f,
             locals: BTreeMap::new(),
             slots: 0,
             ops: vec![],
             literals: &mut literals,
             memory: &mut memory,
         }
-        .lower()?;
+        .lower(f)?;
         bodies.push((f.params.len(), slots, ops));
     }
     // Each validator may enqueue further types. Emit each shape once, even
@@ -1060,14 +1082,12 @@ fn emit_module(
             record_defs: &record_defs,
             fields: BTreeMap::new(),
             depth: 0,
-            arithmetic: &arithmetic,
+            arithmetic,
             hot: true,
             choices,
             contract: c,
             validators: &mut validators,
             bulk,
-            bulk_records,
-            func: &c.functions[0],
             locals: BTreeMap::new(),
             slots: 1,
             ops: vec![],
@@ -1123,14 +1143,12 @@ fn emit_module(
             record_defs: &record_defs,
             fields: BTreeMap::new(),
             depth: 0,
-            arithmetic: visible.as_ref().unwrap_or(&arithmetic),
+            arithmetic: visible.as_ref().unwrap_or(arithmetic),
             hot: true,
             choices,
             contract: c,
             validators: &mut validators,
             bulk,
-            bulk_records,
-            func: &c.functions[0],
             locals: BTreeMap::new(),
             slots: arity,
             ops: vec![],
@@ -1212,7 +1230,7 @@ fn emit_module(
                     ops: vec![],
                     // Validators run on entry and storage reads, so their
                     // checks stay inline instead of paying a shared call.
-                    cold: i < c.functions.len() && !hot.contains(&FuncId(i)),
+                    cold: i < c.functions.len() && !plan.hot.contains(&FuncId(i)),
                 };
                 for op in ops {
                     match op {
@@ -1371,7 +1389,7 @@ fn emit_module(
     });
     module.section(&CustomSection {
         name: "contractspecv0".into(),
-        data: specs.into(),
+        data: plan.specs.as_slice().into(),
     });
     let blocked = crate::certora::support::module_blocker(|n| ids.contains_key(n)).is_some();
     Ok(Emitted::Module(module.finish(), cost, blocked))

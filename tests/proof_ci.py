@@ -28,8 +28,8 @@ def needs_proofs(path):
         return True
     if p.parts[0] == "examples":
         return any(directory in p.parents for directory in LOCKED_DIRS)
-    # Keep whole package families for the token and exchange imports.
-    return p.parent == Path("packages") or p.parts[1] in {"openzeppelin", "exchange", "stellar"}
+    # Include the package root itself and whole families used by the proofs.
+    return len(p.parts) <= 2 or p.parts[1] in {"openzeppelin", "exchange", "stellar"}
 
 
 def previous_run(api, repo, head, tree):

@@ -86,15 +86,7 @@ impl<'a> Source<'a> {
         validate_protocol(protocol)?;
         self.process(|ir| backend::emit(ir, protocol))
     }
-    #[doc(hidden)]
-    pub fn compile_for_internal_protocol(
-        &self,
-        protocol: u32,
-    ) -> std::result::Result<Vec<u8>, String> {
-        self.process(|ir| backend::emit(ir, protocol))
-    }
-    #[doc(hidden)]
-    pub fn compile_raw(
+    fn compile_raw(
         &self,
         protocol: u32,
     ) -> std::result::Result<Vec<u8>, (diagnostic::SourceMap, diagnostic::Diagnostic)> {
@@ -126,12 +118,6 @@ impl<'a> Source<'a> {
             Ok(certora::emit_bundle(ir, &release)?)
         })
     }
-    /// Summarize Certora verification assumptions and unmodeled claims for this contract.
-    pub fn certora_assumptions(&self, protocol: u32) -> std::result::Result<String, String> {
-        self.emit_certora(protocol)
-            .map(|bundle| certora::assumptions(&bundle))
-    }
-
     fn process_raw<T>(
         &self,
         f: impl FnOnce(

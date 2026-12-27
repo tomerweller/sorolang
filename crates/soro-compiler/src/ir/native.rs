@@ -1,6 +1,6 @@
 //! Context-dependent literals and collection expressions. Resolve these before
 //! lowering so the backend sees the same operations as for named built-ins.
-use super::*;
+use super::{expressions::is_word, *};
 
 pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
     if want.is_integer() && *want != Type::U32 {
@@ -75,6 +75,19 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
         } => {
             context(then_expr, want, some_is_method);
             context(else_expr, want, some_is_method);
+        }
+        ExprKind::Match { arms, .. } => {
+            for arm in arms {
+                context(&mut arm.body, want, some_is_method);
+            }
+        }
+        ExprKind::Bind { body, .. } => context(body, want, some_is_method),
+        ExprKind::Demand { value, .. } => {
+            context(value, &want.clone().optional(), some_is_method);
+        }
+        ExprKind::Default { value, fallback } => {
+            context(value, &want.clone().optional(), some_is_method);
+            context(fallback, want, some_is_method);
         }
         _ => (),
     }
@@ -299,20 +312,15 @@ impl Checker<'_> {
         let mut operand = self.value(expr)?;
         // Reuse the checked i128 conversions. Widening first is exact
         // even for u64::MAX, and keeps the operand single-evaluation.
-        if matches!(operand.ty, Type::I32 | Type::U32 | Type::I64 | Type::U64)
-            && ty.is_integer()
-            && operand.ty != *ty
-            && *ty != Type::I128
-        {
-            operand = Expr::new(at, Kind::Builtin(Op::Wide), Type::I128, vec![operand]);
+        if is_word(&operand.ty) && ty.is_integer() && operand.ty != *ty && *ty != Type::I128 {
+            operand = self.convert(at, Op::Wide, Type::I128, operand);
             if *ty == Type::U256 {
-                operand = Expr::new(at, Kind::Builtin(Op::AsU128), Type::U128, vec![operand]);
-                self.effects.insert(Effect::Trap(Trap::Arithmetic));
+                operand = self.convert(at, Op::AsU128, Type::U128, operand);
             }
         }
         let from = &operand.ty;
         let op = match (from, ty) {
-            (Type::I32 | Type::U32 | Type::I64 | Type::U64, Type::I128) => Op::Wide,
+            (_, Type::I128) if is_word(from) => Op::Wide,
             (Type::U256, Type::U128) => Op::NarrowU128,
             (Type::I256, Type::I128) => Op::NarrowI128,
             (Type::Bytes, Type::Fixed(_)) => Op::Fixed,
@@ -329,12 +337,17 @@ impl Checker<'_> {
                 return Err((at, format!("unsupported conversion from {from} to {ty}")));
             }
         };
+        Ok(self.convert(at, op, ty.clone(), operand))
+    }
+
+    /// Apply one conversion and record why it can trap.
+    fn convert(&mut self, at: usize, op: Op, ty: Type, operand: Expr) -> Expr {
         if matches!(op, Op::Fixed | Op::Decode) {
             self.effects.insert(Effect::Trap(Trap::Decode));
         } else if let Some((_, _, Some(effect))) = signatures::signature(op) {
             self.effects.insert(effect);
         }
-        Ok(Expr::new(at, Kind::Builtin(op), ty.clone(), vec![operand]))
+        Expr::new(at, Kind::Builtin(op), ty, vec![operand])
     }
 
     pub(super) fn check_default(

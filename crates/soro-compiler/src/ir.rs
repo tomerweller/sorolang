@@ -76,6 +76,7 @@ pub struct Guard {
 
 #[derive(Clone)]
 pub struct Contract {
+    type_positions: Map<String, usize>,
     pub sdk_linker: bool,
     pub boundaries: Map<String, Vec<(String, Option<Guard>)>>,
     pub spec: Option<Spec>,
@@ -123,6 +124,7 @@ impl Contract {
                 functions,
                 interfaces,
                 storage,
+                type_positions: c.type_positions,
                 sdk_linker: c.sdk_linker,
                 boundaries: Map::new(),
                 spec: c.spec,
@@ -550,18 +552,6 @@ impl Checker<'_> {
 pub fn check(mut source: syntax::Contract) -> Result<Typed> {
     let mut boundaries = std::mem::take(&mut source.boundaries);
     let (mut c, source_bodies) = Contract::declarations(source);
-    for (name, value) in &c.constants {
-        if reserved(name) || c.storage.contains_key(name) {
-            return Err((0, "invalid constant name".into()));
-        }
-        integer_literal(&value.digits, value.suffix.as_ref(), 0)?;
-    }
-    if c.enums.contains_key(OUTCOME)
-        || c.records.contains_key(OUTCOME)
-        || c.schemas.contains_key(OUTCOME)
-    {
-        return Err((0, format!("reserved type {OUTCOME}")));
-    }
     if !c.interfaces.is_empty() {
         c.enums
             .insert(OUTCOME.into(), OUTCOMES.map(String::from).into());
@@ -579,28 +569,34 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
             ));
         }
         if event.format == EventFormat::Map && event.fields.len() > event.topics {
-            c.records.insert(
-                format!("$event_{name}"),
-                event.fields[event.topics..].to_vec(),
-            );
+            let record = format!("$event_{name}");
+            c.type_positions.insert(record.clone(), event.at);
+            c.records
+                .insert(record, event.fields[event.topics..].to_vec());
         }
     }
     let valid = |t: &Type| t.valid(&c);
-    for schema in c.schemas.values() {
+    for (name, schema) in &c.schemas {
         if schema.types().iter().any(|t| !valid(t)) {
-            return Err((0, "invalid ABI schema field type".into()));
+            return Err((
+                c.type_positions[name],
+                "invalid ABI schema field type".into(),
+            ));
         }
     }
     let mut graph = Map::new();
     for (n, st) in &c.storage {
+        if c.constants.contains_key(n) {
+            return Err((st.at, "storage name conflicts with constant".into()));
+        }
         if reserved(n) || !valid(&st.ty) || st.indices.iter().any(|t| !valid(t)) || !st.key.valid()
         {
             return Err((st.at, "invalid storage declaration".into()));
         }
     }
-    for fields in c.records.values() {
+    for (name, fields) in &c.records {
         if fields.iter().any(|(_, t)| !valid(t)) {
-            return Err((0, "unknown record field type".into()));
+            return Err((c.type_positions[name], "unknown record field type".into()));
         }
     }
     for f in c.interfaces.values() {
@@ -679,41 +675,7 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
         graph.insert(f.name.clone(), (checker.effects, checker.calls));
         bodies.push(body);
     }
-    // Check every declaration, but ship only entry points and their transitive
-    // callees. The checked call graph includes fold callbacks and policy guards.
-    let mut pending: Vec<_> = c
-        .functions
-        .iter()
-        .filter(|f| f.public)
-        .map(|f| f.name.clone())
-        .collect();
-    let mut reachable = Set::new();
-    while let Some(name) = pending.pop() {
-        if reachable.insert(name.clone()) {
-            pending.extend(graph[&name].1.iter().cloned());
-        }
-    }
-    let mut effects: Map<String, Set<Effect>> = Map::new();
-    while !graph.is_empty() {
-        let Some(name) = graph
-            .iter()
-            .find(|(_, (_, calls))| calls.iter().all(|n| effects.contains_key(n)))
-            .map(|(n, _)| n.clone())
-        else {
-            return Err((
-                0,
-                format!(
-                    "recursive call cycle involving {}",
-                    graph.keys().cloned().collect::<Vec<_>>().join(", ")
-                ),
-            ));
-        };
-        let (mut all, calls) = graph.remove(&name).unwrap();
-        for n in calls {
-            all.extend(effects[&n].iter().cloned())
-        }
-        effects.insert(name, all);
-    }
+    let (mut effects, reachable) = effects::propagate(&c.functions, &graph)?;
     for (f, body) in c.functions.iter_mut().zip(bodies) {
         if let Some(Throws::Group {
             name: group,

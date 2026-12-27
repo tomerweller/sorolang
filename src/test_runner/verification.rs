@@ -503,6 +503,24 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
     })
 }
 
+fn run_prover(bundle: &certora::Bundle, accept_bounded_i128: bool) -> Result<certora::ProveReport> {
+    certora::prove_bundle(
+        bundle,
+        &certora::ProveOptions {
+            accept_bounded_i128,
+            ..Default::default()
+        },
+    )
+}
+
+fn spec_lock(protocol: u32, guarantees: &Guarantees, report: &certora::ProveReport) -> String {
+    guarantees.render_lock_with_coverage(
+        certora::lock_metadata(protocol),
+        &report.checked_claims,
+        &report.partial_claims,
+    )
+}
+
 /// Prove the contract's extracted guarantees with Certora Prover and return the
 /// coverage-annotated `.spec.lock` baseline (writing it adjacent to `path` when `write_lock` is true).
 /// Refuses to succeed or write a lock if zero safety rules were generated or any
@@ -528,18 +546,8 @@ pub fn infer_lock(
             .map_err(|msg| (0, msg))?;
         Ok((guarantees, bundle))
     })?;
-    let report = crate::certora::prove_bundle(
-        &bundle,
-        &crate::certora::ProveOptions {
-            accept_bounded_i128,
-            ..Default::default()
-        },
-    )?;
-    let lock_text = guarantees.render_lock_with_coverage(
-        crate::certora::lock_metadata(protocol),
-        &report.checked_claims,
-        &report.partial_claims,
-    );
+    let report = run_prover(&bundle, accept_bounded_i128)?;
+    let lock_text = spec_lock(protocol, &guarantees, &report);
     if write_lock {
         let lock_path = path.with_extension("spec.lock");
         crate::output::publish(&lock_path, lock_text.as_bytes())?;
@@ -662,11 +670,7 @@ fn prove(
             return Proof::EmissionFailed(msg);
         }
     };
-    let options = certora::ProveOptions {
-        accept_bounded_i128: o.accept_bounded_i128,
-        ..Default::default()
-    };
-    match certora::prove_bundle(&bundle, &options) {
+    match run_prover(&bundle, o.accept_bounded_i128) {
         Ok(report) => Proof::Proven(report),
         Err(msg) => {
             errors.push(msg);
@@ -821,11 +825,7 @@ fn check_spec_lock(
     let Proof::Proven(report) = proof else {
         return LockStatus::NotChecked;
     };
-    let locked_text = guarantees.render_lock_with_coverage(
-        certora::lock_metadata(protocol),
-        &report.checked_claims,
-        &report.partial_claims,
-    );
+    let locked_text = spec_lock(protocol, guarantees, report);
     Lock::Spec.check(&path.with_extension("spec.lock"), &locked_text, errors)
 }
 

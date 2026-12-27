@@ -516,6 +516,7 @@ fn map_lookups_validate_host_values_and_static_types() {
 fn tuple_projection_checks_host_shape_and_generic_decode() {
     let src = "contract C {
         pub view fn read(t: (bool, u32)) -> u32 { return get(t, 1) }
+        pub view fn nested(ts: [(bool, u32)]) -> u32 { return ts[0][1] }
         pub view fn raw(v: Any) -> u32 {
             return (v as [u32])[0]
         }
@@ -529,6 +530,10 @@ fn tuple_projection_checks_host_shape_and_generic_decode() {
             .is_err()
     );
     assert!(c.call("read", &[vector(&[true.into()])]).is_err());
+    let valid = vector(&[true.into(), 7u32.into()]);
+    let malformed = vector(&[1u32.into(), 7u32.into()]);
+    assert_eq!(c.number("nested", &[vector(&[valid])]), 7);
+    assert!(c.call("nested", &[vector(&[malformed])]).is_err());
     assert!(c.call("raw", &[vector(&[false.into()])]).is_err());
     assert!(soro::compile(&src.replace("get(t, 1)", "get(t, 2)")).is_err());
 }
