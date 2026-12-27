@@ -48,32 +48,36 @@ pub(super) fn check(c: &Contract) -> Result<()> {
     }
     let wire = |t: &Type| !contains(c, t);
     let internal = |t: &Type| wire(t) || c.is_local(t);
-    if c.local_records
-        .iter()
-        .any(|n| !(1..=32).contains(&c.records[n].len()))
-    {
-        return Err((0, "local record must have 1 to 32 fields".into()));
+    let invalid = |at| (at, "local record in a wire type or container".into());
+    for s in c.storage.values() {
+        if !wire(&s.ty) || s.indices.iter().any(|t| !wire(t)) {
+            return Err(invalid(s.at));
+        }
     }
-    if c.storage
-        .values()
-        .any(|s| !wire(&s.ty) || s.indices.iter().any(|t| !wire(t)))
-        || c.schemas
-            .values()
-            .any(|s| s.types().iter().any(|t| !wire(t)))
-        || c.events
-            .values()
-            .any(|e| e.fields.iter().any(|(_, t)| !wire(t)))
-        || c.records.iter().any(|(name, fields)| {
-            fields.iter().any(|(_, t)| {
-                if c.local_records.contains(name) {
-                    !internal(t)
-                } else {
-                    !wire(t)
-                }
-            })
-        })
-    {
-        return Err((0, "local record in a wire type or container".into()));
+    for (name, schema) in &c.schemas {
+        if schema.types().iter().any(|t| !wire(t)) {
+            return Err(invalid(c.type_positions[name]));
+        }
+    }
+    for e in c.events.values() {
+        if e.fields.iter().any(|(_, t)| !wire(t)) {
+            return Err(invalid(e.at));
+        }
+    }
+    for (name, fields) in &c.records {
+        let local = c.local_records.contains(name);
+        if local && !(1..=32).contains(&fields.len()) {
+            return Err((
+                c.type_positions[name],
+                "local record must have 1 to 32 fields".into(),
+            ));
+        }
+        if fields
+            .iter()
+            .any(|(_, t)| if local { !internal(t) } else { !wire(t) })
+        {
+            return Err(invalid(c.type_positions[name]));
+        }
     }
     for (f, exported) in c
         .functions

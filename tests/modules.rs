@@ -947,6 +947,13 @@ fn imported_file_diagnostics_preserve_exact_locations() {
     )
     .unwrap_err();
     assert_eq!(root_err, "3:16: unknown value `missing`");
+    let cycle = soro::compile(
+        "contract Root {\n    pub fn start() { first() }\n    fn first() { second() }\n    fn second() { first() }\n}",
+    ).unwrap_err();
+    assert_eq!(
+        cycle,
+        "3:5: recursive call cycle involving first -> second -> first"
+    );
 
     // 2. Syntax and lexer errors inside `./imported.soro` report its exact line and column.
     let use_root =
@@ -972,6 +979,30 @@ fn imported_file_diagnostics_preserve_exact_locations() {
 
     // 3. Type, effect, and contract-wide errors inside `module m = "./child"()`.
     let mod_root = "contract Parent {\n    module m = \"./child\"()\n    export run from m\n}\n";
+    for (declaration, message) in [
+        ("const self = 3", "invalid constant name"),
+        ("struct Bad { value: Missing }", "unknown record field type"),
+        (
+            "union Bad { Case(Missing) }",
+            "invalid ABI schema field type",
+        ),
+        (
+            "local struct Scratch { value: u32 }\n    instance saved: Scratch",
+            "local record in a wire type or container",
+        ),
+    ] {
+        let child = format!(
+            "contract Child {{\n    pub view fn run() -> u32 {{ return 1 }}\n    {declaration}\n}}"
+        );
+        fs::write(dir.join("child.soro"), &child).unwrap();
+        let line = child.lines().count() - 1;
+        let expected = format!("{line}:5: {message}");
+        assert_eq!(soro::compile(&child).unwrap_err(), expected);
+        assert_eq!(
+            soro::Source::new(mod_root, &dir).compile(30).unwrap_err(),
+            format!("2:5: ./child.soro:{expected}")
+        );
+    }
     fs::write(
         dir.join("child.soro"),
         "contract Child {\n    pub view fn run() -> u32 {\n        let x: bool = 42u32\n        return 1\n    }\n}\n",
@@ -1000,7 +1031,10 @@ fn imported_file_diagnostics_preserve_exact_locations() {
     )
     .unwrap();
     let group_err = soro::Source::new(mod_root, &dir).compile(30).unwrap_err();
-    assert_eq!(group_err, "2:5: m: invalid member `missing` in group `G`");
+    assert_eq!(
+        group_err,
+        "2:5: ./child.soro:2:5: invalid member `missing` in group `G`"
+    );
 
     // 4. Nested imports (`root -> a -> b`) preserve the full import chain and coordinates in `b`.
     fs::write(

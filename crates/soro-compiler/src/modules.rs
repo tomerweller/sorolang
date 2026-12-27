@@ -204,8 +204,8 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
 }
 
 fn expand_scope(c: &mut Contract) -> Result<()> {
-    if c.functions.iter().any(|f| c.groups.contains_key(&f.name)) {
-        return Err((0, "group and function share a name".into()));
+    if let Some(f) = c.functions.iter().find(|f| c.groups.contains_key(&f.name)) {
+        return Err((f.at, "group and function share a name".into()));
     }
     let mut methods = Methods::new();
     let mut predicates = Vec::new();
@@ -239,17 +239,10 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
                 format!("module alias `{alias}` conflicts with declaration"),
             ));
         }
-        let anchor = |(inner_at, msg): (usize, String)| {
-            if inner_at == 0 {
-                (at, format!("{alias}: {msg}"))
-            } else {
-                (inner_at, msg)
-            }
-        };
-        expand_scope(&mut m).map_err(anchor)?;
+        expand_scope(&mut m)?;
         // Check in the defining scope before merging names. Parent declarations
         // must never supply an undeclared dependency or mask a bad binding.
-        crate::ir::check(m.clone()).map_err(anchor)?;
+        crate::ir::check(m.clone())?;
         bind_module_errors(&mut m)?;
         for (id, (export, found)) in &mut overrides {
             if m.errors.get(id).is_some() {
@@ -266,10 +259,10 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         c.merge_declarations(&mut m, at)?;
         // Pure libraries need no empty policy block. Every mutating method
         // is still checked individually below, even when it isn't exported.
-        let mut rules = c.policies.remove(&alias).unwrap_or_default();
-        for (group, methods) in &m.groups {
-            if let Some(rule) = rules.remove(group) {
-                for method in methods {
+        let mut rules = c.policies.remove(&alias).unwrap_or_default().rules;
+        for (name, group) in &m.groups {
+            if let Some(rule) = rules.remove(name) {
+                for method in &group.methods {
                     if !m
                         .functions
                         .iter()
@@ -478,19 +471,28 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             return Err((at, "guard needs a zero-argument view predicate".into()));
         }
     }
-    for (group, members) in &c.groups {
+    for (name, group) in &c.groups {
         let mut seen = BTreeSet::new();
-        for member in members {
+        for member in &group.methods {
             if !seen.insert(member.as_str())
                 || member == "__constructor"
                 || !c.functions.iter().any(|f| f.name == *member && f.public)
             {
-                return Err((0, format!("invalid member `{member}` in group `{group}`")));
+                return Err((
+                    group.at,
+                    format!("invalid member `{member}` in group `{name}`"),
+                ));
             }
         }
     }
-    if !c.policies.is_empty() || !c.exports.is_empty() {
-        return Err((0, "unknown policy or export module".into()));
+    if let Some((name, policy)) = c.policies.first_key_value() {
+        return Err((policy.at, format!("unknown policy module `{name}`")));
+    }
+    if let Some(export) = c.exports.first() {
+        return Err((
+            export.at,
+            format!("unknown export module `{}`", export.module),
+        ));
     }
     for f in &mut c.functions[..parent_count] {
         visit_mut(&mut f.body, false, &mut |s, _| {
