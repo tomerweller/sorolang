@@ -35,12 +35,8 @@ pub(super) fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
     out
 }
 
-pub(super) struct Profile {
-    pub(super) claims: Vec<Claim>,
-}
-
-pub(super) fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
-    if !f.public || f.output != Type::Void {
+pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
+    if f.output != Type::Void {
         return None;
     }
     let c = &ir.contract;
@@ -319,7 +315,7 @@ pub(super) fn select_profile(ir: &Typed, f: &Func) -> Option<Profile> {
         }
         _ => return None,
     }
-    Some(Profile { claims })
+    Some(claims)
 }
 
 fn schema(c: &Contract, name: &str, types: &[(&str, Type)]) -> bool {
