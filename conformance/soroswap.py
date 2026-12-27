@@ -91,8 +91,7 @@ def build_profiles(rows, pins, stamp, sdk30):
             key = stamp + profile + "\n"
             if not all(cache_matches(p.with_suffix(".revision"), key + p.parent.name + "\n", [p])
                        for p in paths):
-                # Distinct path crates force Cargo to rerun rustc for each
-                # inventory while allowing reuse of locked registry dependencies.
+                # Each inventory gets fresh sources and shares registry builds.
                 source = Path(tmp) / profile
                 extract_archive("soroswap", source)
                 compile_contracts(source, Path(tmp) / "target", rows, profile, sdk30)
@@ -181,7 +180,14 @@ def compile_contracts(source, target, rows, profile, sdk30=False):
     if sdk30:
         prepare_sdk30(source, home)
         del env["RUSTFLAGS"]
-        env.update(CARGO_TARGET_DIR=str(target), CARGO_BUILD_RUSTFLAGS="--cap-lints=warn")
+        env.update(CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(target),
+                   CARGO_BUILD_RUSTFLAGS="--cap-lints=warn")
+        # The router's 0.3.0 dependency also emits soroswap_library.wasm.
+        # Cargo can otherwise reuse it as the 2.0.0 contract in the next
+        # profile. Rebuild workspace members in our private target directory
+        # so rustc also sees each profile's crate identities.
+        subprocess.run(["cargo", "clean", "--locked", "--workspace", "--release",
+                        "--target", "wasm32v1-none"], cwd=source / "contracts", check=True, env=env)
     for case, path, artifact in rows:
         crate = source / "contracts" / Path(path).stem
         if sdk30:
