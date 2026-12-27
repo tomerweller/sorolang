@@ -196,7 +196,7 @@ impl Review<'_> {
                 self.note(format!("read {path}"));
                 format!("stored({path})")
             }
-            Kind::Project { index, .. } => format!("get({joined}, {index})"),
+            Kind::Project(index) => format!("get({joined}, {index})"),
             Kind::Field(index) => format!(
                 "{}.{}",
                 args[0],

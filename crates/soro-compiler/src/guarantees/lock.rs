@@ -1,7 +1,7 @@
 //! Canonical `.spec.lock` rendering, term formatting, and obligation SHA-256 digesting.
 use super::{BackendMeta, Channel, ClaimId, ClaimOrigin, Guarantees};
 use crate::{
-    ir::{Contract, Kind, Label, Op as B, Type},
+    ir::{Contract, Kind, Op as B, Type},
     spec::{RuleValue, Scenario, Term},
     syntax::{RuleGoal, RuleStep, Schema, UnaryOp},
 };
@@ -337,11 +337,6 @@ pub(super) fn dependencies(c: &Contract) -> [u8; 32] {
                     }
                     Kind::Builtin(B::Unpack) => validated.push(&e.args[0].ty),
                     Kind::Builtin(B::Fold) => validated.extend(e.args[0].ty.item()),
-                    Kind::Project { ref fields, .. }
-                    | Kind::Arm {
-                        label: Label::Union(_, ref fields),
-                        ..
-                    } => validated.extend(fields),
                     _ => {}
                 }
                 work.extend(e.args.iter().rev());

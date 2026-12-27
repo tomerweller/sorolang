@@ -62,12 +62,8 @@ impl Checker<'_> {
             .get(i)
             .cloned()
             .ok_or((at, "tuple index out of range".to_owned()))?;
-        let kind = Kind::Project {
-            index: i,
-            fields: fields.to_vec(),
-        };
         args.pop(); // The index is part of the checked projection.
-        Ok((kind, t))
+        Ok((Kind::Project(i), t))
     }
 
     // Retain operands in evaluation order while inferring the result type.
@@ -208,7 +204,7 @@ impl Checker<'_> {
         };
         // Imported bodies already passed this check in their defining
         // scope. Parent helpers cannot make those built-ins ambiguous.
-        if scope == CallScope::Local && matches!(kind, Builtin(_) | Construct | Project { .. }) {
+        if scope == CallScope::Local && matches!(kind, Builtin(_) | Construct | Project(_)) {
             self.check_builtin_name(at, name, raw_args.len())?;
         }
         Ok(Expr::new(at, kind, t, args))

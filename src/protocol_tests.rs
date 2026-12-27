@@ -48,6 +48,33 @@ fn square_root_needs_no_wide_host_arithmetic() {
 }
 
 #[test]
+fn tuple_fields_are_validated_once_at_entry() {
+    let wasm = compile(
+        "contract C { pub view fn sum(t: (u32, u32, u32, u32)) -> u32 {
+            return t[0] + t[1] + t[2] + t[3]
+        } }",
+        30,
+    )
+    .unwrap();
+    let hosts = imports(&wasm, 30);
+    let mut calls = vec![];
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::CodeSectionEntry(body) = payload.unwrap() {
+            for op in body.get_operators_reader().unwrap() {
+                if let wasmparser::Operator::Call { function_index } = op.unwrap()
+                    && let Some(name) = hosts.get(function_index as usize)
+                {
+                    calls.push(*name);
+                }
+            }
+        }
+    }
+    assert_eq!(calls.iter().filter(|&&n| n == "vec_len").count(), 1);
+    // Four validations and four projections.
+    assert_eq!(calls.iter().filter(|&&n| n == "vec_get").count(), 8);
+}
+
+#[test]
 fn repeated_keys_preserve_inlined_argument_effects() {
     let src = r#"contract Rows {
         errors { Denied = 1 }
