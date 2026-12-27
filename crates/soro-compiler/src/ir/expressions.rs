@@ -22,6 +22,11 @@ pub(crate) fn integer_literal(
     Ok((value, ty))
 }
 
+/// Integers that `wide(x)` and `x as i128` convert without loss.
+pub(super) fn is_word(ty: &Type) -> bool {
+    ty.integer_bits().is_some_and(|bits| bits <= 64)
+}
+
 macro_rules! operators {
     ($ty:ident, $($variant:ident => $token:literal),*) => {
         impl $ty {
@@ -429,16 +434,28 @@ impl Checker<'_> {
                 args.extend([item, collection]);
                 (Kind::Builtin(Op::In), Type::Bool)
             }
-            BinaryOp::Concat => {
-                let sequence = self.operand(left, &mut args)?;
-                if sequence != Type::Bytes && sequence.item().is_none() {
-                    return Err((at, "concat expects bytes or vectors".into()));
-                }
-                args.push(self.typed(right, &sequence)?);
-                (Kind::Builtin(Op::Concat), sequence)
-            }
+            BinaryOp::Concat => (
+                Kind::Builtin(Op::Concat),
+                self.concat(at, left, right, &mut args)?,
+            ),
         };
         Ok(Expr::new(at, kind, ty, args))
+    }
+
+    /// Check `left ++ right` or `concat(left, right)`.
+    fn concat(
+        &mut self,
+        at: usize,
+        left: &mut syntax::Expr,
+        right: &mut syntax::Expr,
+        args: &mut Vec<Expr>,
+    ) -> Result<Type> {
+        let sequence = self.operand(left, args)?;
+        if sequence != Type::Bytes && sequence.item().is_none() {
+            return Err((at, "concat expects bytes or vectors".into()));
+        }
+        args.push(self.typed(right, &sequence)?);
+        Ok(sequence)
     }
 
     fn arithmetic(
@@ -541,14 +558,7 @@ impl Checker<'_> {
                 self.effects.extend(effect.iter().cloned());
                 result.clone()
             }
-            Op::Concat if a.len() == 2 => {
-                let sequence = self.operand(&mut a[0], args)?;
-                if sequence != Type::Bytes && sequence.item().is_none() {
-                    return Err((at, "concat expects bytes or vectors".into()));
-                }
-                args.push(self.typed(&mut a[1], &sequence)?);
-                sequence
-            }
+            Op::Concat if let [left, right] = a => self.concat(at, left, right, args)?,
             _ if let Some((params, result, effect)) = signatures::signature(operation)
                 && params.len() == a.len() =>
             {
@@ -618,10 +628,7 @@ impl Checker<'_> {
                 Type::Val.vector()
             }
             Op::Wide if a.len() == 1 => {
-                if !matches!(
-                    self.operand(&mut a[0], args)?,
-                    Type::U32 | Type::U64 | Type::I32 | Type::I64
-                ) {
+                if !is_word(&self.operand(&mut a[0], args)?) {
                     return Err((at, "wide expects a 32-bit or 64-bit integer".into()));
                 }
                 Type::I128
