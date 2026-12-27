@@ -14,10 +14,9 @@ PAIR = "soroswap_pair"
 # The router round trip and paired factory use the same Soro pair.
 TRADE_PAIR = "6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3"
 CREATE = 'PAIRED soroswap_factory "create pair in reverse order" #2 create_pair'
-# SDK 2adfed2e30cdc37a9d783509be3f89c84b7a1186, host 30.0.1, source-account
-# deployments. Per-field minima from reference/first/second, with the original
-# protocol-20 pair fixture documented in README.md. Never derive this pin at run time.
-LIMITS_SHA256 = "56b8767d379db6d0eeb0187d14e0600a33178368058559db465ffb95c53f6f28"
+# SDK 30 releases and original linker probes at 2adfed2e30cdc37a9d783509be3f89c84b7a1186.
+# See soroswap-sdk30.md. Never derive this pin at run time.
+LIMITS_SHA256 = "95abb73521a87a5306f461286e0662591397cbfc4eab7c812d6e874da0a894bb"
 
 
 @dataclass
@@ -40,17 +39,10 @@ def vector(values):
     return values
 
 
-def inventory(run, pins, index, limits):
-    modules = run.inventory.modules
-    refs = unique((m.case, m.sdk) for m in modules)
-    require(refs == {case: hashes[index] for case, hashes in pins.items()}, "wrong SDK inventory")
-    roots = unique((m.case, m.soro) for m in modules
-                   if m.protocol == m.sdk_protocol == 30)
-    require(roots.keys() == pins.keys(), "missing Soro build or wrong protocol")
-    # These identifiers belong to the immutable ceiling file. Never reparse
-    # a formatted measurement or regenerate the ceilings from live data.
+def operation_costs(run):
+    # Build the frozen file's identifiers directly from typed records.
     costs = unique((f"LINKER_COST {m.case} {m.linker.method} {m.linker.outcome}",
-                    (m.linker.costs.soro, m.linker.costs.sdk)) for m in modules)
+                    (m.linker.costs.soro, m.linker.costs.sdk)) for m in run.inventory.modules)
     children = []
     for call in run.calls:
         kind = "CONSTRUCTOR" if call.deployment else "PAIRED"
@@ -59,6 +51,17 @@ def inventory(run, pins, index, limits):
         costs[key] = call.costs.soro, call.costs.sdk
         if call.child:
             children.append((key, call.child))
+    return costs, children
+
+
+def inventory(run, pins, index, limits):
+    modules = run.inventory.modules
+    refs = unique((m.case, m.sdk) for m in modules)
+    require(refs == {case: hashes[index] for case, hashes in pins.items()}, "wrong SDK inventory")
+    roots = unique((m.case, m.soro) for m in modules
+                   if m.protocol == m.sdk_protocol == 30)
+    require(roots.keys() == pins.keys(), "missing Soro build or wrong protocol")
+    costs, children = operation_costs(run)
     require(costs.keys() == limits.keys(), f"operation mismatch: {costs.keys() ^ limits.keys()}")
     for prefix in ("LINKER_COST ", "CONSTRUCTOR ", "PAIRED "):
         require([k for k in costs if k.startswith(prefix)] == [k for k in limits if k.startswith(prefix)],
@@ -79,12 +82,8 @@ def compare(key, rows, ceiling):
     return {"soro": soro, "sdk": dict(zip(PROFILES, sdk, strict=True)), "minimum": minimum}
 
 
-def check(journal, trades):
-    revision = PINS["soroswap"][1]
-    pins = sdk_hashes(ROOT / "conformance", "soroswap")
-    limits = frozen_limits((ROOT / "conformance/soroswap-limits.json").read_bytes())
+def measurements(evidence, pins, limits):
     require(len(pins) == 5 and len(limits) == 181 and CREATE in limits, "wrong fixture count")
-    evidence = read_runs(journal, ("amm",), "soroswap_", profiles=PROFILES)
     runs = [inventory(run, pins, i, limits) for i, run in enumerate(evidence)]
     roots = runs[0][0]
     require(all(r == roots for r, _, _ in runs), "Soro build changed between inventories")
@@ -99,6 +98,16 @@ def check(journal, trades):
             require(a.soro == b.soro, f"observations differ by inventory: {a.identity}")
     operations = {key: compare(key, [rows[key] for _, rows, _ in runs], limit)
                   for key, limit in limits.items()}
+    return runs, operations
+
+
+def check(journal, trades):
+    revision = PINS["soroswap"][1]
+    pins = sdk_hashes(ROOT / "conformance", "soroswap")
+    limits = frozen_limits((ROOT / "conformance/soroswap-limits.json").read_bytes())
+    evidence = read_runs(journal, ("amm",), "soroswap_", profiles=PROFILES)
+    runs, operations = measurements(evidence, pins, limits)
+    roots = runs[0][0]
     children = [decode(Trade, row) for row in records(trades)]
     require(len(children) == 6, "missing router children")
     pair = digest(children[0].pair)

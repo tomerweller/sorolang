@@ -11,6 +11,7 @@ from unittest.mock import patch
 import soroswap
 import soroswap_rustc
 from check_soroswap import CREATE, PAIR, PROFILES, TRADE_PAIR, check, compare, frozen_limits
+from generate_soroswap_limits import generate, minima, render
 from paired_artifacts import revision, sdk_hashes, soro_hashes
 from paired_fixtures import linker, observation, observations
 from paired_observations import POOL, VOID, addr, encoded, mock_instance, u32, vec
@@ -76,6 +77,11 @@ class SoroswapCosts(unittest.TestCase):
                 return check(path, trade)
 
             self.assertEqual(len(validate()["operations"]), 181)
+            with patch("generate_soroswap_limits.verify_builds", return_value=pins):
+                self.assertEqual(generate(path, None), (directory / "soroswap-limits.json").read_text())
+                path.write_text("".join(path.read_text().splitlines(keepends=True)[:-1]))
+                with self.assertRaisesRegex(ValueError, "missing or misordered record"):
+                    generate(path, None)
             creation = next(row for row in rows if row.get("child"))
             for ledger in (1, 518401):
                 with self.subTest(ledger=ledger), ExitStack() as changes:
@@ -161,12 +167,33 @@ class SoroswapCosts(unittest.TestCase):
 
     def test_larger_shared_child_can_hide_rent_in_both_live_vectors(self):
         limits = json.loads(Path(__file__).with_name("soroswap-limits.json").read_text())[CREATE]
-        self.assertEqual(limits[8], 156_656_608_785)
+        self.assertEqual(limits[8], 123_815_663_010)
         drift = limits.copy()
-        # Observed with a 127-byte increase in charged pair code size.
+        # Simulate a 127-byte increase in charged pair code size.
         drift[8] += 127 * (518_400 - 4095)
         with self.assertRaisesRegex(ValueError, "metric 8"):
             compare(CREATE, [(drift, drift)] * 3, limits)
+
+    def test_generator_uses_only_sdk_columns_and_requires_all_profiles(self):
+        profiles = {p: {CREATE: ([1] * 16, [10 + (i + j) % 3 for i in range(16)])}
+                    for j, p in enumerate(PROFILES)}
+        self.assertEqual(minima(profiles), {CREATE: [10] * 16})
+        profiles["second"][CREATE][1].pop()
+        with self.assertRaisesRegex(ValueError, "invalid costs"):
+            minima(profiles)
+        del profiles["second"][CREATE]
+        with self.assertRaisesRegex(ValueError, "operation mismatch"):
+            minima(profiles)
+        del profiles["second"]
+        with self.assertRaisesRegex(ValueError, "wrong Soroswap profiles"):
+            minima(profiles)
+
+    def test_generator_preserves_original_linker_probes(self):
+        limits = frozen_limits(Path(__file__).with_name("soroswap-limits.json").read_bytes())
+        key = next(k for k in limits if k.startswith("LINKER_COST "))
+        limits[key][0] += 1
+        with self.assertRaisesRegex(ValueError, "original linker ceilings"):
+            render(limits)
 
     def test_every_inventory_and_cost_field_is_binding(self):
         limit = [10] * 16
