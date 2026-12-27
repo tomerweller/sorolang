@@ -85,6 +85,10 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
         ExprKind::Demand { value, .. } => {
             context(value, &want.clone().optional(), some_is_method);
         }
+        ExprKind::Default { value, fallback } => {
+            context(value, &want.clone().optional(), some_is_method);
+            context(fallback, want, some_is_method);
+        }
         _ => (),
     }
 }

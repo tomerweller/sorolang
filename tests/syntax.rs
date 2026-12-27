@@ -457,6 +457,13 @@ fn expected_types_reach_match_arms_bindings_and_required_values() {
         pub view fn required(o: u64?, w: bool) -> u64 {
             return require (if w { some(0) } else { o }) else Missing
         }
+        pub view fn defaulted(o: u64?, w: bool) -> u64 {
+            return (if w { some(4) } else { o }) ?? match o { None => 6, Some(x) => x }
+        }
+        pub view fn kept(o: u32?) -> u32? {
+            let saved: [u32: u32?] = [1: o]
+            return saved[1] ?? some(8)
+        }
         pub view fn combined(o: u64?) -> [u64] {
             return (let seed = 3u64; match o { None => [], Some(x) => [1, x, seed] })
         }
@@ -478,6 +485,15 @@ fn expected_types_reach_match_arms_bindings_and_required_values() {
         assert required(unit, true) == 0u64
         assert required(3u64, false) == 3u64
         assert required(unit, false) fails Missing
+        assert defaulted(unit, true) == 4u64
+        assert defaulted(unit, false) == 6u64
+        assert defaulted(5u64, false) == 5u64
+        assert kept(unit) == unit
+        assert kept(3) == 3
+        let fallback: u64 = defaulted(5u64, false) ?? 1
+        assert fallback == 5u64
+        let missing: u64 = none ?? 1
+        assert missing == 1u64
         assert combined(unit) == []
         assert combined(2u64) == [1u64, 2u64, 3u64]
     }"#;
@@ -490,6 +506,8 @@ fn expected_types_reach_match_arms_bindings_and_required_values() {
         ("some(1)", "some(1u64)"),
         ("a + 1; 7)", "a + 1; 7u64)"),
         ("some(0)", "some(0u64)"),
+        ("some(4)", "some(4u64)"),
+        ("None => 6,", "None => 6u64,"),
     ] {
         let changed = source.replace(inferred, explicit);
         assert_ne!(changed, source, "{inferred}");
@@ -510,6 +528,8 @@ fn expected_types_reach_match_arms_bindings_and_required_values() {
         ),
         ("a + 1; 7)", "a + 1; b)", "expected u64, found u32"),
         ("some(0)", "some(0u32)", "expected u32?, found u64?"),
+        ("some(4)", "some(4u32)", "expected u32?, found u64?"),
+        ("None => 6,", "None => 6u32,", "expected u32, found u64"),
         ("[x, 2]", "[true]", "expected [u64], found [bool]"),
     ] {
         let changed = source.replace(good, bad);
