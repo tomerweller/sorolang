@@ -6,8 +6,8 @@ import re
 import subprocess
 import sys
 
-from replay import CASES
-from upstream import PINS, REFERENCE, ROOT, cache_matches, source_path, tool_stamp
+from replay import CASES, reference_cache, references_cached
+from upstream import PINS, REFERENCE, ROOT, source_path
 
 
 @cache
@@ -107,7 +107,7 @@ def main():
     tree = source_path("oz", None)
     refs = REFERENCE / "matched"
     outputs = [refs / case / "reference.wasm" for case, _, _ in CASES["oz"]]
-    if not cache_matches(refs / ".stamp-oz", tool_stamp(PINS["oz"][1], CASES["oz"]), outputs):
+    if not references_cached(*reference_cache("oz")):
         raise SystemExit("Expected the pinned OpenZeppelin replay artifacts and toolchain")
     out = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
     out.writerow(["test", "SDK source", "SDK setup", "profile", "disposition",

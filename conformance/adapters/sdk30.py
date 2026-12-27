@@ -1,4 +1,4 @@
-"""Run upstream tests on SDK 30 without changing any release build inputs."""
+"""Temporarily rebind upstream contracts and test clients to the locked SDK 30."""
 from contextlib import contextmanager
 from hashlib import sha256
 import os
@@ -10,6 +10,33 @@ import tomllib
 
 
 LOCKS = Path(__file__).parent / "locks"
+VOTES = "packages/governance/votes"
+
+
+def pins(suite, role):
+    path = LOCKS.parents[1] / f"{suite}-{role}.txt"
+    result = {}
+    for row in path.read_text().splitlines():
+        case, digest = row.split("\t")
+        if not case or case in result or not re.fullmatch("[0-9a-f]{64}", digest):
+            raise SystemExit(f"{path}: invalid or duplicate pin: {row}")
+        result[case] = digest
+    return result
+
+
+def verify(wasm, expected):
+    actual = sha256(wasm.read_bytes()).hexdigest()
+    if actual != expected:
+        raise SystemExit(f"{wasm}: digest {actual} does not match {expected}")
+
+
+def build_wasm(manifest, output, env=None):
+    subprocess.run(["stellar", "contract", "build", "--locked", "--manifest-path",
+                    manifest, "--out-dir", output, "-q"], env=env, check=True)
+    package = tomllib.loads(manifest.read_text())["package"]["name"]
+    wasm = output / (package.replace("-", "_") + ".wasm")
+    subprocess.run(["wasm-tools", "validate", wasm], check=True)
+    return wasm
 
 
 def require_test_host(lock):
@@ -21,8 +48,7 @@ def require_test_host(lock):
 
 
 def sdk_manifest(text):
-    # The SDK 26 spec-shaking feature is gone. Only the test graph changes;
-    # v1's release artifact still comes from the original manifest and lock.
+    # SDK 30 removed the experimental SDK 26 spec-shaking feature.
     text = text.replace('"experimental_spec_shaking_v2",', '').replace('"experimental_spec_shaking_v2"', '')
     # Handle workspace declarations and Cargo's normalized crate manifests.
     return re.sub(
@@ -31,7 +57,7 @@ def sdk_manifest(text):
 
 
 def test_dependency(tree, dep):
-    """Recompile a locked client or helper with the test workspace's Env type."""
+    """Recompile a locked client or helper with the workspace's Env type."""
     package = dep["name"]
     directory = f"{package}-{dep['version']}"
     root = tree / "sdk-deps"
@@ -64,7 +90,7 @@ def test_manifests(tree, name):
     resolved = (LOCKS / f"{name}.lock").read_text()
     packages = tomllib.loads(lock.read_text())["package"]
     # Every registry crate that directly depends on the old SDK must share
-    # SDK 30 with the test client, including the pinned v1 token libraries.
+    # SDK 30 with the contract, including the pinned v1 token libraries.
     for dep in packages:
         deps = dep.get("dependencies", [])
         if "source" not in dep or not any(d.split()[0] == "soroban-sdk" for d in deps):
@@ -81,7 +107,7 @@ def test_manifests(tree, name):
 
 @contextmanager
 def test_host(tree, name):
-    """Install the test dependency graph only for the duration of cargo test."""
+    """Restore the upstream graph after each SDK 30 build or test."""
     changes = test_manifests(tree, name)
     originals = {path: path.read_bytes() for path in changes}
     try:

@@ -8,8 +8,8 @@ import subprocess
 import tempfile
 
 from paired import NATIVE, cargo_executable, read_runs, report
-from replay import CASES
-from upstream import PINS, REFERENCE, ROOT, cache_matches, tool_stamp
+from replay import reference_cache, references_cached
+from upstream import REFERENCE, ROOT
 
 CASE = "examples/fungible-governor/token"
 ACCOUNT = "address(6)"
@@ -147,9 +147,7 @@ def main():
     parser.add_argument("history", choices=["minted", "sparse", "boundaries"])
     parser.add_argument("--runner", type=Path, help="prebuilt cargo test --lib executable")
     args = parser.parse_args()
-    refs = REFERENCE / "matched"
-    artifacts = [refs / case / "reference.wasm" for case, _, _ in CASES["oz"]]
-    if not cache_matches(refs / ".stamp-oz", tool_stamp(PINS["oz"][1], CASES["oz"]), artifacts):
+    if not references_cached(*reference_cache("oz")):
         raise SystemExit("Run the pinned OpenZeppelin replay first")
     runner = (args.runner.resolve() if args.runner
               else cargo_executable("test", "-p", "soro-conformance", "--lib", "--no-run"))

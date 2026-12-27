@@ -87,7 +87,8 @@ def replay_registry(tree, production_pair, run):
     oz.verify_lock(tree / "Cargo.lock", oz.CANONICAL)
     src, _, reference = production_pair(tree, *oz.REGISTRY[:3], False, None)
     native = execute(tree, "native", run)
-    for role, wasm in [(oz.CANONICAL, reference), ("soro", src.with_suffix(".wasm"))]:
+    for role, wasm in [(oz.CANONICAL, oz.canonical_reference()),
+                       ("sdk30", reference), ("soro", src.with_suffix(".wasm"))]:
         oz.check(execute(tree, role, run, wasm) == native, f"{role} test inventory mismatch")
     oz.check((tree / "Cargo.lock").read_bytes() == lock, "lock drift")
     print(f"PASS {EXAMPLE} {len(native)}: {', '.join(native)}", flush=True)
