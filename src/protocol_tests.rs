@@ -48,6 +48,25 @@ fn square_root_needs_no_wide_host_arithmetic() {
 }
 
 #[test]
+fn repeated_keys_preserve_inlined_argument_effects() {
+    let src = r#"contract Rows {
+        errors { Denied = 1 }
+        persistent rows[x: u32, y: u32]: u32 key ['DelegateCheckpoint', x, y]
+        fn guard(ok: bool) -> u32 { check ok else Denied; return 0 }
+        pub fn run(x: u32, ok: bool) -> u32 {
+            let a = read rows[x, 0] ?? 0
+            let b = read rows[x, guard(ok)] ?? 0
+            return a + b
+        }
+    }
+    test "inlined guard" {
+        assert run(5, true) == 0
+        assert run(5, false) fails Denied
+    }"#;
+    assert_eq!(crate::run_tests(src).unwrap(), 1);
+}
+
+#[test]
 fn keys_are_rebuilt_only_when_they_can_differ() {
     // Counts of key names and of whole keys built.
     for (read, extend, names, keys) in [

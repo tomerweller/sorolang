@@ -402,7 +402,7 @@ fn fact_reuse_tracks_more_instructions_than_outlining() {
     for (op, can_reuse, can_outline) in [
         (I::I32Add, true, true),
         (I::I32Mul, true, false),
-        (I::I32DivU, false, false),
+        (I::I32DivU, true, false),
     ] {
         let mut body = Body {
             arity: 0,
@@ -424,7 +424,7 @@ fn fact_reuse_tracks_more_instructions_than_outlining() {
         let candidate = runs.iter().any(|r| r.start == 2 && r.end == 5);
         assert_eq!(candidate, can_outline, "{op:?}");
 
-        facts::reuse(std::slice::from_mut(&mut body), 0, false);
+        facts::reuse(std::slice::from_mut(&mut body), 0);
         let reused = matches!(
             body.ops.as_slice(),
             [.., Op::Wasm(I::LocalGet(0)), Op::Wasm(I::End)]

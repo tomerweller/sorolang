@@ -228,7 +228,14 @@ impl Lower<'_> {
         if let Some(slot) = lookup
             && let Some(&(cached, _)) = self.fields.get(&(slot, field.to_owned()))
         {
-            self.seq([I::Drop, I::LocalGet(cached)]);
+            // Avoid interrupting a pure key expression with a discarded load.
+            // An unwrap, on the other hand, must still run its check.
+            if matches!(self.ops.last(), Some(super::Op::Wasm(I::LocalGet(_)))) {
+                self.ops.pop();
+            } else {
+                self.push(I::Drop);
+            }
+            self.push(I::LocalGet(cached));
             return Ok(());
         }
         if self.contract.local_records.contains(record) {
