@@ -11,7 +11,7 @@ class ProofSelection(unittest.TestCase):
     def test_inputs(self):
         for path in [*EXPECTED_COVERAGE, "examples/tallies/tallies.test.soro",
                      "examples/soroban-examples/upgrade/new_contract.soro",
-                     "packages/openzeppelin/fungible_errors.soro", "packages/exchange/settle.soro",
+                     "packages", "packages/openzeppelin/fungible_errors.soro", "packages/exchange/settle.soro",
                      "examples/new/extra.spec.lock", "packages/new/extra.spec.lock",
                      "examples/aquarius/soro.build.json", "src/test_runner.rs",
                      "crates/soro-compiler/src/backend.rs", "crates/soro-conformance/src/lib.rs",
