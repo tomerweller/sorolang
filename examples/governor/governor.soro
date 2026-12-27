@@ -243,32 +243,34 @@ contract Governor {
     struct Context { contract: Address, fn_name: Symbol, args: [Any] }
     struct Invocation { context: Context, sub_invocations: [Any] }
     struct Frame { node: Calldata, children: [Any] }
-    local struct Walk { current: Frame, parents: [Frame] }
+    // Keep the active frame local. Only suspended parents need a stack entry.
+    local struct Walk { node: Calldata, children: [Any], parents: [Frame] }
     view fn descend(w: Walk, i: u32) -> Walk {
-        let child = w.current.node.auths[i]
-        return Walk(current: Frame(node: child,children: interop::values()),parents: w.parents.append(w.current))
+        let child = w.node.auths[i]
+        let parent = Frame(node: w.node,children: w.children)
+        return Walk(node: child,children: interop::values(),parents: w.parents.append(parent))
     }
     view fn ascend(w: Walk) -> Walk {
         let n = w.parents.length-1
         let parent = w.parents[n]
-        let c = w.current.node
+        let c = w.node
         let ctx = Context(contract: c.contract_id,fn_name: c.function,args: c.args)
-        let entry = interop::values('Contract',Invocation(context: ctx,sub_invocations: w.current.children))
-        let frame = Frame(children: parent.children.append(interop::values(entry)[0]), ..parent)
-        return Walk(current: frame,parents: remove(w.parents,n))
+        let entry = interop::values('Contract',Invocation(context: ctx,sub_invocations: w.children))
+        let children = parent.children ++ interop::values(entry)
+        return Walk(node: parent.node,children: children,parents: remove(w.parents,n))
     }
     view fn walking(w: Walk, i: u32) -> bool {
-        return w.parents.length > 0 || w.current.children.length < w.current.node.auths.length
+        return w.parents.length > 0 || w.children.length < w.node.auths.length
     }
     view fn walk(w: Walk, i: u32) -> Walk {
-        let n = w.current.children.length
-        return if n < w.current.node.auths.length { descend(w,n) } else { ascend(w) }
+        let n = w.children.length
+        return if n < w.node.auths.length { descend(w,n) } else { ascend(w) }
     }
     fn dispatch(c: Calldata) {
-        let start = Walk(current: Frame(node: c,children: interop::values()),parents: [] as [Frame])
+        let start = Walk(node: c,children: interop::values(),parents: [] as [Frame])
         let w = repeat_while(interop::to_xdr(c.auths).length/40,start,walking,walk)
-        check w.parents.length == 0 && w.current.children.length == c.auths.length else InvalidProposalActionError
-        interop::authorize_calls(w.current.children)
+        check w.parents.length == 0 && w.children.length == c.auths.length else InvalidProposalActionError
+        interop::authorize_calls(w.children)
         _ = interop::invoke(c.contract_id,c.function,c.args)
     }
     fn set_rules(s: GovernorSettings) { write rules = s }
