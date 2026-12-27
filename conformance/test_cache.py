@@ -69,15 +69,29 @@ class ReferenceCache(unittest.TestCase):
 
     def test_swapped_protocol_artifacts(self):
         with TemporaryDirectory() as tmp, patch.object(protocols, "REF", Path(tmp)), \
+                patch.object(protocols, "ROOT", Path(tmp)), \
+                patch.object(protocols, "REFLECTOR", {}) as original, \
+                patch.object(protocols, "extract_archive"), \
+                patch.object(protocols.sdk30, "test_host"), \
                 patch.object(protocols, "ensure_source", return_value=Path(tmp)), \
                 patch.object(protocols, "tool_stamp", return_value="current\n"), \
                 patch.object(protocols.subprocess, "run") as run:
             release = Path(tmp) / "target/wasm32v1-none/release"
             release.mkdir(parents=True)
+            sdk = Path(tmp) / "reflector-sdk30/target/wasm32v1-none/release"
+            sdk.mkdir(parents=True)
+            manifest = Path(tmp) / "conformance/reflector-sdk30.txt"
+            manifest.parent.mkdir()
+            pins = []
             outputs = []
             for case, _, artifact in protocols.inventory("reflector"):
-                (release / f"{artifact}.wasm").write_bytes(case.encode())
+                upstream = f"original {case}".encode()
+                (release / f"{artifact}.wasm").write_bytes(upstream)
+                original[case] = sha256(upstream).hexdigest()
+                (sdk / f"{artifact}.wasm").write_bytes(case.encode())
+                pins.append(f"{case}\t{sha256(case.encode()).hexdigest()}\n")
                 outputs.append(Path(tmp) / "matched" / case / "reference.wasm")
+            manifest.write_text("".join(pins))
             protocols.build("reflector")
             run.reset_mock()
             protocols.build("reflector")
@@ -87,3 +101,14 @@ class ReferenceCache(unittest.TestCase):
             protocols.build("reflector")
             self.assertEqual(a.read_bytes(), b"reflector_pulse")
             self.assertNotEqual(a.read_bytes(), b.read_bytes())
+            original_a = a.with_name("upstream.wasm")
+            self.assertEqual(original_a.read_bytes(), b"original reflector_pulse")
+            for path in (a, original_a):
+                name = path.stem
+                path.write_bytes(b.read_bytes())
+                stamp = path.with_suffix(".revision")
+                stamp.write_text(artifact_stamp(f"current\n{name}\nreflector_pulse\n", [path]))
+                with self.assertRaisesRegex(SystemExit, f"unexpected {name}.wasm hashes"):
+                    protocols.build("reflector")
+                stamp.unlink()
+                protocols.build("reflector")
