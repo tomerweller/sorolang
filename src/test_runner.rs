@@ -1089,7 +1089,15 @@ impl<'a> Test<'a> {
                         } if name == helper::fails => &args[0],
                         _ => left.as_ref(),
                     };
-                    if expr.at == call.expectation.0 {
+                    // Postfix expressions such as assets().length share the
+                    // receiver's offset, but assert a different value.
+                    if matches!(
+                        expr.kind,
+                        ExprKind::Call { .. }
+                            | ExprKind::NamespacedCall { .. }
+                            | ExprKind::InterfaceCall { .. }
+                    ) && expr.at == call.expectation.0
+                    {
                         call.expectation.1 = harness::xdr(&expected);
                     }
                 }

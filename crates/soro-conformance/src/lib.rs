@@ -141,6 +141,31 @@ fn measure(
 }
 
 #[test]
+fn only_direct_calls_inherit_the_asserted_value() {
+    let root = Path::new(".");
+    let suite = syntax::SuiteSource::inline(
+        r#"
+        contract List { pub fn values() -> [u32] { return [7] } }
+        test "list" {
+            assert values().length == 1
+            assert values()[0] == 7
+            assert values() == [7]
+        }"#
+        .into(),
+    )
+    .parse(root)
+    .unwrap();
+    let p = compile_contract(suite.contract).unwrap();
+    let calls = measure(&p.wasm, root, "list", &p.schema, &suite.tests[0].checks).unwrap();
+    let [_, length, index, direct] = calls.as_slice() else {
+        panic!("expected deployment and three calls")
+    };
+    assert_eq!(length.expectation.1, "success");
+    assert_eq!(index.expectation.1, "success");
+    assert_eq!(direct.expectation.1, xdr(&direct.outcome));
+}
+
+#[test]
 fn suite_parsing_checks_the_root_before_metering() {
     let root = Path::new(".");
     let contract = "contract Example { pub fn ping() {}";
