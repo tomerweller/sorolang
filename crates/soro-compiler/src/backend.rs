@@ -30,6 +30,10 @@ enum Op {
     Wasm(I<'static>),
     LocalCall(u32),
     Host(&'static str),
+    /// Raise Object/ArithDomain using an import chosen for the whole module.
+    ArithDomain {
+        unsigned: bool,
+    },
     Convert(Conversion),
     /// The address an aggregate argument is stored to, below its value.
     Place(Conversion, usize),
@@ -1302,7 +1306,7 @@ fn emit_module(
                 Op::Wasm(i) => i,
                 Op::LocalCall(i) => I::Call(base + i),
                 Op::Host(n) => I::Call(ids[n]),
-                Op::Convert(_) | Op::Place(..) | Op::Exit(_) => {
+                Op::ArithDomain { .. } | Op::Convert(_) | Op::Place(..) | Op::Exit(_) => {
                     unreachable!("resolved by optimization")
                 }
             })

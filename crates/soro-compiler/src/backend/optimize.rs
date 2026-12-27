@@ -41,7 +41,9 @@ pub(super) fn encode(op: &Op, out: &mut Vec<u8>) {
             out.extend(name.as_bytes());
             out.push(0);
         }
-        Op::Convert(_) | Op::Place(..) => unreachable!("helpers are resolved before optimization"),
+        Op::ArithDomain { .. } | Op::Convert(_) | Op::Place(..) => {
+            unreachable!("helpers are resolved before optimization")
+        }
     }
 }
 
@@ -280,6 +282,7 @@ impl Program {
         let ops = self.bodies.iter().flat_map(|b| &b.ops);
         ops.filter_map(|op| match op {
             Op::Host(n) => Some(*n),
+            Op::ArithDomain { unsigned: true } => Some("u256_sub"),
             _ => None,
         })
         .collect()
@@ -290,31 +293,16 @@ impl Program {
     /// gives the same result and the same error.
     fn select_imports(&mut self) {
         let hosts = self.hosts();
-        // Every 256-bit operation raises the same error for its domain.
-        let raise = |ops: &[Op]| {
-            matches!(
-                ops,
-                [
-                    Op::Wasm(I::I64Const(13)),
-                    Op::Wasm(I::I64Const(13)),
-                    Op::Host("i256_div"),
-                    Op::Wasm(I::Unreachable),
-                ]
-            )
-        };
-        let divisions = self.bodies.iter().flat_map(|b| &b.ops);
-        let divisions = divisions
-            .filter(|op| matches!(op, Op::Host("i256_div")))
-            .count();
-        let raises = self.bodies.iter().flat_map(|b| b.ops.windows(4));
-        let only_raises = raises.filter(|w| raise(w)).count() == divisions;
-        let raiser = [
+        // Tagged 0 - 1 or 0 / 0 raises the same host error.
+        let (raiser, a, b) = [
+            ("i256_div", 13, 13),
             ("u256_sub", 12, 268),
             ("u256_div", 12, 12),
             ("u256_rem_euclid", 12, 12),
         ]
         .into_iter()
-        .find(|(n, ..)| only_raises && hosts.contains(n));
+        .find(|(n, ..)| hosts.contains(n))
+        .unwrap_or(("i256_div", 13, 13));
         let empty = hosts.contains("bytes_new_from_linear_memory");
         // A literal converted to bytes never needs to be a string first.
         let text = |ops: &[Op]| {
@@ -349,16 +337,11 @@ impl Program {
             && hosts.contains("obj_to_i128_lo64");
         let compare = self.bodies.len() as u32;
         for body in &mut self.bodies {
-            for i in 0..body.ops.len() {
-                if let Some((name, a, b)) = raiser
-                    && body.ops.get(i..i + 4).is_some_and(raise)
-                {
-                    body.ops[i] = Op::Wasm(I::I64Const(a));
-                    body.ops[i + 1] = Op::Wasm(I::I64Const(b));
-                    body.ops[i + 2] = Op::Host(name);
-                }
-                if matches!(body.ops[i], Op::Host("obj_cmp:i128")) {
-                    body.ops[i] = if limbs {
+            let mut expand = empty;
+            for op in &mut body.ops {
+                expand |= matches!(op, Op::ArithDomain { .. });
+                if matches!(op, Op::Host("obj_cmp:i128")) {
+                    *op = if limbs {
                         Op::LocalCall(compare)
                     } else {
                         Op::Host("obj_cmp")
@@ -375,11 +358,16 @@ impl Program {
                     i += 1;
                 }
             }
-            if empty {
+            if expand {
                 body.ops = std::mem::take(&mut body.ops)
                     .into_iter()
                     .flat_map(|op| match op {
-                        Op::Host("bytes_new") => vec![
+                        Op::ArithDomain { .. } => vec![
+                            Op::Wasm(I::I64Const(a)),
+                            Op::Wasm(I::I64Const(b)),
+                            Op::Host(raiser),
+                        ],
+                        Op::Host("bytes_new") if empty => vec![
                             Op::Wasm(I::I64Const(4)),
                             Op::Wasm(I::I64Const(4)),
                             Op::Host("bytes_new_from_linear_memory"),

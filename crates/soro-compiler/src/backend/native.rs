@@ -112,10 +112,8 @@ impl Lower<'_> {
             self.trap_if();
         } else if sub {
             self.less_unsigned(a, b);
-            // Subtract tagged u256 immediates 0 - 1 on underflow, for the
-            // host's Object/ArithDomain error rather than a WASM trap.
-            self.seq([I::If(BlockType::Empty), I::I64Const(12), I::I64Const(268)]);
-            self.host("u256_sub");
+            self.push(I::If(BlockType::Empty));
+            self.ops.push(Op::ArithDomain { unsigned: true });
             self.seq([I::Drop, I::End]);
             self.combine(a, b, r, false);
         } else if mul {
@@ -914,8 +912,6 @@ impl Lower<'_> {
     }
 
     fn check_divisor(&mut self, d: Pair, product: bool) {
-        // Preserve the host error identity without sending operands to the
-        // host. Only the exceptional path calls the host, with two zeroes.
         self.seq([
             I::LocalGet(d.hi),
             I::LocalGet(d.lo),
@@ -945,13 +941,9 @@ impl Lower<'_> {
             }
             self.push(I::BrIf(0));
         }
-        if self.arithmetic.helper_signed == Some(false) {
-            self.seq([I::I64Const(12), I::I64Const(268)]);
-            self.host("u256_sub");
-        } else {
-            self.seq([I::I64Const(13), I::I64Const(13)]);
-            self.host("i256_div");
-        }
+        self.ops.push(Op::ArithDomain {
+            unsigned: self.arithmetic.helper_signed == Some(false),
+        });
         self.seq([I::Unreachable, I::End]);
     }
 
