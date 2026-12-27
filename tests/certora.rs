@@ -596,6 +596,35 @@ const NAMED_POLICY_NON_RETURN: &str =
     "policy inner.enable when !blocked() (no return on guard failure)";
 
 #[test]
+fn policy_rule_names_preserve_module_boundaries() {
+    let (root, _, _) = named_policy_sources("qualified");
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub fn b_c() {} pub fn c() {} }",
+    )
+    .unwrap();
+    let src = r#"contract Parent {
+        module a = "./child"()
+        module a_b = "./child"()
+        errors { Disabled = 2 }
+        view fn blocked() -> bool { return false }
+        policy a { when !blocked() else Disabled: b_c always: c }
+        policy a_b { when !blocked() else Disabled: c always: b_c }
+        pub fn via() { a.b_c(); a_b.c() }
+    }"#;
+    let bundle = Source::new(src, &root).emit_certora(30).unwrap();
+    let names: Vec<_> = bundle
+        .rules()
+        .iter()
+        .filter(|r| r.kind == RuleKind::Policy)
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn unreachable_guard_does_not_pin_a_live_predicate() {
     let (root, good, _) = named_policy_sources("unused-guard");
     let source = good.replace(

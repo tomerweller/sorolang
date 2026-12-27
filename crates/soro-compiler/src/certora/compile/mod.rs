@@ -112,9 +112,15 @@ fn read_cache_key(
 }
 
 fn sanitize_id(name: &str) -> String {
-    name.chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '_' })
-        .collect()
+    // Source identifiers never start with a digit. Length-prefix each
+    // internal component so a.b_c and a_b.c remain distinct in WASM exports.
+    let Some(path) = name.strip_prefix('$') else {
+        return name.to_owned();
+    };
+    path.split('$')
+        .map(|part| format!("{}_{part}", part.len()))
+        .collect::<Vec<_>>()
+        .join("_")
 }
 
 struct BundleContext<'a> {
