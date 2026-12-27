@@ -10,6 +10,7 @@ from ultrahonk import REV, WASM
 from upstream import SHA256
 
 SORO = SHA256["ultrahonk_soro"]
+SDK30 = SHA256["ultrahonk_sdk30"]
 # All four inventories must match the same independently measured modules
 # [SORO, WASM]. Their custom sections follow the data section (wasm-tools objdump).
 FULL = [14_677, 22_320]
@@ -28,7 +29,7 @@ STOCK = [
 ]
 
 
-def check(name, journal):
+def check_original(name, journal):
     require(len(journal) == SUITES[name][0] + 2, f"wrong record count: {name}")
     inventory, *calls, summary = journal
     full, core = (decode(list[int], inventory.get(k)) for k in ("full", "core"))
@@ -88,6 +89,41 @@ def check(name, journal):
             and type(summary["calls"]) is int, f"missing or extra stock evidence: {name}")
 
 
+def check(name, journal):
+    # Check the original inventory, identity digests and exact decisions first.
+    original = [{k: v for k, v in row.items() if k != "sdk30"} for row in journal[:-1]]
+    check_original(name, [*original, *journal[-1:]])
+    metadata = journal[0].get("sdk30")
+    require(type(metadata) is dict and metadata == dict(
+        core=20_828, full=22_276, protocol=30, sdk="30.0.0", sha256=SDK30,
+        abi_error=metadata.get("abi_error")), f"{name}: SDK30 inventory")
+    gaps = []
+    if metadata["abi_error"] is not None:
+        gaps.append(f"{name}: SDK30 ABI: {metadata['abi_error']}")
+    for row in journal[1:-1]:
+        where = f"{name} #{row['ordinal']}/{row['case']}"
+        timing = row.get("sdk30")
+        require(type(timing) is dict and timing.keys() == {
+            "sha256", "actual", "success", "costs", "matches_original", "disposition"}
+            and timing["sha256"] == SDK30, f"{where}: SDK30 identity")
+        ref, soro = row["reference"], row["soro"]
+        require(timing["matches_original"] is True and timing["success"] is ref["success"]
+                and timing["actual"] == ref["actual"], f"{where}: original vs SDK30")
+        costs = decode(list[int], timing["costs"])
+        require(len(costs) == 16 and costs[0] > 0 and 0 < costs[1] <= 40 * 1024**2
+                and (costs[0] > 100_000_000) == (timing["actual"] == "Error(Budget(ExceededLimit))"),
+                f"{where}: SDK30 costs")
+        if soro["actual"] != timing["actual"]:
+            gaps.append(f"{where}: Soro {soro['actual']} vs SDK30 {timing['actual']}")
+        higher = [i for i, (a, b) in enumerate(zip(soro["costs"], costs)) if a > b]
+        if higher:
+            gaps.append(f"{where}: Soro exceeds SDK30 dimensions {higher}")
+        matches = not higher and soro["actual"] == timing["actual"]
+        require(timing["disposition"] == ("EXACT" if matches else "MISMATCH"),
+                f"{where}: wrong SDK30 disposition")
+    return gaps
+
+
 def negative_controls(name, journal):
     # Tamper with copies of real observations. No additional contract execution.
     def reject(rows):
@@ -123,6 +159,9 @@ def negative_controls(name, journal):
         (("soro", "success"), True), (("reference", "success"), True),
         (("soro", "actual"), "Error(Contract(3))"), (("reference", "actual"), "Error(Contract(4))"),
         (("reference", "costs", 0), 100_000_000), (("soro", "costs", 0), 100_000_001),
+        (("sdk30", "sha256"), WASM), (("sdk30", "matches_original"), False),
+        (("sdk30", "disposition"), "APPROVED_DIFFERENCE"),
+        (("sdk30", "actual"), "Error(Contract(4))"), (("sdk30", "costs", 0), 100_000_000),
         (("soro", "costs", 12), 1_000_000), (("soro", "costs", 3), False), (("effects_match",), False),
         (("rollback_checked",), False), (("disposition",), "EXACT"),
         *[(("soro", "costs", i), limit + 1) for i, limit in enumerate(journal[index]["reference"]["costs"])],
@@ -138,8 +177,11 @@ def negative_controls(name, journal):
 if __name__ == "__main__":
     directory = Path(sys.argv[1])
     require({p.stem for p in directory.glob("*.jsonl")} == SUITES.keys(), "unexpected UltraKeccak inventory")
+    gaps = []
     for name in SUITES:
         journal = list(records(directory / f"{name}.jsonl"))
-        check(name, journal)
+        gaps.extend(check(name, journal))
         negative_controls(name, journal)
-    print("UltraKeccak: 97 EXACT, 4 APPROVED_DIFFERENCE, 0 MISMATCH; negative controls passed")
+    print("Original UltraKeccak: 97 EXACT, 4 APPROVED_DIFFERENCE; negative controls passed")
+    if gaps:
+        sys.exit("SDK30 mismatches:\n" + "\n".join(gaps))

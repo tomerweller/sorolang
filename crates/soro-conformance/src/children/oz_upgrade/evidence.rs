@@ -73,6 +73,7 @@ fn comparable(rows: &RawLedger, id: &ContractId, pin: &str) -> RawLedger {
 pub(super) struct Journal {
     path: PathBuf,
     output: std::io::BufWriter<fs::File>,
+    timing: fs::File,
     suite: String,
     pub ordinal: usize,
     pub frames: usize,
@@ -101,7 +102,7 @@ impl Journal {
         self.suite == "oz_token_auditor_integration" && self.ordinal == 37
     }
 
-    pub(super) fn expectations(&self, label: &str, calls: &[Call; 3], want: &ScVal) -> [ScVal; 3] {
+    pub(super) fn expectations(&self, label: &str, calls: &[Call; 4], want: &ScVal) -> [ScVal; 3] {
         let same = || std::array::from_fn(|_| want.clone());
         if self.suite != "registry_stock_depths" {
             return same();
@@ -159,6 +160,7 @@ impl Journal {
         let output =
             std::io::BufWriter::new(fs::File::create_new(path.join("calls.jsonl")).unwrap());
         Self {
+            timing: fs::File::create_new(path.join("sdk30.jsonl")).unwrap(),
             path,
             output,
             suite: suite.into(),
@@ -296,8 +298,8 @@ impl Journal {
     pub(super) fn write(
         &mut self,
         label: &str,
-        hosts: &[Test<'_>; 3],
-        calls: &[Call; 3],
+        hosts: &[Test<'_>; 4],
+        calls: &[Call; 4],
         outcomes: &[ScVal; 3],
         findings: &Findings,
     ) {
@@ -307,7 +309,7 @@ impl Journal {
         let approved_child = self.clawback().then(|| {
             assert_eq!(label, "claw-valid");
             assert_eq!(outcomes, &[ScVal::Void, ScVal::Void, ScVal::Void]);
-            for (i, c) in calls.iter().enumerate() {
+            for (i, c) in calls[..TIMING].iter().enumerate() {
                 assert_eq!(c.name, "clawback");
                 assert_eq!(c.nested.len(), 3);
                 let child = &c.nested[2];
@@ -331,8 +333,15 @@ impl Journal {
         let registry = default_contract_id(&hosts[CANONICAL].h).unwrap();
         let raw = hosts.each_ref().map(|host| host.raw.as_ref().unwrap());
         let pins = registry_pins();
-        for i in [0, 2] {
-            assert_eq!(roles[i]["ledger"], roles[CANONICAL]["ledger"]);
+        let timing = self.record(TIMING, &hosts[TIMING], &calls[TIMING]);
+        let observation = json!({
+            "suite": self.suite, "ordinal": self.ordinal, "label": label,
+            "protocol": 30, "sdk": "30.0.0", "role": timing,
+        });
+        writeln!(self.timing, "{observation}").unwrap();
+        for i in [0, 2, TIMING] {
+            let role = if i == TIMING { &timing } else { &roles[i] };
+            assert_eq!(role["ledger"], roles[CANONICAL]["ledger"]);
             for (a, b) in [
                 (&raw[i].before, &raw[CANONICAL].before),
                 (&raw[i].after, &raw[CANONICAL].after),
@@ -348,7 +357,7 @@ impl Journal {
             "MISMATCH"
         } else if outcomes[CANONICAL] != outcomes[2] {
             assert!(
-                calls
+                calls[..TIMING]
                     .iter()
                     .zip(outcomes)
                     .all(|(c, expected)| &c.outcome == expected
@@ -387,6 +396,11 @@ impl Journal {
             digest.update(&buffer[..n]);
         }
         let hash = format!("{:x}", digest.finalize());
+        let timing_hash = abi::sha256(&fs::read(self.path.join("sdk30.jsonl")).unwrap());
+        fs::File::create_new(self.path.join("sdk30.sha256"))
+            .unwrap()
+            .write_all(timing_hash.as_bytes())
+            .unwrap();
         // Keep the approved calls.jsonl bytes unchanged. Publish the seal
         // only after the last call and its referenced blobs are on disk.
         let seal = json!({

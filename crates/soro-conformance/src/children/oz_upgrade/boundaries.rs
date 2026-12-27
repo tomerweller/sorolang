@@ -7,7 +7,7 @@ fn role(number: u32) -> ScVal {
     symbol(&format!("r{number:031}")).unwrap()
 }
 
-fn change(t: &mut Trio<'_>, n: u32, grant: bool, overflow: bool) {
+fn change(t: &mut RegistryHosts<'_>, n: u32, grant: bool, overflow: bool) {
     let method = if grant { "grant_role" } else { "revoke_role" };
     let event = if grant {
         "role_granted"
@@ -34,7 +34,7 @@ fn change(t: &mut Trio<'_>, n: u32, grant: bool, overflow: bool) {
     t.compare(&format!("{method}-{n}"), calls, Some(expected));
 }
 
-fn enumerate(t: &mut Trio<'_>, label: &str, expected: &[ScVal]) {
+fn enumerate(t: &mut RegistryHosts<'_>, label: &str, expected: &[ScVal]) {
     let calls = t.invoke_registry("get_existing_roles", &[]);
     for c in &calls {
         check_auth(c, "-");
@@ -73,7 +73,7 @@ fn registry_capacity() {
     audit.check_gaps();
 }
 
-fn sequence(t: &Trio<'_>, seq: u32) {
+fn sequence(t: &RegistryHosts<'_>, seq: u32) {
     for h in &t.hosts {
         h.h.with_mut_ledger_info(|l| l.sequence_number = seq)
             .unwrap();
@@ -145,7 +145,7 @@ fn registry_ttl() {
     let manager = symbol("manager").unwrap();
     let writer = symbol("writer").unwrap();
     for seq in 0..=2 {
-        let mut t = audit.fresh_trio();
+        let mut t = audit.fresh_hosts();
         // Start with a live-until one ledger above the threshold so no
         // unrelated executable or instance restoration masks a read bump.
         for h in &t.hosts {

@@ -226,7 +226,7 @@ pub(super) fn run() {
     for block in PLAN.trim().split("\n\n") {
         let mut rows = block.lines();
         let case = rows.next().unwrap();
-        let mut t = audit.fresh_trio();
+        let mut t = audit.fresh_hosts();
         let init = "__constructor @1,@2 void source role_granted,manager,@2 caller=@1";
         let mut ledger = 0;
         for (i, row) in std::iter::once(init).chain(rows).enumerate() {
