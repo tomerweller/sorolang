@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 
+from scratch import build_dirs
 from upstream import (REFERENCE as ROOT, PINS, STELLAR_MODULES, artifact_stamp,
                       cache_matches, ensure_source, tool_stamp)
 
@@ -24,7 +25,7 @@ stamp = tool_stamp(PINS["stellar"][1], *STELLAR_MODULES)
 outputs = [ROOT / (case.split("/")[-1] + ".wasm") for case in STELLAR_MODULES]
 if not force and cache_matches(stamp_path, stamp, outputs):
     sys.exit(0)
-os.environ["CARGO_TARGET_DIR"] = str(ROOT / "build")
+os.environ.update(build_dirs(ROOT / "build"))
 for case in STELLAR_MODULES:
     manifest = SRC / case / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")

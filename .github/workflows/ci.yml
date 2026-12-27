@@ -637,6 +637,7 @@ jobs:
       - name: Check size and benchmark evidence controls
         if: ${{ !cancelled() }}
         run: |
+          python3 -m unittest discover -s conformance -p test_scratch.py
           python3 -m unittest discover -s conformance -p test_sizes.py
           python3 -m unittest discover -s conformance -p test_measurements.py
       - name: Check Stellar and OpenZeppelin interfaces including dependencies

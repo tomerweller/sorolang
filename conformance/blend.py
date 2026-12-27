@@ -7,11 +7,11 @@ import re
 import shutil
 import subprocess
 import tarfile
-import tempfile
 import tomllib
 from urllib.request import urlopen
 
 from adapters.sdk30 import require_test_host
+from scratch import build_dirs, scratch
 from upstream import PINS, REFERENCE as out, extract_archive
 
 MODULES = {"factory": "pool-factory", "backstop": "backstop", "pool": "pool"}
@@ -99,7 +99,7 @@ def build(tree, pins):
     for module, name in MODULES.items():
         subprocess.run(["stellar", "contract", "build", "--locked", "--package", name,
                         "--optimize=false"], cwd=tree, check=True,
-                       env=dict(os.environ, CARGO_TARGET_DIR=str(tree / "target")))
+                       env=dict(os.environ, **build_dirs(tree / "target")))
         raw = tree / "target/wasm32v1-none/release" / (name.replace("-", "_") + ".wasm")
         wasm = tree / f"blend_{module}.wasm"
         subprocess.run(["stellar", "contract", "optimize", "--wasm", raw, "--wasm-out", wasm],
@@ -121,8 +121,8 @@ def main():
               out / f"blend_release_{module}.wasm", digest)
     pins = manifest("blend-markers.txt", "30.0.0")
     if not all(matches(out / f"blend_{m}.wasm", d) for m, d in pins.items()):
-        with tempfile.TemporaryDirectory(dir=out, prefix="blend-sdk30-") as temp:
-            build(Path(temp), pins)
+        with scratch("build-blend", out) as tree:
+            build(tree, pins)
 
 
 if __name__ == "__main__":

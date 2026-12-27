@@ -147,15 +147,23 @@ class ReferenceCache(unittest.TestCase):
         with TemporaryDirectory() as tmp, patch.object(protocols, "REF", Path(tmp)), \
                 patch.object(protocols, "ROOT", Path(tmp)), \
                 patch.object(protocols, "REFLECTOR", {}) as original, \
-                patch.object(protocols, "extract_archive"), \
+                patch.object(protocols, "extract_archive") as extract, \
                 patch.object(protocols.sdk30, "test_host"), \
                 patch.object(protocols, "ensure_source", return_value=Path(tmp)), \
                 patch.object(protocols, "tool_stamp", return_value="current\n"), \
                 patch.object(protocols.subprocess, "run") as run:
             release = Path(tmp) / "target/wasm32v1-none/release"
             release.mkdir(parents=True)
-            sdk = Path(tmp) / "reflector-sdk30/target/wasm32v1-none/release"
-            sdk.mkdir(parents=True)
+            sdk = {}
+
+            def compiled(_, tree):
+                # The SDK 30 build starts in an empty tree. Supply its outputs.
+                target = tree / "target/wasm32v1-none/release"
+                target.mkdir(parents=True)
+                for name, data in sdk.items():
+                    (target / name).write_bytes(data)
+
+            extract.side_effect = compiled
             manifest = Path(tmp) / "conformance/reflector-sdk30.txt"
             manifest.parent.mkdir()
             pins = []
@@ -164,7 +172,7 @@ class ReferenceCache(unittest.TestCase):
                 upstream = f"original {case}".encode()
                 (release / f"{artifact}.wasm").write_bytes(upstream)
                 original[case] = sha256(upstream).hexdigest()
-                (sdk / f"{artifact}.wasm").write_bytes(case.encode())
+                sdk[f"{artifact}.wasm"] = case.encode()
                 pins.append(f"{case}\t{sha256(case.encode()).hexdigest()}\n")
                 outputs.append(Path(tmp) / "matched" / case / "reference.wasm")
             manifest.write_text("".join(pins))

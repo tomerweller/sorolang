@@ -4,11 +4,11 @@ import os
 import shutil
 import subprocess
 import hashlib
-import tempfile
 import tomllib
 
 import soroswap
 from adapters.sdk30 import LOCKS, require_test_host, test_dependency
+from scratch import build_dirs, scratch
 from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
 SUITES = ("soroswap", "aquarius")
@@ -68,12 +68,10 @@ def build(suite):
         return (cache_matches(stamp, stamp_value + case + "\n", [wasm])
                 and subprocess.run(["wasm-tools", "validate", wasm]).returncode == 0)
 
-    REFERENCE.mkdir(parents=True, exist_ok=True)
     for filename in ("upstream.wasm", "reference.wasm"):
         if all(cached(case, filename) for case, _, _ in rows):
             continue
-        with tempfile.TemporaryDirectory(dir=REFERENCE) as tmp:
-            source = Path(tmp)
+        with scratch(f"build-{suite}", REFERENCE) as source:
             extract_archive(suite, source)
             build_contracts(source, rows, stamp_value, filename)
     verify_aquarius(rows)
@@ -104,8 +102,7 @@ def build_contracts(source, rows, stamp_value, filename):
         raise SystemExit("Expected one public Aquarius upgrade DataKey")
     storage.write_text(text.replace("pub enum DataKey", "enum DataKey"))
     target = source / "target"
-    env = dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(target),
-               CARGO_ENCODED_RUSTFLAGS="--cap-lints=warn")
+    env = dict(os.environ, **build_dirs(target), CARGO_ENCODED_RUSTFLAGS="--cap-lints=warn")
     command = ["cargo", "build", "--locked", "--release", "--target", "wasm32v1-none"]
     if filename == "reference.wasm":
         migrate_aquarius(source)

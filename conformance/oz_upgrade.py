@@ -5,13 +5,14 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tarfile
-import tempfile
 import tomllib
 from urllib.request import urlopen
 
+from scratch import build_dirs, scratch
 import ultrahonk
 from upstream import PINS, SHA256, ensure_source
 
@@ -113,7 +114,7 @@ def build(repo, version, output):
         (output / "upgrade.patch").write_text(patch)
         print(patch)
     verify_lock(lock, version)
-    env = dict(os.environ, CARGO_BUILD_JOBS="2", CARGO_TARGET_DIR=str(root / "build"))
+    env = dict(os.environ, CARGO_BUILD_JOBS="2", **build_dirs(root / "build"))
     run("stellar", "contract", "build", "--locked", "--manifest-path",
         root / "examples/confidential/verifier/Cargo.toml", "--out-dir", root / "wasm", env=env)
     if version == "0.1.0":
@@ -125,6 +126,8 @@ def build(repo, version, output):
             check(digest(output / "integration" / wasm) == pin, f"{name} WASM mismatch")
     check(lock.read_bytes() == desired, "unexpected lockfile change")
     check(digest(root / "wasm/confidential_verifier_example.wasm") == WASM[version], "WASM mismatch")
+    # Later checks read the source tree and WASM files only.
+    shutil.rmtree(root / "build")
 
 
 def verify_registry(entries):
@@ -252,11 +255,11 @@ def prepare(rebuild=False):
     if not OUT.exists() or rebuild:
         check(run("rustc", "-V").startswith(b"rustc 1.95.0 "), "need Rust 1.95.0")
         check(run("stellar", "version").startswith(b"stellar 30.0.1 "), "need CLI 30.0.1")
-        with tempfile.TemporaryDirectory(dir=OUT.parent) as tmp:
+        with scratch("build-oz-upgrade", OUT.parent) as tmp:
             for version in WASM:
-                build(repo, version, Path(tmp))
+                build(repo, version, tmp)
             if not OUT.exists():
-                Path(tmp).rename(OUT)
+                tmp.rename(OUT)
     verify_crates()
     adopt(repo)
     for name, pin in CHILDREN.items():

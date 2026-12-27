@@ -8,6 +8,8 @@ import subprocess
 import tarfile
 import tomllib
 
+from scratch import fresh
+
 
 LOCKS = Path(__file__).parent / "locks"
 VOTES = "packages/governance/votes"
@@ -72,7 +74,7 @@ def test_dependency(tree, dep):
         if sha256(archive.read_bytes()).hexdigest() != dep["checksum"]:
             raise RuntimeError(f"{directory}: source checksum mismatch")
         with tarfile.open(archive) as tar:
-            tar.extractall(root, filter="data")
+            tar.extractall(root, filter=fresh)
         manifest = root / directory / "Cargo.toml"
         manifest.write_text(sdk_manifest(manifest.read_text()))
     return f'\n[patch.crates-io.{package}]\npath = "sdk-deps/{directory}"\n'

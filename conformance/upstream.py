@@ -8,6 +8,8 @@ import os
 import tarfile
 import tempfile
 
+from scratch import fresh
+
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "target/reference"
 
@@ -81,7 +83,7 @@ def extract_archive(key, tree):
         subprocess.run(["git", "archive", PINS[key][1]], cwd=source, stdout=archive, check=True)
         archive.seek(0)
         with tarfile.open(fileobj=archive) as tar:
-            tar.extractall(tree, filter="data")
+            tar.extractall(tree, filter=fresh)
 
 
 def tool_stamp(*parts):
