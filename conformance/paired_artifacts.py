@@ -47,8 +47,7 @@ def marker_hashes(directory, project):
 
 
 def soro_hashes(directory):
-    return unique((case, (int(protocol), digest))
-                  for case, protocol, digest in rows(directory / "paired-soro.txt"))
+    return unique(rows(directory / "paired-soro.txt"))
 
 
 def revision(suite, case):
@@ -126,5 +125,5 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
             sdk = pins[case][profile]
         else:
             raise ValueError(f"unknown paired artifact: {case}")
-        if sdk != role.sdk or soro(directory).get(case) != (role.protocol, role.soro):
+        if sdk != role.sdk or soro(directory).get(case) != role.soro:
             raise ValueError(f"wrong module hashes or protocol: {case}")

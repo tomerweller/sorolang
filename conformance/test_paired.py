@@ -49,7 +49,7 @@ class PairedEvidence(unittest.TestCase):
         artifacts["examples/upgradeable/v1"] = {"sha256": [["c" * 64], "d" * 64]}
         (self.root / "conformance/status.json").write_text(json.dumps({"artifacts": artifacts}))
         (self.root / "conformance/paired-soro.txt").write_text(
-            VOTES + "\t30\t" + "c" * 64 + "\n")
+            VOTES + "\t" + "c" * 64 + "\n")
         (self.root / "conformance/votes.sha256").write_text("d" * 64)
         self.case = "alloc"
         self.suite(self.case, "alloc::test::space # · and punctuation")
@@ -164,7 +164,7 @@ class PairedEvidence(unittest.TestCase):
                 wasm.write_bytes(b"local SDK")
                 protocol, left, sdk = 27, "a" * 64, sha256(wasm.read_bytes()).hexdigest()
             else:
-                _, left = soro[case]
+                left = soro[case]
                 protocol = {"aquarius_plane": 22, "governor_admin": 20, "reflector_beam": 28}[case]
                 if case in REFLECTOR:
                     sdk = REFLECTOR[case]
@@ -1091,9 +1091,9 @@ class PairedEvidence(unittest.TestCase):
         self.suite(self.case, scenario, suite="amm")
         for name in ("paired-soro.txt", "aquarius-markers.txt"):
             (self.root / "conformance" / name).write_bytes((ROOT / "conformance" / name).read_bytes())
-        protocol, soro = soro_hashes(self.root / "conformance")[self.case]
+        soro = soro_hashes(self.root / "conformance")[self.case]
         self.module.update(case=self.case, suite="amm", revision=revision("amm", self.case),
-                           sdk=APPROVALS[LIQUIDITY], soro=soro, protocol=protocol, sdk_protocol=22,
+                           sdk=APPROVALS[LIQUIDITY], soro=soro, protocol=30, sdk_protocol=22,
                            full=[10, 20], core=[8, 9], linker=probe(self.rows[1]["costs"]))
         self.rows[0]["filter"] = self.case
         methods = ["__constructor", "init_admin", "set_pools_plane", "get_liquidity", "get_pools_plane"]

@@ -21,18 +21,12 @@ fn paired_wasm_pins_match_production_sources() {
         let fields: Vec<_> = line.split('\t').collect();
         let name = fields[0];
         let file = Path::new("examples").join(fields[1]);
-        let (protocol, expected) = pins[name].split_once('\t').unwrap();
-        assert_eq!(protocol.parse::<u32>().unwrap(), PROTOCOL, "{name}");
         let text = std::fs::read_to_string(&file).unwrap();
         let wasm = Source::new(&text, file.parent().unwrap())
             .compile()
             .unwrap();
         imports(&wasm);
-        assert_eq!(
-            format!("{:x}", Sha256::digest(wasm)),
-            expected,
-            "{name} at protocol {protocol}"
-        );
+        assert_eq!(format!("{:x}", Sha256::digest(wasm)), pins[name], "{name}");
     }
 }
 

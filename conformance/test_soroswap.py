@@ -24,7 +24,7 @@ class SoroswapCosts(unittest.TestCase):
                 (line.split("\t") for line in (directory / "soroswap-markers.txt").read_text().splitlines()
                  if not line.startswith("#"))}
         ceilings = frozen_limits((directory / "soroswap-limits.json").read_bytes())
-        roots = {case: digest for case, (_, digest) in soro_hashes(directory).items() if case in pins}
+        roots = {case: digest for case, digest in soro_hashes(directory).items() if case in pins}
         rows, trades = [], []
         for i, profile in enumerate(PROFILES):
             modules = {}

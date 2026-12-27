@@ -231,7 +231,7 @@ a TTL extension alone can incur rent without a write. These lower bounds
 check consistency. Only a successful paired execution measures work that
 leaves no visible change, including reads and rolled-back writes.
 
-[Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites,
+[Additional Soro hashes](paired-soro.txt) cover the AMM and protocol suites
 and the Votes facade. The Soroswap router trade uses the production pair,
 pinned in [its checker](check_soroswap.py).
 Verify changes to these hashes against the production sources.
