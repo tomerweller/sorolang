@@ -103,7 +103,7 @@ test "positive additions accumulate" (a: u32, b: u32) {
 }
 ```
 
-`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. All assumptions must come first, before setup, loops and assertions. Check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. In particular, `MuxedAddress` generation uses ordinary addresses. Use `xdr` for specific wire values.
+`assume` expects a Boolean. A false assumption spends one attempt without replacing it. If every case is discarded the test fails. All assumptions must come first, before setup, loops and assertions. Check the discard count. Test rejected inputs independently: the first example still checks zero. Typed generators cover integers, Booleans, addresses, strings, bytes, collections and common user-defined types. They sample bounded shapes, not every encoding. For `Address`, generators mix deterministic contract fixtures (`1`–`4`) with Ed25519 accounts. For `MuxedAddress`, generators cover contract, account, muxed account (protocol 23+) and muxed contract (protocol 30+) variants respecting the target protocol. Use `address`, `account`, `muxed_address` or `xdr` for specific wire values.
 
 ## Check the same requirement on the host and in Certora
 

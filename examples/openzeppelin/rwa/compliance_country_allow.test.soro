@@ -43,7 +43,7 @@ test "examples/rwa/compliance-country-allow::test::get_compliance_address_panics
 
 test "examples/rwa/compliance-country-allow::test::hooks_pass_for_allowed_recipient" {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
     assert init(address(1), address(2)) == unit
     assert set_identity_registry_storage(address(4), address(7), address(2)) == unit
     assert add_allowed_country(address(4), 276, address(2)) == unit
@@ -62,7 +62,7 @@ test "examples/rwa/compliance-country-allow::test::name_returns_module_identifie
 
 test "examples/rwa/compliance-country-allow::test::on_created_panics_for_disallowed_recipient" {
     mock auth
-    target(address("32bc72dd3ad3397cbdea3e09dd7ae2323903e95165d3c11d9cf1d3a109d3bb38"))
+    target(address("CAZLY4W5HLJTS7F55I7ATXL24IZDSA7JKFS5HQI5TTY5HIIJ2O5TQRCV"))
     assert init(address(1), address(2)) == unit
     assert set_identity_registry_storage(address(3), address(6), address(2)) == unit
     assert add_allowed_country(address(3), 276, address(2)) == unit
@@ -79,7 +79,7 @@ test "examples/rwa/compliance-country-allow::test::on_transfer_forced_is_exempt_
 
 test "examples/rwa/compliance-country-allow::test::on_transfer_panics_for_disallowed_recipient" {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
     assert init(address(1), address(2)) == unit
     assert set_identity_registry_storage(address(4), address(7), address(2)) == unit
     assert add_allowed_country(address(4), 276, address(2)) == unit

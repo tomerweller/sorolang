@@ -1,12 +1,12 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/single_offer
 test "single_offer::test::test" {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    assert token_1 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF", 0)
+    assert token_1 == address("CCABDO7UZXYE4W6GVSEGSNNZTKSLFQGKXXQTH6OX7M7GKZ4Z6CUJNGZN")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
-    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
-    assert token_2 == address("d63a954726751a876d37290072af1ee723d7d761eec3bf4191849d2116acdc73")
+    let token_2 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV", 0)
+    assert token_2 == address("CDLDVFKHEZ2RVB3NG4UQA4VPD3TSHV6XMHXMHP2BSGCJ2IIWVTOHGDSG")
     assert invoke_at(token_2, 'set_admin', address(1)) == unit
     assert init() == unit
     assert create(address(2), token_1, token_2, 1, 2) == unit

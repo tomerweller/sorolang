@@ -26,8 +26,8 @@ test "two items" { assert fee(2) == 50i128 }
 | `Symbol` | `'Transfer'` | Soroban symbol, at most 32 ASCII letters, digits or underscores |
 | `String` | `"Soro Dollar"` | Text |
 | `Bytes`, `BytesN` | `empty_bytes()`, `hex("CAFE")` | Variable length or exactly N bytes; here `Bytes2` |
-| `Address` | `self` or a parameter | Account or contract address |
-| `MuxedAddress` | `to: MuxedAddress` | `address(to)` returns an `Address`; `muxed_id(to)` returns `u64?` |
+| `Address` | `self`, a parameter, or `address(strkey)` | Account (`G…`) or contract (`C…`) address |
+| `MuxedAddress` | `to: MuxedAddress` or `muxed_address(strkey)` | `address(to)` returns an `Address`; `muxed_id(to)` returns `u64?`; `strkey(to)` returns `String` |
 | `Unit` | `unit` | Explicit void value, useful as an accumulator or membership marker |
 | `Any` | `unit` or a raw argument | Dynamic Soroban value (`Val` in the ABI) |
 

@@ -13,7 +13,8 @@ macro_rules! helpers {
     };
 }
 helpers! {
-    address("2", "\"…\""), hex("\"ff\""), xdr("\"…\""), to_xdr("value"),
+    address("2", "\"strkey\""), account("1"), muxed_address("\"strkey\"", "addr, id"),
+    hex("\"ff\""), xdr("\"…\""), to_xdr("value"),
     get("items, i"), len("items"),
     event("contract, topics, data"), auth("principal, contract, method, args", "principal, contract, method, args, children"),
     same_value("left, right"),
@@ -27,5 +28,5 @@ helpers! {
     mock("id, 'method', args_vec, result"), init("args…"), init_at("id, args…"),
     adversary("id, 'mode'"),
     target("id"), deploy("id, \"other.soro\", args…"), invoke_at("id, 'method', args…"),
-    wasm_hash("\"other.soro\""), asset("bytes", "bytes, flags"),
+    wasm_hash("\"other.soro\""), asset("bytes", "bytes, flags", "\"code\", \"G…\"", "\"code\", \"G…\", flags"),
 }

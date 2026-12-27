@@ -1,11 +1,11 @@
 // Upstream: https://github.com/stellar/soroban-examples/tree/53536cff84f45f2a436f00afd3a9e7eb208cc783/liquidity_pool
 test "liquidity_pool::test::deposit_amount_zero_should_panic" {
     mock auth
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 0)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
-    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    assert token_2 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    let token_2 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF", 0)
+    assert token_2 == address("CCABDO7UZXYE4W6GVSEGSNNZTKSLFQGKXXQTH6OX7M7GKZ4Z6CUJNGZN")
     assert invoke_at(token_2, 'set_admin', address(2)) == unit
     assert init(token_1, token_2) == unit
     assert invoke_at(token_1, 'mint', address(6), 1000i128) == unit
@@ -19,11 +19,11 @@ test "liquidity_pool::test::deposit_amount_zero_should_panic" {
 
 test "liquidity_pool::test::swap_reserve_one_nonzero_other_zero" {
     mock auth
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 0)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
-    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    assert token_2 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    let token_2 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF", 0)
+    assert token_2 == address("CCABDO7UZXYE4W6GVSEGSNNZTKSLFQGKXXQTH6OX7M7GKZ4Z6CUJNGZN")
     assert invoke_at(token_2, 'set_admin', address(2)) == unit
     assert init(token_1, token_2) == unit
     assert invoke_at(token_1, 'mint', address(6), 1000i128) == unit
@@ -59,12 +59,12 @@ test "local::reject_invalid_amounts" {
 
 test "liquidity_pool::test::test" {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 0)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
-    let token_2 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    assert token_2 == address("8011bbf4cdf04e5bc6ac886935b99aa4b2c0cabde133f9d7fb3e656799f0a896")
+    let token_2 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF", 0)
+    assert token_2 == address("CCABDO7UZXYE4W6GVSEGSNNZTKSLFQGKXXQTH6OX7M7GKZ4Z6CUJNGZN")
     assert invoke_at(token_2, 'set_admin', address(2)) == unit
     assert init(token_1, token_2) == unit
     assert invoke_at(token_1, 'mint', address(5), 1000i128) == unit
@@ -98,10 +98,10 @@ test "liquidity_pool::test::test" {
 // The product needs an object, but fits in one unsigned word.
 test "local::balanced_1000000000" {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let a = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let a = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 0)
     assert invoke_at(a, 'set_admin', address(1)) == unit
-    let b = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let b = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF", 0)
     assert invoke_at(b, 'set_admin', address(2)) == unit
     assert init(a, b) == unit
     let user = address(5)
@@ -118,10 +118,10 @@ test "local::balanced_1000000000" {
 // Largest equal reserves whose product fits in i128.
 test "local::balanced_13043817825332782212" {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let a = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 0)
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let a = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 0)
     assert invoke_at(a, 'set_admin', address(1)) == unit
-    let b = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
+    let b = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF", 0)
     assert invoke_at(b, 'set_admin', address(2)) == unit
     assert init(a, b) == unit
     let user = address(5)

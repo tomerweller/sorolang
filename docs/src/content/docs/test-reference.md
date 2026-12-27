@@ -28,7 +28,9 @@ Call test helpers directly. If the contract exports a method with the same name,
 
 | Expression | Meaning inside a test |
 | --- | --- |
-| `helper:address` | Deterministic contract address from a `u32` or a 32-byte hex string |
+| `helper:address` | Deterministic contract address from a `u32` (`address(2)`), or a validated Stellar account (`G…`) or contract (`C…`) StrKey (`address("…")`) |
+| `helper:account` | Deterministic Ed25519 account (`G…`) address from a `u32` |
+| `helper:muxed_address` | Muxed or unmuxed address from a validated `G…`, `C…`, `M…` or `W…` StrKey, or from an unmuxed address and a `u64` ID. `M…` requires protocol 23+ and `W…` (`MuxedContract`) requires protocol 30+. |
 | `self`, `unit`, `true`, `false` | Current contract, void and Boolean values |
 | `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128`, `5u256`, `-5i256` | Integer literals; use the exact argument type |
 | `'topic'`, `"text"`, `helper:hex` | Symbol, string and raw bytes |
@@ -159,11 +161,11 @@ test "rejects a Boolean response" {
 
 `helper:mock` queues an expected call. Calls to a given mock must match the queued order and arguments, including calls from a deployed dependency's constructor. A mismatch fails the test at the invocation even if `fails`, `try_call` or the contract catches the error. To test how a caller handles rejection, queue a matching call that returns an error.
 
-- `helper:init_at` selects an address and installs the contract under test there. `helper:target` changes the current target without installing code.
+- `helper:init_at` selects a contract (`C…`) address and installs the contract under test there. `helper:target` changes the current target without installing code. Contract-only helpers (`target`, `init_at`, `deploy`, `mock`, `adversary`, `invoke_at`, and interface `call`/`mock call`) reject account and muxed addresses.
 - `helper:deploy` compiles a dependency relative to the contract directory. Use `"self"` for another copy of the current WASM. If the contract exports `deploy`, call the test helper as `env::deploy`. [Deployment in contract code](/library/builtins/#invocations-and-lifecycle) uses `host::deploy` with an uploaded WASM hash.
 - `helper:invoke_at` calls a deployed contract without switching targets.
 - `helper:adversary` installs a dependency that returns unit without effects (`'noop'`), returns contract error 1 (`'reject'`), traps (`'trap'`) or returns false (`'malformed'`). Choose a response that violates your interface: false is valid for a Boolean result.
-- `helper:wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:asset` to create a Stellar asset contract from an XDR-encoded asset, optionally with issuer flags.
+- `helper:wasm_hash` uploads a compiled dependency to the test host and returns its hash. Use `helper:asset` to create a Stellar asset contract from an XDR-encoded asset or from a 1–12 character ASCII alphanumeric code and `G…` issuer StrKey (`asset("USDC", "G…", flags)`), optionally with issuer flags.
 
 ## Test-only fixtures
 

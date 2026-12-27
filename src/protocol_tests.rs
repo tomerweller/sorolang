@@ -590,3 +590,86 @@ fn unpack_requires_protocol_28() {
         assert!(imports(&wasm, protocol).contains(&"sparse_map_unpack_to_linear_memory"));
     }
 }
+
+#[test]
+fn strkey_builtins_follow_protocol_availability_and_preserve_address_strkey() {
+    let addr_only = "contract C {
+        pub view fn from_str(s: String) -> Address { return address(s) }
+        pub view fn from_bytes(b: Bytes) -> Address { return address(b) }
+        pub view fn to_str(a: Address) -> String { return strkey(a) }
+        pub view fn widen(a: Address) -> MuxedAddress { return muxed_address(a) }
+    }";
+    for protocol in [20, 28, 30] {
+        let wasm = compile(addr_only, protocol).unwrap();
+        let names = imports(&wasm, protocol);
+        assert!(
+            names.contains(&"strkey_to_address"),
+            "{protocol}: {names:?}"
+        );
+        assert!(
+            names.contains(&"address_to_strkey"),
+            "{protocol}: {names:?}"
+        );
+        assert!(
+            !names.contains(&"muxed_address_to_strkey"),
+            "{protocol}: {names:?}"
+        );
+        assert!(
+            !names.contains(&"strkey_to_muxed_address"),
+            "{protocol}: {names:?}"
+        );
+    }
+    let effects = crate::analyze(addr_only).unwrap();
+    assert!(effects.contains("from_str: trap:decode"), "{effects}");
+    assert!(effects.contains("from_bytes: trap:decode"), "{effects}");
+    assert!(effects.contains("to_str: \n"), "{effects}");
+    assert!(effects.contains("widen: \n"), "{effects}");
+
+    let muxed_parse = "contract C {
+        pub view fn from_str(s: String) -> MuxedAddress { return muxed_address(s) }
+        pub view fn from_bytes(b: Bytes) -> MuxedAddress { return muxed_address(b) }
+    }";
+    assert!(
+        compile(muxed_parse, 25)
+            .unwrap_err()
+            .contains("strkey_to_muxed_address unavailable")
+    );
+    for protocol in [26, 28, 30] {
+        let wasm = compile(muxed_parse, protocol).unwrap();
+        let names = imports(&wasm, protocol);
+        assert!(
+            names.contains(&"strkey_to_muxed_address"),
+            "{protocol}: {names:?}"
+        );
+    }
+    let muxed_effects = crate::analyze(muxed_parse).unwrap();
+    assert!(
+        muxed_effects.contains("from_str: trap:decode"),
+        "{muxed_effects}"
+    );
+    assert!(
+        muxed_effects.contains("from_bytes: trap:decode"),
+        "{muxed_effects}"
+    );
+
+    let muxed_strkey = "contract C {
+        pub view fn to_str(m: MuxedAddress) -> String { return strkey(m) }
+    }";
+    assert!(
+        compile(muxed_strkey, 25)
+            .unwrap_err()
+            .contains("muxed_address_to_strkey unavailable")
+    );
+    for protocol in [26, 28, 30] {
+        let wasm = compile(muxed_strkey, protocol).unwrap();
+        let names = imports(&wasm, protocol);
+        assert!(
+            names.contains(&"muxed_address_to_strkey"),
+            "{protocol}: {names:?}"
+        );
+        assert!(
+            !names.contains(&"address_to_strkey"),
+            "{protocol}: {names:?}"
+        );
+    }
+}

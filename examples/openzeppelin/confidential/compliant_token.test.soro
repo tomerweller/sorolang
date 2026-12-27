@@ -4,9 +4,9 @@ protocol 28
 
 test "examples/confidential/compliant-token::package::compliance::test::all_three_gates_pass_together" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(7), 'sac_passthrough': true], address(5)) == unit
@@ -17,9 +17,9 @@ test "examples/confidential/compliant-token::package::compliance::test::all_thre
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_advances_the_nonce" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -42,9 +42,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_freeze_check_precedes_registration_check" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -54,9 +54,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_negative_amount_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -69,9 +69,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_none_folds_commitments_and_moves_no_underlying" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -90,9 +90,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_replay_after_restoring_commitments_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -121,9 +121,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_some_transfers_exactly_the_seized_amount" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -142,9 +142,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_to_self_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -157,9 +157,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_unfrozen_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -174,9 +174,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_unregistered_auditor_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 7, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -190,9 +190,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::clawback_zero_amount_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -205,9 +205,9 @@ test "examples/confidential/compliant-token::package::compliance::test::clawback
 
 test "examples/confidential/compliant-token::package::compliance::test::compliance_hooks_allows_deposit_without_config" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -218,9 +218,9 @@ test "examples/confidential/compliant-token::package::compliance::test::complian
 
 test "examples/confidential/compliant-token::package::compliance::test::compliance_hooks_blocks_deposit_to_frozen_recipient" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -235,9 +235,9 @@ test "examples/confidential/compliant-token::package::compliance::test::complian
 
 test "examples/confidential/compliant-token::package::compliance::test::compliance_hooks_blocks_register_via_policy" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(8), 'sac_passthrough': false], address(5)) == unit
@@ -248,9 +248,9 @@ test "examples/confidential/compliant-token::package::compliance::test::complian
 
 test "examples/confidential/compliant-token::package::compliance::test::force_revoke_spender_folds_allowance_and_deletes_delegation" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -265,9 +265,9 @@ test "examples/confidential/compliant-token::package::compliance::test::force_re
 
 test "examples/confidential/compliant-token::package::compliance::test::force_revoke_spender_unfrozen_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -282,9 +282,9 @@ test "examples/confidential/compliant-token::package::compliance::test::force_re
 
 test "examples/confidential/compliant-token::package::compliance::test::force_revoke_unknown_delegation_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     store('Persistent', ['Account', address(7)], ['auditor_id': 0, 'receiving_commitment': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'spendable_commitment': hex("05e23821db6f42b9c35deaccd01b566deada5385ce171c5d580355149c49805c1ce968d3c97a6dfbe695e20b5a33969d675c38d38b53b7c77a850df205777747"), 'spending_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"), 'viewing_public_key': hex("00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000")])
@@ -297,9 +297,9 @@ test "examples/confidential/compliant-token::package::compliance::test::force_re
 
 test "examples/confidential/compliant-token::package::compliance::test::freeze_then_unfreeze_round_trip" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -315,9 +315,9 @@ test "examples/confidential/compliant-token::package::compliance::test::freeze_t
 
 test "examples/confidential/compliant-token::package::compliance::test::freeze_without_config_panics_not_configured" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert freeze(address(7), address(5)) fails 3600
@@ -325,9 +325,9 @@ test "examples/confidential/compliant-token::package::compliance::test::freeze_w
 
 test "examples/confidential/compliant-token::package::compliance::test::hooks_short_circuit_without_config" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert on_owner(address(7)) == unit
@@ -344,9 +344,9 @@ test "examples/confidential/compliant-token::package::compliance::test::hooks_sh
 
 test "examples/confidential/compliant-token::package::compliance::test::is_frozen_ignores_stale_flag_when_config_removed" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -361,9 +361,9 @@ test "examples/confidential/compliant-token::package::compliance::test::is_froze
 
 test "examples/confidential/compliant-token::package::compliance::test::on_deposit_rejects_policy_denied_from" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(9), 'sac_passthrough': false], address(5)) == unit
@@ -374,9 +374,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_depos
 
 test "examples/confidential/compliant-token::package::compliance::test::on_deposit_rejects_policy_denied_to" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(9), 'sac_passthrough': false], address(5)) == unit
@@ -388,9 +388,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_depos
 
 test "examples/confidential/compliant-token::package::compliance::test::on_merge_panics_when_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -402,9 +402,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_merge
 
 test "examples/confidential/compliant-token::package::compliance::test::on_register_skips_freeze_check" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -416,9 +416,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_regis
 
 test "examples/confidential/compliant-token::package::compliance::test::on_revoke_spender_allows_policy_denied_spender" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(9), 'sac_passthrough': false], address(5)) == unit
@@ -429,9 +429,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_revok
 
 test "examples/confidential/compliant-token::package::compliance::test::on_revoke_spender_panics_when_account_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -443,9 +443,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_revok
 
 test "examples/confidential/compliant-token::package::compliance::test::on_revoke_spender_when_spender_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -457,9 +457,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_revok
 
 test "examples/confidential/compliant-token::package::compliance::test::on_set_spender_panics_when_account_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -471,9 +471,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_set_s
 
 test "examples/confidential/compliant-token::package::compliance::test::on_set_spender_rejects_policy_denied_spender" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(9), 'sac_passthrough': false], address(5)) == unit
@@ -485,9 +485,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_set_s
 
 test "examples/confidential/compliant-token::package::compliance::test::on_set_spender_when_spender_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -499,9 +499,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_set_s
 
 test "examples/confidential/compliant-token::package::compliance::test::on_spender_transfer_rejects_policy_denied_spender" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(10), 'sac_passthrough': false], address(5)) == unit
@@ -514,9 +514,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_spend
 
 test "examples/confidential/compliant-token::package::compliance::test::on_spender_transfer_when_spender_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -528,9 +528,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_spend
 
 test "examples/confidential/compliant-token::package::compliance::test::on_spender_transfer_when_spender_sac_unauthorized" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert invoke_at(token_1, 'set_authorized', address(9), false) == unit
@@ -542,9 +542,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_spend
 
 test "examples/confidential/compliant-token::package::compliance::test::on_transfer_panics_when_recipient_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -556,9 +556,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_trans
 
 test "examples/confidential/compliant-token::package::compliance::test::on_transfer_panics_when_sender_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -570,9 +570,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_trans
 
 test "examples/confidential/compliant-token::package::compliance::test::on_withdraw_panics_when_recipient_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -584,9 +584,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_withd
 
 test "examples/confidential/compliant-token::package::compliance::test::on_withdraw_panics_when_sender_frozen" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -598,9 +598,9 @@ test "examples/confidential/compliant-token::package::compliance::test::on_withd
 
 test "examples/confidential/compliant-token::package::compliance::test::panics_when_policy_denies" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(7), 'sac_passthrough': false], address(5)) == unit
@@ -611,9 +611,9 @@ test "examples/confidential/compliant-token::package::compliance::test::panics_w
 
 test "examples/confidential/compliant-token::package::compliance::test::panics_when_sac_unauthorized" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert invoke_at(token_1, 'set_authorized', address(7), false) == unit
@@ -625,9 +625,9 @@ test "examples/confidential/compliant-token::package::compliance::test::panics_w
 
 test "examples/confidential/compliant-token::package::compliance::test::passes_when_sac_authorized" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': true], address(5)) == unit
@@ -637,9 +637,9 @@ test "examples/confidential/compliant-token::package::compliance::test::passes_w
 
 test "examples/confidential/compliant-token::package::compliance::test::passes_with_allowing_policy" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(7), 'sac_passthrough': false], address(5)) == unit
@@ -650,9 +650,9 @@ test "examples/confidential/compliant-token::package::compliance::test::passes_w
 
 test "examples/confidential/compliant-token::package::compliance::test::rotating_policy_to_none_skips_policy_gate" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(7), 'sac_passthrough': false], address(5)) == unit
@@ -664,9 +664,9 @@ test "examples/confidential/compliant-token::package::compliance::test::rotating
 
 test "examples/confidential/compliant-token::package::compliance::test::sac_passthrough_disabled_skips_sac_call" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert invoke_at(token_1, 'set_authorized', address(7), false) == unit
@@ -678,9 +678,9 @@ test "examples/confidential/compliant-token::package::compliance::test::sac_pass
 
 test "examples/confidential/compliant-token::package::compliance::test::set_compliance_config_overwrites_atomically" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': address(7), 'sac_passthrough': false], address(5)) == unit
@@ -692,9 +692,9 @@ test "examples/confidential/compliant-token::package::compliance::test::set_comp
 
 test "examples/confidential/compliant-token::package::compliance::test::storage_keys_isolated_from_token_keys" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -703,9 +703,9 @@ test "examples/confidential/compliant-token::package::compliance::test::storage_
 
 test "examples/confidential/compliant-token::package::compliance::test::trait_freeze_then_unfreeze_via_client" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': false], address(5)) == unit
@@ -721,9 +721,9 @@ test "examples/confidential/compliant-token::package::compliance::test::trait_fr
 
 test "examples/confidential/compliant-token::package::compliance::test::trait_freeze_without_config_reverts" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert freeze(address(7), address(5)) fails 3600
@@ -731,9 +731,9 @@ test "examples/confidential/compliant-token::package::compliance::test::trait_fr
 
 test "examples/confidential/compliant-token::package::compliance::test::trait_is_frozen_returns_false_without_config" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert is_frozen(address(7)) == false
@@ -742,9 +742,9 @@ test "examples/confidential/compliant-token::package::compliance::test::trait_is
 
 test "examples/confidential/compliant-token::package::compliance::test::trait_set_compliance_config_writes_and_reads_back" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert set_compliance_config(['policy': unit, 'sac_passthrough': true], address(5)) == unit
@@ -754,9 +754,9 @@ test "examples/confidential/compliant-token::package::compliance::test::trait_se
 
 test "examples/confidential/compliant-token::package::compliance::test::unfreeze_without_config_panics_not_configured" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(token_1, address(3), address(4)) == unit
     assert unfreeze(address(7), address(5)) fails 3600
@@ -764,18 +764,18 @@ test "examples/confidential/compliant-token::package::compliance::test::unfreeze
 
 test "examples/confidential/compliant-token::package::test::address_to_field_matches_testdata_vectors" with bare {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
-    assert address_field(xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000000")) == hex("1d3b0901201ea22ad61ed4600b49dee57bb73369bf07bdeab17cbf0e54debd4f")
-    assert deploy(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"), "self") == unit
-    assert invoke_at(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"), 'address_field', address(0)) == hex("1997b0390a25f684e91575771f4c3ca72ac8f20f45a462838ea918bbe8c4e19c")
+    assert address_field(address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF")) == hex("1d3b0901201ea22ad61ed4600b49dee57bb73369bf07bdeab17cbf0e54debd4f")
+    assert deploy(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"), "self") == unit
+    assert invoke_at(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"), 'address_field', address(0)) == hex("1997b0390a25f684e91575771f4c3ca72ac8f20f45a462838ea918bbe8c4e19c")
 }
 
 test "examples/confidential/compliant-token::package::test::auditor_key_rotation_rescopes_the_escrowed_allowance_opening" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -803,9 +803,9 @@ test "examples/confidential/compliant-token::package::test::auditor_key_rotation
 
 test "examples/confidential/compliant-token::package::test::confidential_balance_unknown_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert confidential_balance(address(7)) fails 3501
@@ -813,9 +813,9 @@ test "examples/confidential/compliant-token::package::test::confidential_balance
 
 test "examples/confidential/compliant-token::package::test::confidential_transfer_from_emits_new_salt_as_channel_nonce" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -840,9 +840,9 @@ test "examples/confidential/compliant-token::package::test::confidential_transfe
 
 test "examples/confidential/compliant-token::package::test::confidential_transfer_from_expired_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -863,9 +863,9 @@ test "examples/confidential/compliant-token::package::test::confidential_transfe
 
 test "examples/confidential/compliant-token::package::test::confidential_transfer_from_no_delegation_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -882,9 +882,9 @@ test "examples/confidential/compliant-token::package::test::confidential_transfe
 
 test "examples/confidential/compliant-token::package::test::confidential_transfer_from_updates_delegation_and_recipient" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -909,9 +909,9 @@ test "examples/confidential/compliant-token::package::test::confidential_transfe
 
 test "examples/confidential/compliant-token::package::test::confidential_transfer_updates_both_sides" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -935,9 +935,9 @@ test "examples/confidential/compliant-token::package::test::confidential_transfe
 
 test "examples/confidential/compliant-token::package::test::deposit_credits_receiving_balance" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -952,9 +952,9 @@ test "examples/confidential/compliant-token::package::test::deposit_credits_rece
 
 test "examples/confidential/compliant-token::package::test::deposit_negative_amount_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -965,9 +965,9 @@ test "examples/confidential/compliant-token::package::test::deposit_negative_amo
 
 test "examples/confidential/compliant-token::package::test::deposit_to_unregistered_recipient_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert invoke_at(token_1, 'mint', address(7), 10i128) == unit
@@ -977,9 +977,9 @@ test "examples/confidential/compliant-token::package::test::deposit_to_unregiste
 
 test "examples/confidential/compliant-token::package::test::deposit_zero_amount_is_ok" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -993,9 +993,9 @@ test "examples/confidential/compliant-token::package::test::deposit_zero_amount_
 
 test "examples/confidential/compliant-token::package::test::get_spender_delegation_unknown_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert get_spender_delegation(address(7), address(8)) fails 3504
@@ -1003,9 +1003,9 @@ test "examples/confidential/compliant-token::package::test::get_spender_delegati
 
 test "examples/confidential/compliant-token::package::test::is_spender_returns_false_for_missing_and_expired" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert is_spender(address(7), address(8)) == false
@@ -1026,9 +1026,9 @@ test "examples/confidential/compliant-token::package::test::is_spender_returns_f
 
 test "examples/confidential/compliant-token::package::test::merge_folds_receiving_into_spendable" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1045,9 +1045,9 @@ test "examples/confidential/compliant-token::package::test::merge_folds_receivin
 
 test "examples/confidential/compliant-token::package::test::merge_unknown_account_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert merge(address(7)) fails 3501
@@ -1055,9 +1055,9 @@ test "examples/confidential/compliant-token::package::test::merge_unknown_accoun
 
 test "examples/confidential/compliant-token::package::test::register_invalid_proof_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1067,9 +1067,9 @@ test "examples/confidential/compliant-token::package::test::register_invalid_pro
 
 test "examples/confidential/compliant-token::package::test::register_non_canonical_point_coord_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1078,9 +1078,9 @@ test "examples/confidential/compliant-token::package::test::register_non_canonic
 
 test "examples/confidential/compliant-token::package::test::register_replayed_proof_bound_to_other_account_is_rejected" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1093,9 +1093,9 @@ test "examples/confidential/compliant-token::package::test::register_replayed_pr
 
 test "examples/confidential/compliant-token::package::test::register_stores_account_with_identity_balances" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1106,9 +1106,9 @@ test "examples/confidential/compliant-token::package::test::register_stores_acco
 
 test "examples/confidential/compliant-token::package::test::register_twice_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1121,9 +1121,9 @@ test "examples/confidential/compliant-token::package::test::register_twice_panic
 
 test "examples/confidential/compliant-token::package::test::register_unknown_auditor_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [999], error(3301))
@@ -1132,9 +1132,9 @@ test "examples/confidential/compliant-token::package::test::register_unknown_aud
 
 test "examples/confidential/compliant-token::package::test::register_wrong_type_payload_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert register(address(7), 1, hex("000000030000002a")) fails 3507
@@ -1142,9 +1142,9 @@ test "examples/confidential/compliant-token::package::test::register_wrong_type_
 
 test "examples/confidential/compliant-token::package::test::revoke_spender_after_expiry_folds_allowance" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1167,9 +1167,9 @@ test "examples/confidential/compliant-token::package::test::revoke_spender_after
 
 test "examples/confidential/compliant-token::package::test::revoke_spender_deletes_delegation" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1188,9 +1188,9 @@ test "examples/confidential/compliant-token::package::test::revoke_spender_delet
 
 test "examples/confidential/compliant-token::package::test::revoke_spender_folds_allowance_into_spendable" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1211,9 +1211,9 @@ test "examples/confidential/compliant-token::package::test::revoke_spender_folds
 
 test "examples/confidential/compliant-token::package::test::revoke_unknown_spender_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1224,7 +1224,7 @@ test "examples/confidential/compliant-token::package::test::revoke_unknown_spend
 
 test "examples/confidential/compliant-token::package::test::set_address_as_field_element_emits_event" with bare {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert set_address_as_field_element() == unit
     assert events == [[self, ['address_as_field_set'], ['address_as_field': hex("2cfd695f63b870cc63667058cd475b7c0baafb20393b0bd00fc49e07dc48e7d8")]]]
@@ -1232,9 +1232,9 @@ test "examples/confidential/compliant-token::package::test::set_address_as_field
 
 test "examples/confidential/compliant-token::package::test::set_address_as_field_element_twice_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert set_address_as_field_element() fails 3512
@@ -1242,7 +1242,7 @@ test "examples/confidential/compliant-token::package::test::set_address_as_field
 
 test "examples/confidential/compliant-token::package::test::set_auditor_emits_event" with bare {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert set_auditor(address(2)) == unit
     assert events == [[self, ['auditor_set'], ['auditor': address(2)]]]
@@ -1250,9 +1250,9 @@ test "examples/confidential/compliant-token::package::test::set_auditor_emits_ev
 
 test "examples/confidential/compliant-token::package::test::set_spender_stores_delegation" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1270,9 +1270,9 @@ test "examples/confidential/compliant-token::package::test::set_spender_stores_d
 
 test "examples/confidential/compliant-token::package::test::set_spender_twice_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1291,7 +1291,7 @@ test "examples/confidential/compliant-token::package::test::set_spender_twice_pa
 
 test "examples/confidential/compliant-token::package::test::set_underlying_asset_emits_event" with bare {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert set_underlying_asset(address(2)) == unit
     assert events == [[self, ['underlying_asset_set'], ['underlying_asset': address(2)]]]
@@ -1299,9 +1299,9 @@ test "examples/confidential/compliant-token::package::test::set_underlying_asset
 
 test "examples/confidential/compliant-token::package::test::set_underlying_asset_twice_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert set_underlying_asset(address(7)) fails 3513
@@ -1309,7 +1309,7 @@ test "examples/confidential/compliant-token::package::test::set_underlying_asset
 
 test "examples/confidential/compliant-token::package::test::set_verifier_emits_event" with bare {
     mock auth
-    target(address("54ca65a58200bfffb708756d19fd134e1677063f85bb87e0c7a54abb480d375c"))
+    target(address("CBKMUZNFQIAL775XBB2W2GP5CNHBM5YGH6C3XB7AY6SUVO2IBU3VYK2V"))
     assert init() == unit
     assert set_verifier(address(2)) == unit
     assert events == [[self, ['verifier_set'], ['verifier': address(2)]]]
@@ -1317,9 +1317,9 @@ test "examples/confidential/compliant-token::package::test::set_verifier_emits_e
 
 test "examples/confidential/compliant-token::package::test::withdraw_from_unknown_account_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     assert withdraw(address(7), address(8), 1i128, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000060000000f00000007625f74696c6465000000000d0000002000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0000000f0000000d625f74696c64655f6175645f730000000000000d0000002000cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0000000f0000000b635f7370656e645f6e6577000000000d0000004000000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c0000000f00000009725f655f706f696e740000000000000d0000004000000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c0000000f0000000d725f74696c64655f6175645f730000000000000d0000002000dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0000000f000000057369676d610000000000000d0000002000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0000000f0000000570726f6f660000000000000d00000000")) fails 3501
@@ -1327,9 +1327,9 @@ test "examples/confidential/compliant-token::package::test::withdraw_from_unknow
 
 test "examples/confidential/compliant-token::package::test::withdraw_negative_amount_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1340,9 +1340,9 @@ test "examples/confidential/compliant-token::package::test::withdraw_negative_am
 
 test "examples/confidential/compliant-token::package::test::withdraw_non_canonical_scalar_panics" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1354,9 +1354,9 @@ test "examples/confidential/compliant-token::package::test::withdraw_non_canonic
 
 test "examples/confidential/compliant-token::package::test::withdraw_transfers_tokens_and_updates_spendable" with host {
     mock auth
-    target(address("facd71593a1ade7b222082db614868109345dcb4f2d3504893f28c533905872f"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000003"), 2)
-    assert token_1 == address("692c360a04a982db02db346a106cbf008ad9e058c384bdaaf77bc0c48799b3a4")
+    target(address("CD5M24KZHINN46ZCECBNWYKINAIJGRO4WTZNGUCISPZIYUZZAWDS6H7Y"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGO6V", 2)
+    assert token_1 == address("CBUSYNQKASUYFWYC3M2GUEDMX4AIVWPALDBYJPNK6554BREHTGZ2IUNF")
     assert invoke_at(token_1, 'set_admin', address(2)) == unit
     assert init(token_1, address(1), address(4)) == unit
     mock(address(4), 'get_key', [1], hex("00000000000000000000000000000000000000000000000000000000000000010000000000000002cf135e7506a45d632d270d45f1181294833fc48d823f272c"))
@@ -1377,9 +1377,9 @@ test "examples/confidential/compliant-token::package::test::withdraw_transfers_t
 
 test "examples/confidential/compliant-token::test::caller_without_a_role_is_rejected" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1402,9 +1402,9 @@ test "examples/confidential/compliant-token::test::caller_without_a_role_is_reje
 
 test "examples/confidential/compliant-token::test::clawback_holder_cannot_freeze" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1418,9 +1418,9 @@ test "examples/confidential/compliant-token::test::clawback_holder_cannot_freeze
 
 test "examples/confidential/compliant-token::test::clawback_nonce_advances_per_seizure" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1456,9 +1456,9 @@ test "examples/confidential/compliant-token::test::clawback_nonce_advances_per_s
 
 test "examples/confidential/compliant-token::test::clawback_on_unfrozen_account_fails" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1480,9 +1480,9 @@ test "examples/confidential/compliant-token::test::clawback_on_unfrozen_account_
 
 test "examples/confidential/compliant-token::test::clawback_to_the_token_address_fails" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1506,9 +1506,9 @@ test "examples/confidential/compliant-token::test::clawback_to_the_token_address
 
 test "examples/confidential/compliant-token::test::disallowed_account_cannot_receive" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1539,9 +1539,9 @@ test "examples/confidential/compliant-token::test::disallowed_account_cannot_rec
 
 test "examples/confidential/compliant-token::test::disallowed_account_cannot_send" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1571,9 +1571,9 @@ test "examples/confidential/compliant-token::test::disallowed_account_cannot_sen
 
 test "examples/confidential/compliant-token::test::force_revoke_spender_folds_the_allowance_into_spendable" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1606,9 +1606,9 @@ test "examples/confidential/compliant-token::test::force_revoke_spender_folds_th
 
 test "examples/confidential/compliant-token::test::freezer_cannot_clawback" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1632,9 +1632,9 @@ test "examples/confidential/compliant-token::test::freezer_cannot_clawback" {
 
 test "examples/confidential/compliant-token::test::freezer_cannot_set_compliance_config" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1648,9 +1648,9 @@ test "examples/confidential/compliant-token::test::freezer_cannot_set_compliance
 
 test "examples/confidential/compliant-token::test::frozen_account_cannot_deposit" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1671,9 +1671,9 @@ test "examples/confidential/compliant-token::test::frozen_account_cannot_deposit
 
 test "examples/confidential/compliant-token::test::frozen_account_cannot_transfer" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1700,9 +1700,9 @@ test "examples/confidential/compliant-token::test::frozen_account_cannot_transfe
 
 test "examples/confidential/compliant-token::test::frozen_account_cannot_withdraw" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1726,9 +1726,9 @@ test "examples/confidential/compliant-token::test::frozen_account_cannot_withdra
 
 test "examples/confidential/compliant-token::test::listed_account_registers" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1746,9 +1746,9 @@ test "examples/confidential/compliant-token::test::listed_account_registers" {
 
 test "examples/confidential/compliant-token::test::one_allowlist_gates_two_tokens" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1757,40 +1757,40 @@ test "examples/confidential/compliant-token::test::one_allowlist_gates_two_token
     assert events == [[self, ['role_granted', 'config_manager', address(8)], ['caller': address(6)]]]
     assert grant_role(address(9), 'clawback', address(6)) == unit
     assert events == [[self, ['role_granted', 'clawback', address(9)], ['caller': address(6)]]]
-    assert deploy(address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), "compliant_token.soro", address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
-    assert invoke_at(address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), 'grant_role', address(7), 'freezer', address(6)) == unit
-    assert events == [[address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), ['role_granted', 'freezer', address(7)], ['caller': address(6)]]]
-    assert invoke_at(address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), 'grant_role', address(8), 'config_manager', address(6)) == unit
-    assert events == [[address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), ['role_granted', 'config_manager', address(8)], ['caller': address(6)]]]
-    assert invoke_at(address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), 'grant_role', address(9), 'clawback', address(6)) == unit
-    assert events == [[address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), ['role_granted', 'clawback', address(9)], ['caller': address(6)]]]
+    assert deploy(address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), "compliant_token.soro", address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
+    assert invoke_at(address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), 'grant_role', address(7), 'freezer', address(6)) == unit
+    assert events == [[address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), ['role_granted', 'freezer', address(7)], ['caller': address(6)]]]
+    assert invoke_at(address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), 'grant_role', address(8), 'config_manager', address(6)) == unit
+    assert events == [[address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), ['role_granted', 'config_manager', address(8)], ['caller': address(6)]]]
+    assert invoke_at(address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), 'grant_role', address(9), 'clawback', address(6)) == unit
+    assert events == [[address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), ['role_granted', 'clawback', address(9)], ['caller': address(6)]]]
     mock(address(10), 'is_authorized', [address(13), self], true)
     mock(address(4), 'get_key', [0], hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
     mock(address(3), 'verify_proof', [0, hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d1b5d04e0bf2cb880fec5474ae205d8cf2f45da4da074ac8ba2069fd7e26f1f55007300ffb4d11e144fa6a130b49312225670794cc9a1a96c0732c1e22ef3db9f"), hex("")], true)
     assert register(address(13), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
-    mock(address(10), 'is_authorized', [address(13), address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236")], true)
+    mock(address(10), 'is_authorized', [address(13), address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55")], true)
     mock(address(4), 'get_key', [0], hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
     mock(address(3), 'verify_proof', [0, hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d245460e590392975b5147e6aaf8631219b716cf374a0f259e5adf4aca2af846d007300ffb4d11e144fa6a130b49312225670794cc9a1a96c0732c1e22ef3db9f"), hex("")], true)
-    assert invoke_at(address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), 'register', address(13), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
+    assert invoke_at(address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), 'register', address(13), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
     mock(address(10), 'is_authorized', [address(14), self], false)
     assert register(address(14), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) fails 3602
-    mock(address(10), 'is_authorized', [address(14), address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236")], false)
-    assert invoke_at(address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), 'register', address(14), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) fails 3602
+    mock(address(10), 'is_authorized', [address(14), address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55")], false)
+    assert invoke_at(address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), 'register', address(14), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) fails 3602
     mock(address(10), 'is_authorized', [address(14), self], true)
     mock(address(4), 'get_key', [0], hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
     mock(address(3), 'verify_proof', [0, hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d1b5d04e0bf2cb880fec5474ae205d8cf2f45da4da074ac8ba2069fd7e26f1f550c7ac34728dbd956a933b06501be505f9c294ad3b57a6438ea3ddc03530f9eec"), hex("")], true)
     assert register(address(14), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
-    mock(address(10), 'is_authorized', [address(14), address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236")], true)
+    mock(address(10), 'is_authorized', [address(14), address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55")], true)
     mock(address(4), 'get_key', [0], hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))
     mock(address(3), 'verify_proof', [0, hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d245460e590392975b5147e6aaf8631219b716cf374a0f259e5adf4aca2af846d0c7ac34728dbd956a933b06501be505f9c294ad3b57a6438ea3ddc03530f9eec"), hex("")], true)
-    assert invoke_at(address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"), 'register', address(14), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
+    assert invoke_at(address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"), 'register', address(14), 0, hex("0000001100000001000000020000000f000000077061796c6f6164000000001100000001000000020000000f0000000370766b000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f00000001790000000000000d00000040083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d0000000f0000000570726f6f660000000000000d00000000")) == unit
 }
 
 test "examples/confidential/compliant-token::test::policy_none_disables_the_policy_gate" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1808,9 +1808,9 @@ test "examples/confidential/compliant-token::test::policy_none_disables_the_poli
 
 test "examples/confidential/compliant-token::test::revoke_spender_succeeds_after_spender_is_denied" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1846,9 +1846,9 @@ test "examples/confidential/compliant-token::test::revoke_spender_succeeds_after
 
 test "examples/confidential/compliant-token::test::sac_deauthorized_account_is_blocked" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': true]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1874,9 +1874,9 @@ test "examples/confidential/compliant-token::test::sac_deauthorized_account_is_b
 
 test "examples/confidential/compliant-token::test::set_compliance_config_replaces_the_policy" {
     mock auth
-    target(address("e0b80120c7613964879264622a827c2bbfd7dac93ab25295db4565c8bc010236"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDQLQAJAY5QTSZEHSJSGEKUCPQV37V62ZE5LEUUV3NCWLSF4AEBDMP55"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1898,9 +1898,9 @@ test "examples/confidential/compliant-token::test::set_compliance_config_replace
 
 test "examples/confidential/compliant-token::test::set_spender_to_denied_spender_fails" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1931,9 +1931,9 @@ test "examples/confidential/compliant-token::test::set_spender_to_denied_spender
 
 test "examples/confidential/compliant-token::test::unfreeze_restores_a_frozen_account" {
     mock auth
-    target(address("79dfcd8a96da17a5313b4514b240b3f58609a8746c7397cc6e53081b308be406"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CB457TMKS3NBPJJRHNCRJMSAWP2YMCNIORWHHF6MNZJQQGZQRPSANQSE"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -1972,9 +1972,9 @@ test "examples/confidential/compliant-token::test::unfreeze_restores_a_frozen_ac
 
 test "examples/confidential/compliant-token::test::unlisted_account_cannot_register" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': address(10), 'sac_passthrough': false]) == unit
     assert grant_role(address(7), 'freezer', address(6)) == unit
@@ -2026,9 +2026,9 @@ fixture bare {
 
 test "local::deposits commit to every byte of the amount" {
     mock auth
-    target(address("c63f6a915dcf9d488ccef36b2a20d0c4aff5e45be35582dc7bddd7c57a3a6dae"))
-    let token_1 = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000002"), 2)
-    assert token_1 == address("48f1b6b8bc0d60f7140dd49b6120fbaf3cdbab2adaeea631313d9f0bae9532f1")
+    target(address("CDDD62URLXHZ2SEMZ3ZWWKRA2DCK75PELPRVLAW4PPO5PRL2HJW25HLF"))
+    let token_1 = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEGWF", 2)
+    assert token_1 == address("CBEPDNVYXQGWB5YUBXKJWYJA7OXTZW5LFLNO5JRRGE6Z6C5OSUZPCCEL")
     assert invoke_at(token_1, 'set_admin', address(1)) == unit
     assert init(address(6), token_1, address(3), address(4), ['policy': unit, 'sac_passthrough': false]) == unit
     mock(address(4), 'get_key', [0], hex("083e7911d835097629f0067531fc15cafd79a89beecb39903f69572c636f4a5a1a7f5efaad7f315c25a918f30cc8d7333fccab7ad7c90f14de81bcc528f9935d"))

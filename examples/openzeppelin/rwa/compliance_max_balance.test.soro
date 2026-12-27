@@ -10,7 +10,7 @@ test "examples/rwa/compliance-max-balance::test::batch_preset_id_balances_reject
 
 test "examples/rwa/compliance-max-balance::test::cap_applies_to_identity_aggregate" {
     mock auth
-    target(address("bd892df8929d9c9612c3b74b63d537725506f87546b03be2acb5e864052c7c0b"))
+    target(address("CC6YSLPYSKOZZFQSYO3UWY6VG5ZFKBXYOVDLAO7CVS26QZAFFR6AWO5K"))
     assert init(address(1), address(2)) == unit
     assert set_compliance_address(address(4), address(3), address(1)) == unit
     assert set_identity_registry_storage(address(4), address(9), address(2)) == unit
@@ -41,7 +41,7 @@ test "examples/rwa/compliance-max-balance::test::name_returns_module_identifier"
 
 test "examples/rwa/compliance-max-balance::test::on_created_and_on_destroyed_track_aggregate_supply" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     assert init(address(1), address(2)) == unit
     assert set_compliance_address(address(6), address(3), address(1)) == unit
     assert set_identity_registry_storage(address(6), address(8), address(2)) == unit

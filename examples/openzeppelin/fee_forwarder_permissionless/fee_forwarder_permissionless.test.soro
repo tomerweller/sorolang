@@ -4,7 +4,7 @@ protocol 28
 
 test "examples/fee-forwarder-permissionless::test::forward_basic" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init() == unit
     mock(address(4), 'approve', [address(1), self, 150000i128, 0], unit)
     mock(address(4), 'transfer_from', [self, address(1), self, 150000i128], unit)
@@ -16,7 +16,7 @@ test "examples/fee-forwarder-permissionless::test::forward_basic" {
 
 test "examples/fee-forwarder-permissionless::test::forward_two_subinvokes" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init() == unit
     mock(address(4), 'approve', [address(1), self, 150000i128, 0], unit)
     mock(address(4), 'transfer_from', [self, address(1), self, 150000i128], unit)

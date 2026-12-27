@@ -4,7 +4,7 @@ protocol 28
 
 test "examples/rwa/identity::test::add_claim_by_non_owner_panics" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1)) == unit
     deploy(address(2), "../../../tests/fixtures/approving_account.soro")
     auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000200000000000000010060503f00000001000000000000000113731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f000000096164645f636c61696d0000000000000600000003000000010000000300000001000000120000000100000000000000000000000000000000000000000000000000000000000000040000000d00000004010203040000000d00000004050607080000000e0000001368747470733a2f2f6578616d706c652e636f6d0000000000"))
@@ -14,7 +14,7 @@ test "examples/rwa/identity::test::add_claim_by_non_owner_panics" {
 
 test "examples/rwa/identity::test::add_claim_by_owner_works" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1)) == unit
     mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
     assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
@@ -23,7 +23,7 @@ test "examples/rwa/identity::test::add_claim_by_owner_works" {
 
 test "examples/rwa/identity::test::add_claim_invalid_issuer_panics" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1)) == unit
     mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], error(341))
     assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") fails 341
@@ -31,7 +31,7 @@ test "examples/rwa/identity::test::add_claim_invalid_issuer_panics" {
 
 test "examples/rwa/identity::test::get_claim_ids_by_topic_works" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1)) == unit
     mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
     assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
@@ -41,7 +41,7 @@ test "examples/rwa/identity::test::get_claim_ids_by_topic_works" {
 
 test "examples/rwa/identity::test::get_claim_works" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1)) == unit
     mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
     assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
@@ -50,14 +50,14 @@ test "examples/rwa/identity::test::get_claim_works" {
 
 test "examples/rwa/identity::test::get_nonexistent_claim_panics" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1)) == unit
     assert get_claim(hex("0000000000000000000000000000000000000000000000000000000000000000")) fails 340
 }
 
 test "examples/rwa/identity::test::remove_claim_by_non_owner_panics" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1)) == unit
     mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
     assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")
@@ -69,7 +69,7 @@ test "examples/rwa/identity::test::remove_claim_by_non_owner_panics" {
 
 test "examples/rwa/identity::test::remove_claim_by_owner_works" {
     mock auth
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     assert init(address(1)) == unit
     mock(address(4), 'is_claim_valid', [self, 1, 1, hex("01020304"), hex("05060708")], unit)
     assert add_claim(1, 1, address(4), hex("01020304"), hex("05060708"), "https://example.com") == hex("020d9f4b2e8bf36744d152777b70670f60cf39901b22ebd4f0c38e5a743eca57")

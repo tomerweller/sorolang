@@ -6,9 +6,9 @@ use sha2::{Digest, Sha256};
 use soro::harness::{
     Call, CallMode, Code, Entries, Entry, Inputs, Nested, Program, RawLedger, Storage, Stored,
     Test, XDR_LIMITS, address, callback_resources, compile_contract, contract, default_contract_id,
-    default_deployer, default_preimage, err, frame_identity, hex, instance_key,
-    invocation_costs as costs, nested, nested_observed, object, read_suite, snapshot, symbol,
-    values, vector, xdr,
+    default_deployer, default_preimage, err, format_scval, format_scvals, frame_identity, hex,
+    instance_key, invocation_costs as costs, nested, nested_observed, object, read_suite, snapshot,
+    symbol, values, vector, xdr,
 };
 #[cfg(test)]
 use soro_compiler::{
@@ -884,16 +884,20 @@ fn protocol_replay_wasms() {
 fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_call_state(case, name, i, x, y);
     assert_eq!(
-        x.outcome, y.outcome,
-        "{case} {name} #{i} {} {:?}",
-        x.name, x.args
+        x.outcome,
+        y.outcome,
+        "{case} {name} #{i} {} {}: {} vs {}",
+        x.name,
+        format_scvals(&x.args),
+        format_scval(&x.outcome),
+        format_scval(&y.outcome)
     );
 }
 
 #[cfg(test)]
 fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
-    assert_eq!(x.id, y.id, "{case} {name} #{i} target");
+    assert_eq!(x.id, y.id, "{case} {name} #{i} target {} vs {}", x.id, y.id);
     assert_eq!(
         x.inputs.auth_mode, y.inputs.auth_mode,
         "{case} {name} #{i} auth mode"
@@ -907,11 +911,26 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
     assert_eq!(x.code, y.code, "{case} {name} #{i} post-code");
     assert_eq!(x.ledger, y.ledger);
-    assert_eq!(x.events, y.events, "{case} {name} #{i} {}", x.name);
+    assert_eq!(
+        x.events,
+        y.events,
+        "{case} {name} #{i} {}: {} vs {}",
+        x.name,
+        format_scvals(&x.events),
+        format_scvals(&y.events)
+    );
     assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
     assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
     assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
-    assert_eq!((&x.name, &x.args), (&y.name, &y.args), "{case} {name} #{i}");
+    assert_eq!(
+        (&x.name, &x.args),
+        (&y.name, &y.args),
+        "{case} {name} #{i}: {} {} vs {} {}",
+        x.name,
+        format_scvals(&x.args),
+        y.name,
+        format_scvals(&y.args)
+    );
 }
 
 #[cfg(test)]

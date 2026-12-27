@@ -375,12 +375,18 @@ impl Journal {
             writeln!(file).unwrap();
             self.sequence += 1;
         } else if let Record::Call(row) = record {
+            let target = hex(&row.soro.inputs.target)
+                .ok()
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+                .map(|bytes| contract(bytes).to_string())
+                .unwrap_or_else(|| row.soro.inputs.target.clone());
             println!(
-                "{} · {} #{} {} ({:?}): {} / {} CPU",
+                "{} · {} #{} {}@{} ({:?}): {} / {} CPU",
                 row.case,
                 row.scenario,
                 row.ordinal,
                 row.method,
+                target,
                 row.disposition,
                 row.costs.soro[0],
                 row.costs.sdk[0]

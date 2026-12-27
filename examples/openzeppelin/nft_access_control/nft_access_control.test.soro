@@ -4,7 +4,7 @@ protocol 28
 
 test "examples/nft-access-control::test::admin_can_call_admin_restricted_function" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d27110000001961646d696e5f726573747269637465645f66756e6374696f6e0000000000000000000000"))
@@ -13,7 +13,7 @@ test "examples/nft-access-control::test::admin_can_call_admin_restricted_functio
 
 test "examples/nft-access-control::test::admin_transfer_works" {
     mock auth
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
     auth_entries(hex("0000000100000001000000000000000000000000000000000000000000000000000000000000000100000000000000010060503f000000010000000000000001628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711000000137472616e736665725f61646d696e5f726f6c6500000000020000001200000001000000000000000000000000000000000000000000000000000000000000000300000003000003e800000000"))
@@ -285,7 +285,7 @@ test "examples/nft-access-control::test::minters_can_mint" {
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_call_admin_restricted_function" {
-    target(address("13731514dea3a91781adeba2075794a8fa060c6dec9b07a6c4bf627fd32bdf1f"))
+    target(address("CAJXGFIU32R2SF4BVXV2EB2XSSUPUBQMNXWJWB5GYS7WE76TFPPR7Q7P"))
     mock auth
     assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
     deploy(address(2), "../../../tests/fixtures/approving_account.soro")
@@ -295,7 +295,7 @@ test "examples/nft-access-control::test::non_admin_cannot_call_admin_restricted_
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_cancel_transfer_admin_role" {
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     mock auth
     assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
@@ -327,7 +327,7 @@ test "examples/nft-access-control::test::non_admin_cannot_grant_role" {
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_initiate_transfer" {
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     mock auth
     assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")
@@ -359,7 +359,7 @@ test "examples/nft-access-control::test::non_admin_cannot_revoke_role" {
 }
 
 test "examples/nft-access-control::test::non_admin_cannot_set_role_admin" {
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     mock auth
     assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
     deploy(address(3), "../../../tests/fixtures/approving_account.soro")
@@ -435,7 +435,7 @@ test "examples/nft-access-control::test::non_minters_cannot_mint" {
 }
 
 test "examples/nft-access-control::test::non_recipient_cannot_accept_transfer" {
-    target(address("628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"))
+    target(address("CBRIAA73VOIKPZYM5G3LGPF3NGCFXLR3IW22MKEYJAB3QBOMTUTRCASK"))
     mock auth
     assert init("www.mytoken.com", "My Token", "TKN", address(1)) == unit
     deploy(address(1), "../../../tests/fixtures/approving_account.soro")

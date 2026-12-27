@@ -560,7 +560,7 @@ impl Lower<'_> {
                     self.push(I::I64Const(2));
                 }
             }
-            B::Address | B::MuxedId => {
+            B::Address | B::MuxedId if a[0].ty == Type::MuxedAddress => {
                 self.expr(&a[0])?;
                 let v = self.slot();
                 self.seq([
@@ -580,6 +580,9 @@ impl Lower<'_> {
                     self.seq([I::Else, I::I64Const(2)]);
                 }
                 self.push(I::End);
+            }
+            B::MuxedAddress if a[0].ty == Type::Address => {
+                self.expr(&a[0])?;
             }
             _ => return Ok(false),
         }
@@ -895,6 +898,9 @@ impl Lower<'_> {
             B::Invoke => "call",
             B::Keys => "map_keys",
             B::Erase => "map_del",
+            B::Address => "strkey_to_address",
+            B::MuxedAddress => "strkey_to_muxed_address",
+            B::Strkey if a[0].ty == Type::MuxedAddress => "muxed_address_to_strkey",
             B::Strkey => "address_to_strkey",
             B::Concat if e.ty == Type::Bytes => "bytes_append",
             B::Concat => "vec_append",

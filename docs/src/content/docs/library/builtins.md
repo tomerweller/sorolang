@@ -55,10 +55,32 @@ Division by zero and out-of-range narrowing trap. Use `mul_div` when the product
 
 ## Conversion and decoding
 
+```soro
+contract Strkeys {
+    pub view fn roundtrip(addr: Address) -> Address {
+        return address(strkey(addr))
+    }
+    pub view fn roundtrip_muxed(addr: MuxedAddress) -> MuxedAddress {
+        return muxed_address(bytes(strkey(addr)))
+    }
+}
+test "round trip" {
+    let c = address(1)
+    let g = account(1)
+    let m = muxed_address(g, 7u64)
+    let w = muxed_address(c, 9u64)
+    assert roundtrip(c) == c
+    assert roundtrip(g) == g
+    assert roundtrip_muxed(m) == m
+    assert roundtrip_muxed(w) == w
+}
+```
+
 | Signature | Behavior |
 | --- | --- |
-| `builtin:strkey` | Encode an address for display |
-| `builtin:address` | Extract the base address |
+| `strkey(Address) → String`, `strkey(MuxedAddress) → String` | Encode an address (`G…`/`C…`) or muxed address (`G…`/`C…`/`M…`/`W…`, protocol 26+) as a Stellar StrKey |
+| `address(MuxedAddress) → Address`, `address(String) → Address`, `address(Bytes) → Address` | Extract the base address from a `MuxedAddress`, or parse a `G…`/`C…` StrKey; invalid input traps |
+| `muxed_address(String) → MuxedAddress`, `muxed_address(Bytes) → MuxedAddress`, `muxed_address(Address) → MuxedAddress` | Parse a `G…`, `C…`, `M…` or `W…` StrKey (protocol 26+; `W…` requires protocol 30) or widen an `Address`; invalid input traps |
 | `builtin:muxed_id` | Extract the optional ID |
 | `interop::to_xdr(T) → Bytes` | Serialize a host value as XDR |
 | `builtin:interop::from_xdr` | Deserialize an XDR host value; invalid input traps |

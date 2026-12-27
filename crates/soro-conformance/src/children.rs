@@ -214,7 +214,11 @@ impl Graph {
         {
             return Ok("rolled-back-constructor");
         }
-        Err(format!("unresolved nested invocation {:?}", node.identity))
+        Err(format!(
+            "unresolved nested invocation ({}, {})",
+            node.identity.0,
+            node.identity.1.to_utf8_string_lossy()
+        ))
     }
 
     fn run(&self, root: &Path, checks: &[Expr], sdk: bool) -> Result<Trace> {
@@ -672,9 +676,10 @@ fn compare_graph(
             let right = r.data.to_xdr(Limits::none()).unwrap();
             assert_eq!(left, right, "{name} #{i}.{j} nested fn_call data");
             let row = format!(
-                "NESTED {child} {name} #{i}.{j} depth={} {:?} args={} {:?} {:?}",
+                "NESTED {child} {name} #{i}.{j} depth={} ({}, {}) args={} {:?} {:?}",
                 l.depth,
-                l.identity,
+                l.identity.0,
+                l.identity.1.to_utf8_string_lossy(),
                 abi::sha256(&left),
                 l.counters,
                 r.counters

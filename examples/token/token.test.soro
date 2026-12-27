@@ -37,8 +37,8 @@ test "a transfer event includes the recipient's ID only when there is one" {
     assert transfer(alice, bob, 5i128) == unit
     assert events == [event(self, ['transfer', alice, bob], ['amount': 5i128])]
     // Muxed account ID 42 and its underlying Ed25519 account.
-    let muxed = xdr("0000001200000002000000000000002a0000000000000000000000000000000000000000000000000000000000000004")
-    let account = xdr("0000001200000000000000000000000000000000000000000000000000000000000000000000000000000004")
+    let muxed = muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAFK6ZU")
+    let account = address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")
     assert transfer(alice, muxed, 7i128) == unit
     assert events == [event(self, ['transfer', alice, account], ['amount': 7i128, 'to_muxed_id': 42u64])]
     assert balance(account) == 7i128

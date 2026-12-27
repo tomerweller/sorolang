@@ -30,8 +30,8 @@ def sparse():
     let maker = address(1)
     let taker = address(2)
     init(address(3), address(4))
-    let base = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000004"), 0)
-    let quote = asset(hex("0000000161616100000000000000000000000000000000000000000000000000000000000000000000000005"), 0)
+    let base = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF", 0)
+    let quote = asset("aaa", "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV", 0)
     assert create_market(base, quote, 1u64, 1u64, 1, 4194304, 0, 1u64, 100u64) == 0
     invoke_at(base, 'mint', maker, 3i128)
     invoke_at(quote, 'mint', taker, 20000000i128)

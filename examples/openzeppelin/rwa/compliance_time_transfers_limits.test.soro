@@ -38,7 +38,7 @@ test "examples/rwa/compliance-time-transfers-limits::test::on_transfer_forced_sk
 
 test "examples/rwa/compliance-time-transfers-limits::test::on_transfer_panics_when_limit_exceeded" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     assert init(address(1), address(2)) == unit
     assert set_compliance_address(address(4), address(3), address(1)) == unit
     assert set_identity_registry_storage(address(4), address(8), address(2)) == unit
@@ -111,7 +111,7 @@ test "examples/rwa/compliance-time-transfers-limits::test::set_time_transfer_lim
 
 test "examples/rwa/compliance-time-transfers-limits::test::transfers_accumulate_against_identity_windows" {
     mock auth
-    target(address("c2d19c159e597830b2d18295722149411a1710c8ad9cdb015a4d7cac3d54c8d7"))
+    target(address("CDBNDHAVTZMXQMFS2GBJK4RBJFARUFYQZCWZZWYBLJGXZLB5KTENOHZS"))
     assert init(address(1), address(2)) == unit
     assert set_compliance_address(address(4), address(3), address(1)) == unit
     assert set_identity_registry_storage(address(4), address(10), address(2)) == unit
@@ -127,7 +127,7 @@ test "examples/rwa/compliance-time-transfers-limits::test::transfers_accumulate_
 
 test "examples/rwa/compliance-time-transfers-limits::test::window_elapses_and_counting_restarts" {
     mock auth
-    target(address("eea84deb18cbc8858910a66aeaf0e70624bb1fbe72a790692aa1320a53c1c2e4"))
+    target(address("CDXKQTPLDDF4RBMJCCTGV2XQ44DCJOY7XZZKPEDJFKQTECSTYHBOI42O"))
     assert init(address(1), address(2)) == unit
     assert set_compliance_address(address(4), address(3), address(1)) == unit
     assert set_identity_registry_storage(address(4), address(8), address(2)) == unit

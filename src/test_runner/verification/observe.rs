@@ -114,7 +114,7 @@ impl Value {
                     &v.to_xdr(Limits::none()).map_err(err)?[4..],
                 ))
             }
-            _ => return Err(format!("unsupported observation {v:?}")),
+            _ => return Err(format!("unsupported observation {}", format_scval(v))),
         })
     }
     fn wire(self, ty: &Type) -> Result<ScVal> {
@@ -226,13 +226,18 @@ impl Frame<'_> {
                 let mut topics = vec![symbol(action)?];
                 let mut mux = None;
                 for arg in &call.args[*start..*i] {
-                    if let ScVal::Address(ScAddress::MuxedAccount(x)) = arg {
-                        mux = Some(ScVal::U64(x.id));
-                        topics.push(ScVal::Address(ScAddress::Account(AccountId(
-                            PublicKey::PublicKeyTypeEd25519(x.ed25519.clone()),
-                        ))));
-                    } else {
-                        topics.push(arg.clone())
+                    match arg {
+                        ScVal::Address(ScAddress::MuxedAccount(x)) => {
+                            mux = Some(ScVal::U64(x.id));
+                            topics.push(ScVal::Address(ScAddress::Account(AccountId(
+                                PublicKey::PublicKeyTypeEd25519(x.ed25519.clone()),
+                            ))));
+                        }
+                        ScVal::Address(ScAddress::MuxedContract(x)) => {
+                            mux = Some(ScVal::U64(x.id));
+                            topics.push(ScVal::Address(ScAddress::Contract(x.contract_id.clone())));
+                        }
+                        _ => topics.push(arg.clone()),
                     }
                 }
                 let amount = &call.args[*i];
