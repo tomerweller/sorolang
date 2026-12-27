@@ -63,7 +63,8 @@ version after the prover switches to a temporary directory. A successful
 
 From the repository root on x86-64 Linux, set `RUST_BIN` and `JAVA_HOME` to
 absolute installation directories (`RUST_BIN` contains `cargo` and `rustc`).
-Use a fresh shell for the following commands. The temporary Cargo runner
+Use a fresh shell for the following commands. Its temporary directory is
+removed when the shell exits unless `SORO_KEEP_CERTORA=1`. The temporary Cargo runner
 checks both working directories and lists the ignored tests without running
 proofs. Use the same shell for the checks in the table above.
 
@@ -72,6 +73,7 @@ export PATH="$PWD/certora-tools/bin:${JAVA_HOME:?}/bin:${RUST_BIN:?}:/usr/bin:/b
 export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.1.jar"
 mkdir -p target
 export TMPDIR="$(mktemp -d "$PWD/target/prover.XXXXXXXX")"
+trap '[ "${SORO_KEEP_CERTORA:-}" = 1 ] || rm -rf "$TMPDIR"' EXIT
 cat > "$TMPDIR/preflight" <<'SH'
 #!/bin/sh
 set -eu

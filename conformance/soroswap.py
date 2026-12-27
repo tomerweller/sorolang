@@ -6,9 +6,9 @@ import re
 import shutil
 import subprocess
 import tarfile
-import tempfile
 import tomllib
 
+from scratch import build_dirs, scratch
 from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
 PROFILES = ("legacy", "first", "second")
@@ -79,22 +79,21 @@ def build(rows):
         raise SystemExit("Expected matching Soroswap SDK 30 cases")
     stamp = tool_stamp(PINS["soroswap"][1], rows, manifest, sha256(WRAPPER.read_bytes()).hexdigest(),
                        sha256(Path(__file__).read_bytes()).hexdigest())
-    REFERENCE.mkdir(parents=True, exist_ok=True)
     build_profiles(rows, pins, stamp, False)
     build_profiles(rows, sdk_pins, stamp + sdk_manifest + sha256(LOCK.read_bytes()).hexdigest(), True)
 
 
 def build_profiles(rows, pins, stamp, sdk30):
-    with tempfile.TemporaryDirectory(dir=REFERENCE) as tmp:
+    with scratch("build-soroswap", REFERENCE) as tmp:
         for profile in PROFILES:
             paths = [output(case, profile, sdk30) for case, _, _ in rows]
             key = stamp + profile + "\n"
             if not all(cache_matches(p.with_suffix(".revision"), key + p.parent.name + "\n", [p])
                        for p in paths):
                 # Each inventory gets fresh sources and shares registry builds.
-                source = Path(tmp) / profile
+                source = tmp / profile
                 extract_archive("soroswap", source)
-                compile_contracts(source, Path(tmp) / "target", rows, profile, sdk30)
+                compile_contracts(source, tmp / "target", rows, profile, sdk30)
             for path in paths:
                 case = path.parent.name
                 verify(path, pins[case][profile])
@@ -169,7 +168,7 @@ trait Token {
 
 
 def compile_contracts(source, target, rows, profile, sdk30=False):
-    env = {**os.environ, "RUSTFLAGS": "--cap-lints=warn", "RUSTC_WRAPPER": str(WRAPPER),
+    env = {**os.environ, **build_dirs(target), "RUSTFLAGS": "--cap-lints=warn", "RUSTC_WRAPPER": str(WRAPPER),
            "SORO_SWAP_INVENTORY": profile}
     env.pop("CARGO_ENCODED_RUSTFLAGS", None)
     # Only SDK 22.0.3 embeds the Cargo registry path in this suite. Reproduce
@@ -180,8 +179,7 @@ def compile_contracts(source, target, rows, profile, sdk30=False):
     if sdk30:
         prepare_sdk30(source, home)
         del env["RUSTFLAGS"]
-        env.update(CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(target),
-                   CARGO_BUILD_RUSTFLAGS="--cap-lints=warn")
+        env["CARGO_BUILD_RUSTFLAGS"] = "--cap-lints=warn"
         # The router's 0.3.0 dependency also emits soroswap_library.wasm.
         # Cargo can otherwise reuse it as the 2.0.0 contract in the next
         # profile. Rebuild workspace members in our private target directory

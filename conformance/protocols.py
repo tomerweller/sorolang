@@ -5,11 +5,11 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
 
 from adapters import sdk30
 from paired_artifacts import REFLECTOR
+from scratch import build_dirs, scratch
 from upstream import (PINS, REFERENCE as REF, ROOT, artifact_stamp, cache_matches,
                       ensure_source, extract_archive, tool_stamp)
 
@@ -45,9 +45,10 @@ def verify_governor(rows):
         raise SystemExit("Governor reference artifacts disagree with sdk20-markers.txt")
 
 
-def compile_contracts(suite, rows, tree, target, performance):
+def compile_contracts(suite, rows, tree, performance):
+    target = tree / "target"
     release = target / "wasm32v1-none/release"
-    env = dict(os.environ, CARGO_TARGET_DIR=str(target))
+    env = dict(os.environ, **build_dirs(target))
     if suite == "governor" or performance:
         # Rust panic locations embed dependency paths. Reproduce the original
         # CI binaries even when Cargo's registry is under a different home.
@@ -110,14 +111,13 @@ def build(suite):
                      for case, _, out in rows)
         if not cached:
             if performance:
-                with tempfile.TemporaryDirectory(dir=REF) as tmp:
-                    tree = Path(tmp)
+                with scratch(f"build-{suite}", REF) as tree:
                     extract_archive(suite, tree)
                     with sdk30.test_host(tree, suite):
-                        compile_contracts(suite, rows, tree, REF / f"{suite}-sdk30/target", True)
+                        compile_contracts(suite, rows, tree, True)
             else:
                 tree = ensure_source(suite)
-                compile_contracts(suite, rows, tree, tree / "target", False)
+                compile_contracts(suite, rows, tree, False)
         verify(suite, rows, performance)
         if not cached:
             for case, _, out in rows:

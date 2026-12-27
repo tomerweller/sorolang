@@ -5,10 +5,10 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 
 from adapters.sdk30 import test_host
 from protocols import SUITES, inventory
+from scratch import build_dirs, scratch
 from upstream import REFERENCE as REF, ROOT, extract_archive
 
 
@@ -113,13 +113,11 @@ def adapt(tree, suite, wasm):
 
 
 def replay(suite):
-    REF.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=REF) as tmp:
-        tree = Path(tmp)
+    with scratch(f"replay-{suite}", REF) as tree:
         extract_archive(suite, tree)
         adapt(tree, suite, ROOT / "target/protocol-replay")
         env = dict(os.environ, CARGO_PROFILE_TEST_DEBUG="0",
-                   CARGO_TARGET_DIR=str(REF / f"replay-build-{suite}"))
+                   **build_dirs(REF / f"replay-build-{suite}"))
         with test_host(tree, suite):
             result = subprocess.run(
                 ["cargo", "test", "--locked", "--workspace", "--tests", "--no-fail-fast"],

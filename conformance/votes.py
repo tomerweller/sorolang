@@ -2,9 +2,9 @@
 import os
 from pathlib import Path
 import shutil
-import tempfile
 
 from adapters import sdk30
+from scratch import build_dirs, scratch
 from upstream import REFERENCE, extract_archive
 
 
@@ -14,12 +14,11 @@ def build():
     wrapper = Path(__file__).with_name("votes.rs")
     dest = REFERENCE / "matched" / sdk30.VOTES
     dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=REFERENCE) as tmp:
-        tree = Path(tmp)
+    with scratch("build-votes", REFERENCE) as tree:
         extract_archive("oz", tree)
         crate = tree / "examples/fungible-votes"
         shutil.copyfile(wrapper, crate / "src/lib.rs")
-        env = dict(os.environ, CARGO_TARGET_DIR=str(REFERENCE / "votes-build"))
+        env = dict(os.environ, **build_dirs(tree / "target"))
         wasm = sdk30.build_wasm(crate / "Cargo.toml", tree, env)
         sdk30.verify(wasm, wrapper.with_suffix(".sha256").read_text().strip())
         shutil.copyfile(wasm, dest / "upstream.wasm")

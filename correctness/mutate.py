@@ -3,9 +3,12 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
-import tempfile
+import sys
 
 root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root / "conformance"))
+from scratch import build_dirs, scratch
+
 sign = """I::LocalTee(high),
                 I::I64Const(63),
                 I::I64ShrS,"""
@@ -70,7 +73,7 @@ def detection(site):
 def main(work):
     # Integration tests also build the CLI. Never replace the compiler used
     # by a concurrent replay, even when the caller sets CARGO_TARGET_DIR.
-    os.environ["CARGO_TARGET_DIR"] = str(work / "target")
+    os.environ.update(build_dirs(work / "target"))
     for item in ["Cargo.toml", "Cargo.lock"]:
         shutil.copy(root / item, work)
     for item in ["src", "crates", "conformance", "examples", "tests", "stdlib", "packages"]:
@@ -92,6 +95,5 @@ def main(work):
 
 
 if __name__ == "__main__":
-    (root / "target").mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="mutations-", dir=root / "target") as work:
-        main(Path(work))
+    with scratch("mutations", root / "target") as work:
+        main(work)

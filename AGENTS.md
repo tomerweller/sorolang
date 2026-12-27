@@ -39,6 +39,23 @@ Report approved outcomes separately from exact matches. A changed pin,
 scenario or outcome requires fresh review; missing evidence fails.
 If parity cannot be demonstrated, report the blocker and leave the PR open.
 
+# Disk use
+
+Builds and proofs here can use tens of gigabytes. Clean up your own work:
+
+- Put scratch output in one new directory per task and remove it when the task
+  ends, including after a failure. Do not reuse `target/` for ad hoc files.
+- In scripts, build disposable workspaces with `scratch` and `build_dirs` from
+  [conformance/scratch.py](conformance/scratch.py). Setting only
+  `CARGO_TARGET_DIR` can leave intermediate files elsewhere.
+- Remove a worktree with `git worktree remove` once its branch is merged or
+  abandoned. First save uncommitted work and any evidence in ignored files.
+- Archive evidence as journals, logs, reports, patches and input hashes. Never
+  copy a whole `target/` directory or other compiler output.
+
+Other agents may be using the same checkout. Never delete a directory you did
+not create without checking that it is idle and holds no unique work.
+
 # Merging changes
 
 All repository changes must go through a pull request. Work on a branch and

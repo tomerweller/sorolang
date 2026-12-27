@@ -3,12 +3,12 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
 from urllib.request import urlopen
 
+from scratch import build_dirs, scratch
 from upstream import PINS, ROOT, SHA256
 
 TARGET = ROOT / "target"
@@ -63,8 +63,7 @@ def build_sdk30(repo, out):
     lock = (ROOT / "conformance/adapters/locks/nethermind.lock").read_bytes()
     require(hashlib.sha256(lock).hexdigest() == SHA256["ultrahonk_sdk30_lock"],
             "SDK 30 lock mismatch")
-    with tempfile.TemporaryDirectory(dir=TARGET) as tmp:
-        tree = Path(tmp)
+    with scratch("build-ultrahonk", TARGET) as tree:
         with tempfile.TemporaryFile() as archive:
             subprocess.run(["git", "--no-replace-objects", "-C", repo, "archive", REV],
                            stdout=archive, check=True)
@@ -80,7 +79,7 @@ def build_sdk30(repo, out):
         subprocess.run(["stellar", "contract", "build", "--locked", "--manifest-path",
                         tree / "contracts/rs-soroban-ultrahonk/Cargo.toml", "--out-dir", tree / "wasm"],
                        env=dict(os.environ, CARGO_BUILD_JOBS="2",
-                                CARGO_TARGET_DIR=str(TARGET / "nethermind-build-sdk30")), check=True)
+                                **build_dirs(tree / "target")), check=True)
         wasm = tree / "wasm/rs_soroban_ultrahonk.wasm"
         require(hashlib.sha256(wasm.read_bytes()).hexdigest() == SHA256["ultrahonk_sdk30"]
                 and (tree / "Cargo.lock").read_bytes() == lock, "SDK 30 reference drift")

@@ -9,10 +9,10 @@ import shutil
 from statistics import median
 import subprocess
 import sys
-import tempfile
 from time import perf_counter_ns
 import tomllib
 
+from scratch import build_dirs, scratch
 from upstream import ROOT, REFERENCE, PINS, exports, matched_sources, source_tree
 
 # The five source pairs on the comparison page. Account is not included:
@@ -124,7 +124,7 @@ def summarize(data):
 
 
 def benchmark(upstream, work):
-    os.environ.update(CARGO_NET_OFFLINE="true", CARGO_TARGET_DIR=str(work / "target"))
+    os.environ.update(CARGO_NET_OFFLINE="true", **build_dirs(work / "target"))
     paths = dict(matched_sources("stellar"))
     cpu = platform.processor()
     if platform.system() == "Linux":
@@ -148,5 +148,5 @@ def benchmark(upstream, work):
 
 if __name__ == "__main__":
     repo = source_tree("stellar", Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None)
-    with tempfile.TemporaryDirectory(dir=ROOT / "target") as tmp:
-        benchmark(repo, Path(tmp))
+    with scratch("build-times", ROOT / "target") as work:
+        benchmark(repo, work)

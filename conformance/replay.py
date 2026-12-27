@@ -14,7 +14,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import tomllib
 from uuid import uuid4
 
@@ -25,6 +24,7 @@ from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
 import oz_upgrade
 from oz_replay import replay_registry
+from scratch import build_dirs, scratch
 from sizes import replay_header, replay_path
 from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
@@ -332,7 +332,7 @@ def isolated_build(key, case):
     # The patched v1 libraries and the v2 workspace both produce unversioned
     # stellar_tokens.rlib, etc. Cargo may place intermediates outside target/.
     target = OUT / "replay-isolated" / key / case
-    return dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(target))
+    return dict(os.environ, **build_dirs(target))
 
 
 def production_pair(tree, case, name, symbol, cached_reference, build_env, *, sizes, pins):
@@ -577,11 +577,10 @@ def replay_suite(tree, key, rebuild_reference=False):
     # example, deep_contract_auth and deployer/deployer). Isolate only the
     # release WASM build so cargo test still reuses compiled host dependencies.
     saved = {k: os.environ.get(k) for k in (
-        "CARGO_TARGET_DIR", "CARGO_PROFILE_DEV_DEBUG",
+        "CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR", "CARGO_PROFILE_DEV_DEBUG",
         "CARGO_PROFILE_TEST_DEBUG", "CARGO_INCREMENTAL",
     )}
-    shared = str(OUT / f"replay-build-{key}")
-    os.environ["CARGO_TARGET_DIR"] = shared
+    os.environ.update(build_dirs(OUT / f"replay-build-{key}"))
     os.environ.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
     os.environ.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
     os.environ.setdefault("CARGO_INCREMENTAL", "0")
@@ -596,10 +595,10 @@ def replay_suite(tree, key, rebuild_reference=False):
             if case == oz_upgrade.CASE:
                 # The token adapter changes the package tests. Use a clean
                 # archive for the registry, with its own Cargo.lock only.
-                with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-                    isolated = Path(tmp)
+                with scratch("replay-registry", OUT) as isolated:
                     extract_archive("oz", isolated)
-                    shutil.copytree(tree / "soro", isolated / "soro")
+                    shutil.copytree(tree / "soro", isolated / "soro",
+                                    copy_function=shutil.copyfile)
 
                     def registry_test(*args, **kwargs):
                         # The registry adapter verifies the release lock before
@@ -681,12 +680,12 @@ def main(args):
     for key, evidence in outputs.items():
         if key == "oz":
             oz_upgrade.prepare(rebuild_reference)
-        with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-            tree = Path(tmp)
+        with scratch(f"replay-{key}", OUT) as tree:
             extract_archive(key, tree)
             # Never read stale local WASMs or overwrite a developer's build.
             for folder in ("examples", "packages"):
                 shutil.copytree(ROOT / folder, tree / "soro" / folder,
+                                copy_function=shutil.copyfile,
                                 ignore=shutil.ignore_patterns("*.wasm", "target"))
             # Package-level helper contracts are built inside the SDK workspace.
             if key == "oz":
