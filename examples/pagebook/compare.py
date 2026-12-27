@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
 from paired import cargo_executable, read_runs, report, require
 
 RUST_SHA256 = "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b"
-SDK30_SHA256 = "4d7541a8bd3fe622c7942a1f55c617256738b0443c009ac86cdd74fa94cb8c20"
+SDK30_SHA256 = "bd85a513ee90bf74dea0f4d2744ec5de3cbf17ab3a10d2fc0c9ec75d4aaa3f0a"
 
 
 def sparse():

@@ -282,12 +282,14 @@ jobs:
           RUSTUP_TOOLCHAIN: 1.95.0
       - uses: *restore
         id: protocols-cache
+        if: ${{ !cancelled() }}
         with:
           path: &protocols-paths |
             target/reference/matched/reflector_*
             target/reference/matched/governor_*
           key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/protocols.py', 'conformance/protocol-tests.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
       - run: python3 conformance/protocols.py
+        if: ${{ !cancelled() }}
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
         id: correctness

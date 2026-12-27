@@ -57,9 +57,15 @@ fn audit(case: &str, path: &Path, wasm: &str) -> String {
     let original = upstream_wasm(case, "reference", &sdk);
     let digest = sha256(&original);
     crate::children::oz_upgrade::check_pair(case, &digest, &soro.wasm);
-    let verified = check(case, &soro, &original, &digest, path.parent().unwrap());
-    match verified.and_then(|_| check_sdk30(case, &soro, &sdk)) {
-        Ok(()) => String::new(),
+    match check_references(
+        case,
+        &soro,
+        &original,
+        &sdk,
+        path.parent().unwrap(),
+        "reference",
+    ) {
+        Ok(_) => String::new(),
         Err(diff) => format!(
             "UNRESOLVED {case} {} sdk_protocol={protocol} sdk={hash}\n{diff}\n\n",
             path.display()
@@ -97,6 +103,19 @@ fn strict_jobs_cover_all_amm_and_protocol_rows() {
     let mut expected = BTreeSet::from(["reflector_beam", "reflector_pulse"]);
     expected.extend(GOVERNOR_CASES);
     assert_eq!(protocol.into_keys().collect::<BTreeSet<_>>(), expected);
+}
+
+#[test]
+fn timing_reference_requires_the_same_callable_exports_on_protocol_30() {
+    let p = program(&repo_path("examples/soroban-examples/alloc/alloc.soro"));
+    let other = program(&repo_path("examples/blend/factory.soro"));
+    assert!(check_sdk30("alloc", &p, &p.wasm).is_ok());
+    assert!(check_sdk30("alloc", &p, &other.wasm).is_err());
+    assert!(
+        check_sdk30("alloc", &p, &pre22_reference())
+            .unwrap_err()
+            .contains("expected SDK 30")
+    );
 }
 
 #[test]

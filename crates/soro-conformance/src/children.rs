@@ -100,7 +100,8 @@ impl Pair {
             return Err(format!("invalid implementation pair: {case}"));
         }
         println!("ROLE {role} protocol=30 sdk_protocol={protocol} {left} {right}");
-        if let Err(e) = abi::check(case, &program, &sdk, &abi::sha256(&sdk), root) {
+        let original = upstream_wasm(case, "reference", &sdk);
+        if let Err(e) = abi::check_references(case, &program, &original, &sdk, root, "reference") {
             gaps.push(format!("{role}: {e}"));
         }
         Ok(Self {

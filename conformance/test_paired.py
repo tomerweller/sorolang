@@ -1106,7 +1106,8 @@ class PairedEvidence(unittest.TestCase):
         soro = soro_hashes(self.root / "conformance")[self.case]
         (self.root / "conformance/aquarius-sdk30.txt").write_text(f"{self.case}\t{APPROVALS[LIQUIDITY]}\n")
         self.module.update(case=self.case, suite="amm", revision=revision("amm", self.case),
-                           sdk=APPROVALS[LIQUIDITY], soro=soro, upstream=APPROVALS[LIQUIDITY],
+                           sdk=APPROVALS[LIQUIDITY], soro=soro,
+                           upstream=marker_hashes(self.root / "conformance", "aquarius")[self.case][0],
                            full=[10, 20], core=[8, 9], linker=probe(self.rows[1]["costs"]))
         self.rows[0]["filter"] = self.case
         methods = ["__constructor", "init_admin", "set_pools_plane", "get_liquidity", "get_pools_plane"]

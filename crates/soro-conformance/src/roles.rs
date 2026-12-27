@@ -26,16 +26,14 @@ impl Package {
         let soro = compile_contract(contract).unwrap();
         let upstream = upstream_wasm(VOTES, "reference", &sdk);
         assert_eq!(wasm_protocol(&soro.wasm), Ok(30));
-        let hash = abi::sha256(&sdk);
         assert_eq!(
             abi::sha256(&upstream),
             include_str!("../../../conformance/votes.sha256").trim()
         );
-        if let Err(message) = abi::check(VOTES, &soro, &sdk, &hash, root) {
+        if let Err(message) =
+            abi::check_references(VOTES, &soro, &upstream, &sdk, root, "reference")
+        {
             gaps.push(format!("{VOTES}: {message}"));
-        }
-        if let Err(e) = abi::check(VOTES, &soro, &upstream, &abi::sha256(&upstream), root) {
-            gaps.push(format!("{VOTES} upstream: {e}"));
         }
         Some(Self {
             soro,

@@ -137,6 +137,7 @@ pub(super) fn compare(
         abi::sha256(original),
         pins::sha256("aquarius_calculator_sdk")
     );
+    assert_eq!(abi::sha256(sdk), pins::sha256("aquarius_calculator_sdk30"));
     verify_decision(
         compare_one(soro, original, root, checks, strict),
         compare_one(soro, sdk, root, checks, strict),

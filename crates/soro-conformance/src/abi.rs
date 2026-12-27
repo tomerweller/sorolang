@@ -384,10 +384,44 @@ pub(super) fn check_inventory(
     Ok(linker)
 }
 
+pub(super) fn check_references(
+    case: &str,
+    soro: &Program,
+    upstream: &[u8],
+    sdk: &[u8],
+    root: &Path,
+    profile: &str,
+) -> Result<Option<evidence::Linker>> {
+    let linker = check_inventory(case, soro, upstream, &sha256(upstream), root, profile)?;
+    if upstream != sdk {
+        check_sdk30(case, soro, sdk)?;
+    } else if wasm_protocol(sdk)? != 30 {
+        return Err(format!("{case}: expected SDK 30"));
+    }
+    Ok(linker)
+}
+
 pub(super) fn check_sdk30(case: &str, soro: &Program, sdk: &[u8]) -> Result<()> {
-    let a = Interface::read(&soro.wasm)?;
+    // The original release owns the published spec and linker probe.
+    // SDK 30 retains its sections with a global, not the old no-op function.
+    if wasm_protocol(sdk)? != 30 {
+        return Err(format!("{case}: expected SDK 30"));
+    }
+    let mut a = Interface::read(&soro.wasm)?;
     let b = Interface::read(sdk)?;
-    compare_interfaces(&[], case, &a, &b, "", |_| unreachable!())
+    if a.marker() {
+        a.exports.remove("_");
+    }
+    let mut gaps = vec![];
+    b.internal(case, false, &mut gaps);
+    if a.exports != b.exports || a.declared != b.declared {
+        gaps.push(format!("{case}: SDK 30 callable exports differ"));
+    }
+    if gaps.is_empty() {
+        Ok(())
+    } else {
+        Err(gaps.join("\n"))
+    }
 }
 
 fn compare_interfaces(

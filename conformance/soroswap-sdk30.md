@@ -48,11 +48,10 @@ from ledger 4,095 to 518,400. The frozen persistent rent ledger-byte limit
 falls from 156,656,608,785 to 123,815,663,010. Pinning it independently
 catches growth in the shared fixture even if both live costs rise together.
 
-The initial release journal (SHA-256
-`bf507bc5e680bd0d08ea4dd8f6a8ad47396a452a1d82963c8d85ba1c6d5f4f4a`)
+The complete strict journal (SHA-256
+`0a89d01eee5cdfd2cd90f0fc390c5d23bf42b4865672cf2ca506febc3c161ab3`)
 contained 528 calls and 15 probes. Its Rust vectors reproduce all 2,896
-limits. That journal lacked run summaries, so it supports the numerical
-review only. A complete strict run and router evidence are required for parity.
+limits. The router evidence also passed the independent checker.
 
 ## Reproduce
 

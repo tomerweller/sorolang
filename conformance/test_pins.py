@@ -52,3 +52,9 @@ class PinsManifest(unittest.TestCase):
         # Aquarius calculator pin matches the marker inventory.
         markers = paired_artifacts.marker_hashes(ROOT / "conformance", "aquarius")
         self.assertEqual(markers["aquarius_calculator"], [SHA256["aquarius_calculator_sdk"]])
+        for suite, case, pin in [
+            ("aquarius", "aquarius_calculator", "aquarius_calculator_sdk30"),
+            ("stellar", "privacy-pools/contract", "privacy_pools_sdk30"),
+        ]:
+            self.assertEqual(paired_artifacts.sdk_hashes(ROOT / "conformance", suite)[case],
+                             [SHA256[pin]])

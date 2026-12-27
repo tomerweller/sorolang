@@ -66,18 +66,15 @@ builds the unchanged SDK 27.0.6 release and runs the 137 native tests with
 the original lockfile. In a separate directory it builds the same source
 and release profile with SDK 30.0.0 and [sdk30.lock](sdk30.lock).
 `stellar contract build --locked --optimize=false` processes the SDK 30
-contract spec without a separate optimization pass. SDK 30 drops public
-types used only in storage. A [native helper](entries.rs) exports `Config`,
-`Market`, `Level`, `BestTick`, `Order` and `FeeAccrual` from the same SDK 30
-crate with their public names. The runner adds these declarations to the
-`contractspecv0` section and pins both the CLI output and the complete
-reference. No executable code or data section changes. Both Rust builds remap
+contract spec without a separate optimization pass. Both Rust builds remap
 the SDK source path embedded in a panic location and check their SHA-256
 against the pins in [compare.py](compare.py). The original release, SDK 30
 reference and Soro WASM all run on host 30.0.1 at protocol 30.
 
 - [compare.py](compare.py) checks function exports and every decoded
-  `contractspecv0` entry, ignoring only the order of independent entries.
+  `contractspecv0` entry against the SDK 27 release, ignoring only the
+  order of independent entries. The SDK 30 timing build omits six storage
+  declarations. Its callable exports must still match.
   It compares raw host calls in the companion and 24 [sparse histories](sparse.json).
   Each history stores maker tick/quantity pairs, cancellation nonces and
   taker tick/quantity/start triples. Even histories rest asks, odd ones bids.
@@ -119,7 +116,6 @@ with mainnet TTLs. These are host estimates, excluding transaction envelope
 size, network inclusion bids and RPC preparation.
 
 The queue walk keeps a cursor in invocation-local WASM memory and writes
-the final `Level` once. The maximum 32-level, 32-word sweep takes 17,511,660
-metered instructions in Soro, 77,088,070 in the original release and
-71,031,474 in the SDK 30 reference. The checks cover the recorded
+the final `Level` once. The 253-lot fill at depth 128 takes 1,804,869
+metered instructions (original Rust: 5,322,732). The checks cover the recorded
 inputs, not every possible trading history.

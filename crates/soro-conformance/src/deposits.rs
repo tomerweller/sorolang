@@ -39,6 +39,7 @@ pub(super) fn compare(
     strict: bool,
 ) -> Comparison {
     assert_eq!(abi::sha256(original), pins::sha256("privacy_pools_sdk"));
+    assert_eq!(abi::sha256(sdk), pins::sha256("privacy_pools_sdk30"));
     verify_decision(
         compare_one(soro, original, root, checks, strict),
         compare_one(soro, sdk, root, checks, strict),

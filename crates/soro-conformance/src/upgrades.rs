@@ -38,15 +38,10 @@ impl Upgrade {
         let contract = syntax::parse(&src, root).unwrap();
         let dependency = compile_contract(contract).unwrap();
         assert_eq!(wasm_protocol(&dependency.wasm), Ok(30));
-        let hash = abi::sha256(&sdk);
-        if let Err(message) = abi::check(role, &dependency, &sdk, &hash, root) {
-            gaps.push(format!("{role}: {message}"));
-        }
         let upstream = upstream_wasm(role, "reference", &sdk);
-        if upstream != sdk
-            && let Err(e) = abi::check(role, &dependency, &upstream, &abi::sha256(&upstream), root)
+        if let Err(e) = abi::check_references(role, &dependency, &upstream, &sdk, root, "reference")
         {
-            gaps.push(format!("{role} upstream: {e}"));
+            gaps.push(format!("{role}: {e}"));
         }
         Some(Self {
             upstream,

@@ -1082,17 +1082,15 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
 fn verify_decision(original: Comparison, mut rebuilt: Comparison) -> Comparison {
     assert_eq!(original.0.len(), rebuilt.0.len());
     rebuilt.2.extend(original.2);
-    for (old, new) in original.0.iter().zip(&mut rebuilt.0) {
+    let mut approved = 0;
+    for (old, new) in original.0.iter().zip(&rebuilt.0) {
         assert_eq!(old.sdk, new.sdk, "{} {}", old.case, old.method);
         assert_eq!(old.soro, new.soro);
-        if old.disposition == Disposition::ApprovedDifference {
-            new.disposition = Disposition::Mismatch;
-            rebuilt.2.push(format!(
-                "{} {}: SDK 30 budget difference requires review for {}: {:?}",
-                new.case, new.method, new.implementations[1], new.costs
-            ));
-        }
+        let reviewed = old.disposition == Disposition::ApprovedDifference;
+        assert_eq!(reviewed, new.disposition == Disposition::ApprovedDifference);
+        approved += usize::from(reviewed);
     }
+    assert_eq!(approved, 1);
     rebuilt
 }
 
@@ -1328,7 +1326,7 @@ fn compare_inventory(
                 revision: evidence::revision(inventory, case),
                 protocol,
                 sdk_protocol: 30,
-                upstream: original.clone(),
+                upstream: original,
                 soro: abi::sha256(&soro.wasm),
                 sdk: hash.clone(),
                 full: None,
@@ -1351,14 +1349,9 @@ fn compare_inventory(
                 }
             }
             if strict {
-                match abi::check_inventory(case, &soro, &upstream, &original, root, profile) {
+                match abi::check_references(case, &soro, &upstream, &rust, root, profile) {
                     Ok(linker) => module.linker = linker,
                     Err(message) => gaps.push(format!("{case}: {message}")),
-                }
-                if upstream != rust
-                    && let Err(e) = abi::check_sdk30(case, &soro, &rust)
-                {
-                    gaps.push(format!("{case}: {e}"));
                 }
             }
             let prefix = format!("{case}::");

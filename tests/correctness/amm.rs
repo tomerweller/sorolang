@@ -500,10 +500,6 @@ fn example(file: &str) -> Vec<u8> {
         .unwrap()
 }
 
-fn reference(case: &str) -> Vec<u8> {
-    inventory_wasm(case, "reference")
-}
-
 fn inventory_wasm(case: &str, inventory: &str) -> Vec<u8> {
     std::fs::read(format!("target/reference/matched/{case}/{inventory}.wasm")).unwrap()
 }
@@ -522,7 +518,7 @@ pub(super) fn check_interfaces(path: &str, count: usize) {
         let mut fields = line.split('\t');
         let case = fields.next().unwrap();
         let wasm = example(fields.next().unwrap());
-        let reference = reference(case);
+        let reference = inventory_wasm(case, "upstream");
         let (mut actual, declarations) = blend::api(&wasm);
         let (expected, sdk) = blend::api(&reference);
         for (name, declaration) in declarations {

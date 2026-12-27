@@ -24,6 +24,8 @@
     "ultrahonk_sdk30_lock": "14fba8e4db54d8e73166e23c3a4c83693c6f8e37d6fd6a77cdc9467a28004987",
     "ultrahonk_soro": "4dd9f48620aa72ba56e4a9cd3d41f4da9a35da2f523484368805780a7213266f",
     "privacy_pools_sdk": "895e0e1c4d88a48ed457afdc4d5852f51f451f318fc0e36f6a645e6c02fc2bf3",
+    "privacy_pools_sdk30": "02c6eae7ce30dd54d9eaaa9982de456cefca7815440fa95cc8949231cf70329c",
+    "aquarius_calculator_sdk30": "9b8120c0097e8ec595d53b7b5341f0f19deca7d0c65e60a10ecee8482f298da1",
     "aquarius_calculator_sdk": "01972d66068825157dd553a14efefee157c560437e829f41b8ae3c8af31dcef6"
   }
 }

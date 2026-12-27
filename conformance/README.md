@@ -17,7 +17,8 @@ Run from a fresh checkout, stopping on any error. The scripts fetch missing
 [pinned checkouts](upstream.py) and cache artifacts under `target/reference/`.
 To reuse local checkouts, set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
 to clean Git working trees at the exact pinned revisions. `blend.py` downloads
-published binaries; `status.py` uses the Blend checkout for source counts.
+the published binaries and builds SDK 30 references from the pinned sources.
+`status.py` uses the Blend checkout for source counts.
 Use a fresh run ID for each comparison, including retries. If you run `replay.py`
 without `--run`, it generates and prints an ID. Pass that ID to `status.py`.
 Use separate checkouts for concurrent refreshes: the journals are isolated,
@@ -220,10 +221,10 @@ as `sdk`. They coincide for contracts already built with SDK 30.
 The paired runner replays the same scenarios on the original release and
 the rebuild, including failures, upgrades, authorization, events, storage
 and expiry. A behavioral mismatch fails the comparison. Strict checks
-also compare the published specs. SDK 30 can remove storage-only types
-and add event declarations. These differences remain failures even when
-all calls agree. A reviewed budget difference for an older SDK hash needs
-fresh review before it can pass for the rebuild.
+compare the complete published spec and raw exports against the original
+release. They check the SDK 30 build's callable exports separately:
+SDK 30 can remove storage-only types and add event declarations.
+See [the comparison policy](PARITY.md) for scope and reviewed outcomes.
 
 The original Votes digest lives in `votes.sha256`. Marker manifests pin the
 original AMM and Governor modules by profile. Pulse and Beam use pinned
@@ -467,7 +468,8 @@ rent divided by twelve. Set `RUST_TEST_THREADS` to bound the comparison pool.
 
 ## Published interfaces
 
-CI compiles each port for protocol 30. It requires one stable interface
+CI compiles each port for protocol 30. Against the pinned original release,
+it requires one stable interface
 version per module, compares exported
 WASM function names, parameters and results, and checks them against the
 published functions. It decodes **every** `contractspecv0` entry, ignoring
@@ -644,10 +646,10 @@ hash and child count in order after the host checks pass.
 The `soroswap-costs` CI artifact records the source and upstream revisions,
 each deployed implementation hash, the raw child identities and expiries,
 and all 16 resource fields for every operation in each inventory. The
-[frozen limits](soroswap-limits.json) are the field-by-field SDK minima at
+[frozen limits](soroswap-limits.json) are the field-by-field [SDK 30 minima](soroswap-sdk30.md) at
 `2adfed2e30cdc37a9d783509be3f89c84b7a1186` with source-account deployments
-and protocol-20 pair fixture SHA-256
-`2416a0dd9033fdeef41356386ad07b69a26b7ac4d1583ec433a7291315adfd35`.
+and protocol-30 pair fixture SHA-256
+`6654dfb4f4079d3e15c0542e83fe0dc67cf5cf76d3509042d204d22dc87e30a3`.
 The [CI verifier](check_soroswap.py) checks the limits file's SHA-256
 before reading any ceilings. The three inventories must agree on the full
 host observations for every deployment, method and linker probe.

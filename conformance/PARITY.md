@@ -245,6 +245,41 @@ for the same commitments without reloading the tree.
 This does not extend to other inputs. A commitment at or above the field
 order must match Rust exactly: store it unchanged and reduce it when hashing.
 
+## Decision of 27 December 2026: SDK 30 performance references
+
+The pinned release defines the published contract. Compare its entire
+`contractspecv0` and raw function exports against Soro, including the
+original `_` linker probes. For costs, use the same upstream source and
+release profile built for protocol 30 with SDK 30.0.0. Check its protocol
+and callable WASM signatures and replay the original behavior. SDK 30
+changes spec generation for storage-only types, error types, events and
+unit results, and uses a global to retain its link sections. These changes
+do not change the published ABI required of the Soro port.
+
+The user approved resetting Soroswap's frozen limits to the per-field
+minima across its three SDK 30 builds. Keep each of the three live
+comparisons. The original linker probes retain their own limits.
+
+The user also approved retaining individual earlier differences after
+checking that the original and rebuilt Rust outcomes agree. The paired
+runner repeats both of the following checks on both Rust builds and
+requires matching observations, including rollback, before reporting an
+`APPROVED_DIFFERENCE`. The [cost vectors](paired_observations.py) and
+[module hashes](pins.json) bind the new evidence:
+
+- Privacy Pools, `local::later deposits fit the stock budget`, ordinal 2:
+  both Rust releases exhaust CPU on the second deposit. SDK 30 uses
+  100,000,207 instructions. Soro uses 21,191,334 and returns index 1.
+  The root, nonce and rollback checks from 23 December still apply.
+- Aquarius, `test_out_of_fuel`, ordinal 3: both Rust releases exhaust CPU
+  under stock limits. At the higher diagnostic limit SDK 30 uses
+  153,121,697 instructions and returns `[345242385178]`, the same value
+  Soro returns under stock limits. This decision does not cover
+  `init_admin` or any increase in rent.
+
+The Governor `execute` CPU increase, Aquarius rent increases and the
+registry SAC transfer memory increase against SDK 30 have no waiver.
+
 ## Required evidence
 
 For each invocation retain a record with suite, scenario, operation and
