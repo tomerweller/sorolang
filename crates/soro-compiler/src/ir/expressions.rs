@@ -513,6 +513,34 @@ impl Checker<'_> {
         args: &mut Vec<Expr>,
     ) -> Result<Option<(Kind, Type)>> {
         let result = match operation {
+            _ if !signatures::unary_overloads(operation).is_empty() => {
+                let name = operation.name().trim_start_matches('@');
+                let [input] = a else {
+                    // Allow a user function of the same name at another arity.
+                    if self.c.functions.iter().any(|f| f.name == name)
+                        || self.c.records.contains_key(name)
+                    {
+                        return Ok(None);
+                    }
+                    return Err((at, format!("{name} expects one argument, got {}", a.len())));
+                };
+                let actual = self.operand(input, args)?;
+                let overloads = signatures::unary_overloads(operation);
+                let Some((_, result, effect)) = overloads.iter().find(|(ty, _, _)| *ty == actual)
+                else {
+                    let expected = overloads
+                        .iter()
+                        .map(|(ty, _, _)| ty.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err((
+                        at,
+                        format!("{name} expects one of {expected}; got {actual}"),
+                    ));
+                };
+                self.effects.extend(effect.iter().cloned());
+                result.clone()
+            }
             Op::Concat if a.len() == 2 => {
                 let sequence = self.operand(&mut a[0], args)?;
                 if sequence != Type::Bytes && sequence.item().is_none() {
@@ -615,15 +643,7 @@ impl Checker<'_> {
             _ if matches!(
                 (operation, a.len()),
                 (Op::Deploy, _)
-                    | (
-                        Op::Len
-                            | Op::Bytes
-                            | Op::G1Neg
-                            | Op::Address
-                            | Op::MuxedAddress
-                            | Op::Strkey,
-                        1
-                    )
+                    | (Op::Len | Op::Bytes | Op::G1Neg, 1)
                     | (Op::Get | Op::Remove | Op::G1Add | Op::G1Mul, 2)
                     | (Op::VerifyEd25519 | Op::Slice, 3)
             ) =>
@@ -632,19 +652,6 @@ impl Checker<'_> {
                     args.push(self.expr(arg)?);
                 }
                 match (operation, args.as_slice()) {
-                    (Op::Address, [a]) if a.ty == Type::MuxedAddress => Type::Address,
-                    (Op::Address, [a]) if matches!(a.ty, Type::String | Type::Bytes) => {
-                        self.effects.insert(Effect::Trap(Trap::Decode));
-                        Type::Address
-                    }
-                    (Op::MuxedAddress, [a]) if a.ty == Type::Address => Type::MuxedAddress,
-                    (Op::MuxedAddress, [a]) if matches!(a.ty, Type::String | Type::Bytes) => {
-                        self.effects.insert(Effect::Trap(Trap::Decode));
-                        Type::MuxedAddress
-                    }
-                    (Op::Strkey, [a]) if matches!(a.ty, Type::Address | Type::MuxedAddress) => {
-                        Type::String
-                    }
                     (Op::Len, [a])
                         if a.ty == Type::Bytes
                             || a.ty.item().is_some()

@@ -171,7 +171,7 @@ impl Sequence {
         t.mock_auth()?;
         if let Some(mode) = self.adversary {
             for i in 1..=4 {
-                t.adversary(&values::addr(i), mode)?
+                t.adversary(&fixture_contract(i), mode)?
             }
         }
         t.invoke(&id, None, &self.init, CallMode::Try)?;
@@ -369,7 +369,19 @@ pub(super) fn run(
     };
     // Cover each method and boundary before scheduling randomized sequences.
     for row in 0..rows {
-        let sequence = Seed::new(seed, row, "sequence");
+        let adversary = if has_remote && mode != Mode::Quick {
+            [
+                None,
+                Some("noop"),
+                Some("reject"),
+                Some("malformed"),
+                Some("trap"),
+                None,
+            ][row % 6]
+        } else {
+            None
+        };
+        let sequence = Seed::new(seed, row, "sequence").with_adversary(adversary.is_some());
         let boundary = row < BOUNDARIES;
         let mut steps = vec![];
         let mut ledger = 1;
@@ -416,18 +428,6 @@ pub(super) fn run(
                 ledger,
             });
         }
-        let adversary = if has_remote && mode != Mode::Quick {
-            [
-                None,
-                Some("noop"),
-                Some("reject"),
-                Some("malformed"),
-                Some("trap"),
-                None,
-            ][row % 6]
-        } else {
-            None
-        };
         let init = if row >= BOUNDARIES && row % 4 == 0 {
             ctor(row).unwrap_or_else(|_| initial.clone())
         } else {

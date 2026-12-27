@@ -1,7 +1,9 @@
 //! Test expressions run on the host, never in the deployed contract.
 //! Compare XDR values, not object handles (even two equal strings can have
 //! different handles). Each test has a separate ledger and mock registry.
+mod addresses;
 mod eval;
+use addresses::*;
 #[cfg(feature = "meter-harness")]
 pub mod harness;
 pub mod resources;
@@ -218,21 +220,6 @@ pub fn instance_key(id: &ContractId) -> Rc<LedgerKey> {
 }
 pub fn address(id: &ContractId) -> ScVal {
     ScVal::Address(ScAddress::Contract(id.clone()))
-}
-pub fn account(bytes: [u8; 32]) -> ScVal {
-    ScVal::Address(ScAddress::Account(AccountId(
-        PublicKey::PublicKeyTypeEd25519(Uint256(bytes)),
-    )))
-}
-pub fn format_address(addr: &ScAddress) -> String {
-    match addr {
-        ScAddress::Account(_) => format!("Account({addr})"),
-        ScAddress::Contract(_) => format!("Contract({addr})"),
-        ScAddress::MuxedAccount(_) => format!("MuxedAccount({addr})"),
-        ScAddress::MuxedContract(_) => format!("MuxedContract({addr})"),
-        ScAddress::ClaimableBalance(_) => format!("ClaimableBalance({addr})"),
-        ScAddress::LiquidityPool(_) => format!("LiquidityPool({addr})"),
-    }
 }
 pub fn format_scval(value: &ScVal) -> String {
     match value {

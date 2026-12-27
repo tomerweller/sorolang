@@ -15,23 +15,32 @@ pub(crate) use native::context;
 mod signatures;
 pub use signatures::Builtin as Op;
 
-/// Source names and fixed type signatures. Generic operations have no single fixed signature.
+/// One line per supported signature, or just the name for generic operations.
 pub fn builtin_signatures() -> impl Iterator<Item = String> {
-    Op::ALL.iter().filter_map(|&(name, op)| {
-        let name = name.strip_prefix('@')?;
-        let name = match op {
-            Op::Decode => "value as T",
-            Op::Fixed => "data as Bytes32",
-            _ => name,
-        };
-        Some(match signatures::signature(op) {
-            Some((args, result, _)) => {
-                let args = args.iter().map(Type::to_string).collect::<Vec<_>>();
-                format!("{name}({}) → {result}", args.join(", "))
+    Op::ALL
+        .iter()
+        .filter_map(|&(name, op)| Some((name.strip_prefix('@')?, op)))
+        .flat_map(|(name, op)| {
+            let overloads = signatures::unary_overloads(op);
+            if !overloads.is_empty() {
+                return overloads
+                    .iter()
+                    .map(|(arg, result, _)| format!("{name}({arg}) → {result}"))
+                    .collect::<Vec<_>>();
             }
-            None => name.to_owned(),
+            let name = match op {
+                Op::Decode => "value as T",
+                Op::Fixed => "data as Bytes32",
+                _ => name,
+            };
+            vec![match signatures::signature(op) {
+                Some((args, result, _)) => {
+                    let args = args.iter().map(Type::to_string).collect::<Vec<_>>();
+                    format!("{name}({}) → {result}", args.join(", "))
+                }
+                None => name.to_owned(),
+            }]
         })
-    })
 }
 mod local;
 pub(crate) use local::infer as infer_local;

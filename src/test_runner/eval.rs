@@ -62,24 +62,6 @@ fn utf8_str<'a>(s: &'a ScString, what: &str) -> Result<&'a str> {
     std::str::from_utf8(s.0.as_slice()).map_err(|_| format!("invalid UTF-8 in {what}"))
 }
 
-fn test_address(addr: ScAddress, muxed: bool, protocol: u32) -> Result<ScVal> {
-    match &addr {
-        ScAddress::Account(_) | ScAddress::Contract(_) => (),
-        ScAddress::MuxedAccount(_) | ScAddress::MuxedContract(_) if !muxed => {
-            return Err("address expects a G... account or C... contract; use muxed_address(...) for muxed addresses".into());
-        }
-        ScAddress::MuxedAccount(_) if protocol < 23 => {
-            return Err("muxed account requires protocol 23 or higher".into());
-        }
-        ScAddress::MuxedContract(_) if protocol < 30 => {
-            return Err("muxed contract requires protocol 30 or higher".into());
-        }
-        ScAddress::MuxedAccount(_) | ScAddress::MuxedContract(_) => (),
-        _ => return Err("unsupported Stellar StrKey for this address type".into()),
-    }
-    Ok(ScVal::Address(addr))
-}
-
 fn parse_address_strkey(s: &ScString, muxed: bool, protocol: u32) -> Result<ScVal> {
     let text = utf8_str(s, "address StrKey")?;
     let addr = text.parse::<ScAddress>().map_err(|_| {
@@ -92,35 +74,9 @@ fn parse_address_strkey(s: &ScString, muxed: bool, protocol: u32) -> Result<ScVa
     test_address(addr, muxed, protocol)
 }
 
-fn make_muxed_address(base: &ScAddress, id: u64, protocol: u32) -> Result<ScVal> {
-    let addr = match base {
-        ScAddress::Account(AccountId(PublicKey::PublicKeyTypeEd25519(ed25519))) => {
-            ScAddress::MuxedAccount(MuxedEd25519Account {
-                id,
-                ed25519: ed25519.clone(),
-            })
-        }
-        ScAddress::Contract(contract_id) => ScAddress::MuxedContract(MuxedContract {
-            id,
-            contract_id: contract_id.clone(),
-        }),
-        other => {
-            return Err(format!(
-                "muxed_address(base, id) expects an unmuxed G... account or C... contract address, found {}",
-                format_address(other)
-            ));
-        }
-    };
-    test_address(addr, true, protocol)
-}
-
 fn contract_address<'a>(helper_name: &str, value: &'a ScVal) -> Result<&'a ContractId> {
     match value {
         ScVal::Address(ScAddress::Contract(id)) => Ok(id),
-        ScVal::Address(other) => Err(format!(
-            "{helper_name} requires a contract address (C...), found {}",
-            format_address(other)
-        )),
         other => Err(format!(
             "{helper_name} requires a contract address (C...), found {}",
             format_scval(other)
@@ -871,17 +827,9 @@ impl Test<'_> {
                     vector(vec![id.clone(), method.clone(), values.clone(), sub])?,
                 ])
             }
-            (helper::address, [U32(n)]) => {
-                let mut id = [0; 32];
-                id[28..].copy_from_slice(&n.to_be_bytes());
-                Ok(address(&contract(id)))
-            }
+            (helper::address, [U32(n)]) => Ok(address(&fixture_contract(*n))),
             (helper::address, [String(s)]) => parse_address_strkey(s, false, self.protocol),
-            (helper::account, [U32(n)]) => {
-                let mut key = [0; 32];
-                key[28..].copy_from_slice(&n.to_be_bytes());
-                Ok(account(key))
-            }
+            (helper::account, [U32(n)]) => Ok(ScVal::Address(fixture_account(*n))),
             (helper::muxed_address, [String(s)]) => parse_address_strkey(s, true, self.protocol),
             (helper::muxed_address, [Address(base), U64(id)]) => {
                 make_muxed_address(base, *id, self.protocol)

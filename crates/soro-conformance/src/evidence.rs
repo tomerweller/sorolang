@@ -375,18 +375,13 @@ impl Journal {
             writeln!(file).unwrap();
             self.sequence += 1;
         } else if let Record::Call(row) = record {
-            let target = hex(&row.soro.inputs.target)
-                .ok()
-                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-                .map(|bytes| contract(bytes).to_string())
-                .unwrap_or_else(|| row.soro.inputs.target.clone());
             println!(
                 "{} · {} #{} {}@{} ({:?}): {} / {} CPU",
                 row.case,
                 row.scenario,
                 row.ordinal,
                 row.method,
-                target,
+                row.soro.inputs.target,
                 row.disposition,
                 row.costs.soro[0],
                 row.costs.sdk[0]
@@ -410,6 +405,11 @@ fn call_schema_keeps_names_and_counters_separate() {
     t.invoke(&t.current.clone(), None, &[], CallMode::Normal)
         .unwrap();
     let seen = Observation::new(&t.calls[0]);
+    assert_eq!(seen.inputs.target, t.current);
+    assert_eq!(
+        serde_json::to_value(&seen.inputs).unwrap()["target"],
+        t.current.0.to_string()
+    );
     let mut resources = t.calls[0].resources.clone().unwrap();
     let soro = measured(&resources);
     resources.instructions += 10_000; // Distinguish both sides in the serialized fixture.
