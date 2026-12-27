@@ -33,8 +33,12 @@ impl RuleBuilder<'_> {
                 }
                 Some(())
             }
-            Term::AddressField { .. } => Some(()),
-            Term::OldAddressField { storage, field } => {
+            Term::AddressField { old: false, .. } => Some(()),
+            Term::AddressField {
+                old: true,
+                storage,
+                field,
+            } => {
                 let key = (storage.clone(), field.clone());
                 if self.old_addresses.contains_key(&key) {
                     return Some(());
@@ -136,7 +140,7 @@ impl RuleBuilder<'_> {
     /// - `Address`: tagged `i64` Val
     pub(super) fn eval_term(&mut self, term: &Term) -> Option<ValSort> {
         match term {
-            Term::OldAddressField { .. } | Term::AddressField { .. } => None, // Only valid inside authorized.
+            Term::AddressField { .. } => None, // Only valid inside authorized.
             Term::Present { old, name, keys } => {
                 if *old {
                     let has = *self.old_presence.get(&read_cache_key(name, keys, None))?;
@@ -274,12 +278,16 @@ impl RuleBuilder<'_> {
                         };
                         Some((has?, val))
                     }
-                    Term::OldAddressField { storage, field } => {
-                        Some(*self.old_addresses.get(&(storage.clone(), field.clone()))?)
-                    }
-                    Term::AddressField { storage, field } => {
-                        Some(self.address_field(storage, field, false)?)
-                    }
+                    Term::AddressField {
+                        old: true,
+                        storage,
+                        field,
+                    } => Some(*self.old_addresses.get(&(storage.clone(), field.clone()))?),
+                    Term::AddressField {
+                        old: false,
+                        storage,
+                        field,
+                    } => Some(self.address_field(storage, field, false)?),
                     _ => None,
                 };
                 if let Some((has, val)) = snapshot {
@@ -539,9 +547,7 @@ impl RuleBuilder<'_> {
 
 pub(super) fn collect_reads(term: &Term, out: &mut Vec<(String, Vec<Term>)>) {
     match term {
-        Term::OldAddressField { storage, .. } | Term::AddressField { storage, .. } => {
-            out.push((storage.clone(), vec![]))
-        }
+        Term::AddressField { storage, .. } => out.push((storage.clone(), vec![])),
         Term::If(c, a, b) => {
             for t in [c, a, b] {
                 collect_reads(t, out);
@@ -617,7 +623,8 @@ pub(super) fn mark_old(term: &Term) -> Term {
             name: name.clone(),
             keys: keys.iter().map(mark_old).collect(),
         },
-        Term::AddressField { storage, field } => Term::OldAddressField {
+        Term::AddressField { storage, field, .. } => Term::AddressField {
+            old: true,
             storage: storage.clone(),
             field: field.clone(),
         },

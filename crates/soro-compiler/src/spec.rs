@@ -178,10 +178,7 @@ pub enum Term {
         keys: Vec<Term>,
     },
     AddressField {
-        storage: String,
-        field: String,
-    },
-    OldAddressField {
+        old: bool,
         storage: String,
         field: String,
     },
@@ -686,16 +683,10 @@ impl Context<'_> {
                 }
                 Ok((
                     Sort::OptionalAddress,
-                    if old {
-                        Term::OldAddressField {
-                            storage: storage.clone(),
-                            field: field.clone(),
-                        }
-                    } else {
-                        Term::AddressField {
-                            storage: storage.clone(),
-                            field: field.clone(),
-                        }
+                    Term::AddressField {
+                        old,
+                        storage: storage.clone(),
+                        field: field.clone(),
                     },
                 ))
             }

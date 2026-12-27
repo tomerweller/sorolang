@@ -422,8 +422,14 @@ pub fn requirement(term: &Term, nested: bool) -> String {
                 format!("present({key})")
             }
         }
-        Term::AddressField { storage, field } => format!("{storage}.{field}"),
-        Term::OldAddressField { storage, field } => format!("old({storage}.{field})"),
+        Term::AddressField {
+            old,
+            storage,
+            field,
+        } => {
+            let path = format!("{storage}.{field}");
+            if *old { format!("old({path})") } else { path }
+        }
         Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
         Term::Unary(op, x) => format!(
             "{}{}",

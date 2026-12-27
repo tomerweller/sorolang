@@ -261,9 +261,7 @@ fn term_support_inner(
             Ok(())
         }
         Term::Literal(_) | Term::Param(_) | Term::Result => Ok(()),
-        Term::OldAddressField { storage, .. } | Term::AddressField { storage, .. } => {
-            storage_key_support(c, storage, &[])
-        }
+        Term::AddressField { storage, .. } => storage_key_support(c, storage, &[]),
         Term::Present { name, keys, .. } => storage_key_support(c, name, keys),
         Term::If(cond, a, b) => {
             term_support_inner(c, cond, in_branch)?;

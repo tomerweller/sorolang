@@ -416,13 +416,13 @@ impl Frame<'_> {
                 Bool(false) => self.eval(b)?,
                 _ => return Err("expected Boolean condition".into()),
             },
-            Term::OldAddressField { storage, field } | Term::AddressField { storage, field } => {
+            Term::AddressField {
+                old,
+                storage,
+                field,
+            } => {
                 let key = symbol(field)?;
-                let state = if matches!(t, Term::OldAddressField { .. }) {
-                    &call.before
-                } else {
-                    &call.storage
-                };
+                let state = if *old { &call.before } else { &call.storage };
                 match read(state, &call.id, &self.c.storage[storage], vec![])? {
                     Some(ScVal::Map(Some(map))) => {
                         let entry = map
