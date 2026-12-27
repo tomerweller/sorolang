@@ -624,7 +624,7 @@ test "examples/rwa/token::package_rwa::contract_overrides_transfer_preserves_mux
     assert mint(address(3), 100i128, address(1)) == unit
     mock(address(5), 'verify_identity', [address(3)], unit)
     mock(address(5), 'verify_identity', [address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")], unit)
-    mock(address(6), 'transferred', [['address': address(3), 'balance': 100i128, 'frozen': 0i128], xdr("0000001100000001000000030000000f00000007616464726573730000000012000000000000000000000000000000000000000000000000000000000000000000000000000000040000000f0000000762616c616e6365000000000a000000000000000000000000000000000000000f0000000666726f7a656e00000000000a00000000000000000000000000000000"), 30i128, ['Standard'], self], unit)
+    mock(address(6), 'transferred', [['address': address(3), 'balance': 100i128, 'frozen': 0i128], ['address': address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 'balance': 0i128, 'frozen': 0i128], 30i128, ['Standard'], self], unit)
     assert transfer(address(3), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAFK6ZU"), 30i128) == unit
     assert balance(address(3)) == 70i128
     assert balance(address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")) == 30i128
@@ -1028,11 +1028,11 @@ test "examples/rwa/token::package_rwa::muxed_ids_do_not_fragment_balance" with p
     assert mint(address(3), 100i128, address(1)) == unit
     mock(address(5), 'verify_identity', [address(3)], unit)
     mock(address(5), 'verify_identity', [address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")], unit)
-    mock(address(6), 'transferred', [['address': address(3), 'balance': 100i128, 'frozen': 0i128], xdr("0000001100000001000000030000000f00000007616464726573730000000012000000000000000000000000000000000000000000000000000000000000000000000000000000040000000f0000000762616c616e6365000000000a000000000000000000000000000000000000000f0000000666726f7a656e00000000000a00000000000000000000000000000000"), 30i128, ['Standard'], self], unit)
+    mock(address(6), 'transferred', [['address': address(3), 'balance': 100i128, 'frozen': 0i128], ['address': address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 'balance': 0i128, 'frozen': 0i128], 30i128, ['Standard'], self], unit)
     assert transfer(address(3), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAAAG2A6"), 30i128) == unit
     mock(address(5), 'verify_identity', [address(3)], unit)
     mock(address(5), 'verify_identity', [address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")], unit)
-    mock(address(6), 'transferred', [['address': address(3), 'balance': 70i128, 'frozen': 0i128], xdr("0000001100000001000000030000000f00000007616464726573730000000012000000000000000000000000000000000000000000000000000000000000000000000000000000040000000f0000000762616c616e6365000000000a0000000000000000000000000000001e0000000f0000000666726f7a656e00000000000a00000000000000000000000000000000"), 20i128, ['Standard'], self], unit)
+    mock(address(6), 'transferred', [['address': address(3), 'balance': 70i128, 'frozen': 0i128], ['address': address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF"), 'balance': 30i128, 'frozen': 0i128], 20i128, ['Standard'], self], unit)
     assert transfer(address(3), muxed_address("MAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAAAAAAAAD44H4O"), 20i128) == unit
     assert balance(address("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAJXFF")) == 50i128
     assert balance(address(3)) == 50i128

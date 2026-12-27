@@ -9,10 +9,9 @@ use std::sync::Arc;
 pub use super::resources::costs as invocation_costs;
 pub use super::trace::{Call, Code, Snapshot, Storage, snapshot};
 pub use super::{
-    CallMode, InvocationTracker, Program, Test, XDR_LIMITS, account, address, compile_contract,
-    contract, default_contract_id, default_deployer, default_preimage, err, format_address,
-    format_scval, format_scvals, fresh, hex, instance_key, object, read_suite, symbol, values,
-    vector,
+    CallMode, InvocationTracker, Program, Test, XDR_LIMITS, address, compile_contract, contract,
+    default_contract_id, default_deployer, default_preimage, err, format_scval, format_scvals,
+    fresh, hex, instance_key, object, read_suite, symbol, values, vector,
 };
 
 // Optional evidence at the same two snapshot boundaries as the paired meter.
@@ -28,13 +27,27 @@ pub struct RawInvocation {
     pub diagnostics: Vec<(ContractEvent, bool)>,
 }
 
+impl Call {
+    /// Render a mismatching observation only after comparing the original typed data.
+    pub fn describe(&self, field: &str) -> String {
+        let value = match field {
+            "auth" => auths(&self.auth),
+            "events" => return format_scvals(&self.events),
+            _ => self.observed(field),
+        };
+        value.map(|v| format_scval(&v)).unwrap_or_else(|e| e)
+    }
+}
+
 pub fn xdr(value: &impl WriteXdr) -> String {
     value.to_xdr_base64(Limits::none()).unwrap()
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Inputs {
-    pub target: String,
+    // The evidence schema stores the 32-byte contract ID as hex.
+    #[serde(serialize_with = "serialize_target")]
+    pub target: ContractId,
     pub ledger: u32,
     pub timestamp: u64,
     pub protocol: u32,
@@ -43,6 +56,13 @@ pub struct Inputs {
     pub mocks: Vec<String>,
     pub auth_mode: &'static str,
     pub auth_entries: Vec<String>,
+}
+
+fn serialize_target<S: serde::Serializer>(
+    id: &ContractId,
+    serializer: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    serializer.collect_str(&id.0)
 }
 
 impl Inputs {
@@ -70,7 +90,7 @@ impl Inputs {
             }
         }
         Self {
-            target: id.0.to_string(),
+            target: id.clone(),
             ledger,
             timestamp,
             protocol,
@@ -271,11 +291,12 @@ pub fn nested_observed(
         }
         let r = &node.resources;
         let index = result.len();
+        let (identity, caller, data, failed) = events
+            .next()
+            .ok_or_else(|| format!("missing fn_call for nested #{index} at depth {depth}"))?;
+        let target = || format!("{}:{}", identity.0, identity.1.to_utf8_string_lossy());
         if r.instructions <= 0 {
-            return Err(format!(
-                "incomplete nested meter #{index}: {:?}",
-                node.invocation
-            ));
+            return Err(format!("incomplete nested meter #{index}: {}", target()));
         }
         // The fee estimate uses the host's conversion. Retain signed raw
         // deltas (a subcall can shrink an earlier write) for the cost gates.
@@ -290,18 +311,18 @@ pub fn nested_observed(
         ]);
         counters[9] = r.persistent_entry_rent_bumps.into();
         counters[11] = r.temporary_entry_rent_bumps.into();
-        let (identity, caller, data, failed) = events
-            .next()
-            .ok_or_else(|| format!("missing fn_call for nested #{index}: {:?}", node.invocation))?;
         parents.truncate(depth - 1);
         if depth > 1 && caller.as_ref() != parents.last() {
-            return Err(format!("wrong or missing caller for nested #{index}"));
+            return Err(format!(
+                "wrong or missing caller for nested #{index}: {}",
+                target()
+            ));
         }
         parents.push(identity.0.clone());
         if expected(&identity)?.invocation != node.invocation {
             return Err(format!(
-                "fn_call and meter disagree for nested #{index}: {:?}",
-                node.invocation
+                "fn_call and meter disagree for nested #{index}: {}",
+                target()
             ));
         }
         result.push(Nested {

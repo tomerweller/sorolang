@@ -502,6 +502,14 @@ fn deployment_auth_preserves_enforcing_mode_and_constructor_signers() {
         let [(who, invocation)] = recorded.auth.as_slice() else {
             panic!("expected exactly one signer");
         };
+        let call = recorded.calls.last().unwrap();
+        let authorization = call.describe("auth");
+        assert!(
+            authorization.contains(&caller.to_string()),
+            "{authorization}"
+        );
+        assert!(authorization.contains(&id.to_string()), "{authorization}");
+        assert!(call.describe("storage").contains(&id.to_string()));
         assert_eq!(*who, ScAddress::Contract(caller));
         assert!(matches!(
             &invocation.function,
@@ -883,9 +891,8 @@ fn protocol_replay_wasms() {
 #[cfg(test)]
 fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_call_state(case, name, i, x, y);
-    assert_eq!(
-        x.outcome,
-        y.outcome,
+    assert!(
+        x.outcome == y.outcome,
         "{case} {name} #{i} {} {}: {} vs {}",
         x.name,
         format_scvals(&x.args),
@@ -897,7 +904,12 @@ fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
 #[cfg(test)]
 fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
-    assert_eq!(x.id, y.id, "{case} {name} #{i} target {} vs {}", x.id, y.id);
+    assert!(
+        x.id == y.id,
+        "{case} {name} #{i} target {} vs {}",
+        x.id,
+        y.id
+    );
     assert_eq!(
         x.inputs.auth_mode, y.inputs.auth_mode,
         "{case} {name} #{i} auth mode"
@@ -907,24 +919,30 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
         "{case} {name} #{i} auth entries"
     );
     assert_eq!(x.success, y.success);
-    assert_eq!(x.before, y.before);
+    // Keep comparisons exact, including packed storage. Only render the
+    // observations on failure, without assert_eq!'s raw XDR debug dump.
+    macro_rules! compare {
+        ($field:ident) => {
+            assert!(
+                x.$field == y.$field,
+                "{case} {name} #{i} {} {}: {} vs {}",
+                x.name,
+                stringify!($field),
+                x.describe(stringify!($field)),
+                y.describe(stringify!($field))
+            );
+        };
+    }
+    compare!(before);
     assert_eq!(x.before_code, y.before_code, "{case} {name} #{i} pre-code");
     assert_eq!(x.code, y.code, "{case} {name} #{i} post-code");
     assert_eq!(x.ledger, y.ledger);
-    assert_eq!(
-        x.events,
-        y.events,
-        "{case} {name} #{i} {}: {} vs {}",
-        x.name,
-        format_scvals(&x.events),
-        format_scvals(&y.events)
-    );
+    compare!(events);
     assert_eq!(x.upgrade, y.upgrade, "{case} {name} #{i} {}", x.name);
-    assert_eq!(x.auth, y.auth, "{case} {name} #{i} {}", x.name);
-    assert_eq!(x.storage, y.storage, "{case} {name} #{i} {}", x.name);
-    assert_eq!(
-        (&x.name, &x.args),
-        (&y.name, &y.args),
+    compare!(auth);
+    compare!(storage);
+    assert!(
+        (&x.name, &x.args) == (&y.name, &y.args),
         "{case} {name} #{i}: {} {} vs {} {}",
         x.name,
         format_scvals(&x.args),

@@ -50,6 +50,36 @@ impl Drop for Project {
 const ID: &str = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
 
 #[test]
+fn quick_checks_authorized_accounts_even_with_interfaces() {
+    let key = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC6PV";
+    let candidate = format!(
+        r#"contract Example {{
+        interface Peer {{ fn ping() }}
+        pub fn checkit(a: Address) -> bool {{
+            auth a
+            return a == address("{key}")
+        }}
+    }}"#
+    );
+    let reference = candidate.replace(&format!("a == address(\"{key}\")"), "false");
+    let project = Project::new("authorized-account", &candidate);
+    fs::write(
+        project.0.join("ref.wasm"),
+        soro::compile(&reference).unwrap(),
+    )
+    .unwrap();
+    let report = project.check(&["--reference", "ref.wasm"], false);
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("Bool(true) vs Bool(false)"),
+        "{report}"
+    );
+    assert!(project.replay(&candidate).contains("Bool(true)"));
+}
+
+#[test]
 fn lock_line_endings_are_visible_in_diagnostics() {
     let p = Project::new("lock-newlines", ID);
     let (_, lock) = soro::Source::new(ID, &p.0).audit_with_baseline().unwrap();

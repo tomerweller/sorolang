@@ -5,6 +5,55 @@ use soroban_env_host::xdr::{
 };
 use std::{fs, process::Command};
 
+#[path = "host28/vectors.rs"]
+mod vectors;
+use vectors::{C, G, M, W};
+
+#[test]
+fn muxed_record_crosses_the_abi() {
+    let source = format!(
+        r#"contract Recipients {{
+        struct Recipient {{ to: MuxedAddress }}
+        pub fn echo(r: Recipient) -> Recipient {{ return r }}
+        pub fn encode(r: Recipient) -> String {{ return strkey(r.to) }}
+    }}
+    test "muxed recipients" {{
+        let r = Recipient(to: muxed_address("{W}"))
+        assert encode(Recipient(to: address("{G}"))) == "{G}"
+        assert encode(Recipient(to: address("{C}"))) == "{C}"
+        assert echo(r) == r
+        assert encode(r) == "{W}"
+        assert encode(Recipient(to: muxed_address("{M}"))) == "{M}"
+    }}"#
+    );
+    assert_eq!(soro::run_tests(&source).unwrap(), 1);
+}
+
+#[test]
+fn address_overloads_report_expected_arguments() {
+    for (expr, message) in [
+        (
+            "address(1)",
+            "address expects one of MuxedAddress, String, Bytes; got u32",
+        ),
+        (
+            "muxed_address(self, 2u64)",
+            "muxed_address expects one argument, got 2",
+        ),
+        ("strkey()", "strkey expects one argument, got 0"),
+        (
+            "strkey(false)",
+            "strkey expects one of Address, MuxedAddress; got bool",
+        ),
+    ] {
+        let err = soro::compile(&format!(
+            "contract Example {{ pub fn f() {{ _ = {expr} }} }}"
+        ))
+        .unwrap_err();
+        assert!(err.contains(message), "{err}");
+    }
+}
+
 fn contract_strkey(bytes: [u8; 32]) -> String {
     ContractId(Hash(bytes)).to_string()
 }

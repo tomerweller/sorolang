@@ -146,6 +146,26 @@ use Builtin as B;
 // polymorphic operations and literal constraints in the expression checker.
 type Signature = (Vec<Type>, Type, Option<Effect>);
 
+// Unlike generic operations these have a finite set of exact input types.
+pub(super) fn unary_overloads(op: B) -> &'static [(Type, Type, Option<Effect>)] {
+    use Type::{Address, Bytes, MuxedAddress, String};
+    const PARSE: Option<Effect> = Some(Effect::Trap(Trap::Decode));
+    match op {
+        B::Address => &[
+            (MuxedAddress, Address, None),
+            (String, Address, PARSE),
+            (Bytes, Address, PARSE),
+        ],
+        B::MuxedAddress => &[
+            (String, MuxedAddress, PARSE),
+            (Bytes, MuxedAddress, PARSE),
+            (Address, MuxedAddress, None),
+        ],
+        B::Strkey => &[(Address, String, None), (MuxedAddress, String, None)],
+        _ => &[],
+    }
+}
+
 pub(super) fn signature(op: B) -> Option<Signature> {
     let arithmetic = Some(Effect::Trap(Trap::Arithmetic));
     let bounds = Some(Effect::Trap(Trap::Bounds));
