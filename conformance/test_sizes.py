@@ -26,6 +26,36 @@ class ReplayJournals(unittest.TestCase):
         self.record = dict(version=1, sequence=0, case="increment", full=[81, 82],
                            sha256=["a"*64, "b"*64])
 
+    def test_private_helpers_leave_production_sources_and_binaries_unchanged(self):
+        tree = self.root
+        (tree / "soro/examples").mkdir(parents=True)
+        (tree / "soro/packages").symlink_to(ROOT / "packages")
+        sdk = tree / "reference.wasm"
+        sdk.write_bytes(b"sdk")
+        shared = "openzeppelin/governance/governance_token"
+        for case, name, symbol in [("token", replay.STELLAR_PORTS["token"], "Token"),
+                                   *(row for row in replay.CASES["oz"] if row[1] == shared)]:
+            src = tree / f"soro/examples/{name}.soro"
+            original = (ROOT / f"examples/{name}.soro").read_bytes()
+            src.parent.mkdir(parents=True, exist_ok=True)
+            src.write_bytes(original)
+            binary = src.with_suffix(".wasm")
+            binary.write_bytes(b"production")
+            client = tree / case / "src/test.rs"
+            client.parent.mkdir(parents=True)
+            client.write_text(f"env.register({symbol}, ());")
+            with patch.object(replay, "subprocess") as cargo:
+                cargo.run.return_value = subprocess.CompletedProcess([], 0, "test example ... ok\n")
+                self.assertEqual(replay.replay_tests(tree, case, symbol, src, {symbol: binary}, sdk), ["example"])
+            if case == "token":
+                self.assertIn("token_test.wasm", client.read_text())
+                self.assertIn("get_allowance", (tree / "token/token_test.soro").read_text())
+            else:
+                self.assertIn(str(binary), client.read_text())
+                self.assertNotIn('use "openzeppelin/voting_token"', replay.fixture_source(tree, src))
+            self.assertEqual(src.read_bytes(), original)
+            self.assertEqual(binary.read_bytes(), b"production")
+
     def test_replay_reserves_selected_suites_before_build(self):
         for key in REPOS:
             old = replay_path(self.root, "previous", key)

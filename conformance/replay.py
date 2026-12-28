@@ -164,6 +164,14 @@ def ed25519_tests(tree, binary):
     return package / "Cargo.toml", ["--test", "soro_ed25519"]
 
 
+def fixture_source(tree, src):
+    """Expose package members to private tests without editing a shared example."""
+    def inline(match):
+        library = tree / "soro/packages" / (match[1] + ".soro")
+        return library.read_text().replace('= "./', '= "openzeppelin/')
+    return re.sub(r'^    use "(openzeppelin/[a-z_]+)"$', inline, src.read_text(), flags=re.M)
+
+
 def policy_tests(tree, crate, binary, policy, client):
     # Use the example's Rust client inside the original mock contract frames.
     # Each test needs one deployment shared across all of its frames.
@@ -178,7 +186,7 @@ def policy_tests(tree, crate, binary, policy, client):
         # The package also tests a non-exported helper. Add it only for
         # those tests, leaving the measured production ABI untouched.
         helper = crate / "helper.soro"
-        contract = binary.with_suffix(".soro").read_text()
+        contract = fixture_source(tree, binary.with_suffix(".soro"))
         if contract.count("    pub fn enforce(") != 1:
             raise SystemExit("weighted_threshold: cannot add the test helper")
         helper.write_text(contract.replace("    pub fn enforce(", """    pub fn calculate_weight(signers: [Signer], context_rule: ContextRule, smart_account: Address) -> u32 {
@@ -224,7 +232,7 @@ def account_auth_tests(tree, src):
     tests.mkdir(exist_ok=True)
     helper = tests / "account.soro"
     helper.write_text(re.sub(r"    init\(signers:.*?\n    }", "    init() { checks.init() }",
-                             src.read_text(), count=1, flags=re.S))
+                             fixture_source(tree, src), count=1, flags=re.S))
     compile_module(helper)
     source = (package / "src/smart_account/test/auth_entries.rs").read_text()
     source = source.replace("use crate::{", "use stellar_accounts::{")
@@ -240,7 +248,7 @@ def webauthn_tests(tree, crate, src):
     # Internal flag and challenge validators have standalone package tests.
     # Export them only from a disposable build.
     helper = crate / "validators.soro"
-    helper.write_text(src.read_text().replace("    view fn validate_", "    pub view fn validate_"))
+    helper.write_text(fixture_source(tree, src).replace("    view fn validate_", "    pub view fn validate_"))
     compile_module(helper)
     source = (tree / "packages/accounts/src/verifiers/test/webauthn.rs").read_text()
     source = source.replace("use crate::verifiers::{", """
@@ -387,29 +395,21 @@ def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
     return src, bindings, reference
 
 
-def replay_tests(tree, case, name, symbol, src, bindings, reference):
+def replay_tests(tree, case, symbol, src, bindings, reference):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     artifact = reference.name
     binary = src.with_suffix(".wasm")
-    # Private package tests expose individual helpers by name. Expand only
-    # the disposable fixture source, after measuring the production binary.
     if case == "token":
         # Mirror the SDK's #[cfg(test)] accessor only for the upstream test client.
-        src.write_text(src.read_text().rstrip().removesuffix("}") + """
+        helper = crate / "token_test.soro"
+        helper.write_text(src.read_text().rstrip().removesuffix("}") + """
     pub view fn get_allowance(from: Address, spender: Address) -> AllowanceValue? {
         return read approvals[AllowanceDataKey(from: from, spender: spender)]
     }
 }
 """)
-        compile_module(src)
-    if name.startswith("openzeppelin/"):
-        def inline(match):
-            # Preserve sibling references when moving members to the fixture.
-            library = tree / "soro/packages" / (match[1] + ".soro")
-            return library.read_text().replace('= "./', '= "openzeppelin/')
-        src.write_text(re.sub(r'^    use "(openzeppelin/[a-z_]+)"$', inline,
-                              src.read_text(), flags=re.M))
+        bindings[symbol] = compile_module(helper)
     dest = crate / "target/wasm32v1-none/release" / artifact
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(reference, dest)
@@ -457,7 +457,7 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
     if case == "examples/multisig-smart-account/webauthn-verifier":
         webauthn_tests(tree, crate, src)
     if case == "examples/rwa/token":
-        rwa_tests(tree, crate, src)
+        rwa_tests(tree, crate, fixture_source(tree, src))
     if case == "examples/timelock-controller":
         timelock_tests(tree, crate)
     if case == "examples/fungible-votes":
@@ -516,7 +516,7 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
     if not tests:
         raise SystemExit(f"{case}: no tests ran")
     if case == "examples/confidential/compliant-token":
-        output = confidential_tests(tree, src, run)
+        output = confidential_tests(tree, fixture_source(tree, src), run)
         package_tests = re.findall(r"^test (.+?) \.\.\. ok$", output, re.M)
         if not package_tests:
             raise SystemExit("no confidential package tests ran")
@@ -598,7 +598,7 @@ def replay_suite(tree, key, rebuild_reference=False):
             else:
                 artifacts = pair(tree, case, name, symbol)
                 with sdk_graph(tree, case):
-                    tests = replay_tests(tree, case, name, symbol, *artifacts)
+                    tests = replay_tests(tree, case, symbol, *artifacts)
             results[case] = (name, tests)
         stamp_path.parent.mkdir(parents=True, exist_ok=True)
         stamp_path.write_text(artifact_stamp(stamp, outputs))

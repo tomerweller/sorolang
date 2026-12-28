@@ -5,12 +5,11 @@ import subprocess
 from upstream import compile_module
 
 
-def confidential_tests(tree, src, run):
+def confidential_tests(tree, code, run):
     package = tree / "packages/confidential"
     # The package's TokenHost starts with no compliance config and requires
     # admin auth directly. BareContract tests invoke individual initializers.
-    code = re.sub(r"    module roles.*?    export AccessControl from roles\n", "",
-                  src.read_text(), flags=re.S)
+    code = re.sub(r"    module roles.*?    export AccessControl from roles\n", "", code, flags=re.S)
     code = code.replace("init(admin: Address, underlying_asset: Address, verifier: Address, auditor: Address, compliance: ComplianceConfig)",
                         "init(underlying_asset: Address, verifier: Address, auditor: Address)")
     code = re.sub(r"        roles.init.*?\n        configure\(compliance\)\n", "", code)

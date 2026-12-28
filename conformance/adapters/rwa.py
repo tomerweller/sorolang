@@ -4,10 +4,9 @@ import re
 from upstream import compile_module
 
 
-def rwa_tests(tree, crate, src):
+def rwa_tests(tree, crate, code):
     # The package tests start without a verifier, policy, or constructor
     # events. Unlike the example, the base package accepts muxed transfers.
-    code = src.read_text()
     code = re.sub(r"    init\(name:.*?\n    }", """
     init(admin: Address) {
         token.init()
