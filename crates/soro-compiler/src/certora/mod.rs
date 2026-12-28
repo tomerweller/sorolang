@@ -7,7 +7,6 @@ pub(crate) mod support;
 mod wasm;
 pub use support::MODEL_LIMITS;
 
-pub(crate) use compile::emit_bundle;
 #[doc(hidden)]
 pub use compile::{build_bundle, presence_probe};
 pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness};
@@ -102,8 +101,8 @@ impl ProofStatus {
 /// Compiler-generated verification module. Its bytes, claims and expected
 /// outcomes are read-only so a caller cannot drop rules before verification.
 ///
-/// ```compile_fail
-/// fn suppress(bundle: &mut soro::certora::Bundle) {
+/// ```compile_fail,E0616
+/// fn suppress(bundle: &mut soro_compiler::certora::Bundle) {
 ///     bundle.skipped.clear();
 /// }
 /// ```
@@ -143,8 +142,9 @@ impl Bundle {
         &self.requirements
     }
 
-    /// Whether symbolic inputs or stored state include `i128` values covered by
-    /// the bounded `[-2^48, 2^48]` Certora domain.
+    /// Whether the whole bundle requires accepting Certora's `[-2^48, 2^48]`
+    /// domain for symbolic `i128` inputs and storage reads. Even unused type
+    /// and interface declarations can trigger this conservative classification.
     pub fn bounded_i128(&self) -> bool {
         self.bounded_i128
     }

@@ -632,23 +632,6 @@ fn coverage(
 mod tests {
     use super::*;
 
-    fn one_rule_bundle(bounded_i128: bool) -> Bundle {
-        Bundle {
-            wasm: vec![],
-            release_sha256: String::new(),
-            rules: vec![Rule {
-                name: "__certora_method_f".into(),
-                kind: RuleKind::Method,
-                method: "f".into(),
-                claims: vec![ClaimId::ensures("f", "ensures result == x")],
-                expect_violation: false,
-            }],
-            skipped: vec![],
-            requirements: vec![],
-            bounded_i128,
-        }
-    }
-
     #[test]
     fn rule_only_i128_inputs_require_opt_in_for_checked_coverage_and_locks() {
         for (params, binding) in [("x: i128", ""), ("", "let x = symbolic<i128>();")] {
@@ -663,12 +646,11 @@ mod tests {
                 }}"
             );
             let source = crate::Source::new(&text, std::path::Path::new("."));
-            let bundle = source.emit_certora().unwrap();
+            let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
             assert!(bundle.bounded_i128());
             assert!(bundle.skipped().is_empty());
             let ordinary = crate::emit_certora(&text.replace("i128", "u64")).unwrap();
             assert!(!ordinary.bounded_i128());
-            let guarantees = source.guarantees().unwrap();
             let claim = &bundle
                 .rules
                 .iter()
@@ -706,29 +688,40 @@ mod tests {
     }
 
     #[test]
-    fn bounded_i128_claims_are_partial_without_explicit_opt_in() {
-        let id = ClaimId::ensures("f", "ensures result == x");
-        let default = coverage(
-            &one_rule_bundle(true),
-            BTreeMap::new(),
-            String::new(),
-            false,
-        );
-        assert_eq!(default.status, ProofStatus::Partial);
-        assert!(default.partial_claims.contains(&id));
-        assert!(!default.checked_claims.contains(&id));
-
-        let accepted = coverage(&one_rule_bundle(true), BTreeMap::new(), String::new(), true);
-        assert_eq!(accepted.status, ProofStatus::Checked);
-        assert!(accepted.checked_claims.contains(&id));
-        assert!(!accepted.partial_claims.contains(&id));
-
-        let plain = coverage(
-            &one_rule_bundle(false),
-            BTreeMap::new(),
-            String::new(),
-            false,
-        );
-        assert_eq!(plain.status, ProofStatus::Checked);
+    fn bounded_i128_applies_to_the_whole_bundle() {
+        for declaration in [
+            "",
+            "struct Unused { amount: i128 }",
+            "interface Other { fn amount() -> i128 }",
+            "pub fn echo(y: i128) -> i128 { return y }",
+        ] {
+            let text = format!(
+                "contract Inputs {{
+                    {declaration}
+                    pub fn f(x: u32) -> u32 {{ return x }}
+                    spec {{ f(x) {{ ensures result == x }} }}
+                }}"
+            );
+            let source = crate::Source::new(&text, std::path::Path::new("."));
+            let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+            assert_eq!(bundle.bounded_i128(), !declaration.is_empty());
+            let id = ClaimId::ensures("f", "result == x");
+            for accept in [false, true] {
+                let report = coverage(&bundle, BTreeMap::new(), String::new(), accept);
+                let partial = !declaration.is_empty() && !accept;
+                assert_eq!(report.status == ProofStatus::Partial, partial);
+                assert_eq!(report.partial_claims.contains(&id), partial);
+                assert_eq!(report.checked_claims.contains(&id), !partial);
+                let lock = guarantees.render_lock_with_coverage(
+                    crate::certora::lock_metadata(),
+                    &report.checked_claims,
+                    &report.partial_claims,
+                );
+                assert_eq!(
+                    lock.contains("ensures result == x // explicit; partial\n"),
+                    partial
+                );
+            }
+        }
     }
 }

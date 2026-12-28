@@ -491,7 +491,8 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
         }
     }"#;
     let source = Source::new(src, Path::new("."));
-    let rows = source.guarantees().unwrap().report_claims();
+    let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+    let rows = guarantees.report_claims();
     for (method, statement) in [
         ("*", "invariant true"),
         ("id", "ensures result == x"),
@@ -504,7 +505,6 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
             .collect::<Vec<_>>();
         assert_eq!(origins, ["explicit"], "{statement}");
     }
-    let bundle = source.emit_certora().unwrap();
     let method = bundle
         .rules()
         .iter()
@@ -538,12 +538,11 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
         }
     }"#;
     let source = Source::new(src, Path::new("."));
-    let g = source.guarantees().unwrap();
+    let (bundle, g) = source.emit_certora_with_guarantees().unwrap();
     let lock = g.render_lock();
     assert!(lock.contains("invariant read_or(total, 0) >= 0 // explicit"));
     assert!(lock.contains("ensures result == (old(read_or(total, 0)) + n) // explicit"));
     assert!(lock.contains("// obligations: sha256:"));
-    let bundle = source.emit_certora().unwrap();
     assert!(
         bundle
             .rules()
@@ -952,7 +951,9 @@ fn policy_lock_tracks_iteration_callback_bodies() {
 fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let (root, good, wrong) = named_policy_sources("fast");
     let source = Source::new(&good, &root);
-    let bundle = source.emit_certora().unwrap();
+    let (bundle, g) = source.emit_certora_with_guarantees().unwrap();
+    assert_eq!(bundle.wasm(), source.emit_certora().unwrap().wasm());
+    assert_eq!(g.render_lock(), source.guarantees().unwrap().render_lock());
     let runtime: Vec<_> = bundle
         .requirements()
         .iter()
@@ -969,7 +970,6 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     assert!(soro::certora::assumptions(&bundle).contains(NAMED_POLICY));
 
     // Credit exactly what a passing policy rule proves.
-    let g = source.guarantees().unwrap();
     let non_return = g.policies[0].id().non_return().unwrap();
     assert_eq!(non_return.statement(), NAMED_POLICY_NON_RETURN);
     let policy = bundle
@@ -1022,14 +1022,15 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let trap = good.replace("else Disabled: enable", "else trap: enable");
     let message = trap.replace("else trap: enable", "else \"bad\": enable");
     let message_policy = Source::new(&message, &root).guarantees().unwrap();
-    let trap_policy = Source::new(&trap, &root).guarantees().unwrap();
+    let (trap_bundle, trap_policy) = Source::new(&trap, &root)
+        .emit_certora_with_guarantees()
+        .unwrap();
     assert!(!message_policy.policies[0].names_error());
     assert_eq!(
         message_policy.policies[0].id(),
         trap_policy.policies[0].id()
     );
     assert_ne!(message_policy.render_lock(), trap_policy.render_lock());
-    let trap_bundle = Source::new(&trap, &root).emit_certora().unwrap();
     assert!(
         !trap_bundle
             .skipped()
@@ -1051,7 +1052,7 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
     let mut locks = vec![];
     for (src, label) in [(&good, "Disabled"), (&wrong, "Other")] {
         let source = Source::new(src, &root);
-        let bundle = source.emit_certora().unwrap();
+        let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
         let report = prove_bundle(&bundle, &opts).unwrap_or_else(|e| panic!("{label}: {e}"));
         assert_eq!(report.status, ProofStatus::Checked, "{label}");
         assert!(
@@ -1071,7 +1072,7 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
             "{label}: error identity credited: {:?}",
             report.checked_claims
         );
-        let lock = source.guarantees().unwrap().render_lock_with_coverage(
+        let lock = guarantees.render_lock_with_coverage(
             soro::certora::lock_metadata(),
             &report.checked_claims,
             &report.partial_claims,
@@ -2041,8 +2042,8 @@ const OBJECTS: &str = r#"contract Objects {
 #[test]
 fn symbolic_object_types_match_host_imports_and_lock_spelling() {
     let source = Source::new(OBJECTS, Path::new("."));
-    let bundle = source.emit_certora().unwrap();
-    let lock = source.guarantees().unwrap().render_lock();
+    let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+    let lock = guarantees.render_lock();
     assert!(lock.contains("let b = symbolic<Bytes32>(); let m = symbolic<[Any: Any]>();"));
     let imports = wasmparser::Parser::new(0)
         .parse_all(bundle.wasm())

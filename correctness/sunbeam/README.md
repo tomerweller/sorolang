@@ -45,7 +45,7 @@ compiler output, using symbolic inputs and Certora's Soroban host model.
 
 ## Compiler lowering notes
 
-Two standard lowering choices in `src/backend.rs` allow Certora 8.22.0 to
+Two standard [lowering choices](../../crates/soro-compiler/src/backend.rs) allow Certora 8.22.0 to
 analyze unmodified Soro release WASM without verification-only rewrites:
 
 - **Local `if` joins.** Value-returning structured `if (result ...)` blocks are

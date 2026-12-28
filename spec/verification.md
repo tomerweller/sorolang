@@ -31,19 +31,20 @@ predicates on recorded calls, while named `rule` scenarios run only in the
 symbolic model. A successful host call is a witness for that input, not a
 substitute for a prover reachability check.
 
-1. **Guarantee extraction (`src/guarantees.rs`):** extracts a backend-independent
-   guarantee set from the type-checked contract IR:
-   - Explicit `spec { ... }` invariants, method `ensures` clauses and named rules (`src/spec.rs`).
+1. **[Guarantee extraction](../crates/soro-compiler/src/guarantees/)** derives a
+   backend-independent guarantee set from the type-checked contract IR:
+   - Explicit [`spec { ... }` invariants, method `ensures` clauses and named rules](../crates/soro-compiler/src/spec.rs).
    - Module-boundary `policy` guards (`when pred() else Error`).
    - Standard interface profiles (`Fungible`, `Ownable`, `Pausable`, `Upgradeable`).
    - Bounded straight-line symbolic inference (storage updates, monotonicity,
      framing `unchanged`/`unchanged_except`, arithmetic bounds, single-principal
      authorization and inferred nonnegativity invariants).
    - Canonical `.spec.lock` rendering with a semantic SHA-256 obligations digest.
-2. **WASM rule compilation (`src/certora/compile.rs`, `src/certora/support.rs`, `src/certora/wasm.rs`):** parses the unmodified release
-   WASM module, adds verifier imports, relocates function references and
-   appends exported Certora rules. It compares decoded sections and original
-   instructions modulo relocation, not byte-for-byte module identity:
+2. **[WASM rule compilation](../crates/soro-compiler/src/certora/compile/)** checks
+   [model coverage](../crates/soro-compiler/src/certora/support.rs) and appends
+   exported Certora rules to the release module. The [linker](../crates/soro-compiler/src/certora/wasm.rs)
+   adds verifier imports, relocates function references and checks that the
+   decoded sections and original instructions agree after relocation:
    - `__certora_policy_<idx>_<fn>`: assumes the policy predicate fails, invokes
      the guarded function and asserts `0` (proving the call traps or returns an error).
      For a policy that names an error (`else EnforcedPause`), this proves only
@@ -66,8 +67,11 @@ substitute for a prover reachability check.
      successful return) that must report `FAIL`, preventing vacuous method rules.
    - `__certora_inv_<idx>_<fn>`: preservation step for a supported entry point.
      Missing entries or an unproved domain-closure condition limit coverage.
-3. **Prover execution and lock comparison (`src/certora/runner.rs`, `src/test_runner/verification.rs`):**
-   marks claims whose symbolic inputs or stored state include `i128` as partial under the bounded `[-2^48, 2^48]` domain unless `--bounded-i128` explicitly accepts that assumption. It
+3. **[Prover execution](../crates/soro-compiler/src/certora/runner.rs) and
+   [lock comparison](../src/test_runner/verification.rs).** The runner applies
+   the [bounded `i128` domain](../docs/src/content/docs/verification/host.md#domain-bounds-and-unmodeled-host-functions)
+   to the entire bundle. By default this makes every otherwise checked safety
+   claim partial. `--bounded-i128` accepts that assumption. The runner
    runs `java -Dcvt.soroban.wholeQuery=true -jar certora-prover-8.22.0-soro.1.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
    in an isolated temporary directory, rejects duplicate `rules` fields and
    repeated rule names in `Reports/output.json`, and checks

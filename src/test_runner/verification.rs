@@ -73,8 +73,9 @@ Attempts are per property. The first {BOUNDARIES} sequences visit each supported
 --seed N selects the input stream (default 0). Mutation attempts are shared.
 Quick compares an existing .audit.lock. Default and deep also compare .spec.lock.
 --infer prints and --lock replaces the proof baseline; neither writes a run report.
---bounded-i128 accepts Certora proofs whose symbolic i128 inputs and stored state
-are restricted to [-2^48, 2^48]; without it those claims are reported partial.
+--bounded-i128 accepts [-2^48, 2^48] for symbolic i128 inputs and storage reads.
+Without it, all safety claims in a bundle using that domain are partial, even
+when only an unused type or interface mentions i128.
 For proofs, install Java 21, z3, cvc5 and rustfilt. Set SORO_CERTORA_JAR to
 the Certora Prover 8.22.0-soro.1 JAR or put certora-prover-8.22.0-soro.1.jar in target/.
 See soro --help model for symbolic coverage limits.
@@ -515,14 +516,8 @@ pub fn infer_lock(path: &Path, write_lock: bool, accept_bounded_i128: bool) -> R
     let path = &suite_path(path)?;
     let input = read_suite(path)?;
     let root = path.parent().unwrap_or(Path::new("."));
-    let source = Source::new(input.contract(), root);
-    let (guarantees, bundle) = source.process(|ir| {
-        let guarantees = crate::guarantees::extract(ir);
-        let wasm = crate::backend::emit(ir)?;
-        let bundle = crate::certora::build_bundle(&ir.contract, &guarantees, &wasm)
-            .map_err(|msg| (0, msg))?;
-        Ok((guarantees, bundle))
-    })?;
+    let (bundle, guarantees) =
+        Source::new(input.contract(), root).emit_certora_with_guarantees()?;
     let report = run_prover(&bundle, accept_bounded_i128)?;
     let lock_text = spec_lock(&guarantees, &report);
     if write_lock {

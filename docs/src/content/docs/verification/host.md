@@ -24,7 +24,15 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 
 ## Domain bounds and unmodeled host functions
 
-Contracts whose symbolic inputs or stored state include `i128` values use the Certora `[-2^48, 2^48]` domain. Soro reports those claims as `partial` by default. Pass `--bounded-i128` to explicitly accept that bounded-domain assumption for proof runs and locks.
+Certora restricts symbolic `i128` inputs and pre-state reads to `[-2^48, 2^48]`.
+Soro applies this assumption to the **whole bundle** when it finds `i128` in
+a function or interface signature, storage key or value type, record or variant
+payload, rule parameter or fresh symbolic binding. An unused record with an
+`i128` field can therefore make a proof about a `u32` method `partial`.
+
+Pass `--bounded-i128` consistently when running proofs and writing locks if
+you accept this domain. The flag changes how Soro reports otherwise checked
+safety claims. Skipped claims and incomplete invariants retain their coverage gaps.
 
 Host observations use recording authorization. They prove which principals and argument shapes a contract requests; they do not prove signature, nonce, or credential rejection. Exercise those paths with explicit signed or negative host scenarios.
 

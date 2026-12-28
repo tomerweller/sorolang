@@ -16,8 +16,9 @@ two modules. The report shows the effects of the functions after expansion.
 1. [main.rs](main.rs) selects the command, defaults to `main.soro` and handles
    file I/O. `soro new` copies the [starter project](template.soro).
    [lib.rs](lib.rs) re-exports the string-based compiler APIs from
-   [soro-compiler](../crates/soro-compiler/src/lib.rs) and turns source
-   byte positions into line and column diagnostics.
+   [soro-compiler](../crates/soro-compiler/src/lib.rs). The compiler's
+   [source map](../crates/soro-compiler/src/diagnostic.rs) turns byte
+   positions into line and column diagnostics.
 2. [syntax.rs](../crates/soro-compiler/src/syntax.rs) defines the syntax tree and parses statements and tests.
    The [lexer](../crates/soro-compiler/src/syntax/lexer.rs), [declaration parser](../crates/soro-compiler/src/syntax/declarations.rs)
    and [expression parser](../crates/soro-compiler/src/syntax/expressions.rs) share source offsets.
@@ -42,10 +43,11 @@ two modules. The report shows the effects of the functions after expansion.
    trap in WASM, and other cases request `Object/ArithDomain` from the host
    using two constant zeroes;
    [built-ins](../crates/soro-compiler/src/backend/builtins.rs) lower operations and host calls.
-5. [guarantees.rs](../crates/soro-compiler/src/guarantees.rs) extracts backend-independent guarantees from
+5. [Guarantee extraction](../crates/soro-compiler/src/guarantees/) uses
    the checked IR: explicit [specifications](../crates/soro-compiler/src/spec.rs), module policy guards,
-   standard profiles and bounded symbolic inference, plus canonical `.spec.lock`
-   rendering and host runtime observations.
+   standard profiles and bounded symbolic inference. The results feed the
+   [lock renderer](../crates/soro-compiler/src/guarantees/lock.rs) and
+   [host observers](test_runner/verification/observe.rs).
 6. [Certora integration](../crates/soro-compiler/src/certora/mod.rs) attaches Certora Prover WASM verification rules and
    reachability witnesses to the unmodified release WASM module (verifying
    section and body preservation) and runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`).
@@ -68,6 +70,8 @@ optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another
 directory, use `soro::Source::new(&text, directory).compile()` or call
 `analyze`, `format`, `guarantees` or `emit_certora()` on the same `Source`.
+Use `emit_certora_with_guarantees()` to get the bundle and the guarantees
+used to build it in one compilation.
 The constant `soro::PROTOCOL` identifies the only supported target, protocol 30.
 
 `Source::guarantees()` exposes method parameters, results and invariant binders

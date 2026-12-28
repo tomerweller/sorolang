@@ -13,9 +13,8 @@ use super::{
     wasm::{Linker, assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
-    Result,
-    guarantees::{self, ClaimId, ClaimOrigin, Guarantees},
-    ir::{Contract, Type, Typed},
+    guarantees::{ClaimId, ClaimOrigin, Guarantees},
+    ir::{Contract, Type},
     spec::Term,
     syntax::RuleStep,
 };
@@ -140,13 +139,6 @@ impl<'a> BundleContext<'a> {
             &mut self.rule_symbols,
         )
     }
-}
-
-/// Emit a Certora verification WASM bundle from typed IR and its unmodified
-/// release WASM.
-pub(crate) fn emit_bundle(ir: &Typed, release_wasm: &[u8]) -> Result<Bundle> {
-    let guarantees = guarantees::extract(ir);
-    build_bundle(&ir.contract, &guarantees, release_wasm).map_err(|msg| (0, msg))
 }
 
 /// Build a Certora verification WASM bundle from checked IR, extracted
@@ -482,8 +474,8 @@ fn type_uses_i128(ty: &Type) -> bool {
 }
 
 fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
-    // build_scenario binds both declared parameters and fresh symbolic values
-    // even when no contract signature or storage declaration mentions them.
+    // Classify the entire bundle conservatively, including unused declarations
+    // and symbolic values that occur only in a rule.
     guarantees.rules.values().any(|rule| {
         rule.params.iter().any(|(_, ty)| type_uses_i128(ty))
             || rule
@@ -493,6 +485,7 @@ fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
     }) || c
         .functions
         .iter()
+        .chain(c.interfaces.values())
         .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
         || c.storage
             .values()
@@ -503,9 +496,6 @@ fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
         || c.schemas
             .values()
             .any(|schema| schema.types().iter().any(|ty| type_uses_i128(ty)))
-        || c.interfaces
-            .values()
-            .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
 }
 
 /// Emit a minimal probe module that runs `RuleBuilder::presence` on Soroban
