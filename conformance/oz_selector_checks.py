@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import oz_upgrade as oz
 from replay import CASES, PINS
+from upstream import source_tree
 
 
 class Registry(unittest.TestCase):
@@ -83,6 +84,29 @@ class Selector(unittest.TestCase):
         self.history.symlink_to(saved)
         with self.assertRaisesRegex(SystemExit, "linked"):
             self.select()
+
+    def test_repair_stale_cache_only_from_verified_outputs(self):
+        repo = source_tree("oz")
+        self.history.write_bytes(b"truncated")
+        self.meta.write_bytes(b"old metadata")
+        unchanged = self.canonical.stat().st_mtime_ns
+        with patch.dict(oz.WASM, {oz.CANONICAL: "0" * 64}), \
+                self.assertRaisesRegex(SystemExit, "WASM mismatch"):
+            oz.adopt(repo, oz.OUT)
+        self.assertEqual(self.history.read_bytes(), b"truncated")
+        self.assertEqual(self.meta.read_bytes(), b"old metadata")
+        oz.adopt(repo, oz.OUT)
+        self.assertEqual(self.select(), self.canonical)
+        self.assertEqual(self.canonical.stat().st_mtime_ns, unchanged)
+
+    def test_repair_rejects_linked_destinations_before_publishing(self):
+        self.history.write_bytes(b"truncated")
+        saved = self.meta.rename(oz.MATCHED / "saved")
+        self.meta.symlink_to(saved)
+        with self.assertRaisesRegex(SystemExit, "linked"):
+            oz.adopt(source_tree("oz"), oz.OUT)
+        self.assertTrue(self.meta.is_symlink())
+        self.assertEqual(self.history.read_bytes(), b"truncated")
 
     def test_ambiguous_or_missing_provenance(self):
         metadata = self.meta.read_text()

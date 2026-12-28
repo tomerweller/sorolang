@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+from tempfile import TemporaryDirectory
 import tomllib
 from urllib.request import urlopen
 
@@ -241,18 +242,23 @@ def adopt(repo, output):
             path = root / name
             check(not path.is_symlink() and path.read_bytes() == expected, f"{version}: drift in {name}")
         verify_lock(root / "Cargo.lock", version)
-        wasm = root / "wasm/confidential_verifier_example.wasm"
-        check(digest(wasm) == WASM[version], f"{version} WASM mismatch")
-        outputs[dest] = wasm.read_bytes()
+        data = (root / "wasm" / REGISTRY[3]).read_bytes()
+        check(hashlib.sha256(data).hexdigest() == WASM[version], f"{version} WASM mismatch")
+        outputs[dest] = data
     outputs[MATCHED / "provenance.json"] = provenance_bytes()
+    # A cache restored from an older pin may contain stale or partial files.
+    # Validate the whole pair and every destination before replacing any file.
+    for dest in outputs:
+        check(dest.resolve() == dest.absolute() and (not dest.exists() or dest.is_file()),
+              f"linked or non-regular reference: {dest}")
     for dest, data in outputs.items():
-        check(dest.resolve() == dest.absolute() and (not dest.exists() or dest.read_bytes() == data),
-              f"refusing to replace an existing reference: {dest}")
-    for dest, data in outputs.items():
-        if not dest.exists():
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            with dest.open("xb") as f:
-                f.write(data)
+        if dest.exists() and dest.read_bytes() == data:
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=dest.parent) as tmp:
+            pending = Path(tmp) / dest.name
+            pending.write_bytes(data)
+            pending.replace(dest)
     print("canonical local upgrade:", canonical_reference())
 
 

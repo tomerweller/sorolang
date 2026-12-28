@@ -237,7 +237,7 @@ jobs:
           path: &stellar-paths |
             target/reference/*.wasm
             target/reference/.stellar-build-stamp
-          key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/build.py', 'conformance/blend*', 'conformance/adapters/**') }}
+          key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/pins.json', 'conformance/build.py', 'conformance/blend*', 'conformance/adapters/**') }}
       - uses: *restore
         id: generated-cache
         with:
@@ -276,7 +276,7 @@ jobs:
           path: &amm-paths |
             target/reference/matched/soroswap_*
             target/reference/matched/aquarius_*
-          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
+          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/pins.json', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
       - run: python3 conformance/amm.py
         env:
           RUSTUP_TOOLCHAIN: 1.95.0
@@ -287,7 +287,7 @@ jobs:
           path: &protocols-paths |
             target/reference/matched/reflector_*
             target/reference/matched/governor_*
-          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/protocols.py', 'conformance/protocol-tests.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
+          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/pins.json', 'conformance/protocols.py', 'conformance/protocol-tests.txt', 'conformance/sdk20-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
       - run: python3 conformance/protocols.py
         if: ${{ !cancelled() }}
       - run: python3 correctness/generate.py
@@ -464,7 +464,7 @@ jobs:
             target/reference/replay-build-${{ matrix.suite }}/debug/deps
             target/reference/replay-build-${{ matrix.suite }}/debug/build
             target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
-          key: protocol-replay-${{ matrix.suite }}-1.95.0-${{ hashFiles('Cargo.lock', 'conformance/protocols.py', 'conformance/protocol_replay.py', 'conformance/adapters/**', 'conformance/upstream.py') }}
+          key: protocol-replay-${{ matrix.suite }}-1.95.0-${{ hashFiles('Cargo.lock', 'conformance/protocols.py', 'conformance/protocol_replay.py', 'conformance/adapters/**', 'conformance/upstream.py', 'conformance/pins.json') }}
       - run: python3 conformance/protocol_replay.py ${{ matrix.suite }}
       - name: Prune test binaries before cache save
         if: steps.replay-cache.outputs.cache-hit != 'true'
@@ -497,7 +497,7 @@ jobs:
         id: matched-cache
         with:
           path: &matched-path target/reference/matched
-          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/replay.py', 'conformance/oz_upgrade.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
+          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/pins.json', 'conformance/replay.py', 'conformance/oz_upgrade.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt', 'conformance/*-upstream.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
           restore-keys: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-
       - uses: *restore
         id: replay-cache
@@ -512,7 +512,7 @@ jobs:
             target/reference/replay-build-${{ matrix.suite }}/debug/deps
             target/reference/replay-build-${{ matrix.suite }}/debug/build
             target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
-          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/upstream.py', 'conformance/replay.py', 'conformance/adapters/**') }}
+          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/upstream.py', 'conformance/pins.json', 'conformance/replay.py', 'conformance/adapters/**') }}
       - name: Replay upstream suite
         shell: bash
         run: |
@@ -627,6 +627,11 @@ jobs:
       - name: Check Stellar and OpenZeppelin interfaces including dependencies
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py matched
+      - name: Compare production dependency graphs and swap deployments
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --locked -j2 -p soro-conformance --lib -- --exact --ignored --test-threads=1 \
+            children::paired_child_roles children::sibling::paired_sdk_sibling
       - name: Compare all OpenZeppelin operations and constructors
         if: ${{ !cancelled() }}
         env:

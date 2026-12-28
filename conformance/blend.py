@@ -10,7 +10,7 @@ import tarfile
 import tomllib
 from urllib.request import urlopen
 
-from adapters.sdk30 import require_test_host
+from adapters import sdk30
 from scratch import build_dirs, scratch
 from upstream import PINS, REFERENCE as out, extract_archive
 
@@ -19,19 +19,10 @@ HERE = Path(__file__).parent
 
 
 def manifest(file, sdk):
-    pins = {}
-    for row in (HERE / file).read_text().splitlines():
-        if row.startswith("#"):
-            continue
-        case, revision, version, digest = row.split("\t")
-        module = case.removeprefix("blend/")
-        if (case != f"blend/{module}" or module in pins or revision != PINS["blend"][1]
-                or version != sdk or not re.fullmatch("[0-9a-f]{64}", digest)):
-            raise SystemExit(f"invalid Blend pin: {case}")
-        pins[module] = digest
-    if pins.keys() != MODULES.keys():
+    pins = sdk30.pins(HERE / file, PINS["blend"][1], sdk)
+    if pins.keys() != {f"blend/{module}" for module in MODULES}:
         raise SystemExit("unexpected Blend inventory")
-    return pins
+    return {module: pins[f"blend/{module}"] for module in MODULES}
 
 
 def matches(path, digest):
@@ -112,7 +103,7 @@ def build(tree, pins):
 
 
 def main():
-    require_test_host(HERE / "blend-sdk30.lock")
+    sdk30.require_test_host(HERE / "blend-sdk30.lock")
     out.mkdir(parents=True, exist_ok=True)
     base = f"https://github.com/{PINS['blend'][0]}/releases/download"
     for module, digest in manifest("blend-release.txt", "22.0.7").items():

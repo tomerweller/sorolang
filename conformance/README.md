@@ -14,7 +14,7 @@ python3 conformance/status.py --run "$run"
 ```
 
 Run from a fresh checkout, stopping on any error. The scripts fetch missing
-[pinned checkouts](upstream.py) and cache artifacts under `target/reference/`.
+[pinned checkouts](pins.json) and cache artifacts under `target/reference/`.
 To reuse local checkouts, set `STELLAR_SOURCE`, `OZ_SOURCE` and `BLEND_SOURCE`
 to clean Git working trees at the exact pinned revisions. `blend.py` downloads
 the published binaries and builds SDK 30 references from the pinned sources.
@@ -696,7 +696,7 @@ use different dependency binaries and compare observable behavior separately.
 
 ## Reflector and Soroban Governor
 
-The [source inventory](upstream.py) pins Reflector 7.1.0 and Soroban
+The [source inventory](pins.json) pins Reflector 7.1.0 and Soroban
 Governor 1.1.1. The [inventory](protocol-tests.txt) includes Pulse, Beam,
 Governor, bonding, SEP-41 and clawback Votes, and a nested-call fixture.
 Use the same tools as above:
@@ -889,7 +889,7 @@ matrices come from `soroban-poseidon` 28.0.0 (Apache-2.0). After fetching the
 locked Privacy Pools dependencies, run `python3 stdlib/poseidon.py` to regenerate
 the four Poseidon and Poseidon2 XDR tables from the checksummed crate archive.
 
-The build verifies the [pinned Stellar sources](upstream.py) and builds the listed
+The build verifies the [pinned Stellar sources](pins.json) and builds the listed
 modules with the CLI optimizer and upstream lockfiles. The differential tests
 invoke **WASM on both sides**. Normal `cargo test --locked` runs the Soro side
 without downloading reference contracts.
@@ -897,7 +897,7 @@ without downloading reference contracts.
 ### Confidential verifier
 
 The [registry example](../examples/openzeppelin/confidential/verifier.soro)
-uses the OpenZeppelin revision in [upstream.py](upstream.py). Its published
+uses the OpenZeppelin revision in [pins.json](pins.json). Its published
 reference changes only the UltraHonk lock entry to 0.1.1. The performance
 reference builds that verifier with SDK 30.0.0. All other examples keep
 the original lock for their published ABI. [The selector](oz_upgrade.py) authenticates both archived

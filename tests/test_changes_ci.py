@@ -10,6 +10,14 @@ from conformance import check_snapshots
 
 
 class DifferentialSelection(unittest.TestCase):
+    def test_upstream_cache_keys_include_revision_pins(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
+        keys = [line for line in workflow.read_text().splitlines()
+                if "key:" in line and "'conformance/upstream.py'" in line]
+        self.assertTrue(keys)
+        for key in keys:
+            self.assertIn("'conformance/pins.json'", key)
+
     def test_conformance_inputs(self):
         for name in [
             "soroswap-limits.json", "oz_witness.nr", "oz-fixtures/.gitattributes",
