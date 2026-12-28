@@ -429,6 +429,31 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
 }
 
 #[test]
+fn only_the_innermost_minus_is_part_of_a_signed_literal() {
+    let source = r#"contract Negate {
+        pub fn small() -> i32 { return -(-1i32) }
+        pub fn word() -> i64 { return --1i64 }
+        pub fn wide() -> i128 { return -(-0x1i128) }
+        pub fn huge() -> i256 { return ---1i256 }
+        pub fn inferred() -> i128 { return -(-1) }
+        pub fn min() -> i32 { return -2147483648i32 }
+        pub fn overflow() -> i32 { return -(-2147483648i32) }
+        pub fn negate(x: i32) -> i32 { return -x }
+    }
+    test "negation" {
+        assert small() == 1i32
+        assert word() == -(-1i64)
+        assert wide() == 1i128
+        assert huge() == -1i256
+        assert inferred() == 1i128
+        assert min() == -2147483648i32
+        assert env::fails(overflow()) == env::fails(negate(-2147483648i32))
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+    assert!(compile(&source.replace("-(-1i32)", "-(-1u32)")).is_err());
+}
+
+#[test]
 fn expected_types_reach_match_arms_bindings_and_required_values() {
     let source = r#"contract Context {
         errors { Missing = 9 }

@@ -520,7 +520,9 @@ impl Parser<'_> {
 }
 
 pub(super) fn negate_signed(lit: &mut IntLit) -> bool {
-    if lit.suffix.as_ref().is_some_and(Type::is_signed) {
+    // Fold one minus so the minimum signed value is representable. Further
+    // negations are checked operations and can overflow on that minimum.
+    if lit.suffix.as_ref().is_some_and(Type::is_signed) && !lit.digits.starts_with('-') {
         lit.digits.insert(0, '-');
         true
     } else {

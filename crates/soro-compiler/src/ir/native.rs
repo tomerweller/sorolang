@@ -3,31 +3,27 @@
 use super::{expressions::is_word, *};
 
 pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
-    if want.is_integer() && *want != Type::U32 {
-        match &mut e.kind {
-            ExprKind::Unary {
-                op: UnaryOp::Neg,
-                operand,
-            } if want.is_signed()
-                && let ExprKind::Int(IntLit {
-                    digits,
-                    suffix: None,
-                }) = &operand.kind =>
+    match &mut e.kind {
+        ExprKind::Int(lit) if lit.suffix.is_none() && want.is_integer() && *want != Type::U32 => {
+            lit.suffix = Some(want.clone());
+        }
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } if want.is_signed() => {
+            if let ExprKind::Int(IntLit {
+                digits,
+                suffix: None,
+            }) = &operand.kind
             {
                 e.kind = ExprKind::Int(IntLit {
                     digits: format!("-{digits}"),
                     suffix: Some(want.clone()),
                 });
-                return;
+            } else {
+                context(operand, want, some_is_method);
             }
-            ExprKind::Int(lit) if lit.suffix.is_none() => {
-                lit.suffix = Some(want.clone());
-                return;
-            }
-            _ => (),
         }
-    }
-    match &mut e.kind {
         ExprKind::None(annotation) if matches!(want, Type::Optional(_)) => {
             *annotation = Some(Box::new(want.clone()));
         }
