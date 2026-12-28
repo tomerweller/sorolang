@@ -116,7 +116,7 @@ fn run(wasm: &[u8], root: &Path, schema: &ir::Contract, checks: &[Expr]) -> Vec<
         };
         let args = raw_args
             .iter()
-            .map(|arg| test.eval(arg, false).unwrap())
+            .map(|arg| test.eval(arg).unwrap())
             .collect::<Vec<_>>();
         test.invoke(&test.current.clone(), method, &args, CallMode::Try)
             .unwrap();

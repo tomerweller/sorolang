@@ -55,7 +55,7 @@ fn run(
         let [arg] = call_args.as_slice() else {
             panic!("expected one pool vector");
         };
-        let pools = test.eval(arg, false).unwrap();
+        let pools = test.eval(arg).unwrap();
         test.invoke(&id, Some(METHOD), &[pools], CallMode::Try)
             .unwrap();
         let expected = if exhausted {

@@ -1031,7 +1031,7 @@ impl<'a> Test<'a> {
                 {
                     return Err(format!("duplicate or reserved binding {index}"));
                 }
-                let ScVal::U32(n @ 1..=10000) = self.eval(count, false)? else {
+                let ScVal::U32(n @ 1..=10000) = self.eval(count)? else {
                     return Err("test loop count must be 1..10000".into());
                 };
                 let outer = self.vars.clone();
@@ -1053,10 +1053,10 @@ impl<'a> Test<'a> {
             {
                 #[cfg(feature = "meter-harness")]
                 let start = self.calls.len();
-                let actual = self.eval(left, false)?;
+                let actual = self.eval(left)?;
                 #[cfg(feature = "meter-harness")]
                 let end = self.calls.len();
-                let expected = self.eval(right, false)?;
+                let expected = self.eval(right)?;
                 if !equal(&actual, &expected)? {
                     return self.failed(
                         ExpectationFailure::Assertion,
@@ -1094,7 +1094,7 @@ impl<'a> Test<'a> {
                 }
             }
             ExprKind::Assert(e) => {
-                let v = self.eval(e, false)?;
+                let v = self.eval(e)?;
                 if v != ScVal::Bool(true) {
                     return self.failed(
                         ExpectationFailure::Assertion,
@@ -1103,25 +1103,25 @@ impl<'a> Test<'a> {
                 }
             }
             ExprKind::Assume(e) => {
-                let ScVal::Bool(ok) = self.eval(e, false)? else {
+                let ScVal::Bool(ok) = self.eval(e)? else {
                     return Err("assume expects a Boolean".into());
                 };
                 self.discarded = !ok;
             }
             ExprKind::Do(e) => {
-                if self.eval(e, false)? != ScVal::Void {
+                if self.eval(e)? != ScVal::Void {
                     return Err("unused test result; use assert, let or `_ =`".into());
                 }
             }
             ExprKind::Discard(e) => {
-                self.eval(e, false)?;
+                self.eval(e)?;
             }
             ExprKind::TestLet {
                 name,
                 annotation,
                 value,
             } => {
-                let v = self.eval(value, false)?;
+                let v = self.eval(value)?;
                 if let Some(ty) = annotation
                     && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
                 {

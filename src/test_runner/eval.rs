@@ -181,7 +181,7 @@ impl Test<'_> {
         class: StorageClass,
         key: &ScVal,
         value: Option<&ScVal>,
-        catch: bool,
+        mode: CallMode,
     ) -> Result<ScVal> {
         let h = &self.h;
         let key = Val::try_from_val(h, key).map_err(err)?;
@@ -207,31 +207,19 @@ impl Test<'_> {
                 _ => unreachable!(),
             },
         );
-        let value = match result {
-            Err(e) if catch => e.error.into(),
-            Ok(_) if catch => {
-                return self.failed(
-                    ExpectationFailure::Succeeded(format!("@env::{op}")),
-                    "storage operation succeeded",
-                );
-            }
-            Err(e) => {
-                return self.failed(
-                    ExpectationFailure::Rejected(format!("@env::{op}"), e.error),
-                    err(e),
-                );
-            }
-            Ok(v) => v,
-        };
-        ScVal::try_from_val(&self.h, &value).map_err(err)
+        self.finish_invocation(&format!("@env::{op}"), result, mode)
     }
 
-    pub fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
+    pub fn eval(&mut self, e: &Expr) -> Result<ScVal> {
+        self.eval_with_mode(e, CallMode::Normal)
+    }
+
+    fn eval_with_mode(&mut self, e: &Expr, mode: CallMode) -> Result<ScVal> {
         // On failure retain the innermost expression. Successful evaluations
         // restore the caller's site, including the enclosing assertion.
         let caller = self.site;
         self.site = e.at;
-        let result = self.eval_expr(e, catch);
+        let result = self.eval_expr(e, mode);
         if result.is_ok() {
             self.site = caller;
         }
@@ -239,10 +227,10 @@ impl Test<'_> {
     }
 
     fn eval_all(&mut self, exprs: &[Expr]) -> Result<Vec<ScVal>> {
-        exprs.iter().map(|a| self.eval(a, false)).collect()
+        exprs.iter().map(|a| self.eval(a)).collect()
     }
 
-    fn eval_expr(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
+    fn eval_expr(&mut self, e: &Expr, mode: CallMode) -> Result<ScVal> {
         use ScVal::*;
         match &e.kind {
             ExprKind::Bool(b) => Ok(Bool(*b)),
@@ -257,14 +245,14 @@ impl Test<'_> {
                 then_expr,
                 else_expr,
             } => {
-                let Bool(cond) = self.eval(cond, false)? else {
+                let Bool(cond) = self.eval(cond)? else {
                     return Err("expected bool".into());
                 };
-                self.eval(if cond { then_expr } else { else_expr }, false)
+                self.eval(if cond { then_expr } else { else_expr })
             }
             ExprKind::Default { value, fallback } => match self.eval_optional(value)? {
                 Some(value) => Ok(value),
-                None => self.eval(fallback, false),
+                None => self.eval(fallback),
             },
             ExprKind::Demand { value, error } => self
                 .eval_optional(value)?
@@ -272,36 +260,34 @@ impl Test<'_> {
             ExprKind::Tuple(items) | ExprKind::Vec { items, .. } => vector(self.eval_all(items)?),
             ExprKind::Map { entries, .. } => self.eval_map(entries),
             ExprKind::Index { base, indices } => {
-                let collection = self.eval(base, false)?;
+                let collection = self.eval(base)?;
                 Ok(self.eval_index(&collection, indices)?.unwrap_or(Void))
             }
             ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
-            ExprKind::Call { name, args, .. } => self.eval_call(name, args, catch),
+            ExprKind::Call { name, args, .. } => self.eval_call(name, args, mode),
             ExprKind::NamespacedCall {
                 ns: Namespace::Env,
                 name,
                 args,
-            } => self.eval_env(name, args, e.at, catch),
+            } => self.eval_env(name, args, e.at, mode),
             ExprKind::Setup {
                 slot,
                 indices,
                 value,
-            } => self.eval_storage_slot(slot, indices, Some(value), catch),
-            ExprKind::Inspect { slot, indices } => {
-                self.eval_storage_slot(slot, indices, None, catch)
-            }
+            } => self.eval_storage_slot(slot, indices, Some(value)),
+            ExprKind::Inspect { slot, indices } => self.eval_storage_slot(slot, indices, None),
             ExprKind::InterfaceCall {
                 try_call: false,
                 method,
                 target,
                 args,
-            } => self.eval_interface_call(method, target, args, None, e.at, catch),
+            } => self.eval_interface_call(method, target, args, None, e.at, mode),
             ExprKind::MockCall {
                 method,
                 target,
                 args,
                 response,
-            } => self.eval_interface_call(method, target, args, Some(response), e.at, catch),
+            } => self.eval_interface_call(method, target, args, Some(response), e.at, mode),
             ExprKind::MockAuth => {
                 self.mock_auth()?;
                 Ok(Void)
@@ -334,7 +320,7 @@ impl Test<'_> {
 
     fn eval_unary(&mut self, op: UnaryOp, operand: &Expr) -> Result<ScVal> {
         use ScVal::*;
-        let value = self.eval(operand, false)?;
+        let value = self.eval(operand)?;
         match (op, value) {
             (UnaryOp::Not, Bool(b)) => Ok(Bool(!b)),
             (UnaryOp::Neg, I32(x)) => Ok(I32(x.checked_neg().ok_or("overflow")?)),
@@ -353,19 +339,19 @@ impl Test<'_> {
     fn eval_binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr) -> Result<ScVal> {
         use ScVal::*;
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
-            let Bool(lhs) = self.eval(left, false)? else {
+            let Bool(lhs) = self.eval(left)? else {
                 return Err("expected bool".into());
             };
             if lhs == (op == BinaryOp::Or) {
                 return Ok(Bool(lhs));
             }
-            let Bool(rhs) = self.eval(right, false)? else {
+            let Bool(rhs) = self.eval(right)? else {
                 return Err("expected bool".into());
             };
             return Ok(Bool(rhs));
         }
-        let a = self.eval(left, false)?;
-        let b = self.eval(right, false)?;
+        let a = self.eval(left)?;
+        let b = self.eval(right)?;
         match op {
             BinaryOp::Eq => Ok(Bool(equal(&a, &b)?)),
             BinaryOp::Ne => Ok(Bool(!equal(&a, &b)?)),
@@ -419,7 +405,7 @@ impl Test<'_> {
         let [index] = indices else {
             return Err("expected one index".into());
         };
-        Ok(match (collection, self.eval(index, false)?) {
+        Ok(match (collection, self.eval(index)?) {
             (Map(Some(m)), key) => m
                 .iter()
                 .find(|row| row.key == key)
@@ -436,13 +422,13 @@ impl Test<'_> {
     fn eval_optional(&mut self, source: &Expr) -> Result<Option<ScVal>> {
         use ScVal::*;
         if let ExprKind::Index { base, indices } = &source.kind {
-            let collection = self.eval(base, false)?;
+            let collection = self.eval(base)?;
             // A map can hold a void value. Its presence comes from the key.
             let map = matches!(collection, Map(_));
             let value = self.eval_index(&collection, indices)?;
             Ok(value.filter(|v| map || *v != Void))
         } else {
-            let value = self.eval(source, false)?;
+            let value = self.eval(source)?;
             Ok((value != Void).then_some(value))
         }
     }
@@ -451,8 +437,8 @@ impl Test<'_> {
         let mut entries = std::vec::Vec::with_capacity(pairs.len());
         for (k, v) in pairs {
             entries.push(ScMapEntry {
-                key: self.eval(k, false)?,
-                val: self.eval(v, false)?,
+                key: self.eval(k)?,
+                val: self.eval(v)?,
             });
         }
         entries.sort_by(|a, b| a.key.cmp(&b.key));
@@ -490,12 +476,12 @@ impl Test<'_> {
                 }
                 let mut values = vec![symbol(name)?];
                 for value in payload {
-                    values.push(self.eval(value, false)?);
+                    values.push(self.eval(value)?);
                 }
                 return vector(values);
             }
         }
-        let target = self.eval(base, false)?;
+        let target = self.eval(base)?;
         if let Some(call_args) = args {
             let evaluated = self.eval_all(call_args)?;
             return match (name, target, evaluated.as_slice()) {
@@ -550,7 +536,7 @@ impl Test<'_> {
         }
     }
 
-    fn eval_call(&mut self, name: &str, raw_args: &[Expr], catch: bool) -> Result<ScVal> {
+    fn eval_call(&mut self, name: &str, raw_args: &[Expr], mode: CallMode) -> Result<ScVal> {
         if let Some(event) = self.schema.events.get(name) {
             return self.eval_event(name, event, raw_args);
         }
@@ -564,11 +550,6 @@ impl Test<'_> {
             return vector(self.eval_all(raw_args)?);
         }
         let args = self.eval_all(raw_args)?;
-        let mode = if catch {
-            CallMode::ExpectFail
-        } else {
-            CallMode::Normal
-        };
         let id = self.current.clone();
         if !self.deployed {
             self.invoke(&id, None, &[], CallMode::Normal)?;
@@ -593,7 +574,7 @@ impl Test<'_> {
             .collect::<Result<std::vec::Vec<_>>>()?;
         let mut data = std::vec::Vec::new();
         for (i, ((field, ty), arg)) in event.fields.iter().zip(raw_args).enumerate() {
-            let value = self.eval(arg, false)?;
+            let value = self.eval(arg)?;
             if !matches_type(self.schema, &value, ty) {
                 return Err(format!("expected {ty} for {name}.{field}"));
             }
@@ -646,7 +627,7 @@ impl Test<'_> {
             }
             entries.push(ScMapEntry {
                 key: symbol(field)?,
-                val: self.eval(value, false)?,
+                val: self.eval(value)?,
             });
         }
         entries.sort_by(|a, b| a.key.cmp(&b.key));
@@ -658,7 +639,6 @@ impl Test<'_> {
         slot_name: &str,
         raw_indices: &[Expr],
         raw_value: Option<&Expr>,
-        catch: bool,
     ) -> Result<ScVal> {
         let slot = self
             .schema
@@ -666,7 +646,7 @@ impl Test<'_> {
             .get(slot_name)
             .ok_or_else(|| format!("unknown storage {slot_name}"))?;
         let indices = self.eval_all(raw_indices)?;
-        let value = raw_value.map(|v| self.eval(v, false)).transpose()?;
+        let value = raw_value.map(|v| self.eval(v)).transpose()?;
         if indices.len() != slot.indices.len()
             || indices
                 .iter()
@@ -680,9 +660,15 @@ impl Test<'_> {
             if !matches_type(self.schema, &value, &slot.ty) {
                 return Err(format!("expected {} for {slot_name}", slot.ty));
             }
-            return self.storage_op(helper::store, slot.class, &key, Some(&value), catch);
+            return self.storage_op(
+                helper::store,
+                slot.class,
+                &key,
+                Some(&value),
+                CallMode::Normal,
+            );
         }
-        self.storage_op(helper::read, slot.class, &key, None, catch)
+        self.storage_op(helper::read, slot.class, &key, None, CallMode::Normal)
     }
 
     fn eval_interface_call(
@@ -692,16 +678,16 @@ impl Test<'_> {
         raw_args: &[Expr],
         raw_response: Option<&Expr>,
         at: usize,
-        catch: bool,
+        mode: CallMode,
     ) -> Result<ScVal> {
         let f = self
             .schema
             .interfaces
             .get(method)
             .ok_or_else(|| format!("unknown interface method {method}"))?;
-        let id = self.eval(target, false)?;
+        let id = self.eval(target)?;
         let args = self.eval_all(raw_args)?;
-        let response = raw_response.map(|v| self.eval(v, false)).transpose()?;
+        let response = raw_response.map(|v| self.eval(v)).transpose()?;
         if args.len() != f.params.len()
             || args
                 .iter()
@@ -725,20 +711,21 @@ impl Test<'_> {
             Ok(ScVal::Void)
         } else {
             let id = contract_address("call", &id)?;
-            let mode = if catch {
-                CallMode::ExpectFail
-            } else {
-                CallMode::Normal
-            };
             let v = self.invoke(id, Some(&f.name), &args, mode)?;
-            if !catch && !matches_type(self.schema, &v, ty) {
+            if mode == CallMode::Normal && !matches_type(self.schema, &v, ty) {
                 return Err(format!("expected {ty} from interface call"));
             }
             Ok(v)
         }
     }
 
-    fn eval_env(&mut self, name: &str, raw_args: &[Expr], at: usize, catch: bool) -> Result<ScVal> {
+    fn eval_env(
+        &mut self,
+        name: &str,
+        raw_args: &[Expr],
+        at: usize,
+        mode: CallMode,
+    ) -> Result<ScVal> {
         use ScVal::*;
         match name {
             helper::error => return self.eval_env_error(raw_args),
@@ -748,11 +735,6 @@ impl Test<'_> {
         }
         let args = self.eval_all(raw_args)?;
         let h = &self.h;
-        let mode = if catch {
-            CallMode::ExpectFail
-        } else {
-            CallMode::Normal
-        };
         match (name, args.as_slice()) {
             (helper::same_value, [a, b]) => Ok(Bool(a == b)),
             (helper::unordered, [Vec(Some(v))]) => {
@@ -870,12 +852,12 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::ttl, []) => {
-                let live = h
+                let result = h
                     .get_contract_instance_live_until_ledger(object(h, &self.current)?)
-                    .map_err(err)?;
-                Ok(U32(live.saturating_sub(
-                    h.get_ledger_sequence().map_err(err)?.into(),
-                )))
+                    .and_then(|live| {
+                        Ok(live.saturating_sub(h.get_ledger_sequence()?.into()).into())
+                    });
+                self.finish_invocation("@env::ttl", result, mode)
             }
             (helper::observed, [Symbol(field)]) => self.calls[self.calls_at_reset..]
                 .last()
@@ -921,10 +903,10 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::store, [Symbol(kind), key, value]) => {
-                self.storage_op(name, storage_class(kind)?, key, Some(value), catch)
+                self.storage_op(name, storage_class(kind)?, key, Some(value), mode)
             }
             (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
-                self.storage_op(name, storage_class(kind)?, key, None, catch)
+                self.storage_op(name, storage_class(kind)?, key, None, mode)
             }
             (helper::target, [id]) => {
                 let id = contract_address("env::target", id)?;
@@ -952,13 +934,13 @@ impl Test<'_> {
             }
             (helper::deploy, [id, String(path), rest @ ..]) => {
                 let id = contract_address("env::deploy", id)?;
-                self.eval_env_deploy(id, path, rest, mode, catch)
+                self.eval_env_deploy(id, path, rest, mode)
             }
             (helper::init_at, [id, rest @ ..]) => {
                 let id = contract_address("env::init_at", id)?;
                 self.current = id.clone();
                 let val = self.invoke(id, None, rest, mode)?;
-                self.deployed = if catch { self.has_instance(id)? } else { true };
+                self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
                 Ok(val)
             }
             (helper::invoke_at, [id, Symbol(method), rest @ ..]) => {
@@ -967,7 +949,7 @@ impl Test<'_> {
             }
             (helper::init, _) => {
                 let v = self.invoke(&self.current.clone(), None, &args, mode)?;
-                if !catch {
+                if mode == CallMode::Normal {
                     self.deployed = true;
                 }
                 Ok(v)
@@ -1046,7 +1028,7 @@ impl Test<'_> {
         if !catchable {
             return Err("fails expects a contract or storage invocation".into());
         }
-        let result = self.eval(call, true)?;
+        let result = self.eval_with_mode(call, CallMode::ExpectFail)?;
         if !matches!(result, ScVal::Error(_)) {
             return self.failed(
                 ExpectationFailure::Succeeded(expr_label(call)),
@@ -1072,13 +1054,13 @@ impl Test<'_> {
         {
             return Err("duplicate or invalid index".into());
         }
-        let ScVal::U32(n @ 0..=10000) = self.eval(count, false)? else {
+        let ScVal::U32(n @ 0..=10000) = self.eval(count)? else {
             return Err("invalid collection size".into());
         };
         let mut items = std::vec::Vec::new();
         for i in 0..n {
             self.vars.insert(index_name.clone(), ScVal::U32(i));
-            items.push(self.eval(body, false)?);
+            items.push(self.eval(body)?);
         }
         self.vars.remove(index_name);
         vector(items)
@@ -1196,7 +1178,6 @@ impl Test<'_> {
         path: &ScString,
         rest: &[ScVal],
         mode: CallMode,
-        catch: bool,
     ) -> Result<ScVal> {
         #[cfg(feature = "meter-harness")]
         if let Some(children) = self.paired_children {
@@ -1221,7 +1202,7 @@ impl Test<'_> {
                 return Err("package deployment is not the selected target".into());
             }
             let result = self.invoke(id, None, rest, mode)?;
-            self.deployed = !catch;
+            self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
             return Ok(result);
         }
         let wasm = if path.to_utf8_string_lossy() == "self" {
@@ -1234,8 +1215,8 @@ impl Test<'_> {
         } else {
             self.deploy_dependency(id, &wasm, rest, mode)?
         };
-        if *id == self.current && !catch {
-            self.deployed = true;
+        if *id == self.current {
+            self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
         }
         Ok(result)
     }
