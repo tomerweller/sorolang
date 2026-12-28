@@ -674,6 +674,8 @@ pub struct Contract {
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
     pub modules: BTreeMap<String, (Contract, usize, bool)>,
+    // Expansion consumes the modules before the checker sees local bindings.
+    pub(crate) module_aliases: std::collections::BTreeSet<String>,
     pub groups: BTreeMap<String, Group>,
     imported: std::collections::BTreeSet<std::path::PathBuf>,
     pub exports: Vec<Export>,

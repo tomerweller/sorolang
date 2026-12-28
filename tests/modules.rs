@@ -90,6 +90,60 @@ fn underscores_in_module_names_do_not_alias_members() {
 }
 
 #[test]
+fn local_bindings_cannot_turn_collection_updates_into_module_calls() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub view fn append(x: u32) -> [u32] { return [99] } }",
+    )
+    .unwrap();
+    for function in [
+        "fn f(items: [u32]) -> [u32] { return items.append(2) }",
+        "fn f() -> [u32] { let items = [1]; return items.append(2) }",
+        "fn f() -> [u32] { return (let items = [1]; items.append(2)) }",
+        "fn f(xs: [u32]?) -> [u32] { return match xs { Some(items) => items.append(2), None => [2] } }",
+    ] {
+        let source =
+            format!(r#"contract Parent {{ module items = "./child"() pub view {function} }}"#);
+        let error = soro::Source::new(&source, &root).compile().unwrap_err();
+        assert!(
+            error.contains("module alias `items`"),
+            "{function}: {error}"
+        );
+    }
+}
+
+#[test]
+fn parent_docs_win_when_a_module_shares_a_type() {
+    let root = Project::new();
+    let source = r#"contract Parent {
+        module child = "./child"()
+        /// Public record.
+        struct Row {
+            /// Public field.
+            value: u32
+        }
+        pub view fn echo(row: Row) -> Row { return row }
+    }"#;
+    std::fs::write(
+        root.join("child.soro"),
+        r#"contract Child {
+            /// Imported record.
+            struct Row {
+                /// Imported field.
+                value: u32
+            }
+        }"#,
+    )
+    .unwrap();
+    let compile = |s: &str| soro::Source::new(s, &root).compile().unwrap();
+    assert_eq!(
+        compile(source),
+        compile(&source.replace(r#"module child = "./child"()"#, ""))
+    );
+}
+
+#[test]
 fn groups_cannot_shadow_reexported_methods() {
     let root = Project::new();
     std::fs::write(

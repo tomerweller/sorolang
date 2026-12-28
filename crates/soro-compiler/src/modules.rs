@@ -338,7 +338,9 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             {
                 continue;
             }
-            c.docs.insert(key, doc);
+            // A wire declaration can be shared. Keep the parent's published
+            // documentation, including an intentionally empty comment.
+            c.docs.entry(key).or_insert(doc);
         }
         for f in &m.functions {
             let n = &f.name;
@@ -502,6 +504,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         if let Some((at, _)) = module.init {
             return Err((at, format!("missing {alias}.init in constructor")));
         }
+        c.module_aliases.insert(alias);
     }
     Ok(())
 }
