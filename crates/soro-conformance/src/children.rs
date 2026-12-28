@@ -537,6 +537,18 @@ fn paired_child_roles() {
         ) || expr.children_mut().into_iter().any(has_child)
     }
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
+    // Keep the expected graph coverage independent of edge and test discovery.
+    let mut expected = BTreeMap::new();
+    for line in include_str!("../../../conformance/graph-calls.txt").lines() {
+        let (count, label) = line.split_once('\t').unwrap();
+        let (case, _) = label.split_once("::").unwrap();
+        if case.contains(&filter) {
+            let count = count.parse::<usize>().unwrap();
+            assert!(count > 0, "no graph calls for {label}");
+            assert!(expected.insert(label, count).is_none(), "duplicate {label}");
+        }
+    }
+    assert!(!expected.is_empty(), "no graph cases for {filter:?}");
     let mut gaps = vec![];
     let mut total = 0;
     for suite in ["stellar", "oz"] {
@@ -587,13 +599,15 @@ fn paired_child_roles() {
                         .run(root, &test.checks, side)
                         .unwrap_or_else(|e| panic!("{name} {side:?}: {e}"))
                 };
-                total += compare_graph(&graph, name, run, &mut gaps);
+                let calls = compare_graph(&graph, name, run, &mut gaps);
+                assert_eq!(expected.remove(test.label()), Some(calls), "{name}");
+                total += calls;
             }
             assert!(total > start, "{case}: no measured calls");
         }
     }
     println!("Measured {total} graph calls");
-    assert!(total > 0);
+    assert!(expected.is_empty(), "missing graph scenarios: {expected:?}");
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
 

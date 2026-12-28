@@ -389,7 +389,10 @@ their own v2 for the version read, `new_v2_fn`, a rejected upgrade,
 `handle_upgrade` and the successful retry. All 14 observations must be exact.
 
 After preparing both inventories, run the production dependency comparisons
-and SDK-compatible Swap tests together. The command checks that both tests ran:
+and SDK-compatible Swap tests together. The command requires both tests to
+pass. The [graph inventory](graph-calls.txt) pins the number of top-level
+WASM calls and the full test name for each scenario. These counts include
+deployed children and exclude native assets and nested calls.
 
 ```sh
 python3 conformance/suites.py graphs
