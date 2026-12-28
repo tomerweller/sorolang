@@ -185,17 +185,11 @@ impl Parser<'_> {
     fn proof_rule(&mut self, at: usize, id: String, spec: &mut Spec) -> Result<()> {
         let params = self.params(&mut Contract::default(), "rule")?;
         self.need("{")?;
-        let mut assumptions = vec![];
-        while self.eat("assume") {
-            assumptions.push(self.expr(0)?);
-            self.terminate()?;
-        }
         self.proof_path(
             id,
             ProofRule {
                 at,
                 params,
-                assumptions,
                 steps: vec![],
                 goal: RuleGoal::Reject,
             },

@@ -58,9 +58,6 @@ pub(super) fn scenario_support(
             return Err(format!("unsupported rule parameter type {ty}; {WIDE_ABI}"));
         }
     }
-    for t in &scenario.assumptions {
-        term_support(c, t)?;
-    }
     for step in &scenario.steps {
         match step {
             RuleStep::Symbolic { ty, .. } => {
@@ -70,7 +67,7 @@ pub(super) fn scenario_support(
                     ));
                 }
             }
-            RuleStep::Assume(value) => rule_value_support(c, value)?,
+            RuleStep::Assume(t) => step_term_support(c, t)?,
             RuleStep::Let { ty, value, .. } => {
                 if unsupported_integer(ty) {
                     return Err(WIDE_ABI.into());
@@ -90,12 +87,19 @@ pub(super) fn scenario_support(
     Ok(())
 }
 
+fn step_term_support(c: &Contract, t: &Term) -> std::result::Result<(), &'static str> {
+    if contains_auth(t) {
+        return Err("authorized is only supported in a final assertion");
+    }
+    term_support_inner(c, t, false)
+}
+
 fn rule_value_support(c: &Contract, value: &RuleValue) -> std::result::Result<(), &'static str> {
     match value {
         RuleValue::Word { .. } => Ok(()),
-        RuleValue::Expr(t) => term_support(c, t),
+        RuleValue::Expr(t) => step_term_support(c, t),
         RuleValue::If(cond, a, b) => {
-            term_support(c, cond)?;
+            step_term_support(c, cond)?;
             rule_value_support(c, a)?;
             rule_value_support(c, b)
         }

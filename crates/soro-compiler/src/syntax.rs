@@ -571,8 +571,8 @@ pub fn valid_symbol(s: &str) -> bool {
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub enum RuleStep<V, Binding> {
-    Assume(V),
+pub enum RuleStep<T, V, Binding> {
+    Assume(T),
     Symbolic {
         name: String,
         ty: Type,
@@ -596,8 +596,7 @@ pub struct ProofRule<T, V = T, Binding = Option<Type>> {
     #[serde(skip)]
     pub at: usize,
     pub params: Vec<(String, Type)>,
-    pub assumptions: Vec<T>,
-    pub steps: Vec<RuleStep<V, Binding>>,
+    pub steps: Vec<RuleStep<T, V, Binding>>,
     pub goal: RuleGoal<T>,
 }
 

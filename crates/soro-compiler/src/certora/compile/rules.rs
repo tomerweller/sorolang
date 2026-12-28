@@ -1,6 +1,8 @@
 //! Certora rule builders for scenarios, policies, methods, and invariants.
 use super::{
-    BundleContext, ValSort, is_int_sort, param_wasm_type, read_cache_key, sanitize_id,
+    BundleContext, ValSort,
+    builder::ReadMode,
+    is_int_sort, param_wasm_type, read_cache_key, sanitize_id,
     terms::{collect_reads, mark_old, rename_params},
 };
 use crate::{
@@ -9,7 +11,7 @@ use crate::{
         Claim, ClaimId, ClaimKind, ClaimOrigin, Invariant, MethodGuarantees, PolicyGuarantee,
     },
     ir::Type,
-    spec::{RuleValue, Scenario, Term},
+    spec::{Scenario, Term},
     syntax::{BinaryOp, RuleGoal, RuleStep, UnaryOp},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,20 +68,10 @@ impl BundleContext<'_> {
                 rb.assume_i32();
             }
         }
-        for t in &rule.assumptions {
-            rb.capture_old_reads(t)?;
-            rb.begin_checks();
-            rb.eval_term(t)?;
-            if !witness && rb.checks_dirty {
-                rb.emit(I::LocalGet(rb.checks_ok?));
-                rb.assert_i32();
-            }
-            rb.assume_with_checks_i32();
-        }
         for step in &rule.steps {
             match step {
                 RuleStep::Symbolic { .. } => (),
-                RuleStep::Assume(value) => rb.prepare_value(value)?,
+                RuleStep::Assume(t) => rb.capture_old_reads(t)?,
                 RuleStep::Let { value, .. } => rb.prepare_value(value)?,
                 RuleStep::Call { args, .. } => {
                     for v in args {
@@ -96,6 +88,7 @@ impl BundleContext<'_> {
             }
             rb.capture_old_reads(t)?;
         }
+        rb.reads = ReadMode::PreState;
         for (idx, step) in rule.steps.iter().enumerate() {
             let (method, args, binding) = match step {
                 RuleStep::Symbolic { name, ty } => {
@@ -108,10 +101,7 @@ impl BundleContext<'_> {
                     }
                     continue;
                 }
-                RuleStep::Assume(value) => {
-                    let RuleValue::Expr(term) = value else {
-                        return None;
-                    };
+                RuleStep::Assume(term) => {
                     rb.begin_checks();
                     rb.eval_term(term)?;
                     if !witness && rb.checks_dirty {
@@ -157,6 +147,7 @@ impl BundleContext<'_> {
             let output = f.output.clone();
             let result = rb.local(ValType::I64);
             rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
+            rb.reads = ReadMode::PostState;
             if let Some(name) = binding {
                 rb.call_results.insert(result);
                 rb.param_vals.insert(name.clone(), (result, output.clone()));
@@ -616,7 +607,9 @@ impl BundleContext<'_> {
             rb.assert_i32();
         } else {
             rb.begin_checks();
-            rb.require_i128_closure = inv.origin == ClaimOrigin::Explicit;
+            if inv.origin == ClaimOrigin::Explicit {
+                rb.reads = ReadMode::Invariant;
+            }
             let post_sort = rb.eval_term(&renamed)?;
             if post_sort != ValSort::Bool {
                 return None;
@@ -747,7 +740,9 @@ impl BundleContext<'_> {
         rb.seq(&[I::Call(target_idx), I::Drop]);
 
         rb.begin_checks();
-        rb.require_i128_closure = inv.origin == ClaimOrigin::Explicit;
+        if inv.origin == ClaimOrigin::Explicit {
+            rb.reads = ReadMode::Invariant;
+        }
         let post_sort = rb.eval_term(&renamed)?;
         if post_sort != ValSort::Bool {
             return None;

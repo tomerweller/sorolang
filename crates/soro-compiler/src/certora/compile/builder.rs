@@ -12,7 +12,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{BlockType, Function, Instruction as I, MemArg, MemArgTarget, ValType};
 
 pub(super) type OldReadKey = (String, Vec<String>, Option<String>);
-pub(super) type OldReadSlot = (u32, Option<u32>, ValSort);
+pub(super) type ReadSlot = (u32, Option<u32>, ValSort);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReadMode {
+    /// Before the first scenario call, storage is a typed symbolic input.
+    PreState,
+    /// After a call, validate values written by the contract.
+    PostState,
+    /// An explicit invariant also needs to preserve the i128 input bound.
+    Invariant,
+}
 
 fn symbol_small(s: &str) -> Option<i64> {
     let sym = Symbol::try_from_small_str(s).ok()?;
@@ -32,7 +42,7 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     pub(super) param_vals: BTreeMap<String, (u32, Type)>,
     pub(super) call_results: BTreeSet<u32>,
     /// Pre-state cached `old(...)` reads keyed by `(field, keys, default)`.
-    pub(super) old_reads: BTreeMap<OldReadKey, OldReadSlot>,
+    pub(super) old_reads: BTreeMap<OldReadKey, ReadSlot>,
     pub(super) old_presence: BTreeMap<OldReadKey, u32>,
     pub(super) old_addresses: BTreeMap<(String, String), (u32, u32)>,
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
@@ -43,7 +53,7 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     /// top-level claim's single `CERTORA_assert_c`.
     pub(super) checks_ok: Option<u32>,
     pub(super) checks_dirty: bool,
-    pub(super) require_i128_closure: bool,
+    pub(super) reads: ReadMode,
     pub(super) needs_memory: bool,
 }
 
@@ -71,7 +81,7 @@ impl<'a> RuleBuilder<'a> {
             result_local: None,
             checks_ok: None,
             checks_dirty: false,
-            require_i128_closure: false,
+            reads: ReadMode::PostState,
             needs_memory: false,
         }
     }
@@ -666,8 +676,6 @@ impl<'a> RuleBuilder<'a> {
         }
     }
 
-    /// Snapshot every `old(...)` storage read referenced inside `term` before
-    /// the contract call executes.
     pub(super) fn presence(&mut self, name: &str, keys: &[Term]) -> Option<()> {
         let st = self.contract.storage.get(name)?;
         let indices = self.storage_indices(st, keys)?;

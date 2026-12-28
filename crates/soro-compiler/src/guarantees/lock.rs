@@ -59,12 +59,9 @@ impl Scenario {
             .collect::<Vec<_>>()
             .join(", ");
         let mut out = format!("rule {name}({params}) {{ ");
-        for t in &self.assumptions {
-            write!(out, "assume {}; ", requirement(t, false)).unwrap();
-        }
         for step in &self.steps {
             match step {
-                RuleStep::Assume(value) => write!(out, "assume {}; ", value.render()).unwrap(),
+                RuleStep::Assume(t) => write!(out, "assume {}; ", requirement(t, false)).unwrap(),
                 RuleStep::Symbolic { name, ty } => {
                     write!(out, "let {name} = symbolic<{ty}>(); ").unwrap()
                 }

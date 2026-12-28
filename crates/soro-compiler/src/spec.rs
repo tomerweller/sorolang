@@ -925,17 +925,6 @@ pub fn check(c: &Contract) -> Result<Checked> {
             body: vec![],
             at,
         };
-        let ctx = Context {
-            aliases: None,
-            contract: c,
-            method: Some(&before),
-            pre_state: None,
-        };
-        let assumptions: Vec<Term> = rule
-            .assumptions
-            .iter()
-            .map(|e| ctx.expect(e, true, Sort::Bool))
-            .collect::<Result<_>>()?;
         let mut scope = before.clone();
         let mut called = false;
         let mut steps = vec![];
@@ -960,7 +949,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             let (name, args, binding, annotation) = match step {
                 RuleStep::Assume(e) => {
                     let term = ctx.expect(e, false, Sort::Bool)?;
-                    steps.push(RuleStep::Assume(RuleValue::Expr(term)));
+                    steps.push(RuleStep::Assume(term));
                     continue;
                 }
                 RuleStep::Symbolic { name, ty } => {
@@ -1056,7 +1045,6 @@ pub fn check(c: &Contract) -> Result<Checked> {
             ProofRule {
                 at,
                 params: rule.params.clone(),
-                assumptions,
                 steps,
                 goal,
             },

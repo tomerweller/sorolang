@@ -1,10 +1,11 @@
 //! Specification term and scenario value lowering for Certora rules.
-use super::{RuleBuilder, ValSort, arithmetic, is_int_sort, read_cache_key, val_sort};
+use super::{
+    RuleBuilder, ValSort, arithmetic,
+    builder::{ReadMode, ReadSlot},
+    is_int_sort, read_cache_key, val_sort,
+};
 use crate::{
-    certora::{
-        SMALL_I128_BOUND,
-        support::{contains_auth, term_support},
-    },
+    certora::SMALL_I128_BOUND,
     ir::Type,
     spec::{RuleValue, Term},
     syntax::{BinaryOp, UnaryOp},
@@ -13,6 +14,26 @@ use std::collections::BTreeSet;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 impl RuleBuilder<'_> {
+    fn read_slot(
+        &mut self,
+        name: &str,
+        keys: &[Term],
+        default: Option<&Term>,
+        pre: bool,
+    ) -> Option<ReadSlot> {
+        let st = self.contract.storage.get(name)?;
+        let sort = val_sort(&st.ty)?;
+        let key_locals = self.storage_indices(st, keys)?;
+        let fallback = match default {
+            Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
+            Some(_) => return None,
+            None => None,
+        };
+        let (has, val) = self.emit_read_storage(name, &key_locals, fallback, pre)?;
+        Some((val, default.is_none().then_some(has), sort))
+    }
+
+    /// Snapshot every `old(...)` storage read before the first call.
     pub(super) fn capture_old_reads(&mut self, term: &Term) -> Option<()> {
         match term {
             Term::If(c, a, b) => {
@@ -61,17 +82,8 @@ impl RuleBuilder<'_> {
                 if self.old_reads.contains_key(&ck) {
                     return Some(());
                 }
-                let st = self.contract.storage.get(name)?;
-                let sort = val_sort(&st.ty)?;
-                let key_locals = self.storage_indices(st, keys)?;
-                let def_val = match default.as_deref() {
-                    Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
-                    Some(_) => return None,
-                    None => None,
-                };
-                let (has, val) = self.emit_read_storage(name, &key_locals, def_val, true)?;
-                self.old_reads
-                    .insert(ck, (val, default.is_none().then_some(has), sort));
+                let slot = self.read_slot(name, keys, default.as_deref(), true)?;
+                self.old_reads.insert(ck, slot);
                 Some(())
             }
             Term::Read { keys, default, .. } => {
@@ -212,56 +224,42 @@ impl RuleBuilder<'_> {
                 default,
                 ..
             } => {
-                let st = self.contract.storage.get(name)?;
-                let sort = val_sort(&st.ty)?;
-                if *old {
+                let pre = *old || self.reads == ReadMode::PreState;
+                let (val, presence, sort) = if *old {
                     let ck = read_cache_key(name, keys, default.as_deref());
-                    let &(val, has_opt, _) = self.old_reads.get(&ck)?;
-                    if let Some(has) = has_opt {
-                        // Optional old read: if used in equality/auth, require presence.
-                        self.emit(I::LocalGet(has));
-                        self.record_check();
-                    }
-                    self.decode_val_local(val, sort, true);
-                    Some(sort)
+                    *self.old_reads.get(&ck)?
                 } else {
-                    let key_locals = self.storage_indices(st, keys)?;
-                    let def_val = match default.as_deref() {
-                        Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
-                        Some(_) => return None,
-                        None => None,
-                    };
-                    let (has, val) = self.emit_read_storage(name, &key_locals, def_val, false)?;
-                    if default.is_none() {
-                        self.emit(I::LocalGet(has));
-                        self.record_check();
-                    }
-                    if self.require_i128_closure && sort == ValSort::I128 {
+                    self.read_slot(name, keys, default.as_deref(), pre)?
+                };
+                if let Some(has) = presence {
+                    self.emit(I::LocalGet(has));
+                    self.record_check();
+                }
+                if !*old && self.reads == ReadMode::Invariant && sort == ValSort::I128 {
+                    self.seq(&[
+                        I::LocalGet(val),
+                        I::I64Const(255),
+                        I::I64And,
+                        I::I64Const(11),
+                        I::I64Eq,
+                    ]);
+                    self.record_check();
+                    for (limit, cmp) in [
+                        (-SMALL_I128_BOUND, I::I64GeS),
+                        (SMALL_I128_BOUND, I::I64LeS),
+                    ] {
                         self.seq(&[
                             I::LocalGet(val),
-                            I::I64Const(255),
-                            I::I64And,
-                            I::I64Const(11),
-                            I::I64Eq,
+                            I::I64Const(8),
+                            I::I64ShrS,
+                            I::I64Const(limit),
+                            cmp,
                         ]);
                         self.record_check();
-                        for (limit, cmp) in [
-                            (-SMALL_I128_BOUND, I::I64GeS),
-                            (SMALL_I128_BOUND, I::I64LeS),
-                        ] {
-                            self.seq(&[
-                                I::LocalGet(val),
-                                I::I64Const(8),
-                                I::I64ShrS,
-                                I::I64Const(limit),
-                                cmp,
-                            ]);
-                            self.record_check();
-                        }
                     }
-                    self.decode_val_local(val, sort, false);
-                    Some(sort)
                 }
+                self.decode_val_local(val, sort, pre);
+                Some(sort)
             }
             Term::Authorized(who, optional) => {
                 let snapshot = match who.as_ref() {
@@ -412,10 +410,6 @@ impl RuleBuilder<'_> {
                 return Some(());
             }
         };
-        if contains_auth(t) {
-            return None;
-        }
-        term_support(self.contract, t).ok()?;
         self.capture_old_reads(t)
     }
 
@@ -457,7 +451,7 @@ impl RuleBuilder<'_> {
                     .map(|(k, t)| self.scenario_value(k, t))
                     .collect::<Option<Vec<_>>>()?;
                 if let Some(default) = fallback {
-                    let pre = self.result_local.is_none();
+                    let pre = self.reads == ReadMode::PreState;
                     let (has, val) = self.emit_read_storage(name, &indices, None, pre)?;
                     self.seq(&[I::LocalGet(has), I::If(BlockType::Empty)]);
                     if !pre {

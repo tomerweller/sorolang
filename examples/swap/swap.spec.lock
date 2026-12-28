@@ -20,4 +20,4 @@ requirements { // Evidence collected separately from proofs.
     runtime swap: ensures auth_count() == 2 // inferred
     runtime swap: ensures event_count() == 0 // inferred
 }
-// obligations: sha256:63c57cf9ddc030a2422a1feaa9def1c7849435601adb840d2a8cc23c659d07ad
+// obligations: sha256:09b6ad20ad9cda782e5f0cb2e3fe198c222c18b05b128b51b9967cfbd67ede2c

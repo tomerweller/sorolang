@@ -1981,6 +1981,45 @@ fn scenario_names_cannot_replace_literals_or_leak_into_old() {
 
 #[test]
 #[ignore = "requires Certora Prover"]
+fn pre_call_storage_is_typed_after_bindings_and_in_branches() {
+    let source = r#"contract Ledger {
+        persistent balances[id: u32]: u32 key ['B', id]
+        pub fn reset(id: u32) { write balances[id] = 0 }
+        spec {
+            rule reset_nonzero() {
+                let k = symbolic<u32>()
+                assume read balances[k] ?? 0 > 0
+                call reset(k)
+                assert read balances[k] ?? 0 == 0
+            }
+            rule choose(k: u32) {
+                if read balances[k] ?? 0 > 0 {
+                    call reset(k)
+                    assert read balances[k] ?? 0 == 0
+                } else {
+                    call reset(k)
+                    assert exists balances[k]
+                }
+            }
+        }
+    }"#;
+    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
+    let results = prove(source).unwrap().results;
+    for name in ["reset_nonzero", "choose__then", "choose__else"] {
+        for kind in ["rule", "witness"] {
+            assert_eq!(results[&format!("__certora_{kind}_{name}")], "SUCCESS");
+        }
+    }
+    let err =
+        prove(&source.replace("write balances[id] = 0", "write balances[id] = 1")).unwrap_err();
+    assert!(
+        err.contains("__certora_rule_reset_nonzero (*) failed: expected SUCCESS, got FAIL"),
+        "{err}"
+    );
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
 fn named_boolean_binding_is_not_a_literal() {
     let bundle = soro::emit_certora(
         r#"contract Echo {

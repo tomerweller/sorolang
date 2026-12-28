@@ -119,4 +119,10 @@ To choose the next call from an earlier result, end the rule with `if … { … 
 
 ## A larger example: pausable tokens
 
-`examples/openzeppelin/fungible_pausable/fungible_pausable.soro` composes `OzFungible` with pause and mint policies. `soro verify` checks non-return for all nine pause policies, supported method specifications, and reachability on the compiled WASM. The identity of `EnforcedPause` remains unmodeled. `total_supply() >= 0` is partial: minting can move supply outside the range assumed for the next proof step. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.
+`PausableToken` composes `OzFungible` with pause and mint policies. To reproduce its checked-in lock, use the same `i128` bounds as CI:
+
+```sh
+soro verify examples/openzeppelin/fungible_pausable/fungible_pausable.soro --bounded-i128
+```
+
+This checks non-return for all nine pause policies, supported method specifications, and reachability on the compiled WASM. The identity of `EnforcedPause` remains unmodeled. `total_supply() >= 0` is partial: minting can move supply outside the range assumed for the next proof step. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.

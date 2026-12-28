@@ -215,7 +215,11 @@ witness must reach the final call with defined arguments.
 ### Conditional paths and fresh inputs
 
 After any step, `assume` restricts the remaining execution using the current
-state. `let n = symbolic<u32>()` introduces an independent input at that
+state. Before the first call, storage reads use the declared types and
+pre-state bounds, including in branch conditions and after local bindings.
+After a call, the proof checks the representation of each value it reads.
+
+`let n = symbolic<u32>()` introduces an independent input at that
 point. It has the same domain as a rule parameter and cannot be referenced
 before the binding or inside `old`. The harness allocates an independent
 WASM parameter and binds its tagged value at the declaration for scalar
