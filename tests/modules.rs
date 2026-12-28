@@ -33,6 +33,27 @@ impl Drop for Project {
 }
 
 #[test]
+fn branching_module_imports_have_a_shared_limit() {
+    let root = Project::new();
+    std::fs::write(root.join("m0.soro"), "contract Leaf {}").unwrap();
+    for i in 1..=9 {
+        let child = i - 1;
+        std::fs::write(
+            root.join(format!("m{i}.soro")),
+            format!(r#"contract Node {{ module a = "./m{child}"() module b = "./m{child}"() }}"#),
+        )
+        .unwrap();
+    }
+    let src = r#"contract Root { module tree = "./m9"() pub fn ok() {} }"#;
+    let error = soro::Source::new(src, &root).compile().unwrap_err();
+    assert!(error.contains("import expansion exceeds 256"), "{error}");
+
+    let src = format!("contract Root {{ {} }}", "use \"./shared\" ".repeat(300));
+    std::fs::write(root.join("shared.soro"), "pub fn ok() {}").unwrap();
+    soro::Source::new(&src, &root).compile().unwrap();
+}
+
+#[test]
 fn scoped_authorization_resolves_constants_in_the_declaring_module() {
     let root = Project::new();
     let parent = r#"contract Parent {

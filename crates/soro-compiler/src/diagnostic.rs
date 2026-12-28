@@ -102,8 +102,12 @@ impl SourceMap {
 /// Compute 1-based `(line, column)` for a byte offset inside `source`.
 pub fn line_col(source: &str, at: usize) -> (usize, usize) {
     let before = source.get(..at).unwrap_or_default();
-    let line = before.bytes().filter(|&b| b == b'\n').count() + 1;
-    let column = before.rsplit('\n').next().unwrap().chars().count() + 1;
+    let line = before
+        .match_indices(['\r', '\n'])
+        .filter(|&(i, ch)| ch == "\r" || !before[..i].ends_with('\r'))
+        .count()
+        + 1;
+    let column = before.rsplit(['\r', '\n']).next().unwrap().chars().count() + 1;
     (line, column)
 }
 

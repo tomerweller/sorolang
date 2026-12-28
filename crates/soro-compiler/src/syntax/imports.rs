@@ -21,6 +21,7 @@ pub(super) struct Imports {
     packages: Option<PathBuf>,
     entry: PathBuf,
     active: Vec<PathBuf>,
+    remaining_imports: usize,
     pub(super) sources: SourceMap,
 }
 
@@ -34,6 +35,7 @@ impl Imports {
             packages: None,
             entry: dir.join("."),
             active: vec![],
+            remaining_imports: 256,
             sources: SourceMap::new(src),
         }
     }
@@ -114,6 +116,12 @@ impl Parser<'_> {
         if module.is_none() && !c.imported.insert(file.clone()) {
             return Ok(());
         }
+        // Depth alone doesn't bound branching trees of aliased modules.
+        // Charge each instance before reading or descending into it.
+        imports.remaining_imports = imports
+            .remaining_imports
+            .checked_sub(1)
+            .ok_or_else(|| (at, "import expansion exceeds 256 imports".to_owned()))?;
         let text;
         let source = if builtin {
             STANDARD

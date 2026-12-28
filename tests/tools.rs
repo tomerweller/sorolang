@@ -190,6 +190,30 @@ fn public_inspect_and_storage_inspection_are_distinct() {
 }
 
 #[test]
+fn line_comments_end_at_cr_lf_or_crlf() {
+    let src = "contract C {\r\n// comment\rpub fn ok() {}\n}";
+    let text = soro::format_source(src).unwrap();
+    assert!(text.contains("// comment\n    pub fn ok()"), "{text}");
+    let error = soro::format_source(&src.replace("pub", "@")).unwrap_err();
+    assert!(error.starts_with("3:1:"), "{error}");
+}
+
+#[test]
+fn test_titles_reject_raw_controls() {
+    for control in ['\x1b', '\x07', '\u{9b}', '\t'] {
+        let src = format!(
+            "contract C {{ pub fn ok() {{}} }} test \"bad{control}title\" {{ assert false }}"
+        );
+        let error = soro::run_tests(&src).unwrap_err();
+        assert!(
+            error.contains("control character in test title"),
+            "{error:?}"
+        );
+        assert!(!error.contains(control));
+    }
+}
+
+#[test]
 fn formatter_preserves_literals_and_comments() {
     let src = "contract C {\n// }\n/*\n  keep  spacing\n}\n*/\npub fn s() -> String {\nreturn \"{  // \"\n}\n}";
     let text = soro::format_source(src).unwrap();
