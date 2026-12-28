@@ -41,6 +41,20 @@ class DifferentialSelection(unittest.TestCase):
             self.assertIn("'conformance/pins.json'", key)
             if "key: ref-" in key:
                 self.assertIn("'conformance/scratch.py'", key)
+                self.assertIn("${{ env.RUSTUP_TOOLCHAIN }}", key)
+                self.assertIn("'.github/actions/install-stellar-tools/action.yml'", key)
+
+    def test_replay_cargo_cache_tracks_dependencies_separately_from_reference_builds(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
+        lines = workflow.read_text().splitlines()
+        keys = [line for line in lines if "key: cargo-replay-" in line]
+        self.assertTrue(keys)
+        for key in keys:
+            for deps in ("Cargo.lock", "conformance/pins.json", "conformance/adapters/locks/"):
+                self.assertIn(deps, key)
+            self.assertNotIn(".py'", key)
+        self.assertIn("'conformance/paired_artifacts.py'", next(line for line in lines if "key: ref-protocols-" in line))
+        self.assertIn("'conformance/votes.*'", next(line for line in lines if "key: ref-matched-" in line))
 
     def test_conformance_inputs(self):
         for name in [

@@ -3,39 +3,18 @@ from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 import os
-from pathlib import Path
-import tempfile
 
 from measurements import RESOURCE_FIELDS
-from paired import Costs, decode, digest, meter_env, records, require
+from paired import Costs, decode, digest, records, require
 from sizes import Artifact
-from suites import run_tests
-from upstream import PINS, ROOT
-
-
-def evidence_path(suite, filename=""):
-    # Rust creates the file exclusively. Keep its directory through validation
-    # and artifact upload, even when another invocation starts in this checkout.
-    root = ROOT / "target/benchmarks"
-    root.mkdir(parents=True, exist_ok=True)
-    path = Path(tempfile.mkdtemp(prefix=f"{suite}-", dir=root)) / filename
-    print(f"{suite} evidence: {path}", flush=True)
-    if output := os.environ.get("GITHUB_OUTPUT"):
-        with open(output, "a") as file:
-            print(f"{suite}={path.relative_to(ROOT)}", file=file)
-    return path
+from suites import evidence_path, run_tests
+from upstream import PINS
 
 
 def benchmark(suite, tests, *args, **env):
     path = evidence_path(suite, f"{suite}-benchmark.jsonl")
-    run_tests(tests, "--test", *args, env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env))
-    return path
-
-
-def native_journal():
-    path = evidence_path("native", "native-costs.jsonl")
-    run_tests(["paired_invocations"], "-p", "soro-conformance", "--lib", "--", "--exact", "--ignored",
-              "--show-output", "paired_invocations", env=meter_env(path))
+    run_tests(tests, "--test", *args, "--test-threads=1",
+              env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env))
     return path
 
 

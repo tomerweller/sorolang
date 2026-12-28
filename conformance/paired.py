@@ -624,6 +624,7 @@ SUPPLEMENTAL = {
     "liquidity-large": ("liquidity_pool", "local::balanced_13043817825332782212"),
     "deposits-order": (DEPOSIT[0], "local::a commitment equal to the field order"),
     "deposits-largest": (DEPOSIT[0], "local::the largest commitment"),
+    "deposits": DEPOSIT[:2],
 }
 
 

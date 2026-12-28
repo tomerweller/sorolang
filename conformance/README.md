@@ -446,10 +446,11 @@ no independent implementation comparison.
 For an additional local production test, set `SORO_METER_LOCAL` to the full
 `local::` test label and `SORO_METER_CASE` to the exact inventory case on
 the `paired_invocations` command. This runs the imported tests too.
-CI retains the allocation, liquidity pool and privacy pool journals in
-`deposits-costs`. Use `python3 conformance/paired.py supplemental target`
-to check the six boundary runs and `python3 conformance/paired.py deposits
-target/deposits.jsonl` for the approved later deposit.
+`python3 conformance/suites.py supplemental` runs all seven allocation,
+liquidity pool and privacy pool comparisons and prints the evidence directory.
+CI retains these journals in `deposits-costs`. To check the archived results,
+run `python3 conformance/paired.py supplemental DIRECTORY`. This includes the
+approved later deposit.
 
 The paired meter compiles Soro for protocol 30, compares raw WASM
 function signatures and full contract specs, probes

@@ -15,11 +15,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "conformance")]
 from adapters.sdk30 import release_env, require_test_host
-from benchmark import evidence_path
 from compare import RUST_SHA256, SDK30_SHA256
 from measurements import RESOURCE_FIELDS
 from paired import check_costs, decode, digest as sha256_digest, records, require
 from scratch import build_dirs, scratch
+from suites import evidence_path
 from upstream import compile_module, ensure_source
 
 TARGET = ROOT / "target"

@@ -6,14 +6,24 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from benchmark import (BLEND, BLEND_SIGNATURES, benchmark, blend_measurements,
-                       native_journal, stellar_cpu, stellar_measurements)
+from benchmark import BLEND, BLEND_SIGNATURES, benchmark, blend_measurements, stellar_cpu, stellar_measurements
 from measurements import RESOURCE_FIELDS, soro_sources
 from paired import records
 import suites
 
 
 class JournalIsolation(unittest.TestCase):
+    @patch("suites.subprocess.run")
+    def test_passed_tests_exclude_captured_output_in_every_binary(self, cargo):
+        output = ("running 1 test\ntest first ... ok\n\nsuccesses:\ntest fake ... ok\n"
+                  "test result: ok. 1 passed; 0 failed;\n\nrunning 1 test\ntest second ... ok\n"
+                  "\nsuccesses:\ntest other ... ok\ntest result: ok. 1 passed; 0 failed;\n")
+        cargo.return_value = subprocess.CompletedProcess([], 0, output)
+        self.assertEqual(suites.run_tests(["first", "second"], "--", "--show-output"), ["first", "second"])
+        for wrong in (["first"], ["first", "fake"], ["first", "second", "other"]):
+            with self.assertRaisesRegex(ValueError, "expected tests"):
+                suites.run_tests(wrong, "--", "--show-output")
+
     def test_graphs_require_both_tests_even_when_cargo_succeeds(self):
         role = "test children::paired_child_roles ... ok\n"
         swap = "test children::sibling::paired_sdk_sibling ... ok\n"
@@ -29,13 +39,30 @@ class JournalIsolation(unittest.TestCase):
 
     def test_native_ignores_shell_selections(self):
         flags = dict(SORO_METER_CASE="governor_", SORO_METER_LOCAL="local::test", SORO_METER_EVIDENCE="unrelated")
-        with TemporaryDirectory() as folder, patch("benchmark.ROOT", Path(folder)), \
+        with TemporaryDirectory() as folder, patch("suites.ROOT", Path(folder)), \
                 patch.dict(os.environ, flags, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo:
             cargo.return_value = subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")
-            path = native_journal()
+            path = suites.native_journal()
             env = cargo.call_args.kwargs["env"]
             self.assertEqual({k: env[k] for k in flags if k in env}, {"SORO_METER_EVIDENCE": str(path)})
             self.assertIn("--exact", cargo.call_args.args[0])
+
+    def test_supplemental_runs_every_scenario_after_an_earlier_failure(self):
+        with TemporaryDirectory() as folder, patch("suites.ROOT", Path(folder)), \
+                patch.dict(os.environ, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo, \
+                patch("suites.read_runs", return_value=[object()]) as check, patch("suites.report"):
+            cargo.side_effect = [subprocess.CompletedProcess([], 0, "")] + [
+                subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")] * 6
+            with self.assertRaises(ExceptionGroup) as failure:
+                suites.check("supplemental")
+            self.assertEqual(len(failure.exception.exceptions), 1)
+            self.assertEqual(check.call_count, 6)
+            self.assertEqual(cargo.call_count, 7)
+            for call, (name, (case, label)) in zip(cargo.call_args_list, suites.SUPPLEMENTAL.items(), strict=True):
+                self.assertIn("--exact", call.args[0])
+                env = call.kwargs["env"]
+                self.assertEqual(Path(env["SORO_METER_EVIDENCE"]).name, f"{name}.jsonl")
+                self.assertEqual((env["SORO_METER_CASE"], env["SORO_METER_LOCAL"]), (case, label))
 
     def test_overlapping_commands_keep_their_own_evidence(self):
         for suite in ("stellar", "blend", "native"):
@@ -46,7 +73,7 @@ class JournalIsolation(unittest.TestCase):
 
                 def invoke():
                     if suite == "native":
-                        return native_journal()
+                        return suites.native_journal()
                     return benchmark(suite, ["example"], "fixture", "--")
 
                 def cargo(cmd, *, env, **kwargs):
@@ -64,7 +91,7 @@ class JournalIsolation(unittest.TestCase):
                     test = "paired_invocations" if suite == "native" else "example"
                     return subprocess.CompletedProcess(cmd, 0, f"test {test} ... ok\n")
 
-                with patch("benchmark.ROOT", root), patch("suites.subprocess.run", cargo), \
+                with patch("suites.ROOT", root), patch("suites.subprocess.run", cargo), \
                         patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
                     first = invoke()
                 with self.assertRaisesRegex(ValueError, "truncated line"):

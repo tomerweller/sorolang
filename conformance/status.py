@@ -5,11 +5,12 @@ from pathlib import Path
 from statistics import median
 import sys
 
-from benchmark import BLEND, benchmark, blend_measurements, native_journal, stellar_cpu
+from benchmark import BLEND, benchmark, blend_measurements, stellar_cpu
 from build_times import SNAPSHOT, summarize
 from measurements import soro_sources
 from paired import NATIVE, read_runs, unique
 from sizes import TABLE, matched, replay_sizes, table_row
+from suites import native_journal
 from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
 

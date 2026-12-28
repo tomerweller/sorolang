@@ -202,7 +202,7 @@ fn soroswap_round_trip() {
     }
     if let Some(path) = std::env::var_os("SORO_TRADE_EVIDENCE") {
         use std::io::Write;
-        let mut file = std::fs::File::create(path).unwrap();
+        let mut file = std::fs::File::create_new(path).unwrap();
         for row in children {
             serde_json::to_writer(&mut file, &row).unwrap();
             writeln!(file).unwrap();
