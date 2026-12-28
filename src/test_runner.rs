@@ -138,22 +138,20 @@ fn compatible_tags(a: &ScVal, b: &ScVal) -> Result<bool> {
     }
     match (a, b) {
         (ScVal::Vec(Some(x)), ScVal::Vec(Some(y))) => {
-            if x.len() != y.len()
-                || matches!((x.first(), y.first()),
-                (Some(ScVal::Symbol(l)), Some(ScVal::Symbol(r))) if l != r)
+            if let (Some(ScVal::Symbol(l)), Some(ScVal::Symbol(r))) = (x.first(), y.first())
+                && l != r
             {
                 return Ok(false);
             }
+            // A shared prefix decides ordering even for unequal lengths.
             for (l, r) in x.iter().zip(y.iter()) {
                 if !compatible_tags(l, r)? {
                     return Ok(false);
                 }
             }
+            Ok(x.len() == y.len())
         }
         (ScVal::Map(Some(x)), ScVal::Map(Some(y))) => {
-            if x.len() != y.len() {
-                return Ok(false);
-            }
             for (l, r) in x.iter().zip(y.iter()) {
                 if !compatible_tags(&l.key, &r.key)?
                     || l.key != r.key
@@ -162,10 +160,10 @@ fn compatible_tags(a: &ScVal, b: &ScVal) -> Result<bool> {
                     return Ok(false);
                 }
             }
+            Ok(x.len() == y.len())
         }
-        _ => (),
+        _ => Ok(true),
     }
-    Ok(true)
 }
 fn compare(a: &ScVal, b: &ScVal) -> Result<Ordering> {
     compatible_tags(a, b)?;
