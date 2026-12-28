@@ -9,7 +9,7 @@ title: Authorization
 
 ## Scoped authorization
 
-`auth user for (a, b)` selects the ordered arguments covered by that authorization. Use parameters or numeric, Boolean, symbol or string literals, as in `auth who for (n, -1i32, true, 'ok', "hi")`. Local bindings and computed expressions are invalid. Include every term the signer needs to constrain.
+`auth user for (a, b)` selects the ordered arguments covered by that authorization. Use parameters, named integer constants or numeric, Boolean, symbol or string literals, as in `auth who for (n, LIMIT, -1i32, true, 'ok', "hi")`. Local bindings and computed expressions are invalid. Include every term the signer needs to constrain.
 
 ```soro example=swap/swap.soro
 ```

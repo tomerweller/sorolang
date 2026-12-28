@@ -2,7 +2,7 @@
 use super::{Claim, ClaimFacet, ClaimKind, ClaimOrigin, PolicyGuarantee};
 use crate::{
     ir::{Contract, Failure, Func, Type, Typed},
-    spec::Term,
+    spec::{Fungible, Term},
     syntax::{BinaryOp, StorageClass, StorageKey},
 };
 
@@ -36,36 +36,19 @@ pub(super) fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
 
 pub(super) fn fungible_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
     let profile = ir.spec.fungible.as_ref()?;
-    if f.output != Type::Void {
+    if !Fungible::supports(f) {
         return None;
     }
     let c = &ir.contract;
     let mut claims = vec![];
-    let types = f.params.iter().map(|(_, t)| t).collect::<Vec<_>>();
     let arg = |i: usize| f.params[i].0.as_str();
-    match (f.name.as_str(), types.as_slice()) {
-        ("transfer_from", [Type::Address, Type::Address, Type::Address, Type::I128])
-        | ("burn_from", [Type::Address, Type::Address, Type::I128])
-        | ("burn", [Type::Address, Type::I128])
-        | ("approve", [Type::Address, Type::Address, Type::I128, Type::U32])
-        | (
-            "transfer",
-            [
-                Type::Address,
-                Type::MuxedAddress | Type::Address,
-                Type::I128,
-            ],
-        )
-        | ("mint", [Type::Address, Type::I128]) => {}
-        _ => return None,
-    }
     let method = f.name.as_str();
     let delegated = method.ends_with("_from");
     let burn = method.starts_with("burn");
     let i = if method == "approve" {
         2
     } else {
-        types.len() - 1
+        f.params.len() - 1
     };
     if !matches!(method, "transfer" | "mint") {
         let auth_term = Term::Authorized(Box::new(Term::Param(arg(0).into())), false);
@@ -104,11 +87,11 @@ pub(super) fn fungible_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
     let action = method.trim_end_matches("_from");
     let start = usize::from(delegated);
     let mut labels = vec![format!("'{action}'")];
-    for (j, t) in types.iter().enumerate().take(i).skip(start) {
-        labels.push(if **t == Type::MuxedAddress {
-            format!("address({})", arg(j))
+    for (name, ty) in &f.params[start..i] {
+        labels.push(if *ty == Type::MuxedAddress {
+            format!("address({name})")
         } else {
-            arg(j).into()
+            name.clone()
         });
     }
     let payload_label = match method {
@@ -125,7 +108,7 @@ pub(super) fn fungible_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
             Some(format!("AllowanceData({}, {})", arg(i), arg(3)))
         }
         "transfer"
-            if *types[1] == Type::MuxedAddress
+            if f.params[1].1 == Type::MuxedAddress
                 && schema(
                     c,
                     "Payment",

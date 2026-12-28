@@ -295,6 +295,13 @@ impl Checker<'_> {
         }
         Ok(value)
     }
+    fn constant(&self, name: &str) -> Option<&syntax::IntLit> {
+        // Imported bodies can reference their own qualified constants only.
+        if self.imported && !name.starts_with('$') {
+            return None;
+        }
+        self.c.constants.get(name)
+    }
     fn bind(&mut self, name: &str, ty: Type, at: usize) -> Result<LocalId> {
         if reserved(name) {
             return Err((at, "duplicate binding".into()));
@@ -540,11 +547,17 @@ impl Checker<'_> {
                             | ExprKind::Bool(_)
                             | ExprKind::Symbol(_)
                             | ExprKind::Str(_) => true,
-                            ExprKind::Ident(name) => f.params.iter().any(|(p, _)| p == name),
+                            ExprKind::Ident(name) => {
+                                self.constant(name).is_some()
+                                    || f.params.iter().any(|(p, _)| p == name)
+                            }
                             _ => false,
                         };
                         if !allowed {
-                            return Err((arg.at, "scope requires parameters or literals".into()));
+                            return Err((
+                                arg.at,
+                                "scope requires parameters, constants or literals".into(),
+                            ));
                         }
                         args.push(self.value(&mut arg)?);
                     }

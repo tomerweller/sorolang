@@ -131,9 +131,7 @@ impl Checker<'_> {
     }
 
     fn check_ident(&mut self, at: usize, name: &str) -> Result<Expr> {
-        let (kind, ty) = if (!self.imported || name.starts_with('$'))
-            && let Some(lit) = self.c.constants.get(name)
-        {
+        let (kind, ty) = if let Some(lit) = self.constant(name) {
             let (n, ty) = integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
             (Kind::Literal(n), ty)
         } else if let Some(op) = Op::parse(name) {

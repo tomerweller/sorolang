@@ -33,6 +33,73 @@ impl Drop for Project {
 }
 
 #[test]
+fn scoped_authorization_resolves_constants_in_the_declaring_module() {
+    let root = Project::new();
+    let parent = r#"contract Parent {
+        const LIMIT = 9
+        module child = "./child"()
+        policy child { always: sign }
+        export sign from child
+    }"#;
+    let compile = |decl: &str, value: &str| {
+        std::fs::write(
+            root.join("child.soro"),
+            format!(
+                "contract Child {{
+                {decl}
+                pub fn sign(who: Address) {{ auth who for ({value}) }}
+            }}"
+            ),
+        )
+        .unwrap();
+        soro::Source::new(parent, &root).compile()
+    };
+    assert_eq!(
+        compile("const LIMIT = 5", "LIMIT").unwrap(),
+        compile("", "5").unwrap()
+    );
+    assert!(compile("", "LIMIT").is_err());
+}
+
+#[test]
+fn fungible_profile_requires_the_complete_transfer_signature() {
+    let root = Project::new();
+    let parent = r#"contract Parent {
+        module token = "./token"()
+        policy token { always: transfer }
+        export SEP41 from token
+        instance supply: i128
+        init() {}
+        pub view fn total_supply() -> i128 { return read supply ?? 0 }
+    }"#;
+    for (recipient, body, compatible) in [
+        ("bool", "{}", false),
+        ("Address", "-> bool { return true }", false),
+        ("Address", "{}", true),
+        ("MuxedAddress", "{}", true),
+    ] {
+        std::fs::write(
+            root.join("token.soro"),
+            format!(
+                "contract Token {{
+                group SEP41 {{ transfer }}
+                pub fn transfer(from: Address, to: {recipient}, amount: i128) {body}
+            }}"
+            ),
+        )
+        .unwrap();
+        let guarantees = soro::Source::new(parent, &root).guarantees().unwrap();
+        assert_eq!(guarantees.fungible, compatible, "{recipient} {body}");
+        assert_eq!(
+            guarantees
+                .render_lock()
+                .contains("ensures authorized(from)"),
+            compatible
+        );
+    }
+}
+
+#[test]
 fn module_claims_use_source_paths() {
     let lock = soro::Source::new(HARBOR, std::path::Path::new("examples/harbor"))
         .guarantees()

@@ -126,6 +126,27 @@ pub(crate) struct Fungible {
     pub old_supply: Box<Term>,
 }
 
+impl Fungible {
+    /// Profile selection and individual obligations must agree on the ABI.
+    pub(crate) fn supports(f: &Func) -> bool {
+        use Type::{Address, I128, MuxedAddress, U32};
+        f.public
+            && f.output == Type::Void
+            && matches!(
+                (f.name.as_str(), f.params.as_slice()),
+                (
+                    "transfer",
+                    [(_, Address), (_, Address | MuxedAddress), (_, I128)]
+                ) | (
+                    "transfer_from",
+                    [(_, Address), (_, Address), (_, Address), (_, I128)]
+                ) | ("burn_from", [(_, Address), (_, Address), (_, I128)])
+                    | ("burn" | "mint", [(_, Address), (_, I128)])
+                    | ("approve", [(_, Address), (_, Address), (_, I128), (_, U32)])
+            )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
     Int,
@@ -777,16 +798,15 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     if !c.exports_sep41 || !c.functions.iter().any(|f| f.name == "__constructor") {
         return;
     }
-    let Some(transfer) = c
-        .functions
-        .iter()
-        .find(|f| f.public && f.name == "transfer")
-    else {
+    let method = |name: &str| {
+        c.functions
+            .iter()
+            .find(|f| f.name == name && Fungible::supports(f))
+    };
+    let Some(transfer) = method("transfer") else {
         return;
     };
-    let [(from, Type::Address), _, (_, Type::I128)] = transfer.params.as_slice() else {
-        return;
-    };
+    let from = &transfer.params[0].0;
     let getter = |name, indices: &[Type]| {
         Getter::find(c, name).filter(|g| {
             g.storage.class != StorageClass::Temporary
@@ -828,19 +848,10 @@ fn fungible(c: &Contract, checked: &mut Checked) {
 
     // Minting is an optional extension, not part of SEP-41. Select its
     // obligations by the public API, independently of what the body credits.
-    let Some(mint) = c
-        .functions
-        .iter()
-        .find(|f| f.public && f.name == "mint" && f.output == Type::Void)
-    else {
+    let (Some(mint), Some(balance)) = (method("mint"), getter("balance", &[Type::Address])) else {
         return;
     };
-    let [(to, Type::Address), (amount, Type::I128)] = mint.params.as_slice() else {
-        return;
-    };
-    let Some(balance) = getter("balance", &[Type::Address]) else {
-        return;
-    };
+    let (to, amount) = (&mint.params[0].0, &mint.params[1].0);
     // Use the resolved ABI parameter even if its name is reserved in specs.
     let credit = |view: &Getter, keys: Vec<Term>| {
         let sum = Term::Binary(

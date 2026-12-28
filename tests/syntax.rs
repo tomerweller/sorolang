@@ -365,14 +365,17 @@ fn test_literals_and_observations_are_not_helpers() {
 fn scoped_authorization_checks_the_source_before_literal_folding() {
     let scope = |arg: &str| {
         compile(&format!(
-            "contract C {{ pub fn f(who: Address, n: u32) {{
+            "contract C {{ const LIMIT = 5i128
+            pub fn f(who: Address, n: u32) {{
                 let local = n
                 auth who for ({arg})
             }} }}"
         ))
     };
     scope("n, 1u256, -1i32, true, 'ok', \"hi\"").unwrap();
+    assert_eq!(scope("n, LIMIT").unwrap(), scope("n, 5i128").unwrap());
     for arg in [
+        "LIMIT as i256",
         "1u32 as i128",
         "1u32 as u256",
         "1u32 as u128",
@@ -382,7 +385,7 @@ fn scoped_authorization_checks_the_source_before_literal_folding() {
         assert!(
             scope(arg)
                 .unwrap_err()
-                .contains("scope requires parameters or literals"),
+                .contains("scope requires parameters, constants or literals"),
             "{arg}"
         );
     }
