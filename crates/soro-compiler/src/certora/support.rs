@@ -1,8 +1,8 @@
 //! Decide which source obligations the symbolic model can represent.
 use super::compile::{RuleBuilder, literal, param_wasm_type, val_sort};
 use crate::{
-    guarantees::{Claim, ClaimKind},
-    ir::{Contract, Type},
+    guarantees::{Claim, ClaimKind, ClaimOrigin},
+    ir::{Contract, Func, Type},
     spec::{RuleValue, Scenario, Term},
     syntax::{BinaryOp, RuleGoal, RuleStep, Storage, StorageClass, StorageKey, UnaryOp},
 };
@@ -19,7 +19,7 @@ macro_rules! limits {
 }
 
 limits! {
-    ORDERING: "obj_cmp" => "I128Object equality only; i128 inputs and snapshots in [-2^48, 2^48]",
+    ORDERING: "obj_cmp" => "i64 and u64 object comparisons can disagree with decoded values; I128Object equality only; i128 inputs and snapshots in [-2^48, 2^48]",
     VECTOR_SEARCH: "vec_first_index_of" => "verification incomplete: Sunbeam bounds vec_first_index_of to one element; cannot verify contains/index_of without a length proof",
     PERMISSION: "require_auth" => "is_auth proves the principal only, not invocation arguments or ordering",
     AUTH_COUNT: "auth_count()" => "auth_count() is not exposed by Certora 8.22.0",
@@ -123,35 +123,33 @@ fn rule_value_support(c: &Contract, value: &RuleValue) -> std::result::Result<()
 
 pub(crate) fn method_support(
     c: &Contract,
-    params: &[(String, Type)],
-    output: &Type,
+    f: &Func,
     claim: &Claim,
+    comparisons: &[(Term, Type)],
 ) -> std::result::Result<(), &'static str> {
-    if params.iter().any(|(_, ty)| unsupported_integer(ty)) {
+    if f.params.iter().any(|(_, ty)| unsupported_integer(ty)) {
         return Err(WIDE_ABI);
     }
     let check = |term: &Term| {
-        if unsupported_integer(output) && term.any(&|t| matches!(t, Term::Result)) {
+        if unsupported_integer(&f.output) && term.any(&|t| matches!(t, Term::Result)) {
             return Err(WIDE_ABI);
         }
-        // Inferred predicates can compare addresses in executable code.
-        // The symbolic model supports only equality on these operands.
-        if term.any(&|t| {
-            let Term::Binary(BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, a, _) = t
-            else {
-                return false;
-            };
-            match a.as_ref() {
-                Term::Param(p) => params.iter().any(|(n, ty)| n == p && *ty == Type::Address),
-                Term::Read { name, .. } => {
-                    c.storage.get(name).is_some_and(|s| s.ty == Type::Address)
+        // Only an inferred restatement of a host comparison needs this
+        // fallback. Keep explicit goals and arithmetic growth rules formal.
+        if claim.origin == ClaimOrigin::Inferred {
+            for (expr, ty) in comparisons {
+                let reason = match (ty, expr) {
+                    (Type::I64 | Type::U64, _) => {
+                        "i64 and u64 object comparisons require host tests"
+                    }
+                    (Type::Address, Term::Binary(BinaryOp::Eq | BinaryOp::Ne, ..)) => continue,
+                    (Type::Address, _) => "Address ordering requires host tests",
+                    _ => continue,
+                };
+                if term.any(&|t| t == expr) {
+                    return Err(reason);
                 }
-                Term::Result => *output == Type::Address,
-                Term::AddressField { .. } => true,
-                _ => false,
             }
-        }) {
-            return Err("Address ordering requires host tests");
         }
         term_support(c, term)
     };

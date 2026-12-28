@@ -562,9 +562,12 @@ pub fn extract(ir: &Typed) -> Guarantees {
             }
         });
         let partial = summary.is_none();
-        if let Some(summary) = summary {
+        let comparisons = if let Some(summary) = summary {
             claims.extend(summary.claims);
-        }
+            summary.comparisons
+        } else {
+            vec![]
+        };
         let mut unique: Vec<Claim> = vec![];
         for claim in claims {
             if let Some(prior) = unique.iter_mut().find(|prior| {
@@ -580,7 +583,7 @@ pub fn extract(ir: &Typed) -> Guarantees {
         }
         for claim in &mut unique {
             claim.unsupported =
-                crate::certora::support::method_support(c, &f.params, &f.output, claim).err();
+                crate::certora::support::method_support(c, f, claim, &comparisons).err();
         }
         methods.insert(
             f.name.clone(),

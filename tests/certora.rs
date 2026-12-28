@@ -553,6 +553,59 @@ const MIXED_SUPPORT: &str = r#"contract Mixed {
     }
 }"#;
 
+const WORD_COMPARISONS: &str = r#"contract Words {
+    instance n: u64
+    pub fn cap(x: u64) { check x <= 10 else trap }
+    pub fn eq(x: u64) { check (read n ?? 0) == x else trap }
+    fn above(x: i64, y: i64) -> bool { return x > y }
+    pub fn ordered(x: i64, y: i64) -> bool { return above(x, y) }
+    pub fn increment() { write n = (read n ?? 0) + 1 }
+    spec { cap(x) { ensures x >= 0 } }
+}"#;
+
+#[test]
+fn only_inferred_contract_comparisons_of_words_use_the_host() {
+    let bundle = soro::emit_certora(WORD_COMPARISONS).unwrap();
+    for method in ["cap", "eq", "ordered"] {
+        assert!(bundle.requirements().iter().any(|r| r.id.method == method
+            && r.channel.label() == "runtime"
+            && r.reason.is_some_and(|s| s.contains("object comparisons"))));
+    }
+    let formal = |method: &str, text: &str| {
+        bundle.rules().iter().any(|r| {
+            r.kind == RuleKind::Method
+                && r.method == method
+                && r.claims.iter().any(|c| c.statement().contains(text))
+        })
+    };
+    assert!(formal("cap", "x >= 0"));
+    assert!(formal("increment", ">= old("));
+
+    let only =
+        soro::emit_certora("contract C { pub fn f(x: u64) { check x <= 10 else trap } }").unwrap();
+    let err = prove_bundle(&only, &ProveOptions::default()).unwrap_err();
+    assert!(
+        err.contains("zero Certora safety rules") && err.contains("obj_cmp"),
+        "{err}"
+    );
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn word_comparison_limits_preserve_independent_proofs_and_authored_goals() {
+    let prove =
+        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    let report = prove(WORD_COMPARISONS).unwrap();
+    for method in ["cap", "increment"] {
+        assert!(report.checked_claims.iter().any(|c| c.method == method));
+    }
+    let err = prove(&WORD_COMPARISONS.replace("ensures x >= 0", "ensures x <= 10")).unwrap_err();
+    assert!(
+        err.contains("__certora_method_cap") && err.contains("obj_cmp"),
+        "{err}"
+    );
+}
+
 #[test]
 fn unsupported_inferences_leave_authored_claims_and_witnesses_intact() {
     let (bundle, guarantees) = Source::new(MIXED_SUPPORT, Path::new("."))

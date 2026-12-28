@@ -114,6 +114,7 @@ pub struct Bundle {
     pub(crate) skipped: Vec<SkippedClaim>,
     pub(crate) requirements: Vec<crate::guarantees::ReportClaim>,
     pub(crate) bounded_i128: bool,
+    compares_64: bool,
 }
 
 impl Bundle {

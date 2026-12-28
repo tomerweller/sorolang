@@ -9,6 +9,9 @@ use crate::{
 #[derive(Default)]
 pub(super) struct Summary {
     pub(super) claims: Vec<Claim>,
+    // Comparisons executed by the contract, after local substitution. A
+    // mathematical comparison introduced by inference has no such operand type.
+    pub(super) comparisons: Vec<(Term, Type)>,
     auth_count: usize,
     // Index of the single Store claim, if any.
     write: Option<usize>,
@@ -185,6 +188,8 @@ impl Summary {
                             expr: term.clone(),
                         },
                     );
+                } else {
+                    self.comparisons.push((term.clone(), args[0].ty.clone()));
                 }
                 term
             }

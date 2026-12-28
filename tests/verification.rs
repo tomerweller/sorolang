@@ -1057,11 +1057,13 @@ fn inferred_ordering_is_observable_even_when_symbolic_support_is_partial() {
             "contract Example {{
             pub fn flags(a: bool, b: bool) -> bool {{ return a {op} b }}
             pub fn accounts(a: Address, b: Address) -> bool {{ return a {op} b }}
+            pub fn signed(a: i64, b: i64) -> bool {{ return a {op} b }}
+            pub fn unsigned(a: u64, b: u64) -> bool {{ return a {op} b }}
         }}"
         );
         let report = Project::new("ordering", &src).check(&[], true);
         let claim = format!("ensures result == (a {op} b)");
-        for method in ["flags", "accounts"] {
+        for method in ["flags", "accounts", "signed", "unsigned"] {
             let successes = report["coverage"][method]["success"].as_u64().unwrap();
             assert!(successes > 0);
             assert!(
@@ -1082,16 +1084,18 @@ fn inferred_ordering_is_observable_even_when_symbolic_support_is_partial() {
                 .iter()
                 .any(|r| r.name == "__certora_method_flags")
         );
-        assert!(
-            bundle
-                .requirements()
-                .iter()
-                .any(|r| r.id.method == "accounts"
-                    && r.id.statement() == claim
-                    && r.channel.label() == "runtime"
-                    && r.reason == Some("Address ordering requires host tests"))
-        );
-        assert!(!bundle.rules().iter().any(|r| r.method == "accounts"));
+        for method in ["accounts", "signed", "unsigned"] {
+            let reason = if method == "accounts" {
+                "Address ordering requires host tests"
+            } else {
+                "i64 and u64 object comparisons require host tests"
+            };
+            assert!(bundle.requirements().iter().any(|r| r.id.method == method
+                && r.id.statement() == claim
+                && r.channel.label() == "runtime"
+                && r.reason == Some(reason)));
+            assert!(!bundle.rules().iter().any(|r| r.method == method));
+        }
     }
 }
 

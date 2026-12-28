@@ -379,7 +379,7 @@ pub fn prove_harness(
             expect_violation: false,
         })
         .collect::<Vec<_>>();
-    run_prover(wasm, &rules, opts)
+    run_prover(wasm, &rules, opts, "")
 }
 
 /// Run Certora Prover on a compiled [`Bundle`] and check that every safety rule
@@ -405,7 +405,12 @@ pub fn prove_bundle(
         ));
     }
 
-    let results = run_prover(&bundle.wasm, &bundle.rules, opts)?;
+    let hint = if bundle.compares_64 {
+        "\nThis contract compares i64 or u64 values. Certora 8.22.0 can disagree with the host on obj_cmp for these objects. Check the comparison with a host test or `soro verify --quick`."
+    } else {
+        ""
+    };
+    let results = run_prover(&bundle.wasm, &bundle.rules, opts, hint)?;
     Ok(coverage(
         bundle,
         results,
@@ -418,15 +423,16 @@ fn run_prover(
     wasm: &[u8],
     rules: &[Rule],
     opts: &ProveOptions,
+    hint: &str,
 ) -> std::result::Result<BTreeMap<String, String>, String> {
     let safety_count = rules
         .iter()
         .filter(|r| r.kind != RuleKind::Reachability)
         .count();
     if safety_count == 0 {
-        return Err(
-            "verification incomplete: zero Certora safety rules generated for this contract".into(),
-        );
+        return Err(format!(
+            "verification incomplete: zero Certora safety rules generated for this contract{hint}"
+        ));
     }
 
     // Resolve relative overrides before changing the Java working directory.
@@ -555,7 +561,7 @@ fn run_prover(
     }
     if !failures.is_empty() {
         let mut msg = format!(
-            "verification incomplete: Certora Prover reported rule failures:\n  {}",
+            "verification incomplete: Certora Prover reported rule failures:\n  {}{hint}",
             failures.join("\n  ")
         );
         if failures.iter().any(|f| {

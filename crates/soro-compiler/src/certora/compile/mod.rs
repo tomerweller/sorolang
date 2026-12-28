@@ -14,7 +14,7 @@ use super::{
 };
 use crate::{
     guarantees::{Channel, ClaimId, ClaimOrigin, Guarantees},
-    ir::{Contract, Type},
+    ir::{Contract, Expr, Kind, Type},
     spec::Term,
     syntax::RuleStep,
 };
@@ -426,6 +426,10 @@ pub fn build_bundle(
     let wasm = assemble(linker, rule_bodies, ctx.rule_data, needs_memory)?;
     let release_sha256 = hex::encode(Sha256::digest(release_wasm));
 
+    fn compares_64(e: &Expr) -> bool {
+        matches!(e.kind, Kind::Compare(_)) && matches!(e.args[0].ty, Type::I64 | Type::U64)
+            || e.args.iter().any(compares_64)
+    }
     Ok(Bundle {
         requirements: inventory
             .into_iter()
@@ -436,6 +440,11 @@ pub fn build_bundle(
         rules,
         skipped,
         bounded_i128: uses_bounded_i128(c, guarantees),
+        compares_64: c
+            .functions
+            .iter()
+            .flat_map(|f| f.expressions())
+            .any(compares_64),
     })
 }
 

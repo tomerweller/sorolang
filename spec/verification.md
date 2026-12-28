@@ -311,9 +311,10 @@ changed or you're upgrading from an older digest format.
 The `guarantees` block records formal claims and coverage gaps. The
 `requirements` block records runtime and static obligations separately. The
 digest binds both blocks. Only a run report records observed host evidence.
-When Soro infers a comparison from a method body, the host can check both
-Boolean and address ordering. Certora checks Boolean ordering (`false` before
-`true`); address ordering remains an unsupported symbolic obligation.
+Certora checks Boolean ordering (`false` before `true`). Inferred claims that
+repeat address ordering or an `i64` or `u64` comparison from the method body
+use host observations because of the `obj_cmp` model. Mathematical comparisons
+introduced by the specification or by growth inference remain formal goals.
 
 CI checks these locked baselines (`tests/verify_ci.py`):
 
