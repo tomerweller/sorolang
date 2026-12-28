@@ -183,6 +183,13 @@ class CostGates(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "WASM digest differs"):
                 stellar_measurements(self.write(rows), ["timelock"])
 
+    def test_identical_implementations_cannot_pass_by_matching_measurements(self):
+        self.artifact.update(full=[8, 8], sha256=["a"*64]*2)
+        for row in self.stellar[1:]:
+            row.update(bytes=8, implementation="a"*64, costs=[1]*16)
+        with self.assertRaisesRegex(ValueError, "identical implementations"):
+            stellar_measurements(self.write(self.stellar), ["timelock"])
+
     @patch.dict(BLEND, {"blend::pool_setup": ("pool", [("pool", 2)])}, clear=True)
     @patch.dict(BLEND_SIGNATURES, pool="816558707023879713522c17eb549d779d981af5fd663bed8132f6ddb3994348")
     def test_rejected_blend_operation(self):

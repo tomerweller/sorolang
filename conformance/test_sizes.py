@@ -103,6 +103,7 @@ class ReplayJournals(unittest.TestCase):
                     line[:-1], "SIZE increment 81 82\n", line + " extra\n",
                     line.replace('"version": 1', '"version": 2'),
                     line.replace('"version": 1', '"version": 1, "version": 1'),
+                    line.replace("a"*64, "b"*64),
                     line.replace("a"*64, "a"*63)):
             path.write_text(header + log)
             with self.assertRaises(ValueError):
@@ -133,11 +134,13 @@ class Sizes(unittest.TestCase):
             a, b = (Path(folder) / name for name in ("a.wasm", "b.wasm"))
             for path in (a, b):
                 path.write_bytes(b"\0asm\x01\0\0\0")
+            reference = module | dict(sha256="b"*64)
             for version, change in ((2, {}), (True, {}), (1, dict(core=True)), (1, dict(custom=1)),
-                                    (1, dict(contractspecv0=1)), (1, dict(extra=1))):
-                output.return_value = json.dumps(dict(version=version, modules=[module | change, module]))
-                with self.assertRaises(ValueError):
-                    measure("fixture", [a], b, ["a"*64]*2)
+                                    (1, dict(contractspecv0=1)), (1, dict(contractspecv0=-1)),
+                                    (1, dict(custom=-1, core=9, contractspecv0=-1)), (1, dict(extra=1))):
+                output.return_value = json.dumps(dict(version=version, modules=[module | change, reference]))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    measure("fixture", [a], b, ["a"*64, "b"*64])
 
     def test_real_artifact_and_same_length_drift(self):
         with TemporaryDirectory() as folder:
@@ -157,6 +160,9 @@ class Sizes(unittest.TestCase):
             reference.write_bytes(original + b"\0\2\1y")
             with self.assertRaisesRegex(SystemExit, "digest mismatch"):
                 measure("counter", [soro], reference, hashes, full)
+            reference.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "identical implementations"):
+                measure("counter", [soro], reference, [hashes[0]] * 2)
 
     def test_independent_size_ceilings(self):
         with TemporaryDirectory() as folder:

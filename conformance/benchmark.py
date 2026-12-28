@@ -169,7 +169,6 @@ def blend_measurements(path):
         artifact = journal.take(test, "artifact", Artifact)
         artifact.check(name)
         soro, sdk = artifact.sha256
-        require(soro != sdk, f"identical Blend implementations: {name}")
         artifacts[name] = artifact
         calls[name] = []
         for scenario, count in scenarios:

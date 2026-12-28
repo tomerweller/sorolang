@@ -20,6 +20,7 @@ class Artifact:
                 and 0 < self.full[0] <= self.full[1], f"invalid artifact: {case}")
         for value in self.sha256:
             digest(value)
+        require(self.sha256[0] != self.sha256[1], f"identical implementations: {case}")
 
 
 def replay_path(root, run, key):
@@ -74,9 +75,10 @@ def measure(case, sources, reference, hashes, full=None):
     modules = report.modules
     if len(modules) != len(paths) or [digest(r.sha256) for r in modules] != hashes:
         raise SystemExit(f"{case}: WASM digest mismatch")
+    require(hashes[-1] not in hashes[:-1], f"identical implementations: {case}")
     for module, path in zip(modules, paths, strict=True):
         require(module.full == path.stat().st_size == module.core + module.custom
-                and module.core >= 8 and module.contractspecv0 <= module.custom,
+                and module.core >= 8 and 0 <= module.contractspecv0 <= module.custom,
                 f"{case}: invalid WASM sizes for {path}")
     result = {key: [sum(getattr(r, key) for r in modules[:-1]), getattr(modules[-1], key)]
               for key in ("full", "core", "custom", "contractspecv0")}

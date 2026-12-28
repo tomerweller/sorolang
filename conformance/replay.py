@@ -5,6 +5,7 @@ imports; check the one WASM-specific TTL assertion against both implementations.
 """
 import argparse
 from contextlib import nullcontext
+from dataclasses import asdict
 from functools import partial
 from hashlib import sha256
 import json
@@ -25,7 +26,7 @@ from adapters.confidential import confidential_tests
 import oz_replay
 import oz_upgrade
 from scratch import build_dirs, scratch
-from sizes import replay_header, replay_path
+from sizes import Artifact, replay_header, replay_path
 from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, VOTES, artifact_stamp,
                       cache_matches, compile_module, exports, extract_archive, soro_cli, tool_stamp)
 
@@ -374,17 +375,15 @@ def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
     expected = exports(reference)
     if not expected or actual != expected:
         raise SystemExit(f"{case}: review mismatched exports: {actual ^ expected}")
-    a = binary.stat().st_size
-    b = reference.stat().st_size
-    if a > b:
-        raise SystemExit(f"{case}: Soro {a} > Rust {b}")
-    digests = [sha256(p.read_bytes()).hexdigest() for p in (binary, reference)]
+    pair = (binary, reference)
+    row = Artifact(case, [p.stat().st_size for p in pair], [sha256(p.read_bytes()).hexdigest() for p in pair])
+    row.check(case)
     if registry is not None:
         from oz_stock import SORO
-        oz_upgrade.check(digests == [SORO, pins[case]],
+        oz_upgrade.check(row.sha256 == [SORO, pins[case]],
                          "registry pair changed; review the pinned parity decisions")
-    print(f"SIZE {case} {a} {b}", *digests, flush=True)
-    sizes.append(dict(version=1, sequence=len(sizes), case=case, full=[a, b], sha256=digests))
+    print("SIZE", case, *row.full, *row.sha256, flush=True)
+    sizes.append(dict(version=1, sequence=len(sizes), **asdict(row)))
     return src, bindings, reference
 
 
