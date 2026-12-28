@@ -240,7 +240,7 @@ fn matched_metadata() {
             }
             if case == "examples/fungible-votes" {
                 let mut gaps = vec![];
-                roles::Package::load(case, path.parent().unwrap(), &mut gaps).unwrap();
+                roles::votes(case, path.parent().unwrap(), &mut gaps).unwrap();
                 differences += &gaps.join("\n");
             }
         }

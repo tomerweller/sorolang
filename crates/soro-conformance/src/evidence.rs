@@ -192,24 +192,22 @@ pub(super) struct Module {
 #[derive(Serialize)]
 pub(super) struct Companion {
     pub upstream: String,
-    pub case: &'static str,
+    pub case: String,
     pub protocol: u32,
     pub sdk_protocol: u32,
     pub soro: String,
     pub sdk: String,
 }
 
-impl Companion {
-    pub fn new(case: &'static str, soro: &Program, sdk: &[u8]) -> Self {
-        let protocol = wasm_protocol(&soro.wasm).unwrap();
-        assert_eq!(protocol, 30);
-        Self {
-            case,
-            protocol,
-            sdk_protocol: wasm_protocol(sdk).unwrap(),
-            upstream: abi::sha256(&upstream_wasm(case, "reference", sdk)),
-            soro: abi::sha256(&soro.wasm),
-            sdk: abi::sha256(sdk),
+impl Implementations {
+    pub fn companion(&self) -> Companion {
+        Companion {
+            case: self.case.clone(),
+            protocol: wasm_protocol(&self.soro.wasm).unwrap(),
+            sdk_protocol: wasm_protocol(&self.sdk).unwrap(),
+            upstream: self.hash(Side::Upstream).to_string(),
+            soro: self.hash(Side::Soro).to_string(),
+            sdk: self.hash(Side::Sdk).to_string(),
         }
     }
 }

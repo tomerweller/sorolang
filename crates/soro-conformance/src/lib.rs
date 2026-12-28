@@ -77,6 +77,8 @@ mod pins;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+use roles::{Implementations, Side};
+#[cfg(test)]
 mod stock;
 #[cfg(test)]
 mod ultrahonk;
@@ -1314,9 +1316,9 @@ fn compare_inventory(
                 continue;
             }
             let case_idx = prepared.len();
-            let hash = abi::sha256(&rust);
-            let original = abi::sha256(&upstream);
-            children::oz_upgrade::check_pair(case, &original, &soro.wasm);
+            let contract = Implementations::new(case, soro, rust, upstream);
+            let original = contract.hash(Side::Upstream).to_string();
+            children::oz_upgrade::check_pair(case, &original, &contract.soro.wasm);
             let mut module = evidence::Module {
                 suite: (*inventory).into(),
                 case: (*case).into(),
@@ -1324,8 +1326,8 @@ fn compare_inventory(
                 protocol,
                 sdk_protocol: 30,
                 upstream: original,
-                soro: abi::sha256(&soro.wasm),
-                sdk: hash.clone(),
+                soro: contract.hash(Side::Soro).to_string(),
+                sdk: contract.hash(Side::Sdk).to_string(),
                 full: None,
                 core: None,
                 linker: None,
@@ -1333,8 +1335,8 @@ fn compare_inventory(
             };
             // Measure the actual invocation bytes.
             if !native {
-                let a = wasm_bytes::measure(&soro.wasm).unwrap();
-                let b = wasm_bytes::measure(&rust).unwrap();
+                let a = wasm_bytes::measure(&contract.soro.wasm).unwrap();
+                let b = wasm_bytes::measure(&contract.sdk).unwrap();
                 let pair = format!(
                     "{case}/{profile} full={}/{} core={}/{} sha256={}/{}",
                     a.full, b.full, a.core, b.core, a.sha256, b.sha256
@@ -1345,15 +1347,23 @@ fn compare_inventory(
                     gaps.push(format!("Soro exceeds SDK: {pair}"));
                 }
             }
-            if strict {
-                match abi::check_references(case, &soro, &upstream, &rust, root, profile) {
+            // Deep auth uses the checked graph even for the CPU-only table.
+            if strict || *case == "deep_contract_auth" {
+                match abi::check_references(
+                    case,
+                    &contract.soro,
+                    &contract.upstream,
+                    &contract.sdk,
+                    root,
+                    profile,
+                ) {
                     Ok(linker) => module.linker = linker,
                     Err(message) => gaps.push(format!("{case}: {message}")),
                 }
             }
             let prefix = format!("{case}::");
             let package = if strict {
-                roles::Package::load(case, root, &mut gaps)
+                roles::votes(case, root, &mut gaps)
             } else {
                 None
             };
@@ -1363,21 +1373,13 @@ fn compare_inventory(
                 None
             };
             if let Some(p) = &package {
-                module.companion = Some(evidence::Companion::new(roles::VOTES, &p.soro, &p.sdk));
+                module.companion = Some(p.companion());
             }
             if let Some(u) = &upgrade {
                 module.companion = Some(u.companion());
             }
             modules.push(module);
-            prepared.push((
-                (*case).to_string(),
-                root.to_path_buf(),
-                soro,
-                rust,
-                upstream,
-                package,
-                upgrade,
-            ));
+            prepared.push((contract, root.to_path_buf(), package, upgrade));
             let start = work.len();
             for test in tests {
                 let label = test.label();
@@ -1425,17 +1427,19 @@ fn compare_inventory(
     let run = |idx: usize| {
         let (case_idx, test) = &work[idx];
         let (name, checks) = (&test.name, &test.checks);
-        let (case, root, soro, rust, upstream, package, upgrade) = &prepared[*case_idx];
-        let package = package.as_ref().filter(|p| p.applies(test.label()));
-        let (case, soro, rust, upstream) = match package {
-            Some(p) => (roles::VOTES, &p.soro, &p.sdk, &p.upstream),
-            None => (case.as_str(), soro, rust, upstream),
-        };
+        let (contract, root, package, upgrade) = &prepared[*case_idx];
+        let package = package.as_ref().filter(|_| {
+            test.label()
+                .starts_with("examples/fungible-votes::package_votes::")
+        });
+        let contract = package.unwrap_or(contract);
+        let case = contract.case.as_str();
+        let (soro, rust, upstream) = (&contract.soro, &contract.sdk, &contract.upstream);
         if liquidity::applies(case, name) {
             return liquidity::compare(soro, upstream, rust, root, checks);
         }
         if deposits::applies(case, name) {
-            return deposits::compare(soro, upstream, rust, root, checks, strict);
+            return deposits::compare(soro, upstream, rust, root, checks);
         }
         let run = |wasm: &[u8]| {
             if strict && case == "modular_account" {
@@ -1445,11 +1449,11 @@ fn compare_inventory(
             }
         };
         let (a, b) = if case == "deep_contract_auth" {
-            children::deep_auth(root, checks, &soro.wasm, rust)
+            children::deep_auth(root, checks, contract)
                 .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
         } else if let Some(upgrade) = upgrade {
             upgrade
-                .run(case, root, checks, soro, rust, upstream)
+                .run(root, checks, contract)
                 .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
         } else {
             let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
@@ -1462,7 +1466,7 @@ fn compare_inventory(
             (a, b)
         };
         if let Some(p) = package {
-            p.check(&a, &b);
+            roles::check_votes(p, &a, &b);
         }
         let mut comparison = compare_trace(case, name, &a, &b, strict);
         if strict && case == "soroswap_factory" {
@@ -1500,7 +1504,7 @@ fn compare_inventory(
     {
         let cases = prepared
             .iter()
-            .map(|p| &p.0)
+            .map(|p| &p.0.case)
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             (prepared.len(), cases.len()),

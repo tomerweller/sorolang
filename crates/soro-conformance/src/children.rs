@@ -2,6 +2,7 @@
 //! The original fixed-child comparison is still required: switching children
 //! can otherwise obscure a regression in the parent.
 use super::*;
+use Side::{Sdk, Soro, Upstream};
 pub(crate) mod oz_upgrade;
 mod peak;
 mod sibling;
@@ -67,60 +68,9 @@ fn edges(case: &str) -> &'static [Edge] {
     }
 }
 
-struct Pair {
-    case: String,
-    program: Program,
-    sdk: Vec<u8>,
-    left: Hash,
-    right: Hash,
-}
-
-impl Pair {
-    fn load(case: &str, path: &Path, gaps: &mut Vec<String>) -> Result<Self> {
-        Self::load_as(case, case, path, gaps)
-    }
-
-    fn load_as(case: &str, role: &str, path: &Path, gaps: &mut Vec<String>) -> Result<Self> {
-        let sdk = std::fs::read(repo_path(format!(
-            "target/reference/matched/{case}/reference.wasm"
-        )))
-        .map_err(err)?;
-        let protocol = wasm_protocol(&sdk)?;
-        if protocol != 30 {
-            return Err(format!("{case}: expected SDK protocol 30, got {protocol}"));
-        }
-        let src = std::fs::read_to_string(path).map_err(err)?;
-        let root = path.parent().unwrap();
-        let program = syntax::parse(&src, root)
-            .and_then(compile_contract)
-            .map_err(|(at, msg)| format_error(&src, at, msg))?;
-        let left = Hash(Sha256::digest(&program.wasm).into());
-        let right = Hash(Sha256::digest(&sdk).into());
-        if left == right || wasm_protocol(&program.wasm)? != 30 {
-            return Err(format!("invalid implementation pair: {case}"));
-        }
-        println!("ROLE {role} protocol=30 sdk_protocol={protocol} {left} {right}");
-        let original = upstream_wasm(case, "reference", &sdk);
-        if let Err(e) = abi::check_references(case, &program, &original, &sdk, root, "reference") {
-            gaps.push(format!("{role}: {e}"));
-        }
-        Ok(Self {
-            case: role.into(),
-            program,
-            sdk,
-            left,
-            right,
-        })
-    }
-
-    fn bytes(&self, sdk: bool) -> &[u8] {
-        if sdk { &self.sdk } else { &self.program.wasm }
-    }
-}
-
-struct Graph {
-    root: Pair,
-    dependencies: BTreeMap<&'static str, Pair>,
+struct Graph<'a> {
+    root: &'a Implementations,
+    dependencies: BTreeMap<&'static str, &'a Implementations>,
 }
 
 struct Trace {
@@ -133,45 +83,35 @@ struct Trace {
 pub(super) fn deep_auth(
     root: &Path,
     checks: &[Expr],
-    soro: &[u8],
-    sdk: &[u8],
+    modules: &Implementations,
 ) -> Result<(Vec<Call>, Vec<Call>)> {
-    let mut gaps = vec![];
     let graph = Graph {
-        root: Pair::load(
-            "deep_contract_auth",
-            &root.join("deep_contract_auth.soro"),
-            &mut gaps,
-        )?,
+        root: modules,
         dependencies: BTreeMap::new(),
     };
-    if graph.root.bytes(false) != soro || graph.root.bytes(true) != sdk {
-        return Err("deep authorization graph differs from paired modules".into());
-    }
-    if !gaps.is_empty() {
-        return Err(gaps.join("\n"));
-    }
-    let run = |reference| -> Result<Vec<Call>> {
-        let mut trace = graph.run(root, checks, reference)?;
+    assert_ne!(modules.hash(Soro), modules.hash(Sdk));
+    let run = |side| -> Result<Vec<Call>> {
+        let mut trace = graph.run(root, checks, side)?;
         if !trace.mocks.is_empty() {
             return Err("unexpected mock in deep authorization".into());
         }
         for call in &mut trace.calls {
-            if graph.normalize(call, reference, &trace.mocks)? != graph.root.case {
+            if graph.normalize(call, side, &trace.mocks)? != graph.root.case {
                 return Err("unexpected executable in deep authorization".into());
             }
         }
         Ok(trace.calls)
     };
-    Ok((run(false)?, run(true)?))
+    Ok((run(Soro)?, run(Sdk)?))
 }
 
-impl Graph {
-    fn use_upstream(&mut self) {
-        for pair in std::iter::once(&mut self.root).chain(self.dependencies.values_mut()) {
-            pair.sdk = upstream_wasm(&pair.case, "reference", &pair.sdk);
-            pair.right = Hash(Sha256::digest(&pair.sdk).into());
-        }
+impl Graph<'_> {
+    fn modules(&self) -> impl Iterator<Item = &Implementations> {
+        std::iter::once(self.root).chain(self.dependencies.values().copied())
+    }
+
+    fn needs_upstream(&self) -> bool {
+        self.modules().any(|m| m.sdk != m.upstream)
     }
 
     // Resolve each nested frame against the compared ledger, not the role of
@@ -201,7 +141,7 @@ impl Graph {
                 return Ok("fixture-mock");
             }
             return match &instance.executable {
-                ContractExecutable::Wasm(hash) => Ok(&self.role(hash, false)?.case),
+                ContractExecutable::Wasm(hash) => Ok(&self.role(hash, Soro)?.case),
                 ContractExecutable::StellarAsset => Ok("stellar-asset"),
                 _ => Err("unsupported nested executable".into()),
             };
@@ -230,13 +170,13 @@ impl Graph {
         ))
     }
 
-    fn run(&self, root: &Path, checks: &[Expr], sdk: bool) -> Result<Trace> {
+    fn run(&self, root: &Path, checks: &[Expr], side: Side) -> Result<Trace> {
         let bindings = self
             .dependencies
             .iter()
-            .map(|(&path, pair)| (path, pair.bytes(sdk)))
+            .map(|(&path, modules)| (path, modules.bytes(side)))
             .collect();
-        let mut t = Test::new(self.root.bytes(sdk), &self.root.program.schema, root)?;
+        let mut t = Test::new(self.root.bytes(side), &self.root.soro.schema, root)?;
         t.paired_children = Some(&bindings);
         t.h.enable_debug().map_err(err)?;
         for check in checks {
@@ -256,10 +196,9 @@ impl Graph {
         })
     }
 
-    fn role(&self, hash: &Hash, sdk: bool) -> Result<&Pair> {
-        std::iter::once(&self.root)
-            .chain(self.dependencies.values())
-            .find(|p| if sdk { &p.right } else { &p.left } == hash)
+    fn role(&self, hash: &Hash, side: Side) -> Result<&Implementations> {
+        self.modules()
+            .find(|m| m.hash(side) == hash)
             .ok_or_else(|| format!("unregistered executable {hash}"))
     }
 
@@ -276,20 +215,22 @@ impl Graph {
         }
     }
 
-    fn pair_hash(&self, hash: &mut Hash, sdk: bool) -> Result<()> {
-        *hash = self.role(hash, sdk)?.left.clone();
+    fn pair_hash(&self, hash: &mut Hash, side: Side) -> Result<()> {
+        *hash = self.role(hash, side)?.hash(Soro).clone();
         Ok(())
     }
 
-    fn pair_value(&self, value: &mut ScVal, source: &str, sdk: bool) -> Result<()> {
-        let pair = &self.dependencies[source];
-        let expected = if sdk { &pair.right } else { &pair.left };
+    fn pair_value(&self, value: &mut ScVal, source: &str, side: Side) -> Result<()> {
+        let modules = self.dependencies[source];
         let ScVal::Bytes(bytes) = value else {
             return Err("missing role hash".into());
         };
-        if bytes.0.as_slice() == expected.0 {
-            *bytes = ScBytes(pair.left.0.to_vec().try_into().map_err(err)?);
-        } else if bytes.0.as_slice() == pair.left.0 || bytes.0.as_slice() == pair.right.0 {
+        if bytes.0.as_slice() == modules.hash(side).0 {
+            *bytes = ScBytes(modules.hash(Soro).0.to_vec().try_into().map_err(err)?);
+        } else if [Soro, Sdk, Upstream]
+            .iter()
+            .any(|&s| bytes.0.as_slice() == modules.hash(s).0)
+        {
             return Err("hash from the wrong implementation".into());
         }
         // Literal hashes supplied by the fixture must compare byte for byte.
@@ -299,11 +240,11 @@ impl Graph {
     fn normalize(
         &self,
         call: &mut Call,
-        sdk: bool,
+        side: Side,
         mocks: &BTreeMap<ContractId, Hash>,
     ) -> Result<String> {
         let role = match &call.implementation {
-            Some(hash) => self.role(hash, sdk)?.case.clone(),
+            Some(hash) => self.role(hash, side)?.case.clone(),
             None => {
                 if !matches!(call.before.get(instance_key(&call.id).as_ref()),
                     Some((ScVal::ContractInstance(i), _)) if i.executable == ContractExecutable::StellarAsset)
@@ -317,7 +258,7 @@ impl Graph {
             for (key, ttl) in std::mem::take(code) {
                 let mut key = key.ok_or("missing physical code key")?;
                 if !mocks.values().any(|mock| mock == &key) {
-                    self.pair_hash(&mut key, sdk)?;
+                    self.pair_hash(&mut key, side)?;
                 }
                 if code.insert(Some(key), ttl).is_some() {
                     return Err("ambiguous code role".into());
@@ -344,9 +285,9 @@ impl Graph {
                     }
                     &role
                 } else {
-                    let pair = self.role(hash, sdk)?;
-                    *hash = pair.left.clone();
-                    &pair.case
+                    let modules = self.role(hash, side)?;
+                    *hash = modules.hash(Soro).clone();
+                    &modules.case
                 };
                 if owner == &self.root.case
                     && let Some(map) = &mut instance.storage
@@ -355,7 +296,7 @@ impl Graph {
                     for entry in &mut items {
                         for &(field, source) in self.fields() {
                             if entry.key == vector(vec![symbol(field)?])? {
-                                self.pair_value(&mut entry.val, source, sdk)?;
+                                self.pair_value(&mut entry.val, source, side)?;
                             }
                         }
                     }
@@ -367,17 +308,17 @@ impl Graph {
             match call.name.as_str() {
                 "__constructor" if call.deployment => {
                     for (arg, &(_, source)) in call.args.iter_mut().zip(self.fields()) {
-                        self.pair_value(arg, source, sdk)?;
+                        self.pair_value(arg, source, side)?;
                     }
                 }
                 "pinned_account_wasm_hash" => {
-                    self.pair_value(&mut call.outcome, "multisig_account.soro", sdk)?
+                    self.pair_value(&mut call.outcome, "multisig_account.soro", side)?
                 }
                 "deploy" if role == "deployer/deployer" => {
-                    self.pair_value(&mut call.args[0], "contract.soro", sdk)?
+                    self.pair_value(&mut call.args[0], "contract.soro", side)?
                 }
                 "upgrade_and_migrate" => {
-                    self.pair_value(&mut call.args[2], "upgradeable_v2.soro", sdk)?
+                    self.pair_value(&mut call.args[2], "upgradeable_v2.soro", side)?
                 }
                 _ => {}
             }
@@ -392,9 +333,9 @@ impl Graph {
                     (&call.before, "upgradeable_v1.soro"),
                     (&call.storage, "upgradeable_v2.soro"),
                 ] {
-                    let pair = &self.dependencies[path];
+                    let modules = self.dependencies[path];
                     if !matches!(storage.get(key.as_ref()),Some((ScVal::ContractInstance(i),_))
-                    if i.executable == ContractExecutable::Wasm(pair.left.clone()))
+                    if i.executable == ContractExecutable::Wasm(modules.hash(Soro).clone()))
                     {
                         return Err(format!("wrong upgrade implementation for {path}"));
                     }
@@ -411,13 +352,13 @@ impl Graph {
                         return Err("missing nested upgrade arguments".into());
                     };
                     let mut args = values.to_vec();
-                    self.pair_value(&mut args[0], "upgradeable_v2.soro", sdk)?;
+                    self.pair_value(&mut args[0], "upgradeable_v2.soro", side)?;
                     *values = ScVec(args.try_into().map_err(err)?);
                 }
             }
         }
         for (_, inv) in &mut call.auth {
-            self.auth(inv, sdk, &call.id, upgrade_target)?;
+            self.auth(inv, side, &call.id, upgrade_target)?;
         }
         Ok(role)
     }
@@ -425,7 +366,7 @@ impl Graph {
     fn auth(
         &self,
         inv: &mut SorobanAuthorizedInvocation,
-        sdk: bool,
+        side: Side,
         id: &ContractId,
         upgrade_target: Option<&ContractId>,
     ) -> Result<()> {
@@ -436,7 +377,7 @@ impl Graph {
                 }) && f.function_name.0.as_slice() == b"upgrade" =>
             {
                 let mut args = f.args.to_vec();
-                self.pair_value(&mut args[0], "upgradeable_v2.soro", sdk)?;
+                self.pair_value(&mut args[0], "upgradeable_v2.soro", side)?;
                 f.args = args.try_into().map_err(err)?;
             }
             SorobanAuthorizedFunction::ContractFn(f)
@@ -445,10 +386,10 @@ impl Graph {
                 let mut args = f.args.to_vec();
                 match (self.root.case.as_str(), f.function_name.0.as_slice()) {
                     ("deployer/deployer", b"deploy") => {
-                        self.pair_value(&mut args[0], "contract.soro", sdk)?
+                        self.pair_value(&mut args[0], "contract.soro", side)?
                     }
                     ("examples/upgradeable/upgrader", b"upgrade_and_migrate") => {
-                        self.pair_value(&mut args[2], "upgradeable_v2.soro", sdk)?
+                        self.pair_value(&mut args[2], "upgradeable_v2.soro", side)?
                     }
                     _ => {}
                 }
@@ -458,14 +399,14 @@ impl Graph {
                 if let ContractExecutable::Wasm(hash) = &mut c.executable
                     && hash.0 != [0; 32]
                 {
-                    self.pair_hash(hash, sdk)?;
+                    self.pair_hash(hash, side)?;
                 }
             }
             _ => {}
         }
         let mut nested = inv.sub_invocations.to_vec();
         for child in &mut nested {
-            self.auth(child, sdk, id, upgrade_target)?;
+            self.auth(child, side, id, upgrade_target)?;
         }
         inv.sub_invocations = nested.try_into().map_err(err)?;
         Ok(())
@@ -512,35 +453,32 @@ fn incomplete_frame_identity_is_not_a_call() {
 #[test]
 fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
     let root = repo_path("examples/soroban-examples/cross_contract");
-    let pair = |file: &str, case: &str| {
+    let modules = |file: &str, case: &str, original| {
         let src = std::fs::read_to_string(root.join(file)).unwrap();
         let contract = syntax::parse(&src, &root).unwrap();
         let program = compile_contract(contract).unwrap();
-        let left = Hash(Sha256::digest(&program.wasm).into());
-        Pair {
-            case: case.into(),
-            program,
-            left,
-            // No reference is executed by this Soro-side negative control.
-            sdk: vec![],
-            right: Hash([7; 32]),
-        }
+        // No reference is executed by this Soro-side negative control.
+        Implementations::new(case, program, vec![1], vec![original])
     };
+    let parent = modules("contract_b.soro", "b", 1);
+    let child = modules("contract_a.soro", "a", 2);
     let graph = Graph {
-        root: pair("contract_b.soro", "b"),
-        dependencies: BTreeMap::from([("contract_a.soro", pair("contract_a.soro", "a"))]),
+        root: &parent,
+        dependencies: BTreeMap::from([("contract_a.soro", &child)]),
     };
+    assert_eq!(parent.sdk, parent.upstream);
+    assert!(graph.needs_upstream(), "only the child was rebuilt");
     let suite = read_suite(&root.join("contract_b.soro"))
         .unwrap()
         .parse(&root)
         .unwrap();
-    let mut trace = graph.run(&root, &suite.tests[0].checks, false).unwrap();
+    let mut trace = graph.run(&root, &suite.tests[0].checks, Soro).unwrap();
     let call = trace.calls.last_mut().unwrap();
     let active = call.implementation.clone();
-    call.implementation = Some(graph.root.right.clone());
-    assert!(graph.normalize(call, false, &trace.mocks).is_err());
+    call.implementation = Some(parent.hash(Sdk).clone());
+    assert!(graph.normalize(call, Soro, &trace.mocks).is_err());
     call.implementation = active;
-    let role = graph.normalize(call, false, &trace.mocks).unwrap();
+    let role = graph.normalize(call, Soro, &trace.mocks).unwrap();
     assert_eq!(role, "b");
     let nested = &call.nested[0];
     assert_eq!(
@@ -569,15 +507,20 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
     let hash = |bytes: [u8; 32]| ScVal::Bytes(ScBytes(bytes.to_vec().try_into().unwrap()));
     let mut literal = hash([4; 32]);
     graph
-        .pair_value(&mut literal, "contract_a.soro", true)
+        .pair_value(&mut literal, "contract_a.soro", Sdk)
         .unwrap();
     assert_eq!(literal, hash([4; 32]));
-    let mut wrong = hash(graph.dependencies["contract_a.soro"].left.0);
-    assert!(
+    for side in [Soro, Sdk, Upstream] {
+        let mut value = hash(Sha256::digest(child.bytes(side)).into());
+        for other in [Soro, Sdk, Upstream] {
+            let result = graph.pair_value(&mut value.clone(), "contract_a.soro", other);
+            assert_eq!(result.is_ok(), child.hash(side) == child.hash(other));
+        }
         graph
-            .pair_value(&mut wrong, "contract_a.soro", true)
-            .is_err()
-    );
+            .pair_value(&mut value, "contract_a.soro", side)
+            .unwrap();
+        assert_eq!(value, hash(child.hash(Soro).0));
+    }
 }
 
 #[test]
@@ -609,46 +552,42 @@ fn paired_child_roles() {
             let path = repo_path("examples").join(fields.next().unwrap());
             let root = path.parent().unwrap();
             let suite = read_suite(&path).unwrap().parse(root).unwrap();
-            let mut load = || Graph {
-                root: Pair::load(case, &path, &mut gaps).unwrap(),
+            // A factory can deploy another instance of itself. Compile each
+            // source once and keep the same bindings for all three runs.
+            let mut modules =
+                BTreeMap::from([(case, Implementations::load(case, &path, &mut gaps))]);
+            for &(file, child) in edges(case) {
+                modules
+                    .entry(child)
+                    .or_insert_with(|| Implementations::load(child, &root.join(file), &mut gaps));
+            }
+            for module in modules.values() {
+                module.report();
+            }
+            let graph = Graph {
+                root: &modules[case],
                 dependencies: edges(case)
                     .iter()
-                    .map(|&(file, child)| {
-                        (
-                            file,
-                            Pair::load(child, &root.join(file), &mut gaps).unwrap(),
-                        )
-                    })
+                    .map(|&(file, child)| (file, &modules[child]))
                     .collect(),
             };
-            let graph = load();
-            let original = (upstream_protocol(case) != 30).then(|| {
-                let mut original = load();
-                original.use_upstream();
-                original
-            });
+            let prefix = format!("{case}::");
             let start = total;
-            for test in suite.tests {
+            for mut test in suite.tests {
                 let name = &test.name;
-                if !test.label().starts_with(&format!("{case}::"))
+                if !test.label().starts_with(&prefix)
                     || test.fixture.is_some()
                     || !test.params.is_empty()
-                    || !test.checks.clone().iter_mut().any(has_child)
+                    || !test.checks.iter_mut().any(has_child)
                 {
                     continue;
                 }
-                let a = graph
-                    .run(root, &test.checks, false)
-                    .unwrap_or_else(|e| panic!("{name} Soro: {e}"));
-                let b = graph
-                    .run(root, &test.checks, true)
-                    .unwrap_or_else(|e| panic!("{name} SDK: {e}"));
-                if let Some(original) = &original {
-                    let upstream = original.run(root, &test.checks, true).unwrap();
-                    let rebuilt = graph.run(root, &test.checks, true).unwrap();
-                    check_graph_rebuild(name, original, upstream, &graph, rebuilt);
-                }
-                total += compare_graph(&graph, name, a, b, &mut gaps);
+                let run = |side| {
+                    graph
+                        .run(root, &test.checks, side)
+                        .unwrap_or_else(|e| panic!("{name} {side:?}: {e}"))
+                };
+                total += compare_graph(&graph, name, run, &mut gaps);
             }
             assert!(total > start, "{case}: no measured calls");
         }
@@ -656,17 +595,6 @@ fn paired_child_roles() {
     println!("Measured {total} graph calls");
     assert!(total > 0);
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
-}
-
-fn check_graph_rebuild(name: &str, original: &Graph, mut a: Trace, rebuilt: &Graph, mut b: Trace) {
-    assert_eq!(a.mocks, b.mocks, "{name}");
-    assert_eq!(a.calls.len(), b.calls.len(), "{name}");
-    for (i, (x, y)) in a.calls.iter_mut().zip(&mut b.calls).enumerate() {
-        let role = original.normalize(x, true, &a.mocks).unwrap();
-        assert_eq!(rebuilt.normalize(y, true, &b.mocks).unwrap(), role);
-        assert_effects(&role, name, i, x, y);
-        check_nested(name, i, x, y);
-    }
 }
 
 fn check_nested(name: &str, i: usize, x: &Call, y: &Call) {
@@ -681,24 +609,38 @@ fn check_nested(name: &str, i: usize, x: &Call, y: &Call) {
 }
 
 fn compare_graph(
-    graph: &Graph,
+    graph: &Graph<'_>,
     name: &str,
-    mut a: Trace,
-    mut b: Trace,
+    run: impl Fn(Side) -> Trace,
     gaps: &mut Vec<String>,
 ) -> usize {
+    let mut a = run(Soro);
+    let mut b = run(Sdk);
+    let mut original = graph.needs_upstream().then(|| run(Upstream));
     let mut total = 0;
-    assert_eq!(a.mocks, b.mocks, "{name}");
-    assert_eq!(a.calls.len(), b.calls.len(), "{name}");
+    for trace in std::iter::once(&a).chain(&original) {
+        assert_eq!(trace.mocks, b.mocks, "{name}");
+        assert_eq!(trace.calls.len(), b.calls.len(), "{name}");
+    }
     for (i, (x, y)) in a.calls.iter_mut().zip(&mut b.calls).enumerate() {
         let role = graph
-            .normalize(x, false, &a.mocks)
+            .normalize(x, Soro, &a.mocks)
             .unwrap_or_else(|e| panic!("{name} #{i}: {e}"));
         assert_eq!(
-            graph.normalize(y, true, &b.mocks).unwrap(),
+            graph.normalize(y, Sdk, &b.mocks).unwrap(),
             role,
             "{name} #{i}"
         );
+        if let Some(trace) = &mut original {
+            let z = &mut trace.calls[i];
+            assert_eq!(
+                graph.normalize(z, Upstream, &trace.mocks).unwrap(),
+                role,
+                "{name} #{i}"
+            );
+            assert_effects(&role, name, i, z, y);
+            check_nested(name, i, z, y);
+        }
         assert_effects(&role, name, i, x, y);
         check_nested(name, i, x, y);
         for (j, (l, r)) in x.nested.iter().zip(&y.nested).enumerate() {

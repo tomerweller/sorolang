@@ -4,10 +4,7 @@
 use super::*;
 
 pub(super) struct Upgrade {
-    role: &'static str,
-    dependency: Program,
-    sdk: Vec<u8>,
-    upstream: Vec<u8>,
+    dependency: Implementations,
     initial_path: Option<&'static str>,
     target_path: &'static str,
 }
@@ -30,75 +27,53 @@ impl Upgrade {
             ),
             _ => return None,
         };
-        let sdk = std::fs::read(repo_path(format!(
-            "target/reference/matched/{role}/reference.wasm"
-        )))
-        .unwrap_or_else(|e| panic!("{role}: {e}"));
-        let src = std::fs::read_to_string(root.join(initial_path.unwrap_or(target_path))).unwrap();
-        let contract = syntax::parse(&src, root).unwrap();
-        let dependency = compile_contract(contract).unwrap();
-        assert_eq!(wasm_protocol(&dependency.wasm), Ok(30));
-        let upstream = upstream_wasm(role, "reference", &sdk);
-        if let Err(e) = abi::check_references(role, &dependency, &upstream, &sdk, root, "reference")
-        {
-            gaps.push(format!("{role}: {e}"));
-        }
+        let path = root.join(initial_path.unwrap_or(target_path));
         Some(Self {
-            upstream,
-            role,
-            dependency,
-            sdk,
+            dependency: Implementations::load(role, &path, gaps),
             initial_path,
             target_path,
         })
     }
 
     pub fn companion(&self) -> evidence::Companion {
-        evidence::Companion::new(self.role, &self.dependency, &self.sdk)
+        self.dependency.companion()
     }
 
     pub fn run(
         &self,
-        case: &str,
         root: &Path,
         checks: &[Expr],
-        soro: &Program,
-        rust: &[u8],
-        upstream: &[u8],
+        primary: &Implementations,
     ) -> Result<(Vec<Call>, Vec<Call>)> {
-        let order = |primary, dependency| {
-            if self.initial_path.is_some() {
-                (dependency, primary)
-            } else {
-                (primary, dependency)
-            }
+        let case = &primary.case;
+        let (start, end) = if self.initial_path.is_some() {
+            (&self.dependency, primary)
+        } else {
+            (primary, &self.dependency)
         };
-        let (start, end) = order(soro.wasm.as_slice(), self.dependency.wasm.as_slice());
-        let (sdk_start, sdk_end) = order(rust, self.sdk.as_slice());
-        let run = |first: &[u8], last: &[u8]| {
-            let mut t = Test::new(first, &soro.schema, root)?;
+        let destination = end.hash(Side::Soro);
+        assert_ne!(destination, end.hash(Side::Sdk));
+        let run = |side| -> Result<Vec<Call>> {
+            let mut t = Test::new(start.bytes(side), &primary.soro.schema, root)?;
             t.paired_meter = true;
             t.paired_deployment = self.initial_path;
-            t.paired_upgrade = Some((self.target_path, last));
+            t.paired_upgrade = Some((self.target_path, end.bytes(side)));
             for check in checks {
                 t.step(check)?;
             }
             t.verify_mocks()?;
-            Ok::<_, String>(t.calls)
+            check_chain(
+                &mut t.calls,
+                start.hash(side).clone(),
+                end.hash(side),
+                destination,
+            )?;
+            Ok(t.calls)
         };
-        let mut a = run(start, end).map_err(|e| format!("Soro {case}: {e}"))?;
-        let mut b = run(sdk_start, sdk_end).map_err(|e| format!("SDK {case}: {e}"))?;
-        let digest = |w: &[u8]| Hash(Sha256::digest(w).into());
-        let destination = digest(end);
-        let sdk_destination = digest(sdk_end);
-        assert_ne!(destination, sdk_destination);
-        check_chain(&mut a, digest(start), &destination, &destination)?;
-        check_chain(&mut b, digest(sdk_start), &sdk_destination, &destination)?;
-        if upstream != rust || self.sdk != self.upstream {
-            let (first, last) = order(upstream, self.upstream.as_slice());
-            let mut original = run(first, last)?;
-            check_chain(&mut original, digest(first), &digest(last), &destination)?;
-            check_rebuild(case, "upgrade", &original, &b);
+        let a = run(Side::Soro).map_err(|e| format!("Soro {case}: {e}"))?;
+        let b = run(Side::Sdk).map_err(|e| format!("SDK {case}: {e}"))?;
+        if start.sdk != start.upstream || end.sdk != end.upstream {
+            check_rebuild(case, "upgrade", &run(Side::Upstream)?, &b);
         }
         Ok((a, b))
     }

@@ -63,13 +63,11 @@ fn paired_sdk_sibling() {
     let mut gaps = vec![];
     let path = repo_path(SDK_SWAP);
     let root = path.parent().unwrap();
-    let sibling = Pair::load_as("atomic_swap", "sdk_swap", &path, &mut gaps).unwrap();
+    let sibling = Implementations::load("atomic_swap", &path, &mut gaps).role("sdk_swap");
+    sibling.report();
     let numbered = repo_path(NUMBERED_SWAP);
     let control = compile(&numbered);
-    assert_ne!(
-        abi::sha256(&control.wasm),
-        abi::sha256(&sibling.program.wasm)
-    );
+    assert_ne!(abi::sha256(&control.wasm), abi::sha256(&sibling.soro.wasm));
     println!("CONTROL numbered_swap {}", abi::sha256(&control.wasm));
     let success = workload(&numbered, "atomic_swap::test::test_atomic_swap");
     let run = |wasm: &[u8]| {
@@ -96,7 +94,7 @@ fn paired_sdk_sibling() {
     gaps.extend(regressions);
     gaps.extend(missing);
     let direct = Graph {
-        root: sibling,
+        root: &sibling,
         dependencies: BTreeMap::new(),
     };
     let mut total = 0;
@@ -108,21 +106,23 @@ fn paired_sdk_sibling() {
     ] {
         let test = workload(source, label);
         let name = &test.name;
-        let run = |sdk| {
-            let trace = direct.run(root, &test.checks, sdk).unwrap();
+        let run = |side| {
+            let trace = direct.run(root, &test.checks, side).unwrap();
             let mut calls = trace.calls.iter().filter(|c| c.name == "swap");
             assert_eq!(calls.next().unwrap().success, success, "{name}");
             assert!(calls.next().is_none());
             trace
         };
-        total += compare_graph(&direct, name, run(false), run(true), &mut gaps);
+        total += compare_graph(&direct, name, run, &mut gaps);
     }
 
     let path = repo_path(MULTI);
     assert_eq!(edges("atomic_multiswap"), &[(CHILD, "atomic_swap")]);
     println!("BIND atomic_multiswap {CHILD} => {SDK_SWAP} sdk_swap");
+    let parent = Implementations::load("atomic_multiswap", &path, &mut gaps);
+    parent.report();
     let graph = Graph {
-        root: Pair::load("atomic_multiswap", &path, &mut gaps).unwrap(),
+        root: &parent,
         dependencies: BTreeMap::from([(CHILD, direct.root)]),
     };
     for label in [
@@ -131,36 +131,27 @@ fn paired_sdk_sibling() {
     ] {
         let test = workload(&path, label);
         let name = &test.name;
-        let run = |sdk| {
+        let run = |side| {
             let trace = graph
-                .run(path.parent().unwrap(), &test.checks, sdk)
+                .run(path.parent().unwrap(), &test.checks, side)
                 .unwrap();
             let child = &graph.dependencies[CHILD];
             let mut calls = trace.calls.iter().filter(|c| c.name == "multi_swap");
-            check_fills(
-                calls.next().unwrap(),
-                if sdk { &child.right } else { &child.left },
-            )
-            .unwrap();
+            check_fills(calls.next().unwrap(), child.hash(side)).unwrap();
             assert!(calls.next().is_none());
             trace
         };
-        total += compare_graph(&graph, name, run(false), run(true), &mut gaps);
+        total += compare_graph(&graph, name, run, &mut gaps);
     }
     println!("Measured {total} graph calls");
     assert_eq!(total, 14);
     let test = workload(&path, "local::order_validation");
-    let run = |sdk| {
+    let run = |side| {
         graph
-            .run(path.parent().unwrap(), &test.checks, sdk)
+            .run(path.parent().unwrap(), &test.checks, side)
             .unwrap()
     };
-    let reference = run(true);
-    let actual = run(false);
-    assert_eq!(
-        compare_graph(&graph, &test.name, actual, reference, &mut gaps),
-        16
-    );
+    assert_eq!(compare_graph(&graph, &test.name, run, &mut gaps), 16);
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
 
