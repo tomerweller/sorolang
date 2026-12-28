@@ -231,7 +231,8 @@ jobs:
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
       - name: Install pinned Stellar and WASM tools
         uses: ./.github/actions/install-stellar-tools
-      - uses: *restore
+      - &restore-stellar
+        uses: *restore
         id: stellar-cache
         with:
           path: &stellar-paths |
@@ -371,7 +372,7 @@ jobs:
         run: python3 conformance/check_snapshots.py stellar
       - name: Check Stellar benchmarks, Blend releases and generated interfaces
         if: ${{ !cancelled() }}
-        run: python3 conformance/metadata.py differential
+        run: python3 conformance/suites.py differential
       - name: Compare UltraKeccak with the pinned Nethermind release
         if: ${{ !cancelled() }}
         shell: bash
@@ -590,6 +591,7 @@ jobs:
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --target wasm32v1-none
       - uses: ./.github/actions/install-stellar-tools
+      - *restore-stellar
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: replay-*
@@ -626,12 +628,10 @@ jobs:
           if-no-files-found: error
       - name: Check Stellar and OpenZeppelin interfaces including dependencies
         if: ${{ !cancelled() }}
-        run: python3 conformance/metadata.py matched
+        run: python3 conformance/suites.py matched
       - name: Compare production dependency graphs and swap deployments
         if: ${{ !cancelled() }}
-        run: |
-          cargo test --locked -j2 -p soro-conformance --lib -- --exact --ignored --test-threads=1 \
-            children::paired_child_roles children::sibling::paired_sdk_sibling
+        run: python3 conformance/suites.py graphs
       - name: Compare all OpenZeppelin operations and constructors
         if: ${{ !cancelled() }}
         env:

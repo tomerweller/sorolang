@@ -10,9 +10,23 @@ from benchmark import (BLEND, BLEND_SIGNATURES, benchmark, blend_measurements,
                        native_journal, stellar_cpu, stellar_measurements)
 from measurements import RESOURCE_FIELDS, soro_sources
 from paired import records
+import suites
 
 
 class JournalIsolation(unittest.TestCase):
+    def test_graphs_require_both_tests_even_when_cargo_succeeds(self):
+        role = "test children::paired_child_roles ... ok\n"
+        swap = "test children::sibling::paired_sdk_sibling ... ok\n"
+        with patch.dict(os.environ, SORO_METER_CASE="governor_"), patch("suites.subprocess.run") as cargo:
+            for output in ("", role, swap, role + role, role + "\nsuccesses:\n" + swap):
+                cargo.return_value = subprocess.CompletedProcess([], 0, output)
+                with self.assertRaisesRegex(ValueError, "expected tests"):
+                    suites.check("graphs")
+            cargo.return_value = subprocess.CompletedProcess([], 0, role + swap)
+            suites.check("graphs")
+            self.assertNotIn("SORO_METER_CASE", cargo.call_args.kwargs["env"])
+            self.assertIn("--show-output", cargo.call_args.args[0])
+
     def test_native_ignores_shell_selections(self):
         flags = dict(SORO_METER_CASE="governor_", SORO_METER_LOCAL="local::test",
                      SORO_STRICT_PARITY="1", SORO_METER_EVIDENCE="unrelated")

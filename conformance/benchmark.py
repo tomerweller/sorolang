@@ -10,6 +10,7 @@ import tempfile
 from measurements import RESOURCE_FIELDS
 from paired import Costs, decode, digest, meter_env, records, require
 from sizes import Artifact
+from suites import run_tests
 from upstream import PINS, ROOT
 
 
@@ -28,15 +29,7 @@ def journal_path(suite, filename):
 
 def benchmark(suite, tests, *args, **env):
     path = journal_path(suite, f"{suite}-benchmark.jsonl")
-    result = subprocess.run(
-        ["cargo", "test", "--locked", "--test", *args, "--test-threads=1"],
-        env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env),
-        stdout=subprocess.PIPE, text=True)
-    print(result.stdout)
-    result.check_returncode()
-    passed = [line.split()[1] for line in result.stdout.splitlines()
-              if line.startswith("test ") and line.endswith(" ... ok")]
-    require(sorted(passed) == sorted(tests), f"unexpected {suite} tests: {passed}")
+    run_tests(tests, "--test", *args, env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env))
     return path
 
 

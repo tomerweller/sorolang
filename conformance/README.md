@@ -389,13 +389,15 @@ their own v2 for the version read, `new_v2_fn`, a rejected upgrade,
 `handle_upgrade` and the successful retry. All 14 observations must be exact.
 
 After preparing both inventories, run the production dependency comparisons
-in addition to the fixed-child root checks:
+and SDK-compatible Swap tests together. The command checks that both tests ran:
 
 ```sh
-cargo test --locked -j2 -p soro-conformance --lib paired_child_roles -- --ignored --nocapture --test-threads=1
+python3 conformance/suites.py graphs
 ```
 
-`SORO_METER_CASE` filters by parent case. `ROLE` records the protocol and both
+To filter by parent case, set `SORO_METER_CASE` and run `cargo test --locked
+-p soro-conformance --lib paired_child_roles -- --ignored --nocapture` directly.
+`ROLE` records the protocol and both
 WASM hashes. `CHILD` covers top-level calls in the switched graph, including
 the parent. `HOST` marks native asset calls. `NESTED` reports overlapping
 subcalls in invocation order, with the digest of the diagnostic argument XDR
@@ -487,12 +489,12 @@ Run from the repository root after installing the comparison tools:
 python3 conformance/replay.py stellar
 python3 conformance/replay.py oz
 python3 conformance/votes.py
-python3 conformance/metadata.py matched
+python3 conformance/suites.py matched
 
 python3 conformance/build.py
 python3 conformance/blend.py
 python3 correctness/generate.py
-python3 conformance/metadata.py differential
+python3 conformance/suites.py differential
 ```
 
 The matched gate covers 42 Stellar and 55 OpenZeppelin rows (including
