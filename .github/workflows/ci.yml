@@ -142,8 +142,9 @@ jobs:
             echo "Certora 8.22.0-soro.3 P30: -Dcvt.soroban.wholeQuery=true -Dcvt.soroban.scalarDefs=true -smt_useBV -multiAssertCheck -loopIter 4 -t 150 -lowTimeout 150 -smt_BVSolvers z3:def -smt_overrideSolvers true; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
             sha256sum target/debug/soro tests/verify_ci.py
           elif [[ '${{ matrix.suite }}' == controls ]]; then
-            curl -fsSL --retry 3 https://github.com/tomerweller/CertoraProver/releases/download/soroban-linked-1/soroban-linked-1.jar -o certora-tools/soroban-linked-1.jar
-            echo 'e0751dafbf81774896c43f8c18cdf07e0fb4a2c582970590a8aaa4a133b2b3b6  certora-tools/soroban-linked-1.jar' | sha256sum -c
+            curl -fsSL --retry 3 https://github.com/tomerweller/CertoraProver/releases/download/soroban-linked-2/soroban-linked-2.jar -o certora-tools/soroban-linked-2.jar
+            echo 'd6d44e219c91595a4b02ecf17d63403a1fb63b86da9bd8e1871cce38eed1f153  certora-tools/soroban-linked-2.jar' | sha256sum -c
+            export SORO_LINKED_REPORT="$PWD/target/linked-swap.json"
             # Limit concurrent JVMs during settlement proofs in a 9 GiB slot.
             export RUST_TEST_THREADS=1 JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3
           fi
@@ -162,6 +163,13 @@ jobs:
             target/token-*/soro-certora-prove-*/prover.log
             target/token-*/soro-certora-prove-*/check.wasm
             target/token-*/soro-certora-prove-*/*/Reports/output.json
+          overwrite: true
+      - uses: *upload
+        if: matrix.suite == 'controls'
+        with:
+          name: linked-swap
+          path: target/linked-swap.json
+          if-no-files-found: error
           overwrite: true
       - uses: *upload
         if: success() && (matrix.suite == 'pausable' || matrix.suite == 'mutations')
