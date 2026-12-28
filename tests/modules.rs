@@ -310,6 +310,54 @@ fn reject_incomplete_policies_and_hidden_access() {
 }
 
 #[test]
+fn qualified_calls_resolve_nested_arguments_and_check_each_initializer_once() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child {
+            init(n: u32) {}
+            fn hidden() {}
+            pub view fn value() -> u32 { return 1 }
+            pub fn set(n: u32) {}
+        }",
+    )
+    .unwrap();
+    let src = r#"contract Parent {
+        module a = "./child"()
+        module b = "./child"()
+        policy a { always: set }
+        policy b { always: set }
+        init() { b.init(0); a.init(b.value()) }
+        pub fn change() { a.set(b.value()) }
+    }"#;
+    let compile = |text: &str| soro::Source::new(text, &root).compile();
+    compile(src).unwrap();
+    for (from, to, expected) in [
+        ("a.init(b.value())", "", "missing a.init in constructor"),
+        ("b.init(0)", "b.init(0); b.init(1)", "only once in init"),
+        ("a.set(b.value())", "a.init(0)", "only once in init"),
+        (
+            "a.set(b.value())",
+            "a.hidden()",
+            "private or unknown module method `hidden`",
+        ),
+        (
+            "b.value()",
+            "b.hidden()",
+            "private or unknown module method `hidden`",
+        ),
+        (
+            "a.set(b.value())",
+            "other.set()",
+            "unknown function `other.set`",
+        ),
+    ] {
+        let error = compile(&src.replace(from, to)).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn module_initialization_must_be_unconditional_even_in_nested_else() {
     let src = HARBOR.replace(
         "control.init(admin)",

@@ -242,9 +242,6 @@ impl Checker<'_> {
                     return Err((at, format!("unknown function `{}::{name}`", ns.as_str())));
                 }
             }
-            ExprKind::ModuleCall { module, method, .. } => {
-                return Err((at, format!("unknown function `{module}.{method}`")));
-            }
             ExprKind::InterfaceCall {
                 try_call,
                 method,

@@ -187,11 +187,6 @@ pub enum ExprKind {
         name: String,
         args: Vec<Expr>,
     },
-    ModuleCall {
-        module: String,
-        method: String,
-        args: Vec<Expr>,
-    },
     InterfaceCall {
         try_call: bool,
         method: String,
@@ -342,7 +337,6 @@ impl Expr {
             } => vec![cond, then_expr, else_expr],
             Call { args, .. }
             | NamespacedCall { args, .. }
-            | ModuleCall { args, .. }
             | AuthArgs { args, .. }
             | Tuple(args)
             | Vec { items: args, .. }
@@ -1462,13 +1456,12 @@ impl<'a> Parser<'a> {
         }
         let op = self.ident()?;
         if self.eat(".") {
-            let method = self.ident()?;
             return Ok(Do(Expr::new(
                 at,
-                ExprKind::ModuleCall {
-                    module: op,
-                    method,
-                    args: self.args()?,
+                ExprKind::Member {
+                    base: Box::new(Expr::new(at, ExprKind::Ident(op))),
+                    name: self.ident()?,
+                    args: Some(self.args()?),
                 },
             )));
         }
