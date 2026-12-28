@@ -417,8 +417,11 @@ To filter by parent case, set `SORO_METER_CASE` and run `cargo test --locked
 `ROLE` records the protocol and both
 WASM hashes. `CHILD` covers top-level calls in the switched graph, including
 the parent. `HOST` marks native asset calls. `NESTED` reports overlapping
-subcalls in invocation order, with the digest of the diagnostic argument XDR
-after pairing verified upgrade hashes. Native assets, mocks and rolled-back
+subcalls in invocation order, with XDR digests of arguments and outcomes
+after pairing verified upgrade hashes. Each meter frame must match the
+call and its return or reported error. The caller's rollback flag is
+separate: a parent can catch a child error or revert a successful call.
+Native assets, mocks and rolled-back
 constructors are checked separately from live WASM roles. Nested memory is
 the increase in the host's invocation-wide peak: an earlier sibling can
 mask allocations. The `sibling_peak_control` test demonstrates this; every

@@ -45,7 +45,8 @@ fn check_fills(call: &Call, expected: &Hash) -> Result<()> {
         if node.caller.as_ref() != Some(&call.id)
             || &node.identity.0 != id
             || node.identity.1.0.as_slice() != b"swap"
-            || node.failed
+            || node.rolled_back
+            || node.outcome != ScVal::Void
         {
             return Err("unexpected multiswap child".into());
         }
@@ -154,26 +155,63 @@ fn paired_sdk_sibling() {
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
 
-#[test]
-fn numbered_swap_cannot_supply_sibling_fills() {
+fn multiswap(label: &str, child: &Program) -> Vec<Call> {
     let path = repo_path(MULTI);
     let root = path.parent().unwrap();
     let parent = compile(&path);
-    let numbered = compile(&repo_path(NUMBERED_SWAP));
-    let sibling = compile(&repo_path(SDK_SWAP));
-    let bindings = BTreeMap::from([(CHILD, numbered.wasm.as_slice())]);
+    let bindings = BTreeMap::from([(CHILD, child.wasm.as_slice())]);
     let mut t = Test::new(&parent.wasm, &parent.schema, root).unwrap();
     t.paired_children = Some(&bindings);
     t.h.enable_debug().unwrap();
-    let test = workload(&path, MULTI_CASE);
+    let test = workload(&path, label);
     for check in &test.checks {
         t.step(check).unwrap();
     }
-    let call = t.calls.iter_mut().find(|c| c.name == "multi_swap").unwrap();
+    t.calls
+}
+
+#[test]
+fn swap_returns_and_enclosing_rollbacks_are_independent() {
+    let calls = multiswap("local::order_validation", &compile(&repo_path(SDK_SWAP)));
+    let attempts: Vec<_> = calls
+        .iter()
+        .filter(|c| c.name == "multi_swap")
+        .flat_map(|c| c.nested.iter().filter(|n| n.depth == 1))
+        .map(|n| (n.outcome.clone(), n.rolled_back))
+        .collect();
+    let filled = (ScVal::Void, false);
+    let reverted = (ScVal::Void, true);
+    let unfunded = (ScVal::Error(ScError::Contract(10)), false);
+    assert_eq!(
+        attempts,
+        [
+            reverted.clone(),
+            reverted.clone(),
+            reverted,
+            filled.clone(),
+            unfunded.clone(),
+            filled.clone(),
+            unfunded,
+            filled
+        ]
+    );
+}
+
+#[test]
+fn numbered_swap_cannot_supply_sibling_fills() {
+    let numbered = compile(&repo_path(NUMBERED_SWAP));
+    let sibling = compile(&repo_path(SDK_SWAP));
+    let mut calls = multiswap(MULTI_CASE, &numbered);
+    let call = calls.iter_mut().find(|c| c.name == "multi_swap").unwrap();
     let actual = Hash(Sha256::digest(&numbered.wasm).into());
     check_fills(call, &actual).unwrap();
     assert!(check_fills(call, &Hash(Sha256::digest(&sibling.wasm).into())).is_err());
     let first = call.nested.iter().position(|n| n.depth == 1).unwrap();
+    for outcome in [ScVal::Error(ScError::Contract(10)), ScVal::Bool(false)] {
+        call.nested[first].outcome = outcome;
+        assert!(check_fills(call, &actual).is_err());
+    }
+    call.nested[first].outcome = ScVal::Void;
     call.nested[first].caller = None;
     assert!(check_fills(call, &actual).is_err());
     call.nested.remove(first);

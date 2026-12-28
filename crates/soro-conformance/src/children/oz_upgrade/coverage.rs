@@ -200,7 +200,8 @@ pub(super) fn check_frames(host: &mut Test<'_>, c: &mut Call) {
     assert_eq!(c.nested.len(), usize::from(c.deployment));
     if let Some(constructor) = c.nested.first() {
         assert_eq!(constructor.depth, 1);
-        assert!(!constructor.failed);
+        assert!(!constructor.rolled_back);
+        assert_eq!(constructor.outcome, ScVal::Void);
         assert_eq!(constructor.identity.0, c.id);
         assert_eq!(
             constructor.identity.1.to_utf8_string_lossy(),

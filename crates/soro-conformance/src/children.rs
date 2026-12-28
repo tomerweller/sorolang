@@ -481,6 +481,13 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
     let role = graph.normalize(call, Soro, &trace.mocks).unwrap();
     assert_eq!(role, "b");
     let nested = &call.nested[0];
+    assert_eq!(nested.outcome, ScVal::U32(12));
+    let mut other = graph.run(&root, &suite.tests[0].checks, Soro).unwrap();
+    let frame = &mut other.calls.last_mut().unwrap().nested[0];
+    frame.counters[0] += 1;
+    assert_eq!(nested.invocation(), frame.invocation());
+    frame.outcome = ScVal::U32(13);
+    assert_ne!(nested.invocation(), frame.invocation());
     assert_eq!(
         graph
             .nested_role(&role, call, nested, &trace.mocks)
@@ -496,7 +503,8 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
         identity: (ContractId(Hash([99; 32])), nested.identity.1.clone()),
         caller: None,
         data: ScVal::Void,
-        failed: false,
+        outcome: ScVal::Void,
+        rolled_back: false,
         counters: changed,
     };
     assert!(
@@ -614,11 +622,7 @@ fn paired_child_roles() {
 fn check_nested(name: &str, i: usize, x: &Call, y: &Call) {
     assert_eq!(x.nested.len(), y.nested.len(), "{name} #{i} nested count");
     for (j, (l, r)) in x.nested.iter().zip(&y.nested).enumerate() {
-        assert_eq!(
-            (&l.identity, l.depth, &l.caller, l.failed, &l.data),
-            (&r.identity, r.depth, &r.caller, r.failed, &r.data),
-            "{name} #{i}.{j}"
-        );
+        assert_eq!(l.invocation(), r.invocation(), "{name} #{i}.{j}");
     }
 }
 
@@ -661,11 +665,13 @@ fn compare_graph(
             let child = graph.nested_role(&role, x, l, &a.mocks).unwrap();
             let left = l.data.to_xdr(Limits::none()).unwrap();
             let row = format!(
-                "NESTED {child} {name} #{i}.{j} depth={} ({}, {}) args={} {:?} {:?}",
+                "NESTED {child} {name} #{i}.{j} depth={} ({}, {}) args={} outcome={} rolled_back={} {:?} {:?}",
                 l.depth,
                 l.identity.0,
                 l.identity.1.to_utf8_string_lossy(),
                 abi::sha256(&left),
+                abi::sha256(&l.outcome.to_xdr(Limits::none()).unwrap()),
+                l.rolled_back,
                 l.counters,
                 r.counters
             );

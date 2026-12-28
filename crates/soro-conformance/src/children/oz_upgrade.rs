@@ -314,7 +314,7 @@ impl RegistryHosts<'_> {
                 let input = abi::sha256(&frame.data.to_xdr(Limits::none()).unwrap());
                 let row = format!(
                     "FRAME\t{label}/{j}\t{method}\t{role}\t{input}\t{}\t{}\t{}",
-                    !frame.failed, frame.depth, frame.identity.0
+                    !frame.rolled_back, frame.depth, frame.identity.0
                 );
                 println!("{row}\t{:?}", frame.counters);
                 // The original ordered row digest predates deployment children.
@@ -373,9 +373,7 @@ impl RegistryHosts<'_> {
                 gaps.push(format!("{tag} nested count"));
             }
             for (j, (l, r)) in x.nested.iter().zip(&y.nested).enumerate() {
-                if (&l.identity, l.depth, &l.caller, l.failed, &l.data)
-                    != (&r.identity, r.depth, &r.caller, r.failed, &r.data)
-                {
+                if l.invocation() != r.invocation() {
                     gaps.push(format!("{tag} nested {j} invocation"));
                 }
                 // Only the exact dual vectors in PARITY.md are admissible.
@@ -1170,12 +1168,11 @@ fn token_graph(expanded: bool) {
                         .collect();
                     assert_eq!(verifications.len(), 1, "{label} verifier calls");
                     assert_eq!(verifications[0].identity.1.to_utf8_string_lossy(), VERIFY);
-                    assert!(!verifications[0].failed);
-                    assert!(
-                        c.nested
-                            .iter()
-                            .any(|n| n.identity.0 == auditor_id_contract && !n.failed)
-                    );
+                    assert!(!verifications[0].rolled_back);
+                    assert_eq!(verifications[0].outcome, ScVal::Bool(true));
+                    assert!(c.nested.iter().any(|n| n.identity.0 == auditor_id_contract
+                        && !n.rolled_back
+                        && !matches!(n.outcome, ScVal::Error(_))));
                 }
             }
             normalize_verifier_snapshot(

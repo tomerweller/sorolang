@@ -218,12 +218,86 @@ pub struct Nested {
     pub identity: (ContractId, ScSymbol),
     pub caller: Option<ContractId>,
     pub data: ScVal,
-    pub failed: bool,
+    pub outcome: ScVal,
+    // The host records fn_call in the caller's frame. A caught error
+    // can have rolled_back=false; a successful child can be rolled back.
+    pub rolled_back: bool,
     pub counters: [i64; 16],
 }
 
-// A failed call need not emit fn_return. Match every meter frame against
-// its entry instead, including attempted calls that were rolled back.
+impl Nested {
+    pub fn invocation(&self) -> impl std::fmt::Debug + PartialEq + '_ {
+        (
+            &self.identity,
+            self.depth,
+            &self.caller,
+            &self.data,
+            &self.outcome,
+            self.rolled_back,
+        )
+    }
+
+    // Host 30.0.1 emits fn_return after a normal return. For a rejection
+    // it reports the error at the call boundary in the caller instead.
+    // Ignore internal diagnostics, e.g. a trap while evaluating the callee.
+    fn finish(&mut self, event: ContractEvent, rolled_back: bool) -> Result<bool> {
+        let ContractEventBody::V0(body) = event.body;
+        let [ScVal::Symbol(tag), detail] = body.topics.as_slice() else {
+            return Ok(false);
+        };
+        let (target, method) = &self.identity;
+        let outcome = match (tag.0.as_slice(), detail, body.data) {
+            (b"fn_return", ScVal::Symbol(name), value) => {
+                if event.contract_id.as_ref() != Some(target) || name != method {
+                    return Err("fn_return disagrees with nested call".into());
+                }
+                value
+            }
+            (b"error", ScVal::Error(error), ScVal::Vec(Some(data))) => {
+                let error = match data.as_slice() {
+                    [
+                        ScVal::String(message),
+                        ScVal::Symbol(name),
+                        ScVal::Vec(Some(args)),
+                    ] if matches!(
+                        message.0.as_slice(),
+                        b"contract call failed" | b"contract try_call failed"
+                    ) =>
+                    {
+                        let delivered = match args.as_slice() {
+                            [] => &ScVal::Void,
+                            [one] => one,
+                            _ => &data[2],
+                        };
+                        if name != method || delivered != &self.data {
+                            return Err("error disagrees with nested call".into());
+                        }
+                        error
+                    }
+                    [ScVal::String(message), ScVal::Error(original)]
+                        if message.0.as_slice()
+                            == b"constructor invocation has failed with error"
+                            && method.0.as_slice() == b"__constructor" =>
+                    {
+                        original
+                    }
+                    _ => return Ok(false),
+                };
+                if event.contract_id != self.caller {
+                    return Err("wrong caller for nested error".into());
+                }
+                ScVal::Error(error.clone())
+            }
+            _ => return Ok(false),
+        };
+        if self.rolled_back != rolled_back {
+            return Err("inconsistent rollback for nested call".into());
+        }
+        self.outcome = outcome;
+        Ok(true)
+    }
+}
+
 pub fn frame_identity(topics: &[ScVal]) -> Result<(ContractId, ScSymbol)> {
     let [_, ScVal::Bytes(bytes), ScVal::Symbol(method)] = topics else {
         return Err("malformed fn_call identity".into());
@@ -246,19 +320,6 @@ pub fn nested_observed(
     let tree = host
         .get_detailed_last_invocation_resources()
         .ok_or("missing graph meter")?;
-    let mut pending = vec![(0, &tree)];
-    let mut result = vec![];
-    let tag = symbol("fn_call")?;
-    let mut entries = vec![];
-    for e in host.get_diagnostic_events().map_err(err)?.0 {
-        observe(&e.event, e.failed_call);
-        let ContractEventBody::V0(body) = e.event.body;
-        if body.topics.first() == Some(&tag) {
-            let identity = frame_identity(body.topics.as_slice())?;
-            entries.push((identity, e.event.contract_id, body.data, e.failed_call));
-        }
-    }
-    let mut events = entries.into_iter().peekable();
     // Like the account probe, obtain the private meter enum on an isolated
     // empty ledger. Neither diagnostic text nor method names identify a role.
     let expected = |(id, method): &(ContractId, ScSymbol)| {
@@ -273,27 +334,46 @@ pub fn nested_observed(
         h.get_detailed_last_invocation_resources()
             .ok_or_else(|| String::from("missing meter identity"))
     };
-    if let Some((id, _, _, _)) = events.peek()
-        && expected(id)?.invocation == tree.invocation
-    {
-        events.next();
-    }
-    let mut parents = vec![];
-    while let Some((depth, node)) = pending.pop() {
+    let mut pending: Vec<_> = tree
+        .sub_call_resources
+        .iter()
+        .rev()
+        .map(|c| (1, c))
+        .collect();
+    let mut result: Vec<Nested> = vec![];
+    let mut active: Vec<usize> = vec![];
+    let mut root = None;
+    let tag = symbol("fn_call")?;
+    for e in host.get_diagnostic_events().map_err(err)?.0 {
+        observe(&e.event, e.failed_call);
+        let ContractEventBody::V0(body) = &e.event.body;
+        if body.topics.first() != Some(&tag) {
+            if let Some(&index) = active.last()
+                && result[index].finish(e.event, e.failed_call)?
+            {
+                active.pop();
+            }
+            continue;
+        }
+        let identity = frame_identity(body.topics.as_slice())?;
+        let meter = expected(&identity)?;
+        // A direct invocation has a root fn_call. A host deployment
+        // starts with the constructor child instead.
+        if result.is_empty() && root.is_none() && meter.invocation == tree.invocation {
+            root = Some(identity.0);
+            continue;
+        }
+        let (depth, node) = pending.pop().ok_or("unmetered nested fn_call")?;
         pending.extend(
             node.sub_call_resources
                 .iter()
                 .rev()
                 .map(|child| (depth + 1, child)),
         );
-        if depth == 0 {
-            continue;
-        }
         let r = &node.resources;
         let index = result.len();
-        let (identity, caller, data, failed) = events
-            .next()
-            .ok_or_else(|| format!("missing fn_call for nested #{index} at depth {depth}"))?;
+        let caller = e.event.contract_id;
+        let ContractEventBody::V0(body) = e.event.body;
         let target = || format!("{}:{}", identity.0, identity.1.to_utf8_string_lossy());
         if r.instructions <= 0 {
             return Err(format!("incomplete nested meter #{index}: {}", target()));
@@ -311,31 +391,35 @@ pub fn nested_observed(
         ]);
         counters[9] = r.persistent_entry_rent_bumps.into();
         counters[11] = r.temporary_entry_rent_bumps.into();
-        parents.truncate(depth - 1);
-        if depth > 1 && caller.as_ref() != parents.last() {
+        let parent = active
+            .last()
+            .map(|&i| &result[i].identity.0)
+            .or(root.as_ref());
+        if depth != active.len() + 1 || caller.as_ref() != parent {
             return Err(format!(
                 "wrong or missing caller for nested #{index}: {}",
                 target()
             ));
         }
-        parents.push(identity.0.clone());
-        if expected(&identity)?.invocation != node.invocation {
+        if meter.invocation != node.invocation {
             return Err(format!(
                 "fn_call and meter disagree for nested #{index}: {}",
                 target()
             ));
         }
+        active.push(index);
         result.push(Nested {
             depth,
             identity,
             caller,
-            data,
-            failed,
+            data: body.data,
+            outcome: ScVal::Void, // Replaced by finish before the frame can be popped.
+            rolled_back: e.failed_call,
             counters,
         });
     }
-    if events.next().is_some() {
-        return Err("unmetered nested fn_call".into());
+    if !pending.is_empty() || !active.is_empty() {
+        return Err("incomplete nested call or return diagnostics".into());
     }
     Ok(result)
 }
