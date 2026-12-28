@@ -211,11 +211,12 @@ impl Frame<'_> {
                     .is_some_and(|event| event.get(1) == Some(&topics))
                     && own.next().is_none()
             }
-            ClaimKind::Upgrade => {
-                let Some(hash) = &call.upgrade else {
+            ClaimKind::Upgrade(index) => {
+                // A successful reinstall can leave the executable unchanged.
+                let Some(hash) = call.upgrade.as_ref().or(call.implementation.as_ref()) else {
                     return Ok(None);
                 };
-                matches!(call.args.first(),Some(ScVal::Bytes(bytes)) if bytes.as_slice()==hash.0)
+                matches!(call.args.get(*index), Some(ScVal::Bytes(bytes)) if bytes.as_slice() == hash.0)
             }
             ClaimKind::TokenEvent {
                 start,
@@ -328,7 +329,6 @@ impl Frame<'_> {
             ClaimKind::Authorized {
                 principal: who,
                 scoped: scope,
-                ..
             } => {
                 let signer = self.eval(who)?;
                 let params = match scope {

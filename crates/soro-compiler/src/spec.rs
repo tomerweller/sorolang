@@ -100,12 +100,6 @@ pub enum ClaimOrigin {
     Inferred,
     /// Standard SEP-41 / Fungible interface requirement.
     Fungible,
-    /// OpenZeppelin Ownable profile requirement.
-    Ownable,
-    /// OpenZeppelin Pausable profile requirement.
-    Pausable,
-    /// Upgradeable contract profile requirement.
-    Upgradeable,
 }
 
 impl ClaimOrigin {
@@ -115,19 +109,21 @@ impl ClaimOrigin {
             Self::Explicit => "explicit",
             Self::Inferred => "inferred",
             Self::Fungible => "Fungible",
-            Self::Ownable => "Ownable",
-            Self::Pausable => "Pausable",
-            Self::Upgradeable => "Upgradeable",
         }
     }
 }
 
 #[derive(Default)]
 pub struct Checked {
-    pub fungible: bool,
+    pub(crate) fungible: Option<Fungible>,
     pub rules: BTreeMap<String, Scenario>,
     pub invariants: Vec<(ClaimOrigin, Term)>,
     pub methods: BTreeMap<String, Vec<(ClaimOrigin, Term)>>,
+}
+
+pub(crate) struct Fungible {
+    pub supply: Box<Term>,
+    pub old_supply: Box<Term>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -237,6 +233,58 @@ struct Context<'a> {
     method: Option<&'a Func>,
     // Only these parameters exist before the first call of a named rule.
     pre_state: Option<&'a Func>,
+}
+
+// Observe a getter from the storage snapshot, without running its TTL renewal.
+// Authored expressions and generated claims share the same checked layout.
+struct Getter<'a> {
+    method: &'a str,
+    field: &'a str,
+    storage: &'a Storage,
+    fallback: String,
+}
+
+impl<'a> Getter<'a> {
+    fn find(c: &'a Contract, name: &str) -> Option<Self> {
+        let f = c.functions.iter().find(|f| f.public && f.name == name)?;
+        let body = without_renewal(f);
+        let result = single_return(&body)?;
+        let [target, fallback] = result.args.as_slice() else {
+            return None;
+        };
+        let (Kind::Read { name, .. }, Kind::Literal(literal)) = (&target.kind, &fallback.kind)
+        else {
+            return None;
+        };
+        if result.kind != Kind::Default
+            || target.args.len() != f.params.len()
+            || !target
+                .args
+                .iter()
+                .enumerate()
+                .all(|(i, k)| k.kind == Kind::Local(LocalId(i)) && k.args.is_empty())
+            || (!matches!(literal, Literal::Bool(_)) && literal.sign().is_none_or(|s| s.is_lt()))
+        {
+            return None;
+        }
+        let (field, storage) = c.storage.get_key_value(name)?;
+        Some(Self {
+            method: &f.name,
+            field,
+            storage,
+            fallback: literal.to_string(),
+        })
+    }
+
+    fn read(&self, old: bool, keys: Vec<Term>) -> Term {
+        Term::Read {
+            old,
+            name: self.field.into(),
+            getter: Some(self.method.into()),
+            keys,
+            default: Some(Box::new(Term::Literal(self.fallback.clone()))),
+        }
+    }
 }
 
 impl Context<'_> {
@@ -550,56 +598,15 @@ impl Context<'_> {
         ))
     }
 
-    // Recognize a getter structurally, not by its name, and never run its TTL
-    // renewal during observation.
     fn getter(&self, at: usize, args: &[Expr], old: bool, name: &str) -> Result<(Sort, Term)> {
-        let bad = || {
+        let getter = Getter::find(self.contract, name).ok_or_else(|| {
             (
                 at,
                 format!("expected a public getter with a storage fallback, found {name}"),
             )
-        };
-        let f = self
-            .contract
-            .functions
-            .iter()
-            .find(|f| f.public && f.name == name)
-            .ok_or_else(bad)?;
-        let body = without_renewal(f);
-        let result = single_return(&body).ok_or_else(bad)?;
-        let [target, fallback] = result.args.as_slice() else {
-            return Err(bad());
-        };
-        if result.kind != Kind::Default
-            || !matches!(target.kind, Kind::Read { .. })
-            || f.params.len() != args.len()
-            || target.args.len() != f.params.len()
-            || !target
-                .args
-                .iter()
-                .enumerate()
-                .all(|(i, k)| k.kind == Kind::Local(LocalId(i)) && k.args.is_empty())
-        {
-            return Err(bad());
-        }
-        let Kind::Literal(literal) = &fallback.kind else {
-            return Err(bad());
-        };
-        if !matches!(literal, Literal::Bool(_)) && literal.sign().is_none_or(|s| s.is_lt()) {
-            return Err(bad());
-        }
-        let (field, slot) = target.storage();
-        let keys = self.storage_keys(at, old, field, args)?;
-        Ok((
-            sort(&slot.ty, at)?,
-            Term::Read {
-                old,
-                name: field.into(),
-                getter: Some(name.into()),
-                keys,
-                default: Some(Box::new(Term::Literal(literal.to_string()))),
-            },
-        ))
+        })?;
+        let keys = self.storage_keys(at, old, getter.field, args)?;
+        Ok((sort(&getter.storage.ty, at)?, getter.read(old, keys)))
     }
 
     fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
@@ -777,41 +784,32 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     else {
         return;
     };
-    let [(from, ty), _, (_, amount)] = transfer.params.as_slice() else {
+    let [(from, Type::Address), _, (_, Type::I128)] = transfer.params.as_slice() else {
         return;
     };
-    if *ty != Type::Address
-        || *amount != Type::I128
-        || !c
-            .functions
-            .iter()
-            .any(|f| f.name == "total_supply" && f.output == Type::I128)
-    {
-        return;
-    }
-    let ctx = Context {
-        aliases: None,
-        contract: c,
-        method: Some(transfer),
-        pre_state: None,
+    let getter = |name, indices: &[Type]| {
+        Getter::find(c, name).filter(|g| {
+            g.storage.class != StorageClass::Temporary
+                && g.storage.ty == Type::I128
+                && g.storage.indices == indices
+        })
     };
-    let getter = Expr::new(
-        transfer.at,
-        ExprKind::Call {
-            name: "total_supply".into(),
-            scope: CallScope::Local,
-            args: vec![],
-        },
-    );
-    let supply = |old| ctx.expect(&getter, old, Sort::Int).ok().map(Box::new);
-    let (Some(before), Some(after), Some(now)) = (supply(true), supply(false), supply(false))
-    else {
+    let Some(supply) = getter("total_supply", &[]) else {
         return;
     };
-    checked.fungible = true;
+    let before = Box::new(supply.read(true, vec![]));
+    let after = Box::new(supply.read(false, vec![]));
+    checked.fungible = Some(Fungible {
+        supply: after.clone(),
+        old_supply: before.clone(),
+    });
     checked.invariants.push((
         ClaimOrigin::Fungible,
-        Term::Binary(BinaryOp::Ge, now, Box::new(Term::Literal("0".into()))),
+        Term::Binary(
+            BinaryOp::Ge,
+            after.clone(),
+            Box::new(Term::Literal("0".into())),
+        ),
     ));
     checked
         .methods
@@ -837,52 +835,33 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     else {
         return;
     };
-    let [(to, recipient_ty), (amount, amount_ty)] = mint.params.as_slice() else {
+    let [(to, Type::Address), (amount, Type::I128)] = mint.params.as_slice() else {
         return;
     };
-    if *recipient_ty != Type::Address
-        || *amount_ty != Type::I128
-        || !c.functions.iter().any(|f| {
-            f.name == "balance"
-                && f.output == Type::I128
-                && matches!(f.params.as_slice(), [(_, t)] if *t == Type::Address)
-        })
-    {
+    let Some(balance) = getter("balance", &[Type::Address]) else {
         return;
-    }
-    let ctx = Context {
-        aliases: None,
-        contract: c,
-        method: Some(mint),
-        pre_state: None,
     };
-    let balance = Expr::new(
-        mint.at,
-        ExprKind::Call {
-            name: "balance".into(),
-            scope: CallScope::Local,
-            args: vec![Expr::new(mint.at, ExprKind::Ident(to.clone()))],
-        },
-    );
-    let credit = |view: &Expr| {
-        let before = ctx.expect(view, true, Sort::Int).ok()?;
-        let after = ctx.expect(view, false, Sort::Int).ok()?;
+    // Use the resolved ABI parameter even if its name is reserved in specs.
+    let credit = |view: &Getter, keys: Vec<Term>| {
         let sum = Term::Binary(
             BinaryOp::Add,
-            Box::new(before),
+            Box::new(view.read(true, keys.clone())),
             Box::new(Term::Param(amount.clone())),
         );
-        Some(Term::Binary(BinaryOp::Eq, Box::new(after), Box::new(sum)))
-    };
-    if let (Some(balance), Some(supply)) = (credit(&balance), credit(&getter)) {
-        checked.methods.insert(
-            "mint".into(),
-            vec![
-                (ClaimOrigin::Fungible, balance),
-                (ClaimOrigin::Fungible, supply),
-            ],
+        let equal = Term::Binary(
+            BinaryOp::Eq,
+            Box::new(view.read(false, keys)),
+            Box::new(sum),
         );
-    }
+        (ClaimOrigin::Fungible, equal)
+    };
+    checked.methods.insert(
+        "mint".into(),
+        vec![
+            credit(&balance, vec![Term::Param(to.clone())]),
+            credit(&supply, vec![]),
+        ],
+    );
 }
 
 pub fn check(c: &Contract) -> Result<Checked> {

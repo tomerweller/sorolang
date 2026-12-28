@@ -1860,13 +1860,7 @@ fn guards_and_upgrade_authority_are_checked_independently() {
     // An upgrade contract missing owner authorization must fail when checked
     // against an explicit upgrade authorization requirement.
     let upgrade = include_str!("../examples/soroban-examples/upgrade/old_contract.soro");
-    let bad = upgrade
-        .replace("auth admin", "")
-        .trim_end()
-        .strip_suffix('}')
-        .unwrap()
-        .to_owned()
-        + "\n    spec { upgrade(new_wasm_hash) { ensures authorized(old(owner)) } }\n}\n";
+    let bad = upgrade.replace("auth admin", "");
     let out = verify(&bad);
     assert!(
         !out.status.success()

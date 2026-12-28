@@ -52,6 +52,74 @@ fn guarantees_keep_nested_signatures_typed_until_rendering() {
 }
 
 #[test]
+fn appointing_an_admin_need_not_transfer_ownership() {
+    let src = r#"contract Admins {
+        instance owner: Address
+        persistent admins[who: Address]: bool key ['Admin', who]
+        init(first: Address) { write owner = first }
+        pub view fn current_owner() -> Address { return read owner else trap }
+        pub fn set_admin(who: Address) {
+            auth (read owner else trap)
+            write admins[who] = true
+        }
+    }
+    test "appoint" {
+        init(address(1))
+        mock auth
+        set_admin(address(2))
+        assert admins[address(2)] == true
+        assert current_owner() == address(1)
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+    let lock = soro::Source::new(src, Path::new("."))
+        .guarantees()
+        .unwrap()
+        .render_lock();
+    assert!(lock.contains("ensures unchanged(owner)"), "{lock}");
+    assert!(!lock.contains("ensures owner == who"), "{lock}");
+}
+
+#[test]
+fn an_idempotent_pause_can_declare_a_stricter_policy() {
+    let src = r#"contract Switch {
+        instance stopped: bool
+        pub view fn paused() -> bool { return read stopped ?? false }
+        pub fn pause() { write stopped = true }
+    }
+    test "repeat" {
+        pause()
+        pause()
+        assert paused()
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+    let strict = src.replace(
+        "pub fn pause()",
+        "spec { pause() { ensures !old(paused()) } } pub fn pause()",
+    );
+    let err = soro::run_tests(&strict).unwrap_err();
+    assert!(err.contains("violated ensures !old(paused())"), "{err}");
+}
+
+#[test]
+fn upgrade_inference_requires_a_direct_hash_parameter() {
+    let src = "contract Replace {
+        pub fn install(version: u32, hash: Bytes32) { upgrade hash }
+        pub fn choose(first: Bytes32, other: Bytes32, use_first: bool) {
+            upgrade if use_first { first } else { other }
+        }
+        pub fn echo(hash: Bytes32) -> Bytes32 { return hash }
+    }";
+    let guarantees = soro::Source::new(src, Path::new(".")).guarantees().unwrap();
+    let install = &guarantees.methods["install"];
+    assert!(!install.partial);
+    assert!(install.claims.iter().any(|c| c.text == "upgraded_to(hash)"));
+    for name in ["choose", "echo"] {
+        let method = &guarantees.methods[name];
+        assert!(method.partial && method.claims.is_empty(), "{method:?}");
+    }
+}
+
+#[test]
 fn specifications_are_erased() {
     for text in [
         TALLIES,
@@ -145,6 +213,12 @@ fn mint_obligations_follow_the_public_api_not_the_credited_amount() {
     );
     let extra = plain.replace("token.issue(to, amount)", "token.issue(to, amount + 1i128)");
     assert_eq!(mint_claims(&extra), expected);
+    let renamed = plain
+        .replace("fn mint(to:", "fn mint(result:")
+        .replace("token.issue(to, amount)", "token.issue(result, amount)");
+    let renamed = mint_claims(&renamed);
+    assert_eq!(renamed.len(), expected.len());
+    assert!(renamed.iter().any(|c| c.contains("balance(args.result)")));
     let combined = mint_claims(token);
     assert!(
         combined

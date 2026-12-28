@@ -1,4 +1,4 @@
-//! Backend-independent contract guarantees: authored specs, standard profiles,
+//! Backend-independent contract guarantees: authored specs, the Fungible profile,
 //! module policies, and bounded straight-line symbolic inference.
 mod infer;
 mod lock;
@@ -16,7 +16,7 @@ use crate::{
 };
 use infer::{Summary, summarize};
 use lock::dependencies;
-use profiles::{extract_policies, profile_claims};
+use profiles::{extract_policies, fungible_claims};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -220,7 +220,6 @@ pub enum ClaimKind {
     },
     Authorized {
         principal: Term,
-        optional: bool,
         scoped: Option<Vec<(Type, Term)>>,
     },
     Unchanged {
@@ -236,17 +235,16 @@ pub enum ClaimKind {
         payload: bool,
     },
     ExternalCallsZero,
-    Upgrade,
+    Upgrade(usize),
     Allowance(String),
 }
 
-/// Distinguish a permission from the stronger request or ordering condition.
+/// Native clauses run with the source spec. Ordering requires static review.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[doc(hidden)]
 pub enum ClaimFacet {
     Whole,
     Native,
-    Principal,
     BeforeUpgrade,
 }
 
@@ -353,12 +351,12 @@ impl Claim {
     }
 
     // A write also requires the exact declared wire type on the host.
-    fn store(field: String, keys: Vec<Term>, value: Term, origin: ClaimOrigin) -> Self {
+    fn store(field: String, keys: Vec<Term>, value: Term) -> Self {
         let target = lock::storage_path(&field, &keys);
         Self {
             text: format!("{target} == {}", requirement(&value, true)),
             kind: ClaimKind::Store { field, keys, value },
-            origin,
+            origin: ClaimOrigin::Inferred,
             facet: ClaimFacet::Whole,
         }
     }
@@ -373,7 +371,7 @@ impl Claim {
             | SingleEventTopics(_)
             | TokenEvent { .. }
             | ExternalCallsZero
-            | Upgrade
+            | Upgrade(_)
             | Allowance(_) => Channel::Runtime,
             Predicate(_) | Fits { .. } | Store { .. } | Unchanged { .. } => Channel::Formal,
         }
@@ -442,7 +440,6 @@ impl Guarantees {
 pub fn extract(ir: &Typed) -> Guarantees {
     let c = &ir.contract;
     let policies = extract_policies(c);
-    let mut checked = c.spec.is_some() || ir.spec.fungible;
 
     let mut invariants = vec![];
     for (origin, term) in &ir.spec.invariants {
@@ -528,9 +525,7 @@ pub fn extract(ir: &Typed) -> Guarantees {
     let invariants = unique;
     let mut methods = BTreeMap::new();
     for (f, summary) in entries {
-        let profile = profile_claims(ir, f);
-        checked |= profile.is_some();
-        let mut claims = profile.unwrap_or_default();
+        let mut claims = fungible_claims(ir, f).unwrap_or_default();
         let post = ir.spec.methods.get(&f.name);
         if let Some(terms) = post {
             for (origin, term) in terms {
@@ -553,20 +548,6 @@ pub fn extract(ir: &Typed) -> Guarantees {
         let partial = summary.is_none();
         if let Some(summary) = summary {
             claims.extend(summary.claims);
-        }
-        // Permission and exact invocation are independent evidence facets.
-        // Reuse an existing principal obligation when one is already present.
-        for i in 0..claims.len() {
-            let claim = &claims[i];
-            if let ClaimKind::Authorized {
-                principal,
-                optional,
-                scoped: None,
-            } = &claim.kind
-            {
-                let term = Term::Authorized(Box::new(principal.clone()), *optional);
-                claims.push(Claim::predicate(term, claim.origin, ClaimFacet::Principal));
-            }
         }
         let mut unique: Vec<Claim> = vec![];
         for claim in claims {
@@ -604,11 +585,12 @@ pub fn extract(ir: &Typed) -> Guarantees {
         );
     }
 
+    let fungible = ir.spec.fungible.is_some();
     Guarantees {
         contract: c.name.clone(),
-        checked,
+        checked: c.spec.is_some() || fungible,
         rules: ir.spec.rules.clone(),
-        fungible: ir.spec.fungible,
+        fungible,
         dependencies: dependencies(&ir.contract),
         policies,
         invariants,

@@ -7,7 +7,7 @@ description: Verify compiled Soro WebAssembly contracts with Certora Prover and 
 
 When `increment` succeeds, does it require permission for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) records both properties under the host model. Two related requirements need host tests: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
 
-Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
+Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, the Fungible profile and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
 ## 1. Choose the property
 
@@ -74,6 +74,8 @@ Every compiled method rule is paired with a reachability witness (`assert(0)` af
 
 ## Write explicit specifications
 
+Use a specification to require a particular ownership, pause or upgrade policy. For example, a method called `pause` can succeed twice. Add `ensures !old(paused())` to require a transition from the unpaused state on every successful call.
+
 Add a `spec { ... }` block directly inside any `.soro` contract to state invariants and method postconditions:
 
 ```soro
@@ -119,7 +121,7 @@ To choose the next call from an earlier result, end the rule with `if … { … 
 
 ## A larger example: pausable tokens
 
-`PausableToken` composes `OzFungible` with pause and mint policies. To reproduce its checked-in lock, use the same `i128` bounds as CI:
+`PausableToken` composes `OzFungible` with pause and mint policies. Exporting the `SEP41` group with a constructor, a compatible transfer method and an observable `total_supply()` getter activates the Fungible profile. The contract states its pause and unpause transitions explicitly. To reproduce its checked-in lock, use the same `i128` bounds as CI:
 
 ```sh
 soro verify examples/openzeppelin/fungible_pausable/fungible_pausable.soro --bounded-i128

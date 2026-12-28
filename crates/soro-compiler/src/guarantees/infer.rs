@@ -16,6 +16,7 @@ pub(super) struct Summary {
     events: usize,
     event_topics: Vec<String>,
     external: bool,
+    upgrade: Option<String>,
     pub(super) monotone: bool,
 }
 
@@ -118,7 +119,9 @@ impl Summary {
         self.budget = self.budget.checked_sub(1)?;
         let args = &e.args;
         let term = match e.kind {
-            Kind::Local(id) => env.get(id.0)?.clone(),
+            // A WASM hash can identify an upgrade target, but byte objects
+            // are outside the scalar specification language.
+            Kind::Local(id) if e.ty != Type::Fixed(32) => env.get(id.0)?.clone(),
             Kind::Literal(ref lit) if e.ty == Type::Bool || e.ty.is_integer() => {
                 Term::Literal(lit.to_string())
             }
@@ -211,7 +214,6 @@ impl Summary {
                 }
                 Auth { principal, scope } => {
                     let principal = self.expr(c, &env, principal)?;
-                    let optional = matches!(principal, Term::Read { default: None, .. });
                     let (label, scoped) = if let Some(args) = scope {
                         let mut terms = vec![];
                         for e in args {
@@ -228,11 +230,16 @@ impl Summary {
                     self.add(
                         format!("authorized({}) for {label}", requirement(&principal, false)),
                         ClaimKind::Authorized {
-                            principal,
-                            optional,
+                            principal: principal.clone(),
                             scoped,
                         },
                     );
+                    // A full request also implies permission for the principal.
+                    // The proof model doesn't support custom argument scopes.
+                    if scope.is_none() {
+                        let optional = matches!(principal, Term::Read { default: None, .. });
+                        self.predicate(Term::Authorized(Box::new(principal), optional));
+                    }
                     self.auth_count += 1;
                 }
                 Write {
@@ -247,12 +254,8 @@ impl Summary {
                     }
                     let field = &target.name;
                     self.write = Some(self.claims.len());
-                    self.claims.push(Claim::store(
-                        field.clone(),
-                        keys.clone(),
-                        value,
-                        ClaimOrigin::Inferred,
-                    ));
+                    self.claims
+                        .push(Claim::store(field.clone(), keys.clone(), value));
                     if let [k] = keys.as_slice() {
                         self.add(
                             format!(
@@ -276,6 +279,17 @@ impl Summary {
                     }
                 }
                 Extend { target: None, .. } if stmt.expressions().all(Expr::is_atom) => {}
+                Do(value) if value.kind == Kind::Builtin(B::Upgrade) => {
+                    let Kind::Local(id) = value.args[0].kind else {
+                        return None;
+                    };
+                    let Term::Param(hash) = env.get(id.0)? else {
+                        return None;
+                    };
+                    if self.upgrade.replace(hash.clone()).is_some() {
+                        return None;
+                    }
+                }
                 Do(value) | Discard(value) if matches!(value.kind, Kind::LocalCall(_)) => {
                     self.expr(c, &env, value)?;
                 }
@@ -294,7 +308,7 @@ impl Summary {
 pub(super) fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
     let mut env = Vec::new();
     for (p, t) in &f.params {
-        if !t.is_integer() && !matches!(t, Type::Address | Type::Bool) {
+        if !t.is_integer() && !matches!(t, Type::Address | Type::Bool | Type::Fixed(32)) {
             return None;
         }
         env.push(Term::Param(p.clone()));
@@ -304,18 +318,31 @@ pub(super) fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
         ..Default::default()
     };
     let result = summary.body(c, f, env)?;
+    if let Some(hash) = summary.upgrade.take() {
+        let index = f.params.iter().position(|(p, _)| p == &hash)?;
+        summary.add(format!("upgraded_to({hash})"), ClaimKind::Upgrade(index));
+        // The recorded request and the prover's permission check cannot
+        // establish ordering. Keep that as a separate review requirement.
+        if summary.auth_count == 1
+            && let Some(auth) = summary
+                .claims
+                .iter()
+                .find(|c| matches!(c.kind, ClaimKind::Authorized { scoped: None, .. }))
+        {
+            summary.claims.push(Claim {
+                text: format!("{} before upgrade", auth.text),
+                facet: ClaimFacet::BeforeUpgrade,
+                ..auth.clone()
+            });
+        }
+    }
     if let Some(i) = summary.write {
         let ClaimKind::Store { field, keys, value } = &summary.claims[i].kind else {
             unreachable!()
         };
         let growth = increments(f, field, keys, value);
         if f.output != Type::Void && value == &result {
-            summary.claims[i] = Claim::store(
-                field.clone(),
-                keys.clone(),
-                Term::Result,
-                ClaimOrigin::Inferred,
-            );
+            summary.claims[i] = Claim::store(field.clone(), keys.clone(), Term::Result);
         }
         summary.monotone = !growth.is_empty();
         for term in growth {

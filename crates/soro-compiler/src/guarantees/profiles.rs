@@ -1,10 +1,9 @@
-//! Policy extraction and standard profile matching (Ownable, Upgradeable,
-//! Pausable, and Fungible/SEP-41).
+//! Module policies and the Fungible/SEP-41 profile.
 use super::{Claim, ClaimFacet, ClaimKind, ClaimOrigin, PolicyGuarantee};
 use crate::{
-    ir::{Contract, Failure, Func, Kind, Literal, Type, Typed},
+    ir::{Contract, Failure, Func, Type, Typed},
     spec::Term,
-    syntax::{BinaryOp, StorageClass, StorageKey, single_return},
+    syntax::{BinaryOp, StorageClass, StorageKey},
 };
 
 pub(super) fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
@@ -35,7 +34,8 @@ pub(super) fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
     out
 }
 
-pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
+pub(super) fn fungible_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
+    let profile = ir.spec.fungible.as_ref()?;
     if f.output != Type::Void {
         return None;
     }
@@ -43,106 +43,7 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
     let mut claims = vec![];
     let types = f.params.iter().map(|(_, t)| t).collect::<Vec<_>>();
     let arg = |i: usize| f.params[i].0.as_str();
-    let authority = || {
-        let mut candidates = c.storage.iter().filter(|(n, s)| {
-            matches!(n.as_str(), "admin" | "owner" | "next_owner")
-                && s.ty == Type::Address
-                && s.class != StorageClass::Temporary
-                && s.indices.is_empty()
-        });
-        let (n, _) = candidates.next()?;
-        candidates.next().is_none().then_some(n)
-    };
     match (f.name.as_str(), types.as_slice()) {
-        ("set_admin" | "set_owner", [Type::Address]) | ("upgrade", [Type::Fixed(32)]) => {
-            let owner = authority()?;
-            let upgrade = f.name == "upgrade";
-            let origin = if upgrade {
-                ClaimOrigin::Upgradeable
-            } else {
-                ClaimOrigin::Ownable
-            };
-            let principal = Term::Read {
-                old: true,
-                name: owner.clone(),
-                getter: None,
-                keys: vec![],
-                default: None,
-            };
-            if upgrade {
-                claims.push(Claim {
-                    text: format!("authorized(old({owner})) for invocation before upgrade"),
-                    origin,
-                    kind: ClaimKind::Authorized {
-                        principal,
-                        optional: true,
-                        scoped: None,
-                    },
-                    facet: ClaimFacet::BeforeUpgrade,
-                });
-                claims.push(Claim {
-                    text: format!("upgraded_to({})", arg(0)),
-                    origin,
-                    kind: ClaimKind::Upgrade,
-                    facet: ClaimFacet::Whole,
-                });
-            } else {
-                claims.push(Claim {
-                    text: format!("authorized(old({owner})) for invocation"),
-                    origin,
-                    kind: ClaimKind::Authorized {
-                        principal: principal.clone(),
-                        optional: true,
-                        scoped: None,
-                    },
-                    facet: ClaimFacet::Whole,
-                });
-                claims.push(Claim::store(
-                    owner.clone(),
-                    vec![],
-                    Term::Param(arg(0).into()),
-                    origin,
-                ));
-            }
-        }
-        ("pause" | "unpause", [] | [Type::Address]) => {
-            let getter = c.functions.iter().find(|g| {
-                g.public && g.name == "paused" && g.params.is_empty() && g.output == Type::Bool
-            })?;
-            let result = single_return(&getter.body)?;
-            if result.kind != Kind::Default {
-                return None;
-            }
-            let read = &result.args;
-            let (n, storage) = read[0].storage();
-            if !storage.indices.is_empty()
-                || storage.class == StorageClass::Temporary
-                || read[1].kind != Kind::Literal(Literal::Bool(false))
-            {
-                return None;
-            }
-            let next = f.name == "pause";
-            for old in [true, false] {
-                let expected = next != old;
-                let pred = Term::Binary(
-                    BinaryOp::Eq,
-                    Box::new(Term::Read {
-                        old,
-                        name: n.into(),
-                        getter: Some("paused".into()),
-                        keys: vec![],
-                        default: Some(Box::new(Term::Literal("false".into()))),
-                    }),
-                    Box::new(Term::Literal(expected.to_string())),
-                );
-                claims.push(Claim::predicate(
-                    pred,
-                    ClaimOrigin::Pausable,
-                    ClaimFacet::Whole,
-                ));
-            }
-        }
-        _ if !ir.spec.fungible => return None,
         ("transfer_from", [Type::Address, Type::Address, Type::Address, Type::I128])
         | ("burn_from", [Type::Address, Type::Address, Type::I128])
         | ("burn", [Type::Address, Type::I128])
@@ -155,139 +56,131 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
                 Type::I128,
             ],
         )
-        | ("mint", [Type::Address, Type::I128]) => {
-            let method = f.name.as_str();
-            let delegated = method.ends_with("_from");
-            let burn = method.starts_with("burn");
-            let i = if method == "approve" {
-                2
-            } else {
-                types.len() - 1
-            };
-            if !matches!(method, "transfer" | "mint") {
-                let auth_term = Term::Authorized(Box::new(Term::Param(arg(0).into())), false);
-                claims.push(Claim::predicate(
-                    auth_term,
-                    ClaimOrigin::Fungible,
-                    ClaimFacet::Whole,
-                ));
-            }
-            let nonneg = Term::Binary(
-                BinaryOp::Ge,
-                Box::new(Term::Param(arg(i).into())),
-                Box::new(Term::Literal("0".into())),
-            );
-            claims.push(Claim::predicate(
-                nonneg,
-                ClaimOrigin::Fungible,
-                ClaimFacet::Whole,
-            ));
-            if burn || delegated {
-                let Term::Binary(_, supply, _) = &ir.spec.invariants[0].1 else {
-                    return None;
-                };
-                let mut old = supply.clone();
-                if let Term::Read { old: flag, .. } = old.as_mut() {
-                    *flag = true;
-                }
-                if burn {
-                    old = Box::new(Term::Binary(
-                        BinaryOp::Sub,
-                        old,
-                        Box::new(Term::Param(arg(i).into())),
-                    ));
-                }
-                let pred = Term::Binary(BinaryOp::Eq, supply.clone(), old);
-                claims.push(Claim::predicate(
-                    pred,
-                    ClaimOrigin::Fungible,
-                    ClaimFacet::Whole,
-                ));
-            }
-            let action = method.trim_end_matches("_from");
-            let start = usize::from(delegated);
-            let mut labels = vec![format!("'{action}'")];
-            for (j, t) in types.iter().enumerate().take(i).skip(start) {
-                labels.push(if **t == Type::MuxedAddress {
-                    format!("address({})", arg(j))
-                } else {
-                    arg(j).into()
-                });
-            }
-            let payload_label = match method {
-                "mint" | "burn" | "burn_from" if schema(c, "Amount", &[("amount", Type::I128)]) => {
-                    Some(format!("Amount({})", arg(i)))
-                }
-                "approve"
-                    if schema(
-                        c,
-                        "AllowanceData",
-                        &[("amount", Type::I128), ("live_until_ledger", Type::U32)],
-                    ) =>
-                {
-                    Some(format!("AllowanceData({}, {})", arg(i), arg(3)))
-                }
-                "transfer"
-                    if *types[1] == Type::MuxedAddress
-                        && schema(
-                            c,
-                            "Payment",
-                            &[
-                                ("amount", Type::I128),
-                                ("to_muxed_id", Type::U64.optional()),
-                            ],
-                        )
-                        && schema(c, "Amount", &[("amount", Type::I128)]) =>
-                {
-                    Some(format!("payment({}, muxed_id({}))", arg(i), arg(1)))
-                }
-                "transfer_from" if schema(c, "Amount", &[("amount", Type::I128)]) => {
-                    Some(arg(i).into())
-                }
-                _ => None,
-            };
-            let payload = payload_label.is_some();
-            let text = if let Some(label) = payload_label {
-                format!("single_event([{}], {label})", labels.join(", "))
-            } else {
-                format!("single_event_topics({})", labels.join(", "))
-            };
-            claims.push(Claim {
-                text,
-                origin: ClaimOrigin::Fungible,
-                kind: ClaimKind::TokenEvent {
-                    start,
-                    amount_index: i,
-                    payload,
-                },
-                facet: ClaimFacet::Whole,
-            });
-            if delegated && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
-                s.class == StorageClass::Temporary
-                    && matches!(&s.key, StorageKey::Tagged(tag) if tag == "Allowance")
-                    && matches!(s.indices.as_slice(), [Type::Named(key)] if key == "AllowanceKey")
-                    && s.ty.name() == Some("AllowanceData")
-            })
-                && schema(
-                    c,
-                    "AllowanceKey",
-                    &[("owner", Type::Address), ("spender", Type::Address)],
-                )
-                && schema(
-                    c,
-                    "AllowanceData",
-                    &[("amount", Type::I128), ("live_until_ledger", Type::U32)],
-                )
-            {
-                claims.push(Claim {
-                    text: format!("spends_live_allowance({}, {}, {})", arg(1), arg(0), arg(i)),
-                    origin: ClaimOrigin::Fungible,
-                    kind: ClaimKind::Allowance(field.clone()),
-                    facet: ClaimFacet::Whole,
-                });
-            }
-        }
+        | ("mint", [Type::Address, Type::I128]) => {}
         _ => return None,
+    }
+    let method = f.name.as_str();
+    let delegated = method.ends_with("_from");
+    let burn = method.starts_with("burn");
+    let i = if method == "approve" {
+        2
+    } else {
+        types.len() - 1
+    };
+    if !matches!(method, "transfer" | "mint") {
+        let auth_term = Term::Authorized(Box::new(Term::Param(arg(0).into())), false);
+        claims.push(Claim::predicate(
+            auth_term,
+            ClaimOrigin::Fungible,
+            ClaimFacet::Whole,
+        ));
+    }
+    let nonneg = Term::Binary(
+        BinaryOp::Ge,
+        Box::new(Term::Param(arg(i).into())),
+        Box::new(Term::Literal("0".into())),
+    );
+    claims.push(Claim::predicate(
+        nonneg,
+        ClaimOrigin::Fungible,
+        ClaimFacet::Whole,
+    ));
+    if burn || delegated {
+        let mut old = profile.old_supply.clone();
+        if burn {
+            old = Box::new(Term::Binary(
+                BinaryOp::Sub,
+                old,
+                Box::new(Term::Param(arg(i).into())),
+            ));
+        }
+        let pred = Term::Binary(BinaryOp::Eq, profile.supply.clone(), old);
+        claims.push(Claim::predicate(
+            pred,
+            ClaimOrigin::Fungible,
+            ClaimFacet::Whole,
+        ));
+    }
+    let action = method.trim_end_matches("_from");
+    let start = usize::from(delegated);
+    let mut labels = vec![format!("'{action}'")];
+    for (j, t) in types.iter().enumerate().take(i).skip(start) {
+        labels.push(if **t == Type::MuxedAddress {
+            format!("address({})", arg(j))
+        } else {
+            arg(j).into()
+        });
+    }
+    let payload_label = match method {
+        "mint" | "burn" | "burn_from" if schema(c, "Amount", &[("amount", Type::I128)]) => {
+            Some(format!("Amount({})", arg(i)))
+        }
+        "approve"
+            if schema(
+                c,
+                "AllowanceData",
+                &[("amount", Type::I128), ("live_until_ledger", Type::U32)],
+            ) =>
+        {
+            Some(format!("AllowanceData({}, {})", arg(i), arg(3)))
+        }
+        "transfer"
+            if *types[1] == Type::MuxedAddress
+                && schema(
+                    c,
+                    "Payment",
+                    &[
+                        ("amount", Type::I128),
+                        ("to_muxed_id", Type::U64.optional()),
+                    ],
+                )
+                && schema(c, "Amount", &[("amount", Type::I128)]) =>
+        {
+            Some(format!("payment({}, muxed_id({}))", arg(i), arg(1)))
+        }
+        "transfer_from" if schema(c, "Amount", &[("amount", Type::I128)]) => Some(arg(i).into()),
+        _ => None,
+    };
+    let payload = payload_label.is_some();
+    let text = if let Some(label) = payload_label {
+        format!("single_event([{}], {label})", labels.join(", "))
+    } else {
+        format!("single_event_topics({})", labels.join(", "))
+    };
+    claims.push(Claim {
+        text,
+        origin: ClaimOrigin::Fungible,
+        kind: ClaimKind::TokenEvent {
+            start,
+            amount_index: i,
+            payload,
+        },
+        facet: ClaimFacet::Whole,
+    });
+    if delegated
+        && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
+            s.class == StorageClass::Temporary
+                && matches!(&s.key, StorageKey::Tagged(tag) if tag == "Allowance")
+                && matches!(s.indices.as_slice(), [Type::Named(key)] if key == "AllowanceKey")
+                && s.ty.name() == Some("AllowanceData")
+        })
+        && schema(
+            c,
+            "AllowanceKey",
+            &[("owner", Type::Address), ("spender", Type::Address)],
+        )
+        && schema(
+            c,
+            "AllowanceData",
+            &[("amount", Type::I128), ("live_until_ledger", Type::U32)],
+        )
+    {
+        claims.push(Claim {
+            text: format!("spends_live_allowance({}, {}, {})", arg(1), arg(0), arg(i)),
+            origin: ClaimOrigin::Fungible,
+            kind: ClaimKind::Allowance(field.clone()),
+            facet: ClaimFacet::Whole,
+        });
     }
     Some(claims)
 }

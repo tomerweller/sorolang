@@ -44,7 +44,7 @@ two modules. The report shows the effects of the functions after expansion.
    [built-ins](../crates/soro-compiler/src/backend/builtins.rs) lower operations and host calls.
 5. [Guarantee extraction](../crates/soro-compiler/src/guarantees/) uses
    the checked IR: explicit [specifications](../crates/soro-compiler/src/spec.rs), module policy guards,
-   standard profiles and bounded symbolic inference. The results feed the
+   the Fungible profile and bounded symbolic inference. The results feed the
    [lock renderer](../crates/soro-compiler/src/guarantees/lock.rs) and
    [host observers](test_runner/verification/observe.rs).
 6. [Certora integration](../crates/soro-compiler/src/certora/mod.rs) attaches Certora Prover WASM verification rules and

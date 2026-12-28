@@ -80,8 +80,9 @@ guarantees PausableToken {
     }
 
     pause(caller: Address) {
-        ensures old(paused()) == false // Pausable
-        ensures paused() == true // Pausable
+        ensures old(paused()) == false // explicit
+        ensures paused() == true // explicit
+        ensures authorized(caller)
         ensures old(present(admin))
         ensures caller == old(admin)
         ensures !old(read_or(stopped, false))
@@ -90,7 +91,6 @@ guarantees PausableToken {
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
-        ensures authorized(caller)
     }
 
     paused() -> bool {
@@ -131,8 +131,9 @@ guarantees PausableToken {
     }
 
     unpause(caller: Address) {
-        ensures old(paused()) == true // Pausable
-        ensures paused() == false // Pausable
+        ensures old(paused()) == true // explicit
+        ensures paused() == false // explicit
+        ensures authorized(caller)
         ensures old(present(admin))
         ensures caller == old(admin)
         ensures old(read_or(stopped, false))
@@ -141,7 +142,6 @@ guarantees PausableToken {
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
-        ensures authorized(caller)
     }
 }
 requirements { // Evidence collected separately from proofs.
@@ -188,4 +188,4 @@ requirements { // Evidence collected separately from proofs.
     runtime unpause: ensures single_event_topics('unpaused') // inferred
     runtime unpause: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:7b76504436b15c93bf9cef9b045632b1ff271afb4a00de554783e32a5c0f2a58
+// obligations: sha256:0775a3bb339052302d516287d062372fc8ef616c7be02416a3f0398f54c4eed3

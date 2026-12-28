@@ -2009,11 +2009,44 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
 }
 
 #[test]
+fn upgrade_authority_follows_the_request_even_with_an_unrelated_owner() {
+    let src = r#"contract Example {
+        instance owner: Address
+        instance governor: Address
+        init(a: Address, b: Address) { write owner = a; write governor = b }
+        pub fn upgrade(hash: Bytes32) {
+            auth (read governor else trap)
+            upgrade hash
+        }
+    }
+    test "governor upgrades" {
+        init(address(1), address(2))
+        mock auth
+        let hash = env::wasm_hash("next.soro")
+        assert upgrade(hash) == unit
+        assert env::observed('upgrade') == hash
+    }"#;
+    let project = Project::new("governor-upgrade", src);
+    fs::write(project.0.join("next.soro"), ID).unwrap();
+    assert_eq!(
+        soro::run_test_file(&project.0.join("main.soro")).unwrap(),
+        1
+    );
+    let lock = soro::Source::new(src, &project.0)
+        .guarantees()
+        .unwrap()
+        .render_lock();
+    assert!(lock.contains("ensures authorized(old(governor))"), "{lock}");
+    assert!(lock.contains("ensures upgraded_to(hash)"), "{lock}");
+    assert!(!lock.contains("authorized(old(owner))"), "{lock}");
+}
+
+#[test]
 fn observations_include_the_upgrade_target_and_both_ledger_boundaries() {
     let project = Project::new(
         "observed-upgrade",
         r#"contract Example {
-        pub fn replace(hash: Bytes32) { upgrade hash }
+        pub fn replace(version: u32, hash: Bytes32) { upgrade hash }
     }
     test "upgrade" {
         let hash = env::wasm_hash("next.soro")
@@ -2021,7 +2054,7 @@ fn observations_include_the_upgrade_target_and_both_ledger_boundaries() {
         assert env::observed('upgrade') == unit
         let storage = env::observed('storage')
         let code = env::observed('code')
-        assert replace(hash) == unit
+        assert replace(2, hash) == unit
         assert env::observed('before') == storage
         assert env::observed('before_code') == code
         assert env::observed('upgrade') == hash

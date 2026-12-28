@@ -18,7 +18,7 @@ EXPECTED_COVERAGE = {
     "examples/soroban-examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
     "examples/swap/swap.soro": ("Swap", "checked", 4, 7),
     "examples/tallies/tallies.soro": ("Tallies", "checked", 8, 11),
-    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "checked", 6, 4),
+    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "checked", 6, 6),
 }
 # Pin the inventory separately from the proof counts. Every contract has
 # rollback, including contracts without any other runtime requirement.
@@ -30,7 +30,7 @@ EXPECTED_CHANNELS = {
     "SingleOffer": (6, 1, 0),
     "Swap": (7, 5, 0),
     "Tallies": (11, 9, 0),
-    "Old": (4, 8, 1),
+    "Old": (6, 12, 1),
 }
 # Contract: (SUCCESS including native satisfy, FAIL for deliberate reachability violations).
 EXPECTED_OUTCOMES = {

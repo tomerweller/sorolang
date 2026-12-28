@@ -1,4 +1,4 @@
-// Certora: 4/4 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
+// Certora: 6/6 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Old {
     // Soroban 30; Certora 8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
     standard Core_v1
@@ -8,8 +8,9 @@ guarantees Old {
     }
 
     upgrade(new_wasm_hash: Bytes32) {
-        partial // Inference did not cover the entire method.
-        ensures authorized(old(owner)) // Upgradeable
+        ensures authorized(old(owner)) // explicit
+        ensures old(present(owner))
+        ensures unchanged(owner)
     }
 
     version() -> u32 {
@@ -22,10 +23,14 @@ requirements { // Evidence collected separately from proofs.
     runtime __constructor: ensures auth_count() == 0 // inferred
     runtime __constructor: ensures event_count() == 0 // inferred
     runtime __constructor: ensures external_calls() == 0 // inferred
-    audit upgrade: ensures authorized(old(owner)) for invocation before upgrade // Upgradeable
-    runtime upgrade: ensures upgraded_to(new_wasm_hash) // Upgradeable
+    runtime upgrade: ensures authorized(old(owner)) for invocation // inferred
+    runtime upgrade: ensures upgraded_to(new_wasm_hash) // inferred
+    audit upgrade: ensures authorized(old(owner)) for invocation before upgrade // inferred
+    runtime upgrade: ensures auth_count() == 1 // inferred
+    runtime upgrade: ensures event_count() == 0 // inferred
+    runtime upgrade: ensures external_calls() == 0 // inferred
     runtime version: ensures auth_count() == 0 // inferred
     runtime version: ensures event_count() == 0 // inferred
     runtime version: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:e2b8b80a5a47b1f91a87d2b9177f829017e886677cd233426f58f1f118e7746c
+// obligations: sha256:738d8d71c751bb0324b67b9294cb6c80eac5d3eec031989e84ec59762bb3160d

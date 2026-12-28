@@ -35,7 +35,8 @@ substitute for a prover reachability check.
    backend-independent guarantee set from the type-checked contract IR:
    - Explicit [`spec { ... }` invariants, method `ensures` clauses and named rules](../crates/soro-compiler/src/spec.rs).
    - Module-boundary `policy` guards (`when pred() else Error`).
-   - Standard interface profiles (`Fungible`, `Ownable`, `Pausable`, `Upgradeable`).
+   - The `Fungible` profile for contracts that export the `SEP41` group,
+     declare a constructor and expose a compatible transfer and supply getter.
    - Bounded straight-line symbolic inference (storage updates, monotonicity,
      framing `unchanged`/`unchanged_except`, arithmetic bounds, single-principal
      authorization and inferred nonnegativity invariants).
@@ -274,6 +275,13 @@ interface adds missing host semantics or proves linked-contract settlement.
 
 Inference describes the implementation, including mistakes. Review `soro verify FILE --infer`,
 then commit `FILE.spec.lock` via `--lock` to lock reviewed behavior against drift.
+Method and storage names alone impose no ownership, pause or upgrade policy.
+For example, the [pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.soro)
+states both pause transitions in `spec`. The [upgrade example](../examples/soroban-examples/upgrade/old_contract.soro)
+requires permission from its previous owner. For a straight-line upgrade
+using a hash parameter, the host checks the resulting executable. Review
+the order of authorization and upgrade separately with `soro audit`.
+
 The digest includes storage names, key encodings, durability, index types and value
 types, so changing a physical key invalidates the lock even if a getter keeps its name.
 Implicit and explicit symbols with the same key after module expansion are equivalent.
