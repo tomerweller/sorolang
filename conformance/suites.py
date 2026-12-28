@@ -10,6 +10,7 @@ from paired import NATIVE, SUPPLEMENTAL, meter_env, read_runs, report
 from upstream import ROOT, STELLAR_MODULES
 
 
+@contextmanager
 def evidence_path(suite, filename=""):
     # Rust creates files exclusively. Keep the directory through validation
     # and artifact upload, even when another invocation starts in this checkout.
@@ -17,10 +18,15 @@ def evidence_path(suite, filename=""):
     root.mkdir(parents=True, exist_ok=True)
     path = Path(tempfile.mkdtemp(prefix=f"{suite}-", dir=root)) / filename
     print(f"{suite} evidence: {path}", flush=True)
-    if output := os.environ.get("GITHUB_OUTPUT"):
-        with open(output, "a") as file:
-            print(f"{suite}={path.relative_to(ROOT)}", file=file)
-    return path
+    try:
+        yield path
+    finally:
+        # A failed test can leave useful partial evidence. A failed build
+        # may never start the writer, so there is nothing for CI to upload.
+        if (output := os.environ.get("GITHUB_OUTPUT")) and (
+                path.is_file() if filename else any(p.is_file() for p in path.iterdir())):
+            with open(output, "a") as file:
+                print(f"{suite}={path.relative_to(ROOT)}", file=file)
 
 
 @contextmanager
@@ -62,20 +68,20 @@ def run_meter(path, selection=None, *, runner=None, cwd=None, test="paired_invoc
 
 
 def native_journal():
-    path = evidence_path("native", "native-costs.jsonl")
-    run_meter(path)
+    with evidence_path("native", "native-costs.jsonl") as path:
+        run_meter(path)
     return path
 
 
 def supplemental():
-    directory = evidence_path("supplemental")
     failures = []
-    for name, (case, label) in SUPPLEMENTAL.items():
-        path = directory / f"{name}.jsonl"
-        with attempt(failures, name):
-            run_meter(path, (case, label))
-            run, = read_runs(path, NATIVE, case, local=label)
-            report(run)
+    with evidence_path("supplemental") as directory:
+        for name, (case, label) in SUPPLEMENTAL.items():
+            path = directory / f"{name}.jsonl"
+            with attempt(failures, name):
+                run_meter(path, (case, label))
+                run, = read_runs(path, NATIVE, case, local=label)
+                report(run)
     if failures:
         raise BaseExceptionGroup("failed supplemental comparisons", failures)
 

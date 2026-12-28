@@ -150,9 +150,8 @@ def main():
         raise SystemExit("Run the pinned OpenZeppelin replay first")
     runner = (args.runner.resolve() if args.runner
               else cargo_executable("test", "-p", "soro-conformance", "--lib", "--no-run"))
-    evidence = evidence_path("checkpoints")
     failures = []
-    with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+    with evidence_path("checkpoints") as evidence, tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
         work = Path(directory)
         (work / "target").mkdir()
         (work / "target/reference").symlink_to(REFERENCE)

@@ -15,6 +15,25 @@ import suites
 
 
 class JournalIsolation(unittest.TestCase):
+    def test_only_existing_evidence_is_published_on_failure(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        output = root / "outputs"
+        self.enterContext(patch("suites.ROOT", root))
+        self.enterContext(patch.dict(os.environ, GITHUB_OUTPUT=str(output)))
+        with patch("suites.subprocess.run", side_effect=subprocess.CalledProcessError(1, "cargo")), \
+                self.assertRaises(subprocess.CalledProcessError):
+            suites.native_journal()
+        with self.assertRaises(SystemExit), suites.evidence_path("pagebook"):
+            raise SystemExit(1)
+        self.assertFalse(output.exists())
+        expected = []
+        for name, filename in (("native", "costs.jsonl"), ("pagebook", "")):
+            with self.assertRaises(KeyboardInterrupt), suites.evidence_path(name, filename) as path:
+                (path if filename else path / "partial.log").write_text("partial")
+                expected.append(f"{name}={path.relative_to(root)}")
+                raise KeyboardInterrupt
+        self.assertEqual(output.read_text().splitlines(), expected)
+
     @patch("suites.subprocess.run")
     def test_passed_tests_exclude_captured_output_in_every_binary(self, cargo):
         output = ("running 1 test\ntest first ... ok\n\nsuccesses:\ntest fake ... ok\n"
@@ -118,7 +137,7 @@ class JournalIsolation(unittest.TestCase):
                 self.assertEqual(first, paths[0])
                 self.assertNotEqual(*paths)
                 self.assertEqual(output.read_text().splitlines(),
-                                 [f"{suite}={path.relative_to(root)}" for path in paths])
+                                 [f"{suite}={path.relative_to(root)}" for path in reversed(paths)])
 
 
 class SourceAccounting(unittest.TestCase):

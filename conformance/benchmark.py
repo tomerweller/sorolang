@@ -12,9 +12,9 @@ from upstream import PINS
 
 
 def benchmark(suite, tests, *args, **env):
-    path = evidence_path(suite, f"{suite}-benchmark.jsonl")
-    run_tests(tests, "--test", *args, "--test-threads=1",
-              env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env))
+    with evidence_path(suite, f"{suite}-benchmark.jsonl") as path:
+        run_tests(tests, "--test", *args, "--test-threads=1",
+                  env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env))
     return path
 
 

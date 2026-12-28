@@ -248,8 +248,7 @@ def replay(work, evidence, rust, reference, soro, soro_sha256):
 
 
 if __name__ == "__main__":
-    evidence = evidence_path("pagebook")
-    with scratch("build-pagebook", TARGET) as tree:
+    with evidence_path("pagebook") as evidence, scratch("build-pagebook", TARGET) as tree:
         rust, reference, soro = prepare(tree)
         soro_sha256 = hashlib.sha256(soro.read_bytes()).hexdigest()
         with (evidence / "pagebook-local.log").open("x") as log:
