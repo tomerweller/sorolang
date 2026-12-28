@@ -1095,9 +1095,7 @@ fn parse_suite(
             .and_then(|n| profiles.get(n))
             .map(|fixture| &fixture.contract)
             .unwrap_or(&base);
-        for step in &mut test.checks {
-            native::resolve_test(step, schema)
-        }
+        native::resolve_test(test, schema);
     }
     Ok((base, profiles, tests))
 }

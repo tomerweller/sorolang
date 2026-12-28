@@ -815,6 +815,53 @@ fn test_record_length_is_a_field_but_map_length_counts_entries() {
 }
 
 #[test]
+fn test_indexing_obeys_local_scope_before_storage_context() {
+    let contract = r#"contract Ledger {
+        persistent balances[k: u64]: u32 key ['balance', k]
+        instance items: [u32]
+        pub fn snapshot() -> [u32: u32] { return [:] }
+    }"#;
+    let test = |body: &str| {
+        format!(
+            r#"{contract}
+        test "lookup" {{
+            init()
+            setup balances[0] = 42
+            {body}
+        }}"#
+        )
+    };
+    run_tests(&test(
+        r#"
+        let items = [7]
+        assert items[0] == 7
+        for i in 2 {
+            let balances = [balances[0], i]
+            assert balances[0] == 42 && balances[1] == i
+        }
+        assert balances[0] == 42
+        let balances = snapshot()
+        assert balances[0] == unit
+    "#,
+    ))
+    .unwrap();
+    for index in [
+        "for balances in 1 { assert balances[0] == 42 }",
+        "assert collect(1, balances, balances[0]) == [42]",
+    ] {
+        let error = run_tests(&test(index)).unwrap_err();
+        assert!(error.contains("invalid collection index"), "{error}");
+    }
+    let property = test("assert balances[0] == 42")
+        .replace("test \"lookup\"", "test \"lookup\" (balances: u32)");
+    assert!(
+        run_tests(&property)
+            .unwrap_err()
+            .contains("invalid collection index")
+    );
+}
+
+#[test]
 fn test_expressions_index_and_measure_like_contract_code() {
     let source = r#"contract Values {
         pub view fn noop() {}

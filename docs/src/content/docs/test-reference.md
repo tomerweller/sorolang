@@ -118,7 +118,7 @@ Inspect authorization and event results immediately after the call of interest. 
 
 ## Storage and ledger
 
-Use a declared storage name to avoid encoding keys by hand. After deployment, `setup count = 4` and `setup totals[alice] = 7` seed storage without calling the contract. The runner checks index and value types. Use `helper:inspect` for a singleton and `totals[alice]` for indexed storage. If the contract exports `inspect`, read the singleton with `env::inspect(count)`. For example:
+Use a declared storage name to avoid encoding keys by hand. After deployment, `setup count = 4` and `setup totals[alice] = 7` seed storage without calling the contract. The runner checks index and value types. Use `helper:inspect` for a singleton and `totals[alice]` for indexed storage. A test parameter or local binding named `totals` takes precedence in `totals[alice]` while it is in scope. If the contract exports `inspect`, read the singleton with `env::inspect(count)`. For example:
 
 ```soro companion=tallies/tallies.soro
 test "increment an existing tally" {

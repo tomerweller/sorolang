@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 impl Parser<'_> {
     pub(super) fn collection(&mut self, at: usize) -> Result<Expr> {
@@ -164,9 +165,25 @@ impl Parser<'_> {
     }
 }
 
-// Resolve test helpers only after the fixture's declarations are available.
-// A contract method wins a name collision. Explicit env:: remains unambiguous.
-pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
+// Only unshadowed indexed storage can turn `name[key]` into a ledger read.
+// Singleton reads and setup statements have their own explicit syntax.
+pub(super) fn resolve_test(test: &mut TestCase, c: &Contract) {
+    let mut slots: BTreeSet<_> = c
+        .storage
+        .iter()
+        .filter(|(name, st)| !st.indices.is_empty() && !TestCase::reserved(name))
+        .map(|(name, _)| name.as_str())
+        .collect();
+    for (param, _) in &test.params {
+        slots.remove(param.as_str());
+    }
+    for step in &mut test.checks {
+        resolve(step, c, &mut slots);
+    }
+}
+
+fn resolve(e: &mut Expr, c: &Contract, slots: &mut BTreeSet<&str>) {
+    // A contract method wins a name collision. Explicit env:: remains unambiguous.
     let public_method = |name: &str| {
         c.functions.iter().any(|f| f.public && f.name == name)
             || c.exports.iter().any(|export| {
@@ -181,7 +198,7 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
     match &mut e.kind {
         ExprKind::Index { base, indices }
             if let ExprKind::Ident(slot) = &base.kind
-                && c.storage.contains_key(slot) =>
+                && slots.contains(slot.as_str()) =>
         {
             let slot = slot.clone();
             let indices = std::mem::take(indices);
@@ -197,20 +214,41 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
         }
         _ => (),
     }
+    // The count is in the outer scope. Neither the index nor bindings in
+    // the body shadow a storage name after the loop ends.
+    let mut resolve_loop = |index: &str, count: &mut Expr, body: &mut [Expr]| {
+        resolve(count, c, slots);
+        let mut inner = slots.clone();
+        inner.remove(index);
+        for step in body {
+            resolve(step, c, &mut inner);
+        }
+    };
+    if let ExprKind::For { index, count, body } = &mut e.kind {
+        return resolve_loop(index, count, body);
+    }
     if let ExprKind::NamespacedCall {
         ns: Namespace::Env,
         name,
         args,
     } = &mut e.kind
-        && name == test_helpers::helper::inspect
-        && let [arg] = args.as_slice()
-        && let ExprKind::Ident(slot) = &arg.kind
     {
-        e.kind = ExprKind::Inspect {
-            slot: slot.clone(),
-            indices: vec![],
-        };
-        return;
+        if name == test_helpers::helper::collect
+            && let [count, index, body] = args.as_mut_slice()
+            && let ExprKind::Ident(index) = &index.kind
+        {
+            return resolve_loop(index, count, std::slice::from_mut(body));
+        }
+        if name == test_helpers::helper::inspect
+            && let [arg] = args.as_slice()
+            && let ExprKind::Ident(slot) = &arg.kind
+        {
+            e.kind = ExprKind::Inspect {
+                slot: slot.clone(),
+                indices: vec![],
+            };
+            return;
+        }
     }
     // Apply the outer type while `some` still identifies the optional layer.
     // The test host receives just the wrapped value (or Void for `none`).
@@ -246,9 +284,12 @@ pub(super) fn resolve_test(e: &mut Expr, c: &Contract) {
         _ => (),
     }
     for child in e.children_mut() {
-        resolve_test(child, c);
+        resolve(child, c, slots);
     }
     match &mut e.kind {
+        ExprKind::TestLet { name, .. } => {
+            slots.remove(name.as_str());
+        }
         ExprKind::None(_) => e.kind = ExprKind::Ident("unit".into()),
         ExprKind::Call {
             name,
