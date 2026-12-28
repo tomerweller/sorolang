@@ -4,32 +4,72 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import unittest
 from urllib.request import Request, urlopen
 
-from verify_ci import EXPECTED_COVERAGE, MUTANT_REPORT, expected_mutant_rules, unique
+from verify_ci import EXPECTED_COVERAGE, MUTANT_REPORT, VerificationFailures, expected_mutant_rules, unique
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "conformance"))
+from suites import attempt, run_tests
 
 
-LOCKED_DIRS = {Path(source).parent for source in EXPECTED_COVERAGE}
+CONTROLS = {
+    "host": [
+        "test_changed_lock",
+        "test_failed_proof_does_not_check_lock",
+        "test_hung_prover_cannot_reach_lock_check",
+        "test_missing_certora",
+        "test_wrong_prover_build",
+    ],
+    "certora": [
+        "arithmetic::overflow_is_not_a_path_filter",
+        "arithmetic::prove_integer_controls",
+        "audit_domain_counterexamples",
+        "certora_prover_discharges_generated_rules",
+        "certora_proves_soroban_tag_primitives",
+        "deployment_rules_and_raw_sunbeam_harnesses",
+        "exchange_negative_controls",
+        "guards_and_upgrade_authority_are_checked_independently",
+        "impossible_constructors_cannot_use_preexisting_storage_witnesses",
+        "invariant_bounds_apply_even_while_a_field_is_hidden",
+        "literal_indices_detect_mutations_at_the_declared_tag",
+        "named_boolean_binding_is_not_a_literal",
+        "named_rules_check_each_goal_and_its_reachability",
+        "native_verification_rejects_mutations_and_stale_locks",
+        "pre_call_storage_is_typed_after_bindings_and_in_branches",
+        "prove_authored_siblings_and_refute_false_versions",
+        "prove_conditional_snapshots_and_refute_reversed_selection",
+        "prove_rule_paths_and_reject_unreachable_or_incorrect_branches",
+        "stored_permission_cannot_be_supplied_by_the_new_seller",
+        "stored_record_permissions_survive_local_record_allocation",
+        "structured_report_deduplicates_proof_counts_and_gates_rollback_credit",
+        "symbolic_objects_use_sunbeam_allocations",
+        "symlink_uses_the_compilers_adjacent_baseline",
+        "typed_points_check_branches_frames_and_argument_definedness",
+        "word_comparison_limits_preserve_independent_proofs_and_authored_goals",
+        "wrong_policy_error_mutation_is_never_credited_to_certora",
+    ],
+}
 
 
-def needs_proofs(path):
-    p = Path(path)
-    if p.parts[0] in {"src", "stdlib", "crates", ".cargo"} or path.startswith(("tests/certora/", ".github/actions/")):
-        return True
-    if path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs",
-                ".github/workflows/ci.yml", "tests/certora.rs", "tests/verify_ci.py",
-                "tests/proof_ci.py", "tests/test_proof_ci.py", "tests/changes_ci.py",
-                "tests/test_changes_ci.py"}:
-        return True
-    if p.parts[0] not in {"examples", "packages"}:
-        return False
-    # Additions and deletions change the inventory even outside known roots.
-    if path.endswith(".spec.lock") or p.name == "soro.build.json":
-        return True
-    if p.parts[0] == "examples":
-        return any(directory in p.parents for directory in LOCKED_DIRS)
-    # Include the package root itself and whole families used by the proofs.
-    return len(p.parts) <= 2 or p.parts[1] in {"openzeppelin", "exchange", "stellar"}
+def controls():
+    failures, passed = [], []
+
+    class Results(unittest.TextTestResult):
+        def addSuccess(self, test):
+            super().addSuccess(test)
+            passed.append(test.id().split(".")[-1])
+
+    with attempt(failures, "host verification failures"):
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(VerificationFailures)
+        result = unittest.TextTestRunner(resultclass=Results, verbosity=2).run(suite)
+        if not result.wasSuccessful() or result.testsRun != len(passed) or sorted(passed) != CONTROLS["host"]:
+            raise ValueError(f"incomplete verification controls: passed {passed}")
+    with attempt(failures, "Certora controls"):
+        rust = run_tests(CONTROLS["certora"], "--test", "certora", "--", "--ignored")
+    if failures:
+        raise BaseExceptionGroup("failed proof controls", failures)
+    return {"host": sorted(passed), "certora": sorted(rust)}
 
 
 def previous_run(api, repo, head, tree):
@@ -91,7 +131,7 @@ def aggregate(outputs, result="success", reuse=None):
         raise ValueError(f"Certora jobs: {result}")
     # Each whole bundle has already passed prove_bundle's exact rule, witness
     # and process checks. Require the exact partition, not just a total count.
-    expected = {"pausable": {}, "other": {}, "controls": "passed",
+    expected = {"pausable": {}, "other": {}, "controls": CONTROLS,
                 "mutations": expected_mutant_rules()}
     for contract, _, rules, _ in EXPECTED_COVERAGE.values():
         suite = "pausable" if contract == "PausableToken" else "other"
@@ -121,7 +161,7 @@ if __name__ == "__main__":
         value = aggregate(json.loads(os.environ["SUITES"], object_pairs_hook=unique),
                           os.environ["RESULT"], os.environ.get("REUSE"))
     elif key == "controls":
-        value = "passed"
+        value = controls()
     elif key == "mutations":
         value = json.loads(MUTANT_REPORT.read_text(), object_pairs_hook=unique)
     elif key in ("pausable", "other"):

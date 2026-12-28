@@ -5,12 +5,17 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from changes_ci import needs_differential, select_jobs
+from changes_ci import needs_differential, needs_proofs, select_jobs
 from conformance import check_snapshots
 from correctness import mutate
 
 
 class DifferentialSelection(unittest.TestCase):
+    def test_build_configuration_and_shared_runner_select_both_jobs(self):
+        for path in ["build.rs", ".cargo/config.toml", ".cargo/config", "conformance/suites.py"]:
+            self.assertTrue(needs_differential(path), path)
+            self.assertTrue(needs_proofs(path), path)
+
     def test_mutation_sites(self):
         for path, old, new, *_ in mutate.mutants:
             with self.subTest(path=path, site=old):

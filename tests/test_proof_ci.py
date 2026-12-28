@@ -1,9 +1,12 @@
+from contextlib import redirect_stderr
+import io
 import json
 import os
 import unittest
 from unittest.mock import patch
 
-from proof_ci import EXPECTED_COVERAGE, aggregate, needs_proofs, previous_run
+from changes_ci import needs_proofs
+from proof_ci import CONTROLS, EXPECTED_COVERAGE, aggregate, controls, previous_run
 from verify_ci import expected_mutant_rules
 
 
@@ -60,10 +63,30 @@ class ProofSelection(unittest.TestCase):
             self.assertIsNone(self.lookup())
             job["conclusion"] = "success"
 
+    def test_controls_only_credit_executed_tests(self):
+        class Fixture(unittest.TestCase):
+            def test_first(self):
+                pass
+
+            @unittest.skip("missing dependency")
+            def test_second(self):
+                pass
+
+        with patch("proof_ci.VerificationFailures", Fixture), \
+                patch.dict(CONTROLS, host=["test_first", "test_second"]), \
+                patch("proof_ci.run_tests", return_value=CONTROLS["certora"]) as rust, \
+                redirect_stderr(io.StringIO()):
+            with self.assertRaises(ExceptionGroup) as error:
+                controls()
+            self.assertIn("passed ['test_first']", str(error.exception.exceptions[0]))
+            rust.assert_called_once()
+            Fixture.test_second = Fixture.test_first
+            self.assertEqual(controls(), CONTROLS)
+
     @patch.dict(os.environ, GITHUB_EVENT_NAME="push", GITHUB_REPOSITORY="owner/project",
                 GITHUB_RUN_ID="43")
     def test_aggregate(self):
-        suites = dict(pausable={}, other={}, mutations=expected_mutant_rules(), controls="passed")
+        suites = dict(pausable={}, other={}, mutations=expected_mutant_rules(), controls=CONTROLS)
         for name, _, count, _ in EXPECTED_COVERAGE.values():
             suites["pausable" if name == "PausableToken" else "other"][name] = count
         outputs = {key: json.dumps(value) for key, value in suites.items()}
@@ -75,3 +98,7 @@ class ProofSelection(unittest.TestCase):
             aggregate({}, "failure", "42")
         with self.assertRaises(ValueError):
             aggregate(outputs | {"mutations": "{}"})
+        for group in CONTROLS:
+            missing = CONTROLS | {group: CONTROLS[group][1:]}
+            with self.assertRaisesRegex(ValueError, "incomplete verification"):
+                aggregate(outputs | {"controls": json.dumps(missing)})

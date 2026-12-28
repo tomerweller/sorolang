@@ -3,7 +3,34 @@ import os
 from pathlib import PurePosixPath
 import subprocess
 
-from proof_ci import needs_proofs
+from verify_ci import EXPECTED_COVERAGE
+
+
+LOCKED_DIRS = {PurePosixPath(source).parent for source in EXPECTED_COVERAGE}
+
+
+def shared_input(path):
+    return (path in {"Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs",
+                     ".github/workflows/ci.yml", "tests/changes_ci.py", "tests/test_changes_ci.py",
+                     "conformance/suites.py"}
+            or path.startswith((".github/actions/", ".cargo/", "src/", "stdlib/", "crates/")))
+
+
+def needs_proofs(path):
+    if shared_input(path) or path.startswith("tests/certora/"):
+        return True
+    if path in {"tests/certora.rs", "tests/verify_ci.py", "tests/proof_ci.py", "tests/test_proof_ci.py"}:
+        return True
+    p = PurePosixPath(path)
+    if p.parts[0] not in {"examples", "packages"}:
+        return False
+    # Additions and deletions change the inventory even outside known roots.
+    if path.endswith(".spec.lock") or p.name == "soro.build.json":
+        return True
+    if p.parts[0] == "examples":
+        return any(directory in p.parents for directory in LOCKED_DIRS)
+    # Include the package root itself and whole families used by the proofs.
+    return len(p.parts) <= 2 or p.parts[1] in {"openzeppelin", "exchange", "stellar"}
 
 
 def generated_section_changed(path, marker):
@@ -23,12 +50,6 @@ def generated_section_changed(path, marker):
 
 
 def needs_differential(path):
-    if path in {
-        "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".github/workflows/ci.yml",
-        "tests/changes_ci.py", "tests/test_changes_ci.py",
-        "docs/public/soroban-examples-LICENSE.txt",
-    } or path.startswith(".github/actions/"):
-        return True
     if path == "README.md":
         return generated_section_changed(path, "benchmarks")
     if path == "conformance/README.md":
@@ -39,7 +60,7 @@ def needs_differential(path):
         return path not in {"conformance/PARITY.md", "conformance/oz-fixtures/README.md"}
     if p.suffix == ".md":
         return False
-    if p.parts[0] in {"src", "stdlib", "crates"}:
+    if shared_input(path) or path == "docs/public/soroban-examples-LICENSE.txt":
         return True
     if p.parts[0] in {"examples", "packages"}:
         return p.suffix == ".soro" or p.name == "soro.build.json"

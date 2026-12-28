@@ -123,6 +123,7 @@ jobs:
             target/debug/.fingerprint
           key: cargo-test-${{ runner.environment }}-${{ runner.os }}-${{ steps.rustc.outputs.key }}-${{ hashFiles('Cargo.lock') }}
       - name: Run Certora suite
+        id: check
         run: |
           export PATH="$PWD/certora-tools/bin:$PATH"
           export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.1.jar"
@@ -138,16 +139,12 @@ jobs:
             echo "Certora 8.22.0-soro.1 P30: -Dcvt.soroban.wholeQuery=true -smt_useBV -multiAssertCheck -loopIter 4 -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
             sha256sum target/debug/soro tests/verify_ci.py
           fi
-          if [[ '${{ matrix.suite }}' == controls ]]; then
-            python3 tests/verify_ci.py VerificationFailures
-            cargo test --locked --test certora -- --ignored
-          elif [[ '${{ matrix.suite }}' == mutations ]]; then
+          if [[ '${{ matrix.suite }}' == mutations ]]; then
             python3 tests/verify_ci.py TokenMutations
-          else
+          elif [[ '${{ matrix.suite }}' != controls ]]; then
             python3 tests/verify_ci.py LockedContracts.test_${{ matrix.suite }}
           fi
-      - id: check
-        run: python3 tests/proof_ci.py ${{ matrix.suite }}
+          python3 tests/proof_ci.py ${{ matrix.suite }}
       - uses: &upload actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure() && (matrix.suite == 'pausable' || matrix.suite == 'mutations')
         with:
