@@ -76,7 +76,8 @@ analyze unmodified Soro release WASM without verification-only rewrites:
   succeed. The rules do not check rollback, events, allowances or full 128-bit
   object arithmetic.
 - The probe records each original WASM SHA-256, requires a byte-exact round trip
-  through WAT after stripping synthesized names, adds three verification imports
+  through WAT after stripping synthesized names, adds three verification imports,
+  a host comparison import for the rule's address comparisons
   and one rule, and checks on every positive rule that all original imports,
   exports and function bodies are unchanged after accounting for import-index
   relocation. The `mint` rule encodes the declared `owner` instance key
