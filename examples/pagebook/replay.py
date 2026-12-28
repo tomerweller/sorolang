@@ -16,7 +16,8 @@ ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "conformance")]
 from adapters.sdk30 import require_test_host
 from compare import RUST_SHA256, SDK30_SHA256
-from paired import decode, digest as sha256_digest, records, require
+from measurements import RESOURCE_FIELDS
+from paired import check_costs, decode, digest as sha256_digest, records, require
 from scratch import build_dirs, scratch
 from upstream import ensure_source
 
@@ -157,11 +158,6 @@ impl Host {
     return exe
 
 
-METRICS = ("cpu memory disk_reads memory_reads writes disk_bytes write_bytes events_bytes "
-           "persistent_ledger_bytes persistent_bumps temporary_ledger_bytes temporary_bumps "
-           "fee persistent_rent temporary_rent rent_floor").split()
-
-
 @dataclass
 class Call:
     side: str
@@ -181,7 +177,7 @@ def traces(path, side, expected_sha256):
         require(call.wasm_sha256 == expected_sha256, f"{path}: unexpected {side} WASM {call.wasm_sha256}")
         require(call.case and call.method and call.ordinal == len(rows[call.case]),
                 f"{path}: unexpected {call.case} #{call.ordinal} {call.method}")
-        require(len(call.metrics) == len(METRICS), f"{path}: incomplete resource vector")
+        check_costs(call.metrics, f"{path}: {call.case} #{call.ordinal} {call.method}")
         rows[call.case].append((call.method, sha256_digest(call.digest), call.metrics))
     require(rows, f"{path}: missing calls")
     return rows
@@ -201,7 +197,7 @@ def mismatches(actual, upstream, reference):
     method, digest, costs = actual
     bad = []
     for side, (ref, expected, limits) in (("rust", upstream), ("sdk30", reference)):
-        bad.extend(f"{side}:{m}" for m, x, y in zip(METRICS, costs, limits, strict=True) if x > y)
+        bad.extend(f"{side}:{m}" for m, x, y in zip(RESOURCE_FIELDS, costs, limits, strict=True) if x > y)
         if (method, digest) != (ref, expected):
             bad.append(f"{side}:trace")
     return bad
@@ -219,7 +215,7 @@ def compare(soro_sha256):
     with (TARGET / "pagebook.csv").open("w") as f:
         out = csv.writer(f)
         out.writerow(["test", "index", "method", "mismatch"] +
-                     [f"{m}_{side}" for side in ("soro", "rust", "sdk30") for m in METRICS])
+                     [f"{m}_{side}" for side in ("soro", "rust", "sdk30") for m in RESOURCE_FIELDS])
         for case in sorted(rust):
             for i, (actual, upstream, reference) in enumerate(zip(soro[case], rust[case], sdk30[case], strict=True)):
                 bad = mismatches(actual, upstream, reference)

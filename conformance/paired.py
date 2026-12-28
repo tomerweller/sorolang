@@ -14,7 +14,7 @@ from typing import get_args, get_origin
 from measurements import RESOURCE_FIELDS
 from paired_artifacts import check_artifacts, unique
 from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, UPGRADES, Decision, Entry, Observation, State,
-                                 check_callback, check_decision, check_pair, check_upgrade, digest, encoded,
+                                 check_callback, check_costs, check_decision, check_pair, check_upgrade, digest, encoded,
                                  instance_key, require, u32, vec, xdr)
 from upstream import ROOT, SHA256, VOTES
 
@@ -89,10 +89,9 @@ class Costs:
     soro: list[int]
     sdk: list[int]
 
-    def check(self, label, dimensions=16):
-        require(len(self.soro) == len(self.sdk) == len(RESOURCE_FIELDS), f"incomplete costs: {label}")
+    def check(self, label, dimensions=len(RESOURCE_FIELDS)):
         for values in (self.soro, self.sdk):
-            require(values[0] and values[1] and values[12], f"{label}: missing CPU, memory or fee")
+            check_costs(values, label)
         for i, (metric, a, b) in enumerate(zip(RESOURCE_FIELDS, self.soro, self.sdk, strict=True)):
             if i < dimensions:
                 require(a <= b, f"{label}: {metric} {a} exceeds {b}")

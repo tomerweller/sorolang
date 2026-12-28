@@ -62,6 +62,16 @@ class UpstreamObservations(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "identical PageBook executables"):
             replay.compare(SDK30_SHA256)
 
+    def test_each_side_requires_cpu_memory_and_fee(self):
+        for side, wasm in [("soro", SORO), ("rust", RUST_SHA256), ("sdk30", SDK30_SHA256)]:
+            path = getattr(self, side)
+            for index in (0, 1, 12):
+                metrics = [1] * 16
+                metrics[index] = 0
+                write(path, [dict(self.row, side=side, wasm_sha256=wasm, metrics=metrics)])
+                with self.subTest(side=side, index=index), self.assertRaisesRegex(ValueError, "missing"):
+                    replay.traces(path, side, wasm)
+
     def test_each_reference_independently_bounds_every_metric_and_trace(self):
         actual = ("place", "a", [1] * 16)
         self.assertEqual(replay.mismatches(actual, actual, actual), [])
@@ -69,7 +79,7 @@ class UpstreamObservations(unittest.TestCase):
             refs = [actual, actual]
             refs[index] = ("place", "b", [1] * 16)
             self.assertEqual(replay.mismatches(actual, *refs), [f"{side}:trace"])
-            for i, metric in enumerate(replay.METRICS):
+            for i, metric in enumerate(replay.RESOURCE_FIELDS):
                 limits = [2] * 16
                 limits[i] = 0
                 refs[index] = ("place", "a", limits)

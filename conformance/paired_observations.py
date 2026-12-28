@@ -2,10 +2,18 @@
 from base64 import b64decode, b64encode
 from dataclasses import dataclass, replace
 
+from measurements import RESOURCE_FIELDS
+
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def check_costs(values, label):
+    """Every metered invocation consumes CPU and memory and incurs a fee."""
+    require(len(values) == len(RESOURCE_FIELDS), f"incomplete costs: {label}")
+    require(values[0] > 0 and values[1] > 0 and values[12] > 0, f"{label}: missing CPU, memory or fee")
 
 
 def digest(value):
@@ -117,7 +125,7 @@ class Observation:
         digest(i.target)
         require(i.ledger < 2**32, f"invalid ledger: {label}")
         require(i.protocol == 30 and i.limits == limits, f"wrong host limits or protocol: {label}")
-        require(len(costs) == 16 and costs[0] and costs[1] and costs[12], f"missing costs: {label}")
+        check_costs(costs, label)
         args = xdr(i.args)
         require(len(args) >= 12 and args.startswith(vec()[:8]), f"missing argument vector: {label}")
         for mock in i.mocks:
