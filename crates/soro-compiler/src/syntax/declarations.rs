@@ -146,6 +146,9 @@ impl Parser<'_> {
         if !name.starts_with('"') {
             return Err((title_at, "expected test title".into()));
         }
+        if name.contains(char::is_control) {
+            return Err((title_at, "control character in test title".into()));
+        }
         self.pos += 1;
         let params = if self.token() == "(" {
             self.params(&mut Contract::default(), "test")?

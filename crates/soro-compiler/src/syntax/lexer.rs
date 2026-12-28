@@ -20,7 +20,9 @@ pub(super) fn scan_at<'a>(
             continue;
         }
         if src[start..].starts_with("//") {
-            i = src[start..].find('\n').map_or(src.len(), |n| start + n);
+            i = src[start..]
+                .find(['\r', '\n'])
+                .map_or(src.len(), |n| start + n);
             if let Some(text) = src[start..i]
                 .strip_prefix("///")
                 .filter(|v| !v.starts_with('/'))
@@ -68,7 +70,7 @@ pub(super) fn scan_at<'a>(
                 i += 1
             }
         } else if matches!(b, b'\'' | b'"') {
-            while i < bytes.len() && bytes[i] != b && bytes[i] != b'\n' {
+            while i < bytes.len() && bytes[i] != b && !matches!(bytes[i], b'\r' | b'\n') {
                 if b == b'"' && bytes[i] == b'\\' {
                     i += 1;
                     if !matches!(bytes.get(i), Some(b'"' | b'\\' | b'n' | b'r' | b't')) {

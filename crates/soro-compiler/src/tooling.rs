@@ -47,6 +47,7 @@ impl Source<'_> {
             }
         }
         lines.push_str(&src[start..]);
+        let lines = lines.replace("\r\n", "\n").replace('\r', "\n");
         let src = &lines;
         let lexed = syntax::lex(src).map_err(|(at, e)| format_error(src, at, e))?;
         let mut iter = lexed.iter().copied().peekable();

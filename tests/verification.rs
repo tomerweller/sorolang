@@ -768,6 +768,23 @@ fn renamed_contract_invalidates_old_name_even_when_compilation_fails() {
 
 #[cfg(unix)]
 #[test]
+fn companion_links_must_stay_in_the_contract_directory() {
+    let project = Project::new("outside-companion", ID);
+    let outside = Project::new("other-contract", ID);
+    let target = outside.0.join("other.soro");
+    fs::write(&target, r#"test "outside title" { assert false }"#).unwrap();
+    std::os::unix::fs::symlink(&target, project.0.join("main.test.soro")).unwrap();
+    for error in [
+        soro::run_test_file(&project.0.join("main.soro")).unwrap_err(),
+        project.verify_error(),
+    ] {
+        assert!(error.contains("within the contract directory"), "{error}");
+        assert!(!error.contains("outside title"));
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn read_replay_companion_before_cleanup_and_reject_dangling_link() {
     let project = Project::new("replay-link", ID);
     let companion = project.0.join("main.test.soro");

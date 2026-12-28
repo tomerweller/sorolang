@@ -25,6 +25,8 @@ Unknown imports under `stellar/` or `std/` are errors even if a matching file ex
 
 A `use` file contains declarations without a `contract` wrapper. Its functions, types and storage share the caller's scope, so public functions add entry points. Shared dependencies are included once per scope. Cycles and conflicting declarations are errors. A `module` file contains a contract and each alias creates a separate instance. The compiler checks all declarations and emits only functions reachable from public entry points.
 
+Imports can nest 32 levels deep. Soro expands at most 256 imports per entry point, counting each module instance and each shared dependency once per scope.
+
 Copy [the source packages](https://github.com/tomerweller/sorolang/tree/main/packages) into your project or use Git submodules to pin them. Soro reads local files only. `soro modules` lists standard imports that need no project files.
 
 An imported module must declare its own dependencies. A helper in the parent cannot satisfy a missing reference or shadow a built-in inside the module. A module helper can share a built-in's name when the argument counts differ. Collection syntax such as `key in map` and `items[i]` keeps its meaning whatever functions a module declares. Parameters and local bindings retain their meaning through nested imports, even when an intermediate module has a constant or storage field of the same name.

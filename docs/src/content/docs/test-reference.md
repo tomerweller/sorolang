@@ -8,6 +8,8 @@ See [Testing contracts](/testing/) for worked examples and verification profiles
 
 Put tests after the contract or in `main.test.soro` beside `main.soro`. Always pass the contract path. Both `soro test` and `soro verify` require a complete contract and complete inline tests in `main.soro`. Put fixtures in the companion file. Tests run in source order, inline tests first.
 
+The companion must resolve to a regular file inside the contract directory or one of its subdirectories. Test titles cannot contain raw control characters.
+
 Each test needs at least one `assert`. `soro test` reports failures across the suite and counts each passing test block once, including parameterized tests. It fails if there are no tests, a mock goes unused or an assertion fails. `soro verify` can run generated calls even without test blocks.
 
 From the repository root, try:

@@ -1295,7 +1295,22 @@ pub fn read_suite(path: &Path) -> Result<syntax::SuiteSource> {
     let tests = path.with_extension("test.soro");
     let sidecar = match std::fs::symlink_metadata(&tests) {
         Ok(_) => {
-            Some(std::fs::read_to_string(&tests).map_err(|e| format!("{}: {e}", tests.display()))?)
+            let root = tests
+                .parent()
+                .unwrap()
+                .join(".")
+                .canonicalize()
+                .map_err(err)?;
+            let target = tests
+                .canonicalize()
+                .map_err(|e| format!("{}: {e}", tests.display()))?;
+            if !target.starts_with(&root) || !target.is_file() {
+                return Err(format!(
+                    "{}: companion must resolve to a regular file within the contract directory",
+                    tests.display()
+                ));
+            }
+            Some(std::fs::read_to_string(target).map_err(|e| format!("{}: {e}", tests.display()))?)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(err(e)),
