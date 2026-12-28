@@ -515,16 +515,28 @@ jobs:
           restore-keys: ref-matched-${{ matrix.suite }}-${{ env.RUSTUP_TOOLCHAIN }}-
       - *restore-replay
       - name: Replay upstream suite
+        id: replay
         shell: bash
         run: |
           set -o pipefail
           mkdir -p target
           python3 conformance/replay.py --run "$GITHUB_RUN_ID" ${{ matrix.suite }} | tee target/replay-${{ matrix.suite }}.log
       - name: Build the pinned Votes package interface
-        if: matrix.suite == 'oz'
+        if: &oz-replayed ${{ !cancelled() && matrix.suite == 'oz' && steps.replay.outcome == 'success' }}
         run: python3 conformance/votes.py
+      # A later registry failure must not discard a completed replay.
+      - uses: *upload
+        if: ${{ !cancelled() && steps.replay.outcome == 'success' }}
+        with:
+          name: replay-${{ matrix.suite }}
+          path: |
+            target/replay-${{ matrix.suite }}.log
+            target/replay/${{ github.run_id }}/${{ matrix.suite }}/sizes.jsonl
+            target/reference/matched
+          retention-days: 1
+          if-no-files-found: error
       - name: Check confidential registry provenance, stock outcomes and integration costs
-        if: matrix.suite == 'oz'
+        if: *oz-replayed
         run: |
           python3 conformance/oz_selector_checks.py
           python3 conformance/oz_gate.py
@@ -551,15 +563,6 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 1
-      - uses: *upload
-        with:
-          name: replay-${{ matrix.suite }}
-          path: |
-            target/replay-${{ matrix.suite }}.log
-            target/replay/${{ github.run_id }}/${{ matrix.suite }}/sizes.jsonl
-            target/reference/matched
-          retention-days: 1
-          if-no-files-found: error
       - *replay-budget
       - *prune-replay
       - uses: *save
@@ -573,7 +576,7 @@ jobs:
 
   benchmarks:
     needs: [changes, replay]
-    if: needs.changes.outputs.differential == 'true'
+    if: ${{ !cancelled() && needs.changes.outputs.differential == 'true' }}
     runs-on: *runner
     timeout-minutes: &bench-limit 15
     steps:
@@ -582,21 +585,25 @@ jobs:
       - *wasm-rust
       - uses: ./.github/actions/install-stellar-tools
       - *restore-stellar
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: replay-*
-          path: target
-          merge-multiple: true
       - uses: *restore
         id: cargo-cache
         with:
           path: *test-paths
           key: cargo-bench-${{ env.RUSTUP_TOOLCHAIN }}-${{ runner.environment }}-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-      - name: Build Blend references
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         id: references
+        with:
+          pattern: replay-*
+          path: target
+          merge-multiple: true
+      # status.py collects Blend and native results independently and
+      # requires both replays before publishing the combined report.
+      - name: Build Blend references
+        if: &bench-ready ${{ !cancelled() && steps.cargo-cache.outcome == 'success' }}
         run: python3 conformance/blend.py
       - name: Check matched sizes, source lines, deployments and metered calls
         id: measurements
+        if: *bench-ready
         run: python3 conformance/status.py --run "$GITHUB_RUN_ID"
       - uses: *upload
         if: ${{ !cancelled() && steps.measurements.outputs.blend != '' }}
@@ -631,7 +638,7 @@ jobs:
           name: stellar-stock-observations
           path: target/stock/*/*.jsonl
           if-no-files-found: error
-      - name: Compare allocation, liquidity pool and privacy pool boundaries
+      - name: Compare allocation, liquidity pool, multisig and privacy pool boundaries
         if: *references-ready
         id: supplemental
         run: python3 conformance/suites.py supplemental
