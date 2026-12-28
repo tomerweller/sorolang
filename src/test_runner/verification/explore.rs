@@ -476,10 +476,15 @@ pub(super) fn run(
             }
             return Err(failure.message);
         }
-        if outcomes(e) > prior && !seq.steps.is_empty() {
+        // Only deep mode replays the full corpus on mutations. Other histories
+        // are useful only as prefixes for later randomized sequences.
+        let feedback = mode != Mode::Quick && !seq.steps.is_empty() && outcomes(e) > prior;
+        if feedback {
             interesting.push(corpus.len());
         }
-        corpus.push(seq);
+        if feedback || mode == Mode::Deep {
+            corpus.push(seq);
+        }
     }
     if reference.is_some() && e.generated == 0 {
         return Err("no differential method calls executed".into());
@@ -493,6 +498,29 @@ pub(super) fn replay(s: &Suite, p: &Program, corpus: &[Sequence], e: &mut Eviden
             .map_err(|failure| failure.message)?
     }
     Ok(())
+}
+
+#[test]
+fn only_mutations_retain_every_history() {
+    let root = Path::new(".");
+    let input = syntax::SuiteSource::inline("contract Example { pub fn ping() {} }".into());
+    let ast = input.parse(root).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ()).unwrap();
+    for (mode, retained, feedback) in [
+        (Mode::Quick, 0, 0),
+        (Mode::Default, 1, 2),
+        (Mode::Deep, 10, 2),
+    ] {
+        let mut e = Evidence {
+            hash: digest(&suite.program.wasm),
+            cases: 10,
+            ..Default::default()
+        };
+        let corpus = run(&suite, mode, None, &mut e).unwrap();
+        assert_eq!(e.generated, BOUNDARIES + 4 * mode.random_steps());
+        assert_eq!(e.feedback_rows, feedback);
+        assert_eq!(corpus.len(), retained);
+    }
 }
 
 #[test]
