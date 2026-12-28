@@ -1173,11 +1173,40 @@ fn compare(inventories: &[&str]) {
     };
     let mut failures = vec![];
     for profile in profiles {
-        let gaps = compare_inventory(inventories, &filter, profile, &mut journal);
-        failures.extend(gaps.into_iter().map(|gap| format!("[{profile}] {gap}")));
+        independently(profile, &mut failures, |gaps| {
+            gaps.extend(compare_inventory(
+                inventories,
+                &filter,
+                profile,
+                &mut journal,
+            ));
+        });
     }
     journal.flush();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// Every comparison creates fresh hosts. Keep any diagnostics already written
+// on a panic, fail the suite, and let independent profiles and scenarios run.
+#[cfg(test)]
+fn independently(label: &str, failures: &mut Vec<String>, check: impl FnOnce(&mut Vec<String>)) {
+    let mut gaps = vec![];
+    if let Err(payload) =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(&mut gaps)))
+    {
+        gaps.push(panic_message(payload));
+    }
+    failures.extend(gaps.into_iter().map(|gap| format!("[{label}] {gap}")));
+}
+
+#[cfg(test)]
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied())
+        .unwrap_or("comparison panicked")
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -1185,7 +1214,7 @@ fn ordered<T: Send>(
     count: usize,
     workers: usize,
     run: impl Fn(usize) -> T + Sync + std::panic::RefUnwindSafe,
-    mut emit: impl FnMut(T),
+    mut emit: impl FnMut(usize, Result<T>),
 ) {
     // One rendezvous per worker bounds outstanding scenarios even when an
     // early one is slow. Drain successful siblings before failing the run.
@@ -1203,15 +1232,11 @@ fn ordered<T: Send>(
                 }
             });
         }
-        let mut failure = None;
         for i in 0..count {
-            match queues[i % workers].recv().unwrap() {
-                Ok(result) => emit(result),
-                Err(payload) => failure = Some(payload),
-            }
-        }
-        if let Some(payload) = failure {
-            std::panic::resume_unwind(payload);
+            emit(
+                i,
+                queues[i % workers].recv().unwrap().map_err(panic_message),
+            );
         }
     });
 }
@@ -1219,20 +1244,47 @@ fn ordered<T: Send>(
 #[test]
 fn failed_scenarios_preserve_ordered_siblings_and_prevent_completion() {
     let mut written = vec![];
-    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ordered(
-            7,
-            2,
-            |i| {
-                assert!(i != 1 && i != 4);
-                i
-            },
-            |i| written.push(i),
-        );
-        written.push(7); // completion record
-    }));
-    assert!(failed.is_err());
-    assert_eq!(written, [0, 2, 3, 5, 6]);
+    let mut failures = vec![];
+    for profile in ["reference", "first", "second"] {
+        independently(profile, &mut failures, |gaps| {
+            if profile == "first" {
+                gaps.push("cost regression".into());
+                panic!("unexpected result");
+            }
+            ordered(
+                7,
+                2,
+                |i| {
+                    assert!(profile != "reference" || (i != 1 && i != 4), "failed #{i}");
+                    i
+                },
+                |_, result| match result {
+                    Ok(i) => written.push((profile, i)),
+                    Err(message) => gaps.push(message),
+                },
+            );
+            if gaps.is_empty() {
+                written.push((profile, 7)); // completion record
+            }
+        });
+    }
+    assert_eq!(
+        failures,
+        [
+            "[reference] failed #1",
+            "[reference] failed #4",
+            "[first] cost regression",
+            "[first] unexpected result"
+        ]
+    );
+    assert_eq!(
+        written,
+        [0, 2, 3, 5, 6]
+            .map(|i| ("reference", i))
+            .into_iter()
+            .chain((0..=7).map(|i| ("second", i)))
+            .collect::<Vec<_>>()
+    );
 }
 
 #[cfg(test)]
@@ -1445,7 +1497,14 @@ fn compare_inventory(
     let mut total = 0;
     let mut constructors = 0;
     let mut approved = 0;
-    ordered(work.len(), workers, run, |(rows, bad, missing)| {
+    ordered(work.len(), workers, run, |i, result| {
+        let (rows, bad, missing) = match result {
+            Ok(comparison) => comparison,
+            Err(message) => {
+                gaps.push(format!("{}: {message}", work[i].1.label()));
+                return;
+            }
+        };
         gaps.extend(missing);
         total += rows.len();
         for row in &rows {
@@ -1473,17 +1532,18 @@ fn compare_inventory(
             .iter()
             .map(|p| &p.0.case)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(
-            (prepared.len(), cases.len()),
-            (count, count),
-            "{filter} probe coverage"
-        );
-        assert!(
-            constructors >= deployments && total - constructors - approved >= methods,
-            "{filter} call coverage"
-        );
+        if (prepared.len(), cases.len()) != (count, count) {
+            gaps.push(format!(
+                "{filter} probe coverage: expected {count} distinct cases, found {cases:?}"
+            ));
+        }
+        if constructors < deployments || total - constructors < methods + approved {
+            gaps.push(format!("{filter} call coverage: expected {deployments} deployments and {methods} exact methods"));
+        }
     }
-    assert!(total > constructors + approved, "no matching method calls");
+    if total <= constructors + approved {
+        gaps.push("no matching method calls".into());
+    }
     gaps.extend(regressions);
     // Keep failed journals incomplete, but still measure subsequent profiles.
     if !gaps.is_empty() {

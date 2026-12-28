@@ -531,9 +531,96 @@ fn graph_rejects_wrong_implementations_and_unknown_nested_targets() {
     }
 }
 
-#[test]
-#[ignore = "requires pinned Stellar and OZ references"]
-fn paired_child_roles() {
+// These identities come from an independent SDK run. Comparing two traces
+// alone would miss calls accidentally dropped or reordered on both sides.
+type Inventory = BTreeMap<&'static str, &'static str>;
+
+fn inventory(suite: &str, filter: &str) -> Inventory {
+    let mut expected = BTreeMap::new();
+    for row in include_str!("../../../conformance/graph-calls.txt")
+        .lines()
+        .skip(1)
+    {
+        let (group, row) = row.split_once('\t').unwrap();
+        assert!(matches!(group, "graph" | "sibling"));
+        let (label, identity) = row.split_once('\t').unwrap();
+        let (case, _) = label.split_once("::").unwrap();
+        if group == suite && case.contains(filter) {
+            assert!(
+                expected.insert(label, identity).is_none(),
+                "duplicate {label}"
+            );
+        }
+    }
+    assert!(!expected.is_empty(), "no {suite} cases for {filter:?}");
+    expected
+}
+
+#[derive(Default)]
+struct Coverage {
+    wasm: usize,
+    host: usize,
+    nested: usize,
+    sdk: Vec<u8>,
+}
+
+impl Coverage {
+    fn record(&mut self, role: &str, call: &Call, children: &[&str]) {
+        let i = self.wasm + self.host;
+        if role == "stellar-asset" {
+            self.host += 1;
+        } else {
+            self.wasm += 1;
+        }
+        self.line((
+            i,
+            role,
+            call.deployment,
+            call.id.to_string(),
+            &call.name,
+            &call.inputs.args,
+            call.success,
+            xdr(&call.outcome),
+        ));
+        assert_eq!(call.nested.len(), children.len(), "nested role count");
+        for (j, (node, child)) in call.nested.iter().zip(children).enumerate() {
+            self.line((
+                i,
+                j,
+                child,
+                node.depth,
+                node.caller.as_ref().map(ToString::to_string),
+                node.identity.0.to_string(),
+                node.identity.1.to_utf8_string_lossy(),
+                xdr(&node.data),
+                node.rolled_back,
+            ));
+        }
+        self.nested += children.len();
+    }
+
+    fn line(&mut self, row: impl serde::Serialize) {
+        serde_json::to_writer(&mut self.sdk, &row).unwrap();
+        self.sdk.push(b'\n');
+    }
+
+    fn identity(&self) -> String {
+        format!(
+            "{}\t{}\t{}\t{}",
+            self.wasm,
+            self.host,
+            self.nested,
+            abi::sha256(&self.sdk)
+        )
+    }
+}
+
+fn compare_case(
+    case: &str,
+    path: &Path,
+    expected: &mut Inventory,
+    gaps: &mut Vec<String>,
+) -> usize {
     fn has_child(expr: &mut Expr) -> bool {
         matches!(
             &expr.kind,
@@ -544,19 +631,54 @@ fn paired_child_roles() {
             } if matches!(name.as_str(), helper::deploy | helper::wasm_hash)
         ) || expr.children_mut().into_iter().any(has_child)
     }
-    let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
-    // Keep the expected graph coverage independent of edge and test discovery.
-    let mut expected = BTreeMap::new();
-    for line in include_str!("../../../conformance/graph-calls.txt").lines() {
-        let (count, label) = line.split_once('\t').unwrap();
-        let (case, _) = label.split_once("::").unwrap();
-        if case.contains(&filter) {
-            let count = count.parse::<usize>().unwrap();
-            assert!(count > 0, "no graph calls for {label}");
-            assert!(expected.insert(label, count).is_none(), "duplicate {label}");
-        }
+    let root = path.parent().unwrap();
+    let suite = read_suite(path).unwrap().parse(root).unwrap();
+    // A factory can deploy another instance of itself. Compile each
+    // source once and keep the same bindings for all three runs.
+    let mut modules = BTreeMap::from([(case, Implementations::load(case, path, gaps))]);
+    for &(file, child) in edges(case) {
+        modules
+            .entry(child)
+            .or_insert_with(|| Implementations::load(child, &root.join(file), gaps));
     }
-    assert!(!expected.is_empty(), "no graph cases for {filter:?}");
+    for module in modules.values() {
+        module.report();
+    }
+    let graph = Graph {
+        root: &modules[case],
+        dependencies: edges(case)
+            .iter()
+            .map(|&(file, child)| (file, &modules[child]))
+            .collect(),
+    };
+    let prefix = format!("{case}::");
+    let mut total = 0;
+    for mut test in suite.tests {
+        if !test.label().starts_with(&prefix)
+            || test.fixture.is_some()
+            || !test.params.is_empty()
+            || !test.checks.iter_mut().any(has_child)
+        {
+            continue;
+        }
+        independently(test.label(), gaps, |gaps| {
+            let run = |side| {
+                graph
+                    .run(root, &test.checks, side)
+                    .unwrap_or_else(|e| panic!("{side:?}: {e}"))
+            };
+            total += compare_graph(&graph, &test, run, expected, gaps);
+        });
+    }
+    assert!(total > 0, "{case}: no measured calls");
+    total
+}
+
+#[test]
+#[ignore = "requires pinned Stellar and OZ references"]
+fn paired_child_roles() {
+    let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
+    let mut expected = inventory("graph", &filter);
     let mut gaps = vec![];
     let mut total = 0;
     for suite in ["stellar", "oz"] {
@@ -569,53 +691,18 @@ fn paired_child_roles() {
             if (edges(case).is_empty() && case != "deep_contract_auth") || !case.contains(&filter) {
                 continue;
             }
-            let path = repo_path("examples").join(fields.next().unwrap());
-            let root = path.parent().unwrap();
-            let suite = read_suite(&path).unwrap().parse(root).unwrap();
-            // A factory can deploy another instance of itself. Compile each
-            // source once and keep the same bindings for all three runs.
-            let mut modules =
-                BTreeMap::from([(case, Implementations::load(case, &path, &mut gaps))]);
-            for &(file, child) in edges(case) {
-                modules
-                    .entry(child)
-                    .or_insert_with(|| Implementations::load(child, &root.join(file), &mut gaps));
-            }
-            for module in modules.values() {
-                module.report();
-            }
-            let graph = Graph {
-                root: &modules[case],
-                dependencies: edges(case)
-                    .iter()
-                    .map(|&(file, child)| (file, &modules[child]))
-                    .collect(),
-            };
-            let prefix = format!("{case}::");
-            let start = total;
-            for mut test in suite.tests {
-                let name = &test.name;
-                if !test.label().starts_with(&prefix)
-                    || test.fixture.is_some()
-                    || !test.params.is_empty()
-                    || !test.checks.iter_mut().any(has_child)
-                {
-                    continue;
-                }
-                let run = |side| {
-                    graph
-                        .run(root, &test.checks, side)
-                        .unwrap_or_else(|e| panic!("{name} {side:?}: {e}"))
-                };
-                let calls = compare_graph(&graph, name, run, &mut gaps);
-                assert_eq!(expected.remove(test.label()), Some(calls), "{name}");
-                total += calls;
-            }
-            assert!(total > start, "{case}: no measured calls");
+            independently(case, &mut gaps, |gaps| {
+                let path = repo_path("examples").join(fields.next().unwrap());
+                total += compare_case(case, &path, &mut expected, gaps);
+            });
         }
     }
     println!("Measured {total} graph calls");
-    assert!(expected.is_empty(), "missing graph scenarios: {expected:?}");
+    gaps.extend(
+        expected
+            .keys()
+            .map(|label| format!("missing graph scenario: {label}")),
+    );
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
 }
 
@@ -628,14 +715,19 @@ fn check_nested(name: &str, i: usize, x: &Call, y: &Call) {
 
 fn compare_graph(
     graph: &Graph<'_>,
-    name: &str,
+    test: &syntax::TestCase,
     run: impl Fn(Side) -> Trace,
+    expected: &mut Inventory,
     gaps: &mut Vec<String>,
 ) -> usize {
+    let name = &test.name;
+    let pin = expected
+        .remove(test.label())
+        .expect("unexpected or duplicate graph scenario");
     let mut a = run(Soro);
     let mut b = run(Sdk);
     let mut original = graph.needs_upstream().then(|| run(Upstream));
-    let mut total = 0;
+    let mut coverage = Coverage::default();
     for trace in std::iter::once(&a).chain(&original) {
         assert_eq!(trace.mocks, b.mocks, "{name}");
         assert_eq!(trace.calls.len(), b.calls.len(), "{name}");
@@ -644,6 +736,13 @@ fn compare_graph(
         let role = graph
             .normalize(x, Soro, &a.mocks)
             .unwrap_or_else(|e| panic!("{name} #{i}: {e}"));
+        let children = x
+            .nested
+            .iter()
+            .map(|n| graph.nested_role(&role, x, n, &a.mocks).unwrap())
+            .collect::<Vec<_>>();
+        // Preserve SDK inputs and results before normalization pairs executable hashes.
+        coverage.record(&role, y, &children);
         assert_eq!(
             graph.normalize(y, Sdk, &b.mocks).unwrap(),
             role,
@@ -662,7 +761,7 @@ fn compare_graph(
         assert_effects(&role, name, i, x, y);
         check_nested(name, i, x, y);
         for (j, (l, r)) in x.nested.iter().zip(&y.nested).enumerate() {
-            let child = graph.nested_role(&role, x, l, &a.mocks).unwrap();
+            let child = children[j];
             let left = l.data.to_xdr(Limits::none()).unwrap();
             let row = format!(
                 "NESTED {child} {name} #{i}.{j} depth={} ({}, {}) args={} outcome={} rolled_back={} {:?} {:?}",
@@ -686,7 +785,6 @@ fn compare_graph(
                 x.implementation, y.implementation,
                 "{name} #{i}: not a distinct role"
             );
-            total += 1;
         }
         let kind = if host { "HOST" } else { "CHILD" };
         let a = costs(x.resources.as_ref().expect("unmetered graph call"));
@@ -700,5 +798,10 @@ fn compare_graph(
             gaps.push(row);
         }
     }
-    total
+    assert_eq!(
+        coverage.identity(),
+        pin,
+        "changed graph observations for {name}"
+    );
+    coverage.wasm
 }

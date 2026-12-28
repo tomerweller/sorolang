@@ -58,14 +58,7 @@ fn check_fills(call: &Call, expected: &Hash) -> Result<()> {
     Ok(())
 }
 
-#[test]
-#[ignore = "requires pinned Stellar atomic_swap and atomic_multiswap references"]
-fn paired_sdk_sibling() {
-    let mut gaps = vec![];
-    let path = repo_path(SDK_SWAP);
-    let root = path.parent().unwrap();
-    let sibling = Implementations::load("atomic_swap", &path, &mut gaps).role("sdk_swap");
-    sibling.report();
+fn compare_numbered(sibling: &Implementations, gaps: &mut Vec<String>) {
     let numbered = repo_path(NUMBERED_SWAP);
     let control = compile(&numbered);
     assert_ne!(abi::sha256(&control.wasm), abi::sha256(&sibling.soro.wasm));
@@ -87,33 +80,53 @@ fn paired_sdk_sibling() {
         &run(&control.wasm),
         &run(&sibling.sdk),
     );
-    assert!(rows.iter().any(|row| row.method == "swap"));
+    assert_eq!(
+        rows.iter()
+            .map(|row| row.method.as_str())
+            .collect::<Vec<_>>(),
+        ["__constructor", "swap"]
+    );
     for row in rows {
         println!("NUMBERED {row:?}");
     }
     gaps.extend(regressions);
     gaps.extend(missing);
+}
+
+#[test]
+#[ignore = "requires pinned Stellar atomic_swap and atomic_multiswap references"]
+fn paired_sdk_sibling() {
+    let mut expected = inventory("sibling", "");
+    let mut gaps = vec![];
+    let path = repo_path(SDK_SWAP);
+    let root = path.parent().unwrap();
+    let sibling = Implementations::load("atomic_swap", &path, &mut gaps).role("sdk_swap");
+    sibling.report();
+    independently("numbered_swap", &mut gaps, |gaps| {
+        compare_numbered(&sibling, gaps)
+    });
     let direct = Graph {
         root: &sibling,
         dependencies: BTreeMap::new(),
     };
     let mut total = 0;
-    for (source, label, success) in [
-        (path.as_path(), "atomic_swap::test::test_atomic_swap", true),
-        (path.as_path(), "local::sdk_swap_low_a", false),
-        (path.as_path(), "local::sdk_swap_low_b", false),
-        (path.as_path(), "local::sdk_swap_both_low", false),
+    for (label, success) in [
+        ("atomic_swap::test::test_atomic_swap", true),
+        ("local::sdk_swap_low_a", false),
+        ("local::sdk_swap_low_b", false),
+        ("local::sdk_swap_both_low", false),
     ] {
-        let test = workload(source, label);
-        let name = &test.name;
-        let run = |side| {
-            let trace = direct.run(root, &test.checks, side).unwrap();
-            let mut calls = trace.calls.iter().filter(|c| c.name == "swap");
-            assert_eq!(calls.next().unwrap().success, success, "{name}");
-            assert!(calls.next().is_none());
-            trace
-        };
-        total += compare_graph(&direct, name, run, &mut gaps);
+        independently(label, &mut gaps, |gaps| {
+            let test = workload(&path, label);
+            let run = |side| {
+                let trace = direct.run(root, &test.checks, side).unwrap();
+                let mut calls = trace.calls.iter().filter(|c| c.name == "swap");
+                assert_eq!(calls.next().unwrap().success, success, "{label}");
+                assert!(calls.next().is_none());
+                trace
+            };
+            total += compare_graph(&direct, &test, run, &mut expected, gaps);
+        });
     }
 
     let path = repo_path(MULTI);
@@ -128,31 +141,39 @@ fn paired_sdk_sibling() {
     for label in [
         MULTI_CASE,
         "atomic_multiswap::test::test_multi_swap_with_duplicate_account",
+        "local::order_validation",
     ] {
-        let test = workload(&path, label);
-        let name = &test.name;
-        let run = |side| {
-            let trace = graph
-                .run(path.parent().unwrap(), &test.checks, side)
-                .unwrap();
-            let child = &graph.dependencies[CHILD];
-            let mut calls = trace.calls.iter().filter(|c| c.name == "multi_swap");
-            check_fills(calls.next().unwrap(), child.hash(side)).unwrap();
-            assert!(calls.next().is_none());
-            trace
-        };
-        total += compare_graph(&graph, name, run, &mut gaps);
+        independently(label, &mut gaps, |gaps| {
+            let test = workload(&path, label);
+            let order_control = label == "local::order_validation";
+            let run = |side| {
+                let trace = graph
+                    .run(path.parent().unwrap(), &test.checks, side)
+                    .unwrap();
+                if !order_control {
+                    let child = &graph.dependencies[CHILD];
+                    let mut calls = trace.calls.iter().filter(|c| c.name == "multi_swap");
+                    check_fills(calls.next().unwrap(), child.hash(side)).unwrap();
+                    assert!(calls.next().is_none());
+                }
+                trace
+            };
+            let calls = compare_graph(&graph, &test, run, &mut expected, gaps);
+            if order_control {
+                assert_eq!(calls, 16);
+            } else {
+                total += calls;
+            }
+        });
     }
     println!("Measured {total} graph calls");
-    assert_eq!(total, 14);
-    let test = workload(&path, "local::order_validation");
-    let run = |side| {
-        graph
-            .run(path.parent().unwrap(), &test.checks, side)
-            .unwrap()
-    };
-    assert_eq!(compare_graph(&graph, &test.name, run, &mut gaps), 16);
+    gaps.extend(
+        expected
+            .keys()
+            .map(|label| format!("missing sibling scenario: {label}")),
+    );
     assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+    assert_eq!(total, 14);
 }
 
 fn multiswap(label: &str, child: &Program) -> Vec<Call> {
@@ -168,6 +189,44 @@ fn multiswap(label: &str, child: &Program) -> Vec<Call> {
         t.step(check).unwrap();
     }
     t.calls
+}
+
+#[test]
+fn graph_inventory_detects_shared_omissions_and_reordering() {
+    // The Swap workloads use the same physical arguments on both hosts, so a
+    // local trace can exercise the independent SDK pin without SDK artifacts.
+    let mut calls = multiswap(MULTI_CASE, &compile(&repo_path(SDK_SWAP)));
+    let expected = inventory("sibling", "")[MULTI_CASE];
+    let identity = |calls: &[Call]| {
+        let mut coverage = Coverage::default();
+        for (i, call) in calls.iter().enumerate() {
+            let role = match i {
+                8 | 10 => "atomic_multiswap",
+                9 => "sdk_swap",
+                _ => "stellar-asset",
+            };
+            let children = call
+                .nested
+                .iter()
+                .map(|n| {
+                    if n.depth == 1 {
+                        "sdk_swap"
+                    } else {
+                        "stellar-asset"
+                    }
+                })
+                .collect::<Vec<_>>();
+            coverage.record(role, call, &children);
+        }
+        coverage.identity()
+    };
+    assert_eq!(identity(&calls), expected);
+    calls[10].nested.swap(1, 2);
+    assert_ne!(identity(&calls), expected);
+    calls[10].nested.swap(1, 2);
+    calls[10].nested.remove(1);
+    assert_ne!(identity(&calls), expected);
+    assert_ne!(identity(&calls[..calls.len() - 1]), identity(&calls));
 }
 
 #[test]

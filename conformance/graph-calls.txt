@@ -1,58 +1,66 @@
-3	atomic_multiswap::test::test_atomic_multi_swap
-3	atomic_multiswap::test::test_multi_swap_with_duplicate_account
-3	cross_contract/contract_b::test::test
-4	deep_contract_auth::test::test
-3	deployer/deployer::test::test
-14	examples/confidential/compliant-token::test::one_allowlist_gates_two_tokens
-5	examples/confidential/factory::test::a_different_salt_yields_a_new_address
-5	examples/confidential/factory::test::deploy_allowlist_and_token_returns_the_predicted_addresses
-5	examples/confidential/factory::test::deploy_allowlist_returns_the_predicted_address
-5	examples/confidential/factory::test::deploy_token_returns_the_predicted_address
-13	examples/confidential/factory::test::every_argument_changes_the_address
-7	examples/confidential/factory::test::repeating_a_deploy_fails
-6	examples/confidential/factory::test::token_is_gated_by_the_allowlist_deployed_alongside_it
-20	examples/fungible-governor-timelock/token::test::cancel_queued_proposal
-18	examples/fungible-governor-timelock/token::test::execute_fails_before_timelock_delay
-18	examples/fungible-governor-timelock/token::test::execute_fails_when_caller_is_not_timelock
-17	examples/fungible-governor-timelock/token::test::execute_fails_without_queue
-20	examples/fungible-governor-timelock/token::test::full_governance_lifecycle_with_timelock
-9	examples/fungible-governor-timelock/token::test::queue_fails_when_not_succeeded
-13	examples/fungible-governor/token::test::abstain_votes_count_toward_quorum
-7	examples/fungible-governor/token::test::cancel_proposal
-8	examples/fungible-governor/token::test::cannot_vote_after_voting_ends
-8	examples/fungible-governor/token::test::cannot_vote_before_voting_starts
-12	examples/fungible-governor/token::test::delegation_to_another_account
-6	examples/fungible-governor/token::test::execute_fails_when_defeated
-19	examples/fungible-governor/token::test::full_governance_lifecycle
-9	examples/fungible-governor/token::test::initialization
-14	examples/fungible-governor/token::test::multiple_proposals
-12	examples/fungible-governor/token::test::proposal_defeated_when_against_votes_win
-9	examples/fungible-governor/token::test::proposal_defeated_when_quorum_not_reached
-9	examples/fungible-governor/token::test::propose_and_query_state
-5	examples/fungible-governor/token::test::propose_fails_with_insufficient_voting_power
-7	examples/fungible-governor/token::test::token_minting_and_delegation
-9	examples/fungible-governor/token::test::voting_power_snapshot_at_proposal_creation
-2	examples/multisig-smart-account/factory::test::account_constructor_errors_fail_deployment
-3	examples/multisig-smart-account/factory::test::canonical_duplicate_external_signers_are_rejected
-4	examples/multisig-smart-account/factory::test::deployed_account_holds_exactly_the_requested_configuration
-4	examples/multisig-smart-account/factory::test::deploying_the_same_tuple_twice_traps
-6	examples/multisig-smart-account/factory::test::every_deploy_uses_the_pinned_wasm
-8	examples/multisig-smart-account/factory::test::every_part_of_the_tuple_changes_the_address
-4	examples/multisig-smart-account/factory::test::exact_duplicate_signers_are_rejected
-5	examples/multisig-smart-account/factory::test::extra_salt_gives_one_configuration_several_accounts
-2	examples/multisig-smart-account/factory::test::pinned_account_wasm_hash_returns_the_constructor_argument
-3	examples/multisig-smart-account/factory::test::policy_map_order_does_not_change_the_address
-4	examples/multisig-smart-account/factory::test::predict_address_and_deploy_agree
-5	examples/multisig-smart-account/factory::test::signer_order_does_not_change_the_address
-9	examples/upgradeable/upgrader::test::test_upgrade_with_upgrader
-8	increment_with_pause::test_real::test
-7	privacy-pools/contract::test::test_contract_initialization
-15	privacy-pools/contract::test::test_deposit_and_withdraw_correct_proof
-15	privacy-pools/contract::test::test_deposit_and_withdraw_wrong_proof
-17	privacy-pools/contract::test::test_reuse_nullifier
-5	privacy-pools/contract::test::test_set_association_root_non_admin
-16	privacy-pools/contract::test::test_withdraw_association_root_mismatch
-6	privacy-pools/contract::test::test_withdraw_insufficient_balance
-13	privacy-pools/contract::test::test_withdraw_requires_association_root
-15	privacy-pools/contract::test::test_withdraw_without_association_set
-3	workspace/contract_b::test::test
+# Suite	Scenario	WASM	Native asset	Nested	SHA-256 of ordered SDK invocations at a8069a20
+graph	atomic_multiswap::test::test_atomic_multi_swap	3	20	14	39daba7aea6a526ebdf249746817cd95e7f32a6d4886b120f1260869ad038c51
+graph	atomic_multiswap::test::test_multi_swap_with_duplicate_account	3	8	14	14135274f0233b393e058fa955c88a77be664e0a3e988ed9718b1195537bbcb9
+graph	cross_contract/contract_b::test::test	3	0	1	154324a3cca0a05026e8e2c8ec942c39e723e2e52903a1b1c195ab9ed13fde29
+graph	deep_contract_auth::test::test	4	0	2	f97eb8706cdd9620ddace1a436a538a1c8f7ef420148ca8176c3aa92f227673a
+graph	deployer/deployer::test::test	3	0	1	a49aceeedd7a4aec0b3f844ae7306e802c057608fec00835eccdf93464e1da4a
+graph	examples/confidential/compliant-token::test::one_allowlist_gates_two_tokens	14	1	14	1eb1cbb517df9a768e248e4219c17d47e8749b0700eea7c377fb747fb60eecf6
+graph	examples/confidential/factory::test::a_different_salt_yields_a_new_address	5	1	4	8a99157b2faa88c99e89024465fe4870559795cf69bc8ff2a191d0125d9b7957
+graph	examples/confidential/factory::test::deploy_allowlist_and_token_returns_the_predicted_addresses	5	1	2	69073c427fcd7ca35e627fa05a4cf80f6dc698a67ec174c8aa71b0bcbc473184
+graph	examples/confidential/factory::test::deploy_allowlist_returns_the_predicted_address	5	1	1	3221908792fc9de272f802b85799de09c99c7f528349c90c9626faf3466e935c
+graph	examples/confidential/factory::test::deploy_token_returns_the_predicted_address	5	1	1	dcf9c3a47c96eb4f530492676b35397127196f1a2c97a41bedfbbc0cb6d44041
+graph	examples/confidential/factory::test::every_argument_changes_the_address	13	1	0	a33e970b3dccdf32fbe9f247688ae8808b9ee5b75f91302773b6e06e86682fd6
+graph	examples/confidential/factory::test::repeating_a_deploy_fails	7	1	4	7fcb000230fb88be95d912843246b10d930da9329f6706b3f7e0a9b0ade7c0c2
+graph	examples/confidential/factory::test::token_is_gated_by_the_allowlist_deployed_alongside_it	6	1	6	8dd377766b3e111b5c9de62af11e1216fc2d93d51bc87d61685506b595e0e173
+graph	examples/fungible-governor-timelock/token::test::cancel_queued_proposal	20	0	5	31a5f4510b2249e02d0ed353c0932d3423d8d92457ebcd30d15784479d2e5a5c
+graph	examples/fungible-governor-timelock/token::test::execute_fails_before_timelock_delay	18	0	4	40068367cb2d81c32820f59e0eccc4888a3e7f546598d8d6b1c19739b8764acb
+graph	examples/fungible-governor-timelock/token::test::execute_fails_when_caller_is_not_timelock	18	0	4	4ddab4b7b2e7443ad21fdabd52d17779af2022078a5292788e0a7da86de95388
+graph	examples/fungible-governor-timelock/token::test::execute_fails_without_queue	17	0	3	70a455d499a9b1de3f8466c13bf939ca4ec8cbc78620bbbe7912c14c134e7b6c
+graph	examples/fungible-governor-timelock/token::test::full_governance_lifecycle_with_timelock	20	0	6	2322291e68009203b3df99c8a7959df468c2e80a299b5268bcc6fcd600a8b72a
+graph	examples/fungible-governor-timelock/token::test::queue_fails_when_not_succeeded	9	0	1	8d3ccaa5231b492495053f27ac7d92aca8527364363e9d0be403f9671ddcf9e7
+graph	examples/fungible-governor/token::test::abstain_votes_count_toward_quorum	13	0	4	f5c853b6539daa23866ad4d247afdb833939d056f9909366d16cf16c86eacdbe
+graph	examples/fungible-governor/token::test::cancel_proposal	7	0	1	2810fd5d867e1f39236d4869989f654eda75dadc7f68dfcbc71e078cb9a9583f
+graph	examples/fungible-governor/token::test::cannot_vote_after_voting_ends	8	0	1	a72aa0f097ad9d0450227032211a2cea62c86354ebbfc6079d527375e3dd37d7
+graph	examples/fungible-governor/token::test::cannot_vote_before_voting_starts	8	0	1	a72aa0f097ad9d0450227032211a2cea62c86354ebbfc6079d527375e3dd37d7
+graph	examples/fungible-governor/token::test::delegation_to_another_account	12	0	3	c6f0f2875566e63cef4b8f692a6c74a672e990162a464607e4554c68caedd71d
+graph	examples/fungible-governor/token::test::execute_fails_when_defeated	6	0	1	c90aa4507eca01f23839271e99e3fe05f677484adb85524ad21a1b38a9d1cb48
+graph	examples/fungible-governor/token::test::full_governance_lifecycle	19	0	4	07e0e46797f9f91bfe6232ebfe432aafc2b1176c1af1355ef461d9b64b8388d7
+graph	examples/fungible-governor/token::test::initialization	9	0	1	0bff810c5ac4519594827d62c244ffa5907dde1c15d33573c44e426fa5210c30
+graph	examples/fungible-governor/token::test::multiple_proposals	14	0	5	98fd6cc1c39e87ec26b6cce8e92989a59f35ea035f05b1419c2b788fb4a28ff2
+graph	examples/fungible-governor/token::test::proposal_defeated_when_against_votes_win	12	0	3	5b1e85895cdc61570d2ffa3cb8c366c84f7358738d78aaacebd3377243264b08
+graph	examples/fungible-governor/token::test::proposal_defeated_when_quorum_not_reached	9	0	2	a979eaea8a5ac8a5fc3896ba07f1efd48017547acca5fc15f9ba833de9931917
+graph	examples/fungible-governor/token::test::propose_and_query_state	9	0	1	f2672276b25e97c5414c70411c8ffac8d4b3496c5c20c14ddea17dd7e1ba794c
+graph	examples/fungible-governor/token::test::propose_fails_with_insufficient_voting_power	5	0	1	7940f30ecb588218287b366e58253ee4505407a12371818c370783d0150b9537
+graph	examples/fungible-governor/token::test::token_minting_and_delegation	7	0	1	a288641052461f16ad050b559ddf274111045d4a45c6067435b6ed1ebce2781a
+graph	examples/fungible-governor/token::test::voting_power_snapshot_at_proposal_creation	9	0	2	f9c0ef4fb9f9285091c23ccc824fefd4a59e26d48ce1f5c596c74b22a88c4b7b
+graph	examples/multisig-smart-account/factory::test::account_constructor_errors_fail_deployment	2	0	1	638968526c20546a53fd1f6850b603371adfbdc8c01c26783b974b9fb8be3250
+graph	examples/multisig-smart-account/factory::test::canonical_duplicate_external_signers_are_rejected	3	0	2	6e2d95687dbd0e40bb1a142d55646956f8e6855d43f262d4e4c64155d92172f2
+graph	examples/multisig-smart-account/factory::test::deployed_account_holds_exactly_the_requested_configuration	4	0	4	d4607cc51c0387777659c42e891b8adb6a85563d52a3fef2e477e480b6592cfe
+graph	examples/multisig-smart-account/factory::test::deploying_the_same_tuple_twice_traps	4	0	5	f3ff171feef9b85d4fb6100393a7c0954a062436fedf6c8b443841c78b9bb9b2
+graph	examples/multisig-smart-account/factory::test::every_deploy_uses_the_pinned_wasm	6	0	3	9fbf8b2c97cbb1b2455ef7a31c54a4f208b77d34446eaa28b8c7208e17733ff9
+graph	examples/multisig-smart-account/factory::test::every_part_of_the_tuple_changes_the_address	8	0	6	5498eecd2558fff33dc78f5a9bbdd2efae2b648e096cbc05792d460d73879eef
+graph	examples/multisig-smart-account/factory::test::exact_duplicate_signers_are_rejected	4	0	3	dd45d260fa3503c4e81052743293d0868f72ecaacdf00494ddebf9db1ba9a646
+graph	examples/multisig-smart-account/factory::test::extra_salt_gives_one_configuration_several_accounts	5	0	6	3d765b9e358f154104dad83635cf8ff9debcee0714644e5fbc8de84a2abdbe1e
+graph	examples/multisig-smart-account/factory::test::pinned_account_wasm_hash_returns_the_constructor_argument	2	0	0	260156994e4a6ec8ba74bb2a640021a397dc47c74526c5e2f923d02244122af6
+graph	examples/multisig-smart-account/factory::test::policy_map_order_does_not_change_the_address	3	0	2	53e04f42d0daa4a24e64db98277ce9f82f114d9b3ca8208a958249f6c618bc30
+graph	examples/multisig-smart-account/factory::test::predict_address_and_deploy_agree	4	0	4	27a63afc9117e2f82b20e58263183bc8e89f0e017d560c2c6a5508c6572b67d4
+graph	examples/multisig-smart-account/factory::test::signer_order_does_not_change_the_address	5	0	5	459a4bd1604aaa2e5fb8ff12198a7b064385909a962740e903b3b135c90f3780
+graph	examples/upgradeable/upgrader::test::test_upgrade_with_upgrader	9	0	2	d264366af78c616f5201bca268ef7e2d79206e31b42e4ca3e22f67c695dbc704
+graph	increment_with_pause::test_real::test	8	0	3	cbe616ca296e45c812eedafb25f368380272ba6b3188ef961263d52da379dfde
+graph	privacy-pools/contract::test::test_contract_initialization	7	0	1	dcc8a0d1753364d144eedce73cb04964193306d4b94ed1e47e6b59228ebddb16
+graph	privacy-pools/contract::test::test_deposit_and_withdraw_correct_proof	15	0	5	f945efb1ffe52dbfbaba46d0b32f2e2201a5401ff58e963363321d97f47fa8be
+graph	privacy-pools/contract::test::test_deposit_and_withdraw_wrong_proof	15	0	3	1eee13e1c7063ee64e40770559e4d7fbfadf64042ee280c5a9523f13513f68a2
+graph	privacy-pools/contract::test::test_reuse_nullifier	17	0	5	44c97dc4619bac37abebdae8f9f89d0fa7b90902c2b8e9bea14aa698cd59120e
+graph	privacy-pools/contract::test::test_set_association_root_non_admin	5	0	1	d219b000fa4f6e8818665f6c799cff42200488d88d83d48b39bfe12525633527
+graph	privacy-pools/contract::test::test_withdraw_association_root_mismatch	16	0	3	66365e0b23145515bd4309109d64ea3763a8d458801878e6259301a7f4af16a9
+graph	privacy-pools/contract::test::test_withdraw_insufficient_balance	6	0	1	378cab80381f9389d5e07d09fffdf5d9dab719c9fc2c834f1c13d61887456277
+graph	privacy-pools/contract::test::test_withdraw_requires_association_root	13	0	1	cb33262aad02f59e569f7b61d775da5031f6becc41f4a0ca3d1e74f3ea2d62e1
+graph	privacy-pools/contract::test::test_withdraw_without_association_set	15	0	2	dc2b8588b91ce4f78558acf6f7ea63d2c4cd1ecde3cbbfad71f5ff15cbe5b0cd
+graph	workspace/contract_b::test::test	3	0	1	acdb3b85f66b744cc94688516016bf123608ba9cfef147b060c4e0b55746f987
+sibling	atomic_multiswap::test::test_atomic_multi_swap	3	20	14	facd168464d47000cba28e565b098345cf77a80eda2ae1b310e1d0b3e1c63c43
+sibling	atomic_multiswap::test::test_multi_swap_with_duplicate_account	3	8	14	9fd19063fdb0fc829d130b84c23c6e21a57d8656648e9f0835358e4afb2f17b2
+sibling	atomic_swap::test::test_atomic_swap	2	8	6	90d4a083a6a75e2cc4ef0985f06445458ce18661d1c874b127a5309c6a29e750
+sibling	local::order_validation	16	12	52	236c9c6249cfda5c6f4a40973c765c4e99f79eb7a1b4ba38585e03299a18d093
+sibling	local::sdk_swap_both_low	2	0	1	5614e31bdf0f68a8afbf50fcde0ad9c4eb7734528218e0c039a6626904f919cb
+sibling	local::sdk_swap_low_a	2	0	1	d01c4a59fb2f3c1475dd97c20113ee0745004117694eb6c65a3c0e02f9b037fd
+sibling	local::sdk_swap_low_b	2	0	1	caf20c3d81f9419e3b3fe3f26248818d65361392e0f2ed5ce129112c1643a4d2

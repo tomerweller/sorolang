@@ -430,9 +430,24 @@ their own v2 for the version read, `new_v2_fn`, a rejected upgrade,
 
 After preparing both inventories, run the production dependency comparisons
 and SDK-compatible Swap tests together. The command requires both tests to
-pass. The [graph inventory](graph-calls.txt) pins the number of top-level
-WASM calls and the full test name for each scenario. These counts include
-deployed children and exclude native assets and nested calls.
+pass. The [graph inventory](graph-calls.txt) checks the full test name,
+counts and ordered SDK invocations for 58 production scenarios and seven
+Swap scenarios. It covers 534 top-level WASM calls, including deployed
+children and 16 order checks, 84 native asset calls and 276 nested calls.
+It detects omissions or reordering even when both executions agree.
+
+Each digest covers one scenario from the SDK run at `a8069a20`. Hash the
+following compact JSON arrays in order, each followed by a newline:
+
+- `[ordinal, role, deployment, target, method, arguments, success, outcome]`
+  for each top-level call;
+- `[ordinal, nested_ordinal, role, depth, caller, target, method, arguments, rolled_back]`
+  for each of its nested calls, in invocation order.
+
+Ordinals start at zero. Contract IDs use StrKey, with `null` for an absent
+caller. Arguments and outcomes are base64 XDR before executable hashes are
+paired. Nested arguments use the host diagnostic event's data. The test
+also compares nested return values and errors directly across executions.
 
 ```sh
 python3 conformance/suites.py graphs
