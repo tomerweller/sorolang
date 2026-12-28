@@ -732,28 +732,45 @@ impl Test<'_> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<Binding> {
-        let next = self.calls.len();
-        let value = self.invoke(id, Some(name), args, mode)?;
-        // Selecting an address doesn't install the root's schema. Use the
-        // implementation that actually ran, including on the upgrade call.
-        let Some(code) = self.calls.get(next).and_then(|c| c.implementation.as_ref()) else {
-            return Ok(value.into());
-        };
-        // Graph comparisons keep all code hashes visible in their ledgers.
-        let root = self
-            .root_hash
-            .clone()
-            .unwrap_or_else(|| Hash(Sha256::digest(self.wasm).into()));
-        if *code != root {
-            return Ok(value.into());
-        }
+        // Look up the receiver before an upgrade. The meter may omit a fixture
+        // call or observe its callback instead of the invoked contract.
         let output = self
             .schema
             .functions
             .iter()
             .find(|f| f.public && f.name == name)
-            .map_or(&Type::Val, |f| &f.output);
-        Ok(Binding::typed(value, output))
+            .map_or(&Type::Val, |f| Binding::wire_type(&f.output));
+        let typed = matches!(
+            output,
+            Type::Named(_) | Type::Vector(_) | Type::Map(..) | Type::Tuple(_)
+        ) && self.runs_root(id)?;
+        let value = self.invoke(id, Some(name), args, mode)?;
+        if typed && !matches!(value, ScVal::Error(_)) {
+            Ok(Binding::typed(value, output))
+        } else {
+            Ok(value.into())
+        }
+    }
+
+    fn runs_root(&self, id: &ContractId) -> Result<bool> {
+        // Inspect stored entries directly: get_ledger_entry may restore expired state.
+        let key = instance_key(id);
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        let Some((_, Some((entry, _)))) = entries.into_iter().find(|(k, _)| *k == key) else {
+            return Ok(false);
+        };
+        let LedgerEntryData::ContractData(ContractDataEntry {
+            val: ScVal::ContractInstance(instance),
+            ..
+        }) = &entry.data
+        else {
+            return Ok(false);
+        };
+        let root = self
+            .root_hash
+            .clone()
+            .unwrap_or_else(|| Hash(Sha256::digest(self.wasm).into()));
+        Ok(instance.executable == ContractExecutable::Wasm(root))
     }
 
     fn eval_field(

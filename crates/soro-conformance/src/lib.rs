@@ -170,6 +170,38 @@ fn only_direct_calls_inherit_the_asserted_value() {
 }
 
 #[test]
+fn fixture_calls_keep_the_executing_schema_outside_the_meter() {
+    let root = Path::new(".");
+    let suite = syntax::SuiteSource::inline(
+        r#"
+        contract List {
+            struct Row { length: u32 }
+            pub fn row() -> Row { return Row(length: 99) }
+            pub fn ids() -> [u64] { return [] }
+        }
+        test "record" {
+            init()
+            deploy(address(2), "self")
+            assert invoke_at(address(2), 'row').length == 99
+        }
+        test "vector" {
+            deploy(address(2), "self")
+            assert !(1 in invoke_at(address(2), 'ids'))
+        }"#
+        .into(),
+    )
+    .parse(root)
+    .unwrap();
+    let p = compile_contract(suite.contract).unwrap();
+    let run = |i: usize| measure(&p.wasm, root, "list", &p.schema, &suite.tests[i].checks);
+    let calls = run(0).unwrap();
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].deployment);
+    let error = run(1).err().unwrap();
+    assert!(error.contains("cannot compare u64 and u32"), "{error}");
+}
+
+#[test]
 fn suite_parsing_checks_the_root_before_metering() {
     let root = Path::new(".");
     let contract = "contract Example { pub fn ping() {}";
