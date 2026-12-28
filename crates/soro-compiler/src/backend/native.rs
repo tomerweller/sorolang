@@ -1,5 +1,6 @@
 //! Checked i128 and u128 arithmetic on two 64-bit WASM limbs.
 use super::*;
+use Arithmetic::{Add, Div, Mul, Rem, Sub};
 
 #[derive(Clone, Copy)]
 struct Pair {
@@ -15,8 +16,8 @@ impl Lower<'_> {
         }
     }
 
-    fn opcode(&mut self, op: u8) {
-        self.seq([I::LocalGet(2), I::I64Const(op.into()), I::I64Eq]);
+    fn opcode(&mut self, op: Arithmetic) {
+        self.seq([I::LocalGet(2), I::I64Const(op as i64), I::I64Eq]);
     }
 
     fn negate_if(&mut self, p: Pair) {
@@ -81,7 +82,7 @@ impl Lower<'_> {
         ]);
     }
 
-    pub(super) fn native_unsigned(&mut self) {
+    fn native_unsigned(&mut self, ops: &[Arithmetic]) {
         let (a, b, r) = (self.pair(), self.pair(), self.pair());
         for (arg, p) in [(0, a), (1, b)] {
             self.seq([
@@ -103,23 +104,21 @@ impl Lower<'_> {
             self.host("obj_to_u128_lo64");
             self.seq([I::LocalSet(p.lo), I::End]);
         }
-        // Exactly one operation; see `native_op`.
-        let [add, sub, mul] =
-            [Arithmetic::Add, Arithmetic::Sub, Arithmetic::Mul].map(|op| self.arithmetic.uses(op));
-        if add {
-            self.combine(a, b, r, true);
-            self.less_unsigned(r, a);
-            self.trap_if();
-        } else if sub {
-            self.less_unsigned(a, b);
-            self.push(I::If(BlockType::Empty));
-            self.ops.push(Op::ArithDomain { unsigned: true });
-            self.seq([I::Drop, I::End]);
-            self.combine(a, b, r, false);
-        } else if mul {
-            self.multiply_magnitudes(a, b, r);
-        } else {
-            self.divide_magnitudes(a, b, r);
+        match ops[0] {
+            Add => {
+                self.combine(a, b, r, true);
+                self.less_unsigned(r, a);
+                self.trap_if();
+            }
+            Sub => {
+                self.less_unsigned(a, b);
+                self.push(I::If(BlockType::Empty));
+                self.ops.push(Op::ArithDomain { unsigned: true });
+                self.seq([I::Drop, I::End]);
+                self.combine(a, b, r, false);
+            }
+            Mul => self.multiply_magnitudes(a, b, r),
+            Div | Rem => self.divide_magnitudes(a, b, r, ops, false),
         }
         self.seq([
             I::LocalGet(r.hi),
@@ -154,10 +153,11 @@ impl Lower<'_> {
     /// the tagged words `x` and `y`. Leaves the test on the stack; `fast_result`
     /// then produces the result. The low byte of each word is its tag, with
     /// bit 6 set for objects, and the value sits above it.
-    pub(super) fn fast_test(&mut self, op: u8, signed: bool, x: u32, y: u32, r: u32) {
+    fn fast_test(&mut self, op: Arithmetic, signed: bool, r: u32) {
+        let (x, y) = (0, 1);
         let tag = if signed { 11 } else { 10 };
         match (op, signed) {
-            (b'+', _) => {
+            (Add, _) => {
                 // The tags cancel to `tag` only when both are immediate.
                 self.seq([
                     I::LocalGet(x),
@@ -189,7 +189,7 @@ impl Lower<'_> {
                 self.push(I::I32And);
                 return;
             }
-            (b'-', true) => {
+            (Sub, true) => {
                 self.seq([
                     I::LocalGet(x),
                     I::LocalGet(x),
@@ -205,8 +205,8 @@ impl Lower<'_> {
                     I::I64GeS,
                 ]);
             }
-            (b'-', false) => self.seq([I::LocalGet(x), I::LocalGet(y), I::I64GeU]),
-            (b'*', _) => self.seq([
+            (Sub, false) => self.seq([I::LocalGet(x), I::LocalGet(y), I::I64GeU]),
+            (Mul, _) => self.seq([
                 I::LocalGet(x),
                 I::I64Clz,
                 I::LocalGet(y),
@@ -216,8 +216,8 @@ impl Lower<'_> {
                 I::I64GeU,
             ]),
             // A positive divisor cannot trap or overflow.
-            (_, true) => self.seq([I::LocalGet(y), I::I64Const(tag), I::I64GtS]),
-            (_, false) => self.seq([I::LocalGet(y), I::I64Const(255), I::I64GtU]),
+            (Div | Rem, true) => self.seq([I::LocalGet(y), I::I64Const(tag), I::I64GtS]),
+            (Div | Rem, false) => self.seq([I::LocalGet(y), I::I64Const(255), I::I64GtU]),
         }
         self.seq([
             I::LocalGet(x),
@@ -231,7 +231,7 @@ impl Lower<'_> {
     }
 
     /// The same test when the right operand is a small nonnegative constant.
-    pub(super) fn fast_constant(&mut self, op: u8, signed: bool, x: u32, n: i64, r: u32) {
+    pub(super) fn fast_constant(&mut self, op: Arithmetic, signed: bool, x: u32, n: i64, r: u32) {
         let tag = if signed { 11 } else { 10 };
         let shr = if signed { I::I64ShrS } else { I::I64ShrU };
         self.seq([I::LocalGet(x), I::I64Const(64), I::I64And, I::I64Eqz]);
@@ -242,17 +242,17 @@ impl Lower<'_> {
             (false, false) => I::I64GeU,
         };
         match op {
-            b'+' | b'-' => self.seq([
+            Add | Sub => self.seq([
                 I::LocalGet(x),
                 I::I64Const(n << 8),
-                if op == b'+' { I::I64Add } else { I::I64Sub },
+                if op == Add { I::I64Add } else { I::I64Sub },
                 I::LocalTee(r),
                 I::LocalGet(x),
-                within(signed, op == b'-'),
+                within(signed, op == Sub),
                 I::I32And,
             ]),
             // x < 2^k with a k that leaves room for the constant's bits.
-            b'*' => {
+            Mul => {
                 let bits = 64 - n.leading_zeros() as i64;
                 self.seq([
                     I::LocalGet(x),
@@ -262,12 +262,12 @@ impl Lower<'_> {
                     I::I32And,
                 ]);
             }
-            _ => {}
+            Div | Rem => {}
         }
         self.push(I::If(BlockType::Result(I64)));
         match op {
-            b'+' | b'-' => self.push(I::LocalGet(r)),
-            b'*' => self.seq([
+            Add | Sub => self.push(I::LocalGet(r)),
+            Mul => self.seq([
                 I::LocalGet(x),
                 I::I64Const(tag),
                 I::I64Xor,
@@ -276,17 +276,12 @@ impl Lower<'_> {
                 I::I64Const(tag),
                 I::I64Or,
             ]),
-            _ => self.seq([
+            Div | Rem => self.seq([
                 I::LocalGet(x),
                 I::I64Const(8),
                 shr,
                 I::I64Const(n),
-                match (op, signed) {
-                    (b'/', true) => I::I64DivS,
-                    (b'/', false) => I::I64DivU,
-                    (_, true) => I::I64RemS,
-                    (_, false) => I::I64RemU,
-                },
+                op.wasm(signed),
                 I::I64Const(8),
                 I::I64Shl,
                 I::I64Const(tag),
@@ -295,17 +290,35 @@ impl Lower<'_> {
         }
     }
 
-    pub(super) fn fast_result(&mut self, op: u8, signed: bool, x: u32, y: u32, r: u32) {
+    /// A shared division helper receives the requested result in parameter 2.
+    fn div_or_rem(&mut self, ops: &[Arithmetic], emit: impl Fn(&mut Self, Arithmetic)) {
+        match (ops.contains(&Div), ops.contains(&Rem)) {
+            (true, true) => {
+                self.opcode(Div);
+                self.push(I::If(BlockType::Result(I64)));
+                emit(self, Div);
+                self.push(I::Else);
+                emit(self, Rem);
+                self.push(I::End);
+            }
+            (true, false) => emit(self, Div),
+            (false, true) => emit(self, Rem),
+            (false, false) => unreachable!(),
+        }
+    }
+
+    fn fast_result(&mut self, ops: &[Arithmetic], signed: bool, r: u32) {
+        let (x, y) = (0, 1);
         let tag = if signed { 11 } else { 10 };
         let shr = if signed { I::I64ShrS } else { I::I64ShrU };
-        match op {
-            b'+' => {
+        match ops[0] {
+            Add => {
                 self.push(I::LocalGet(r));
                 return;
             }
-            b'-' if signed => self.push(I::LocalGet(r)),
-            b'-' => self.seq([I::LocalGet(x), I::LocalGet(y), I::I64Sub]),
-            b'*' => self.seq([
+            Sub if signed => self.push(I::LocalGet(r)),
+            Sub => self.seq([I::LocalGet(x), I::LocalGet(y), I::I64Sub]),
+            Mul => self.seq([
                 I::LocalGet(x),
                 I::I64Const(8),
                 shr,
@@ -314,54 +327,31 @@ impl Lower<'_> {
                 I::I64Xor,
                 I::I64Mul,
             ]),
-            _ => self.seq([
-                I::LocalGet(x),
-                I::I64Const(8),
-                shr.clone(),
-                I::LocalGet(y),
-                I::I64Const(8),
-                shr,
-                match (op, signed) {
-                    (b'/', true) => I::I64DivS,
-                    (b'/', false) => I::I64DivU,
-                    (_, true) => I::I64RemS,
-                    (_, false) => I::I64RemU,
-                },
-                I::I64Const(8),
-                I::I64Shl,
-            ]),
+            Div | Rem => self.div_or_rem(ops, |lower, op| {
+                for operand in [x, y] {
+                    lower.seq([I::LocalGet(operand), I::I64Const(8), shr.clone()]);
+                }
+                lower.seq([op.wasm(signed), I::I64Const(8), I::I64Shl]);
+            }),
         }
         self.seq([I::I64Const(tag), I::I64Or]);
     }
 
-    /// One operation on two values, with no dispatch.
-    pub(super) fn native_op(&mut self, op: u8, signed: bool) {
+    /// A single operation, or division and remainder sharing one helper
+    /// with an opcode in the third parameter.
+    pub(super) fn native_op(&mut self, ops: &[Arithmetic], signed: bool) {
+        if signed && !self.arithmetic.signed_in_loop {
+            return self.native_signed(ops);
+        }
         let r = self.slot();
-        self.fast_test(op, signed, 0, 1, r);
+        self.fast_test(ops[0], signed, r);
         self.push(I::If(BlockType::Empty));
-        self.fast_result(op, signed, 0, 1, r);
+        self.fast_result(ops, signed, r);
         self.seq([I::Return, I::End]);
         if signed {
-            self.native_signed();
+            self.native_signed(ops);
         } else {
-            self.native_unsigned();
-        }
-    }
-
-    /// Division or remainder, by the opcode in the third parameter.
-    pub(super) fn native_divide(&mut self, signed: bool) {
-        self.fast_test(b'/', signed, 0, 1, 0);
-        self.push(I::If(BlockType::Empty));
-        self.opcode(b'%');
-        self.push(I::If(BlockType::Result(I64)));
-        self.fast_result(b'%', signed, 0, 1, 0);
-        self.push(I::Else);
-        self.fast_result(b'/', signed, 0, 1, 0);
-        self.seq([I::End, I::Return, I::End]);
-        if signed {
-            self.native_signed();
-        } else {
-            self.native_unsigned();
+            self.native_unsigned(ops);
         }
     }
 
@@ -454,65 +444,65 @@ impl Lower<'_> {
         self.seq([I::LocalSet(p.lo), I::End]);
     }
 
-    pub(super) fn native_signed(&mut self) {
+    pub(super) fn native_signed(&mut self, ops: &[Arithmetic]) {
         let (a, b, r) = (self.pair(), self.pair(), self.pair());
         self.unpack_signed(0, a);
         self.unpack_signed(1, b);
         self.push(I::Block(BlockType::Empty));
-        for op in [Arithmetic::Add, Arithmetic::Sub] {
-            if !self.arithmetic.uses(op) {
+        for op in [Add, Sub] {
+            if !ops.contains(&op) {
                 continue;
             }
-            let only = self.arithmetic.helper_signed.is_some();
-            if !only {
-                self.opcode(op as u8);
+            if ops.len() > 1 {
+                self.opcode(op);
                 self.push(I::If(BlockType::Empty));
             }
-            self.combine(a, b, r, op == Arithmetic::Add);
+            self.combine(a, b, r, op == Add);
             self.seq([
                 I::LocalGet(a.hi),
                 I::LocalGet(r.hi),
                 I::I64Xor,
                 I::LocalGet(b.hi),
-                I::LocalGet(if op == Arithmetic::Add { r.hi } else { a.hi }),
+                I::LocalGet(if op == Add { r.hi } else { a.hi }),
                 I::I64Xor,
                 I::I64And,
                 I::I64Const(0),
                 I::I64LtS,
             ]);
             self.trap_if();
-            if !only {
+            if ops.len() > 1 {
                 self.seq([I::Br(1), I::End]);
             }
         }
-        let [mul, div, rem] =
-            [Arithmetic::Mul, Arithmetic::Div, Arithmetic::Rem].map(|op| self.arithmetic.uses(op));
-        if mul || div || rem {
-            self.signed_product_or_quotient(a, b, r, mul, div || rem);
-        }
+        self.signed_product_or_quotient(a, b, r, ops);
         self.push(I::End);
         self.pack_signed(r);
     }
 
-    fn signed_product_or_quotient(&mut self, a: Pair, b: Pair, r: Pair, mul: bool, divide: bool) {
+    fn signed_product_or_quotient(&mut self, a: Pair, b: Pair, r: Pair, ops: &[Arithmetic]) {
+        let [mul, div, rem] = [Mul, Div, Rem].map(|op| ops.contains(&op));
+        let divide = div || rem;
+        if !mul && !divide {
+            return;
+        }
         let sign = self.slot();
-        self.seq([
-            I::LocalGet(a.hi),
-            I::LocalGet(b.hi),
-            I::I64Xor,
-            I::LocalSet(sign),
-        ]);
-        if self.arithmetic.uses(Arithmetic::Rem) {
-            if !self.arithmetic.uses(Arithmetic::Div) {
-                self.seq([I::LocalGet(a.hi), I::LocalSet(sign)]);
-            } else {
-                self.opcode(b'%');
-                self.seq([
-                    I::If(BlockType::Empty),
-                    I::LocalGet(a.hi),
-                    I::LocalSet(sign),
-                    I::End,
-                ]);
+        // Remainders follow the dividend. Products and quotients use both signs.
+        if mul || div {
+            self.seq([
+                I::LocalGet(a.hi),
+                I::LocalGet(b.hi),
+                I::I64Xor,
+                I::LocalSet(sign),
+            ]);
+        }
+        if rem {
+            if mul || div {
+                self.opcode(Rem);
+                self.push(I::If(BlockType::Empty));
+            }
+            self.seq([I::LocalGet(a.hi), I::LocalSet(sign)]);
+            if mul || div {
+                self.push(I::End);
             }
         }
         for p in [a, b] {
@@ -520,7 +510,7 @@ impl Lower<'_> {
             self.negate_if(p);
         }
         if mul && divide {
-            self.opcode(b'*');
+            self.opcode(Mul);
             self.push(I::If(BlockType::Empty));
         }
         if mul {
@@ -530,7 +520,7 @@ impl Lower<'_> {
             self.push(I::Else);
         }
         if divide {
-            self.divide_magnitudes(a, b, r);
+            self.divide_magnitudes(a, b, r, ops, true);
         }
         if mul && divide {
             self.push(I::End);
@@ -676,10 +666,10 @@ impl Lower<'_> {
         self.end_loop(count);
     }
 
-    fn divide_magnitudes(&mut self, a: Pair, b: Pair, r: Pair) {
-        self.check_divisor(b, false);
-        let div = self.arithmetic.uses(Arithmetic::Div);
-        let rem = self.arithmetic.uses(Arithmetic::Rem);
+    fn divide_magnitudes(&mut self, a: Pair, b: Pair, r: Pair, ops: &[Arithmetic], signed: bool) {
+        self.check_divisor(b, signed);
+        let div = ops.contains(&Div);
+        let rem = ops.contains(&Rem);
         self.seq([
             I::LocalGet(a.hi),
             I::LocalGet(b.hi),
@@ -687,26 +677,13 @@ impl Lower<'_> {
             I::I64Eqz,
             I::If(BlockType::Empty),
         ]);
-        if div && rem {
-            self.opcode(b'%');
-            self.push(I::If(BlockType::Result(I64)));
-        }
-        if rem {
-            self.seq([I::LocalGet(a.lo), I::LocalGet(b.lo), I::I64RemU]);
-        }
-        if div && rem {
-            self.push(I::Else);
-        }
-        if div {
-            self.seq([I::LocalGet(a.lo), I::LocalGet(b.lo), I::I64DivU]);
-        }
-        if div && rem {
-            self.push(I::End);
-        }
+        self.div_or_rem(ops, |lower, op| {
+            lower.seq([I::LocalGet(a.lo), I::LocalGet(b.lo), op.wasm(false)]);
+        });
         self.seq([I::LocalSet(r.lo), I::Else]);
         self.divide_digits(None, a, b, r);
         if div && rem {
-            self.opcode(b'/');
+            self.opcode(Div);
             self.push(I::If(BlockType::Empty));
         }
         if div {
@@ -911,7 +888,7 @@ impl Lower<'_> {
         self.seq([I::End, I::End]);
     }
 
-    fn check_divisor(&mut self, d: Pair, product: bool) {
+    fn check_divisor(&mut self, d: Pair, signed: bool) {
         self.seq([
             I::LocalGet(d.hi),
             I::LocalGet(d.lo),
@@ -919,31 +896,7 @@ impl Lower<'_> {
             I::I64Eqz,
             I::If(BlockType::Empty),
         ]);
-        if !product
-            && self
-                .arithmetic
-                .wide
-                .get(&(Arithmetic::Div, true))
-                .is_some_and(|&n| n >= 8)
-        {
-            // The former shared immediate division trapped in WASM.
-            if self.arithmetic.helper_signed.is_some() && !self.arithmetic.uses(Arithmetic::Rem) {
-                self.seq([I::LocalGet(0), I::I64Const(64), I::I64And, I::I64Eqz]);
-            } else {
-                self.opcode(b'/');
-                self.seq([
-                    I::LocalGet(0),
-                    I::I64Const(64),
-                    I::I64And,
-                    I::I64Eqz,
-                    I::I32And,
-                ]);
-            }
-            self.push(I::BrIf(0));
-        }
-        self.ops.push(Op::ArithDomain {
-            unsigned: self.arithmetic.helper_signed == Some(false),
-        });
+        self.ops.push(Op::ArithDomain { unsigned: !signed });
         self.seq([I::Unreachable, I::End]);
     }
 

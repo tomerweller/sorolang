@@ -7,7 +7,7 @@ use crate::{
     syntax::*,
 };
 use soroban_env_common::{meta, xdr::*};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{Instruction as I, ValType::I64, *};
 
 mod builtins;
@@ -77,29 +77,26 @@ struct Memory {
     required: bool,
 }
 
-#[derive(Clone, Default)]
-struct OperationCounts {
-    wide: BTreeMap<(Arithmetic, bool), usize>,
-    products: usize,
+#[derive(Default)]
+struct Operations {
+    signed: Vec<Arithmetic>,
+    unsigned: Vec<Arithmetic>,
     buffered: bool,
-    hot: bool,
+    signed_in_loop: bool,
     narrow_unsigned: bool,
-    // A specialized helper sees only the operations it implements.
-    helper_signed: Option<bool>,
 }
 
-impl OperationCounts {
-    fn uses(&self, op: Arithmetic) -> bool {
-        self.wide
-            .contains_key(&(op, self.helper_signed.unwrap_or(true)))
-    }
-
-    fn helper(&self, signed: bool, ops: &[Arithmetic]) -> Self {
-        let mut only = self.clone();
-        only.helper_signed = Some(signed);
-        only.wide
-            .retain(|(op, sign), _| *sign == signed && ops.contains(op));
-        only
+impl Arithmetic {
+    fn wasm(self, signed: bool) -> I<'static> {
+        match (self, signed) {
+            (Self::Add, _) => I::I64Add,
+            (Self::Sub, _) => I::I64Sub,
+            (Self::Mul, _) => I::I64Mul,
+            (Self::Div, true) => I::I64DivS,
+            (Self::Div, false) => I::I64DivU,
+            (Self::Rem, true) => I::I64RemS,
+            (Self::Rem, false) => I::I64RemU,
+        }
     }
 }
 
@@ -115,7 +112,7 @@ struct Lower<'a> {
     memory: &'a mut Memory,
     records: &'a BTreeMap<String, usize>,
     record_defs: &'a [(&'a String, &'a Vec<(String, Type)>)],
-    arithmetic: &'a OperationCounts,
+    arithmetic: &'a Operations,
     /// Reachable from a loop body: prefer speed to size.
     hot: bool,
     choices: Choices,
@@ -382,13 +379,7 @@ impl Lower<'_> {
                 }
                 let result = self.slot();
                 self.seq([
-                    match op {
-                        Arithmetic::Add => I::I64Add,
-                        Arithmetic::Sub => I::I64Sub,
-                        Arithmetic::Mul => I::I64Mul,
-                        Arithmetic::Div => I::I64DivS,
-                        Arithmetic::Rem => I::I64RemS,
-                    },
+                    op.wasm(true),
                     I::LocalTee(result),
                     I::I32WrapI64,
                     I::I64ExtendI32S,
@@ -483,38 +474,37 @@ impl Lower<'_> {
 
     /// A checked 128-bit operation. In code that a loop can reach, try the
     /// immediate case before paying for a call.
-    fn wide_op(&mut self, e: &Expr, operation: Arithmetic, signed: bool) -> Result<()> {
-        let op = operation as u8;
+    fn wide_op(&mut self, e: &Expr, op: Arithmetic, signed: bool) -> Result<()> {
         for arg in &e.args {
             self.expr(arg)?;
         }
-        // One helper per operation is faster but larger than a shared one.
-        // Without wide arithmetic in a loop, only share.
-        let shared = signed && !self.arithmetic.hot;
-        // Quotient and remainder come from the same long division.
-        let both = [Arithmetic::Div, Arithmetic::Rem]
-            .iter()
-            .all(|&op| self.arithmetic.wide.contains_key(&(op, signed)));
-        let call = |lower: &mut Self| {
-            if shared {
-                lower.push(I::I64Const(op.into()));
-                lower.ops.push(Op::Convert(Conversion::NativeSigned));
-            } else if both && matches!(op, b'/' | b'%') {
-                lower.push(I::I64Const(op.into()));
-                lower.ops.push(Op::Convert(Conversion::Divide(signed)));
-            } else {
-                lower
-                    .ops
-                    .push(Op::Convert(Conversion::Native(operation, signed)));
-            }
+        // Outside loops share the signed limb code. Even in loops, quotient
+        // and remainder come from the same long division.
+        let ops = if signed {
+            &self.arithmetic.signed
+        } else {
+            &self.arithmetic.unsigned
         };
-        if !self.hot {
-            call(self);
-            return Ok(());
-        }
+        let helper = if signed && !self.arithmetic.signed_in_loop && ops.len() > 1 {
+            Conversion::NativeSigned
+        } else if matches!(op, Arithmetic::Div | Arithmetic::Rem)
+            && ops.contains(&Arithmetic::Div)
+            && ops.contains(&Arithmetic::Rem)
+        {
+            Conversion::Divide(signed)
+        } else {
+            Conversion::Native(op, signed)
+        };
+        let call = |lower: &mut Self| {
+            if !matches!(helper, Conversion::Native(..)) {
+                lower.push(I::I64Const(op as i64));
+            }
+            lower.ops.push(Op::Convert(helper));
+        };
         // A small constant needs only one operand tested. Skip a product's
         // zero and a zero divisor, which must fail as before.
-        if let Some(Op::Wasm(I::I64Const(v))) = self.ops.last()
+        if self.hot
+            && let Some(Op::Wasm(I::I64Const(v))) = self.ops.last()
             && v & 255 == if signed { 11 } else { 10 }
             && *v >> 8 > 0
         {
@@ -686,7 +676,7 @@ impl Lower<'_> {
 
 /// Functions that a loop can execute, directly or through calls. A shared
 /// helper costs 67 fuel per use, which only pays outside them.
-fn hot_functions(c: &Contract) -> std::collections::BTreeSet<FuncId> {
+fn hot_functions(c: &Contract) -> BTreeSet<FuncId> {
     fn visit(e: &Expr, looped: &mut Vec<FuncId>, called: &mut Vec<FuncId>) {
         match e.kind {
             crate::ir::Kind::Callback(id) => looped.push(id),
@@ -697,7 +687,7 @@ fn hot_functions(c: &Contract) -> std::collections::BTreeSet<FuncId> {
             visit(a, looped, called);
         }
     }
-    let mut hot = std::collections::BTreeSet::new();
+    let mut hot = BTreeSet::new();
     let mut calls = vec![];
     let mut pending = vec![];
     for f in &c.functions {
@@ -719,7 +709,7 @@ fn hot_functions(c: &Contract) -> std::collections::BTreeSet<FuncId> {
 /// the methods they guard. Each keeps a function of its own, first in the
 /// module and in this order.
 pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
-    let mut ids = std::collections::BTreeSet::new();
+    let mut ids = BTreeSet::new();
     for guard in c
         .boundaries
         .values()
@@ -731,16 +721,6 @@ pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
     ids.into_iter()
         .filter(|&i| !c.functions[i].public)
         .collect()
-}
-
-/// Whether a loop can reach signed 128-bit arithmetic.
-fn hot_arithmetic(c: &Contract, hot: &std::collections::BTreeSet<FuncId>) -> bool {
-    fn wide(e: &Expr) -> bool {
-        (matches!(e.kind, crate::ir::Kind::Checked(_)) && e.ty == Type::I128)
-            || e.args.iter().any(wide)
-    }
-    let looped = hot.iter().map(|id| &c.functions[id.0]);
-    looped.flat_map(Func::expressions).any(wide)
 }
 
 /// Materialize structured if results in fresh locals before the join. This is
@@ -828,14 +808,13 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     };
     let (mut best, mut cost) = settle(declared, &plan, choices, u64::MAX)?.unwrap();
     let mut contract = declared;
-    let mut inferred = declared.clone();
-    inferred.local_records = crate::ir::infer_local(declared);
-    if inferred.local_records != declared.local_records {
-        // Reading and building local records is far cheaper too, so only
-        // reject them when they bring in memory or imports.
-        if let Some((module, other)) = settle(&inferred, &plan, choices, cost)? {
-            (best, cost, contract) = (module, other, &inferred);
-        }
+    // Reading and building local records is far cheaper too, so only
+    // reject them when they bring in memory or imports.
+    let inferred = crate::ir::infer_local(declared);
+    if let Some(trial) = &inferred
+        && let Some((module, other)) = settle(trial, &plan, choices, cost)?
+    {
+        (best, cost, contract) = (module, other, trial);
     }
     if plan.record_params {
         choices.bulk_records ^= true;
@@ -935,16 +914,17 @@ enum Emitted {
 /// Shared by all memory layouts and local-record choices for a contract.
 struct Plan {
     specs: Vec<u8>,
-    arithmetic: OperationCounts,
-    hot: std::collections::BTreeSet<FuncId>,
+    arithmetic: Operations,
+    hot: BTreeSet<FuncId>,
     record_params: bool,
     records: BTreeMap<String, usize>,
 }
 
 fn plan(c: &Contract) -> Result<Plan> {
-    fn count_ops<'a>(
+    fn collect<'a>(
         e: &'a Expr,
-        counts: &mut OperationCounts,
+        hot: bool,
+        ops: &mut Operations,
         constructors: &mut BTreeMap<&'a str, usize>,
         records: &mut BTreeMap<String, usize>,
     ) {
@@ -953,12 +933,19 @@ fn plan(c: &Contract) -> Result<Plan> {
             Kind::Construct if let Type::Named(name) = &e.ty => {
                 *constructors.entry(name).or_default() += 1;
             }
-            Kind::Builtin(crate::ir::Op::BufferedRange) => counts.buffered = true,
-            Kind::Builtin(crate::ir::Op::NarrowU128) => counts.narrow_unsigned = true,
+            Kind::Builtin(crate::ir::Op::BufferedRange) => ops.buffered = true,
+            Kind::Builtin(crate::ir::Op::NarrowU128) => ops.narrow_unsigned = true,
             Kind::Checked(op) if matches!(e.ty, Type::I128 | Type::U128) => {
-                *counts.wide.entry((op, e.ty.is_signed())).or_default() += 1;
+                let wide = if e.ty.is_signed() {
+                    ops.signed_in_loop |= hot;
+                    &mut ops.signed
+                } else {
+                    &mut ops.unsigned
+                };
+                if !wide.contains(&op) {
+                    wide.push(op);
+                }
             }
-            Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => counts.products += 1,
             Kind::Builtin(crate::ir::Op::Fold)
                 if e.args[0].ty == Type::Bytes
                     && let Type::Named(name) = &e.ty =>
@@ -968,25 +955,31 @@ fn plan(c: &Contract) -> Result<Plan> {
             _ => {}
         }
         for arg in &e.args {
-            count_ops(arg, counts, constructors, records);
+            collect(arg, hot, ops, constructors, records);
         }
     }
-    let mut arithmetic = OperationCounts::default();
+    let mut arithmetic = Operations::default();
     let mut constructors = BTreeMap::new();
     let mut records = BTreeMap::new();
     let mut specs = spec::definitions(c)?;
     let mut record_params = false;
-    for f in &c.functions {
+    let hot = hot_functions(c);
+    for (index, f) in c.functions.iter().enumerate() {
         if f.public {
             specs.extend(spec::function(c, f)?);
             record_params |= f.params.iter().any(|(_, t)| c.record(t).is_some());
         }
+        let looped = hot.contains(&FuncId(index));
         for expr in f.expressions() {
-            count_ops(expr, &mut arithmetic, &mut constructors, &mut records);
+            collect(
+                expr,
+                looped,
+                &mut arithmetic,
+                &mut constructors,
+                &mut records,
+            );
         }
     }
-    let hot = hot_functions(c);
-    arithmetic.hot = hot_arithmetic(c, &hot);
     records.retain(|name, _| {
         c.records
             .get(name)
@@ -1113,14 +1106,6 @@ fn emit_module(
     let mut finish = BTreeMap::new();
     let mut helpers = BTreeMap::new();
     for kind in ordered {
-        // A helper sees only the operations it implements.
-        let visible = match kind {
-            Conversion::Native(op, signed) => Some(arithmetic.helper(signed, &[op])),
-            Conversion::Divide(signed) => {
-                Some(arithmetic.helper(signed, &[Arithmetic::Div, Arithmetic::Rem]))
-            }
-            _ => None,
-        };
         let arity = match kind {
             Conversion::Word64(..) | Conversion::SymbolCmp | Conversion::Native(..) => 2,
             Conversion::Product => 4,
@@ -1134,7 +1119,7 @@ fn emit_module(
             record_defs: &record_defs,
             fields: BTreeMap::new(),
             depth: 0,
-            arithmetic: visible.as_ref().unwrap_or(arithmetic),
+            arithmetic,
             hot: true,
             choices,
             contract: c,
@@ -1162,11 +1147,11 @@ fn emit_module(
         }
         helpers.insert(kind, bodies.len() as u32);
         if let Conversion::Native(op, signed) = kind {
-            lower.native_op(op as u8, signed);
+            lower.native_op(&[op], signed);
         } else if let Conversion::Divide(signed) = kind {
-            lower.native_divide(signed);
+            lower.native_op(&[Arithmetic::Div, Arithmetic::Rem], signed);
         } else if kind == Conversion::NativeSigned {
-            lower.native_signed();
+            lower.native_signed(&arithmetic.signed);
         } else if let Conversion::Word64(op, signed) = kind {
             lower.word64(op, signed);
         } else if kind == Conversion::SymbolCmp {
@@ -1255,7 +1240,11 @@ fn emit_module(
     if memory.required {
         fixed += 8_626 + 180 * usize::from(has_data);
     }
-    let cost = |calls: u64, bodies: usize| 1_000 * calls + (fixed + 59 * (bodies + linker)) as u64;
+    let cost = |calls: u64, bodies: usize| {
+        calls
+            .saturating_mul(1_000)
+            .saturating_add((fixed + 59 * (bodies + linker)) as u64)
+    };
     // Compacting takes most of the time and only adds functions.
     if cost(program.fewest_calls(), program.bodies.len()) > limit {
         return Ok(Emitted::TooCostly);

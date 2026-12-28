@@ -200,15 +200,7 @@ impl Lower<'_> {
             self.push(I::LocalSet(i));
         }
         self.seq([I::LocalGet(0), I::LocalGet(1)]);
-        self.push(match (op, signed) {
-            (Arithmetic::Add, _) => I::I64Add,
-            (Arithmetic::Sub, _) => I::I64Sub,
-            (Arithmetic::Mul, _) => I::I64Mul,
-            (Arithmetic::Div, true) => I::I64DivS,
-            (Arithmetic::Div, false) => I::I64DivU,
-            (Arithmetic::Rem, true) => I::I64RemS,
-            (Arithmetic::Rem, false) => I::I64RemU,
-        });
+        self.push(op.wasm(signed));
         let r = self.slot();
         self.push(I::LocalSet(r));
         match op {

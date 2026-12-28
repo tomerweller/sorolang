@@ -32,7 +32,9 @@ From tightest to loosest. Arithmetic and Boolean operators within a row associat
 | `&&` | Evaluate the right operand only if the left is true |
 | `\|\|` | Evaluate the right operand only if the left is false |
 
-Arithmetic requires operands of the same integer type, signed or unsigned, at 32, 64, 128 or 256 bits. Overflow, unsigned underflow and division by zero trap. Division truncates toward zero. The remainder has the sign of the dividend. A zero divisor traps; the minimum signed integer modulo `-1` is zero. Options support only `==` and `!=`. `(read count ?? 0) + 1` adds one whether the entry exists or not. The fallback runs only on absence.
+Arithmetic requires operands of the same integer type, signed or unsigned, at 32, 64, 128 or 256 bits. Overflow, unsigned underflow and division by zero trap. Division truncates toward zero. The remainder has the sign of the dividend. The minimum signed integer modulo `-1` is zero. For `i128`, zero divisors in `/`, `%`, `mul_div` and `mul_rem` raise `Object/ArithDomain`.
+
+Options support only `==` and `!=`. `(read count ?? 0) + 1` adds one whether the entry exists or not. The fallback runs only on absence.
 
 ## Branching and repetition
 

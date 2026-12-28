@@ -883,6 +883,64 @@ fn bounded_iteration_stops_before_the_first_rejected_step() {
 }
 
 #[test]
+fn unsigned_domain_errors_are_independent_of_other_host_imports() {
+    use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
+    for extra in [
+        "",
+        "pub fn diff(x:u256,y:u256)->u256 { return x-y }",
+        "pub fn quotient(x:u256,y:u256)->u256 { return x/y }",
+        "pub fn remainder(x:u256,y:u256)->u256 { return x%y }",
+        "pub fn quotient(x:i256,y:i256)->i256 { return x/y }",
+    ] {
+        let c = Contract::new(&format!(
+            "contract Arithmetic {{
+                pub fn sub(x:u128,y:u128)->u128 {{ return x-y }}
+                pub fn div(x:u128,y:u128)->u128 {{ return x/y }}
+                pub fn rem(x:u128,y:u128)->u128 {{ return x%y }}
+                {extra}
+            }}"
+        ));
+        for n in [1, u128::MAX] {
+            for (name, values) in [("sub", [0, n]), ("div", [n, 0]), ("rem", [n, 0])] {
+                let args = values.map(|v| Val::try_from_val(&c.0, &v).unwrap());
+                let err = c.call(name, &args).unwrap_err().error;
+                assert!(
+                    err.is_type(ScErrorType::Object) && err.is_code(ScErrorCode::ArithDomain),
+                    "{name}{values:?} with {extra:?}: {err:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn signed_products_and_remainders_keep_their_own_sign_rules() {
+    for extra in ["", "pub fn div(x:i128,y:i128)->i128 { return x/y }"] {
+        let c = Contract::new(&format!(
+            "contract Arithmetic {{
+                pub fn mul(x:i128,y:i128)->i128 {{ return x*y }}
+                pub fn rem(x:i128,y:i128)->i128 {{ return x%y }}
+                {extra}
+            }}"
+        ));
+        for x in [7_i128, -7, 1 << 90, -(1 << 90), i128::MIN] {
+            for y in [-3, -1, 3] {
+                let args = [x, y].map(|n| Val::try_from_val(&c.0, &n).unwrap());
+                for (name, expected) in
+                    [("mul", x.checked_mul(y)), ("rem", Some(x.wrapping_rem(y)))]
+                {
+                    let actual = c
+                        .call(name, &args)
+                        .ok()
+                        .map(|v| i128::try_from_val(&c.0, &v).unwrap());
+                    assert_eq!(actual, expected, "{name}({x},{y}) with {extra:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn signed_arithmetic_with_widened_prices() {
     let c = Contract::new(
         "contract Prices {
@@ -920,7 +978,7 @@ fn signed_arithmetic_with_widened_prices() {
 }
 
 #[test]
-fn fixed_point_zero_divisors_preserve_error_identity() {
+fn fixed_point_zero_divisors_are_independent_of_other_products() {
     use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
     for count in [1, 6] {
         let mut src = String::from("contract Prices {");
@@ -933,18 +991,13 @@ fn fixed_point_zero_divisors_preserve_error_identity() {
         }
         src.push('}');
         let c = Contract::new(&src);
-        for x in [-1, 1, i128::MAX] {
+        for x in [-1, 0, 1, (1 << 55) - 1, i128::MAX] {
             let args = [x, 1, 0].map(|v| Val::try_from_val(&c.0, &v).unwrap());
             for name in ["mul_div0", "mul_rem0"] {
                 let err = c.call(name, &args).unwrap_err().error;
-                let ty = if count == 6 && x == 1 {
-                    ScErrorType::WasmVm
-                } else {
-                    ScErrorType::Object
-                };
                 assert!(
-                    err.is_type(ty) && err.is_code(ScErrorCode::ArithDomain),
-                    "{name}({x},1,0): {err:?}"
+                    err.is_type(ScErrorType::Object) && err.is_code(ScErrorCode::ArithDomain),
+                    "{name}({x},1,0) with {count} pairs: {err:?}"
                 );
             }
         }
@@ -952,7 +1005,7 @@ fn fixed_point_zero_divisors_preserve_error_identity() {
 }
 
 #[test]
-fn signed_zero_divisors_preserve_error_identity() {
+fn signed_zero_divisors_are_independent_of_other_arithmetic() {
     use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
     let source = "contract Numbers {
         pub fn div(x:i128,y:i128)->i128 { return x/y }
@@ -967,20 +1020,15 @@ fn signed_zero_divisors_preserve_error_identity() {
             &format!("{extra} pub fn other(x:i128,y:i128)->i128 {{ return (x+y)*(x-y) }}"),
         ));
         for name in ["div", "rem"] {
-            for n in [1, i128::MIN] {
+            for n in [-1, 0, 1, 1 << 55, i128::MIN] {
                 let error = |c: &Contract| {
                     let args = [n, 0].map(|v| Val::try_from_val(&c.0, &v).unwrap());
                     c.call(name, &args).unwrap_err().error
                 };
                 let trap = error(&native);
-                let expected = if !extra.is_empty() && name == "div" && n == 1 {
-                    ScErrorType::WasmVm
-                } else {
-                    ScErrorType::Object
-                };
                 assert!(
-                    trap.is_type(expected) && trap.is_code(ScErrorCode::ArithDomain),
-                    "{trap:?}"
+                    trap.is_type(ScErrorType::Object) && trap.is_code(ScErrorCode::ArithDomain),
+                    "{name}({n},0) with {extra:?}: {trap:?}"
                 );
                 assert_eq!(trap, error(&reference));
             }

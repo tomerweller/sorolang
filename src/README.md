@@ -39,9 +39,8 @@ two modules. The report shows the effects of the functions after expansion.
    `sqrt` uses Newton iteration on the leading 64-bit word and, for larger
    inputs, extends the root two input bits at a time in WASM. `mul_div` and
    `mul_rem` retain the full 256-bit product. The host packs and unpacks large
-   values. A zero divisor preserves the previous error: immediate fast paths
-   trap in WASM, and other cases request `Object/ArithDomain` from the host
-   using two constant zeroes;
+   values. Division or remainder by zero on `i128`, including `mul_div` and
+   `mul_rem`, raises `Object/ArithDomain` through a host import;
    [built-ins](../crates/soro-compiler/src/backend/builtins.rs) lower operations and host calls.
 5. [Guarantee extraction](../crates/soro-compiler/src/guarantees/) uses
    the checked IR: explicit [specifications](../crates/soro-compiler/src/spec.rs), module policy guards,

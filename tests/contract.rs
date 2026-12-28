@@ -867,6 +867,32 @@ fn local_records_survive_nested_calls_and_memory_growth() {
 }
 
 #[test]
+fn match_can_select_local_records() {
+    let source = r#"
+    contract C {
+        enum Side { Left, Right }
+        local struct Pair { x: u32, y: u32 }
+        view fn choose(side: Side) -> Pair {
+            return match side {
+                Left => Pair(x: 1, y: 2),
+                Right => Pair(x: 3, y: 4)
+            }
+        }
+        pub view fn read(side: Side) -> u32 { return choose(side).x }
+    }
+    test "match" {
+        assert read(Side.Left) == 1
+        assert read(Side.Right) == 3
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    assert_eq!(
+        soro::run_tests(&source.replace("local struct", "struct")).unwrap(),
+        1
+    );
+    assert!(soro::compile(&source.replace("view fn choose", "pub view fn choose")).is_err());
+}
+
+#[test]
 fn local_records_never_become_host_values() {
     for member in [
         "pub fn f(p: P) -> u32 { return p.n }",

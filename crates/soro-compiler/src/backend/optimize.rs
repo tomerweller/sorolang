@@ -272,10 +272,12 @@ impl Program {
         let own = own.collect::<Vec<_>>();
         let mut known = vec![None; self.bodies.len()];
         let exports = self.exports.iter();
+        // A short chain of helpers can double its call count at each level.
+        // Each estimate already fits u64, so their average does too.
         let total = exports
-            .map(|(_, i)| visit(self, &own, *i, &mut known))
-            .sum::<u64>();
-        total / self.exports.len().max(1) as u64
+            .map(|(_, i)| u128::from(visit(self, &own, *i, &mut known)))
+            .sum::<u128>();
+        (total / self.exports.len().max(1) as u128) as u64
     }
 
     pub(super) fn hosts(&self) -> std::collections::BTreeSet<&'static str> {
@@ -369,6 +371,28 @@ impl Program {
             self.bodies.push(compare_limbs());
         }
     }
+}
+
+#[test]
+fn host_call_estimates_saturate_on_doubling_call_graphs() {
+    let body = |ops| Body {
+        arity: 0,
+        slots: 0,
+        ops,
+        cold: true,
+    };
+    let mut bodies = vec![body(vec![Op::Host("get_ledger_sequence")])];
+    for i in 0..65 {
+        bodies.push(body(vec![Op::LocalCall(i), Op::LocalCall(i)]));
+    }
+    let program = Program {
+        bodies,
+        exports: vec![("a".into(), 64), ("b".into(), 65)],
+        pinned: vec![],
+        literals: 0,
+    };
+    assert_eq!(program.fewest_calls(), u64::MAX);
+    assert_eq!(program.typical_calls(), u64::MAX);
 }
 
 /// Inputs in stack order and optional result. Each flag is true for i64,
