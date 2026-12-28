@@ -114,6 +114,39 @@ fn local_bindings_cannot_turn_collection_updates_into_module_calls() {
 }
 
 #[test]
+fn module_aliases_cannot_hide_a_type_from_any_import() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("methods.soro"),
+        "contract Methods { pub view fn V(n: u32) -> u32 { return n } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("types.soro"),
+        "contract Types { union m { V(u32) } }",
+    )
+    .unwrap();
+    for alias in ["a", "m", "z"] {
+        let source = if alias == "m" {
+            r#"contract C { module m = "./types"() pub fn get() {} }"#.to_owned()
+        } else {
+            format!(
+                r#"contract C {{
+                    module m = "./methods"()
+                    module {alias} = "./types"()
+                    pub view fn get() -> u32 {{ return m.V(3) }}
+                }}"#
+            )
+        };
+        let result = soro::Source::new(&source, &root).compile();
+        assert!(
+            result.is_err_and(|e| e.contains("module alias `m` conflicts with declaration")),
+            "type imported as {alias}"
+        );
+    }
+}
+
+#[test]
 fn parent_docs_win_when_a_module_shares_a_type() {
     let root = Project::new();
     let source = r#"contract Parent {
@@ -466,6 +499,26 @@ fn existing_modules_require_constructorless_contracts() {
     let upgrade = include_str!("../examples/openzeppelin/upgradeable/lazy_v2.soro");
     assert!(soro::compile(&upgrade.replace("(existing)", "()")).is_err());
     assert!(soro::compile(&upgrade.replace("struct Score", "init() {} struct Score")).is_err());
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child {
+            instance n: u32
+            init() { write n = 42 }
+            pub view fn get() -> u32 { return read n else trap }
+        }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("wrapper.soro"),
+        r#"contract Wrapper { module child = "./child"(existing) export get from child }"#,
+    )
+    .unwrap();
+    let src = r#"contract Parent { module w = "./wrapper"() export get from w }"#;
+    soro::Source::new(src, &root).compile().unwrap();
+    let parent = src.replace("export", "init() {} export");
+    let err = soro::Source::new(&parent, &root).compile().unwrap_err();
+    assert!(err.contains("constructorless upgrade"), "{err}");
 }
 
 #[test]

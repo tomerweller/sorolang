@@ -692,7 +692,7 @@ pub struct Contract {
 }
 
 impl Contract {
-    fn has_type(&self, name: &str) -> bool {
+    pub(crate) fn has_type(&self, name: &str) -> bool {
         self.records.contains_key(name)
             || self.enums.contains_key(name)
             || self.schemas.contains_key(name)

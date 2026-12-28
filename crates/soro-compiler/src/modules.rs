@@ -87,11 +87,11 @@ fn rename(e: &mut Expr, names: &Names, imported: bool) {
     }
 }
 
-#[derive(Default)]
 struct ModuleMethods {
+    at: usize,
     public: BTreeMap<String, String>,
     // Consumed by exactly one top-level statement in the parent's constructor.
-    init: Option<(usize, String)>,
+    init: Option<String>,
 }
 
 enum CallSite {
@@ -175,8 +175,7 @@ fn resolve_calls(
             && let Some(module) = modules.get_mut(alias)
         {
             let (name, scope) = if name == "init" && !matches!(site, CallSite::Expression) {
-                let (CallSite::ConstructorStatement, Some((_, target))) =
-                    (site, module.init.take())
+                let (CallSite::ConstructorStatement, Some(target)) = (site, module.init.take())
                 else {
                     return Err((e.at, "module initialization only once in init".into()));
                 };
@@ -208,14 +207,14 @@ fn resolve_calls(
 }
 
 pub fn expand(mut c: Contract) -> Result<Contract> {
-    expand_scope(&mut c)?;
+    expand_scope(&mut c, false)?;
     if !c.functions.iter().any(|f| f.public) {
         return Err((0, "expected at least one public function".into()));
     }
     Ok(c)
 }
 
-fn expand_scope(c: &mut Contract) -> Result<()> {
+fn expand_scope(c: &mut Contract, enclosing_constructor: bool) -> Result<()> {
     let mut methods = BTreeMap::<String, ModuleMethods>::new();
     let mut predicates = Vec::new();
     let mut overrides = BTreeMap::new();
@@ -235,20 +234,16 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
     }
     let parent_count = c.functions.len();
+    let has_constructor =
+        enclosing_constructor || c.functions.iter().any(|f| f.name == "__constructor");
     for (alias, (mut m, at, existing)) in std::mem::take(&mut c.modules) {
-        if c.records.contains_key(&alias)
-            || c.enums.contains_key(&alias)
-            || c.schemas.contains_key(&alias)
-            || c.storage.contains_key(&alias)
-            || c.constants.contains_key(&alias)
-            || c.events.contains_key(&alias)
-        {
+        if existing && has_constructor {
             return Err((
                 at,
-                format!("module alias `{alias}` conflicts with declaration"),
+                "existing modules require a constructorless upgrade".into(),
             ));
         }
-        expand_scope(&mut m)?;
+        expand_scope(&mut m, has_constructor)?;
         // Check in the defining scope before merging names. Parent declarations
         // must never supply an undeclared dependency or mask a bad binding.
         crate::ir::check(m.clone())?;
@@ -351,16 +346,15 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             };
             names.functions.insert(n.clone(), (id, f.params.len()));
         }
-        if existing && c.functions.iter().any(|f| f.name == "__constructor") {
-            return Err((
-                at,
-                "existing modules require a constructorless upgrade".into(),
-            ));
-        }
-        let calls = methods.entry(alias.clone()).or_default();
-        if !existing && let Some((target, _)) = names.functions.get("__constructor") {
-            calls.init = Some((at, target.clone()));
-        }
+        let mut calls = ModuleMethods {
+            at,
+            public: BTreeMap::new(),
+            init: names
+                .functions
+                .get("__constructor")
+                .filter(|_| !existing)
+                .map(|(n, _)| n.clone()),
+        };
         for mut f in m.functions {
             let original = f.name.clone();
             f.name.clone_from(&names.functions[&original].0);
@@ -441,6 +435,20 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         if !rules.is_empty() {
             return Err((at, "policy names non-mutating or unknown method".into()));
         }
+        methods.insert(alias, calls);
+    }
+    // Every module contributes wire declarations, independent of alias order.
+    for (alias, module) in &methods {
+        if c.has_type(alias)
+            || c.storage.contains_key(alias)
+            || c.constants.contains_key(alias)
+            || c.events.contains_key(alias)
+        {
+            return Err((
+                module.at,
+                format!("module alias `{alias}` conflicts with declaration"),
+            ));
+        }
     }
     for (id, (export, found)) in overrides {
         if !found {
@@ -501,8 +509,8 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         })?;
     }
     for (alias, module) in methods {
-        if let Some((at, _)) = module.init {
-            return Err((at, format!("missing {alias}.init in constructor")));
+        if module.init.is_some() {
+            return Err((module.at, format!("missing {alias}.init in constructor")));
         }
         c.module_aliases.insert(alias);
     }

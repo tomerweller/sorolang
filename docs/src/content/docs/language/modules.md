@@ -33,7 +33,9 @@ The parent can use an exported view as a policy predicate even if its `export` c
 
 ## Initialize
 
-Give each import an alias distinct from parameters and local bindings. This keeps `items.append(x)` unambiguous when a module also defines an `append` method. If the module declares a constructor, call `alias.init(...)` exactly once inside the parent constructor. The schema-only `OzAccountTypes` needs neither initialization nor a policy. For a constructorless upgrade, `module roles = "openzeppelin/access"(existing)` reuses prior storage and still requires a policy.
+Choose an alias distinct from parameters, local bindings, storage, constants, types and events, including types and events from other imports. This keeps `items.append(x)` unambiguous when a module also defines an `append` method.
+
+If the module declares a constructor, call `alias.init(...)` exactly once inside the parent constructor. The schema-only `OzAccountTypes` needs neither initialization nor a policy. For a constructorless upgrade, `module roles = "openzeppelin/access"(existing)` reuses prior storage and still requires a policy. Every enclosing contract must also be constructorless.
 
 ## Classify operations
 
