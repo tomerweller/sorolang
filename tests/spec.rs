@@ -402,6 +402,20 @@ fn rule_bindings_get_literal_context_from_either_operand() {
         let err = soro::compile(&source(expr)).unwrap_err();
         assert!(err.contains("invalid i64 literal"), "{err}");
     }
+    let default = |expr: &str| source(expr).replace("i64", "u32");
+    for expr in ["1 + -0", "-0 + 1", "if true { 1 } else { 0 }"] {
+        soro::emit_certora(&default(expr)).unwrap();
+    }
+    for expr in [
+        "-1",
+        "1 + -1",
+        "-1 + 1",
+        "if true { 1 } else { -1 }",
+        "if true { -1 } else { 1 }",
+    ] {
+        let err = soro::compile(&default(expr)).unwrap_err();
+        assert!(err.contains("invalid u32 literal"), "{expr}: {err}");
+    }
 }
 
 #[test]

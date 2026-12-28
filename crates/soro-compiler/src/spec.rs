@@ -334,6 +334,11 @@ impl<'a> Getter<'a> {
 
 impl Context<'_> {
     fn inferred_type(&self, e: &Expr) -> Result<Type> {
+        // With no typed peer, check the whole spelling against the default
+        // type. Recursing into a unary minus would drop the sign.
+        if let Some(n) = unsuffixed(e) {
+            return crate::ir::integer_literal(&n, None, e.at).map(|(_, ty)| ty);
+        }
         let scope = self.method.unwrap();
         let ambiguous = || {
             (
