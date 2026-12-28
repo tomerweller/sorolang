@@ -87,11 +87,11 @@ impl BundleContext<'_> {
         for ((name, ty), arg) in rule.params.iter().zip(raw) {
             rb.bind_param(name, ty, arg)?;
         }
-        let mut calls = rule.steps.iter().filter_map(|step| match step {
-            RuleStep::Call { method, .. } => Some(method),
+        let first_call = rule.steps.iter().find_map(|step| match step {
+            RuleStep::Call { method, .. } => Some(method.as_str()),
             _ => None,
-        });
-        if calls.next()? == "init" {
+        })?;
+        if first_call == "init" {
             // A fresh deployment has empty storage. Only accept layouts for which
             // the entire key set is enumerable, including the constructor's reads.
             for st in rb.contract.storage.values() {
@@ -121,11 +121,6 @@ impl BundleContext<'_> {
             }
         }
         if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
-            if t.contains_auth()
-                && (calls.next().is_some() || matches!(rule.goal, RuleGoal::Satisfy(_)))
-            {
-                return None;
-            }
             rb.capture_reads(t)?;
         }
         rb.reads = ReadMode::PreState;

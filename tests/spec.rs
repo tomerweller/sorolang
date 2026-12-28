@@ -198,7 +198,7 @@ fn spec_storage_indices_require_the_declared_wire_type() {
 }
 
 #[test]
-fn permission_checks_cannot_supply_intermediate_rule_values() {
+fn rule_permissions_require_the_final_assertion_of_a_single_call() {
     let src = "contract Flags {
         pub fn flag(b: bool) -> bool { return b }
         spec { rule test(a: Address) {
@@ -208,6 +208,20 @@ fn permission_checks_cannot_supply_intermediate_rule_values() {
         } }
     }";
     soro::emit_certora(&src.replace("STEP", "let x = !result")).unwrap();
+    let goal = src
+        .replace("STEP", "")
+        .replace("assert result", "assert authorized(a)");
+    soro::emit_certora(&goal).unwrap();
+    for invalid in [
+        goal.replace("assert", "satisfy"),
+        goal.replace("assert", "call flag(true)\nassert"),
+    ] {
+        let err = soro::compile(&invalid).unwrap_err();
+        assert!(
+            err.contains("authorized requires the final assertion"),
+            "{err}"
+        );
+    }
     for step in [
         "let x: bool = authorized(a)",
         "let x = !authorized(a)",

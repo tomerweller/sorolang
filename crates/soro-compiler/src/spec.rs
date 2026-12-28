@@ -462,7 +462,7 @@ impl Context<'_> {
         if term.contains_auth() {
             return Err((
                 e.at,
-                "authorized is only supported in a final assertion".into(),
+                "authorized requires the final assertion of a rule with one call".into(),
             ));
         }
         Ok(term)
@@ -992,7 +992,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             at,
         };
         let mut scope = before.clone();
-        let mut called = false;
+        let mut calls = 0;
         let mut steps = vec![];
         for step in &rule.steps {
             let ctx = Context {
@@ -1053,7 +1053,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
             let Some(f) = c.functions.iter().find(|f| {
                 f.public
                     && if name == "init" {
-                        f.name == "__constructor" && !called
+                        f.name == "__constructor" && calls == 0
                     } else {
                         f.name == *name && name != "__constructor"
                     }
@@ -1087,7 +1087,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 scope.params.push((variable.clone(), f.output.clone()));
             }
             scope.output.clone_from(&f.output);
-            called = true;
+            calls += 1;
         }
         let ctx = Context {
             aliases: None,
@@ -1096,8 +1096,11 @@ pub fn check(c: &Contract) -> Result<Checked> {
             pre_state: Some(&before),
         };
         let goal = match &rule.goal {
-            RuleGoal::Assert(e) => RuleGoal::Assert(ctx.expect(e, false, Sort::Bool)?),
-            RuleGoal::Satisfy(e) => RuleGoal::Satisfy(ctx.expect(e, false, Sort::Bool)?),
+            RuleGoal::Assert(e) if calls == 1 => {
+                RuleGoal::Assert(ctx.expect(e, false, Sort::Bool)?)
+            }
+            RuleGoal::Assert(e) => RuleGoal::Assert(ctx.step_term(e, Sort::Bool)?),
+            RuleGoal::Satisfy(e) => RuleGoal::Satisfy(ctx.step_term(e, Sort::Bool)?),
             RuleGoal::Reject => RuleGoal::Reject,
         };
         checked.rules.insert(
