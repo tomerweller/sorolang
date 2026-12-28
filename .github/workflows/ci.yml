@@ -168,7 +168,9 @@ jobs:
           retention-days: 7
           overwrite: true
       - uses: *upload
-        if: always() && (matrix.suite == 'pausable' || matrix.suite == 'other')
+        if: >-
+          (matrix.suite == 'pausable' || matrix.suite == 'other') &&
+          (success() || (failure() && hashFiles('target/verification/**') != ''))
         with:
           name: contract-verification-${{ matrix.suite }}
           path: target/verification/
@@ -282,7 +284,7 @@ jobs:
       - id: report
         run: python3 conformance/report.py
       - uses: *upload
-        if: always() && steps.report.outputs.stellar != ''
+        if: ${{ !cancelled() && steps.report.outputs.stellar != '' }}
         with:
           name: stellar-benchmark
           path: ${{ steps.report.outputs.stellar }}
@@ -597,13 +599,13 @@ jobs:
         id: measurements
         run: python3 conformance/status.py --run "$GITHUB_RUN_ID"
       - uses: *upload
-        if: always() && steps.measurements.outputs.blend != ''
+        if: ${{ !cancelled() && steps.measurements.outputs.blend != '' }}
         with:
           name: blend-benchmark
           path: ${{ steps.measurements.outputs.blend }}
           if-no-files-found: error
       - uses: *upload
-        if: always() && steps.measurements.outputs.native != ''
+        if: ${{ !cancelled() && steps.measurements.outputs.native != '' }}
         with:
           name: native-costs
           path: ${{ steps.measurements.outputs.native }}
@@ -634,7 +636,7 @@ jobs:
         id: supplemental
         run: python3 conformance/suites.py supplemental
       - uses: *upload
-        if: always() && steps.supplemental.outputs.supplemental != ''
+        if: ${{ !cancelled() && steps.supplemental.outputs.supplemental != '' }}
         with:
           name: deposits-costs
           path: ${{ steps.supplemental.outputs.supplemental }}
