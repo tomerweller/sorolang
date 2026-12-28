@@ -86,7 +86,7 @@ jobs:
         id: certora-cache
         with:
           path: &tool-path certora-tools
-          key: certora-8.22.0-soro.1-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-v3
+          key: certora-8.22.0-soro.1-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-${{ runner.environment }}-${{ runner.os }}
       - if: steps.certora-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p certora-tools/bin
@@ -102,7 +102,8 @@ jobs:
           echo '1627d6a1debbb64d1f7ae3659233d8e14e1ac53db22c1f4e5663da8972ddd6a6  certora-tools/cvc5.zip' | sha256sum -c
           unzip -qo -j certora-tools/cvc5.zip '*/bin/cvc5' -d certora-tools/bin
           chmod +x certora-tools/bin/z3 certora-tools/bin/cvc5
-      - id: rustc
+      - &rustc-key
+        id: rustc
         shell: bash
         run: |
           key=$(rustc -V | sha256sum | cut -c1-12)
@@ -260,7 +261,7 @@ jobs:
             target/release/deps
             target/release/build
             target/release/.fingerprint
-          key: cargo-diff-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          key: cargo-diff-1.95.0-${{ runner.environment }}-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - run: python3 conformance/build.py
       - id: report
         run: python3 conformance/report.py
@@ -448,8 +449,6 @@ jobs:
       fail-fast: false
       matrix:
         suite: [reflector, governor]
-    env:
-      CARGO_INCREMENTAL: "0"
     steps:
       - *start-clock
       - *checkout
@@ -457,26 +456,35 @@ jobs:
       - uses: *restore
         id: replay-cache
         with:
-          path: &protocol-paths |
-            ~/.cargo/registry
+          path: &replay-paths |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
             target/debug/deps
             target/debug/build
             target/debug/.fingerprint
             target/reference/replay-build-${{ matrix.suite }}/debug/deps
             target/reference/replay-build-${{ matrix.suite }}/debug/build
             target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
-          key: protocol-replay-${{ matrix.suite }}-1.95.0-${{ hashFiles('Cargo.lock', 'conformance/protocols.py', 'conformance/protocol_replay.py', 'conformance/adapters/**', 'conformance/upstream.py', 'conformance/pins.json') }}
+          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.environment }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/protocols.py', 'conformance/protocol_replay.py', 'conformance/adapters/**', 'conformance/upstream.py', 'conformance/pins.json') }}
       - run: python3 conformance/protocol_replay.py ${{ matrix.suite }}
-      - name: Prune test binaries before cache save
+      - &prune-replay
+        name: Prune test binaries before cache save
         if: steps.replay-cache.outputs.cache-hit != 'true'
-        run: find target/debug/deps target/reference/replay-build-${{ matrix.suite }}/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete
+        run: |
+          for dir in target/debug/deps target/reference/replay-build-${{ matrix.suite }}/debug/deps; do
+            if [[ -d "$dir" ]]; then
+              find "$dir" -maxdepth 1 -type f -executable ! -name '*.so' -delete
+            fi
+          done
       - *replay-budget
-      - uses: *save
+      - &save-replay
+        uses: *save
         if: steps.budget.outputs.save == 'true' && steps.replay-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 4
         with:
-          path: *protocol-paths
+          path: *replay-paths
           key: ${{ steps.replay-cache.outputs.cache-primary-key }}
 
   replay:
@@ -503,17 +511,8 @@ jobs:
       - uses: *restore
         id: replay-cache
         with:
-          path: &replay-paths |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target/debug/deps
-            target/debug/build
-            target/debug/.fingerprint
-            target/reference/replay-build-${{ matrix.suite }}/debug/deps
-            target/reference/replay-build-${{ matrix.suite }}/debug/build
-            target/reference/replay-build-${{ matrix.suite }}/debug/.fingerprint
-          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/upstream.py', 'conformance/pins.json', 'conformance/replay.py', 'conformance/adapters/**') }}
+          path: *replay-paths
+          key: cargo-replay-${{ matrix.suite }}-1.95.0-${{ runner.environment }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/upstream.py', 'conformance/pins.json', 'conformance/replay.py', 'conformance/adapters/**') }}
       - name: Replay upstream suite
         shell: bash
         run: |
@@ -560,11 +559,7 @@ jobs:
             target/replay/${{ github.run_id }}/${{ matrix.suite }}/sizes.jsonl
             target/reference/matched
           retention-days: 1
-      - name: Prune test binaries before cache save
-        if: steps.replay-cache.outputs.cache-hit != 'true'
-        run: |
-          find target/debug/deps target/reference/replay-build-${{ matrix.suite }}/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
-
+      - *prune-replay
       - *replay-budget
       - uses: *save
         if: steps.budget.outputs.save == 'true' && steps.matched-cache.outputs.cache-hit != 'true'
@@ -573,13 +568,7 @@ jobs:
         with:
           path: *matched-path
           key: ${{ steps.matched-cache.outputs.cache-primary-key }}
-      - uses: *save
-        if: steps.budget.outputs.save == 'true' && steps.replay-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        timeout-minutes: 4
-        with:
-          path: *replay-paths
-          key: ${{ steps.replay-cache.outputs.cache-primary-key }}
+      - *save-replay
 
   benchmarks:
     needs: [changes, replay]
@@ -600,14 +589,8 @@ jobs:
       - uses: *restore
         id: cargo-cache
         with:
-          path: &bench-paths |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target/debug/deps
-            target/debug/build
-            target/debug/.fingerprint
-          key: cargo-bench-1.95.0-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          path: *test-paths
+          key: cargo-bench-1.95.0-${{ runner.environment }}-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
       - name: Check matched contract sizes, source lines and metered calls
         id: measurements
         if: ${{ !cancelled() }}
@@ -730,7 +713,8 @@ jobs:
             target/liquidity-large.jsonl
             target/deposits*.jsonl
           if-no-files-found: error
-      - name: Prune test binaries before cache save
+      - &prune-debug
+        name: Prune test binaries before cache save
         if: steps.cargo-cache.outputs.cache-hit != 'true'
         run: |
           find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
@@ -739,12 +723,13 @@ jobs:
         env:
           MINUTES: *bench-limit
         run: *check-budget
-      - uses: *save
+      - &save-debug
+        uses: *save
         if: steps.budget.outputs.save == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
         continue-on-error: true
         timeout-minutes: 4
         with:
-          path: *bench-paths
+          path: *test-paths
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   test:
@@ -754,11 +739,7 @@ jobs:
       - *start-clock
       - *checkout
       - run: rustup toolchain install 1.95.0 --profile minimal --component clippy,rustfmt
-      - id: rustc
-        shell: bash
-        run: |
-          key=$(rustc -V | sha256sum | cut -c1-12)
-          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - *rustc-key
       - *restore-debug
       - run: cargo fmt --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -773,22 +754,12 @@ jobs:
         run: |
           ../debug/soro build --out ../demo.wasm
           cmp main.wasm ../demo.wasm
-      - name: Prune test binaries before cache save
-        if: steps.cargo-cache.outputs.cache-hit != 'true'
-        run: |
-          find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
-
+      - *prune-debug
       - id: budget
         env:
           MINUTES: *test-limit
         run: *check-budget
-      - uses: *save
-        if: steps.budget.outputs.save == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        timeout-minutes: 4
-        with:
-          path: *test-paths
-          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+      - *save-debug
 
   docs:
     # Reusing proofs skips `certora`. By default a skipped ancestor skips this

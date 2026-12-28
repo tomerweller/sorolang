@@ -7,9 +7,31 @@ import unittest
 
 from changes_ci import needs_differential, select_jobs
 from conformance import check_snapshots
+from correctness import mutate
 
 
 class DifferentialSelection(unittest.TestCase):
+    def test_mutation_sites(self):
+        for path, old, new, *_ in mutate.mutants:
+            with self.subTest(path=path, site=old):
+                source = (mutate.root / "crates/soro-compiler/src" / path).read_text()
+                self.assertNotEqual(mutate.mutated(source, old, new), source)
+
+    def test_mutation_preserves_indentation_and_requires_one_site(self):
+        site = "    a,\n    b,"
+        self.assertEqual(mutate.mutated(site, "a,\nb,", "a,\nc,"), "    a,\n    c,")
+        for source in ["    a,\n    x,\n    b,", site + "\n" + site]:
+            with self.assertRaises(SystemExit):
+                mutate.mutated(source, "a,\nb,", "a,\nc,")
+
+    def test_native_build_caches_separate_runner_environments(self):
+        workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
+        keys = [line for line in workflow.read_text().splitlines()
+                if line.strip().startswith(("key: cargo-", "key: protocol-replay-", "key: certora-"))]
+        self.assertTrue(keys)
+        for key in keys:
+            self.assertIn("${{ runner.environment }}-${{ runner.os }}", key)
+
     def test_upstream_cache_keys_include_revision_pins(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
         keys = [line for line in workflow.read_text().splitlines()
