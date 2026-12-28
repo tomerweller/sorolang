@@ -2633,9 +2633,14 @@ fn invariant_bounds_apply_even_while_a_field_is_hidden() {
             let bundle = soro::emit_certora(src).unwrap();
             prove_bundle(&bundle, &ProveOptions::default())
         };
-        let error = check(&source).unwrap_err();
-        assert!(error.contains(rule) && error.contains("FAIL"), "{error}");
-        check(&source.replace("281474976710657", "281474976710656")).unwrap();
+        let disjunction = source
+            .replace("if read active ?? false {", "!(read active ?? false) ||")
+            .replace("} else { true }", "");
+        for invariant in [source, disjunction] {
+            let error = check(&invariant).unwrap_err();
+            assert!(error.contains(rule) && error.contains("FAIL"), "{error}");
+            check(&invariant.replace("281474976710657", "281474976710656")).unwrap();
+        }
     }
 }
 

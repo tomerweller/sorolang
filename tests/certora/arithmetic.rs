@@ -13,6 +13,10 @@ const EXACT: &str = r#"contract Exact {
             ensures -(result * x) <= 0
         }
         unsigned(x) {
+            ensures true || 340282366920938463463374607431768211455 + 1 == 0
+            ensures !(false && result + 340282366920938463463374607431768211455 == 0)
+            ensures x != 0 || result + 340282366920938463463374607431768211455 == 340282366920938463463374607431768211455
+            ensures !(x == 0 && result + 340282366920938463463374607431768211455 == 0)
             ensures result + 1 > x
             ensures -result + x == 0
             ensures x - 18446744073709551615 <= 0
@@ -121,7 +125,7 @@ const OVERFLOW: &str = r#"contract Outside {
     pub fn id(x: u64) -> u64 { return x }
     spec {
         id(x) {
-            ensures true || result + 340282366920938463463374607431768211455 > 0
+            ensures result + 340282366920938463463374607431768211455 > 0 || true
         }
         rule premise(x: u64) {
             assume x + 340282366920938463463374607431768211455 > 0
@@ -138,7 +142,11 @@ const OVERFLOW: &str = r#"contract Outside {
         }
         rule upper(x: u64) {
             call id(x)
-            assert true || 18446744073709551616 * 18446744073709551616 > result
+            assert false || 18446744073709551616 * 18446744073709551616 > result
+        }
+        rule conjunction(x: u64) {
+            call id(x)
+            assert !(x != 0 && result + 340282366920938463463374607431768211455 < 0)
         }
     }
 }"#;
@@ -195,6 +203,7 @@ fn overflow_is_not_a_path_filter() {
         "rule_borrow",
         "rule_product",
         "rule_upper",
+        "rule_conjunction",
     ] {
         assert!(
             err.lines()

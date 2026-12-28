@@ -139,6 +139,35 @@ impl RuleBuilder<'_> {
         Some(())
     }
 
+    // Only the selected arm contributes expression checks. Invariant snapshots
+    // still cover every referenced slot before evaluating the condition.
+    fn conditional(&mut self, cond: &Term, yes: &Term, no: &Term) -> Option<ValSort> {
+        self.eval_term(cond)?;
+        self.emit(I::If(BlockType::Empty));
+        let sort = self.eval_term(yes)?;
+        if is_int_sort(sort) {
+            let words = self.pop_integer();
+            self.emit(I::Else);
+            self.eval_term(no)?;
+            for w in words.iter().rev() {
+                self.emit(I::LocalSet(*w));
+            }
+            self.emit(I::End);
+            self.load_integer(words);
+            Some(ValSort::I128)
+        } else {
+            let out = self.local(if sort == ValSort::Bool {
+                ValType::I32
+            } else {
+                ValType::I64
+            });
+            self.seq(&[I::LocalSet(out), I::Else]);
+            self.eval_term(no)?;
+            self.seq(&[I::LocalSet(out), I::End, I::LocalGet(out)]);
+            Some(sort)
+        }
+    }
+
     /// Evaluate a `Term` into a decoded value on the WASM stack:
     /// - `Bool`: `i32` (0 or 1)
     /// - integers: four base-2^32 digits and a sign word (see arithmetic)
@@ -155,32 +184,12 @@ impl RuleBuilder<'_> {
                 }
                 Some(ValSort::Bool)
             }
-            Term::If(c, a, b) => {
-                // Select lazily: checks from an unselected arm must not fire.
-                self.eval_term(c)?;
-                self.emit(I::If(BlockType::Empty));
-                let sort = self.eval_term(a)?;
-                if is_int_sort(sort) {
-                    let words = self.pop_integer();
-                    self.emit(I::Else);
-                    self.eval_term(b)?;
-                    for w in words.iter().rev() {
-                        self.emit(I::LocalSet(*w));
-                    }
-                    self.emit(I::End);
-                    self.load_integer(words);
-                    Some(ValSort::I128)
-                } else {
-                    let out = self.local(if sort == ValSort::Bool {
-                        ValType::I32
-                    } else {
-                        ValType::I64
-                    });
-                    self.seq(&[I::LocalSet(out), I::Else]);
-                    self.eval_term(b)?;
-                    self.seq(&[I::LocalSet(out), I::End, I::LocalGet(out)]);
-                    Some(sort)
-                }
+            Term::If(c, a, b) => self.conditional(c, a, b),
+            Term::Binary(BinaryOp::And, a, b) => {
+                self.conditional(a, b, &Term::Literal("false".into()))
+            }
+            Term::Binary(BinaryOp::Or, a, b) => {
+                self.conditional(a, &Term::Literal("true".into()), b)
             }
             Term::Literal(lit) => match lit.as_str() {
                 "true" => {
@@ -310,14 +319,6 @@ impl RuleBuilder<'_> {
                 let ls = self.eval_term(lhs)?;
                 let rs = self.eval_term(rhs)?;
                 match op {
-                    BinaryOp::And if ls == ValSort::Bool && rs == ValSort::Bool => {
-                        self.emit(I::I32And);
-                        Some(ValSort::Bool)
-                    }
-                    BinaryOp::Or if ls == ValSort::Bool && rs == ValSort::Bool => {
-                        self.emit(I::I32Or);
-                        Some(ValSort::Bool)
-                    }
                     _ if ls == ValSort::Bool && rs == ValSort::Bool => {
                         self.emit(match op {
                             BinaryOp::Eq => I::I32Eq,

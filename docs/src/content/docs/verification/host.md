@@ -48,7 +48,7 @@ For explicit invariants over bounded slots, initialization and every successful 
 
 `i64` and `u64` inputs can be immediates or objects. Specifications compare their mathematical values, including the high bit. Contract code can call `obj_cmp` for these objects. Certora 8.22.0 can return a different comparison result from the host, even for equality. Soro checks inferred claims that repeat those comparisons on the host. An explicit claim that depends on such a branch can fail proof even when a host test passes.
 
-Specification literals and every intermediate of negation, addition, subtraction and multiplication must have magnitude at most `2^128 - 1`. This covers `u64` squares and both halves of `i128` results. A larger intermediate blocks proof even if the final value fits. Use host tests for larger expressions and `u128`, `u256` or `i256` ABI operands.
+Specification literals and every evaluated intermediate of negation, addition, subtraction and multiplication must have magnitude at most `2^128 - 1`. This covers `u64` squares and both halves of `i128` results. A larger intermediate blocks proof even if the final value fits. Both the host and prover evaluate `&&` and `||` from left to right, skipping the right operand when the left determines the answer. Invariant storage bounds still apply to both sides. Use host tests for larger expressions and `u128`, `u256` or `i256` ABI operands.
 
 Run `soro --help model` for the first two columns. Import presence alone does not establish modeled behavior.
 

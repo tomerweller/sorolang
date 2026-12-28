@@ -115,7 +115,8 @@ the other two:
   A specification cannot select a field such as `result.seller`.
   Bind parameters by position. A spec may use different names from the
   method, for example `id(x) { ensures result == x }` for `id(result: u32)`.
-  Both evaluators select only one arm of `if`. Explicit integer suffixes
+  Both evaluators select only one arm of `if` and short-circuit `&&` and `||`
+  from left to right. Explicit integer suffixes
   constrain the literal's range; predicates compare mathematical values.
   `authorized(old(current.seller))` checks permission for an `Address` field
   of an unindexed instance or persistent record. The rule snapshots the
@@ -367,7 +368,10 @@ for supported calls, arithmetic domains, partial invariants and host-only eviden
 ### Integer lowering
 
 Rules normally use four 32-bit digits and a sign word, checking carries, borrows
-and discarded product digits even inside disjunctions and rule premises.
+and discarded product digits in every evaluated expression, including rule
+premises. For example, `p || true` checks arithmetic in `p`, and `true || p`
+skips it. An invariant still has to preserve the bounds on every storage slot
+it mentions, even when the current state short-circuits a read.
 Sums and differences of up to 128 known immediate `i128` values use signed
 `i64` arithmetic before sign extension. Each payload has magnitude at most
 `2^55`, so every intermediate has magnitude at most `2^62`. A conditional

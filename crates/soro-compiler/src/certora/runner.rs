@@ -567,7 +567,7 @@ fn run_prover(
         if failures.iter().any(|f| {
             f.contains("got FAIL") && [" + ", " - ", " * "].iter().any(|op| f.contains(op))
         }) {
-            msg.push_str("\nArithmetic failures include definedness checks: check each intermediate magnitude against 2^128 - 1, even in premises and disjunctions. Replay with a host test for unbounded specification arithmetic.");
+            msg.push_str("\nArithmetic failures include definedness checks: check each evaluated intermediate magnitude against 2^128 - 1, including in rule premises. Replay with a host test for unbounded specification arithmetic.");
         }
         if failures
             .iter()
