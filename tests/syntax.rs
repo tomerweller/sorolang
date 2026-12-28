@@ -1262,6 +1262,29 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
 }
 
 #[test]
+fn test_observations_cannot_shadow_contract_constants() {
+    for name in ["events", "auths"] {
+        let src = format!(
+            "contract C {{
+                const {name} = 7
+                pub fn f() -> u32 {{ return {name} }}
+                spec {{ f() {{ ensures result == {name} }} }}
+            }}"
+        );
+        let err = soro::compile(&src).unwrap_err();
+        assert!(
+            err.contains(&format!("invalid constant name `{name}`")),
+            "{err}"
+        );
+        let src = src.replace(name, "SEVEN");
+        soro::run_tests(&format!(
+            "{src}\ntest \"observations\" {{ assert f() == SEVEN; assert {name} == [] }}"
+        ))
+        .unwrap();
+    }
+}
+
+#[test]
 fn test_membership_and_map_lookup_check_integer_tags() {
     let suite = |check: &str| {
         format!(

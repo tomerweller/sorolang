@@ -1249,7 +1249,7 @@ impl Test<'_> {
         let ExprKind::Ident(index_name) = &index.kind else {
             return Err("duplicate or invalid index".into());
         };
-        if reserved_var(index_name)
+        if syntax::TestCase::reserved(index_name)
             || self.schema.constants.contains_key(index_name)
             || self.vars.contains_key(index_name)
         {

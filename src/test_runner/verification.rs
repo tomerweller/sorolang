@@ -282,7 +282,7 @@ fn example(
 ) -> Result<()> {
     let title = &case.name;
     for (param, ty) in &case.params {
-        if reserved_var(param) || p.schema.constants.contains_key(param) {
+        if syntax::TestCase::reserved(param) || p.schema.constants.contains_key(param) {
             return Err(format!("{title}: reserved test parameter {param}"));
         }
         if !ty.valid(&p.schema) {

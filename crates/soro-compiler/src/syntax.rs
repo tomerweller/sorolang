@@ -632,6 +632,14 @@ pub struct TestCase {
 }
 
 impl TestCase {
+    /// Values supplied by the test runner, visible alongside contract constants.
+    pub fn reserved(name: &str) -> bool {
+        matches!(
+            name,
+            "true" | "false" | "unit" | "self" | "events" | "auths" | "none"
+        )
+    }
+
     /// Source spelling without the two delimiter quotes. Keep escapes intact.
     pub fn label(&self) -> &str {
         &self.name[1..self.name.len() - 1]

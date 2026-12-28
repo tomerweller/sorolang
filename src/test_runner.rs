@@ -103,12 +103,6 @@ fn read_dependency(path: &Path) -> Result<String> {
     }
     String::from_utf8(bytes).map_err(|e| e.to_string())
 }
-fn reserved_var(name: &str) -> bool {
-    matches!(
-        name,
-        "true" | "false" | "unit" | "self" | "events" | "auths" | "none"
-    )
-}
 fn scalar_type(value: &ScVal) -> Option<Type> {
     use ScVal::*;
     Some(match value {
@@ -1048,7 +1042,7 @@ impl<'a> Test<'a> {
         }
         match &s.kind {
             ExprKind::For { index, count, body } => {
-                if reserved_var(index)
+                if syntax::TestCase::reserved(index)
                     || self.schema.constants.contains_key(index)
                     || self.vars.contains_key(index)
                 {
@@ -1152,7 +1146,7 @@ impl<'a> Test<'a> {
                     }
                     binding = Binding::typed(v, ty);
                 }
-                if reserved_var(name)
+                if syntax::TestCase::reserved(name)
                     || self.schema.constants.contains_key(name)
                     || self.vars.insert(name.clone(), binding).is_some()
                 {

@@ -537,7 +537,7 @@ impl Parser<'_> {
 
     fn parse_const(&mut self, c: &mut Contract, at: usize) -> Result<()> {
         let name = self.ident()?;
-        if Spec::reserved(&name) {
+        if Spec::reserved(&name) || TestCase::reserved(&name) {
             return Err((
                 at,
                 format!("invalid constant name `{name}`: reserved identifier"),

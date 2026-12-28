@@ -107,7 +107,7 @@ Expression nesting is limited to 64 levels. Each `else if` adds a level, and par
 
 `let name = expression` evaluates once and infers a fixed type. An annotation can supply a missing element type, as in `let ids: [u32] = []`, or the type of an unsuffixed integer, as in `let amount: i128 = 5`. A suffix always fixes the type: `5u32` cannot initialize an `i128`. A binding cannot shadow a parameter, constant, storage name, module alias, reserved value or previous binding. To transform a value, bind the result to a new name. `write entry = value` updates [storage](/language/storage/).
 
-Declare integer constants at contract scope, for example `const LIMIT = 1_000i128` or `const OFFSET = -3i256`. The literal determines the type. Negative constants require a signed suffix. The reserved values include `true`, `false`, `unit` and the [host values](/library/builtins/#host-values). Constants are visible in specifications, so a constant cannot be named `result`.
+Declare integer constants at contract scope, for example `const LIMIT = 1_000i128` or `const OFFSET = -3i256`. The literal determines the type. Negative constants require a signed suffix. The reserved values include `true`, `false`, `unit` and the [host values](/library/builtins/#host-values). Constants are visible in specifications and tests. The names `result`, `events` and `auths` are reserved for the return value and test observations.
 
 The compiler rejects the second `let` below with `duplicate binding`:
 
