@@ -1433,6 +1433,10 @@ fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
         "[1: 5u64, 2: 6u64] != [2: 6]",
         "[2: 6] != [1: 5u64, 2: 6u64]",
         "[1: 9u64, 2u64: 7] != [1u64: 9u64, 2u64: 7]",
+        "[1: 0, 'z': 0] != [true: 0, 1u64: 0]",
+        "[true: 0, 1u64: 0] != [1: 0, 'z': 0]",
+        "[1: 'a', 2u64: 'b'] != [3u64: 'b', true: 'c']",
+        "[1: 'a', 2u64: 'b'] != [3u64: 'b', 'k': 'c']",
         "!([1] in [[1u64], []])",
         "!([1: 5] in [[:], [1: 5u64]])",
         "!((self, 5) in [(self, 5u64)])",
@@ -1475,6 +1479,7 @@ fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
         "[2u64: 'b'] != [1: 'a', 2u64: 'b']",
         "[1: 'a', 2u64: 'b'] != [1: 'a']",
         "[3u64: 'b'] != [1: 'a', 2u64: 'b']",
+        "[1: 'a', 2u64: 'b'] != [4u64: 'x', true: 'y', 3: 'z']",
         "!([5] in [[5u64], [6, 7]])",
         "!([5] in [[6, 7], [5u64]])",
         "([[5u64]: 1, [6, 7]: 2][[5]] ?? 0) == 0",
@@ -1494,6 +1499,7 @@ fn test_observations_compare_payload_types_only_for_matching_events_and_methods(
         format!(
             r#"contract C {{
             event Minted({prefix}'minted') {format} {{ topic to: Address, amount: i128 }}
+            event Summary({prefix}'minted') {format} {{ amount: u32 }}
             event Ticket({prefix}'ticket') {format} {{ topic to: Address, amount: u32 }}
             pub fn pay(to: Address, n: i128) {{ auth to; emit Minted(to, n) }}
             pub fn vote(to: Address, n: u32) {{ auth to; emit Ticket(to, n) }}
@@ -1516,6 +1522,8 @@ fn test_observations_compare_payload_types_only_for_matching_events_and_methods(
                 let all = events
                 assert !(expected in all)
                 assert all != [expected]
+                assert all != [Summary(5)]
+                assert !(Summary(5) in all)
                 assert unordered([expected]) != unordered(events)
                 assert [events[0]] != [expected]
                 assert events == [Minted(user, 5i128)]
@@ -1524,8 +1532,16 @@ fn test_observations_compare_payload_types_only_for_matching_events_and_methods(
                 assert !(other in auths)
                 assert auths == [user authorizes self.pay(user, 5i128)]
                 assert auths != [[user, [self, 'vote', [user, 5], []]]]
+                assert all[0].with(0, self) != expected.with(0, self)
+                assert auths[0][1].with(0, self) != other[1].with(0, self)
+                assert (all[0] ++ []) != ([] ++ expected)
+                assert event(self, ['one'], 5).with(0, self) !=
+                       event(self, ['two'], 5u64).with(0, self)
                 assert env::auth(user, self, 'call', [], [[self, 'vote', [5], []]]) !=
                        env::auth(user, self, 'call', [], [[self, 'pay', [5i128], []]])
+                let root = env::auth(user, self, 'call', [])[1]
+                assert root.with(3, [[self, 'pay', [5i128], []]]) !=
+                       root.with(3, [[self, 'vote', [5], []]])
             "#,
             ))
             .unwrap();
@@ -1536,6 +1552,9 @@ fn test_observations_compare_payload_types_only_for_matching_events_and_methods(
         "!(event(self, ['minted', user], ['amount': 5]) in events)",
         "auths != [user authorizes self.pay(user, 5)]",
         "auths != [[user, [self, 'pay', [user, 5], []]]]",
+        "events[0].with(0, self) != Ticket(user, 5).with(1, ['minted', user])",
+        "auths[0][1].with(0, self) != env::auth(user, self, 'vote', [user, 5])[1].with(1, 'pay')",
+        "auths[0][1].with(3, [[self, 'pay', [5i128], []]]) != auths[0][1].with(3, [[self, 'pay', [5], []]])",
         "env::auth(user, self, 'call', [], [[self, 'pay', [5i128], []]]) != env::auth(user, self, 'call', [], [[self, 'pay', [5], []]])",
     ] {
         let err = run_tests(&suite("", "", &format!("assert {check}"))).unwrap_err();
@@ -1743,15 +1762,25 @@ fn typed_updates_keep_record_tuple_and_variant_declarations() {
 
 #[test]
 fn raw_maps_keep_wire_order_until_updated_and_require_canonical_keys_for_annotations() {
-    // Raw XDR is [('b', 2), ('a', 1)] in that order.
-    let source = r#"contract C {
+    use ScVal::{U32, U64};
+    use soroban_env_common::xdr::{Limits, ScMapEntry, ScVal, WriteXdr};
+    let raw = |first: &str, x, y| {
+        let entries = [(first, x), ("a", y)].map(|(key, val)| ScMapEntry {
+            key: ScVal::Symbol(key.try_into().unwrap()),
+            val,
+        });
+        let map = ScVal::Map(Some(entries.to_vec().try_into().unwrap()));
+        hex::encode(map.to_xdr(Limits::none()).unwrap())
+    };
+    let suite = r#"contract C {
         struct Counts { a: u32, b: u32 }
         pub fn noop() {}
     }
     test "map order" {
-        let raw = env::xdr("0000001100000001000000020000000f000000016200000000000003000000020000000f00000001610000000000000300000001")
+        let raw = env::xdr("MAP")
         CHECK
     }"#;
+    let source = suite.replace("MAP", &raw("b", U32(2), U32(1)));
     for (check, expected) in [
         ("assert raw != ['a': 1u64, 'b': 2]", "cannot compare"),
         ("assert ['a': 1u64, 'b': 2] != raw", "cannot compare"),
@@ -1764,10 +1793,22 @@ fn raw_maps_keep_wire_order_until_updated_and_require_canonical_keys_for_annotat
         let err = run_tests(&source.replace("CHECK", check)).unwrap_err();
         assert!(err.contains(expected), "{err}");
     }
-    let duplicate = source.replace("0162000000", "0161000000");
+    let duplicate = suite.replace("MAP", &raw("a", U32(2), U32(1)));
     let err = run_tests(&duplicate.replace("CHECK", "let v: [Symbol: u32] = raw; assert true"))
         .unwrap_err();
     assert!(err.contains("expected [Symbol: u32]"), "{err}");
+    // A mismatch in either occurrence must remain visible to comparison.
+    for other in [raw("a", U64(2), U32(1)), raw("a", U32(2), U64(1))] {
+        let err =
+            run_tests(&duplicate.replace("CHECK", &format!("assert raw != env::xdr(\"{other}\")")))
+                .unwrap_err();
+        assert!(err.contains("cannot compare u32 and u64"), "{err}");
+    }
+    run_tests(&duplicate.replace(
+        "CHECK",
+        "assert raw['a'] == 2; assert raw.with('b', 3) == ['a': 1, 'b': 3]",
+    ))
+    .unwrap();
     run_tests(&source.replace(
         "CHECK",
         "assert !same_value(raw, ['a': 1, 'b': 2])

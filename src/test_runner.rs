@@ -5,7 +5,7 @@ mod addresses;
 mod binding;
 mod eval;
 use addresses::*;
-use binding::Binding;
+use binding::{Binding, Layout};
 #[cfg(feature = "meter-harness")]
 pub mod harness;
 pub mod resources;
@@ -347,11 +347,11 @@ fn auths(
     entries: &[(ScAddress, SorobanAuthorizedInvocation)],
     local: Option<(&LocalCall, &crate::ir::Contract)>,
 ) -> Result<Binding> {
-    Ok(Binding::Sequence(
+    Ok(Binding::sequence(
         entries
             .iter()
             .map(|(a, i)| {
-                Ok(Binding::Sequence(vec![
+                Ok(Binding::sequence(vec![
                     ScVal::Address(a.clone()).into(),
                     auth_tree(i, local)?,
                 ]))
@@ -381,17 +381,20 @@ fn auth_tree(
     } else {
         ScVal::Vec(Some(ScVec(call.args.clone()))).into()
     };
-    Ok(Binding::Invocation(vec![
-        ScVal::Address(call.contract_address.clone()).into(),
-        ScVal::Symbol(call.function_name.clone()).into(),
-        args,
-        Binding::Sequence(
-            inv.sub_invocations
-                .iter()
-                .map(|i| auth_tree(i, local))
-                .collect::<Result<_>>()?,
-        ),
-    ]))
+    Ok(Binding::Sequence(
+        vec![
+            ScVal::Address(call.contract_address.clone()).into(),
+            ScVal::Symbol(call.function_name.clone()).into(),
+            args,
+            Binding::sequence(
+                inv.sub_invocations
+                    .iter()
+                    .map(|i| auth_tree(i, local))
+                    .collect::<Result<_>>()?,
+            ),
+        ],
+        Some(Layout::Invocation),
+    ))
 }
 
 struct Expected {

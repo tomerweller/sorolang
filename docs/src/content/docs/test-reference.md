@@ -55,7 +55,7 @@ Compare values with `==` or `!=`. Numeric operands must have the same width
 and signedness. This check applies to shared positions in tuples and vectors,
 compared map keys and values under the same key. For example,
 `('a', 5u64) != ('b', 5)` reports a type mismatch. Different union variants,
-events with different emitters or topic prefixes, and authorizations for
+events with different emitters, topic counts or prefixes, and authorizations for
 different contracts or methods can have unrelated payloads. Use `same_value`
 to test for an exact host representation. Ordering requires comparable values
 of the same kind. The test evaluator also supports `!`, short-circuit `&&`

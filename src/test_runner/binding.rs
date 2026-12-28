@@ -7,9 +7,7 @@ use std::borrow::Cow;
 #[derive(Clone)]
 pub(super) enum Binding {
     Wire(ScVal, Type),
-    Event(Vec<Self>),
-    Invocation(Vec<Self>),
-    Sequence(Vec<Self>),
+    Sequence(Vec<Self>, Option<Layout>),
     Map {
         record: bool,
         entries: Vec<(Self, Self)>,
@@ -24,7 +22,8 @@ impl From<ScVal> for Binding {
 
 // A typed value can also be compared with a hand-written wire fixture. Use
 // the known layout on either side, never the shape of a tuple alone.
-enum Layout {
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Layout {
     Union,
     Invocation,
     Event,
@@ -44,30 +43,35 @@ fn matching_events<'a>(
 }
 
 impl Layout {
-    fn discriminator<'a>(
-        &self,
-        v: &'a ScVal,
-        c: &Contract,
-    ) -> Option<(Option<&'a ScVal>, &'a [ScVal])> {
-        let ScVal::Vec(Some(items)) = v else {
-            return None;
+    // Only read the tag, target or emitter and its topics. In particular,
+    // comparing two methods doesn't require serializing both child trees.
+    fn same_case(self, x: &[Binding], y: &[Binding], c: &Contract) -> Result<bool> {
+        let (Some(a), Some(b)) = (x.first(), y.first()) else {
+            return Ok(false);
         };
-        match self {
-            Self::Union => Some((None, items.get(..1)?)),
-            Self::Invocation => Some((items.first(), items.get(1..2)?)),
-            Self::Event => {
-                let ScVal::Vec(Some(topics)) = items.get(1)? else {
-                    return None;
-                };
-                let prefix = matching_events(c, topics)
-                    .map(|e| e.prefix.len())
-                    .max()
-                    .unwrap_or_else(|| {
-                        usize::from(matches!(topics.first(), Some(ScVal::Symbol(_))))
-                    });
-                Some((items.first(), &topics[..prefix]))
-            }
+        if a.as_value()? != b.as_value()? {
+            return Ok(false);
         }
+        if self == Self::Union {
+            return Ok(true);
+        }
+        let (Some(a), Some(b)) = (x.get(1), y.get(1)) else {
+            return Ok(false);
+        };
+        let (a, b) = (a.as_value()?, b.as_value()?);
+        if self == Self::Invocation {
+            return Ok(a == b);
+        }
+        let (ScVal::Vec(Some(a)), ScVal::Vec(Some(b))) = (&*a, &*b) else {
+            return Ok(false);
+        };
+        let prefix = |topics: &[ScVal]| {
+            matching_events(c, topics)
+                .map(|e| e.prefix.len())
+                .max()
+                .unwrap_or_else(|| usize::from(matches!(topics.first(), Some(ScVal::Symbol(_)))))
+        };
+        Ok(a.len() == b.len() && a[..prefix(a)] == b[..prefix(b)])
     }
 }
 
@@ -85,6 +89,10 @@ fn check_integer_tag(x: &Type, value: &ScVal) -> Result<()> {
 }
 
 impl Binding {
+    pub(super) fn sequence(items: Vec<Self>) -> Self {
+        Self::Sequence(items, None)
+    }
+
     // `some` has no wrapper in XDR. Its payload keeps the declared wire type.
     fn wire_type(mut ty: &Type) -> &Type {
         while let Type::Optional(inner) = ty {
@@ -127,7 +135,10 @@ impl Binding {
             _ => None,
         };
         let Some(schema) = schema else {
-            return Self::Event(v.0.into_iter().map(Into::into).collect());
+            return Self::Sequence(
+                v.0.into_iter().map(Into::into).collect(),
+                Some(Layout::Event),
+            );
         };
         let (topics, fields) = schema.fields.split_at(schema.topics);
         let items = v
@@ -156,7 +167,7 @@ impl Binding {
                 (_, _, item) => item.into(),
             })
             .collect();
-        Self::Event(items)
+        Self::Sequence(items, Some(Layout::Event))
     }
 
     pub(super) fn fields(
@@ -173,31 +184,34 @@ impl Binding {
     fn vector(&self) -> bool {
         matches!(
             self,
-            Self::Sequence(_)
-                | Self::Event(_)
-                | Self::Invocation(_)
-                | Self::Wire(ScVal::Vec(Some(_)), _)
+            Self::Sequence(..) | Self::Wire(ScVal::Vec(Some(_)), _)
         )
     }
 
     // Preserve invocation boundaries in a supplied child tree, even when
     // the children are raw vectors. The host already supplies these directly.
-    fn child(self, c: &Contract) -> Self {
-        if matches!(self, Self::Invocation(_)) {
-            return self;
-        }
+    pub(super) fn children(self, c: &Contract) -> Self {
         let value = self.unpack(c);
-        let Self::Sequence(mut items) = value else {
+        let Self::Sequence(items, _) = value else {
             return value;
         };
-        if items.len() == 4 {
-            let children = items.pop().unwrap().unpack(c);
-            items.push(match children {
-                Self::Sequence(xs) => Self::Sequence(xs.into_iter().map(|v| v.child(c)).collect()),
-                other => other,
-            });
+        Self::sequence(
+            items
+                .into_iter()
+                .map(|v| match v.unpack(c) {
+                    Self::Sequence(xs, None) => Self::invocation(xs, c),
+                    other => other,
+                })
+                .collect(),
+        )
+    }
+
+    fn invocation(mut args: Vec<Self>, c: &Contract) -> Self {
+        if args.len() == 4 {
+            let children = args.pop().unwrap();
+            args.push(children.children(c));
         }
-        Self::Invocation(items)
+        Self::Sequence(args, Some(Layout::Invocation))
     }
 
     pub(super) fn observation(name: &str, mut args: Vec<Self>, c: &Contract) -> Result<Self> {
@@ -205,7 +219,7 @@ impl Binding {
         use ScVal::{Address, Symbol};
         match (name, args.as_slice()) {
             (helper::event, [Wire(Address(_), _), topics, _]) if topics.vector() => {
-                Ok(Self::Event(args))
+                Ok(Self::Sequence(args, Some(Layout::Event)))
             }
             (
                 helper::auth,
@@ -222,9 +236,9 @@ impl Binding {
             {
                 let who = args.remove(0);
                 if args.len() == 3 {
-                    args.push(Self::Sequence(vec![]));
+                    args.push(Self::sequence(vec![]));
                 }
-                Ok(Self::Sequence(vec![who, Self::Sequence(args).child(c)]))
+                Ok(Self::sequence(vec![who, Self::invocation(args, c)]))
             }
             _ => Err(format!(
                 "unknown helper or invalid arguments for @env::{name}"
@@ -246,7 +260,7 @@ impl Binding {
     pub(super) fn value(self) -> Result<ScVal> {
         match self {
             Self::Wire(v, _) => Ok(v),
-            Self::Sequence(items) | Self::Event(items) | Self::Invocation(items) => {
+            Self::Sequence(items, _) => {
                 vector(items.into_iter().map(Self::value).collect::<Result<_>>()?)
             }
             Self::Map { entries, .. } => {
@@ -271,18 +285,14 @@ impl Binding {
         }
     }
 
-    fn keyed(entries: Vec<(Self, Self)>) -> Result<BTreeMap<ScVal, (Self, Self)>> {
+    pub(super) fn map(entries: Vec<(Self, Self)>) -> Result<Self> {
         let mut sorted = BTreeMap::new();
         for (key, value) in entries {
             sorted.insert(key.clone().value()?, (key, value));
         }
-        Ok(sorted)
-    }
-
-    pub(super) fn map(entries: Vec<(Self, Self)>) -> Result<Self> {
         Ok(Self::Map {
             record: false,
-            entries: Self::keyed(entries)?.into_values().collect(),
+            entries: sorted.into_values().collect(),
         })
     }
 
@@ -320,35 +330,16 @@ impl Binding {
                             Self::typed(item, t.unwrap_or(&Type::Val))
                         })
                         .collect(),
+                    (offset == 1).then_some(Layout::Union),
                 )
             }
-            Self::Event(items) | Self::Invocation(items) => Self::Sequence(items),
             v => v,
-        }
-    }
-
-    fn layout(&self, c: &Contract) -> Option<Layout> {
-        match self {
-            Self::Wire(_, Type::Named(n))
-                if matches!(c.schemas.get(n), Some(syntax::Schema::Union(_))) =>
-            {
-                Some(Layout::Union)
-            }
-            Self::Invocation(_) => Some(Layout::Invocation),
-            Self::Event(_) => Some(Layout::Event),
-            _ => None,
         }
     }
 
     // Lookups need one compatible candidate. Comparisons must check every
     // corresponding field, even after an earlier one differs.
     pub(super) fn compatible_tags(self, other: Self, c: &Contract) -> Result<bool> {
-        if let Some(layout) = self.layout(c).or_else(|| other.layout(c))
-            && layout.discriminator(self.as_value()?.as_ref(), c)
-                != layout.discriminator(other.as_value()?.as_ref(), c)
-        {
-            return Ok(false);
-        }
         let mut compatible = true;
         match (self.unpack(c), other.unpack(c)) {
             (Self::Wire(a, _), Self::Wire(b, _)) => {
@@ -359,37 +350,48 @@ impl Binding {
                     return Ok(false);
                 }
             }
-            (Self::Sequence(x), Self::Sequence(y)) => {
+            (Self::Sequence(x, a), Self::Sequence(y, b)) => {
+                if let Some(layout) = a.or(b)
+                    && (a.is_some() && b.is_some() && a != b || !layout.same_case(&x, &y, c)?)
+                {
+                    return Ok(false);
+                }
                 compatible = x.is_empty() == y.is_empty();
                 for (l, r) in x.into_iter().zip(y) {
                     compatible &= l.compatible_tags(r, c)?;
                 }
             }
             (Self::Map { entries: x, .. }, Self::Map { entries: y, .. }) => {
-                // Match common keys first, including in raw XDR with a
-                // different order. Extra keys in a subset comparison do
-                // not constrain the types of keys already matched.
+                // Match common keys first, pairing duplicate keys in raw
+                // XDR by occurrence. Extra keys don't constrain matched keys.
                 compatible = x.is_empty() == y.is_empty();
-                let mut right = Self::keyed(y)?;
+                let mut right = BTreeMap::<_, VecDeque<_>>::new();
+                for (k, b) in y {
+                    right
+                        .entry(k.clone().value()?)
+                        .or_default()
+                        .push_back((k, b));
+                }
                 let mut left = Vec::new();
-                for (key, (k, a)) in Self::keyed(x)? {
-                    if let Some((_, b)) = right.remove(&key) {
+                for (k, a) in x {
+                    if let Some((_, b)) = right
+                        .get_mut(k.as_value()?.as_ref())
+                        .and_then(VecDeque::pop_front)
+                    {
                         compatible &= a.compatible_tags(b, c)?;
                     } else {
                         left.push(k);
                     }
                 }
-                let mut right: Vec<_> = right.into_values().map(|(k, _)| k).collect();
-                if left.len() == right.len() {
-                    for (l, r) in left.into_iter().zip(right) {
-                        compatible &= l.compatible_tags(r, c)?;
-                    }
-                } else {
-                    if left.len() > right.len() {
-                        std::mem::swap(&mut left, &mut right);
-                    }
-                    for key in left {
-                        compatible &= key.has_compatible(right.iter(), c)?;
+                let right: Vec<_> = right.into_values().flatten().map(|(k, _)| k).collect();
+                // Unmatched keys have no positional correspondence. Look
+                // for a compatible candidate for each key on the smaller
+                // side, and check both directions for equal-sized maps.
+                for (keys, candidates) in [(&left, &right), (&right, &left)] {
+                    if keys.len() <= candidates.len() {
+                        for key in keys {
+                            compatible &= key.has_compatible(candidates.iter(), c)?;
+                        }
                     }
                 }
             }
@@ -464,7 +466,7 @@ impl Binding {
     pub(super) fn contains(self, key: Self, c: &Contract) -> Result<bool> {
         self.check_member(c, &key)?;
         let found = match self.unpack(c) {
-            Self::Sequence(items) => key.position(items.iter(), c)?,
+            Self::Sequence(items, _) => key.position(items.iter(), c)?,
             Self::Map { entries, .. } => key.position(entries.iter().map(|row| &row.0), c)?,
             _ => return Err("unknown test expression in:".into()),
         };
@@ -480,7 +482,7 @@ impl Binding {
             (Self::Map { mut entries, .. }, key) => key
                 .position(entries.iter().map(|row| &row.0), c)?
                 .map(|i| entries.swap_remove(i).1),
-            (Self::Sequence(v), Self::Wire(ScVal::U32(i), _)) => v
+            (Self::Sequence(v, _), Self::Wire(ScVal::U32(i), _)) => v
                 .into_iter()
                 .nth(i as usize)
                 .ok_or("index out of range")?

@@ -280,7 +280,7 @@ impl Test<'_> {
                 .iter()
                 .map(|e| self.binding(e))
                 .collect::<Result<_>>()
-                .map(Binding::Sequence),
+                .map(Binding::sequence),
             ExprKind::Map { entries, .. } => self.eval_map(entries),
             ExprKind::Index { base, indices } => Ok(self
                 .eval_index(base, indices)?
@@ -337,7 +337,7 @@ impl Test<'_> {
 
     fn eval_ident(&self, name: &str) -> Result<Binding> {
         match name {
-            "events" => Ok(Binding::Sequence(
+            "events" => Ok(Binding::sequence(
                 self.events
                     .iter()
                     .cloned()
@@ -443,14 +443,21 @@ impl Test<'_> {
         let (left, a) = self.collection(left)?;
         let (right, b) = self.collection(right)?;
         match (left, right) {
-            (Sequence(mut x), Sequence(y)) => {
+            (Sequence(mut x, left), Sequence(y, right)) => {
                 if let (Some(a), Some(b)) = (&a, &b)
                     && a != b
                 {
                     return Err(format!("cannot concatenate {a} and {b}"));
                 }
+                let layout = if x.is_empty() {
+                    right
+                } else if y.is_empty() {
+                    left
+                } else {
+                    None
+                };
                 x.extend(y);
-                Sequence(x).checked(self.schema, a.or(b).as_ref())
+                Sequence(x, layout).checked(self.schema, a.or(b).as_ref())
             }
             (Wire(ScVal::Bytes(x), _), Wire(ScVal::Bytes(y), _)) => Ok(ScVal::Bytes(ScBytes(
                 [x.as_slice(), y.as_slice()]
@@ -521,15 +528,21 @@ impl Test<'_> {
         }
         let (mut target, ty) = self.collection(base)?;
         match (name, &mut target, args) {
-            ("append", Sequence(items), Some([item])) => items.push(self.binding(item)?),
+            ("append", Sequence(items, layout), Some([item])) => {
+                items.push(self.binding(item)?);
+                *layout = None;
+            }
             ("with", collection, Some([key, item])) => {
                 let key = self.binding(key)?;
                 let item = self.binding(item)?;
                 match (collection, key) {
-                    (Sequence(items), Wire(U32(i), _)) => {
+                    (Sequence(items, layout), Wire(U32(i), _)) => {
                         *items
                             .get_mut(i as usize)
-                            .ok_or("vector index out of bounds")? = item
+                            .ok_or("vector index out of bounds")? = match (layout, i) {
+                            (Some(Layout::Invocation), 3) => item.children(self.schema),
+                            _ => item,
+                        }
                     }
                     (Wire(Bytes(bytes), _), Wire(U32(i), _)) => {
                         let U32(n) = item.value()? else {
@@ -549,7 +562,7 @@ impl Test<'_> {
                 }
             }
             (_, _, Some(_)) => return Err(format!("unknown test expression .{name}()")),
-            ("length", Sequence(items), _) => return Ok(U32(items.len() as u32).into()),
+            ("length", Sequence(items, _), _) => return Ok(U32(items.len() as u32).into()),
             (
                 "length",
                 Map {
@@ -676,7 +689,7 @@ impl Test<'_> {
         }
         let data = match event.format {
             syntax::EventFormat::Single => data.pop().unwrap_or_else(|| ScVal::Void.into()),
-            syntax::EventFormat::Vec => Binding::Sequence(data),
+            syntax::EventFormat::Vec => Binding::sequence(data),
             syntax::EventFormat::Map => {
                 let mut entries = std::vec::Vec::new();
                 for ((key, _), val) in event.fields[event.topics..].iter().zip(data) {
@@ -687,11 +700,14 @@ impl Test<'_> {
                 Binding::map(entries)?
             }
         };
-        Ok(Binding::Event(vec![
-            address(&self.current).into(),
-            Binding::Sequence(topics),
-            data,
-        ]))
+        Ok(Binding::Sequence(
+            vec![
+                address(&self.current).into(),
+                Binding::sequence(topics),
+                data,
+            ],
+            Some(Layout::Event),
+        ))
     }
 
     fn eval_record(
@@ -829,7 +845,7 @@ impl Test<'_> {
                 return Binding::observation(name, args, self.schema);
             }
             helper::unordered if let [arg] = raw_args => {
-                let (Binding::Sequence(items), ty) = self.collection(arg)? else {
+                let (Binding::Sequence(items, _), ty) = self.collection(arg)? else {
                     return Err("expected vector for unordered".into());
                 };
                 let mut keyed = items
@@ -837,7 +853,7 @@ impl Test<'_> {
                     .map(|v| Ok((v.clone().value()?, v)))
                     .collect::<Result<std::vec::Vec<_>>>()?;
                 keyed.sort_by(|a, b| a.0.cmp(&b.0));
-                return Binding::Sequence(keyed.into_iter().map(|(_, v)| v).collect())
+                return Binding::sequence(keyed.into_iter().map(|(_, v)| v).collect())
                     .checked(self.schema, ty.as_ref());
             }
             _ => (),
@@ -1138,7 +1154,7 @@ impl Test<'_> {
             items.push(self.binding(body)?);
         }
         self.vars.remove(index_name);
-        Ok(Binding::Sequence(items))
+        Ok(Binding::sequence(items))
     }
 
     fn reset_host(&mut self) -> Result<ScVal> {
