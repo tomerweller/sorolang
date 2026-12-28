@@ -212,9 +212,6 @@ pub fn expand(mut c: Contract) -> Result<Contract> {
 }
 
 fn expand_scope(c: &mut Contract) -> Result<()> {
-    if let Some(f) = c.functions.iter().find(|f| c.groups.contains_key(&f.name)) {
-        return Err((f.at, "group and function share a name".into()));
-    }
     let mut methods = BTreeMap::<String, ModuleMethods>::new();
     let mut predicates = Vec::new();
     let mut overrides = BTreeMap::new();
@@ -455,6 +452,9 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
     }
     for (name, group) in &c.groups {
+        if c.functions.iter().any(|f| &f.name == name) {
+            return Err((group.at, "group and function share a name".into()));
+        }
         let mut seen = BTreeSet::new();
         for member in &group.methods {
             if !seen.insert(member.as_str())

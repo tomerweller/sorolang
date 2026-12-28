@@ -76,6 +76,29 @@ fn underscores_in_module_names_do_not_alias_members() {
 }
 
 #[test]
+fn groups_cannot_shadow_reexported_methods() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub view fn read() -> u32 { return 1 } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("middle.soro"),
+        r#"contract Middle {
+            module child = "./child"()
+            export read from child
+            pub view fn other() -> u32 { return 2 }
+            group read { other }
+        }"#,
+    )
+    .unwrap();
+    let source = r#"contract App { module m = "./middle"() export read from m }"#;
+    let error = soro::Source::new(source, &root).compile().unwrap_err();
+    assert!(error.contains("group and function share a name"), "{error}");
+}
+
+#[test]
 fn export_docs_are_scoped_to_the_published_spec() {
     use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
     use wasmparser::{Parser, Payload};
