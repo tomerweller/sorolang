@@ -6,29 +6,46 @@ from statistics import median
 import sys
 
 from benchmark import BLEND, benchmark, blend_measurements, stellar_cpu
-from build_times import SNAPSHOT, summarize
+from build_times import checked_timings
 from measurements import soro_sources
 from paired import NATIVE, read_runs, unique
 from sizes import TABLE, matched, replay_sizes, table_row
-from suites import native_journal
+from suites import attempt, native_journal
 from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
 
-def contract(case, files, crate, reference, evidence):
-    if case in artifacts:
-        raise SystemExit(f"Duplicate contract: {case}")
-    artifacts[case] = matched(case, files, reference, evidence)
-    counts[case] = [source_size(soro_sources(files))[0], source_size(rust_sources(crate))[0]]
+class Contracts:
+    def __init__(self):
+        self.artifacts = {}
+        self.lines = {}
+
+    def add(self, case, source, crate, reference, evidence):
+        if case in self.artifacts:
+            raise ValueError(f"Duplicate contract: {case}")
+        self.artifacts[case] = matched(case, [source], reference, evidence)
+        self.lines[case] = [source_size(soro_sources([source]))[0], source_size(rust_sources(crate))[0]]
+
+    def replay(self, run, key):
+        sizes = replay_sizes(ROOT, run, key)
+        repo = ensure_source(key)
+        for case, source in matched_sources(key):
+            if case not in sizes:
+                raise ValueError(f"Missing replay size: {case}")
+            self.add(case, Path("examples", source), repo / case,
+                     Path("target/reference/matched", case, "reference.wasm"), sizes.pop(case))
+        if sizes:
+            raise ValueError(f"Unexpected sizes: {list(sizes)}")
 
 
-def blend():
-    root = ensure_source("blend")
+def blend(contracts):
     path = benchmark("blend", BLEND, "correctness", "blend::", "--", "--ignored")
     measured, records = blend_measurements(path)
+    root = ensure_source("blend")
     for name, artifact in measured.items():
-        contract("blend/" + name, [Path(f"examples/blend/{name}.soro")],
-                 root / ("pool-factory" if name == "factory" else name),
-                 Path(f"target/reference/blend_{name}.wasm"), artifact)
+        contracts.add("blend/" + name, Path(f"examples/blend/{name}.soro"),
+                      root / ("pool-factory" if name == "factory" else name),
+                      Path(f"target/reference/blend_{name}.wasm"), artifact)
+    cpu, memory = {}, {}
     counts = dict.fromkeys(measured, 0)
     for row in records:
         if row["ordinal"]:
@@ -39,15 +56,16 @@ def blend():
             cpu[label] = [row["soro"][0], row["sdk"][0]]
             memory[label] = [row["soro"][1], row["sdk"][1]]
             counts[name] += 1
-    Path("conformance/blend-costs.jsonl").write_text("".join(
-        json.dumps(record, sort_keys=True) + "\n" for record in records))
+    if len(cpu) != 203:
+        raise ValueError("Incomplete host measurements")
+    return cpu, memory, records
 
 
 def reduction(rows):
     return f"{median(100 * (1 - a/b) for a, b in rows.values()):.1f}%"
 
 
-def native_calls():
+def native_calls(artifacts):
     """Check every call, retaining the least favorable ratio per entry point."""
     run, = read_runs(native_journal(), NATIVE, "", native_artifacts=artifacts)
     calls, worst = {}, {}
@@ -66,88 +84,92 @@ def native_calls():
     return calls, worst
 
 
-if len(sys.argv) != 3 or sys.argv[1] != "--run":
-    raise SystemExit("Usage: python3 conformance/status.py --run REPLAY_ID")
+def section(path, name, body):
+    start, end = f"<!-- {name} -->", f"<!-- /{name} -->"
+    before, rest = path.read_text().split(start)
+    _, after = rest.split(end)
+    return before + start + "\n" + body + "\n" + end + after
 
-artifacts, counts, cpu, memory = {}, {}, {}, {}
-os.chdir(ROOT)
-stellar = json.loads(Path("conformance/benchmarks.json").read_text(), object_pairs_hook=unique)
-operations = stellar_cpu(stellar)
-replays = {key: replay_sizes(ROOT, sys.argv[2], key) for key in REPOS}
-for key in REPOS:
-    sizes = replays[key]
-    repo = ensure_source(key)
-    for case, source in matched_sources(key):
-        files = [Path("examples", source)]
-        if case not in sizes:
-            raise SystemExit(f"Missing replay size: {case}")
-        contract(case, files, repo / case, Path("target/reference/matched", case, "reference.wasm"),
-                 sizes.pop(case))
-    if sizes:
-        raise SystemExit(f"Unexpected sizes: {list(sizes)}")
-for case in STELLAR_MODULES:
-    if stellar["artifacts"][Path(case).name] != artifacts[case]:
-        raise SystemExit(f"{case}: benchmark and replay artifacts differ")
-native, worst = native_calls()
-blend()
-if len(cpu) != 203:
-    raise SystemExit("Incomplete host measurements")
-modules = {case: row["full"] for case, row in artifacts.items()}
-core = {case: row["core"] for case, row in artifacts.items()}
-metrics = {"modules": modules, "lines": counts, "cpu": cpu | operations | native}
-for metric, rows in metrics.items():
-    for prefix in ("examples/", "blend/", ""):
-        group = {k: v for k, v in rows.items() if k.startswith(prefix)}
-        if group:
-            print(metric, prefix or "all", len(group), reduction(group), *map(sum, zip(*group.values())))
-    for case, (soro, rust) in rows.items():
-        if soro > rust:
-            raise SystemExit(f"{case} {metric}: Soro {soro} exceeds Rust {rust}")
-summary = {key: reduction(rows) for key, rows in metrics.items()}
-summary["core"] = reduction(core)
-print("core all", len(core), summary["core"], *map(sum, zip(*core.values())))
-timings = json.loads(SNAPSHOT.read_text())
-builds = summarize(timings)
-if any(timings.get(key) != value for key, value in builds.items()):
-    raise SystemExit("Build-time summary does not match paired samples")
-data = dict(modules=modules, core=core, artifacts=artifacts, lines=counts, blendCpu=cpu, blendMemory=memory,
-            nativeCpu=worst, nativeCount=len(native), summary=summary)
-Path("conformance/status.json").write_text(json.dumps(data, indent=2) + "\n")
-report = [
-    "# WASM sizes across Stellar, OpenZeppelin and Blend", "",
-    f"Across the same {len(modules)} cases, the median reduction relative to Rust is "
-    f"**{summary['modules']} deployable** and **{summary['core']} core**. "
-    "[Methodology](README.md#current-measurements) · [Artifact hashes](status.json)", "",
-    *TABLE,
-    *(table_row(case, row) for case, row in artifacts.items()),
-]
-Path("conformance/SIZES.md").write_text("\n".join(report) + "\n")
-readme = Path("README.md")
-start, end = "<!-- benchmarks -->", "<!-- /benchmarks -->"
-before, rest = readme.read_text().split(start)
-_, after = rest.split(end)
-readme.write_text(before + start + f"""
+
+def snapshots(run):
+    contracts = Contracts()
+    artifacts = contracts.artifacts
+    failures = []
+    for key in REPOS:
+        with attempt(failures, f"{key} replay"):
+            contracts.replay(run, key)
+    with attempt(failures, "Stellar benchmarks"):
+        stellar = json.loads(Path("conformance/benchmarks.json").read_text(), object_pairs_hook=unique)
+        operations = stellar_cpu(stellar)
+        for case in STELLAR_MODULES:
+            if stellar["artifacts"][Path(case).name] != artifacts[case]:
+                raise ValueError(f"{case}: benchmark and replay artifacts differ")
+    with attempt(failures, "build times"):
+        timings = checked_timings(artifacts)
+    with attempt(failures, "native calls"):
+        native, worst = native_calls(artifacts)
+    with attempt(failures, "Blend"):
+        cpu, memory, records = blend(contracts)
+    if failures:
+        raise BaseExceptionGroup("failed benchmark checks", failures)
+
+    modules = {case: row["full"] for case, row in artifacts.items()}
+    core = {case: row["core"] for case, row in artifacts.items()}
+    metrics = {"modules": modules, "lines": contracts.lines, "cpu": cpu | operations | native}
+    for metric, rows in metrics.items():
+        for prefix in ("examples/", "blend/", ""):
+            group = {k: v for k, v in rows.items() if k.startswith(prefix)}
+            if group:
+                print(metric, prefix or "all", len(group), reduction(group), *map(sum, zip(*group.values())))
+        for case, (soro, rust) in rows.items():
+            if soro > rust:
+                raise ValueError(f"{case} {metric}: Soro {soro} exceeds Rust {rust}")
+    summary = {key: reduction(rows) for key, rows in metrics.items()}
+    summary["core"] = reduction(core)
+    print("core all", len(core), summary["core"], *map(sum, zip(*core.values())))
+    data = dict(modules=modules, core=core, artifacts=artifacts, lines=contracts.lines, blendCpu=cpu,
+                blendMemory=memory, nativeCpu=worst, nativeCount=len(native), summary=summary)
+    report = [
+        "# WASM sizes across Stellar, OpenZeppelin and Blend", "",
+        f"Across the same {len(modules)} cases, the median reduction relative to Rust is "
+        f"**{summary['modules']} deployable** and **{summary['core']} core**. "
+        "[Methodology](README.md#current-measurements) · [Artifact hashes](status.json)", "",
+        *TABLE,
+        *(table_row(case, row) for case, row in artifacts.items()),
+    ]
+    benchmarks = f"""
 | Faster rebuilds | Smaller deployable WASM | Smaller core WASM | Fewer CPU instructions | Fewer source lines |
 | ---: | ---: | ---: | ---: | ---: |
-| **{builds['speedup']}** | **{summary['modules']}** | **{summary['core']}** | **{summary['cpu']}** | **{summary['lines']}** |
+| **{timings['speedup']}** | **{summary['modules']}** | **{summary['core']}** | **{summary['cpu']}** | **{summary['lines']}** |
 
-Medians vs. the Soroban Rust SDK: [warm CLI rebuilds after an export rename](conformance/README.md#contract-build-times) on {len(builds['ms'])} Stellar examples, WASM and source sizes for {len(modules)} cases with matching export names, and modeled CPU for {len(metrics['cpu']):,} paired calls.
+Medians vs. the Soroban Rust SDK: [warm CLI rebuilds after an export rename](conformance/README.md#contract-build-times) on {len(timings['ms'])} Stellar examples, WASM and source sizes for {len(modules)} cases with matching export names, and modeled CPU for {len(metrics['cpu']):,} paired calls.
 Core counts the header and all standard sections, excluding custom sections. Only the complete WASM is for deployment. Soro has a larger core in [{sum(s > r for s, r in core.values())} of {len(core)} cases](conformance/SIZES.md).
 [Explore Soro vs. Rust](https://tomerweller.com/sorolang/compare/) · [Reproduce the measurements](conformance/README.md)
-""" + end + after)
+""".strip()
+    rows = [
+        f"Median Rust/Soro rebuild time: **{timings['speedup']}** across {len(timings['ms'])} Stellar examples.",
+        f"Measured [Soro `{timings['soroRevision'][:7]}`](https://github.com/tomerweller/sorolang/tree/{timings['soroRevision']}) "
+        f"on {timings['system']} ({timings['cpu']}), Rust {timings['rustc'].split()[1]}, "
+        f"Stellar CLI {timings['stellar'].split()[1]} and Soroban SDK 30.0.0.",
+        "",
+        "| Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |",
+        "| --- | --- | ---: | ---: | ---: |",
+    ]
+    for case, (s, r) in timings["ms"].items():
+        rows.append(f"| {case} | `{timings['cases'][case]['method']}` | {s:.3f} | {r:.3f} | {r/s:.0f}× |")
+    readme, guide = Path("README.md"), Path("conformance/README.md")
+    return {
+        Path("conformance/blend-costs.jsonl"): "".join(json.dumps(row, sort_keys=True) + "\n" for row in records),
+        Path("conformance/status.json"): json.dumps(data, indent=2) + "\n",
+        Path("conformance/SIZES.md"): "\n".join(report) + "\n",
+        readme: section(readme, "benchmarks", benchmarks),
+        guide: section(guide, "build-times", "\n".join(rows)),
+    }
 
-guide = Path("conformance/README.md")
-before, rest = guide.read_text().split("<!-- build-times -->")
-_, after = rest.split("<!-- /build-times -->")
-rows = [
-    f"Median Rust/Soro rebuild time: **{builds['speedup']}** across {len(builds['ms'])} Stellar examples.",
-    f"Measured [Soro `{timings['soroRevision'][:7]}`](https://github.com/tomerweller/sorolang/tree/{timings['soroRevision']}) "
-    f"on {timings['system']} ({timings['cpu']}), Rust {timings['rustc'].split()[1]}, "
-    f"Stellar CLI {timings['stellar'].split()[1]} and Soroban SDK 30.0.0.",
-    "",
-    "| Contract | Renamed export | Soro (ms) | Rust SDK (ms) | Rust / Soro |",
-    "| --- | --- | ---: | ---: | ---: |",
-]
-for case, (s, r) in builds["ms"].items():
-    rows.append(f"| {case} | `{timings['cases'][case]['method']}` | {s:.3f} | {r:.3f} | {r/s:.0f}× |")
-guide.write_text(before + "<!-- build-times -->\n" + "\n".join(rows) + "\n<!-- /build-times -->" + after)
+
+if __name__ == "__main__":
+    if len(sys.argv) != 3 or sys.argv[1] != "--run":
+        raise SystemExit("Usage: python3 conformance/status.py --run REPLAY_ID")
+    os.chdir(ROOT)
+    for path, text in snapshots(sys.argv[2]).items():
+        path.write_text(text)

@@ -7,8 +7,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from benchmark import BLEND, BLEND_SIGNATURES, benchmark, blend_measurements, stellar_cpu, stellar_measurements
+from check_snapshots import SNAPSHOTS
 from measurements import RESOURCE_FIELDS, soro_sources
 from paired import records
+import status
 import suites
 
 
@@ -129,6 +131,57 @@ class SourceAccounting(unittest.TestCase):
         self.assertEqual(soro_sources([numbered, sibling]), [numbered, helper, sibling])
         matcher = Path("examples/soroban-examples/atomic_multiswap/atomic_multiswap.soro")
         self.assertEqual(soro_sources([matcher]), [matcher])
+
+
+class BenchmarkReports(unittest.TestCase):
+    def setUp(self):
+        self.artifacts = json.loads(Path("conformance/status.json").read_text())["artifacts"]
+        self.replay = self.enterContext(patch.object(status.Contracts, "replay", autospec=True))
+        self.replay.side_effect = self.measure
+        self.native = self.enterContext(patch("status.native_calls", return_value=({}, {})))
+        self.blend = self.enterContext(patch("status.blend", return_value=({}, {}, [])))
+        self.write = self.enterContext(patch.object(Path, "write_text"))
+
+    def measure(self, contracts, run, key):
+        if key == "stellar":
+            contracts.artifacts.update(self.artifacts)
+            contracts.lines["increment"] = [1, 2]
+
+    def test_stale_snapshot_still_collects_both_journals(self):
+        self.artifacts["increment"]["full"][0] += 1
+        with self.assertRaises(ExceptionGroup) as failure:
+            status.snapshots("run")
+        error, = failure.exception.exceptions
+        self.assertIn("benchmark and replay artifacts differ", str(error))
+        self.native.assert_called_once()
+        self.blend.assert_called_once()
+        self.write.assert_not_called()
+
+    def test_independent_failures_are_reported_together(self):
+        self.native.side_effect = subprocess.CalledProcessError(1, "cargo")
+        self.blend.side_effect = ValueError("Blend measurement")
+        with self.assertRaises(ExceptionGroup) as failure:
+            status.snapshots("run")
+        self.assertEqual(failure.exception.exceptions, (self.native.side_effect, self.blend.side_effect))
+        self.write.assert_not_called()
+
+    def test_replay_failure_does_not_block_other_checks(self):
+        self.replay.side_effect = [SystemExit("wrong WASM"), None]
+        with self.assertRaises(BaseExceptionGroup) as failure:
+            status.snapshots("run")
+        self.assertEqual(str(failure.exception.exceptions[0]), "wrong WASM")
+        self.assertEqual([call.args[2] for call in self.replay.call_args_list], list(status.REPOS))
+        self.native.assert_called_once()
+        self.blend.assert_called_once()
+        self.write.assert_not_called()
+
+    def test_all_reports_are_rendered_before_publication(self):
+        outputs = status.snapshots("run")
+        self.assertEqual(set(outputs), set(map(Path, SNAPSHOTS["matched"])))
+        with patch("status.section", side_effect=["ready", ValueError("missing section")]), \
+                self.assertRaisesRegex(ValueError, "missing section"):
+            status.snapshots("run")
+        self.write.assert_not_called()
 
 
 class StellarSnapshot(unittest.TestCase):

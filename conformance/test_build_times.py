@@ -1,10 +1,11 @@
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from build_times import CASES, rename_export, source_revision
+from build_times import CASES, SNAPSHOT, checked_timings, rename_export, source_revision
 from upstream import ROOT, matched_sources
 
 
@@ -19,6 +20,22 @@ SWAP = """contract Swap {
 
 
 class TimedEdits(unittest.TestCase):
+    def test_reports_bind_timings_to_the_measured_artifacts_and_samples(self):
+        artifacts = json.loads(SNAPSHOT.with_name("status.json").read_text())["artifacts"]
+        data = checked_timings(artifacts)
+        with patch.dict(artifacts["increment"], sha256=[["f" * 64], "e" * 64]), \
+                self.assertRaisesRegex(ValueError, "Stale Stellar.*increment"):
+            checked_timings(artifacts)
+        with patch("build_times.SNAPSHOT") as path:
+            for key, value in (("speedup", "10000×"), ("soroRevision", "HEAD"), ("stellarRevision", "bad")):
+                path.read_text.return_value = json.dumps(data | {key: value})
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    checked_timings(artifacts)
+            data["cases"]["increment"]["ns"][0][0] = True
+            path.read_text.return_value = json.dumps(data)
+            with self.assertRaisesRegex(ValueError, "incomplete build timings"):
+                checked_timings(artifacts)
+
     def test_timing_revision_allows_reports_but_requires_committed_inputs(self):
         root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch("build_times.ROOT", root))

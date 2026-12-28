@@ -103,11 +103,29 @@ def summarize(data):
     for case, row in data["cases"].items():
         samples = row["ns"]
         if (row["method"] != CASES[case] or len(samples) != EDITS
-                or any(len(pair) != 2 or min(pair) <= 0 for pair in samples)):
+                or any(len(pair) != 2 or any(type(ns) is not int or ns <= 0 for ns in pair)
+                       for pair in samples)):
             raise ValueError(f"{case}: incomplete build timings")
         times[case] = [median(values) / 1_000_000 for values in zip(*samples)]
     speedup = median(r / s for s, r in times.values())
     return dict(ms=times, speedup=f"{speedup:.0f}×")
+
+
+def checked_timings(artifacts):
+    data = json.loads(SNAPSHOT.read_text())
+    stale = []
+    for case in CASES:
+        (soro,), rust = artifacts[case]["sha256"]
+        if data["cases"][case]["sha256"] != [soro, rust]:
+            stale.append(case)
+    if stale or data["stellarRevision"] != PINS["stellar"][1]:
+        raise ValueError(f"Stale Stellar build-time snapshot (changed binaries: {stale}). "
+                         "Run conformance/build_times.py, then rerun this report.")
+    if not re.fullmatch("[0-9a-f]{40}", data["soroRevision"]):
+        raise ValueError("Invalid timed Soro revision")
+    if any(data.get(key) != value for key, value in summarize(data).items()):
+        raise ValueError("Build-time summary does not match paired samples")
+    return data
 
 
 def source_revision():

@@ -109,7 +109,10 @@ influence on the median. The result applies to these inputs.
 `SORO_METER_EVIDENCE` to `native-costs.jsonl` for the native comparison.
 Each test command gets a new directory under `target/benchmarks/` and prints
 its journal path. CI uploads those exact files as `stellar-benchmark`,
-`blend-benchmark` and `native-costs`. The [shared writer](../tests/support/benchmark.rs)
+`blend-benchmark` and `native-costs`. `status.py` collects native and Blend
+journals even if a replay check or the Stellar snapshot fails. It reports
+failures together and updates the tracked reports only after all checks pass.
+The [shared writer](../tests/support/benchmark.rs)
 lives with the tests so isolated mutation builds include it.
 Each version 1 record identifies
 the Cargo `test`, zero-based `sequence` and `kind`. `artifact` records contain
