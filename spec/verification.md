@@ -344,6 +344,14 @@ repeat address ordering or an `i64` or `u64` comparison from the method body
 use host observations because of the `obj_cmp` model. Mathematical comparisons
 introduced by the specification or by growth inference remain formal goals.
 
+The host checks an inferred invariant without quantifiers on each successful
+local call. For example, `read_or(total, 0) >= 0` can be checked directly on
+the resulting ledger. A snapshot does not establish an invariant over every
+possible address. Such a `forall` claim receives no host observations.
+Inferred invariants outside the model, including those over `u128`, `u256`,
+`i256` or string keys, appear under runtime requirements. An unsupported
+explicit invariant still blocks proof.
+
 CI checks these locked baselines (`tests/verify_ci.py`):
 
 - `examples/soroban-examples/counter/counter.spec.lock`

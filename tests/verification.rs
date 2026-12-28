@@ -255,6 +255,53 @@ fn quick_mode_observes_wide_increments_and_deduplicates_checks() {
     assert_eq!(increases.len(), 1, "{rows:?}");
     assert_eq!(increases[0]["channel"], "runtime");
     assert_eq!(increases[0]["host"], "tested");
+    let invariants = contains("invariant ");
+    assert_eq!(invariants.len(), 1);
+    let inv = invariants[0];
+    assert_eq!(inv["channel"], "runtime");
+    assert_eq!(inv["proof"], "not applicable");
+    assert_eq!(inv["host"], "tested");
+    // Each sequence starts with a fresh deployment, even without an init method.
+    let deployments = report["runs"]["sequences"].as_u64().unwrap();
+    let bumps = report["coverage"]["bump"]["success"].as_u64().unwrap();
+    assert_eq!(inv["observations"], deployments + bumps);
+}
+
+#[test]
+fn inferred_invariants_use_every_successful_snapshot_without_claiming_universal_coverage() {
+    let src = r#"contract Example {
+        instance total: i32 key "total"
+        persistent n: u32
+        persistent counts[a: Address]: u256 key a
+        pub fn bump() { write total = (read total ?? 0) + 1 }
+        pub fn inc() { write n = (read n ?? 0) + 1 }
+        pub fn add(a: Address) { write counts[a] = (read counts[a] ?? 0u256) + 1u256 }
+        pub fn ping() -> bool { return true }
+    }"#;
+    let report = Project::new("invariant-witnesses", src).check(&["--cases", "4"], true);
+    let successes: u64 = report["coverage"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|method| method["success"].as_u64().unwrap())
+        .sum();
+    let snapshots = successes + report["runs"]["sequences"].as_u64().unwrap();
+    let rows = report["claims"].as_array().unwrap();
+    for (predicate, channel, count) in [
+        ("read_or(total, 0)", "runtime", snapshots),
+        ("read_or(n, 0)", "formal", snapshots),
+        ("forall account", "runtime", 0),
+    ] {
+        let row = rows
+            .iter()
+            .find(|row| {
+                row["scope"] == "invariant" && row["claim"].as_str().unwrap().contains(predicate)
+            })
+            .unwrap();
+        assert_eq!(row["channel"], channel, "{row}");
+        assert_eq!(row["observations"], count, "{row}");
+    }
+    assert!(successes > 0);
 }
 
 #[test]

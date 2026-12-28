@@ -46,6 +46,12 @@ specific invocation succeeds on Soroban, run it in a host test.
 
 Inspect `soro emit-certora` output or, after successful bundle generation, `assumptions` and `certora.skipped` in `report.json`. Quick mode generates no bundle.
 
+The host checks unquantified invariants after successful calls. Inferred
+invariants that the prover cannot model, such as a counter stored under a
+string key, appear under runtime requirements. A finite set of host calls
+cannot establish a `forall` invariant over all addresses, so those rows have
+zero host observations. An unsupported explicit invariant blocks proof.
+
 For explicit invariants over bounded slots, initialization and every successful transition must keep the values in range. This includes storage read only in an unselected `if` branch: a later call can select that branch. Host specification arithmetic uses unbounded integers; contract arithmetic retains its declared widths. A principal permission check cannot establish a negative, nested or multi-call authorization condition. Test the actual authorization tree separately.
 
 `i64` and `u64` inputs can be immediates or objects. Specifications compare their mathematical values, including the high bit. Contract code can call `obj_cmp` for these objects. Certora 8.22.0 can return a different comparison result from the host, even for equality. Soro checks inferred claims that repeat those comparisons on the host. An explicit claim that depends on such a branch can fail proof even when a host test passes.

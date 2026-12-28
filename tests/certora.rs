@@ -679,6 +679,44 @@ fn prove_authored_siblings_and_refute_false_versions() {
 }
 
 #[test]
+fn inferred_invariants_follow_symbolic_support_without_relaxing_explicit_goals() {
+    for (ty, key, reason) in [
+        ("i32", r#""total""#, "storage key shape"),
+        ("u128", "'total'", "Certora integer operands"),
+        ("i256", "'total'", "Certora integer operands"),
+    ] {
+        let src = format!(
+            "contract Counter {{
+            persistent total: {ty} key {key}
+            pub fn bump() -> bool {{
+                write total = (read total ?? 0{ty}) + 1{ty}
+                return true
+            }}
+        }}"
+        );
+        let (bundle, guarantees) = Source::new(&src, Path::new("."))
+            .emit_certora_with_guarantees()
+            .unwrap();
+        assert!(bundle.skipped().is_empty(), "{:?}", bundle.skipped());
+        assert!(bundle.rules().iter().any(|r| r.kind == RuleKind::Method));
+        let inv = bundle
+            .requirements()
+            .iter()
+            .find(|r| r.id.scope() == "invariant")
+            .unwrap();
+        assert_eq!(inv.channel.label(), "runtime");
+        assert!(inv.reason.unwrap().contains(reason));
+        let lock = guarantees.render_lock();
+        let (formal, runtime) = lock.split_once("\nrequirements {").unwrap();
+        assert!(!formal.contains("invariant "));
+        assert!(runtime.contains("runtime *: invariant read_or(total, 0) >= 0 // inferred"));
+        let explicit = src.replace("pub fn", "spec { invariant read total ?? 0 >= 0 } pub fn");
+        let err = soro::emit_certora(&explicit).unwrap_err();
+        assert!(err.contains("invariant:") && err.contains(reason), "{err}");
+    }
+}
+
+#[test]
 fn getter_and_host_counter_keep_separate_proof_coverage() {
     let src = r#"contract Counts {
         instance n: u32

@@ -9,7 +9,6 @@ pub(super) use builder::RuleBuilder;
 
 use super::{
     Bundle, HarnessRule, Rule, RuleKind, SkippedClaim,
-    support::term_support,
     wasm::{Linker, assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
@@ -329,9 +328,12 @@ pub fn build_bundle(
     // 3. Invariant rules: base/initialization, pre-state non-vacuity witness,
     // and inductive preservation across EVERY public non-constructor entry point.
     for (inv_idx, inv) in guarantees.invariants.iter().enumerate() {
+        if inv.channel() != Channel::Formal {
+            continue;
+        }
         let required = inv.origin != ClaimOrigin::Inferred;
         let inv_claim = inv.id();
-        if let Err(reason) = term_support(c, &inv.term) {
+        if let Some(reason) = inv.unsupported {
             if inv.origin == ClaimOrigin::Explicit {
                 return Err(format!("invariant: {reason}"));
             }

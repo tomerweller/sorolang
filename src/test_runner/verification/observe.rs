@@ -1,7 +1,7 @@
 //! Interpret pure guarantee terms on XDR snapshots. Never call a
 //! getter here: a getter may renew TTL or fail for reasons unrelated to a read.
 use super::*;
-use crate::guarantees::{Claim, ClaimFacet, ClaimKind, Guarantees};
+use crate::guarantees::{ClaimFacet, ClaimKind, ClaimOrigin, Guarantees};
 use crate::spec::Term;
 use crate::syntax::{BinaryOp, StorageClass, StorageKey, UnaryOp};
 use num_bigint::BigInt;
@@ -13,25 +13,32 @@ struct Check {
     kind: ClaimKind,
 }
 
+#[derive(Clone, Default)]
+struct Group {
+    methods: BTreeMap<String, Vec<Check>>,
+    invariants: Vec<Check>,
+}
+
 #[derive(Default)]
 pub(in crate::test_runner) struct Checks {
-    derived: BTreeMap<String, Vec<Check>>,
-    invariants: Vec<Check>,
-    postconditions: BTreeMap<String, Vec<Check>>,
+    native: Group,
+    derived: Group,
 }
 
 impl Checks {
-    pub(in crate::test_runner) fn new(g: &Guarantees, spec: &crate::spec::Checked) -> Self {
+    // Use the same deduplicated predicates and identities as the proof inventory.
+    pub(in crate::test_runner) fn new(g: &Guarantees) -> Self {
         let mut checks = Self::default();
-        // Preserve first-failure order. Requests before an upgrade cannot be
-        // reconstructed from the final authorization tree alone.
         for (method, group) in &g.methods {
             for claim in &group.claims {
-                if matches!(claim.facet, ClaimFacet::Native | ClaimFacet::BeforeUpgrade) {
-                    continue;
-                }
-                checks
-                    .derived
+                let target = match claim.facet {
+                    // A final authorization tree cannot establish ordering.
+                    ClaimFacet::BeforeUpgrade => continue,
+                    ClaimFacet::Native => &mut checks.native,
+                    _ => &mut checks.derived,
+                };
+                target
+                    .methods
                     .entry(method.clone())
                     .or_default()
                     .push(Check {
@@ -40,45 +47,37 @@ impl Checks {
                     });
             }
         }
-        // Retain every native clause, including duplicates. Only observation
-        // counts are deduplicated, never the checks themselves.
-        for (_, term) in &spec.invariants {
-            checks.invariants.push(Check {
-                id: ClaimId::invariant(term, &[]),
+        for inv in &g.invariants {
+            let Some(term) = inv.unquantified() else {
+                continue;
+            };
+            let target = if inv.origin == ClaimOrigin::Inferred {
+                &mut checks.derived
+            } else {
+                &mut checks.native
+            };
+            target.invariants.push(Check {
+                id: inv.id(),
                 kind: ClaimKind::Predicate(term.clone()),
             });
-        }
-        for (method, terms) in &spec.methods {
-            checks.postconditions.insert(
-                method.clone(),
-                terms
-                    .iter()
-                    .map(|(origin, term)| {
-                        let claim = Claim::predicate(term.clone(), *origin, ClaimFacet::Native);
-                        Check {
-                            id: claim.id(method),
-                            kind: claim.kind,
-                        }
-                    })
-                    .collect(),
-            );
         }
         checks
     }
 
     fn applicable(&self, method: &str) -> impl Iterator<Item = &Check> {
         self.derived
+            .methods
             .get(method)
             .into_iter()
             .flatten()
-            .chain(&self.invariants)
-            .chain(self.postconditions.get(method).into_iter().flatten())
+            .chain(&self.derived.invariants)
+            .chain(&self.native.invariants)
+            .chain(self.native.methods.get(method).into_iter().flatten())
     }
 
     pub(super) fn native_only(&self) -> Self {
         Self {
-            invariants: self.invariants.clone(),
-            postconditions: self.postconditions.clone(),
+            native: self.native.clone(),
             ..Default::default()
         }
     }
@@ -91,7 +90,9 @@ impl Checks {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.derived.is_empty() && self.invariants.is_empty() && self.postconditions.is_empty()
+        [&self.native, &self.derived]
+            .iter()
+            .all(|g| g.methods.is_empty() && g.invariants.is_empty())
     }
 }
 
@@ -550,9 +551,6 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
             c: &program.schema,
             method,
         };
-        // A single successful invocation is one witness even when several
-        // observers or repeated clauses establish the same obligation.
-        let mut witnessed = std::collections::BTreeSet::new();
         for check in program.checks.applicable(name) {
             let id = &check.id;
             match frame
@@ -566,8 +564,8 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
                         format!("{}: violated {}", id.method, id.statement()),
                     ));
                 }
-                Some(true) if witnessed.insert(id) => e.hit(id.clone()),
-                _ => (),
+                Some(true) => e.hit(id.clone()),
+                None => (),
             }
         }
         // Reading archived entries can restore TTL even for a pure view.

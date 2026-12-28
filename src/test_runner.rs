@@ -1225,7 +1225,7 @@ fn release(ir: crate::ir::Typed) -> crate::Result<(Program, crate::guarantees::G
     let guarantees = crate::guarantees::extract(&ir);
     let program = Program {
         wasm: crate::backend::emit(&ir)?,
-        checks: verification::observe::Checks::new(&guarantees, &ir.spec),
+        checks: verification::observe::Checks::new(&guarantees),
         schema: ir.contract,
     };
     Ok((program, guarantees))

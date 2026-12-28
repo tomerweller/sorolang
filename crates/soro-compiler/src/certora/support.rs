@@ -166,7 +166,7 @@ fn storage_key_support(
 // Sunbeam exposes a permission bit, not a log of auth requests. A positive
 // implication on successful return is meaningful; an unused permission is
 // not evidence that the contract requested it.
-pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
+pub(crate) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
     let inner = match term {
         Term::Authorized(who) => who.as_ref(),
         _ => term,

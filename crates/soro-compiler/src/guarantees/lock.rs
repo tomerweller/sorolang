@@ -201,6 +201,9 @@ impl Guarantees {
             writeln!(out, "    {text}{note}").unwrap();
         }
         for inv in &self.invariants {
+            if inv.channel() != Channel::Formal {
+                continue;
+            }
             let id = inv.id();
             let text = id.statement();
             let origin = (inv.origin != ClaimOrigin::Inferred).then_some(inv.origin.label());

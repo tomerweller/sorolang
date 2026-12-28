@@ -79,17 +79,6 @@ impl ClaimId {
     pub(crate) fn denial(method: &str, principal: &str) -> Self {
         Self::new(method, Obligation::Denial(principal.into()))
     }
-    #[doc(hidden)]
-    pub fn invariant(term: &Term, binders: &[(String, Type)]) -> Self {
-        Self::new(
-            "*",
-            Obligation::Invariant {
-                term: term.clone(),
-                binders: binders.to_vec(),
-            },
-        )
-    }
-
     /// The separate non-return part of a policy naming a specific error.
     pub fn non_return(&self) -> Option<Self> {
         match self.obligation.as_ref() {
@@ -223,11 +212,33 @@ pub struct Invariant {
     pub(crate) term: Term,
     /// Provenance of the invariant.
     pub origin: ClaimOrigin,
+    #[serde(skip)]
+    pub(crate) unsupported: Option<&'static str>,
 }
 
 impl Invariant {
-    pub(crate) fn id(&self) -> ClaimId {
-        ClaimId::invariant(&self.term, &self.binders)
+    /// The obligation includes all universal quantifiers.
+    pub fn id(&self) -> ClaimId {
+        ClaimId::new(
+            "*",
+            Obligation::Invariant {
+                term: self.term.clone(),
+                binders: self.binders.clone(),
+            },
+        )
+    }
+
+    /// Predicate observable on a snapshot without assigning arbitrary keys.
+    pub fn unquantified(&self) -> Option<&Term> {
+        self.binders.is_empty().then_some(&self.term)
+    }
+
+    pub(crate) fn channel(&self) -> Channel {
+        if self.origin == ClaimOrigin::Inferred && self.unsupported.is_some() {
+            Channel::Runtime
+        } else {
+            Channel::Formal
+        }
     }
 }
 
@@ -383,8 +394,7 @@ impl Claim {
         )
     }
 
-    #[doc(hidden)]
-    pub fn predicate(term: Term, origin: ClaimOrigin, facet: ClaimFacet) -> Self {
+    fn predicate(term: Term, origin: ClaimOrigin, facet: ClaimFacet) -> Self {
         Self {
             text: requirement(&term, false),
             kind: ClaimKind::Predicate(term),
@@ -442,7 +452,12 @@ impl Guarantees {
             ));
         }
         for inv in &self.invariants {
-            rows.push(row(inv.id(), inv.origin.label(), Formal));
+            rows.push(ReportClaim {
+                id: inv.id(),
+                origin: inv.origin.label(),
+                channel: inv.channel(),
+                reason: inv.unsupported,
+            });
         }
         for (method, guarantees) in &self.methods {
             if let Some(who) = &guarantees.denial_auth {
@@ -466,14 +481,27 @@ pub fn extract(ir: &Typed) -> Guarantees {
     let c = &ir.contract;
     let policies = extract_policies(c);
 
-    let mut invariants = vec![];
-    for (origin, term) in &ir.spec.invariants {
-        let origin = *origin;
+    // Keep one obligation per typed predicate, preferring the authored origin.
+    let mut invariants: Vec<Invariant> = vec![];
+    let mut invariant = |binders, term, origin| {
+        if let Some(prior) = invariants
+            .iter_mut()
+            .find(|prior| prior.term == term && prior.binders == binders)
+        {
+            if origin == ClaimOrigin::Explicit {
+                prior.origin = origin;
+            }
+            return;
+        }
         invariants.push(Invariant {
-            binders: vec![],
-            term: term.clone(),
+            unsupported: crate::certora::support::term_support(c, &term).err(),
+            binders,
+            term,
             origin,
         });
+    };
+    for (origin, term) in &ir.spec.invariants {
+        invariant(vec![], term.clone(), *origin);
     }
 
     let entries: Vec<(&Func, Option<Summary>)> = c
@@ -519,29 +547,9 @@ pub fn extract(ir: &Typed) -> Guarantees {
             }),
             Box::new(Term::Literal("0".into())),
         );
-        invariants.push(Invariant {
-            binders,
-            term,
-            origin: ClaimOrigin::Inferred,
-        });
+        invariant(binders, term, ClaimOrigin::Inferred);
     }
 
-    // One proof obligation per typed predicate. Keep the authored origin
-    // when the same obligation also follows from the implementation.
-    let mut unique: Vec<Invariant> = vec![];
-    for inv in invariants {
-        if let Some(prior) = unique
-            .iter_mut()
-            .find(|prior| prior.term == inv.term && prior.binders == inv.binders)
-        {
-            if inv.origin == ClaimOrigin::Explicit {
-                *prior = inv;
-            }
-        } else {
-            unique.push(inv);
-        }
-    }
-    let invariants = unique;
     let mut methods = BTreeMap::new();
     for (f, summary) in entries {
         let mut claims = fungible_claims(ir, f).unwrap_or_default();
