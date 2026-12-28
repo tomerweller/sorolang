@@ -479,9 +479,9 @@ binds `sdk_swap.soro` to the imported deployment path for both multiswap
 workloads. `sdk_swap` identifies this implementation in the trace. Each
 workload must execute two fills against the expected child on both hosts.
 The ordinary graph, SDK replay and benchmark use the same `sdk_swap.soro`.
-The [numbered Swap example](../examples/swap/README.md) retains its own
-proof lock, success comparison and costs. Its numbered errors differ from
-the SDK's price traps.
+The [numbered Swap example](../examples/swap/README.md) has its own proof
+lock. Its separate cost comparison uses the same pinned success workload
+as `sdk_swap`. Its numbered errors differ from the SDK's price traps.
 
 The split B/C contracts in `deep_contract_auth` have no independent upstream
 artifacts. The shared probe and approving-account fixtures likewise provide

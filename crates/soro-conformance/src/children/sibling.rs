@@ -58,16 +58,19 @@ fn check_fills(call: &Call, expected: &Hash) -> Result<()> {
     Ok(())
 }
 
-fn compare_numbered(sibling: &Implementations, gaps: &mut Vec<String>) {
-    let numbered = repo_path(NUMBERED_SWAP);
-    let control = compile(&numbered);
+fn compare_numbered(
+    sibling: &Implementations,
+    root: &Path,
+    success: &syntax::TestCase,
+    gaps: &mut Vec<String>,
+) {
+    let control = compile(&repo_path(NUMBERED_SWAP));
     assert_ne!(abi::sha256(&control.wasm), abi::sha256(&sibling.soro.wasm));
     println!("CONTROL numbered_swap {}", abi::sha256(&control.wasm));
-    let success = workload(&numbered, "atomic_swap::test::test_atomic_swap");
     let run = |wasm: &[u8]| {
         measure(
             wasm,
-            numbered.parent().unwrap(),
+            root,
             "numbered_swap",
             &control.schema,
             &success.checks,
@@ -102,9 +105,6 @@ fn paired_sdk_sibling() {
     let root = path.parent().unwrap();
     let sibling = Implementations::load("atomic_swap", &path, &mut gaps).role("sdk_swap");
     sibling.report();
-    independently("numbered_swap", &mut gaps, |gaps| {
-        compare_numbered(&sibling, gaps)
-    });
     let direct = Graph {
         root: &sibling,
         dependencies: BTreeMap::new(),
@@ -118,6 +118,13 @@ fn paired_sdk_sibling() {
     ] {
         independently(label, &mut gaps, |gaps| {
             let test = workload(&path, label);
+            // Compare both implementations on the same pinned inputs. The
+            // numbered example's own companion can evolve independently.
+            if success {
+                independently("numbered_swap", gaps, |gaps| {
+                    compare_numbered(&sibling, root, &test, gaps)
+                });
+            }
             let run = |side| {
                 let trace = direct.run(root, &test.checks, side).unwrap();
                 let mut calls = trace.calls.iter().filter(|c| c.name == "swap");
