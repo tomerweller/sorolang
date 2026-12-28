@@ -20,6 +20,35 @@ fn bundle_for(path: &str) -> Bundle {
 }
 
 #[test]
+fn unused_records_need_no_arena_for_release_or_proof() {
+    let source = |declaration: &str| {
+        format!(
+            "contract Counter {{
+                {declaration}
+                persistent vals[id: u32]: u32 key ['V', id]
+                pub fn get(id: u32) -> u32 {{ return read vals[id] ?? 0 }}
+                spec {{ get(id) {{ ensures result == (read vals[id] ?? 0) }} }}
+            }}"
+        )
+    };
+    let base = soro::compile(&source("")).unwrap();
+    for kind in ["struct", "local struct", "record"] {
+        let src = source(&format!("{kind} Unused {{ n: u32 }}"));
+        if kind != "record" {
+            // Public records, unlike structs, also contribute ABI metadata.
+            assert_eq!(soro::compile(&src).unwrap(), base, "{kind}");
+        }
+        let bundle = soro::emit_certora(&src).unwrap();
+        assert!(
+            bundle
+                .rules()
+                .iter()
+                .any(|r| r.name == "__certora_method_get")
+        );
+    }
+}
+
+#[test]
 fn unsupported_indices_fail_at_the_source_clause() {
     for (index, reason) in [
         ("x + 1", "computed storage index"),

@@ -92,7 +92,6 @@ struct Literals {
 struct Operations {
     signed: Vec<Arithmetic>,
     unsigned: Vec<Arithmetic>,
-    buffered: bool,
     signed_in_loop: bool,
     narrow_unsigned: bool,
 }
@@ -972,7 +971,6 @@ fn plan(c: &Contract) -> Result<Plan> {
             Kind::Construct if let Type::Named(name) = &e.ty => {
                 *constructors.entry(name).or_default() += 1;
             }
-            Kind::Builtin(crate::ir::Op::BufferedRange) => ops.buffered = true,
             Kind::Builtin(crate::ir::Op::NarrowU128) => ops.narrow_unsigned = true,
             Kind::Checked(op) if matches!(e.ty, Type::I128 | Type::U128) => {
                 let wide = if e.ty.is_signed() {
@@ -1200,7 +1198,13 @@ fn emit_module(
     let hosts = program.hosts();
     let has_data = !literals.data.is_empty();
     let memory_bytes = layout.literals + literals.data.len();
-    let arena = !c.local_records.is_empty() || arithmetic.buffered;
+    // Only surviving allocations use the arena cursor. A declaration alone
+    // must not add mutable state to a contract or its proof harness.
+    let arena = program
+        .bodies
+        .iter()
+        .flat_map(|b| &b.ops)
+        .any(|op| matches!(op, Op::Wasm(I::GlobalGet(0) | I::GlobalSet(0))));
     // The host resolves the memory even for an empty range.
     let needs_memory =
         arena || memory_bytes > 0 || hosts.iter().any(|n| n.ends_with("linear_memory"));
