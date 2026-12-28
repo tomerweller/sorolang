@@ -130,6 +130,9 @@ class LocalObservations(unittest.TestCase):
         upstream = sha256(original.read_bytes()).hexdigest()
         self.enterContext(patch("compare.RUST_SHA256", upstream))
         self.enterContext(patch("compare.SDK30_SHA256", sdk))
+        self.enterContext(patch("paired.observation_pins", return_value={
+            "pagebook": "5816f706ab8367880af7a45332c7173713ffe98c481c42a164dc919eb62b7344"
+        }))
 
         def check(soro, sdk, upstream=upstream):
             module = dict(suite="protocol", case="pagebook", protocol=30, sdk_protocol=30, upstream=upstream,

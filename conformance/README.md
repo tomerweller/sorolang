@@ -202,6 +202,22 @@ the two sides and verifies each failed call against its own pre-state. A
 call's pre-state can differ from the preceding post-state, for example when
 the test advances the ledger or seeds storage between calls.
 
+Both hosts must also reproduce the reviewed workload. The reader checks
+[SDK observation digests](paired-observations.txt) for each case and
+separately for each `local::` scenario. These cover inputs, mocks, ledger
+settings, assertions, results, authorization, ordered events and both
+snapshots. For each invocation in order, hash the UTF-8 encoding of
+`[case, scenario, ordinal, method, deployment, sdk]` with SHA-256, using
+compact JSON with sorted object keys, expanded snapshot references and a
+newline after every record. Costs are checked separately per invocation.
+
+The initial digests come from SDK runs at `a8069a20`. Six Soro fixtures
+changed executable hashes: the atomic swap, multisig account and factory,
+Aquarius pool, Governor voting token and Reflector Beam. Their new hashes
+are included wherever the SDK uses those fixtures. Review the expanded
+observations against the earlier run and the test source before changing
+a pin. Report generation leaves these digests untouched.
+
 The [reader](paired.py) checks framing, types, inventories, ordinals,
 implementations, individual costs and totals before reporting. It checks
 the ordered scenario list against the contract and companion declarations
@@ -331,7 +347,7 @@ The call inventory uses the earlier approved version 1 journals from the
 paired meter work at `b5934b17`. Each tab-separated row lists the case,
 scenario and operations starting at ordinal zero. `@` means deployment of `__constructor`,
 `+create_pair` requires child evidence, and `a,b*4` repeats `a b` four times.
-For upgrades, modular account callbacks and the two budget decisions,
+For Governor, upgrades, modular account callbacks and the two budget decisions,
 the reader first checks the full inventory row against `REQUIRED_TRACES`
 in [paired.py](paired.py). Changing both the inventory and the journal
 cannot remove a rejection, setup call or recovery read. Upgrade comparisons

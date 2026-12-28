@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 
 from paired import (APPROVALS, DEPOSIT, GOVERNOR, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES, call_inventory,
-                    expected_calls, expected_inventory, read_runs)
-from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
+                    expected_calls, expected_inventory, observation_group, observation_pins, read_runs)
+from paired_artifacts import REFLECTOR, marker_hashes, revision, sdk_hashes, soro_hashes
 from paired_fixtures import costs, linker as probe, observation, observations
 from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, PROBE_CODE, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
                                  SECOND_DEPOSIT_NONCE, STOCK, TRACES, UPGRADES, VOID, addr, call_auth, check_decision,
@@ -42,6 +42,54 @@ class CallInventory(unittest.TestCase):
         pinned = {(case, name) for case, name in call_inventory()
                   if case != "pagebook" and not name.startswith("local::")}
         self.assertEqual(set(traces), pinned)
+        self.assertEqual({observation_group(*trace) for trace in call_inventory()}, observation_pins().keys())
+
+    def test_matching_hosts_must_reproduce_the_reviewed_scenario(self):
+        case = "governor_admin"
+        scenario = "clawback removes delegated voting power"
+        directory = ROOT / "conformance"
+        soro = soro_hashes(directory)[case]
+        sdk, = sdk_hashes(directory, "governor")[case]
+        upstream, = marker_hashes(directory, "governor")[case]
+        module = dict(suite="protocol", case=case, revision=revision("protocol", case),
+                      protocol=30, sdk_protocol=30, upstream=upstream, soro=soro, sdk=sdk,
+                      full=[10, 20], core=[8, 9], linker=probe(costs()), companion=None)
+        rows = [dict(kind="inventory", host="30.0.1", profile="reference", filter=case, local=None, modules=[module])]
+        for i, method, deploy, _ in expected_calls((case, scenario)):
+            rows.append(dict(kind="call", case=case, scenario=scenario, ordinal=i, method=method,
+                             deployment=deploy, implementations=[soro, sdk], costs=costs(deploy), probe=None,
+                             child=None, disposition="EXACT", **observations(deploy)))
+        rows.append(dict(kind="summary", calls=8, constructors=1, approved=0, regressions=0))
+        path = Path(self.enterContext(TemporaryDirectory())) / "governor.jsonl"
+
+        def read():
+            path.write_text("".join(json.dumps(dict(version=3, sequence=i, **row)) + "\n"
+                                    for i, row in enumerate(rows)))
+            return read_runs(path, ("protocol",), case)
+
+        # Genuine module hashes and methods, but every call takes no arguments and returns void.
+        with self.assertRaisesRegex(ValueError, "changed SDK observations: governor_admin"):
+            read()
+        # A small independently pinned fixture with a rejection, retry and signer.
+        failed = observation(args=vec(addr(1), sc_i128(101)), outcome=u32(2) + u32(0) + u32(10), success=False)
+        args = vec(addr(1), sc_i128(10))
+        retry = observation(args=args)
+        retry["auth"] = call_auth(2, b"clawback", args)
+        rows[6].update(soro=failed, sdk=failed)
+        rows[7].update(soro=retry, sdk=retry)
+        pin = "49d09237f3d2cf279f06840e94d84fbeef85b4ec6d72bd2ae5198f1840323716"
+        state = failed["before"] | dict(code=[[None, 4094]])
+        mock = encoded(vec(addr(2), opaque(15, b"balance"), vec(addr(1)), sc_i128(100)))
+        with patch.dict(observation_pins(), {case: pin}):
+            read()
+            for obj, change in [(retry, dict(auth=[])), (retry["inputs"], dict(ledger=1)),
+                                (retry["inputs"], dict(mocks=[mock])), (retry["inputs"], dict(timestamp=9)),
+                                (retry["inputs"], dict(args=encoded(vec(addr(1), sc_i128(9))))),
+                                (rows[6], dict(soro=retry, sdk=retry)),
+                                (failed, dict(before=state, after=state))]:
+                with self.subTest(change=change), patch.dict(obj, change), \
+                        self.assertRaisesRegex(ValueError, "changed SDK observations"):
+                    read()
 
 
 class PairedEvidence(unittest.TestCase):
@@ -114,7 +162,10 @@ class PairedEvidence(unittest.TestCase):
 
     def read(self, lines=None, suites=NATIVE):
         self.path.write_text("".join(self.lines() if lines is None else lines))
-        run, = read_runs(self.path, suites, self.case, local=self.rows[0]["local"], root=self.root)
+        # These unit fixtures exercise individual checks on fragments of scenarios.
+        # CallInventory exercises the full workload check with production pins.
+        with patch("paired.check_observations"):
+            run, = read_runs(self.path, suites, self.case, local=self.rows[0]["local"], root=self.root)
         return run
 
     def reject_substitutions(self, module, suites=NATIVE, keys=("soro", "sdk")):

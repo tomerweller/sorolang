@@ -76,6 +76,11 @@ class SoroswapCosts(unittest.TestCase):
                 trade.write_text("".join(json.dumps(row) + "\n" for row in trades))
                 return check(path, trade)
 
+            # These are synthetic costs and placeholder host results. Check
+            # that production rejects them before testing the profile checks.
+            with self.assertRaisesRegex(ValueError, "changed SDK observations"):
+                validate()
+            self.enterContext(patch("paired.check_observations"))
             self.assertEqual(len(validate()["operations"]), 181)
             with patch("generate_soroswap_limits.verify_builds", return_value=pins):
                 self.assertEqual(generate(path, None), (directory / "soroswap-limits.json").read_text())

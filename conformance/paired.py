@@ -2,6 +2,7 @@
 import argparse
 from dataclasses import dataclass, fields, is_dataclass
 from functools import cache
+from hashlib import sha256
 from itertools import zip_longest
 import json
 import os
@@ -12,7 +13,7 @@ from types import UnionType
 from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
-from paired_artifacts import check_artifacts, unique
+from paired_artifacts import check_artifacts, rows, unique
 from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, UPGRADES, Control, Entry, Observation, State,
                                  check_callback, check_costs, check_decision, check_pair, check_upgrade, digest, encoded,
                                  instance_key, require, u32, vec, xdr)
@@ -324,6 +325,33 @@ def expected_calls(trace):
             yield i, op.removeprefix("+"), False, op.startswith("+")
 
 
+@cache
+def observation_pins():
+    return unique(rows(Path(__file__).with_name("paired-observations.txt")))
+
+
+def observation_group(case, scenario):
+    # Each supplemental test runs separately alongside the regular scenarios.
+    return f"{case} {scenario}" if scenario.startswith("local::") else case
+
+
+def check_observations(calls):
+    """Two matching hosts must still execute the reviewed workload."""
+    groups = {}
+    for call in calls:
+        key = observation_group(call.case, call.scenario)
+        if key not in groups:
+            groups[key] = sha256()
+        # Hash resolved observations, independent of the writer's choice of
+        # snapshot references. Stream one call at a time for long histories.
+        record = [*call.identity, call.deployment, call.sdk]
+        line = json.dumps(record, default=vars, sort_keys=True, separators=(",", ":"))
+        groups[key].update((line + "\n").encode())
+    pins = observation_pins()
+    for key, group in groups.items():
+        require(group.hexdigest() == pins.get(key), f"changed SDK observations: {key}")
+
+
 def check_modules(inventory, expected):
     require(inventory.host == "30.0.1", "wrong meter host")
     require([(m.suite, m.case) for m in inventory.modules] == expected, "wrong module inventory")
@@ -580,6 +608,8 @@ def read_runs(path, suites, selection, *, profiles=("reference",), local=None, r
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
     host_checks(result)
+    for run in result:
+        check_observations(run.calls)
     return result
 
 
