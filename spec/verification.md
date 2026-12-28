@@ -448,7 +448,11 @@ contract boundary. Their results are separate from the single-module lock.
   yield a balance counterexample. The rule binds each authorization, write
   and event to its invocation. A third mutant moves the refund authorization
   to the payment, preserving the count and ordered principals. The rule must
-  reject it for requesting authorization during the wrong transfer.
+  reject it for requesting authorization during the wrong transfer. A fourth
+  mutant skips an extension on the seller's zero balance during the refund.
+  The rule checks the full ordered write trace, including extensions that
+  leave expiry unchanged: eight requests for both legs or five when the
+  second collection fails.
   The same JAR runs caught-error controls where the parent commits, exposing
   a missing child rollback even when an outer abort would hide it. Nested
   branch controls require three paths and a counterexample unique to each.

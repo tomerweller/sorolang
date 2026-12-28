@@ -308,6 +308,12 @@ fn linked_swap() {
     let request = "auth from\n        debit(from, amount)";
     let displaced = compile_token(&ledger.replacen(request,
         "if amount != 501i128 { auth from }\n        if amount == 4500i128 { auth from }\n        debit(from, amount)", 1));
+    // A refund credits the seller's present zero balance. Skip only that
+    // extension, leaving the lifetime established at collection intact.
+    let omitted = compile_token(&ledger.replace(
+        "credit(dest, amount)",
+        "write balances[dest] = add(read balances[dest] ?? 0i128, amount)",
+    ));
     let java = || {
         let mut cmd = Command::new("timeout");
         cmd.args(["-k", "5", "90", "java", "-cp"])
@@ -337,6 +343,7 @@ fn linked_swap() {
         ("overcredit", overcredit),
         ("child", child),
         ("displaced", displaced),
+        ("omitted", omitted),
     ] {
         let file = root.join(format!("{name}.wasm"));
         println!("{name}: {:x}", Sha256::digest(&wasm));
@@ -353,7 +360,7 @@ fn linked_swap() {
         String::from_utf8_lossy(&output.stderr)
     );
     let mut lines = stdout.lines();
-    for (rule, assertions) in [("settled", 117), ("short", 63), ("late", 96), ("child", 68)] {
+    for (rule, assertions) in [("settled", 120), ("short", 64), ("late", 99), ("child", 69)] {
         assert_eq!(
             lines.next().unwrap(),
             format!("VERIFIED {rule}: 1 feasible paths, {assertions} assertions")
@@ -362,6 +369,7 @@ fn linked_swap() {
     }
     for (mutant, property) in [
         ("displaced", "transfer auth "),
+        ("omitted", "extension "),
         ("caller", "balance 1:"),
         ("callee", "balance 1:"),
     ] {

@@ -15,6 +15,14 @@ public class LinkedSwap {
     static String sub(String a, String b) { return "(bvsub " + a + " " + b + ")"; }
     static void check(Paths p, String what, boolean ok) { p.prove(what, Boolean.toString(ok)); }
 
+    static void extension(Paths p, Iterator<Write> trace, Call call, long owner, long ttl) {
+        if (!trace.hasNext()) throw new AssertionError("truncated trace");
+        var w = trace.next();
+        check(p, "extension", w.operation().equals("l.7") && w.key().equals(balance(call.address(), owner))
+            && w.invocation() == call.invocation() && w.depth() == 2 && w.before().ttl() == ttl
+            && w.after().ttl() == 518400 && w.before().value().equals(w.after().value()));
+    }
+
     static void verify(String name, Path swap, Path first, Path second, long error) throws Exception {
         Paths.verify(name, p -> {
             Ledger ledger = new Ledger(p);
@@ -41,17 +49,7 @@ public class LinkedSwap {
             int transfers = error == INSUFFICIENT || error == CHILD ? 4 : 6;
             check(p, "attempt count", ledger.attempts().size() == transfers + 1);
             int writes = error == INSUFFICIENT ? 6 : error == CHILD ? 8 : 12;
-            var puts = ledger.writes().stream().filter(w -> !w.operation().equals("l.7")).toList();
-            var extensions = ledger.writes().stream().filter(w -> w.operation().equals("l.7")
-                && w.before().ttl() != w.after().ttl()).toList();
-            check(p, "extension count", extensions.size() == (transfers == 4 ? 3 : 4));
-            for (int k = 0; k < extensions.size(); k++) {
-                var w = extensions.get(k);
-                check(p, "extension", w.key().equals(balance(tokens[k/2], k%2 == 0 ? sellers[k/2] : SWAP))
-                    && w.invocation() == 3*(k/2) + k%2 + 1
-                    && w.depth() == 2 && w.before().ttl() == 1 && w.after().ttl() == 518400);
-            }
-            check(p, "writes before exit", puts.size() == writes);
+            var trace = ledger.writes().iterator();
             check(p, "auth count", ledger.requests().size() == transfers + 2);
             check(p, "event attempts", ledger.emissions().size() == (error == CHILD ? 3 : writes / 2));
             check(p, "event count", ledger.events().size() == (error == 0 ? 6 : 0));
@@ -95,12 +93,18 @@ public class LinkedSwap {
                     p.prove("from", eq(call.args().get(0), val(from)));
                     p.prove("to", eq(call.args().get(1), val(to)));
                     p.prove("amount", eq(call.args().get(2), payment));
+                    // Each present balance read requests an extension, even
+                    // when an earlier transfer already extended the entry.
+                    extension(p, trace, call, from, j == 2 ? 518400 : 1);
                     if (2*index < writes) {
-                        var debit = puts.get(2*index);
-                        var credit = puts.get(2*index+1);
+                        var debit = trace.next();
+                        if (j == 2) extension(p, trace, call, to, 518400);
+                        var credit = trace.next();
                         check(p, "debit and credit", debit.key().equals(balance(asset, from))
                             && debit.invocation() == call.invocation() && credit.invocation() == call.invocation()
                             && credit.key().equals(balance(asset, to)) && debit.depth() == 2 && credit.depth() == 2
+                            && debit.before().ttl() == 518400 && debit.after().ttl() == 518400
+                            && credit.after().ttl() == (j == 2 ? 518400 : 1)
                             && debit.operation().equals("l._") && credit.operation().equals("l._"));
                         p.prove("pre-debit", eq(debit.before().value(), amount(j == 2 ? refund : offer[i])));
                         p.prove("debit", eq(debit.after().value(), amount(j == 1 ? refund : val(0))));
@@ -116,34 +120,32 @@ public class LinkedSwap {
                     }
                 }
             }
+            check(p, "complete write trace", !trace.hasNext());
             if (error == 0) check(p, "storage footprint", ledger.storage().size() == 6
                 && ledger.events().equals(ledger.emissions()));
         });
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 7) throw new IllegalArgumentException("expected seven compiled modules");
+        if (args.length != 8) throw new IllegalArgumentException("expected eight compiled modules");
         Path swap = Path.of(args[0]), token = Path.of(args[1]);
         verify("settled", swap, token, token, 0);
         verify("short", swap, token, token, INSUFFICIENT);
         verify("late", Path.of(args[2]), token, token, LATE);
         verify("child", swap, token, Path.of(args[5]), CHILD);
+        refute("displaced", "transfer auth ", swap, token, Path.of(args[6]));
+        refute("omitted", "extension ", swap, token, Path.of(args[7]));
+        refute("caller", "balance 1:", Path.of(args[3]), token, token);
+        refute("callee", "balance 1:", swap, token, Path.of(args[4]));
+    }
+
+    static void refute(String label, String property, Path swap, Path first, Path second) throws Exception {
         try {
-            verify("displaced", swap, token, Path.of(args[6]), 0);
-            throw new AssertionError("missed displaced authorization");
+            verify(label, swap, first, second, 0);
+            throw new AssertionError("missed " + label + " mutation");
         } catch (Paths.Violation detected) {
-            if (!detected.getMessage().startsWith("transfer auth ")) throw detected;
-            System.out.println("REFUTED displaced: " + detected.getMessage());
-        }
-        for (int i = 3; i <= 4; i++) {
-            String label = i == 3 ? "caller" : "callee";
-            try {
-                verify(label, i == 3 ? Path.of(args[i]) : swap, token, i == 4 ? Path.of(args[i]) : token, 0);
-                throw new AssertionError("missed " + label + " mutation");
-            } catch (Paths.Violation detected) {
-                if (!detected.getMessage().startsWith("balance 1:")) throw detected;
-                System.out.println("REFUTED " + label + ": " + detected.getMessage());
-            }
+            if (!detected.getMessage().startsWith(property)) throw detected;
+            System.out.println("REFUTED " + label + ": " + detected.getMessage());
         }
     }
 }
