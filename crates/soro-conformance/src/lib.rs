@@ -892,17 +892,6 @@ fn protocol_invocations() {
     compare(&["protocol"]);
 }
 
-// Build the expected PageBook module independently of the test suite.
-#[test]
-#[ignore = "requires the examples/pagebook/compare.py workspace"]
-fn pagebook_replay_wasm() {
-    let dir = repo_path("examples/pagebook");
-    let src = std::fs::read_to_string(dir.join("pagebook.soro")).unwrap();
-    let contract = syntax::parse(&src, &dir).unwrap();
-    let program = compile_contract(contract).unwrap();
-    std::fs::write(repo_path("target/pagebook-30.wasm"), program.wasm).unwrap();
-}
-
 #[cfg(test)]
 mod abi;
 #[cfg(test)]

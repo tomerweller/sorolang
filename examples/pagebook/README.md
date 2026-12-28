@@ -88,23 +88,24 @@ reference and Soro WASM all run on host 30.0.1 at protocol 30.
   The original assertions include 32-word sweeps, 40-item replacements,
   four 128-slot partial fills and the fee and rent gates.
 
-`target/pagebook-rust.jsonl`, `target/pagebook-sdk30.jsonl` and
-`target/pagebook-soro.jsonl` record each
+Each run prints a fresh evidence directory under `target/benchmarks/`.
+`pagebook-rust.jsonl`, `pagebook-sdk30.jsonl` and `pagebook-soro.jsonl` record each
 upstream invocation's side, WASM SHA-256, test name, ordinal, method, trace
 digest and 16 costs. The observer hashes the bytes registered with the SDK.
 The runner checks each row against its Rust release pin or the SHA-256 of
 the freshly built protocol 30 Soro module.
-`target/pagebook.csv` compares the three measurements by test and ordinal.
+`pagebook.csv` compares the three measurements by test and ordinal.
 Soro must match both traces and stay within each Rust build's costs for
 every metric. All journals must match the pinned order of method calls within each
 test. The inventory digest covers a compact, key-sorted JSON object mapping
 each of the 124 tests that call the contract to its list of method names.
 
-`target/pagebook-local.jsonl` retains every companion and sparse-history
+`pagebook-local.jsonl` retains every companion and sparse-history
 deployment and method call in the [paired meter format](../../conformance/README.md).
 Each call records the implementation hashes and both cost vectors in the
-same metric order. The local inventory binds the protocol 30 Soro and
-SDK 30 builds to the original protocol 27 release hash. `target/pagebook-local.log` contains
+same metric order. The local meter builds its own Soro module, which must
+match the CLI build used for upstream replay. The inventory binds both protocol
+30 modules to the original protocol 27 release hash. `pagebook-local.log` contains
 the run summary.
 CI publishes the comparison in `pagebook-per-operation`.
 The local runner installs instances manually;

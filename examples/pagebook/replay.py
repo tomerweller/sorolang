@@ -15,11 +15,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "conformance")]
 from adapters.sdk30 import require_test_host
+from benchmark import evidence_path
 from compare import RUST_SHA256, SDK30_SHA256
 from measurements import RESOURCE_FIELDS
 from paired import check_costs, decode, digest as sha256_digest, records, require
 from scratch import build_dirs, scratch
-from upstream import ensure_source
+from upstream import compile_module, ensure_source
 
 TARGET = ROOT / "target"
 SOURCE = TARGET / "pagebook-rust"
@@ -41,9 +42,8 @@ def prepare(tree):
     reference = release(sdk30, sdk30 / "target", "30.0.0", SDK30_SHA256)
     run("cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib",
         env=dict(os.environ, **build_dirs(tree / "rust")))
-    run("cargo", "run", "--locked", "--", "build", HERE / "pagebook.soro",
-        "--out", TARGET / "pagebook.wasm")
-    return rust, reference, hashlib.sha256((TARGET / "pagebook.wasm").read_bytes()).hexdigest()
+    soro = compile_module(HERE / "pagebook.soro", tree / "pagebook.wasm")
+    return rust, reference, soro
 
 
 def copy_workspace(work):
@@ -203,16 +203,16 @@ def mismatches(actual, upstream, reference):
     return bad
 
 
-def compare(soro_sha256):
+def compare(evidence, soro_sha256):
     require(len({soro_sha256, RUST_SHA256, SDK30_SHA256}) == 3, "identical PageBook executables")
-    rust = traces(TARGET / "pagebook-rust.jsonl", "rust", RUST_SHA256)
-    sdk30 = traces(TARGET / "pagebook-sdk30.jsonl", "sdk30", SDK30_SHA256)
-    soro = traces(TARGET / "pagebook-soro.jsonl", "soro", soro_sha256)
+    rust = traces(evidence / "pagebook-rust.jsonl", "rust", RUST_SHA256)
+    sdk30 = traces(evidence / "pagebook-sdk30.jsonl", "sdk30", SDK30_SHA256)
+    soro = traces(evidence / "pagebook-soro.jsonl", "soro", soro_sha256)
     for side, rows in [("rust", rust), ("sdk30", sdk30), ("soro", soro)]:
         require(inventory(rows) == INVENTORY, f"{side}: upstream method inventory changed")
     failures = 0
     total = 0
-    with (TARGET / "pagebook.csv").open("w") as f:
+    with (evidence / "pagebook.csv").open("x") as f:
         out = csv.writer(f)
         out.writerow(["test", "index", "method", "mismatch"] +
                      [f"{m}_{side}" for side in ("soro", "rust", "sdk30") for m in RESOURCE_FIELDS])
@@ -231,14 +231,13 @@ def compare(soro_sha256):
     return total == 10611 and len(methods) == 17 and failures == 0
 
 
-def replay(work, rust, reference, soro_sha256):
+def replay(work, evidence, rust, reference, soro, soro_sha256):
     exe = harness(work)
     passed = True
-    for side, wasm in (("rust", rust), ("sdk30", reference), ("soro", TARGET / "pagebook.wasm")):
-        log = TARGET / f"pagebook-{side}.log"
+    for side, wasm in (("rust", rust), ("sdk30", reference), ("soro", soro)):
+        log = evidence / f"pagebook-{side}.log"
         calls = log.with_suffix(".jsonl")
-        calls.unlink(missing_ok=True)
-        with log.open("w") as f:
+        with log.open("x") as f:
             result = subprocess.run([exe, "--nocapture"], cwd=work, stdout=f, stderr=subprocess.STDOUT,
                                     env={**os.environ, "PAGEBOOK": str(wasm), "PAGEBOOK_CALLS": str(calls),
                                          "PAGEBOOK_SIDE": side, "PROPTEST_RNG_SEED": "557"})
@@ -246,13 +245,16 @@ def replay(work, rust, reference, soro_sha256):
         passed &= result.returncode == 0
         passed &= bool(re.search(r"^test result: ok\. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;",
                                  log.read_text(), re.M))
-    return compare(soro_sha256) and passed
+    return compare(evidence, soro_sha256) and passed
 
 
 if __name__ == "__main__":
+    evidence = evidence_path("pagebook")
     with scratch("build-pagebook", TARGET) as tree:
-        rust, reference, soro_sha256 = prepare(tree)
-        with (TARGET / "pagebook-local.log").open("w") as log:
-            paired = subprocess.run([sys.executable, HERE / "compare.py", rust, reference], stdout=log)
-        if not replay(tree / "observer", rust, reference, soro_sha256) or paired.returncode:
+        rust, reference, soro = prepare(tree)
+        soro_sha256 = hashlib.sha256(soro.read_bytes()).hexdigest()
+        with (evidence / "pagebook-local.log").open("x") as log:
+            paired = subprocess.run([sys.executable, HERE / "compare.py", rust, reference,
+                                     soro_sha256, evidence / "pagebook-local.jsonl"], stdout=log)
+        if not replay(tree / "observer", evidence, rust, reference, soro, soro_sha256) or paired.returncode:
             raise SystemExit(1)

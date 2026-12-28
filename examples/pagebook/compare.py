@@ -1,7 +1,6 @@
 """Check PageBook against its upstream and SDK 30 release WASMs."""
 
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -9,7 +8,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
-from paired import cargo_executable, meter_env, read_runs, report, require
+from paired import meter_env, read_runs, report, require
+from upstream import cargo_executable
 
 RUST_SHA256 = "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b"
 SDK30_SHA256 = "bd85a513ee90bf74dea0f4d2744ec5de3cbf17ab3a10d2fc0c9ec75d4aaa3f0a"
@@ -66,6 +66,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("upstream", type=Path)
     parser.add_argument("reference", type=Path)
+    parser.add_argument("soro_sha256")
+    parser.add_argument("journal", type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     runner = cargo_executable("test", "-p", "soro-conformance", "--lib", "--no-run")
@@ -89,19 +91,15 @@ def main():
         (work / "conformance/protocol-tests.txt").write_text(
             f"pagebook\tpagebook/pagebook.soro\t{count}\n"
         )
-        path = root / "target/pagebook-local.jsonl"
-        path.unlink(missing_ok=True)
-        subprocess.run(
-            [runner, "pagebook_replay_wasm", "--exact", "--ignored"],
-            cwd=work, check=True,
-        )
-        soro_sha256 = hashlib.sha256((work / "target/pagebook-30.wasm").read_bytes()).hexdigest()
+        path = args.journal.resolve()
         subprocess.run(
             [runner, "protocol_invocations", "--exact", "--ignored", "--nocapture"],
             cwd=work, check=True,
             env=meter_env(path),
         )
-        run = local_run(path, work, soro_sha256)
+        # The meter compiles the suite independently. Require the same WASM
+        # the CLI built without the tests for the three-way upstream replay.
+        run = local_run(path, work, args.soro_sha256)
         rows = [c for c in run.calls if not c.deployment and c.case == "pagebook"]
         paired = {c.scenario for c in rows}
         if not count or len(paired) != count:

@@ -13,7 +13,7 @@ from suites import run_tests
 from upstream import PINS, ROOT
 
 
-def journal_path(suite, filename):
+def evidence_path(suite, filename=""):
     # Rust creates the file exclusively. Keep its directory through validation
     # and artifact upload, even when another invocation starts in this checkout.
     root = ROOT / "target/benchmarks"
@@ -27,13 +27,13 @@ def journal_path(suite, filename):
 
 
 def benchmark(suite, tests, *args, **env):
-    path = journal_path(suite, f"{suite}-benchmark.jsonl")
+    path = evidence_path(suite, f"{suite}-benchmark.jsonl")
     run_tests(tests, "--test", *args, env=dict(os.environ, SORO_BENCHMARK_EVIDENCE=str(path), **env))
     return path
 
 
 def native_journal():
-    path = journal_path("native", "native-costs.jsonl")
+    path = evidence_path("native", "native-costs.jsonl")
     run_tests(["paired_invocations"], "-p", "soro-conformance", "--lib", "--", "--exact", "--ignored",
               "--show-output", "paired_invocations", env=meter_env(path))
     return path

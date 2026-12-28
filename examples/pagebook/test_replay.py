@@ -20,7 +20,7 @@ def write(path, rows):
 class UpstreamObservations(unittest.TestCase):
     def setUp(self):
         target = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.object(replay, "TARGET", target))
+        self.target = target
         self.rust = target / "pagebook-rust.jsonl"
         self.sdk30 = target / "pagebook-sdk30.jsonl"
         self.soro = target / "pagebook-soro.jsonl"
@@ -38,29 +38,29 @@ class UpstreamObservations(unittest.TestCase):
         rust, soro = self.rust.read_bytes(), self.soro.read_bytes()
         self.soro.write_bytes(rust)
         with self.assertRaisesRegex(ValueError, "expected soro side"):
-            replay.compare(SORO)
+            replay.compare(self.target, SORO)
         self.rust.write_bytes(soro)
         with self.assertRaisesRegex(ValueError, "expected rust side"):
-            replay.compare(SORO)
+            replay.compare(self.target, SORO)
 
     def test_relabeling_or_replacing_a_single_executable_is_rejected(self):
         write(self.soro, [dict(c, side="soro") for c in self.calls])
         with self.assertRaisesRegex(ValueError, "unexpected soro WASM"):
-            replay.compare(SORO)
+            replay.compare(self.target, SORO)
         self.write_pair()
         self.calls[-1]["wasm_sha256"] = "b" * 64
         write(self.rust, self.calls)
         with self.assertRaisesRegex(ValueError, "unexpected rust WASM"):
-            replay.compare(SORO)
+            replay.compare(self.target, SORO)
         with self.assertRaisesRegex(ValueError, "identical PageBook executables"):
-            replay.compare(RUST_SHA256)
+            replay.compare(self.target, RUST_SHA256)
 
     def test_sdk30_substitution_is_rejected(self):
         write(self.sdk30, [dict(c, side="sdk30") for c in self.calls])
         with self.assertRaisesRegex(ValueError, "unexpected sdk30 WASM"):
-            replay.compare(SORO)
+            replay.compare(self.target, SORO)
         with self.assertRaisesRegex(ValueError, "identical PageBook executables"):
-            replay.compare(SDK30_SHA256)
+            replay.compare(self.target, SDK30_SHA256)
 
     def test_each_side_requires_cpu_memory_and_fee(self):
         for side, wasm in [("soro", SORO), ("rust", RUST_SHA256), ("sdk30", SDK30_SHA256)]:
@@ -90,7 +90,7 @@ class UpstreamObservations(unittest.TestCase):
         self.calls[-1]["method"] = "fill"
         self.write_pair()
         with patch.object(replay, "INVENTORY", expected), self.assertRaisesRegex(ValueError, "inventory changed"):
-            replay.compare(SORO)
+            replay.compare(self.target, SORO)
 
     def test_parallel_tests_keep_separate_call_order(self):
         def read(*calls):
@@ -135,14 +135,14 @@ class LocalObservations(unittest.TestCase):
             module = dict(suite="protocol", case="pagebook", protocol=30, sdk_protocol=30, upstream=upstream,
                           revision=PINS["pagebook"][1],
                           soro=soro, sdk=sdk, full=[1, 2], core=[1, 2], companion=None, linker=None)
-            call = dict(kind="call", case="pagebook", scenario=scenario, implementations=[soro, sdk],
-                        costs=costs(), probe=None, child=None, disposition="EXACT",
-                        **observations())
+            def call(i, method):
+                deploy = i == 0
+                return dict(kind="call", case="pagebook", scenario=scenario, implementations=[soro, sdk],
+                            ordinal=i, method=method, deployment=deploy, costs=costs(deploy),
+                            probe=None, child=None, disposition="EXACT", **observations(deploy))
             rows = [
                 dict(kind="inventory", host="30.0.1", profile="reference", filter="", local=None, modules=[module]),
-                dict(call, ordinal=0, method="__constructor", deployment=True),
-                dict(call, ordinal=1, method="create_market", deployment=False),
-                *(dict(call, ordinal=i, method="place", deployment=False) for i in range(2, 5)),
+                call(0, "__constructor"), call(1, "create_market"), *(call(i, "place") for i in range(2, 5)),
                 dict(kind="summary", calls=5, constructors=1, approved=0, regressions=0),
             ]
             write(path, [dict(row, version=3, sequence=i) for i, row in enumerate(rows)])
