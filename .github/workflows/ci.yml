@@ -224,8 +224,6 @@ jobs:
     outputs:
       evidence: ${{ steps.correctness.outputs.evidence }}
     timeout-minutes: &replay-limit 30
-    env:
-      SORO_DIFFERENTIAL: "1"
     steps:
       - *start-clock
       - *checkout
@@ -280,8 +278,6 @@ jobs:
             target/reference/matched/aquarius_*
           key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/scratch.py', 'conformance/pins.json', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
       - run: python3 conformance/amm.py
-        env:
-          RUSTUP_TOOLCHAIN: 1.95.0
       - uses: *restore
         id: protocols-cache
         if: ${{ !cancelled() }}

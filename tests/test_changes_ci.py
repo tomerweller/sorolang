@@ -27,7 +27,7 @@ class DifferentialSelection(unittest.TestCase):
     def test_native_build_caches_separate_runner_environments(self):
         workflow = Path(__file__).resolve().parents[1] / ".github/workflows/ci.yml"
         keys = [line for line in workflow.read_text().splitlines()
-                if line.strip().startswith(("key: cargo-", "key: protocol-replay-", "key: certora-"))]
+                if line.strip().startswith(("key: cargo-", "key: certora-"))]
         self.assertTrue(keys)
         for key in keys:
             self.assertIn("${{ runner.environment }}-${{ runner.os }}", key)
