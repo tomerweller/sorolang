@@ -307,35 +307,58 @@ fn additive_i128_preserves_checked_results_without_wide_imports() {
 
 #[test]
 fn signed_and_unsigned_failures_share_one_host_import() {
-    let wasm = compile(
-        "contract Mixed {
-        pub fn sub(a:u128,b:u128)->u128 { return a-b }
-        pub fn div(a:i128,b:i128)->i128 { return a/b }
-    }",
-    )
-    .unwrap();
-    let names = imports(&wasm);
-    assert!(names.contains(&"u256_sub"));
-    assert!(!names.contains(&"i256_div"));
-    let c = Host::test_host_with_recording_footprint();
-    let id = c.register_test_contract_wasm(&wasm);
-    for (name, args) in [
+    for (wide, expected) in [
+        ("", "u256_sub"),
         (
-            "sub",
-            [0u128, 1].map(|v| Val::try_from_val(&c, &v).unwrap()),
+            "pub fn wide(x:u256,y:u256)->u256 { return x/y }",
+            "u256_div",
         ),
         (
-            "div",
-            [1i128, 0].map(|v| Val::try_from_val(&c, &v).unwrap()),
+            "pub fn wide(x:u256,y:u256)->u256 { return x%y }",
+            "u256_rem_euclid",
         ),
+        (
+            "pub fn wide(x:i256,y:i256)->i256 { return x/y }",
+            "i256_div",
+        ),
+        ("fn unused(x:i256,y:i256)->i256 { return x/y }", "u256_sub"),
     ] {
-        let args = c.vec_new_from_slice(&args).unwrap();
-        let error = c
-            .call(id, Symbol::try_from_val(&c, &name).unwrap(), args)
-            .unwrap_err()
-            .error;
-        assert!(error.is_type(soroban_env_host::xdr::ScErrorType::Object));
-        assert!(error.is_code(soroban_env_host::xdr::ScErrorCode::ArithDomain));
+        let wasm = compile(&format!(
+            "contract Mixed {{
+                pub fn sub(a:u128,b:u128)->u128 {{ return a-b }}
+                pub fn div(a:i128,b:i128)->i128 {{ return a/b }}
+                pub fn udiv(a:u128,b:u128)->u128 {{ return a/b }}
+                {wide}
+            }}"
+        ))
+        .unwrap();
+        let mut names = imports(&wasm);
+        names.retain(|name| name.contains("256"));
+        assert_eq!(names, [expected], "{wide}");
+        let c = Host::test_host_with_recording_footprint();
+        let id = c.register_test_contract_wasm(&wasm);
+        for (name, args) in [
+            (
+                "sub",
+                [0u128, 1].map(|v| Val::try_from_val(&c, &v).unwrap()),
+            ),
+            (
+                "div",
+                [1i128, 0].map(|v| Val::try_from_val(&c, &v).unwrap()),
+            ),
+            (
+                "udiv",
+                [1u128, 0].map(|v| Val::try_from_val(&c, &v).unwrap()),
+            ),
+        ] {
+            let args = c.vec_new_from_slice(&args).unwrap();
+            let error = c
+                .call(id, Symbol::try_from_val(&c, &name).unwrap(), args)
+                .unwrap_err()
+                .error;
+            assert!(error.is_type(soroban_env_host::xdr::ScErrorType::Object));
+            assert!(error.is_code(soroban_env_host::xdr::ScErrorCode::ArithDomain));
+        }
     }
 }
 

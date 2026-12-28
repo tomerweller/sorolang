@@ -3,7 +3,7 @@
 //! Lowering emits straightforward code and calls a shared function whenever
 //! it needs a multi-instruction primitive. Only here is every body visible,
 //! so only here do we decide what to merge, inline, share or discard. Each
-//! pass preserves traps, host calls and their order exactly.
+//! pass preserves traps and the order of observable effects.
 use super::*;
 
 pub(super) struct Body {
@@ -41,7 +41,7 @@ pub(super) fn encode(op: &Op, out: &mut Vec<u8>) {
             out.extend(name.as_bytes());
             out.push(0);
         }
-        Op::ArithDomain { .. } | Op::Convert(_) | Op::Place(..) => {
+        Op::ArithDomain | Op::Convert(_) | Op::Place(..) => {
             unreachable!("helpers are resolved before optimization")
         }
     }
@@ -55,8 +55,9 @@ fn key(ops: &[Op]) -> Vec<u8> {
 
 impl Program {
     /// Everything but the passes that only make code more compact.
-    pub(super) fn simplify(&mut self) {
-        self.select_imports();
+    pub(super) fn simplify(&mut self, arithmetic: &Operations) {
+        self.discard_unreachable();
+        self.select_imports(arithmetic);
         self.dedupe();
         self.inline_single_use();
         facts::reuse(&mut self.bodies, self.literals);
@@ -170,7 +171,6 @@ impl Program {
 
     /// A function with one caller only adds a call, its frame and its header.
     fn inline_single_use(&mut self) {
-        self.discard_unreachable();
         let mut uses = vec![0; self.bodies.len()];
         self.calls(|i| uses[*i as usize] += 1);
         for (_, i) in &self.exports {
@@ -284,7 +284,6 @@ impl Program {
         let ops = self.bodies.iter().flat_map(|b| &b.ops);
         ops.filter_map(|op| match op {
             Op::Host(n) => Some(*n),
-            Op::ArithDomain { unsigned: true } => Some("u256_sub"),
             _ => None,
         })
         .collect()
@@ -293,18 +292,21 @@ impl Program {
     /// Instantiation charges for every import on every invocation, about as
     /// much as 22 host calls. Prefer a function the module has anyway when it
     /// gives the same result and the same error.
-    fn select_imports(&mut self) {
+    fn select_imports(&mut self, arithmetic: &Operations) {
         let hosts = self.hosts();
-        // Tagged 0 - 1 or 0 / 0 raises the same host error.
-        let (raiser, a, b) = [
-            ("i256_div", 13, 13),
-            ("u256_sub", 12, 268),
-            ("u256_div", 12, 12),
-            ("u256_rem_euclid", 12, 12),
-        ]
-        .into_iter()
-        .find(|(n, ..)| hosts.contains(n))
-        .unwrap_or(("i256_div", 13, 13));
+        // Tagged 0 - 1 and 0 / 0 raise the same host error. Only choose a
+        // fallback if none is imported: subtraction costs less on failure,
+        // while signed division keeps signed-only modules one byte smaller.
+        let sub = ("u256_sub", 12, 268);
+        let div = ("i256_div", 13, 13);
+        let unsigned = arithmetic
+            .unsigned
+            .iter()
+            .any(|op| matches!(op, Arithmetic::Sub | Arithmetic::Div | Arithmetic::Rem));
+        let (raiser, a, b) = [div, sub, ("u256_div", 12, 12), ("u256_rem_euclid", 12, 12)]
+            .into_iter()
+            .find(|(n, ..)| hosts.contains(n))
+            .unwrap_or(if unsigned { sub } else { div });
         let empty = hosts.contains("bytes_new_from_linear_memory");
         // A literal converted to bytes never needs to be a string first.
         let text = |ops: &[Op]| {
@@ -345,7 +347,7 @@ impl Program {
             body.ops.reserve(ops.len());
             while let Some(op) = ops.next() {
                 match op {
-                    Op::ArithDomain { .. } => body.ops.extend([
+                    Op::ArithDomain => body.ops.extend([
                         Op::Wasm(I::I64Const(a)),
                         Op::Wasm(I::I64Const(b)),
                         Op::Host(raiser),

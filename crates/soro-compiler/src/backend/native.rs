@@ -113,12 +113,12 @@ impl Lower<'_> {
             Sub => {
                 self.less_unsigned(a, b);
                 self.push(I::If(BlockType::Empty));
-                self.ops.push(Op::ArithDomain { unsigned: true });
+                self.ops.push(Op::ArithDomain);
                 self.seq([I::Drop, I::End]);
                 self.combine(a, b, r, false);
             }
             Mul => self.multiply_magnitudes(a, b, r),
-            Div | Rem => self.divide_magnitudes(a, b, r, ops, false),
+            Div | Rem => self.divide_magnitudes(a, b, r, ops),
         }
         self.seq([
             I::LocalGet(r.hi),
@@ -527,7 +527,7 @@ impl Lower<'_> {
             self.push(I::Else);
         }
         if divide {
-            self.divide_magnitudes(a, b, r, ops, true);
+            self.divide_magnitudes(a, b, r, ops);
         }
         if mul && divide {
             self.push(I::End);
@@ -673,8 +673,8 @@ impl Lower<'_> {
         self.end_loop(count);
     }
 
-    fn divide_magnitudes(&mut self, a: Pair, b: Pair, r: Pair, ops: &[Arithmetic], signed: bool) {
-        self.check_divisor(b, signed);
+    fn divide_magnitudes(&mut self, a: Pair, b: Pair, r: Pair, ops: &[Arithmetic]) {
+        self.check_divisor(b);
         let div = ops.contains(&Div);
         let rem = ops.contains(&Rem);
         self.seq([
@@ -895,7 +895,7 @@ impl Lower<'_> {
         self.seq([I::End, I::End]);
     }
 
-    fn check_divisor(&mut self, d: Pair, signed: bool) {
+    fn check_divisor(&mut self, d: Pair) {
         self.seq([
             I::LocalGet(d.hi),
             I::LocalGet(d.lo),
@@ -903,7 +903,7 @@ impl Lower<'_> {
             I::I64Eqz,
             I::If(BlockType::Empty),
         ]);
-        self.ops.push(Op::ArithDomain { unsigned: !signed });
+        self.ops.push(Op::ArithDomain);
         self.seq([I::Unreachable, I::End]);
     }
 
@@ -942,7 +942,7 @@ impl Lower<'_> {
             self.unpack_signed(arg, p);
         }
         let divisor_sign = self.slot();
-        self.check_divisor(d, true);
+        self.check_divisor(d);
         self.seq([
             I::LocalGet(lo.hi),
             I::LocalGet(y.hi),
