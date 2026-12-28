@@ -347,9 +347,9 @@ impl Checker<'_> {
     /// Apply one conversion and record why it can trap.
     fn convert(&mut self, at: usize, op: Op, ty: Type, operand: Expr) -> Expr {
         if let Kind::Literal(value) = &operand.kind
-            && let Some(widened) = value.widen(&ty)
+            && let Some(literal) = value.cast(&ty)
         {
-            return Expr::new(at, Kind::Literal(widened), ty, vec![]);
+            return Expr::new(at, Kind::Literal(literal), ty, vec![]);
         }
         if matches!(op, Op::Fixed | Op::Decode) {
             self.effects.insert(Effect::Trap(Trap::Decode));

@@ -81,14 +81,15 @@ impl serde::Serialize for Literal {
 }
 
 impl Literal {
-    /// Evaluate lossless integer casts before they introduce helper calls.
-    pub(super) fn widen(&self, to: &Type) -> Option<Self> {
+    /// Fold only exact conversions. Leave failing casts for the checked path.
+    pub(super) fn cast(&self, to: &Type) -> Option<Self> {
         use Literal::*;
         Some(match (self, to) {
             (U32(n), Type::I128) => I128((*n).into()),
             (I32(n), Type::I128) => I128((*n).into()),
             (U64(n), Type::I128) => I128((*n).into()),
             (I64(n), Type::I128) => I128((*n).into()),
+            (I128(n), Type::U128) => U128((*n).try_into().ok()?),
             (U32(n), Type::U256) => U256((*n).into()),
             (U32(n), Type::I256) => I256((*n).into()),
             (I32(n), Type::I256) => I256((*n).into()),

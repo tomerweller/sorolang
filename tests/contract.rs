@@ -1502,6 +1502,42 @@ fn packing_unsigned_words_preserves_all_bits_and_evaluation_order() {
 }
 
 #[test]
+fn packing_folded_casts_uses_only_word_and_object_imports() {
+    let source = r#"contract Pack {
+        pub fn low(hi: u64) -> u128 {
+            return (hi as u128) * 18446744073709551616u128 + (1u64 as u128)
+        }
+        pub fn high(lo: u64) -> u128 {
+            return (18446744073709551615u64 as u128) * 18446744073709551616u128 + (lo as u128)
+        }
+    }
+    test "constant limbs" {
+        assert low(1u64) == 18446744073709551617u128
+        assert high(18446744073709551615u64) == 340282366920938463463374607431768211455u128
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    let wasm = soro::compile(source).unwrap();
+    let imports = Parser::new(0)
+        .parse_all(&wasm)
+        .find_map(|section| match section.unwrap() {
+            Payload::ImportSection(s) => Some(s.count()),
+            _ => None,
+        });
+    assert_eq!(imports, Some(2)); // obj_to_u64 and obj_from_u128_pieces
+    let wide = source
+        .replace("(1u64 as u128)", "18446744073709551616u128")
+        .replace("18446744073709551617u128", "36893488147419103232u128");
+    assert_eq!(soro::run_tests(&wide).unwrap(), 1);
+    let negative = source
+        .replace("(1u64 as u128)", "((-1i128) as u128)")
+        .replace(
+            "low(1u64) == 18446744073709551617u128",
+            "fails(low(1u64)) != unit",
+        );
+    assert_eq!(soro::run_tests(&negative).unwrap(), 1);
+}
+
+#[test]
 fn client_can_read_the_exported_signature() {
     let wasm = soro::constant_contract("answer", 42).unwrap();
     let spec = Parser::new(0)
