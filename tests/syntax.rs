@@ -1385,6 +1385,88 @@ fn test_membership_and_map_lookup_check_integer_tags() {
 }
 
 #[test]
+fn test_collection_operations_retain_declared_types() {
+    let suite = |steps: &str| {
+        format!(
+            r#"contract Collections {{
+        enum Status: u32 {{ Open = 1, Closed = 2 }}
+        struct Row {{ length: u32 }}
+        pub fn ids() -> [u64?] {{ return [none] }}
+        pub fn statuses() -> [Status] {{ return [] }}
+        pub fn fail_ids() -> [u64] {{ check false else trap; return [] }}
+    }}
+    test "typed updates" {{
+        let empty: [u64] = []
+        let scores: [u64: u32] = [1u64: 10]
+        let lookup: [Status?: u32] = [:]
+        {steps}
+    }}"#
+        )
+    };
+    for expression in [
+        "unordered(empty)",
+        "empty ++ []",
+        "[] ++ empty",
+        "ids() ++ ids()",
+        "unordered(ids())",
+        "ids().append(none)",
+        "ids().with(0, none)",
+    ] {
+        let err = run_tests(&suite(&format!("assert !(5 in ({expression}))"))).unwrap_err();
+        assert!(
+            err.contains("cannot compare u64 and u32"),
+            "{expression}: {err}"
+        );
+    }
+    for (expr, expected) in [
+        ("statuses()", "cannot compare u32 and u64"),
+        ("lookup.with(none, 3)", "cannot compare u32 and u64"),
+        ("try_call('fail_ids')", "unknown test expression in:"),
+    ] {
+        let err = run_tests(&suite(&format!("assert !(1u64 in {expr})"))).unwrap_err();
+        assert!(err.contains(expected), "{expr}: {err}");
+    }
+    for (expr, expected) in [
+        ("lookup[1u64]", "cannot compare u32 and u64"),
+        ("lookup.with(none, 3)[1u64]", "cannot compare u32 and u64"),
+        (
+            "empty ++ statuses()",
+            "cannot concatenate [u64] and [Status]",
+        ),
+    ] {
+        let err = run_tests(&suite(&format!("_ = {expr}; assert true"))).unwrap_err();
+        assert!(err.contains(expected), "{expr}: {err}");
+    }
+    for expr in [
+        "scores.with(1, 20)",
+        "scores.with(1u64, 20u64)",
+        "empty.append(1)",
+        "ids().with(0, 1)",
+        "empty ++ [1]",
+        "[1] ++ empty",
+    ] {
+        let err = run_tests(&suite(&format!("assert {expr} != unit"))).unwrap_err();
+        assert!(err.contains("expected [u64"), "{expr}: {err}");
+    }
+    run_tests(&suite(
+        r#"
+        assert scores.with(1u64, 20)[1u64] == 20
+        assert empty.append(1u64) == [1u64]
+        assert none in unordered(ids())
+        assert !(Status.Open in statuses())
+        assert lookup.with(none, 3)[none] == 3
+        let rows: [Row] = []
+        assert rows.append(['length': 42])[0].length == 42
+        let raw = [1u64: 10]
+        assert raw.with(1, 20)[1u64] == 10
+        assert 1 in [1u64].append(1)
+        assert 1 in ([1u64] ++ [1])
+    "#,
+    ))
+    .unwrap();
+}
+
+#[test]
 fn test_observation_constructors_preserve_nested_wire_values() {
     soro::run_tests(
         r#"contract C { pub fn f() {} }

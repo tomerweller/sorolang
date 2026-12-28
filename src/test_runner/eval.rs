@@ -221,9 +221,14 @@ impl Binding {
     }
 
     // A declared key or element type applies even to an empty collection.
-    fn check_member(&self, value: &ScVal) -> Result<()> {
+    fn check_member(&self, c: &crate::ir::Contract, value: &ScVal) -> Result<()> {
         if let Self::Wire(_, Type::Map(key, _) | Type::Vector(key)) = self {
-            check_integer_tag(Self::wire_type(key), value)?;
+            let key = Self::wire_type(key);
+            let tag = match key.name().and_then(|n| c.schemas.get(n)) {
+                Some(syntax::Schema::Numeric(_)) => &Type::U32,
+                _ => key,
+            };
+            check_integer_tag(tag, value)?;
         }
         Ok(())
     }
@@ -234,6 +239,17 @@ impl Binding {
 
     pub(super) fn typed(value: ScVal, ty: &Type) -> Self {
         Self::Wire(value, Self::wire_type(ty).clone())
+    }
+
+    // A collection update has the same type requirements as a typed let.
+    // Raw fixtures can mix types and keep their individual bindings.
+    pub(super) fn checked(self, c: &crate::ir::Contract, ty: Option<&Type>) -> Result<Self> {
+        let Some(ty) = ty else { return Ok(self) };
+        let v = self.value()?;
+        if !ty.valid(c) || !matches_type(c, &v, ty) {
+            return Err(format!("expected {ty}, found {}", format_scval(&v)));
+        }
+        Ok(Self::typed(v, ty))
     }
 
     pub(super) fn value(self) -> Result<ScVal> {
@@ -338,8 +354,13 @@ impl Test<'_> {
         self.eval_with_mode(e, CallMode::Normal)
     }
 
-    fn collection(&mut self, e: &Expr) -> Result<Binding> {
-        Ok(self.binding(e)?.unpack(self.schema))
+    fn collection(&mut self, e: &Expr) -> Result<(Binding, Option<Type>)> {
+        let value = self.binding(e)?;
+        let declared = match &value {
+            Binding::Wire(_, ty @ (Type::Vector(_) | Type::Map(..))) => Some(ty.clone()),
+            _ => None,
+        };
+        Ok((value.unpack(self.schema), declared))
     }
 
     fn eval_with_mode(&mut self, e: &Expr, mode: CallMode) -> Result<Binding> {
@@ -505,7 +526,7 @@ impl Test<'_> {
         let a = self.eval(left)?;
         let b = self.binding(right)?;
         if op == BinaryOp::In {
-            b.check_member(&a)?;
+            b.check_member(self.schema, &a)?;
         }
         let b = b.value()?;
         match op {
@@ -550,10 +571,17 @@ impl Test<'_> {
 
     fn concat(&mut self, left: &Expr, right: &Expr) -> Result<Binding> {
         use Binding::*;
-        match (self.collection(left)?, self.collection(right)?) {
+        let (left, a) = self.collection(left)?;
+        let (right, b) = self.collection(right)?;
+        match (left, right) {
             (Sequence(mut x), Sequence(y)) => {
+                if let (Some(a), Some(b)) = (&a, &b)
+                    && a != b
+                {
+                    return Err(format!("cannot concatenate {a} and {b}"));
+                }
                 x.extend(y);
-                Ok(Sequence(x))
+                Sequence(x).checked(self.schema, a.or(b).as_ref())
             }
             (Wire(ScVal::Bytes(x), _), Wire(ScVal::Bytes(y), _)) => Ok(ScVal::Bytes(ScBytes(
                 [x.as_slice(), y.as_slice()]
@@ -574,7 +602,7 @@ impl Test<'_> {
         };
         let key = self.eval(index)?;
         if matches!(collection, Wire(ScVal::Map(_), _)) {
-            collection.check_member(&key)?;
+            collection.check_member(self.schema, &key)?;
         }
         Ok(match (collection.unpack(self.schema), key) {
             // A map can hold a void value. Its presence comes from the key.
@@ -645,7 +673,7 @@ impl Test<'_> {
                 return Ok(Binding::typed(vector(values)?, &Type::Named(ty.clone())));
             }
         }
-        let mut target = self.collection(base)?;
+        let (mut target, ty) = self.collection(base)?;
         match (name, &mut target, args) {
             ("append", Sequence(items), Some([item])) => items.push(self.binding(item)?),
             ("with", collection, Some([key, item])) => {
@@ -697,7 +725,7 @@ impl Test<'_> {
             }
             _ => return Err(format!("unknown test expression .{name}")),
         }
-        Ok(target)
+        target.checked(self.schema, ty.as_ref())
     }
 
     fn eval_call(&mut self, name: &str, raw_args: &[Expr], mode: CallMode) -> Result<Binding> {
@@ -978,7 +1006,7 @@ impl Test<'_> {
             helper::fails => return self.eval_env_fails(raw_args).map(Into::into),
             helper::collect => return self.eval_env_collect(raw_args),
             helper::unordered if let [arg] = raw_args => {
-                let Binding::Sequence(items) = self.collection(arg)? else {
+                let (Binding::Sequence(items), ty) = self.collection(arg)? else {
                     return Err("expected vector for unordered".into());
                 };
                 let mut keyed = items
@@ -986,9 +1014,8 @@ impl Test<'_> {
                     .map(|v| Ok((v.clone().value()?, v)))
                     .collect::<Result<std::vec::Vec<_>>>()?;
                 keyed.sort_by(|a, b| a.0.cmp(&b.0));
-                return Ok(Binding::Sequence(
-                    keyed.into_iter().map(|(_, v)| v).collect(),
-                ));
+                return Binding::Sequence(keyed.into_iter().map(|(_, v)| v).collect())
+                    .checked(self.schema, ty.as_ref());
             }
             _ => (),
         }

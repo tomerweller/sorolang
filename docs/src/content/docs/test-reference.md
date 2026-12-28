@@ -56,8 +56,11 @@ Compare values with `==` or `!=`. Numeric operands must have the same width and 
 Use the same integer suffix for vector membership, map membership and map
 lookup. For example, `5u64 in [5u64]` succeeds; `5 in [5u64]` reports a
 type mismatch because `5` defaults to `u32`. A declared element or key
-type also applies to empty collections and optional values. In a mixed collection the
-runner looks for an exact match among entries with the requested tag.
+type also applies to empty collections and optional values. Numeric enums
+use the `u32` tag. `unordered`, `++`, `.with` and `.append` preserve declared
+vector and map types and check new entries. Two typed vectors must have the
+same element type for `++`. For a mixed fixture, use an untyped literal;
+the runner looks for an exact match among entries with the requested tag.
 
 For example, run this companion against [Tallies](/tallies/). The first call sets up state; the second checks the total. The last assertion checks that the host returned a different integer tag from `5u64`.
 

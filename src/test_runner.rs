@@ -1138,14 +1138,9 @@ impl<'a> Test<'a> {
                 annotation,
                 value,
             } => {
-                let mut binding = self.binding(value)?;
-                if let Some(ty) = annotation {
-                    let v = binding.value()?;
-                    if !ty.valid(self.schema) || !matches_type(self.schema, &v, ty) {
-                        return Err(format!("expected {ty}, found {}", format_scval(&v)));
-                    }
-                    binding = Binding::typed(v, ty);
-                }
+                let binding = self
+                    .binding(value)?
+                    .checked(self.schema, annotation.as_deref())?;
                 if syntax::TestCase::reserved(name)
                     || self.schema.constants.contains_key(name)
                     || self.vars.insert(name.clone(), binding).is_some()
