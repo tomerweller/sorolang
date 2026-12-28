@@ -362,6 +362,60 @@ fn test_literals_and_observations_are_not_helpers() {
 }
 
 #[test]
+fn scoped_authorization_checks_the_source_before_literal_folding() {
+    let scope = |arg: &str| {
+        compile(&format!(
+            "contract C {{ pub fn f(who: Address, n: u32) {{
+                let local = n
+                auth who for ({arg})
+            }} }}"
+        ))
+    };
+    scope("n, 1u256, -1i32, true, 'ok', \"hi\"").unwrap();
+    for arg in [
+        "1u32 as i128",
+        "1u32 as u256",
+        "1u32 as u128",
+        "n + 1",
+        "local",
+    ] {
+        assert!(
+            scope(arg)
+                .unwrap_err()
+                .contains("scope requires parameters or literals"),
+            "{arg}"
+        );
+    }
+}
+
+#[test]
+fn lossless_literal_casts_emit_the_destination_constant() {
+    for (value, from, to) in [
+        ("4294967295", "u32", "i128"),
+        ("4294967295", "u32", "u256"),
+        ("4294967295", "u32", "i256"),
+        ("-2147483648", "i32", "i128"),
+        ("-2147483648", "i32", "i256"),
+        ("18446744073709551615", "u64", "i128"),
+        ("-9223372036854775808", "i64", "i256"),
+        ("-170141183460469231731687303715884105728", "i128", "i256"),
+        ("340282366920938463463374607431768211455", "u128", "u256"),
+    ] {
+        let wasm = |expr: &str| {
+            compile(&format!(
+                "contract C {{ pub fn f() -> {to} {{ return {expr} }} }}"
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            wasm(&format!("({value}{from}) as {to}")),
+            wasm(&format!("{value}{to}")),
+            "{from} as {to}"
+        );
+    }
+}
+
+#[test]
 fn checked_casts_and_fold_literals_follow_their_source_types() {
     let source = r#"contract Scale {
         record Frame { old: [u128], length: i64 }
@@ -377,6 +431,14 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
             return (f.old.length as u128, f.length as u128)
         }
         pub view fn big(n: u64) -> u256 { return n as u256 }
+        pub view fn wide(n: i32) -> i128 { return n as i128 }
+        pub view fn signed256(n: i32) -> i256 { return n as i256 }
+        pub view fn unsigned256(n: u32) -> u256 { return n as u256 }
+        pub view fn positive256(n: u32) -> i256 { return n as i256 }
+        pub view fn checked256(n: i32) -> u256 { return n as u256 }
+        pub view fn direct(n: u32) -> u128 { return n as u128 }
+        pub view fn negative() -> u128 { return (-1i32) as u128 }
+        pub view fn narrow() -> u128 { return 340282366920938463463374607431768211456u256 as u128 }
         pub view fn small(n: u64) -> i32 { return n as i32 }
         pub view fn unsigned(n: i32) -> u32 { return n as u32 }
         view fn adjust(a: [u128], x: u128, i: u32) -> [u128] {
@@ -395,6 +457,14 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
         assert size([1u128], 5i64) == (1u128, 5u128)
         assert fails(size([], -1i64)) != unit
         assert big(18446744073709551615u64) == 18446744073709551615u256
+        assert wide(-2147483648i32) == -2147483648i128
+        assert signed256(-2147483648i32) == -2147483648i256
+        assert unsigned256(4294967295) == 4294967295u256
+        assert positive256(4294967295) == 4294967295i256
+        assert fails(checked256(-1i32)) != unit
+        assert direct(4294967295) == 4294967295u128
+        assert fails(negative()) != unit
+        assert fails(narrow()) != unit
         assert small(2147483647u64) == 2147483647i32
         assert fails(small(2147483648u64)) != unit
         assert unsigned(0i32) == 0

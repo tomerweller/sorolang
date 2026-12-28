@@ -81,6 +81,23 @@ impl serde::Serialize for Literal {
 }
 
 impl Literal {
+    /// Evaluate lossless integer casts before they introduce helper calls.
+    pub(super) fn widen(&self, to: &Type) -> Option<Self> {
+        use Literal::*;
+        Some(match (self, to) {
+            (U32(n), Type::I128) => I128((*n).into()),
+            (I32(n), Type::I128) => I128((*n).into()),
+            (U64(n), Type::I128) => I128((*n).into()),
+            (I64(n), Type::I128) => I128((*n).into()),
+            (U32(n), Type::U256) => U256((*n).into()),
+            (U32(n), Type::I256) => I256((*n).into()),
+            (I32(n), Type::I256) => I256((*n).into()),
+            (U128(n), Type::U256) => U256((*n).into()),
+            (I128(n), Type::I256) => I256((*n).into()),
+            _ => return None,
+        })
+    }
+
     pub fn sign(&self) -> Option<std::cmp::Ordering> {
         Some(match self {
             Self::U32(v) => v.cmp(&0),

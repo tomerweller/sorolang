@@ -533,13 +533,20 @@ impl Checker<'_> {
                 let scope = if let Some(scope) = scope {
                     let mut args = Vec::with_capacity(scope.len());
                     for mut arg in scope {
-                        let arg = self.value(&mut arg)?;
-                        if !matches!(arg.kind, Kind::Literal(_))
-                            && !matches!(arg.kind, Kind::Local(id) if id.0 < f.params.len())
-                        {
+                        // A computed argument can fold to a constant. Check the
+                        // source form independently of those optimizations.
+                        let allowed = match &arg.kind {
+                            ExprKind::Int(_)
+                            | ExprKind::Bool(_)
+                            | ExprKind::Symbol(_)
+                            | ExprKind::Str(_) => true,
+                            ExprKind::Ident(name) => f.params.iter().any(|(p, _)| p == name),
+                            _ => false,
+                        };
+                        if !allowed {
                             return Err((arg.at, "scope requires parameters or literals".into()));
                         }
-                        args.push(arg);
+                        args.push(self.value(&mut arg)?);
                     }
                     Some(args)
                 } else {

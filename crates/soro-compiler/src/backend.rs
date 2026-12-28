@@ -62,6 +62,15 @@ enum Conversion {
 
 const WASM_PAGE_BYTES: usize = 64 * 1024;
 
+fn word_at(offset: usize) -> MemArg {
+    MemArg {
+        offset: offset as u64,
+        align: 3,
+        target: MemArgTarget::Memory(0),
+        ordering: None,
+    }
+}
+
 /// Static linear memory: a scratch buffer at address zero, then longer-lived
 /// buffers, then literals. Low scratch addresses keep pointer constants
 /// short, and only literals occupy the module.
@@ -1103,12 +1112,7 @@ fn emit_module(
         let mut lower = lower!(arity, true);
         if single(kind) {
             for _ in 0..arity {
-                lower.push(I::I64Store(MemArg {
-                    offset: 0,
-                    align: 3,
-                    target: MemArgTarget::Memory(0),
-                    ordering: None,
-                }));
+                lower.push(I::I64Store(word_at(0)));
             }
             lower.aggregate_call(kind);
             debug_assert_eq!(lower.slots, arity);
@@ -1133,10 +1137,7 @@ fn emit_module(
                 debug_assert!(arity <= 32);
                 lower.aggregate_body(kind);
             }
-            _ => {
-                lower.push(I::LocalGet(0));
-                lower.convert(kind);
-            }
+            _ => lower.convert(kind),
         }
         bodies.push(lower.finish(arity));
     }

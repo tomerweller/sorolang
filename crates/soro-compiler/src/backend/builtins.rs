@@ -7,10 +7,8 @@ pub(super) fn val(x: usize) -> I<'static> {
 
 fn mem(offset: usize) -> MemArg {
     MemArg {
-        offset: offset as u64,
         align: 0,
-        target: MemArgTarget::Memory(0),
-        ordering: None,
+        ..word_at(offset)
     }
 }
 
@@ -106,7 +104,7 @@ impl Lower<'_> {
         // directly to one host function.
         if self.builtin_crypto(op, a)?
             || self.builtin_math(op, a)?
-            || self.builtin_conversions(op, a)?
+            || self.builtin_conversions(op, e)?
             || self.builtin_values(op, e)?
             || self.builtin_collections(op, e)?
             || self.builtin_ledger_host(op, e)?
@@ -270,12 +268,19 @@ impl Lower<'_> {
         Ok(true)
     }
 
-    fn builtin_conversions(&mut self, op: B, a: &[Expr]) -> Result<bool> {
+    fn builtin_conversions(&mut self, op: B, e: &Expr) -> Result<bool> {
+        let a = &e.args;
         match op {
             B::Wide => {
                 self.expr(&a[0])?;
                 let t = &a[0].ty;
                 if matches!(t, Type::U32 | Type::I32) {
+                    let tag = match e.ty {
+                        Type::I128 => 11,
+                        Type::U256 => 12,
+                        Type::I256 => 13,
+                        _ => unreachable!(),
+                    };
                     self.seq([
                         I::I64Const(32),
                         if *t == Type::I32 {
@@ -285,7 +290,7 @@ impl Lower<'_> {
                         },
                         I::I64Const(8),
                         I::I64Shl,
-                        I::I64Const(11),
+                        I::I64Const(tag),
                         I::I64Or,
                     ]);
                 } else if *t == Type::I64 {

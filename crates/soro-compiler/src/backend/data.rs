@@ -38,19 +38,6 @@ impl Lower<'_> {
     pub(super) fn scratch(&mut self, words: usize) {
         self.memory.scratch = self.memory.scratch.max(words * 8);
     }
-    fn word(&mut self, address: usize, store: bool) {
-        let place = MemArg {
-            offset: address as u64,
-            align: 3,
-            target: MemArgTarget::Memory(0),
-            ordering: None,
-        };
-        self.push(if store {
-            I::I64Store(place)
-        } else {
-            I::I64Load(place)
-        });
-    }
     /// Where the host reads each argument of an aggregate, in source order.
     /// Records need sorted keys; vectors keep their order.
     fn places(&self, kind: Conversion) -> Vec<usize> {
@@ -89,7 +76,7 @@ impl Lower<'_> {
     pub(super) fn aggregate_body(&mut self, kind: Conversion) {
         for (i, address) in self.places(kind).into_iter().enumerate() {
             self.seq([I::I32Const(address as i32), I::LocalGet(i as u32)]);
-            self.word(0, true);
+            self.push(I::I64Store(word_at(0)));
         }
         self.aggregate_call(kind);
     }
@@ -252,7 +239,7 @@ impl Lower<'_> {
         }
         if self.contract.local_records.contains(record) {
             self.push(I::I32WrapI64);
-            self.word(index * 8, false);
+            self.push(I::I64Load(word_at(index * 8)));
             // Only unpack(x.inner) needs a stable slot for each local
             // projection along the path. Ordinary reads can load directly.
             if !for_unpack {
@@ -264,13 +251,13 @@ impl Lower<'_> {
                 let map = self.slot();
                 let index = fields.iter().filter(|(f, _)| f.as_str() < field).count();
                 self.seq([I::LocalTee(map), I::I32Const(pos as i32)]);
-                self.word(0, false);
+                self.push(I::I64Load(word_at(0)));
                 self.seq([
                     I::I64Eq,
                     I::If(BlockType::Result(I64)),
                     I::I32Const((pos + 8 * (index + 1)) as i32),
                 ]);
-                self.word(0, false);
+                self.push(I::I64Load(word_at(0)));
                 self.seq([I::Else, I::LocalGet(map)]);
             }
             self.symbol(field);
@@ -353,7 +340,7 @@ impl Lower<'_> {
     }
     pub(super) fn scratch_field(&mut self, i: usize) {
         self.push(I::I32Const(0));
-        self.word(i * 8, false);
+        self.push(I::I64Load(word_at(i * 8)));
     }
     // Build large records in one host call instead of copying a growing
     // immutable map for every field.
@@ -392,12 +379,7 @@ impl Lower<'_> {
                     I::I32Const(size),
                     I::I32Sub,
                     I::LocalGet(i as u32),
-                    I::I64Store(MemArg {
-                        offset: (i * 8) as u64,
-                        align: 3,
-                        target: MemArgTarget::Memory(0),
-                        ordering: None,
-                    }),
+                    I::I64Store(word_at(i * 8)),
                 ]);
             }
             return;
@@ -437,12 +419,7 @@ impl Lower<'_> {
                 I::LocalSet(map),
                 I::I32Const(pos as i32),
                 I::LocalGet(map),
-                I::I64Store(MemArg {
-                    offset: 0,
-                    align: 3,
-                    target: MemArgTarget::Memory(0),
-                    ordering: None,
-                }),
+                I::I64Store(word_at(0)),
                 I::LocalGet(map),
             ]);
         }
@@ -657,7 +634,7 @@ impl Lower<'_> {
             self.scratch(1);
             self.push(I::I32Const(0));
             self.expr(arg)?;
-            self.word(0, true);
+            self.push(I::I64Store(word_at(0)));
         }
         self.literal_args(text.as_bytes(), None);
         self.seq([

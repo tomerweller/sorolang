@@ -306,6 +306,14 @@ impl Checker<'_> {
             return self.typed(expr, ty);
         }
         let mut operand = self.value(expr)?;
+        // Every 32-bit word fits the immediate form of a larger signed
+        // integer. Unsigned words fit the unsigned form too.
+        if matches!(
+            (&operand.ty, ty),
+            (Type::U32 | Type::I32, Type::I256) | (Type::U32, Type::U256)
+        ) {
+            return Ok(self.convert(at, Op::Wide, ty.clone(), operand));
+        }
         // Reuse the checked i128 conversions. Widening first is exact
         // even for u64::MAX, and keeps the operand single-evaluation.
         if is_word(&operand.ty) && ty.is_integer() && operand.ty != *ty && *ty != Type::I128 {
@@ -338,6 +346,11 @@ impl Checker<'_> {
 
     /// Apply one conversion and record why it can trap.
     fn convert(&mut self, at: usize, op: Op, ty: Type, operand: Expr) -> Expr {
+        if let Kind::Literal(value) = &operand.kind
+            && let Some(widened) = value.widen(&ty)
+        {
+            return Expr::new(at, Kind::Literal(widened), ty, vec![]);
+        }
         if matches!(op, Op::Fixed | Op::Decode) {
             self.effects.insert(Effect::Trap(Trap::Decode));
         } else if let Some((_, _, Some(effect))) = signatures::signature(op) {
