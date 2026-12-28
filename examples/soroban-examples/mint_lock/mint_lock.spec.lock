@@ -50,4 +50,4 @@ requirements { // Evidence collected separately from proofs.
     runtime set_admin: ensures event_count() == 0 // inferred
     runtime set_admin: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:08e012a9e68012257e2cc4d9d8a5b7e7a8c46044126c72d7e5e73b1e6f67a30c
+// obligations: sha256:c82eb328b30581e1505d4bc80992604f65d064c89b2626f0deaa8061963fe04a

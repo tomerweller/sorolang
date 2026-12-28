@@ -231,6 +231,33 @@ fn quick_verification_detects_a_change_of_ledger_read() {
 }
 
 #[test]
+fn quick_mode_observes_wide_increments_and_deduplicates_checks() {
+    let project = Project::new(
+        "inferred-checks",
+        "contract Example {
+            instance total: u128
+            pub fn bump(x: u32) {
+                check x > 0 else trap
+                write total = (read total ?? 0u128) + 1u128
+            }
+            spec { bump(x) { ensures x > 0 } }
+        }",
+    );
+    let report = project.check(&[], true);
+    let rows = report["claims"].as_array().unwrap();
+    let contains = |s: &str| {
+        rows.iter()
+            .filter(|r| r["claim"].as_str().unwrap().contains(s))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(contains("x > 0").len(), 1, "{rows:?}");
+    let increases = contains("> old(");
+    assert_eq!(increases.len(), 1, "{rows:?}");
+    assert_eq!(increases[0]["channel"], "runtime");
+    assert_eq!(increases[0]["host"], "tested");
+}
+
+#[test]
 fn quick_mode_separates_runtime_evidence_from_proof_status() {
     let project = Project::new("channels", ID);
     let report = project.check(&[], true);
@@ -1003,9 +1030,16 @@ fn inferred_ordering_is_observable_even_when_symbolic_support_is_partial() {
                 .iter()
                 .any(|r| r.name == "__certora_method_flags")
         );
-        assert!(bundle.skipped().iter().any(|s| s.id.method == "accounts"
-            && s.id.statement() == claim
-            && s.reason.contains("not supported")));
+        assert!(
+            bundle
+                .requirements()
+                .iter()
+                .any(|r| r.id.method == "accounts"
+                    && r.id.statement() == claim
+                    && r.channel.label() == "runtime"
+                    && r.reason == Some("Address ordering requires host tests"))
+        );
+        assert!(!bundle.rules().iter().any(|r| r.method == "accounts"));
     }
 }
 

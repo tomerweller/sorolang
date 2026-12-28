@@ -3,7 +3,7 @@ use super::compile::{RuleBuilder, literal, param_wasm_type, val_sort};
 use crate::{
     guarantees::{Claim, ClaimKind},
     ir::{Contract, Type},
-    spec::{RuleValue, Scenario, Term, uses_result},
+    spec::{RuleValue, Scenario, Term},
     syntax::{BinaryOp, RuleGoal, RuleStep, Storage, StorageClass, StorageKey, UnaryOp},
 };
 
@@ -127,27 +127,48 @@ pub(crate) fn method_support(
     output: &Type,
     claim: &Claim,
 ) -> std::result::Result<(), &'static str> {
-    if params.iter().any(|(_, ty)| unsupported_integer(ty))
-        || (unsupported_integer(output)
-            && matches!(&claim.kind, ClaimKind::Predicate(t) if uses_result(t)))
-    {
+    if params.iter().any(|(_, ty)| unsupported_integer(ty)) {
         return Err(WIDE_ABI);
     }
+    let check = |term: &Term| {
+        if unsupported_integer(output) && term.any(&|t| matches!(t, Term::Result)) {
+            return Err(WIDE_ABI);
+        }
+        // Inferred predicates can compare addresses in executable code.
+        // The symbolic model supports only equality on these operands.
+        if term.any(&|t| {
+            let Term::Binary(BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, a, _) = t
+            else {
+                return false;
+            };
+            match a.as_ref() {
+                Term::Param(p) => params.iter().any(|(n, ty)| n == p && *ty == Type::Address),
+                Term::Read { name, .. } => {
+                    c.storage.get(name).is_some_and(|s| s.ty == Type::Address)
+                }
+                Term::Result => *output == Type::Address,
+                Term::AddressField { .. } => true,
+                _ => false,
+            }
+        }) {
+            return Err("Address ordering requires host tests");
+        }
+        term_support(c, term)
+    };
     match &claim.kind {
-        ClaimKind::Predicate(t) => term_support(c, t),
+        ClaimKind::Predicate(t) => check(t),
         ClaimKind::Fits { ty, expr } => {
             if !ty.is_integer() || val_sort(ty).is_none() {
                 return Err(WIDE_ABI);
             }
-            term_support(c, expr)
+            check(expr)
         }
         ClaimKind::Store { field, keys, value } => {
             storage_key_support(c, field, keys)?;
             let st = c.storage.get(field).ok_or("unknown storage field")?;
             val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
-            term_support(c, value)
+            check(value)
         }
-        ClaimKind::Present { field, keys } => storage_key_support(c, field, keys),
         ClaimKind::Authorized { scoped: None, .. } => Err(PERMISSION.1),
         ClaimKind::Authorized {
             scoped: Some(_), ..
@@ -159,16 +180,7 @@ pub(crate) fn method_support(
                 return Err("only unindexed or Address-indexed unchanged checks supported");
             }
             if let Some(ex) = except {
-                term_support(c, ex)?;
-            }
-            Ok(())
-        }
-        ClaimKind::Monotone {
-            field, keys, when, ..
-        } => {
-            storage_key_support(c, field, keys)?;
-            if let Some(cond) = when {
-                term_support(c, cond)?;
+                check(ex)?;
             }
             Ok(())
         }
@@ -232,17 +244,7 @@ fn storage_key_support(
 // implication on successful return is meaningful; an unused permission is
 // not evidence that the contract requested it.
 pub(super) fn contains_auth(t: &Term) -> bool {
-    match t {
-        Term::Authorized(..) => true,
-        Term::If(c, a, b) => contains_auth(c) || contains_auth(a) || contains_auth(b),
-        Term::Present { keys, .. } => keys.iter().any(contains_auth),
-        Term::Unary(_, x) => contains_auth(x),
-        Term::Binary(_, x, y) => contains_auth(x) || contains_auth(y),
-        Term::Read { keys, default, .. } => {
-            keys.iter().any(contains_auth) || default.as_deref().is_some_and(contains_auth)
-        }
-        _ => false,
-    }
+    t.any(&|t| matches!(t, Term::Authorized(..)))
 }
 
 pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {

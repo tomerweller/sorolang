@@ -477,6 +477,115 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
 }
 
 #[test]
+fn inferred_presence_and_checks_share_the_authored_predicate() {
+    for (body, post, text) in [
+        (
+            "instance owner: Address pub fn who() -> Address { return read owner else trap }",
+            "who() { ensures old(exists owner) }",
+            "old(present(owner))",
+        ),
+        (
+            "pub fn who(x: u32) { check x > 0 else trap }",
+            "who(x) { ensures x > 0 }",
+            "x > 0",
+        ),
+    ] {
+        let src = format!("contract C {{ {body} spec {{ {post} }} }}");
+        let (bundle, guarantees) = Source::new(&src, Path::new("."))
+            .emit_certora_with_guarantees()
+            .unwrap();
+        let rows = guarantees.report_claims();
+        let matching = rows
+            .iter()
+            .filter(|row| row.id.statement().contains(text))
+            .collect::<Vec<_>>();
+        assert_eq!(matching.len(), 1, "{rows:?}");
+        assert_eq!(matching[0].origin, "explicit");
+        for kind in [RuleKind::Method, RuleKind::Reachability] {
+            assert!(bundle.rules().iter().any(|r| {
+                r.kind == kind && r.method == "who" && r.claims.contains(&matching[0].id)
+            }));
+        }
+    }
+}
+
+const MIXED_SUPPORT: &str = r#"contract Mixed {
+    instance total: u128
+    instance n: u32
+    pub fn bump() { write total = (read total ?? 0u128) + 1u128 }
+    pub fn ordered(a: Address, b: Address) { check a < b else trap }
+    spec {
+        bump() { ensures (read n ?? 0) == old(read n ?? 0) }
+        ordered(a, b) { ensures a != b }
+    }
+}"#;
+
+#[test]
+fn unsupported_inferences_leave_authored_claims_and_witnesses_intact() {
+    let (bundle, guarantees) = Source::new(MIXED_SUPPORT, Path::new("."))
+        .emit_certora_with_guarantees()
+        .unwrap();
+    assert!(
+        !bundle.skipped().iter().any(|s| s.required),
+        "{:?}",
+        bundle.skipped()
+    );
+    for method in ["bump", "ordered"] {
+        let authored = guarantees
+            .report_claims()
+            .into_iter()
+            .find(|r| r.id.method == method && r.origin == "explicit")
+            .unwrap();
+        for kind in [RuleKind::Method, RuleKind::Reachability] {
+            assert!(
+                bundle
+                    .rules()
+                    .iter()
+                    .any(|r| { r.kind == kind && r.claims.contains(&authored.id) }),
+                "{method}: {kind:?}"
+            );
+        }
+        assert!(
+            bundle.requirements().iter().any(|r| {
+                r.id.method == method
+                    && r.reason.is_some()
+                    && r.id
+                        .statement()
+                        .contains(if method == "bump" { ">=" } else { "a < b" })
+            }),
+            "{:?}",
+            bundle.requirements()
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn prove_authored_siblings_and_refute_false_versions() {
+    let prove =
+        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    let report = prove(MIXED_SUPPORT).unwrap();
+    for (method, claim) in [
+        ("bump", "read_or(n, 0) == old(read_or(n, 0))"),
+        ("ordered", "a != b"),
+    ] {
+        assert!(
+            report
+                .checked_claims
+                .iter()
+                .any(|id| { id.method == method && id.statement() == format!("ensures {claim}") })
+        );
+    }
+    let wrong = MIXED_SUPPORT
+        .replace("== old", "!= old")
+        .replace("a != b", "a == b");
+    let err = prove(&wrong).unwrap_err();
+    for method in ["bump", "ordered"] {
+        assert!(err.contains(&format!("__certora_method_{method}")), "{err}");
+    }
+}
+
+#[test]
 fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
     let src = r#"contract Identity {
         pub fn id(x: u32) -> u32 { return x }
@@ -1793,7 +1902,7 @@ fn native_verification_rejects_mutations_and_stale_locks() {
     };
     let src = include_str!("../examples/tallies/tallies.soro");
     let report = verify(src, &["--lock"], true);
-    assert!(report.contains("ensures totals[user] >= old(read_or(totals[user], 0))"));
+    assert!(report.contains("ensures read_or(totals[user], 0) >= old(read_or(totals[user], 0))"));
     assert!(report.contains("ensures unchanged_except(totals, user)"));
     let lock = std::fs::read_to_string(root.join("main.spec.lock")).unwrap();
     assert!(lock.contains("guarantees Tallies {") && lock.contains("// obligations: sha256:"));

@@ -97,16 +97,12 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
                     },
                     facet: ClaimFacet::Whole,
                 });
-                claims.push(Claim {
-                    text: format!("{owner} == {}", arg(0)),
+                claims.push(Claim::store(
+                    owner.clone(),
+                    vec![],
+                    Term::Param(arg(0).into()),
                     origin,
-                    kind: ClaimKind::Store {
-                        field: owner.clone(),
-                        keys: vec![],
-                        value: Term::Param(arg(0).into()),
-                    },
-                    facet: ClaimFacet::Whole,
-                });
+                ));
             }
         }
         ("pause" | "unpause", [] | [Type::Address]) => {
@@ -139,17 +135,11 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
                     }),
                     Box::new(Term::Literal(expected.to_string())),
                 );
-                let text = if old {
-                    format!("old(paused()) == {expected}")
-                } else {
-                    format!("paused() == {expected}")
-                };
-                claims.push(Claim {
-                    text,
-                    origin: ClaimOrigin::Pausable,
-                    kind: ClaimKind::Predicate(pred),
-                    facet: ClaimFacet::Whole,
-                });
+                claims.push(Claim::predicate(
+                    pred,
+                    ClaimOrigin::Pausable,
+                    ClaimFacet::Whole,
+                ));
             }
         }
         _ if !ir.spec.fungible => return None,
@@ -176,32 +166,25 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
             };
             if !matches!(method, "transfer" | "mint") {
                 let auth_term = Term::Authorized(Box::new(Term::Param(arg(0).into())), false);
-                claims.push(Claim {
-                    text: format!("authorized({})", arg(0)),
-                    origin: ClaimOrigin::Fungible,
-                    kind: ClaimKind::Predicate(auth_term),
-                    facet: ClaimFacet::Whole,
-                });
+                claims.push(Claim::predicate(
+                    auth_term,
+                    ClaimOrigin::Fungible,
+                    ClaimFacet::Whole,
+                ));
             }
             let nonneg = Term::Binary(
                 BinaryOp::Ge,
                 Box::new(Term::Param(arg(i).into())),
                 Box::new(Term::Literal("0".into())),
             );
-            claims.push(Claim {
-                text: format!("{} >= 0", arg(i)),
-                origin: ClaimOrigin::Fungible,
-                kind: ClaimKind::Predicate(nonneg),
-                facet: ClaimFacet::Whole,
-            });
+            claims.push(Claim::predicate(
+                nonneg,
+                ClaimOrigin::Fungible,
+                ClaimFacet::Whole,
+            ));
             if burn || delegated {
                 let Term::Binary(_, supply, _) = &ir.spec.invariants[0].1 else {
                     return None;
-                };
-                let delta = if burn {
-                    format!(" - {}", arg(i))
-                } else {
-                    String::new()
                 };
                 let mut old = supply.clone();
                 if let Term::Read { old: flag, .. } = old.as_mut() {
@@ -215,12 +198,11 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
                     ));
                 }
                 let pred = Term::Binary(BinaryOp::Eq, supply.clone(), old);
-                claims.push(Claim {
-                    text: format!("total_supply() == old(total_supply()){delta}"),
-                    origin: ClaimOrigin::Fungible,
-                    kind: ClaimKind::Predicate(pred),
-                    facet: ClaimFacet::Whole,
-                });
+                claims.push(Claim::predicate(
+                    pred,
+                    ClaimOrigin::Fungible,
+                    ClaimFacet::Whole,
+                ));
             }
             let action = method.trim_end_matches("_from");
             let start = usize::from(delegated);

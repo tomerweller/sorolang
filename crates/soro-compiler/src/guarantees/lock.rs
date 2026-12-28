@@ -11,13 +11,24 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
-fn storage_path(name: &str, keys: &str) -> String {
+fn indexed(name: &str, keys: &str) -> String {
     let path = source_path(name);
     if keys.is_empty() {
         path
     } else {
         format!("{path}[{keys}]")
     }
+}
+
+fn arguments(keys: &[Term]) -> String {
+    keys.iter()
+        .map(|k| requirement(k, false))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(super) fn storage_path(name: &str, keys: &[Term]) -> String {
+    indexed(name, &arguments(keys))
 }
 
 impl RuleValue {
@@ -38,7 +49,7 @@ impl RuleValue {
                 keys,
                 fallback,
             } => {
-                let key = storage_path(name, &Self::list(keys));
+                let key = indexed(name, &Self::list(keys));
                 match fallback {
                     Some(d) => format!("read_or({key}, {})", d.render()),
                     None => format!("present({key})"),
@@ -392,12 +403,6 @@ pub(super) fn dependencies(c: &Contract) -> [u8; 32] {
 /// Render a checked `Term` in canonical Soro specification notation.
 #[doc(hidden)]
 pub fn requirement(term: &Term, nested: bool) -> String {
-    let arguments = |keys: &[Term]| {
-        keys.iter()
-            .map(|k| requirement(k, false))
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
     match term {
         // An ABI parameter may itself be called `result`. Never print its
         // comparison with the return value as the tautology `result == result`.
@@ -411,7 +416,7 @@ pub fn requirement(term: &Term, nested: bool) -> String {
             requirement(b, false)
         ),
         Term::Present { old, name, keys } => {
-            let key = storage_path(name, &arguments(keys));
+            let key = storage_path(name, keys);
             if *old {
                 format!("old(present({key}))")
             } else {
@@ -451,11 +456,10 @@ pub fn requirement(term: &Term, nested: bool) -> String {
             keys,
             default,
         } => {
-            let args = arguments(keys);
             let read = if let Some(getter) = getter {
-                format!("{getter}({args})")
+                format!("{getter}({})", arguments(keys))
             } else {
-                let field = storage_path(name, &args);
+                let field = storage_path(name, keys);
                 match default {
                     Some(d) => format!("read_or({field}, {})", requirement(d, false)),
                     None => field,

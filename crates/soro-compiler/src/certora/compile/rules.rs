@@ -2,7 +2,7 @@
 use super::{
     BundleContext, ValSort,
     builder::ReadMode,
-    is_int_sort, param_wasm_type, read_cache_key, sanitize_id,
+    is_int_sort, param_wasm_type, sanitize_id,
     terms::{collect_reads, mark_old, rename_params},
 };
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     },
     ir::Type,
     spec::{Scenario, Term},
-    syntax::{BinaryOp, RuleGoal, RuleStep, UnaryOp},
+    syntax::{BinaryOp, RuleGoal, RuleStep},
 };
 use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{Function, Instruction as I, ValType};
@@ -323,31 +323,6 @@ impl BundleContext<'_> {
                     }
                     rb.capture_old_reads(value)?;
                 }
-                ClaimKind::Present { field, keys } => {
-                    let term = Term::Read {
-                        old: true,
-                        name: field.clone(),
-                        getter: None,
-                        keys: keys.clone(),
-                        default: None,
-                    };
-                    rb.capture_old_reads(&term)?;
-                }
-                ClaimKind::Monotone {
-                    field, keys, when, ..
-                } => {
-                    let old_read = Term::Read {
-                        old: true,
-                        name: field.clone(),
-                        getter: None,
-                        keys: keys.clone(),
-                        default: Some(Box::new(Term::Literal("0".into()))),
-                    };
-                    rb.capture_old_reads(&old_read)?;
-                    if let Some(cond) = when {
-                        rb.capture_old_reads(cond)?;
-                    }
-                }
                 ClaimKind::Unchanged { except, .. } => {
                     if let Some(ex) = except {
                         rb.capture_old_reads(ex)?;
@@ -436,52 +411,6 @@ impl BundleContext<'_> {
                         let eq =
                             Term::Binary(BinaryOp::Eq, Box::new(read), Box::new(value.clone()));
                         let sort = rb.eval_term(&eq)?;
-                        if sort != ValSort::Bool {
-                            return None;
-                        }
-                        rb.assert_claim_i32();
-                    }
-                    ClaimKind::Present { field, keys } => {
-                        let ck = read_cache_key(field, keys, None);
-                        let &(_, Some(has), _) = rb.old_reads.get(&ck)? else {
-                            return None;
-                        };
-                        rb.emit(I::LocalGet(has));
-                        rb.assert_i32();
-                    }
-                    ClaimKind::Monotone {
-                        field,
-                        keys,
-                        op,
-                        when,
-                    } => {
-                        rb.begin_checks();
-                        let lhs = Term::Read {
-                            old: false,
-                            name: field.clone(),
-                            getter: None,
-                            keys: keys.clone(),
-                            default: Some(Box::new(Term::Literal("0".into()))),
-                        };
-                        let rhs = Term::Read {
-                            old: true,
-                            name: field.clone(),
-                            getter: None,
-                            keys: keys.clone(),
-                            default: Some(Box::new(Term::Literal("0".into()))),
-                        };
-                        let cmp = Term::Binary(*op, Box::new(lhs), Box::new(rhs));
-                        let full = if let Some(cond) = when {
-                            // cond => cmp  <=>  !cond || cmp
-                            Term::Binary(
-                                BinaryOp::Or,
-                                Box::new(Term::Unary(UnaryOp::Not, Box::new(cond.clone()))),
-                                Box::new(cmp),
-                            )
-                        } else {
-                            cmp
-                        };
-                        let sort = rb.eval_term(&full)?;
                         if sort != ValSort::Bool {
                             return None;
                         }

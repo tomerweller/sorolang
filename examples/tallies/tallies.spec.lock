@@ -8,9 +8,9 @@ guarantees Tallies {
         ensures fits(u32, (old(read_or(totals[user], 0)) + value))
         ensures totals[user] == result
         ensures unchanged_except(totals, user)
-        ensures totals[user] >= old(read_or(totals[user], 0))
-        ensures totals[user] > old(read_or(totals[user], 0)) when value > 0
-        ensures totals[user] == old(read_or(totals[user], 0)) when value == 0
+        ensures read_or(totals[user], 0) >= old(read_or(totals[user], 0))
+        ensures !(value > 0) || (read_or(totals[user], 0) > old(read_or(totals[user], 0)))
+        ensures !(value == 0) || (read_or(totals[user], 0) == old(read_or(totals[user], 0)))
         ensures result == (old(read_or(totals[user], 0)) + value)
         ensures authorized(user)
     }
@@ -31,4 +31,4 @@ requirements { // Evidence collected separately from proofs.
     runtime total: ensures event_count() == 0 // inferred
     runtime total: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:c9367a9d1327884cd3b02a073e804ba73ff29e11bab91fd84e46d915467614d2
+// obligations: sha256:1f4a07152d483b3a7638b5a81791b7fa319d509bedcf19a58d52f8a66a93d530

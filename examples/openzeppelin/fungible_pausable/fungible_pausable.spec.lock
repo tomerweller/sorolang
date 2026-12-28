@@ -52,14 +52,14 @@ guarantees PausableToken {
         partial // Inference did not cover the entire method.
         ensures authorized(from) // Fungible
         ensures amount >= 0 // Fungible
-        ensures total_supply() == old(total_supply()) - amount // Fungible
+        ensures total_supply() == (old(total_supply()) - amount) // Fungible
     }
 
     burn_from(spender: Address, from: Address, amount: i128) {
         partial // Inference did not cover the entire method.
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
-        ensures total_supply() == old(total_supply()) - amount // Fungible
+        ensures total_supply() == (old(total_supply()) - amount) // Fungible
     }
 
     decimals() -> u32 {
@@ -83,7 +83,7 @@ guarantees PausableToken {
         ensures old(paused()) == false // Pausable
         ensures paused() == true // Pausable
         ensures old(present(admin))
-        ensures (caller == old(admin))
+        ensures caller == old(admin)
         ensures !old(read_or(stopped, false))
         ensures stopped == true
         ensures unchanged(token.balances)
@@ -134,7 +134,7 @@ guarantees PausableToken {
         ensures old(paused()) == true // Pausable
         ensures paused() == false // Pausable
         ensures old(present(admin))
-        ensures (caller == old(admin))
+        ensures caller == old(admin)
         ensures old(read_or(stopped, false))
         ensures stopped == false
         ensures unchanged(token.balances)
@@ -188,4 +188,4 @@ requirements { // Evidence collected separately from proofs.
     runtime unpause: ensures single_event_topics('unpaused') // inferred
     runtime unpause: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:078fc06d1783be4a06d8d5b4bff5abd2d4774fc50ba468d6131ea43d20703845
+// obligations: sha256:7b76504436b15c93bf9cef9b045632b1ff271afb4a00de554783e32a5c0f2a58

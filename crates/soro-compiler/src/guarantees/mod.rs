@@ -218,10 +218,6 @@ pub enum ClaimKind {
         keys: Vec<Term>,
         value: Term,
     },
-    Present {
-        field: String,
-        keys: Vec<Term>,
-    },
     Authorized {
         principal: Term,
         optional: bool,
@@ -230,13 +226,6 @@ pub enum ClaimKind {
     Unchanged {
         field: String,
         except: Option<Term>,
-    },
-    Monotone {
-        field: String,
-        keys: Vec<Term>,
-        #[serde(serialize_with = "crate::spec::binary_token")]
-        op: BinaryOp,
-        when: Option<Term>,
     },
     AuthCount(usize),
     EventCount(usize),
@@ -354,6 +343,26 @@ impl Channel {
 }
 
 impl Claim {
+    fn predicate(term: Term, origin: ClaimOrigin, facet: ClaimFacet) -> Self {
+        Self {
+            text: requirement(&term, false),
+            kind: ClaimKind::Predicate(term),
+            origin,
+            facet,
+        }
+    }
+
+    // A write also requires the exact declared wire type on the host.
+    fn store(field: String, keys: Vec<Term>, value: Term, origin: ClaimOrigin) -> Self {
+        let target = lock::storage_path(&field, &keys);
+        Self {
+            text: format!("{target} == {}", requirement(&value, true)),
+            kind: ClaimKind::Store { field, keys, value },
+            origin,
+            facet: ClaimFacet::Whole,
+        }
+    }
+
     pub(crate) fn channel(&self) -> Channel {
         use ClaimKind::*;
         match self.kind {
@@ -366,12 +375,7 @@ impl Claim {
             | ExternalCallsZero
             | Upgrade
             | Allowance(_) => Channel::Runtime,
-            Predicate(_)
-            | Fits { .. }
-            | Store { .. }
-            | Present { .. }
-            | Unchanged { .. }
-            | Monotone { .. } => Channel::Formal,
+            Predicate(_) | Fits { .. } | Store { .. } | Unchanged { .. } => Channel::Formal,
         }
     }
 }
@@ -466,7 +470,7 @@ pub fn extract(ir: &Typed) -> Guarantees {
             if f.name == "__constructor" {
                 return false;
             }
-            if summary.write.as_ref() != Some(field) {
+            if summary.written_field() != Some(field.as_str()) {
                 return true;
             }
             written = true;
@@ -475,16 +479,12 @@ pub fn extract(ir: &Typed) -> Guarantees {
         if !supported || !written {
             continue;
         }
-        let (binders, keys, display) = if storage.indices.is_empty() {
-            (vec![], vec![], format!("read_or({}, 0) >= 0", storage.path))
+        let (binders, keys) = if storage.indices.is_empty() {
+            (vec![], vec![])
         } else {
             (
                 vec![("account".into(), Type::Address)],
                 vec![Term::Param("account".into())],
-                format!(
-                    "forall account: Address => read_or({}[account], 0) >= 0",
-                    storage.path
-                ),
             )
         };
         let term = Term::Binary(
@@ -498,6 +498,10 @@ pub fn extract(ir: &Typed) -> Guarantees {
             }),
             Box::new(Term::Literal("0".into())),
         );
+        let mut display = requirement(&term, false);
+        if !binders.is_empty() {
+            display = format!("forall account: Address => {display}");
+        }
         invariants.push(Invariant {
             binders,
             term,
@@ -510,9 +514,10 @@ pub fn extract(ir: &Typed) -> Guarantees {
     // when the same obligation also follows from the implementation.
     let mut unique: Vec<Invariant> = vec![];
     for inv in invariants {
-        if let Some(prior) = unique.iter_mut().find(|prior| {
-            prior.display == inv.display && prior.term == inv.term && prior.binders == inv.binders
-        }) {
+        if let Some(prior) = unique
+            .iter_mut()
+            .find(|prior| prior.term == inv.term && prior.binders == inv.binders)
+        {
             if inv.origin == ClaimOrigin::Explicit {
                 *prior = inv;
             }
@@ -529,13 +534,7 @@ pub fn extract(ir: &Typed) -> Guarantees {
         let post = ir.spec.methods.get(&f.name);
         if let Some(terms) = post {
             for (origin, term) in terms {
-                let origin = *origin;
-                claims.push(Claim {
-                    text: requirement(term, false),
-                    origin,
-                    kind: ClaimKind::Predicate(term.clone()),
-                    facet: ClaimFacet::Native,
-                });
+                claims.push(Claim::predicate(term.clone(), *origin, ClaimFacet::Native));
             }
         }
         let denial_auth = summary.as_ref().and_then(|_| {
@@ -566,23 +565,15 @@ pub fn extract(ir: &Typed) -> Guarantees {
             } = &claim.kind
             {
                 let term = Term::Authorized(Box::new(principal.clone()), *optional);
-                let text = requirement(&term, false);
-                if !claims.iter().any(|other| other.text == text) {
-                    claims.push(Claim {
-                        text,
-                        origin: claim.origin,
-                        kind: ClaimKind::Predicate(term),
-                        facet: ClaimFacet::Principal,
-                    });
-                }
+                claims.push(Claim::predicate(term, claim.origin, ClaimFacet::Principal));
             }
         }
         let mut unique: Vec<Claim> = vec![];
         for claim in claims {
-            if let Some(prior) = unique
-                .iter_mut()
-                .find(|prior| prior.text == claim.text && prior.kind == claim.kind)
-            {
+            if let Some(prior) = unique.iter_mut().find(|prior| {
+                prior.kind == claim.kind
+                    && (matches!(claim.kind, ClaimKind::Predicate(_)) || prior.facet == claim.facet)
+            }) {
                 if claim.origin == ClaimOrigin::Explicit {
                     *prior = claim;
                 }

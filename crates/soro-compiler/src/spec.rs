@@ -213,17 +213,21 @@ pub(crate) fn binary_token<S: serde::Serializer>(
     s.serialize_str(op.token())
 }
 
-pub(crate) fn uses_result(t: &Term) -> bool {
-    match t {
-        Term::Result => true,
-        Term::If(c, a, b) => uses_result(c) || uses_result(a) || uses_result(b),
-        Term::Present { keys, .. } => keys.iter().any(uses_result),
-        Term::Unary(_, t) | Term::Authorized(t, _) => uses_result(t),
-        Term::Binary(_, a, b) => uses_result(a) || uses_result(b),
-        Term::Read { keys, default, .. } => {
-            keys.iter().any(uses_result) || default.as_deref().is_some_and(uses_result)
-        }
-        _ => false,
+impl Term {
+    pub(crate) fn any(&self, test: &impl Fn(&Term) -> bool) -> bool {
+        test(self)
+            || match self {
+                Self::If(c, a, b) => c.any(test) || a.any(test) || b.any(test),
+                Self::Present { keys, .. } => keys.iter().any(|k| k.any(test)),
+                Self::Unary(_, t) | Self::Authorized(t, _) => t.any(test),
+                Self::Binary(_, a, b) => a.any(test) || b.any(test),
+                Self::Read { keys, default, .. } => {
+                    keys.iter().chain(default.as_deref()).any(|k| k.any(test))
+                }
+                Self::Literal(_) | Self::Param(_) | Self::Result | Self::AddressField { .. } => {
+                    false
+                }
+            }
     }
 }
 

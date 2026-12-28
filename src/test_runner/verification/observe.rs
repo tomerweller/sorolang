@@ -193,7 +193,7 @@ impl Frame<'_> {
     fn test(&self, check: &ClaimKind) -> Result<Option<bool>> {
         let call = self.call;
         Ok(Some(match check {
-            ClaimKind::AuthCount(_) | ClaimKind::ExternalCallsZero | ClaimKind::Monotone { .. } => {
+            ClaimKind::AuthCount(_) | ClaimKind::ExternalCallsZero => {
                 return Ok(None);
             }
             ClaimKind::SingleEventTopics(labels) => {
@@ -303,16 +303,6 @@ impl Frame<'_> {
                         n >= 0.into()
                     }
             }
-            ClaimKind::Present { field, keys } => matches!(
-                self.eval(&Term::Read {
-                    old: true,
-                    name: field.clone(),
-                    getter: None,
-                    keys: keys.clone(),
-                    default: None,
-                })?,
-                Value::Address(Some(_))
-            ),
             ClaimKind::Store {
                 field: name,
                 keys,
