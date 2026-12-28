@@ -252,9 +252,6 @@ impl From<String> for Failure {
 fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
-fn hex_hash(hash: &[u8; 32]) -> String {
-    hash.iter().map(|b| format!("{b:02x}")).collect()
-}
 
 fn property_replay(input: &syntax::SuiteSource, case: &syntax::TestCase, bindings: &str) -> String {
     let mut body = input.text[case.body.clone()].to_owned();
@@ -489,7 +486,7 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
         DeploymentStatus::NotSupplied
     };
     Ok(Artifacts {
-        sha256: hex_hash(&hash),
+        sha256: hex::encode(hash),
         wasm: "validated",
         artifact: if o.artifact.is_some() {
             "byte-identical"
@@ -596,7 +593,7 @@ impl HostRun {
         }
         let reference = if let Some(file) = &o.reference {
             let wasm = read_reference(file)?;
-            self.reference = Reference::Validated(hex_hash(&digest(&wasm)));
+            self.reference = Reference::Validated(hex::encode(digest(&wasm)));
             Some(Program {
                 wasm,
                 schema: p.schema.clone(),
@@ -838,7 +835,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     // A different source may have published this name. Only replace its
     // evidence once the new contract compiles.
     output.clear()?;
-    let suite_hash = hex_hash(&digest(input.text.as_bytes()));
+    let suite_hash = hex::encode(digest(input.text.as_bytes()));
     let mut errors = vec![];
     let audit_lock = Lock::Audit.check(&path.with_extension("audit.lock"), &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);

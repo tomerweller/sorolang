@@ -80,10 +80,6 @@ fn muxed_contract_strkey(bytes: [u8; 32], id: u64) -> String {
     .to_string()
 }
 
-fn hex_bytes(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 fn flip_last_char(s: &str) -> String {
     let mut out = s.to_owned();
     let last = out.pop().unwrap();
@@ -103,8 +99,8 @@ fn test_address_account_and_muxed_address_helpers_roundtrip_and_reject_malformed
     let w = muxed_contract_strkey([0x11; 32], 99);
     let lp = PoolId(Hash([0x33; 32])).to_string();
     let cb = ClaimableBalanceId::ClaimableBalanceIdTypeV0(Hash([0x44; 32])).to_string();
-    let lp_xdr = hex_bytes(
-        &ScVal::Address(ScAddress::LiquidityPool(PoolId(Hash([0x33; 32]))))
+    let lp_xdr = hex::encode(
+        ScVal::Address(ScAddress::LiquidityPool(PoolId(Hash([0x33; 32]))))
             .to_xdr(Limits::none())
             .unwrap(),
     );
@@ -288,10 +284,10 @@ fn contract_side_strkey_builtins_roundtrip_and_trap_on_malformed() {
     let w = muxed_contract_strkey([0x11; 32], 99);
     let bad_g = flip_last_char(&g);
     let lp = PoolId(Hash([0x33; 32])).to_string();
-    let g_hex = hex_bytes(g.as_bytes());
-    let c_hex = hex_bytes(c.as_bytes());
-    let m_hex = hex_bytes(m.as_bytes());
-    let w_hex = hex_bytes(w.as_bytes());
+    let g_hex = hex::encode(&g);
+    let c_hex = hex::encode(&c);
+    let m_hex = hex::encode(&m);
+    let w_hex = hex::encode(&w);
 
     let src = format!(
         r#"contract Strkeys {{
@@ -476,8 +472,8 @@ fn asset_helper_matches_xdr_and_validates_code_and_issuer() {
         asset_code: AssetCode12(*b"LONGASSET123"),
         issuer: issuer12_id,
     });
-    let xdr4 = hex_bytes(&asset4.to_xdr(Limits::none()).unwrap());
-    let xdr12 = hex_bytes(&asset12.to_xdr(Limits::none()).unwrap());
+    let xdr4 = hex::encode(asset4.to_xdr(Limits::none()).unwrap());
+    let xdr12 = hex::encode(asset12.to_xdr(Limits::none()).unwrap());
 
     let src = format!(
         r#"contract C {{ pub fn ok() -> bool {{ return true }} }}

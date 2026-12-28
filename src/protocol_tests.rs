@@ -69,17 +69,10 @@ fn square_root_needs_no_wide_host_arithmetic() {
     assert!(!names.iter().any(|name| name.contains("256")), "{names:?}");
 }
 
-#[test]
-fn tuple_fields_are_validated_once_at_entry() {
-    let wasm = compile(
-        "contract C { pub view fn sum(t: (u32, u32, u32, u32)) -> u32 {
-            return t[0] + t[1] + t[2] + t[3]
-        } }",
-    )
-    .unwrap();
-    let hosts = imports(&wasm);
+fn host_calls(wasm: &[u8]) -> Vec<&'static str> {
+    let hosts = imports(wasm);
     let mut calls = vec![];
-    for payload in Parser::new(0).parse_all(&wasm) {
+    for payload in Parser::new(0).parse_all(wasm) {
         if let Payload::CodeSectionEntry(body) = payload.unwrap() {
             for op in body.get_operators_reader().unwrap() {
                 if let wasmparser::Operator::Call { function_index } = op.unwrap()
@@ -90,9 +83,55 @@ fn tuple_fields_are_validated_once_at_entry() {
             }
         }
     }
+    calls
+}
+
+#[test]
+fn tuple_fields_are_validated_once_at_entry() {
+    let wasm = compile(
+        "contract C { pub view fn sum(t: (u32, u32, u32, u32)) -> u32 {
+            return t[0] + t[1] + t[2] + t[3]
+        } }",
+    )
+    .unwrap();
+    let calls = host_calls(&wasm);
     assert_eq!(calls.iter().filter(|&&n| n == "vec_len").count(), 1);
     // Four validations and four projections.
     assert_eq!(calls.iter().filter(|&&n| n == "vec_get").count(), 8);
+}
+
+#[test]
+fn repeated_bytes_share_static_data_and_host_values() {
+    let wasm = compile(
+        r#"contract Bytes {
+            pub fn pair() -> (Bytes4, Bytes4) { return (hex("aabbccdd"), hex("AABBCCDD")) }
+            pub fn encoded(x: Bytes32, y: Bytes32) -> Bytes {
+                return base64url32(x) ++ base64url32(y)
+            }
+            pub fn twice(p: Bytes64) -> Bytes64 { return g1_neg(g1_neg(p)) }
+        }"#,
+    )
+    .unwrap();
+    let mut bytes = 0;
+    for payload in Parser::new(0).parse_all(&wasm) {
+        if let Payload::DataSection(section) = payload.unwrap() {
+            for segment in section {
+                bytes += segment.unwrap().data.len();
+            }
+        }
+    }
+    // One hex value, one base64 alphabet, one coordinate modulus.
+    assert_eq!(bytes, 4 + 64 + 32);
+    // Only the literal is immutable. Both encoder and both point buffers
+    // have to be read separately.
+    let calls = host_calls(&wasm);
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|&&n| n == "bytes_new_from_linear_memory")
+            .count(),
+        5
+    );
 }
 
 #[test]

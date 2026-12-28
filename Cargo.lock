@@ -1668,6 +1668,7 @@ name = "soro"
 version = "0.0.1"
 dependencies = [
  "ed25519-dalek",
+ "hex",
  "num-bigint",
  "serde",
  "serde_json",
@@ -1685,6 +1686,7 @@ dependencies = [
 name = "soro-compiler"
 version = "0.0.1"
 dependencies = [
+ "hex",
  "serde",
  "serde_json",
  "sha2",
@@ -1697,6 +1699,7 @@ dependencies = [
 name = "soro-conformance"
 version = "0.0.1"
 dependencies = [
+ "hex",
  "serde",
  "serde_json",
  "sha2",

@@ -447,13 +447,7 @@ pub fn build_bundle(
     }
 
     let wasm = assemble(linker, rule_bodies, ctx.rule_data, needs_memory)?;
-    let mut hasher = Sha256::new();
-    hasher.update(release_wasm);
-    let release_sha256 = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let release_sha256 = hex::encode(Sha256::digest(release_wasm));
 
     Ok(Bundle {
         requirements: guarantees

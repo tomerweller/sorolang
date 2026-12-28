@@ -55,13 +55,6 @@ impl Lower<'_> {
         };
         Some([map, key, fallback.0])
     }
-    fn byte_literal(&mut self, data: impl IntoIterator<Item = u8>) {
-        let offset = self.literals.len();
-        self.literals.extend(data);
-        self.seq([val(offset), val(self.literals.len() - offset)]);
-        self.host("bytes_new_from_linear_memory");
-    }
-
     // Most entries of the partial rounds are zero. Materialize those as
     // immediate Vals instead of copying and decoding a dense XDR matrix on
     // every invocation. Keep the canonical table as the only source of data.
@@ -131,7 +124,7 @@ impl Lower<'_> {
         if matches!(op, B::BnRounds4) {
             self.bn_rounds(data);
         } else {
-            self.byte_literal(data.iter().copied());
+            self.byte_literal(op, data);
             self.host("deserialize_from_bytes");
         }
     }
@@ -147,7 +140,7 @@ impl Lower<'_> {
                 let Kind::Bytes(bytes) = &a[0].kind else {
                     unreachable!()
                 };
-                self.byte_literal(bytes.iter().copied());
+                self.byte_literal(op, bytes);
             }
             _ => return Ok(false),
         }
@@ -1099,9 +1092,10 @@ impl Lower<'_> {
     // Read a two-byte big-endian window for every sextet. The sentinel
     // byte supplies the final two zero padding bits, never a trailing '='.
     fn base64url32(&mut self) {
-        let alphabet = self.literals.len();
-        self.literals
-            .extend(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_");
+        let alphabet = self.intern(
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_",
+            Some(B::Base64url32),
+        );
         let input = self.buffer(33);
         let output = self.buffer(43);
         let (i, bit, j) = (self.slot(), self.slot(), self.slot());
@@ -1209,10 +1203,9 @@ impl Lower<'_> {
         } else {
             "1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab"
         };
-        let n = modulus.len() / 2;
-        let p = self.literals.len();
-        self.literals
-            .extend((0..n).map(|i| u8::from_str_radix(&modulus[2 * i..2 * i + 2], 16).unwrap()));
+        let modulus = hex::decode(modulus).unwrap();
+        let n = modulus.len();
+        let p = self.intern(&modulus, Some(B::G1Neg));
         let buf = self.buffer(2 * n);
         let (original, i, diff, any, nonzero) = (
             self.slot(),

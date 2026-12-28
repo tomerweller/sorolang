@@ -16,13 +16,7 @@ pub(super) const SORO_TRANSFER: [i64; 16] = [
 ];
 
 fn xdr(value: &impl WriteXdr) -> String {
-    use std::fmt::Write;
-    let encoded = value.to_xdr(Limits::none()).unwrap();
-    let mut result = String::with_capacity(encoded.len() * 2);
-    for byte in encoded {
-        write!(result, "{byte:02x}").unwrap();
-    }
-    result
+    hex::encode(value.to_xdr(Limits::none()).unwrap())
 }
 
 // Only the authenticated verifier module can vary. This projection is used

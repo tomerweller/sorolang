@@ -823,11 +823,13 @@ impl Test<'_> {
             (helper::account, [U32(n)]) => Ok(ScVal::Address(fixture_account(*n))),
             (helper::muxed_address, [String(s)]) => parse_address_strkey(s, true),
             (helper::muxed_address, [Address(base), U64(id)]) => make_muxed_address(base, *id),
-            (helper::hex, [String(s)]) => Ok(Bytes(
-                hex(&s.to_utf8_string_lossy())?.try_into().map_err(err)?,
-            )),
-            (helper::xdr, [String(s)]) => {
-                ScVal::from_xdr(hex(&s.to_utf8_string_lossy())?, XDR_LIMITS).map_err(err)
+            (helper::hex | helper::xdr, [String(s)]) => {
+                let bytes = hex::decode(s.0.as_slice()).map_err(|_| "invalid hex")?;
+                if name == helper::hex {
+                    Ok(Bytes(bytes.try_into().map_err(err)?))
+                } else {
+                    ScVal::from_xdr(bytes, XDR_LIMITS).map_err(err)
+                }
             }
             (helper::to_xdr, [v]) => Ok(Bytes(
                 v.to_xdr(XDR_LIMITS).map_err(err)?.try_into().map_err(err)?,

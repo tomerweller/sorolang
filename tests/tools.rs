@@ -275,7 +275,7 @@ fn test_helpers_reject_deeply_nested_xdr() {
         nested = ScVal::Vec(Some(items.try_into().unwrap()));
     }
     let bytes = nested.to_xdr(Limits::none()).unwrap();
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex = hex::encode(bytes);
     let source = format!(
         "contract Main {{ init() {{}} }}\ntest \"local\" {{ assert init() == unit; _ = env::xdr(\"{hex}\") }}"
     );

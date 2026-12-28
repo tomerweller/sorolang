@@ -71,8 +71,12 @@ struct Memory {
     buffers: usize,
     /// Start of the literals for this pass.
     literals: usize,
-    /// A host call needs a valid address even without static contents.
-    required: bool,
+}
+
+#[derive(Default)]
+struct Literals {
+    data: Vec<u8>,
+    binaries: Vec<(crate::ir::Op, std::ops::Range<usize>)>,
 }
 
 #[derive(Default)]
@@ -106,7 +110,7 @@ struct Lower<'a> {
     locals: BTreeMap<LocalId, u32>,
     slots: u32,
     ops: Vec<Op>,
-    literals: &'a mut Vec<u8>,
+    literals: &'a mut Literals,
     memory: &'a mut Memory,
     records: &'a BTreeMap<String, usize>,
     record_defs: &'a [(&'a String, &'a Vec<(String, Type)>)],
@@ -1010,7 +1014,7 @@ fn emit_module(
     limit: u64,
 ) -> Result<Emitted> {
     let arithmetic = &plan.arithmetic;
-    let mut literals = vec![0; layout.literals];
+    let mut literals = Literals::default();
     let mut memory = Memory {
         scratch: 0,
         buffers: layout.scratch,
@@ -1136,9 +1140,6 @@ fn emit_module(
         }
         bodies.push(lower.finish(arity));
     }
-    // A helper pass can add literals after every address is assigned.
-    let data = literals.split_off(layout.literals);
-    let memory_bytes = layout.literals + data.len();
     memory.buffers -= layout.scratch;
     memory.literals = memory.scratch + memory.buffers.next_multiple_of(8);
     if (memory.scratch, memory.literals) != (layout.scratch, layout.literals) {
@@ -1175,19 +1176,18 @@ fn emit_module(
     };
     program.simplify(arithmetic);
     let hosts = program.hosts();
-    let has_data = !data.is_empty();
+    let has_data = !literals.data.is_empty();
+    let memory_bytes = layout.literals + literals.data.len();
     let arena = !c.local_records.is_empty() || arithmetic.buffered;
     // The host resolves the memory even for an empty range.
-    memory.required |= arena
-        || has_data
-        || memory.literals > 0
-        || hosts.iter().any(|n| n.ends_with("linear_memory"));
+    let needs_memory =
+        arena || memory_bytes > 0 || hosts.iter().any(|n| n.ends_with("linear_memory"));
     // What the host charges for every invocation, whatever it runs, and an
     // estimate of about 1,000 for each host call an average export makes.
     let linker = usize::from(c.sdk_linker);
-    let exported = program.exports.len() + linker + usize::from(memory.required);
+    let exported = program.exports.len() + linker + usize::from(needs_memory);
     let mut fixed = 6_476 * hosts.len() + 2_321 * exported;
-    if memory.required {
+    if needs_memory {
         fixed += 8_626 + 180 * usize::from(has_data);
     }
     let cost = |calls: u64, bodies: usize| {
@@ -1272,7 +1272,7 @@ fn emit_module(
         code.function(Function::new([]).instruction(&I::End));
     }
     module.section(&types).section(&imports).section(&functions);
-    if memory.required {
+    if needs_memory {
         let mut section = MemorySection::new();
         section.memory(MemoryType {
             minimum: memory_bytes.div_ceil(WASM_PAGE_BYTES).max(1) as u64,
@@ -1299,7 +1299,7 @@ fn emit_module(
     module.section(&exports).section(&code);
     if has_data {
         let start = ConstExpr::i32_const(layout.literals as i32);
-        module.section(DataSection::new().active(0, &start, data));
+        module.section(DataSection::new().active(0, &start, literals.data));
     }
     module.section(&CustomSection {
         name: meta::ENV_META_V0_SECTION_NAME.into(),

@@ -107,30 +107,42 @@ impl Lower<'_> {
             _ => unreachable!("non-aggregate conversion: {kind:?}"),
         }
     }
-    // Static bytes, shared with any earlier literal that contains them.
-    pub(super) fn intern(&mut self, data: &[u8]) -> usize {
+    // Pack short names and keys into any earlier substring. For potentially
+    // large binary values and lookup tables, compare only complete objects.
+    pub(super) fn intern(&mut self, data: &[u8], format: Option<crate::ir::Op>) -> usize {
         if data.is_empty() {
             return 0;
         }
-        let start = self.memory.literals;
-        self.literals[start..]
-            .windows(data.len())
-            .position(|v| v == data)
-            .map(|i| start + i)
-            .unwrap_or_else(|| {
-                self.literals.extend_from_slice(data);
-                self.literals.len() - data.len()
+        let Literals {
+            data: pool,
+            binaries,
+        } = self.literals;
+        let found = if let Some(op) = format {
+            binaries.iter().find_map(|(kind, range)| {
+                (*kind == op && &pool[range.clone()] == data).then_some(range.start)
             })
+        } else {
+            pool.windows(data.len()).position(|v| v == data)
+        };
+        let offset = found.unwrap_or_else(|| {
+            let offset = pool.len();
+            pool.extend_from_slice(data);
+            if let Some(op) = format {
+                binaries.push((op, offset..pool.len()));
+            }
+            offset
+        });
+        self.memory.literals + offset
     }
     // The host reads map keys as (address, length) pairs in symbol order.
     fn key_table(&mut self, sorted: &[&(String, Type)]) -> I<'static> {
         let mut table = Vec::new();
         for (name, _) in sorted {
-            let offset = self.intern(name.as_bytes());
+            let offset = self.intern(name.as_bytes(), None);
             table.extend_from_slice(&(offset as u32).to_le_bytes());
             table.extend_from_slice(&(name.len() as u32).to_le_bytes());
         }
-        builtins::val(self.intern(&table))
+        builtins::val(self.intern(&table, None))
     }
     /// Build a host vector from values pushed by `item`, evaluated in order.
     pub(super) fn vector(
@@ -646,26 +658,26 @@ impl Lower<'_> {
             self.push(I::I32Const(0));
             self.expr(arg)?;
             self.word(0, true);
-            self.literal_args(text);
-            self.seq([builtins::val(0), builtins::val(1)]);
-        } else {
-            self.literal_args(text);
-            self.seq([I::I64Const(4), I::I64Const(4)]);
         }
+        self.literal_args(text.as_bytes(), None);
+        self.seq([
+            builtins::val(0),
+            builtins::val(usize::from(value.is_some())),
+        ]);
         self.host("log_from_linear_memory");
         Ok(())
     }
     pub(super) fn literal(&mut self, text: &str, host: &'static str) {
-        self.literal_args(text);
+        self.literal_args(text.as_bytes(), None);
         self.host(host)
     }
-    fn literal_args(&mut self, text: &str) {
-        // Even an empty buffer needs an address inside linear memory.
-        self.memory.required |= text.is_empty();
-        let offset = self.intern(text.as_bytes());
-        for n in [offset, text.len()] {
-            self.push(I::I64Const(((n as i64) << 32) | 4))
-        }
+    pub(super) fn byte_literal(&mut self, op: crate::ir::Op, data: &[u8]) {
+        self.literal_args(data, Some(op));
+        self.host("bytes_new_from_linear_memory");
+    }
+    fn literal_args(&mut self, data: &[u8], format: Option<crate::ir::Op>) {
+        let offset = self.intern(data, format);
+        self.seq([builtins::val(offset), builtins::val(data.len())]);
     }
     /// Leave nonzero unless a Val's tag is `a` or `b`. Every valid tag is
     /// below 79. A type's immediate and object tags differ by d, and

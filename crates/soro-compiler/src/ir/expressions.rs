@@ -569,16 +569,9 @@ impl Checker<'_> {
                     },
                 ] = a =>
             {
-                if digits.is_empty()
-                    || !digits.len().is_multiple_of(2)
-                    || !digits.bytes().all(|b| b.is_ascii_hexdigit())
-                {
+                let Some(bytes) = hex::decode(digits).ok().filter(|v| !v.is_empty()) else {
                     return Err((at, "expected complete hexadecimal bytes".into()));
-                }
-                let bytes: Vec<_> = (0..digits.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
-                    .collect();
+                };
                 let ty = Type::Fixed(bytes.len() as u32);
                 args.push(Expr::new(*arg_at, Kind::Bytes(bytes), ty.clone(), vec![]));
                 ty

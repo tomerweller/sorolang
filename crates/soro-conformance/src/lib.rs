@@ -1,12 +1,14 @@
 //! Run production entry points on isolated hosts with the same native
 //! test setup. Fixture profiles have no corresponding upstream artifact.
 #[cfg(test)]
+use hex::decode as hex;
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 #[cfg(test)]
 use soro::harness::{
     Call, CallMode, Code, Entries, Entry, Inputs, Nested, Program, RawLedger, Storage, Stored,
     Test, XDR_LIMITS, address, callback_resources, compile_contract, contract, default_contract_id,
-    default_deployer, default_preimage, err, format_scval, format_scvals, frame_identity, hex,
+    default_deployer, default_preimage, err, format_scval, format_scvals, frame_identity,
     instance_key, invocation_costs as costs, nested, nested_observed, object, read_suite, snapshot,
     symbol, values, vector, xdr,
 };

@@ -102,15 +102,6 @@ fn read_dependency(path: &Path) -> Result<String> {
     }
     String::from_utf8(bytes).map_err(|e| e.to_string())
 }
-pub fn hex(text: &str) -> Result<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("invalid hex".into());
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(err))
-        .collect()
-}
 fn reserved_var(name: &str) -> bool {
     matches!(
         name,

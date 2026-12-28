@@ -11,7 +11,7 @@ pub use super::trace::{Call, Code, Snapshot, Storage, snapshot};
 pub use super::{
     CallMode, InvocationTracker, Program, Test, XDR_LIMITS, address, compile_contract, contract,
     default_contract_id, default_deployer, default_preimage, err, format_scval, format_scvals,
-    fresh, hex, instance_key, object, read_suite, symbol, values, vector,
+    fresh, instance_key, object, read_suite, symbol, values, vector,
 };
 
 // Optional evidence at the same two snapshot boundaries as the paired meter.

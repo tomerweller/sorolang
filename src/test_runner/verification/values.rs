@@ -268,11 +268,7 @@ fn sample(
 fn xdr_literal(v: &ScVal) -> String {
     format!(
         "env::xdr(\"{}\")",
-        v.to_xdr(Limits::none())
-            .unwrap()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
+        hex::encode(v.to_xdr(Limits::none()).unwrap())
     )
 }
 
