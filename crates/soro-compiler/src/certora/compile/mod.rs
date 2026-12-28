@@ -521,7 +521,7 @@ pub fn presence_probe(field: &str, indices: &[&str]) -> Vec<u8> {
     let mut types = TypeSection::new();
     let mut imports = ImportSection::new();
     let mut import = |name| {
-        let (module, field, arity) = crate::abi::import(name);
+        let (module, field, arity) = crate::abi::import(name).unwrap();
         let id = types.len();
         types.ty().function(vec![I64; arity], [I64]);
         imports.import(module, field, EntityType::Function(id));

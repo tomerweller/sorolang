@@ -308,13 +308,14 @@ impl<'a> Linker<'a> {
     }
 
     pub(super) fn host(&mut self, host: &str) -> Result<u32, String> {
-        let (module, name, arity) = crate::abi::import(host);
+        let (module, name, arity) =
+            crate::abi::import(host).ok_or_else(|| format!("unavailable host function {host}"))?;
         self.resolve(module, name, &vec![ValType::I64; arity], &[ValType::I64])
     }
 
     pub(super) fn has_host(&self, host: &str) -> bool {
-        let (module, name, _) = crate::abi::import(host);
-        self.indices.contains_key(&(module, name))
+        crate::abi::import(host)
+            .is_some_and(|(module, name, _)| self.indices.contains_key(&(module, name)))
     }
 
     pub(super) fn defined(&self, ordinal: u32) -> u32 {
@@ -345,7 +346,7 @@ fn check_host_signature(
     results: &[ValType],
 ) -> Result<(), String> {
     if let Some(host) = crate::abi::host_name(module, name)
-        && (params.len() != crate::abi::import(host).2
+        && (params.len() != crate::abi::arity(host)
             || params.iter().any(|ty| *ty != ValType::I64)
             || results != [ValType::I64])
     {
@@ -1064,7 +1065,7 @@ mod tests {
 
     #[test]
     fn checks_host_abi_on_first_registration() {
-        let (module, name, arity) = crate::abi::import("has_contract_data");
+        let (module, name, arity) = crate::abi::import("has_contract_data").unwrap();
         let mut types = TypeSection::new();
         types
             .ty()

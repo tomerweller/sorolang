@@ -383,7 +383,7 @@ pub(super) fn stack_types(op: &I<'_>) -> Option<StackTypes> {
         I::I64Const(_) | I::LocalGet(_) => (&[], Some(I64)),
         I::I32Const(_) => (&[], Some(I32)),
         I::LocalSet(_) => (&[I64], None),
-        I::LocalTee(_) | I::I64Clz | I::I64Extend8S => (&[I64], Some(I64)),
+        I::LocalTee(_) | I::I64Clz => (&[I64], Some(I64)),
         I::I64Eqz | I::I32WrapI64 => (&[I64], Some(I32)),
         I::I32Eqz => (&[I32], Some(I32)),
         I::I64ExtendI32S | I::I64ExtendI32U | I::I64Load(_) => (&[I32], Some(I64)),

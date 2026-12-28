@@ -75,7 +75,7 @@ fn rewrite(body: &mut Body, helpers: &[Option<usize>], literals: usize) {
     let mut operands: Vec<(usize, Rc<Term>)> = vec![];
     for (i, op) in ops.iter().enumerate() {
         let arity = match op {
-            Op::Host(n) if PURE.contains(n) => Some(crate::abi::import(n).2),
+            Op::Host(n) if PURE.contains(n) => Some(crate::abi::arity(n)),
             Op::LocalCall(t) => helpers[*t as usize],
             _ => None,
         };

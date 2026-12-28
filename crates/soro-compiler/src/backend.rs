@@ -1268,21 +1268,20 @@ fn emit_module(
     for body in &program.bodies {
         for op in &body.ops {
             if let Op::Host(n) = op {
-                if !crate::abi::available(n) {
-                    return Err((
-                        0,
-                        format!(
-                            "host function {n} unavailable on protocol {}",
-                            crate::PROTOCOL
-                        ),
-                    ));
-                }
                 let index = ids.len() as u32;
-                ids.entry(*n).or_insert_with(|| {
-                    let (module, name, arity) = crate::abi::import(n);
+                if let std::collections::btree_map::Entry::Vacant(entry) = ids.entry(*n) {
+                    let (module, name, arity) = crate::abi::import(n).ok_or_else(|| {
+                        (
+                            0,
+                            format!(
+                                "host function {n} unavailable on protocol {}",
+                                crate::PROTOCOL
+                            ),
+                        )
+                    })?;
                     imports.import(module, name, EntityType::Function(signature(arity)));
-                    index
-                });
+                    entry.insert(index);
+                }
             }
         }
     }
@@ -1298,34 +1297,14 @@ fn emit_module(
         } else {
             Function::new([(slots, I64)])
         };
-        // Fold adjacent stack operations after lowering, so projection caching
-        // can still recognize local.get even immediately after a binding.
-        let mut instructions = ops
-            .into_iter()
-            .map(|op| match op {
+        for op in ops {
+            body.instruction(&match op {
                 Op::Wasm(i) => i,
                 Op::LocalCall(i) => I::Call(base + i),
                 Op::Host(n) => I::Call(ids[n]),
                 Op::ArithDomain { .. } | Op::Convert(_) | Op::Place(..) | Op::Exit(_) => {
                     unreachable!("resolved by optimization")
                 }
-            })
-            .peekable();
-        while let Some(i) = instructions.next() {
-            body.instruction(&match (i, instructions.peek()) {
-                (I::LocalSet(a), Some(I::LocalGet(b))) if a == *b => {
-                    instructions.next();
-                    I::LocalTee(a)
-                }
-                (I::I64ExtendI32U, Some(I::I32WrapI64)) => {
-                    instructions.next();
-                    continue;
-                }
-                (I::I64ExtendI32U, Some(I::I64Eqz)) => {
-                    instructions.next();
-                    I::I32Eqz
-                }
-                (i, _) => i,
             });
         }
         code.function(&body);
