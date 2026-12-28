@@ -272,6 +272,9 @@ pub enum ClaimKind {
 pub enum ClaimFacet {
     Whole,
     Native,
+    // A mathematical consequence of an increment, even when the same
+    // comparison is evaluated separately in the method.
+    Growth,
     BeforeUpgrade,
 }
 

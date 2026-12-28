@@ -560,13 +560,18 @@ const WORD_COMPARISONS: &str = r#"contract Words {
     fn above(x: i64, y: i64) -> bool { return x > y }
     pub fn ordered(x: i64, y: i64) -> bool { return above(x, y) }
     pub fn increment() { write n = (read n ?? 0) + 1 }
+    pub fn bump(x: u64) -> bool {
+        let positive = x > 0
+        write n = (read n ?? 0) + x
+        return positive
+    }
     spec { cap(x) { ensures x >= 0 } }
 }"#;
 
 #[test]
 fn only_inferred_contract_comparisons_of_words_use_the_host() {
     let bundle = soro::emit_certora(WORD_COMPARISONS).unwrap();
-    for method in ["cap", "eq", "ordered"] {
+    for method in ["cap", "eq", "ordered", "bump"] {
         assert!(bundle.requirements().iter().any(|r| r.id.method == method
             && r.channel.label() == "runtime"
             && r.reason.is_some_and(|s| s.contains("object comparisons"))));
@@ -580,6 +585,8 @@ fn only_inferred_contract_comparisons_of_words_use_the_host() {
     };
     assert!(formal("cap", "x >= 0"));
     assert!(formal("increment", ">= old("));
+    assert!(formal("bump", "!(x > 0) ||"));
+    assert!(!formal("bump", "result == (x > 0)"));
 
     let only =
         soro::emit_certora("contract C { pub fn f(x: u64) { check x <= 10 else trap } }").unwrap();
@@ -596,7 +603,7 @@ fn word_comparison_limits_preserve_independent_proofs_and_authored_goals() {
     let prove =
         |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     let report = prove(WORD_COMPARISONS).unwrap();
-    for method in ["cap", "increment"] {
+    for method in ["cap", "increment", "bump"] {
         assert!(report.checked_claims.iter().any(|c| c.method == method));
     }
     let err = prove(&WORD_COMPARISONS.replace("ensures x >= 0", "ensures x <= 10")).unwrap_err();

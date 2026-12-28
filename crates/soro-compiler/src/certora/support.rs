@@ -1,7 +1,7 @@
 //! Decide which source obligations the symbolic model can represent.
 use super::compile::{RuleBuilder, literal, param_wasm_type, val_sort};
 use crate::{
-    guarantees::{Claim, ClaimKind, ClaimOrigin},
+    guarantees::{Claim, ClaimFacet, ClaimKind, ClaimOrigin},
     ir::{Contract, Func, Type},
     spec::{RuleValue, Scenario, Term},
     syntax::{BinaryOp, RuleGoal, RuleStep, Storage, StorageClass, StorageKey, UnaryOp},
@@ -136,7 +136,7 @@ pub(crate) fn method_support(
         }
         // Only an inferred restatement of a host comparison needs this
         // fallback. Keep explicit goals and arithmetic growth rules formal.
-        if claim.origin == ClaimOrigin::Inferred {
+        if claim.origin == ClaimOrigin::Inferred && claim.facet == ClaimFacet::Whole {
             for (expr, ty) in comparisons {
                 let reason = match (ty, expr) {
                     (Type::I64 | Type::U64, _) => {

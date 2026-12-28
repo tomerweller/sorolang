@@ -351,9 +351,11 @@ pub(super) fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
             summary.claims[i] = Claim::store(field.clone(), keys.clone(), Term::Result);
         }
         summary.monotone = !growth.is_empty();
-        for term in growth {
-            summary.predicate(term);
-        }
+        summary.claims.extend(
+            growth
+                .into_iter()
+                .map(|term| Claim::predicate(term, ClaimOrigin::Inferred, ClaimFacet::Growth)),
+        );
     }
     if f.output != Type::Void {
         summary.predicate(binary(BinaryOp::Eq, Term::Result, result));
