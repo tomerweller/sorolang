@@ -559,7 +559,7 @@ fn seeded_history_reuses_a_prefix_and_replays_the_minimized_failure() {
     let generate = || {
         let mut evidence = Evidence {
             hash: digest(&suite.program.wasm),
-            seed: 42,
+            seed: 50502,
             cases: 8,
             ..Default::default()
         };

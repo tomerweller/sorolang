@@ -1560,6 +1560,56 @@ fn dependencies_reject_fixtures_in_the_contract_file() {
 }
 
 #[test]
+fn foreign_deployments_replace_observations_without_claiming_root_coverage() {
+    let project = Project::new(
+        "dependency-observations",
+        r#"contract Example {
+            event Started('start') { who: Address }
+            pub fn start(who: Address) { auth who; emit Started(who) }
+        }
+        test "child constructors" {
+            let who = account(1)
+            let hash = wasm_hash("child.soro")
+            mock auth
+            start(who)
+            assert auths == [who authorizes self.start(who)]
+            assert events == [Started(who)]
+            deploy(address(2), "child.soro", 0)
+            assert events == []
+            assert auths == []
+            assert observed('deployment') && observed('success')
+            let code = observed('code')
+            assert code[0][0] == unit && code[1][0] == hash
+            deploy(address(3), "child.soro", 7)
+            assert events == [[address(3), ['child'], ['n': 7]]]
+            // The host wraps constructor rejection as Context/InvalidAction.
+            assert fails(deploy(address(4), "child.soro", 8)) == xdr("000000020000000200000006")
+            assert observed('deployment') && !observed('success')
+            assert observed('before') == observed('storage')
+            assert events == [] && auths == []
+        }"#,
+    );
+    fs::write(
+        project.0.join("child.soro"),
+        "contract Child {
+            errors { Denied = 1 }
+            event Created('child') { n: u32 }
+            init(n: u32) {
+                if n > 0 { emit Created(n) }
+                check n < 8 else Denied
+            }
+        }",
+    )
+    .unwrap();
+    assert_eq!(
+        soro::run_test_file(&project.0.join("main.soro")).unwrap(),
+        1
+    );
+    let report = project.check(&["--cases", "1"], true);
+    assert_eq!(report["runs"]["foreign_calls_skipped"], 3);
+}
+
+#[test]
 fn dependency_constructors_enforce_mocks_at_the_deploy_expression() {
     let project = Project::new("constructor-mock", ID);
     let path = project.0.join("main.soro");

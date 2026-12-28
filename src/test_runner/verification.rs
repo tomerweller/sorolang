@@ -191,11 +191,9 @@ pub(super) struct Evidence {
 }
 impl Evidence {
     fn local(&self, call: &trace::Call) -> bool {
-        call.deployment
-            || call
-                .implementation
-                .as_ref()
-                .is_some_and(|h| h.0 == self.hash)
+        call.implementation
+            .as_ref()
+            .is_some_and(|h| h.0 == self.hash)
     }
 
     fn hit(&mut self, id: ClaimId) {

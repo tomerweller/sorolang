@@ -14,7 +14,7 @@ impl Seed {
         Self {
             row,
             adversarial: false,
-            path: format!("soro-v2:{seed}:{row}/{domain}"),
+            path: format!("soro-v3:{seed}:{row}/{domain}"),
         }
     }
 
@@ -155,7 +155,9 @@ fn sample(
             3 => min,
             4 => max - 1,
             5 if signed => (-1).into(),
-            _ if bytes[0].is_multiple_of(2) => (bytes[1] % 16).into(),
+            // All 32 bytes supply a 256-bit sample. Draw the choice on its
+            // own path so full-width values can have any leading byte.
+            _ if seed.child("small", 0).bits()[0].is_multiple_of(2) => (bytes[1] % 16).into(),
             _ if signed => BigInt::from_signed_bytes_be(&bytes[..width / 8]),
             _ => BigInt::from_bytes_be(num_bigint::Sign::Plus, &bytes[..width / 8]),
         };
@@ -341,6 +343,33 @@ fn literal_inner(v: &ScVal, depth: usize, budget: &mut usize) -> String {
 pub(super) fn literal(v: &ScVal) -> String {
     let mut budget = 64;
     literal_inner(v, 6, &mut budget)
+}
+
+#[test]
+fn full_width_integers_can_start_with_zero_even_at_256_bits() {
+    let c = syntax::parse("contract Example { pub fn noop() {} }", Path::new("."))
+        .and_then(crate::ir::check)
+        .unwrap()
+        .contract;
+    for ty in [Type::U32, Type::I32, Type::U256, Type::I256] {
+        let params = [("n".into(), ty.clone())];
+        let mut leading = std::collections::BTreeSet::new();
+        let mut small = 0;
+        for row in BOUNDARIES..1024 {
+            let seed = Seed::new(42, row, "property");
+            let args = seed.args(&c, &params).unwrap();
+            assert_eq!(args, seed.args(&c, &params).unwrap());
+            let xdr = args[0].to_xdr(Limits::none()).unwrap();
+            let n = BigInt::from_bytes_be(num_bigint::Sign::Plus, &xdr[4..]);
+            if n < 16.into() {
+                small += 1;
+            } else {
+                leading.insert(xdr[4]);
+            }
+        }
+        assert!((400..600).contains(&small), "{ty}: {small} small samples");
+        assert!(leading.contains(&0) && leading.len() > 128, "{ty}");
+    }
 }
 
 #[test]

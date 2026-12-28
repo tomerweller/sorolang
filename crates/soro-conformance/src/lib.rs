@@ -244,16 +244,19 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     // the Soro root, snapshot reports both the normalized root role (None) and the
     // dependency role (Some(root_hash)) with matching TTLs.
     let mut t_shared = Test::new(&p.wasm, &p.schema, &dir).unwrap();
+    t_shared.paired_meter = true;
     let child_id = contract([5; 32]);
     let child = t_shared.dependency("child.soro").unwrap();
     t_shared
         .deploy_dependency(&child_id, &child, &[], CallMode::Normal)
         .unwrap();
+    assert!(t_shared.calls.is_empty());
     let shared_id = t_shared.current.clone();
     t_shared
         .invoke(&shared_id, None, &[], CallMode::Normal)
         .unwrap();
     let root_hash = Hash(Sha256::digest(&p.wasm).into());
+    assert!(t_shared.calls[0].code.contains_key(&None));
     assert_eq!(
         t_shared.calls[0].code.get(&None),
         t_shared.calls[0].code.get(&Some(root_hash.clone()))

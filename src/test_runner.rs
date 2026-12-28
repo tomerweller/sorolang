@@ -437,6 +437,12 @@ pub enum CallMode {
     Try,
 }
 
+enum Invocation<'a> {
+    Method(&'a str),
+    Deploy,
+    Dependency(&'a [u8]),
+}
+
 #[derive(PartialEq)]
 enum ExpectationFailure {
     Assertion,
@@ -612,7 +618,7 @@ impl<'a> Test<'a> {
         id: &ContractId,
         code: Hash,
         args: &[ScVal],
-        #[cfg(feature = "meter-harness")] inputs: Option<&mut harness::Inputs>,
+        #[cfg(feature = "meter-harness")] inputs: &mut harness::Inputs,
     ) -> Result<std::result::Result<(), HostError>> {
         let h = &self.h;
         if *id == default_contract_id(h)? {
@@ -631,9 +637,7 @@ impl<'a> Test<'a> {
                 .map_err(err)?;
             #[cfg(feature = "meter-harness")]
             let pending = {
-                if let Some(inputs) = inputs {
-                    inputs.source_deployment();
-                }
+                inputs.source_deployment();
                 self.tracker.entries.take()
             };
             let upload = h.get_detailed_last_invocation_resources();
@@ -746,17 +750,7 @@ impl<'a> Test<'a> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
-        let code = self.upload(wasm)?;
-        let result = self.install(
-            id,
-            code,
-            args,
-            #[cfg(feature = "meter-harness")]
-            None,
-        )?;
-        #[cfg(feature = "meter-harness")]
-        self.check_observation_budget("deploy", result.as_ref().err())?;
-        self.finish_invocation("deploy", result.map(|_| Val::VOID.into()), mode)
+        self.execute(id, Invocation::Dependency(wasm), args, mode)
     }
     #[cfg(feature = "meter-harness")]
     pub fn check_observation_budget(
@@ -790,15 +784,30 @@ impl<'a> Test<'a> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
+        let action = method.map_or(Invocation::Deploy, Invocation::Method);
+        self.execute(id, action, args, mode)
+    }
+
+    fn execute(
+        &mut self,
+        id: &ContractId,
+        action: Invocation,
+        args: &[ScVal],
+        mode: CallMode,
+    ) -> Result<ScVal> {
         // Only deployment requests install instances. A symbol supplied by
         // the test must pass the host's reserved-name checks.
-        let deployment = method.is_none();
-        let name = method.unwrap_or("__constructor");
         // Upload is setup, outside the constructor's rollback boundary.
-        let uploaded = deployment.then(|| self.upload(self.wasm)).transpose()?;
-        if let Some(hash) = &uploaded {
-            self.root_hash = Some(hash.clone());
-        }
+        let (name, deployed_code) = match action {
+            Invocation::Method(name) => (name, None),
+            Invocation::Deploy => {
+                let code = self.upload(self.wasm)?;
+                self.root_hash = Some(code.clone());
+                ("__constructor", Some(code))
+            }
+            Invocation::Dependency(wasm) => ("__constructor", Some(self.upload(wasm)?)),
+        };
+        let deployment = deployed_code.is_some();
         #[cfg(feature = "meter-harness")]
         if self.paired_children.is_some() {
             // Keep every physical code key until the full role table is known.
@@ -814,7 +823,8 @@ impl<'a> Test<'a> {
             observed
         };
         let observed = observed.clone();
-        let before = if !self.paired_meter || observed == self.current {
+        let selected = observed == self.current && !matches!(action, Invocation::Dependency(_));
+        let before = if !self.paired_meter || selected {
             Some(trace::snapshot(
                 &self.h,
                 &observed,
@@ -828,27 +838,24 @@ impl<'a> Test<'a> {
         self.tracker.finished.set(false);
         #[cfg(feature = "meter-harness")]
         let mut inputs = harness::Inputs::capture(self, id, args);
-        let (deployed_code, result) = if let Some(code) = uploaded {
-            let res = self
-                .install(
-                    id,
-                    code.clone(),
-                    args,
-                    #[cfg(feature = "meter-harness")]
-                    Some(&mut inputs),
-                )?
-                .map(|_| Val::VOID.into());
-            (Some(code), res)
+        let result = if let Some(code) = &deployed_code {
+            self.install(
+                id,
+                code.clone(),
+                args,
+                #[cfg(feature = "meter-harness")]
+                &mut inputs,
+            )?
+            .map(|_| Val::VOID.into())
         } else {
             let h = &self.h;
             let target = object(h, id)?;
             let args = values(h, args)?;
-            let res = if name == "__check_auth" {
+            if name == "__check_auth" {
                 h.call_account_contract_check_auth(target, args)
             } else {
                 h.call(target, Symbol::try_from_val(h, &name).map_err(err)?, args)
-            };
-            (None, res)
+            }
         };
         let h = &self.h;
         if !deployment {
@@ -908,11 +915,6 @@ impl<'a> Test<'a> {
                 #[cfg(feature = "meter-harness")]
                 self.raw.as_mut().map(|r| &mut r.after),
             )?;
-            let initial = if deployment {
-                deployed_code.as_ref()
-            } else {
-                prior.implementation.as_ref()
-            };
             if result.is_err()
                 && (prior.storage != after.storage
                     || prior.implementation != after.implementation
@@ -920,6 +922,7 @@ impl<'a> Test<'a> {
             {
                 return Err(format!("{name}: failed invocation changed storage"));
             }
+            let implementation = deployed_code.or(prior.implementation);
             self.calls.push(trace::Call {
                 #[cfg(feature = "meter-harness")]
                 expectation: (
@@ -957,16 +960,12 @@ impl<'a> Test<'a> {
                 code: after.code,
                 ledger: h.get_ledger_sequence().map_err(err)?.into(),
                 memory: self.resources.as_ref().map_or(0, |r| r.mem_bytes),
-                upgrade: if result.is_ok() && initial != after.implementation.as_ref() {
+                upgrade: if result.is_ok() && implementation != after.implementation {
                     Some(after.implementation.ok_or("missing upgraded code")?)
                 } else {
                     None
                 },
-                implementation: if deployment {
-                    deployed_code
-                } else {
-                    prior.implementation
-                },
+                implementation,
                 name: name.to_owned(),
                 args: args.to_vec(),
                 events: self.events.clone(),

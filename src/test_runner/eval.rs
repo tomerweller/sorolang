@@ -1179,25 +1179,9 @@ impl Test<'_> {
         rest: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
+        let source = path.to_utf8_string_lossy();
         #[cfg(feature = "meter-harness")]
-        if let Some(children) = self.paired_children {
-            let source = path.to_utf8_string_lossy();
-            let primary = self.wasm;
-            if source != "self" {
-                self.wasm = children
-                    .get(source.as_str())
-                    .copied()
-                    .ok_or_else(|| format!("unbound deployment {source}"))?;
-            }
-            let result = self.invoke(id, None, rest, mode);
-            self.wasm = primary;
-            if id == &self.current {
-                self.deployed = self.has_instance(id)?;
-            }
-            return result;
-        }
-        #[cfg(feature = "meter-harness")]
-        if self.paired_deployment == Some(path.to_utf8_string_lossy().as_str()) {
+        if self.paired_deployment == Some(source.as_str()) {
             if id != &self.current {
                 return Err("package deployment is not the selected target".into());
             }
@@ -1205,15 +1189,14 @@ impl Test<'_> {
             self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
             return Ok(result);
         }
-        let wasm = if path.to_utf8_string_lossy() == "self" {
-            self.wasm.to_vec()
-        } else {
-            self.dependency(&path.to_utf8_string_lossy())?
-        };
+        let dependency = (source != "self")
+            .then(|| self.dependency(&source))
+            .transpose()?;
+        let wasm = dependency.as_deref().unwrap_or(self.wasm);
         let result = if !self.paired_meter && wasm == self.wasm {
             self.invoke(id, None, rest, mode)?
         } else {
-            self.deploy_dependency(id, &wasm, rest, mode)?
+            self.deploy_dependency(id, wasm, rest, mode)?
         };
         if *id == self.current {
             self.deployed = mode == CallMode::Normal || self.has_instance(id)?;

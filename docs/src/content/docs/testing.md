@@ -43,7 +43,7 @@ In quick mode, increasing `--cases` can add property attempts, but automatic exp
 
 Boundary cases deliberately repeat values across arguments. For example, the first five `u32` attempts use zero, one, the maximum, zero again and the maximum minus one. Later attempts mix small and full-width values. The first six attempts cycle through enum and union variants in declaration order. Later attempts sample with replacement, so a run can miss variants beyond the sixth. To vary tags, symbols and optional presence independently in quick mode, increase the property budget, for example with `--cases 32`.
 
-The `soro-v2` generator uses the seed, case number and position of each value to sample it. A record field in the first argument and the second argument have separate paths, as do a map entry's key and value. Samples can still coincide. Use the same Soro version when reproducing a run from its seed: earlier versions used a different stream.
+The `soro-v3` generator uses the seed, case number and position of each value to sample it. A record field in the first argument and the second argument have separate paths, as do a map entry's key and value. After the boundary cases, the generator chooses between small and full-width integers independently of the sampled bits. Use the same Soro version when reproducing a run from its seed: earlier versions used a different stream.
 
 ## Start with an example
 
@@ -109,7 +109,7 @@ test "positive additions accumulate" (a: u32, b: u32) {
 
 The register's [native `spec` block](/language/syntax/#native-specifications) applies to both tests. Try changing `+ n` in the **specification** to `+ n + 1`. The contract still builds and the explicit assertions still match, but `soro test` fails on the first successful addition. Restore the condition before continuing.
 
-After a test completes without being discarded, `soro test` checks recorded calls against storage snapshots, results and authorization requests. It checks applicable `ensures` clauses and invariants on successes, including invariants after successful construction. It also checks supported standard and inferred observations. A call running a different implementation after an upgrade doesn't count as evidence for the original method. Fixture tests use their own program.
+After a test completes without being discarded, `soro test` checks recorded calls against storage snapshots, results and authorization requests. It checks applicable `ensures` clauses and invariants on successes, including invariants after successful construction. It also checks supported standard and inferred observations. Deploying a dependency updates `events`, `auths` and `env::observed`. Only invocations of the program under test count toward its coverage, including after an upgrade. Fixture tests use their own program.
 
 `soro verify` adds generated transactions and, outside quick mode, Certora Prover proofs directly on the compiled WASM. A successful-call condition says nothing about whether a call can succeed. Keep a successful example, check `no_success_observed` in the report and rely on the paired Certora reachability witnesses. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
 
