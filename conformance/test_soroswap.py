@@ -78,8 +78,12 @@ class SoroswapCosts(unittest.TestCase):
 
             # These are synthetic costs and placeholder host results. Check
             # that production rejects them before testing the profile checks.
-            with self.assertRaisesRegex(ValueError, "changed SDK observations"):
+            with self.assertRaisesRegex(ValueError, "changed SDK observations") as changed:
                 validate()
+            for case in pins:
+                for profile in PROFILES:
+                    self.assertRegex(str(changed.exception),
+                                     rf"{case} \[{profile}\]: expected [0-9a-f]{{64}}, got [0-9a-f]{{64}}")
             self.enterContext(patch("paired.check_observations"))
             self.assertEqual(len(validate()["operations"]), 181)
             with patch("generate_soroswap_limits.verify_builds", return_value=pins):

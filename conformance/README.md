@@ -223,9 +223,10 @@ the explicit `[500, 100, 15000]` in the Stellar `ttl` tests and PageBook's
 `admin_caps_authorization_and_ttl` scenario. Six Soro fixtures changed
 executable hashes: the atomic swap, multisig account and factory, Aquarius
 pool, Governor voting token and Reflector Beam. Their new hashes are included
-wherever the SDK uses those fixtures. Review the expanded observations
-against the earlier run and the test source before changing a pin. Report
-generation leaves these digests untouched.
+wherever the SDK uses those fixtures. The reader lists the expected and
+observed digest for every changed group and profile. Review the expanded
+observations against the earlier run and the test source before changing
+a pin. Report generation leaves these digests untouched.
 
 The [reader](paired.py) checks framing, types, inventories, ordinals,
 implementations, individual costs and totals before reporting. It checks

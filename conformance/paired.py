@@ -335,8 +335,7 @@ def observation_group(case, scenario):
     return f"{case} {scenario}" if scenario.startswith("local::") else case
 
 
-def check_observations(run):
-    """Two matching hosts must still execute the reviewed workload."""
+def observation_digests(run):
     groups = {}
 
     def add(key, record):
@@ -352,9 +351,19 @@ def check_observations(run):
             add(module.case, [module.case, module.linker.method, module.linker.sdk])
     for call in run.calls:
         add(observation_group(call.case, call.scenario), [*call.identity, call.deployment, call.sdk])
+    return {key: group.hexdigest() for key, group in groups.items()}
+
+
+def check_observations(runs):
+    """Two matching hosts must still execute the reviewed workload."""
     pins = observation_pins()
-    for key, group in groups.items():
-        require(group.hexdigest() == pins.get(key), f"changed SDK observations: {key}")
+    changes = [
+        f"changed SDK observations: {key} [{run.inventory.profile}]: "
+        f"expected {pins.get(key, 'missing pin')}, got {actual}"
+        for run in runs for key, actual in observation_digests(run).items()
+        if actual != pins.get(key)
+    ]
+    require(not changes, "\n".join(changes))
 
 
 def check_modules(inventory, expected):
@@ -613,8 +622,7 @@ def read_runs(path, suites, selection, *, profiles=("reference",), local=None, r
         result.append(run)
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
     host_checks(result)
-    for run in result:
-        check_observations(run)
+    check_observations(result)
     return result
 
 
