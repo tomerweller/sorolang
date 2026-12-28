@@ -159,6 +159,7 @@ fn spec_storage_indices_require_the_declared_wire_type() {
             r#"contract Keys {{
             const WIDE = 1u64
             const ONE = 1
+            const NEG = -1i64
             persistent n[id: u32]: u32 key ['N', id]
             instance value: u64
             pub view fn wide() -> u64 {{ return read value ?? 0 }}
@@ -180,6 +181,11 @@ fn spec_storage_indices_require_the_declared_wire_type() {
         "1u64",
         "WIDE",
         "old(WIDE)",
+        "-ONE",
+        "old(-ONE)",
+        "-NEG",
+        "-old(NEG)",
+        "--1i64",
         "if true { WIDE } else { 1 }",
         "read n[0] ?? WIDE",
     ] {
@@ -188,6 +194,61 @@ fn spec_storage_indices_require_the_declared_wire_type() {
             result.is_err_and(|e| e.contains("storage key") && e.contains("u32")),
             "{key}"
         );
+    }
+}
+
+#[test]
+fn permission_checks_cannot_supply_intermediate_rule_values() {
+    let src = "contract Flags {
+        pub fn flag(b: bool) -> bool { return b }
+        spec { rule test(a: Address) {
+            call flag(true)
+            STEP
+            assert result
+        } }
+    }";
+    soro::emit_certora(&src.replace("STEP", "let x = !result")).unwrap();
+    for step in [
+        "let x: bool = authorized(a)",
+        "let x = !authorized(a)",
+        "let x = if authorized(a) { 1 } else { 0 }",
+        "call flag(authorized(a) && true)",
+        "assume !authorized(a)",
+    ] {
+        let err = soro::compile(&src.replace("STEP", step)).unwrap_err();
+        assert!(err.contains("authorized"), "{step}: {err}");
+    }
+}
+
+#[test]
+fn rule_literals_preserve_their_sign_and_explicit_type() {
+    let src = "contract Values {
+        const ONE = 1
+        const WIDE = 1i128
+        const MIN = -2147483648i32
+        pub fn take(x: i64) {}
+        spec { rule test(u: u32) {
+            let y: i64 = -ONE
+            call take(y)
+            assert true
+        } }
+    }";
+    soro::emit_certora(src).unwrap();
+    for step in [
+        "let y: u32 = -ONE",
+        "let y: i64 = -WIDE",
+        "let y = -1u32",
+        "let y = -u",
+        "let y: i32 = -MIN",
+        "call take(-1u32)",
+        "call take(old(-1u32))",
+        "call take(-old(WIDE))",
+        "call take(--1i32)",
+    ] {
+        let text = src
+            .replace("let y: i64 = -ONE", step)
+            .replace("take(y)", "take(0)");
+        assert!(soro::compile(&text).is_err(), "{step}");
     }
 }
 
@@ -415,6 +476,9 @@ fn rule_bindings_get_literal_context_from_either_operand() {
     let source = |expr: &str| {
         format!(
             "contract Example {{
+            const ONE = 1
+            instance n: i64
+            pub view fn count() -> i64 {{ return read n ?? 0 }}
             pub fn id(x: i64) -> i64 {{ return x }}
             spec {{ rule checkit(x: i64) {{
                 let y = {expr}
@@ -430,6 +494,12 @@ fn rule_bindings_get_literal_context_from_either_operand() {
         "9223372036854775807 + x",
         "x - -9223372036854775808",
         "-0 * x",
+        "x + ONE",
+        "-ONE + x",
+        "if true { x } else { -ONE }",
+        "old(count())",
+        "old(read n ?? 0)",
+        "old(x)",
     ] {
         let src = source(expr);
         let lock = |s: &str| {

@@ -160,6 +160,8 @@ rule overflow(x: u32) {
 - Parameters are independent symbolic values. Include unused call arguments as
   observer keys to quantify over unrelated addresses. An `assume` restricts
   only its own rule, never an ordinary postcondition or another rule.
+  In named rules, use `authorized(...)` only as the final assertion of a
+  single call. Assumptions, bindings and arguments cannot depend on it.
 - Calls take typed expressions. A direct binding of type `Address`
   also fits a `MuxedAddress` argument without conversion (tag 77 only);
   the reverse is invalid. Calls share one module and
@@ -202,9 +204,11 @@ rule frame(x: u32, probe: u32) {
 ```
 
 `let name = expression` infers a type from parameters, constants, storage,
-operators and earlier calls. An unsuffixed integer literal can take its type
-from the other arithmetic operand or conditional arm. For example, if `x`
-is an `i64`, `let y = if x < 0 { -1 } else { x }` also binds an `i64`.
+operators and earlier calls. `old(...)` retains its operand's type. An
+unsuffixed integer literal or constant can take its type from the other
+arithmetic operand or conditional arm. For example, if `x` is an `i64`,
+`let y = if x < 0 { -1 } else { x }` also binds an `i64`. A minus sign
+preserves the explicit suffix and the signed value must fit the type.
 Use `let name: Type = expression` to specify
 the destination type of a computed value. `let name = call method(...)`
 binds the declared return type.

@@ -4,7 +4,7 @@ use super::{
     sanitize_id, terms::collect_reads,
 };
 use crate::{
-    certora::{Rule, RuleKind, support::contains_auth},
+    certora::{Rule, RuleKind},
     guarantees::{
         Claim, ClaimId, ClaimKind, ClaimOrigin, Invariant, MethodGuarantees, PolicyGuarantee,
     },
@@ -121,7 +121,7 @@ impl BundleContext<'_> {
             }
         }
         if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
-            if contains_auth(t)
+            if t.contains_auth()
                 && (calls.next().is_some() || matches!(rule.goal, RuleGoal::Satisfy(_)))
             {
                 return None;

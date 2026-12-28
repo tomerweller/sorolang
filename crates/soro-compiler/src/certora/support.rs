@@ -67,7 +67,7 @@ pub(super) fn scenario_support(
                     ));
                 }
             }
-            RuleStep::Assume(t) => step_term_support(c, t)?,
+            RuleStep::Assume(t) => term_support_inner(c, t, false)?,
             RuleStep::Let { ty, value, .. } => {
                 if unsupported_integer(ty) {
                     return Err(WIDE_ABI.into());
@@ -87,19 +87,12 @@ pub(super) fn scenario_support(
     Ok(())
 }
 
-fn step_term_support(c: &Contract, t: &Term) -> std::result::Result<(), &'static str> {
-    if contains_auth(t) {
-        return Err("authorized is only supported in a final assertion");
-    }
-    term_support_inner(c, t, false)
-}
-
 fn rule_value_support(c: &Contract, value: &RuleValue) -> std::result::Result<(), &'static str> {
     match value {
         RuleValue::Word { .. } => Ok(()),
-        RuleValue::Expr(t) => step_term_support(c, t),
+        RuleValue::Expr(t) => term_support_inner(c, t, false),
         RuleValue::If(cond, a, b) => {
-            step_term_support(c, cond)?;
+            term_support_inner(c, cond, false)?;
             rule_value_support(c, a)?;
             rule_value_support(c, b)
         }
@@ -241,16 +234,12 @@ fn storage_key_support(
 // Sunbeam exposes a permission bit, not a log of auth requests. A positive
 // implication on successful return is meaningful; an unused permission is
 // not evidence that the contract requested it.
-pub(super) fn contains_auth(t: &Term) -> bool {
-    t.any(&|t| matches!(t, Term::Authorized(..)))
-}
-
 pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
     let inner = match term {
         Term::Authorized(who, _) => who.as_ref(),
         _ => term,
     };
-    if contains_auth(inner) {
+    if inner.contains_auth() {
         return Err(
             "authorized must be a standalone positive implication; Sunbeam models permission, not requests",
         );
