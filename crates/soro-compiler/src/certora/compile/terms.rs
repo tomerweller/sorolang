@@ -32,6 +32,22 @@ impl RuleBuilder<'_> {
         Some((val, default.is_none().then_some(has), sort))
     }
 
+    fn observed_slot(
+        &mut self,
+        old: bool,
+        name: &str,
+        keys: &[Term],
+        default: Option<&Term>,
+    ) -> Option<ReadSlot> {
+        if self.reads.snapshot(old) {
+            self.snapshots
+                .get(&read_cache_key(name, keys, default))
+                .copied()
+        } else {
+            self.read_slot(name, keys, default, self.reads.assume_valid(old))
+        }
+    }
+
     /// Capture `old` reads before a call, or all reads of an invariant at
     /// one ledger boundary. Both branches contribute to the induction domain.
     pub(super) fn capture_reads(&mut self, term: &Term) -> Option<()> {
@@ -88,7 +104,7 @@ impl RuleBuilder<'_> {
                 }
                 Some(())
             }
-            Term::Authorized(who, _) | Term::Unary(_, who) => self.capture_reads(who),
+            Term::Authorized(who) | Term::Unary(_, who) => self.capture_reads(who),
             Term::Binary(_, a, b) => {
                 self.capture_reads(a)?;
                 self.capture_reads(b)
@@ -227,12 +243,8 @@ impl RuleBuilder<'_> {
                 ..
             } => {
                 let pre = self.reads.assume_valid(*old);
-                let (val, presence, sort) = if self.reads.snapshot(*old) {
-                    let ck = read_cache_key(name, keys, default.as_deref());
-                    *self.snapshots.get(&ck)?
-                } else {
-                    self.read_slot(name, keys, default.as_deref(), pre)?
-                };
+                let (val, presence, sort) =
+                    self.observed_slot(*old, name, keys, default.as_deref())?;
                 if let Some(has) = presence {
                     self.emit(I::LocalGet(has));
                     self.record_check();
@@ -241,20 +253,21 @@ impl RuleBuilder<'_> {
                 self.decode_val_local(val, sort, pre || bounded);
                 Some(sort)
             }
-            Term::Authorized(who, optional) => {
+            Term::Authorized(who) => {
                 let snapshot = match who.as_ref() {
                     Term::Read {
-                        old: true,
+                        old,
                         name,
                         keys,
                         default: None,
                         ..
-                    } if *optional => {
-                        let ck = read_cache_key(name, keys, None);
-                        let &(val, has, ValSort::Address) = self.snapshots.get(&ck)? else {
+                    } => {
+                        let (val, Some(has), ValSort::Address) =
+                            self.observed_slot(*old, name, keys, None)?
+                        else {
                             return None;
                         };
-                        Some((has?, val))
+                        Some((has, val))
                     }
                     Term::AddressField {
                         old: true,
@@ -269,16 +282,18 @@ impl RuleBuilder<'_> {
                     _ => None,
                 };
                 if let Some((has, val)) = snapshot {
+                    // is_auth on an absent address can trap and lose the
+                    // failing path. Join through a zero-initialized local:
+                    // Sunbeam 8.22 misreads an if result here.
                     let out = self.local(ValType::I32);
+                    self.emit(I::LocalGet(has));
+                    self.has_tag(val, 77);
                     self.seq(&[
-                        I::LocalGet(has),
+                        I::I32And,
                         I::If(BlockType::Empty),
                         I::LocalGet(val),
                         I::Call(self.imp.is_auth_fn),
                         I::I32WrapI64,
-                        I::LocalSet(out),
-                        I::Else,
-                        I::I32Const(0),
                         I::LocalSet(out),
                         I::End,
                         I::LocalGet(out),
@@ -525,7 +540,7 @@ pub(super) fn collect_reads(term: &Term, out: &mut Vec<(String, Vec<Term>)>) {
                 collect_reads(k, out);
             }
         }
-        Term::Authorized(inner, _) | Term::Unary(_, inner) => collect_reads(inner, out),
+        Term::Authorized(inner) | Term::Unary(_, inner) => collect_reads(inner, out),
         Term::Binary(_, a, b) => {
             collect_reads(a, out);
             collect_reads(b, out);

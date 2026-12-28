@@ -243,8 +243,7 @@ impl Summary {
                     // A full request also implies permission for the principal.
                     // The proof model doesn't support custom argument scopes.
                     if scope.is_none() {
-                        let optional = matches!(principal, Term::Read { default: None, .. });
-                        self.predicate(Term::Authorized(Box::new(principal), optional));
+                        self.predicate(Term::Authorized(Box::new(principal)));
                     }
                     self.auth_count += 1;
                 }

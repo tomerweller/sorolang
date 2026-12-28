@@ -188,4 +188,4 @@ requirements { // Evidence collected separately from proofs.
     runtime unpause: ensures single_event_topics('unpaused') // inferred
     runtime unpause: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:accc169984b79362ae017778f043f3004152004a21a0477baaa2cd5039ef6d9e
+// obligations: sha256:f8fb1f6b274427190f08f6a2c89df071d726b5e1b77fab2c2f9813e7df6c6ea3

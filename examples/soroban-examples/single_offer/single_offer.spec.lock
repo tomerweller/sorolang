@@ -32,4 +32,4 @@ guarantees SingleOffer {
 requirements { // Evidence collected separately from proofs.
     runtime *: on_failure rollback // Core_v1
 }
-// obligations: sha256:cf3d865e1c7ef90f56c9c3059cdb950ff1c2264aa8fd33bacc789baad3a2d266
+// obligations: sha256:99835463c8b3b00ecf72d990e9d232ee7be1904234e2d96a0f29d4345650dca6

@@ -236,7 +236,7 @@ fn storage_key_support(
 // not evidence that the contract requested it.
 pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
     let inner = match term {
-        Term::Authorized(who, _) => who.as_ref(),
+        Term::Authorized(who) => who.as_ref(),
         _ => term,
     };
     if inner.contains_auth() {
@@ -290,25 +290,7 @@ fn term_support_inner(
             }
             Ok(())
         }
-        Term::Authorized(who, optional) => {
-            if *optional
-                && let Term::Read {
-                    old: true,
-                    name,
-                    keys,
-                    default: None,
-                    ..
-                } = who.as_ref()
-            {
-                storage_key_support(c, name, keys)?;
-                let st = c.storage.get(name).ok_or("unknown storage field")?;
-                if st.ty != Type::Address {
-                    return Err("authorized principal storage field must be Address");
-                }
-                return Ok(());
-            }
-            term_support_inner(c, who, in_branch)
-        }
+        Term::Authorized(who) => term_support_inner(c, who, in_branch),
         Term::Unary(op, inner) => term_support_inner(c, inner, in_branch || *op == UnaryOp::Not),
         Term::Binary(op, a, b) => {
             let branch = in_branch || *op == BinaryOp::Or;

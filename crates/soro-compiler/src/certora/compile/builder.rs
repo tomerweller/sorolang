@@ -281,30 +281,28 @@ impl<'a> RuleBuilder<'a> {
         Some(val)
     }
 
+    pub(super) fn has_tag(&mut self, local: u32, tag: i64) {
+        self.seq(&[
+            I::LocalGet(local),
+            I::I64Const(255),
+            I::I64And,
+            I::I64Const(tag),
+            I::I64Eq,
+        ]);
+    }
+
     // Both immediate and object encodings occur on the real Soroban host.
     fn assume_integer_tag(&mut self, ty: &Type, local: u32) {
         let (small, object) = if *ty == Type::U64 { (6, 64) } else { (7, 65) };
         for tag in [small, object] {
-            self.seq(&[
-                I::LocalGet(local),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(tag),
-                I::I64Eq,
-            ]);
+            self.has_tag(local, tag);
         }
         self.emit(I::I32Or);
         self.assume_i32();
     }
 
     fn small_i128(&mut self, local: u32, check: fn(&mut Self)) {
-        self.seq(&[
-            I::LocalGet(local),
-            I::I64Const(255),
-            I::I64And,
-            I::I64Const(11),
-            I::I64Eq,
-        ]);
+        self.has_tag(local, 11);
         check(self);
         for (limit, cmp) in [
             (-SMALL_I128_BOUND, I::I64GeS),
@@ -336,13 +334,7 @@ impl<'a> RuleBuilder<'a> {
                 self.assume_i32();
             }
             Type::Address => {
-                self.seq(&[
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(77),
-                    I::I64Eq,
-                ]);
+                self.has_tag(local, 77);
                 self.assume_i32();
             }
             Type::I128 => {
@@ -712,15 +704,8 @@ impl<'a> RuleBuilder<'a> {
     ) -> Option<(u32, u32)> {
         let (has, map) = self.emit_read_storage(storage, &[], None, false)?;
         let address = self.local(ValType::I64);
-        self.seq(&[
-            I::LocalGet(has),
-            I::If(BlockType::Empty),
-            I::LocalGet(map),
-            I::I64Const(255),
-            I::I64And,
-            I::I64Const(76),
-            I::I64Eq,
-        ]);
+        self.seq(&[I::LocalGet(has), I::If(BlockType::Empty)]);
+        self.has_tag(map, 76);
         if before {
             self.assume_i32();
         } else {
@@ -731,15 +716,6 @@ impl<'a> RuleBuilder<'a> {
         self.seq(&[I::Call(self.imp.map_get_fn?), I::LocalSet(address)]);
         if before {
             self.emit_assume_stored_valid(&Type::Address, address);
-        } else {
-            self.seq(&[
-                I::LocalGet(address),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(77),
-                I::I64Eq,
-            ]);
-            self.record_check();
         }
         self.emit(I::End);
         Some((has, address))
@@ -870,13 +846,7 @@ impl<'a> RuleBuilder<'a> {
             }
             ValSort::Address => {
                 if !known_small {
-                    self.seq(&[
-                        I::LocalGet(local),
-                        I::I64Const(255),
-                        I::I64And,
-                        I::I64Const(77),
-                        I::I64Eq,
-                    ]);
+                    self.has_tag(local, 77);
                     self.record_check();
                 }
                 self.emit(I::LocalGet(local));

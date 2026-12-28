@@ -476,7 +476,7 @@ impl Frame<'_> {
                     },
                 }
             }
-            Term::Authorized(who, _) => {
+            Term::Authorized(who) => {
                 let principal = self.eval(who)?;
                 Bool(call.auth.iter().any(|(a,i)|principal==Address(Some(a.clone()))&&matches!(&i.function,SorobanAuthorizedFunction::ContractFn(f) if f.contract_address==ScAddress::Contract(call.id.clone()) && f.function_name.to_utf8_string_lossy()==call.name)))
             }

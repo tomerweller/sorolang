@@ -41,6 +41,7 @@ CONTROLS = {
         "prove_conditional_snapshots_and_refute_reversed_selection",
         "prove_rule_paths_and_reject_unreachable_or_incorrect_branches",
         "stored_permission_cannot_be_supplied_by_the_new_seller",
+        "stored_permission_requires_a_present_address",
         "stored_record_permissions_survive_local_record_allocation",
         "structured_report_deduplicates_proof_counts_and_gates_rollback_credit",
         "symbolic_objects_use_sunbeam_allocations",

@@ -51,7 +51,7 @@ pub(super) fn fungible_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
         f.params.len() - 1
     };
     if !matches!(method, "transfer" | "mint") {
-        let auth_term = Term::Authorized(Box::new(Term::Param(arg(0).into())), false);
+        let auth_term = Term::Authorized(Box::new(Term::Param(arg(0).into())));
         claims.push(Claim::predicate(
             auth_term,
             ClaimOrigin::Fungible,

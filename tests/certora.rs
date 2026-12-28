@@ -1466,8 +1466,38 @@ fn exchange_specs_preserve_release_bytes() {
     }
 }
 
+const STORED_PRINCIPAL: &str = r#"contract Transfer {
+    instance owner: Address
+    pub fn assign(who: Address, keep: bool) {
+        auth who
+        if keep { write owner = who } else { delete owner }
+    }
+    spec {
+        assign(who, keep) { ensures authorized(owner) }
+        rule check(who: Address, keep: bool) {
+            call assign(who, keep)
+            assert authorized(owner)
+        }
+    }
+}"#;
+
 #[test]
 fn stored_principal_requires_an_address_in_the_selected_state() {
+    let after_delete = format!(
+        r#"{STORED_PRINCIPAL}
+        test "delete" {{
+            mock auth
+            assert assign(env::address(1), true) == unit
+            assert assign(env::address(1), false) == unit
+        }}"#
+    );
+    let error = soro::run_tests(&after_delete).unwrap_err();
+    assert!(
+        error.contains("violated ensures authorized(owner)"),
+        "{error}"
+    );
+    soro::run_tests(&after_delete.replace("delete owner", "write owner = who")).unwrap();
+
     let src = include_str!("../examples/soroban-examples/single_offer/single_offer.soro");
     let after = src.replace("old(current.seller)", "current.seller");
     let bundle = soro::emit_certora(&after).unwrap();
@@ -1502,6 +1532,29 @@ fn stored_principal_requires_an_address_in_the_selected_state() {
             "{bad}"
         );
     }
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn stored_permission_requires_a_present_address() {
+    // A successful write witnesses both rules. Calling is_auth on the
+    // missing address can lose the other path before the assertion runs.
+    let prove =
+        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    prove(&STORED_PRINCIPAL.replace("delete owner", "write owner = who")).unwrap();
+    let error = prove(STORED_PRINCIPAL).unwrap_err();
+    for rule in ["__certora_method_assign", "__certora_rule_check"] {
+        assert!(
+            error
+                .lines()
+                .any(|l| l.contains(rule) && l.contains("expected SUCCESS, got FAIL")),
+            "{error}"
+        );
+    }
+    assert!(
+        !error.contains("__certora_reach_") && !error.contains("__certora_witness_"),
+        "{error}"
+    );
 }
 
 const CONDITIONAL_SPEC: &str = r#"contract Change {

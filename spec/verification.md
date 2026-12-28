@@ -120,7 +120,10 @@ the other two:
   range. Predicates use mathematical arithmetic, so for `const LIMIT = 5u32`,
   `-LIMIT` equals `-5`. As a `u32` argument or storage key, `-LIMIT` is out
   of range.
-  `authorized(old(current.seller))` checks permission for an `Address` field
+  `authorized(owner)` requires a stored address at return and checks its
+  permission. Deleting `owner` makes this predicate false, even when the
+  previous owner authorized the call. Use `authorized(old(owner))` to check
+  that previous owner. `authorized(old(current.seller))` checks an `Address` field
   of an unindexed instance or persistent record. The rule snapshots the
   named field before calling the entry point, assuming typed storage when
   present. `authorized(current.seller)` instead uses the field at return.

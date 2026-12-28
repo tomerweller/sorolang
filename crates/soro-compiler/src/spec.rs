@@ -206,7 +206,7 @@ pub enum Term {
         keys: Vec<Term>,
         default: Option<Box<Term>>,
     },
-    Authorized(Box<Term>, bool),
+    Authorized(Box<Term>),
     Unary(#[serde(serialize_with = "unary_token")] UnaryOp, Box<Term>),
     Binary(
         #[serde(serialize_with = "binary_token")] BinaryOp,
@@ -240,7 +240,7 @@ impl Term {
             || match self {
                 Self::If(c, a, b) => c.any(test) || a.any(test) || b.any(test),
                 Self::Present { keys, .. } => keys.iter().any(|k| k.any(test)),
-                Self::Unary(_, t) | Self::Authorized(t, _) => t.any(test),
+                Self::Unary(_, t) | Self::Authorized(t) => t.any(test),
                 Self::Binary(_, a, b) => a.any(test) || b.any(test),
                 Self::Read { keys, default, .. } => {
                     keys.iter().chain(default.as_deref()).any(|k| k.any(test))
@@ -736,10 +736,7 @@ impl Context<'_> {
                     if !matches!(ty, Sort::Address | Sort::OptionalAddress) {
                         return Err((at, "authorized expects an address".into()));
                     }
-                    Ok((
-                        Sort::Bool,
-                        Term::Authorized(Box::new(who), ty == Sort::OptionalAddress),
-                    ))
+                    Ok((Sort::Bool, Term::Authorized(Box::new(who))))
                 }
                 ("old" | "authorized", _) => Err(invalid()),
                 ("wasm_low" | "wasm_high", _) => Err((
@@ -914,7 +911,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         .extend([
             (
                 ClaimOrigin::Fungible,
-                Term::Authorized(Box::new(Term::Param(from.clone())), false),
+                Term::Authorized(Box::new(Term::Param(from.clone()))),
             ),
             (
                 ClaimOrigin::Fungible,

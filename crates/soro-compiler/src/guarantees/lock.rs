@@ -431,7 +431,7 @@ pub fn requirement(term: &Term, nested: bool) -> String {
             let path = format!("{}.{field}", source_path(storage));
             if *old { format!("old({path})") } else { path }
         }
-        Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
+        Term::Authorized(who) => format!("authorized({})", requirement(who, false)),
         Term::Unary(op, x) => format!(
             "{}{}",
             match op {
