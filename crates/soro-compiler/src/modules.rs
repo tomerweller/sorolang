@@ -174,7 +174,7 @@ fn resolve_calls(
         if let ExprKind::Ident(alias) = &base.kind
             && let Some(module) = modules.get_mut(alias)
         {
-            let (name, scope) = if name == "init" && !matches!(site, CallSite::Expression) {
+            let (name, scope) = if name == "init" {
                 let (CallSite::ConstructorStatement, Some(target)) = (site, module.init.take())
                 else {
                     return Err((e.at, "module initialization only once in init".into()));

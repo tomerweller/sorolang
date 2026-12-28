@@ -2114,7 +2114,11 @@ fn scenario_names_cannot_replace_literals_or_leak_into_old() {
         pub fn init() {}
         spec { rule deployment() { call init(); assert true } }
     }"#;
-    assert!(soro::compile(ambiguous).unwrap_err().contains("call init"));
+    assert!(
+        soro::compile(ambiguous)
+            .unwrap_err()
+            .contains("`init` is reserved")
+    );
 }
 
 #[test]

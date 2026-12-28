@@ -158,9 +158,8 @@ rule overflow(x: u32) {
   one harness, not a sequence of network transactions. `old` reads before the
   first call, so it cannot reference call results. `result` is the last return.
   Parameters and bindings cannot shadow reserved names (including `true`,
-  `false` and `result`), constants or storage. A public method named `init`
-  makes `call init` ambiguous and must be renamed to use a deployment rule.
-  `call init(...)` may appear first
+  `false` and `result`), constants or storage. The name `init` is reserved
+  for the constructor. `call init(...)` may appear first
   for a constructor with an enumerable, unindexed storage layout. Otherwise
   the initial ledger is symbolic, not necessarily reachable from deployment.
 - Finish with exactly one goal. `assert` holds on all returning paths and

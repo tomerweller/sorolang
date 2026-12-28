@@ -460,6 +460,7 @@ fn qualified_calls_resolve_nested_arguments_and_check_each_initializer_once() {
         ("a.init(b.value())", "", "missing a.init in constructor"),
         ("b.init(0)", "b.init(0); b.init(1)", "only once in init"),
         ("a.set(b.value())", "a.init(0)", "only once in init"),
+        ("a.set(b.value())", "a.set(b.init(0))", "only once in init"),
         (
             "a.set(b.value())",
             "a.hidden()",
@@ -479,6 +480,23 @@ fn qualified_calls_resolve_nested_arguments_and_check_each_initializer_once() {
         let error = compile(&src.replace(from, to)).unwrap_err();
         assert!(error.contains(expected), "{error}");
     }
+}
+
+#[test]
+fn init_names_only_the_constructor_in_a_module() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub fn init() {} }",
+    )
+    .unwrap();
+    let src = r#"contract Parent {
+        module child = "./child"()
+        policy child { always: init }
+        pub fn change() { child.init() }
+    }"#;
+    let err = soro::Source::new(src, &root).compile().unwrap_err();
+    assert!(err.contains("`init` is reserved"), "{err}");
 }
 
 #[test]

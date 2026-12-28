@@ -988,12 +988,6 @@ pub fn check(c: &Contract) -> Result<Checked> {
                     annotation,
                 } => (method, args, binding, annotation),
             };
-            if name == "init" && c.functions.iter().any(|f| f.public && f.name == "init") {
-                return Err((
-                    at,
-                    "call init is reserved for deployment; rename the public init method".into(),
-                ));
-            }
             let Some(f) = c.functions.iter().find(|f| {
                 f.public
                     && if name == "init" {

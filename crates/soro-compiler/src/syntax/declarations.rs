@@ -927,6 +927,9 @@ impl Parser<'_> {
             }
             self.need("fn")?;
             let name = self.ident()?;
+            if name == "init" {
+                return Err((at, "`init` is reserved for the constructor".into()));
+            }
             if name.starts_with("__") {
                 return Err((
                     at,
