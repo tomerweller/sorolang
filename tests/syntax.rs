@@ -1262,6 +1262,38 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
 }
 
 #[test]
+fn test_membership_and_map_lookup_check_integer_tags() {
+    let suite = |check: &str| {
+        format!(
+            r#"contract Collections {{
+                pub fn ids() -> [u64] {{ return [5u64] }}
+                pub fn scores() -> [u64: u32] {{ return [5u64: 7] }}
+            }}
+            test "lookup" {{ assert {check} }}"#
+        )
+    };
+    for check in [
+        "!(5 in ids())",
+        "!(5 in scores())",
+        "(scores()[5] ?? 0) == 0",
+    ] {
+        let err = soro::run_tests(&suite(check)).unwrap_err();
+        assert!(err.contains("cannot compare u64 and u32"), "{err}");
+    }
+    for check in [
+        "5u64 in ids()",
+        "5u64 in scores()",
+        "scores()[5u64] == 7",
+        "(scores()[6u64] ?? 0) == 0",
+        "5u64 in [5, 5u64]",
+        "!(6 in [5u64, 5])",
+        "[5: 1, 5u64: 7][5u64] == 7",
+    ] {
+        soro::run_tests(&suite(check)).unwrap();
+    }
+}
+
+#[test]
 fn test_observation_constructors_preserve_nested_wire_values() {
     soro::run_tests(
         r#"contract C { pub fn f() {} }

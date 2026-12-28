@@ -174,6 +174,27 @@ pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
     }
 }
 
+// Test fixtures can mix integer tags. An exact tag anywhere in the collection
+// makes a lookup meaningful, regardless of the order of its entries.
+fn position<'a>(key: &ScVal, items: impl Iterator<Item = &'a ScVal>) -> Result<Option<usize>> {
+    let mut mismatch = None;
+    let mut comparable = false;
+    for (i, item) in items.enumerate() {
+        if item.discriminant() == key.discriminant() {
+            comparable = true;
+            if item == key {
+                return Ok(Some(i));
+            }
+        } else if !comparable && mismatch.is_none() {
+            mismatch = equal(item, key).err();
+        }
+    }
+    if !comparable && let Some(error) = mismatch {
+        return Err(error);
+    }
+    Ok(None)
+}
+
 // Records and maps can have identical XDR but distinct `.length` semantics.
 // Test collections can mix both, so keep each element's declaration until
 // the test passes its value to the host or compares it.
@@ -500,11 +521,14 @@ impl Test<'_> {
                     _ => Err("expected matching arithmetic types".into()),
                 }
             }
-            BinaryOp::In => match (&a, &b) {
-                (item, Vec(Some(items))) => Ok(Bool(items.iter().any(|x| x == item))),
-                (key, Map(Some(items))) => Ok(Bool(items.iter().any(|row| row.key == *key))),
-                _ => Err("unknown test expression in:".into()),
-            },
+            BinaryOp::In => {
+                let found = match &b {
+                    Vec(Some(items)) => position(&a, items.iter())?,
+                    Map(Some(items)) => position(&a, items.iter().map(|row| &row.key))?,
+                    _ => return Err("unknown test expression in:".into()),
+                };
+                Ok(Bool(found.is_some()))
+            }
             _ => Err(format!("unknown test expression {}", op.token())),
         }
     }
@@ -534,9 +558,9 @@ impl Test<'_> {
             return Err("expected one index".into());
         };
         Ok(match (collection, self.eval(index)?) {
-            (Map { entries, .. }, key) => entries
-                .into_iter()
-                .find_map(|(k, v)| (k == key).then_some(v)),
+            (Map { mut entries, .. }, key) => {
+                position(&key, entries.iter().map(|(k, _)| k))?.map(|i| entries.swap_remove(i).1)
+            }
             (Sequence(v), ScVal::U32(i)) => {
                 Some(v.into_iter().nth(i as usize).ok_or("index out of range")?)
             }
