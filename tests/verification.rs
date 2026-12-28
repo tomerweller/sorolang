@@ -1351,6 +1351,82 @@ fn property_types_are_checked_before_sampling_against_the_selected_fixture() {
 }
 
 #[test]
+fn recursive_values_work_in_properties_and_automatic_exploration() {
+    let source = "contract Example {
+        struct Node { next: Node? }
+        struct Row { nodes: [Row], by_id: [u32: Row] }
+        union Tree { Pair(Tree, Tree), Leaf(u32) }
+        init(n: Node) {}
+        pub fn echo(x: Row) -> Row { return x }
+        pub fn tree(t: Tree) -> Tree { return t }
+    }";
+    let p = Project::new("recursive-values", source);
+    let report = p.check(&[], true);
+    assert_eq!(report["unsupported"], serde_json::json!({}));
+    for name in ["echo", "tree"] {
+        assert_eq!(report["coverage"][name]["success"], 6);
+    }
+    let companion = p.0.join("main.test.soro");
+    let property = r#"test "recursive" (n: Node, x: Row, t: Tree) {
+        init(n)
+        assert echo(x) == x
+        assert tree(t) == t
+    }"#;
+    fs::write(&companion, property).unwrap();
+    let options = ["--seed", "42", "--cases", "32"];
+    assert_eq!(p.check(&options, true)["runs"]["property_cases"], 32);
+    fs::write(
+        &companion,
+        property.replace("tree(t) == t", "n.next == unit"),
+    )
+    .unwrap();
+    let report = p.check(&options, false);
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("seed 42 case 1")
+    );
+    assert_eq!(report["errors"], p.check(&options, false)["errors"]);
+    assert!(p.replay(source).contains("expected Void"));
+}
+
+#[test]
+fn generator_reserves_later_fields_and_reports_impossible_inputs() {
+    let source = "contract Example {
+        struct Block {
+            a: [[[u32]]], b: [[[u32]]], c: [[[u32]]], d: [[[u32]]],
+            e: [[[u32]]], f: [[[u32]]], g: [[[u32]]], h: [[[u32]]]
+        }
+        struct Loop { next: Loop }
+        pub fn identity(x: [Block], y: Block) -> Block { return y }
+        pub fn impossible(x: Loop) {}
+    }";
+    let p = Project::new("generator-budget", source);
+    let path = p.0.join("main.test.soro");
+    fs::write(
+        &path,
+        r#"test "wide" (x: [Block], y: Block) { assert identity(x, y) == y }"#,
+    )
+    .unwrap();
+    let report = p.check(&["--cases", "64"], true);
+    assert_eq!(report["runs"]["property_cases"], 64);
+    assert_eq!(report["coverage"]["identity"]["success"], 70);
+    let reason = report["unsupported"]["impossible"].as_str().unwrap();
+    assert!(
+        reason.contains("cannot generate x: Loop") && reason.contains("512 nodes"),
+        "{reason}"
+    );
+    let bad = r#"test "no base case" (x: Loop) { assert x == x }"#;
+    fs::write(&path, bad).unwrap();
+    let error = soro::run_tests(&format!("{source}\n{bad}")).unwrap_err();
+    assert_eq!(error, format!("\"no base case\": {reason}"));
+    let report = p.check(&[], false);
+    assert_eq!(report["errors"][0], error);
+    assert!(report["counterexample"].is_null());
+}
+
+#[test]
 fn generated_record_fields_vary_independently_of_later_arguments() {
     let source = "contract Example {
         struct Item { amount: u32 }

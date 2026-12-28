@@ -320,15 +320,20 @@ pub(super) fn run(
     let seed = e.seed;
     let ctor = |row| Seed::new(seed, row, "constructor").args(c, params);
     let mut witnesses = std::mem::take(&mut e.witnesses);
-    let Some(initial) = witnesses.remove("__constructor").or_else(|| ctor(1).ok()) else {
-        e.unsupported.insert(
-            "__constructor".into(),
-            "cannot generate deployment inputs".into(),
-        );
-        if reference.is_some() {
-            return Err("cannot compare reference without deployment inputs".into());
+    let initial = match witnesses
+        .remove("__constructor")
+        .map_or_else(|| ctor(1), Ok)
+    {
+        Ok(args) => args,
+        Err(msg) if reference.is_some() => {
+            return Err(format!(
+                "cannot compare reference without deployment inputs: {msg}"
+            ));
         }
-        return Ok(corpus);
+        Err(msg) => {
+            e.unsupported.insert("__constructor".into(), msg);
+            return Ok(corpus);
+        }
     };
     let mut methods = vec![];
     for f in c

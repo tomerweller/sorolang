@@ -342,7 +342,11 @@ fn example(
         Ok(true)
     };
     let seed = e.seed;
-    let inputs = |row| Seed::new(seed, row, "property").args(&p.schema, &case.params);
+    let inputs = |row| {
+        Seed::new(seed, row, "property")
+            .args(&p.schema, &case.params)
+            .map_err(|error| format!("{title}: {error}"))
+    };
     for row in 0..count {
         let mut args = inputs(row)?;
         match run(&args, e) {

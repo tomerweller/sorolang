@@ -45,6 +45,8 @@ Boundary cases deliberately repeat values across arguments. For example, the fir
 
 The `soro-v3` generator uses the seed, case number and position of each value to sample it. A record field in the first argument and the second argument have separate paths, as do a map entry's key and value. After the boundary cases, the generator chooses between small and full-width integers independently of the sampled bits. Use the same Soro version when reproducing a run from its seed: earlier versions used a different stream.
 
+Each argument list shares a budget of 512 values, with at most eight levels below an argument. The generator reserves space for required fields and later arguments. To fit a recursive type, it can shorten a collection, leave an optional field empty or choose a smaller union variant. For example, a chain of `Node` values with a `next: Node?` field ends with an absent `next`. If no value fits, a property fails with the test and parameter names. Automatic exploration lists the affected entry in `unsupported`.
+
 ## Start with an example
 
 Save this as `main.soro`, then run `soro test`.
