@@ -1,8 +1,10 @@
 """Verify all three independent Soroswap comparisons and their frozen ceilings."""
+import argparse
 from dataclasses import asdict, dataclass
 from hashlib import sha256
 import json
 import os
+from pathlib import Path
 import subprocess
 
 from paired import Child, decode, digest, read_runs, records, require, unique
@@ -121,7 +123,10 @@ def check(journal, trades):
 
 
 if __name__ == "__main__":
-    target = ROOT / "target"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path, nargs="?", default=ROOT / "target",
+                        help="journal and report directory (default: target)")
+    target = parser.parse_args().directory
     report = check(target / "soroswap.jsonl", target / "soroswap-trades.jsonl")
     report["revision"] = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
                                                  text=True).strip()

@@ -161,7 +161,7 @@ The [site data](status.json) retains each entry point's highest Soro/Rust CPU
 ratio. To see individual calls after replay and `votes.py`, run:
 
 ```sh
-dir=$(mktemp -d target/native.XXXXXXXX)
+dir=$(mktemp -d target/native.XXXXXXXX) &&
 SORO_METER_EVIDENCE="$dir/native-costs.jsonl" \
   cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
   python3 conformance/paired.py native "$dir/native-costs.jsonl" --details
@@ -238,7 +238,7 @@ Reading a journal requires Cargo. The reader runs the locked
 [Rust helper](paired_evidence.rs) once on the distinct typed values from
 the decoded observations. It uses the pinned host to convert XDR values,
 check symbol syntax and map ordering, and recompute all four fee and rent fields,
-including for probes, diagnostics, failed calls and CPU-only comparisons.
+including for probes, controls and failed calls.
 Each side must report positive memory, at least the CPU charge for one
 VM invocation and ledger reads for both instance and code. Restored
 entries count as disk reads. Zero is valid for unused resources such as rent.
@@ -376,11 +376,11 @@ CI retains these observations in `native-costs`, including partial output
 on failure. To reproduce just the account and upgrade cases after Stellar replay:
 
 ```sh
-dir=$(mktemp -d target/stellar.XXXXXXXX)
+dir=$(mktemp -d target/stellar.XXXXXXXX) &&
 SORO_METER_CASE=modular_account \
   SORO_METER_EVIDENCE="$dir/modular-account.jsonl" \
   cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
-  python3 conformance/paired.py modular-account "$dir/modular-account.jsonl" --details
+  python3 conformance/paired.py modular-account "$dir/modular-account.jsonl" --details &&
 SORO_METER_CASE=upgradeable_contract/old_contract \
   SORO_METER_EVIDENCE="$dir/stellar-upgrade.jsonl" \
   cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
@@ -633,14 +633,15 @@ builds (`upstream.wasm`, `upstream-first.wasm`, `upstream-second.wasm`)
 and the [SDK 30 builds](soroswap-sdk30.txt) used for costs
 (`reference.wasm`, `first.wasm`, `second.wasm`).
 
-Run all three Soroswap inventories with the same strict checks as CI:
+Run all three Soroswap inventories with the same checks as CI:
 
 ```sh
-SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE=target/soroswap.jsonl \
-  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored
-SORO_TRADE_EVIDENCE=target/soroswap-trades.jsonl \
-  cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored
-python3 conformance/check_soroswap.py
+dir=$(mktemp -d target/soroswap.XXXXXXXX) &&
+SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE="$dir/soroswap.jsonl" \
+  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored &&
+SORO_TRADE_EVIDENCE="$dir/soroswap-trades.jsonl" \
+  cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored &&
+python3 conformance/check_soroswap.py "$dir"
 ```
 
 Each run compares the full contract specs, raw function signatures,
@@ -685,12 +686,13 @@ hosts. Set `SORO_METER_CASE=aquarius_pool` to run one contract. To record
 and check the full Aquarius journal as CI does:
 
 ```sh
-SORO_METER_CASE=aquarius_ SORO_METER_EVIDENCE=target/aquarius.jsonl \
-  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored
-python3 conformance/paired.py aquarius target/aquarius.jsonl
+dir=$(mktemp -d target/aquarius.XXXXXXXX) &&
+SORO_METER_CASE=aquarius_ SORO_METER_EVIDENCE="$dir/aquarius.jsonl" \
+  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored &&
+python3 conformance/paired.py aquarius "$dir/aquarius.jsonl"
 ```
 
-The strict run checks all ten pinned binaries, compares raw function
+The comparison checks all ten pinned binaries, compares raw function
 signatures and complete specs, and meters each deployment and method
 against its own reference. It probes `_` on isolated deployments, requiring
 the same `WasmVm/UnexpectedSize` failure without effects. The calculator's
@@ -734,14 +736,15 @@ both fresh and cached artifacts. A digest mismatch requires investigating
 the build before changing any pin. An inventory entry alone does not
 establish export, behavior or cost parity.
 
-To reproduce the strict Governor check against
+To reproduce the Governor check against
 [`a2ac6de81055be5bd13e31f922c9546309bfdb8a`](https://github.com/script3/soroban-governor/tree/a2ac6de81055be5bd13e31f922c9546309bfdb8a):
 
 ```sh
-python3 conformance/protocols.py governor
-SORO_METER_CASE=governor_ SORO_METER_EVIDENCE=target/governor.jsonl \
-  cargo test --locked -p soro-conformance --lib protocol_invocations -- --ignored
-python3 conformance/paired.py governor target/governor.jsonl
+python3 conformance/protocols.py governor &&
+dir=$(mktemp -d target/governor.XXXXXXXX) &&
+SORO_METER_CASE=governor_ SORO_METER_EVIDENCE="$dir/governor.jsonl" \
+  cargo test --locked -p soro-conformance --lib protocol_invocations -- --exact --ignored &&
+python3 conformance/paired.py governor "$dir/governor.jsonl" &&
 python3 conformance/protocol_replay.py governor
 ```
 
@@ -749,7 +752,7 @@ The [call inventory](paired.py) checks seven deployments and 63 method
 calls, including rejected operations, a nested treasury transfer and a WASM
 upgrade. Five isolated `_` probes must fail with `WasmVm(UnexpectedSize)`
 without changing state. CI retains the journal as `governor-costs`.
-Each strict row includes two vectors (Soro, then SDK): instructions, memory
+Each row includes two vectors (Soro, then SDK): instructions, memory
 bytes, disk reads, memory reads, writes, disk bytes read, bytes written,
 event bytes, persistent ledger-bytes and bumps, temporary ledger-bytes and
 bumps, total fee, persistent rent, temporary rent and persistent rent divided
@@ -760,13 +763,14 @@ by 12. Each component must be no higher than its SDK counterpart.
 | Reflector | 288 | 0 | −27.1% |
 | Governor and Votes, including subcall | 63 | 0 | −26.2% |
 
-Reflector also runs in strict mode against the optimized Pulse and Beam
+The Reflector comparison uses the optimized Pulse and Beam
 WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`:
 
 ```sh
-SORO_METER_CASE=reflector SORO_METER_EVIDENCE=target/reflector-costs.jsonl \
-  cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored
-python3 conformance/paired.py reflector target/reflector-costs.jsonl
+dir=$(mktemp -d target/reflector.XXXXXXXX) &&
+SORO_METER_CASE=reflector SORO_METER_EVIDENCE="$dir/reflector-costs.jsonl" \
+  cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored &&
+python3 conformance/paired.py reflector "$dir/reflector-costs.jsonl"
 ```
 
 The `reflector-costs` CI artifact includes 53 constructors and
@@ -914,13 +918,14 @@ trees, the patch, crate checksums and both optimized WASMs. No fallback to
 the 0.1.0 control is permitted. Run from the repository root:
 
 ```sh
-python3 conformance/replay.py oz
-python3 conformance/oz_selector_checks.py
-python3 conformance/oz_gate.py
-python3 conformance/votes.py
-SORO_METER_CASE=examples/ SORO_METER_EVIDENCE=target/oz-paired.jsonl RUST_TEST_THREADS=1 \
-  cargo test --locked -j2 -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture --test-threads=1
-python3 conformance/paired.py oz target/oz-paired.jsonl
+python3 conformance/replay.py oz &&
+python3 conformance/oz_selector_checks.py &&
+python3 conformance/oz_gate.py &&
+python3 conformance/votes.py &&
+dir=$(mktemp -d target/oz.XXXXXXXX) &&
+SORO_METER_CASE=examples/ SORO_METER_EVIDENCE="$dir/oz-paired.jsonl" RUST_TEST_THREADS=1 \
+  cargo test --locked -j2 -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture --test-threads=1 &&
+python3 conformance/paired.py oz "$dir/oz-paired.jsonl"
 ```
 
 Replay runs five example tests and ten package tests on the native SDK,
@@ -954,7 +959,7 @@ The separate `oz-registry-costs` artifact contains the summaries and seals.
 
 ### Supplemental governor token histories
 
-After the OpenZeppelin replay, run the strict comparisons separately:
+After the OpenZeppelin replay, run each supplemental history:
 
 ```sh
 python3 conformance/oz_checkpoints.py minted
