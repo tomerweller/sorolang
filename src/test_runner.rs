@@ -126,9 +126,9 @@ fn scalar_type(value: &ScVal) -> Option<Type> {
         _ => return None,
     })
 }
-// Distinct union tags and record fields can introduce unrelated payloads.
-// Otherwise check all corresponding integer tags: a different address in
-// (Address, u64) doesn't make (Address, u32) a compatible lookup.
+// Lookups need at least one compatible candidate. Comparisons require
+// matching integer tags in every corresponding field, even after another
+// field differs. Keep checking those fields when `compatible` becomes false.
 fn compatible_tags(a: &ScVal, b: &ScVal) -> Result<bool> {
     if a.discriminant() != b.discriminant() {
         if let Some(x) = scalar_type(a) {
@@ -136,6 +136,7 @@ fn compatible_tags(a: &ScVal, b: &ScVal) -> Result<bool> {
         }
         return Ok(false);
     }
+    let mut compatible = true;
     match (a, b) {
         (ScVal::Vec(Some(x)), ScVal::Vec(Some(y))) => {
             if let (Some(ScVal::Symbol(l)), Some(ScVal::Symbol(r))) = (x.first(), y.first())
@@ -143,27 +144,29 @@ fn compatible_tags(a: &ScVal, b: &ScVal) -> Result<bool> {
             {
                 return Ok(false);
             }
-            // A shared prefix decides ordering even for unequal lengths.
             for (l, r) in x.iter().zip(y.iter()) {
-                if !compatible_tags(l, r)? {
-                    return Ok(false);
-                }
+                compatible &= compatible_tags(l, r)?;
             }
-            Ok(x.len() == y.len())
         }
         (ScVal::Map(Some(x)), ScVal::Map(Some(y))) => {
-            for (l, r) in x.iter().zip(y.iter()) {
-                if !compatible_tags(&l.key, &r.key)?
-                    || l.key != r.key
-                    || !compatible_tags(&l.val, &r.val)?
-                {
-                    return Ok(false);
+            // Soroban maps are ordered. Align values by key so unrelated
+            // record fields never impose a type on one another.
+            let (mut left, mut right) = (x.as_slice(), y.as_slice());
+            while let ([l, ls @ ..], [r, rs @ ..]) = (left, right) {
+                compatible &= compatible_tags(&l.key, &r.key)?;
+                match l.key.cmp(&r.key) {
+                    Ordering::Less => left = ls,
+                    Ordering::Greater => right = rs,
+                    Ordering::Equal => {
+                        compatible &= compatible_tags(&l.val, &r.val)?;
+                        (left, right) = (ls, rs);
+                    }
                 }
             }
-            Ok(x.len() == y.len())
         }
-        _ => Ok(true),
+        _ => (),
     }
+    Ok(compatible)
 }
 fn compare(a: &ScVal, b: &ScVal) -> Result<Ordering> {
     compatible_tags(a, b)?;
