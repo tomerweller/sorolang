@@ -78,6 +78,24 @@ def sdk_manifest(text):
         r'"(?:=?26\.1\.0|20\.5\.0|28(?:\.0\.0)?)"', r'\1"=30.0.0"', text)
 
 
+def cached_crate(name, version, checksum, *, tree=None):
+    """Select pinned bytes across Cargo's registry indexes and mirrors."""
+    cache = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo") / "registry/cache"
+    archive = f"{name}-{version}.crate"
+
+    def find():
+        return next((p for p in cache.glob(f"*/{archive}")
+                     if sha256(p.read_bytes()).hexdigest() == checksum), None)
+
+    path = find()
+    if path is None and tree is not None:
+        subprocess.run(["cargo", "fetch", "--locked"], cwd=tree, check=True)
+        path = find()
+    if path is None:
+        raise SystemExit(f"Missing or corrupt pinned {archive}")
+    return path
+
+
 def test_dependency(tree, dep):
     """Recompile a locked client or helper with the workspace's Env type."""
     package = dep["name"]
@@ -85,14 +103,7 @@ def test_dependency(tree, dep):
     root = tree / "sdk-deps"
     # Each tree is a fresh archive. The OZ suite shares it across cases.
     if not (root / directory).exists():
-        home = Path(os.getenv("CARGO_HOME", Path.home() / ".cargo"))
-        cache = home / "registry/cache"
-        pattern = f"*/{directory}.crate"
-        if not any(cache.glob(pattern)):
-            subprocess.run(["cargo", "fetch", "--locked"], cwd=tree, check=True)
-        archive, = cache.glob(pattern)
-        if sha256(archive.read_bytes()).hexdigest() != dep["checksum"]:
-            raise RuntimeError(f"{directory}: source checksum mismatch")
+        archive = cached_crate(package, dep["version"], dep["checksum"], tree=tree)
         with tarfile.open(archive) as tar:
             tar.extractall(root, filter=fresh)
         manifest = root / directory / "Cargo.toml"

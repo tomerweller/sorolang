@@ -13,6 +13,7 @@ import tarfile
 import tomllib
 from urllib.request import urlopen
 
+from adapters.sdk30 import cached_crate
 from scratch import build_dirs, scratch
 import ultrahonk
 from upstream import PINS, SHA256, ensure_source
@@ -79,9 +80,7 @@ def verify_crates():
         ("0.1.0", OLD, "9aae9581eab7bc4c69209c0322e54e119ed3180e"),
         ("0.1.1", NEW, TAG),
     ]:
-        home = Path(os.getenv("CARGO_HOME", Path.home() / ".cargo"))
-        path, = (home / "registry/cache").glob(f"*/{CRATE}-{version}.crate")
-        check(digest(path) == checksum, "cached crate digest")
+        path = cached_crate(CRATE, version, checksum)
         with tarfile.open(path) as archive:
             vcs = json.load(archive.extractfile(f"{path.stem}/.cargo_vcs_info.json"))
         check(vcs["git"]["sha1"] == commit, "cached crate commit")
@@ -276,7 +275,7 @@ def install(output):
 
 def prepare(rebuild=False):
     repo = ensure_source("oz")
-    if OUT.exists() and not rebuild:
+    if not rebuild and all((OUT / p).exists() for p in (*WASM, "integration", "upgrade.patch")):
         verify_inputs(OUT)
         adopt(repo, OUT)
         return

@@ -85,7 +85,7 @@ def replay_registry(tree, production_pair, run):
     lock, _ = oz.upgraded(original)
     (tree / "Cargo.lock").write_bytes(lock)
     oz.verify_lock(tree / "Cargo.lock", oz.CANONICAL)
-    src, _, reference = production_pair(tree, *oz.REGISTRY[:3], False, None)
+    src, _, reference = production_pair(tree, *oz.REGISTRY[:3])
     native = execute(tree, "native", run)
     for role, wasm in [(oz.CANONICAL, oz.canonical_reference()),
                        ("sdk30", reference), ("soro", src.with_suffix(".wasm"))]:

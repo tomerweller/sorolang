@@ -8,7 +8,7 @@ import subprocess
 import tarfile
 import tomllib
 
-from adapters.sdk30 import pin_rows, verify
+from adapters.sdk30 import cached_crate, pin_rows, verify
 from scratch import build_dirs, scratch
 from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
@@ -85,30 +85,17 @@ def build_profiles(rows, pins, stamp, sdk30):
                 path.with_suffix(".revision").write_text(artifact_stamp(key + case + "\n", [path]))
 
 
-def locked_crate(home, crate, name):
+def locked_crate(crate, name):
     packages = tomllib.loads((crate / "Cargo.lock").read_text())["package"]
     package, = [p for p in packages if p["name"] == name]
-    archive = f"{name}-{package['version']}.crate"
-
-    def cached():
-        return next((p for p in home.glob(f"registry/cache/*/{archive}")
-                     if sha256(p.read_bytes()).hexdigest() == package["checksum"]), None)
-
-    path = cached()
-    if path is None:
-        subprocess.run(["cargo", "fetch", "--locked", "--target", "wasm32v1-none"],
-                       cwd=crate, check=True)
-        path = cached()
-    if path is None:
-        raise SystemExit(f"Missing or corrupt pinned {archive}")
-    return path
+    return cached_crate(name, package["version"], package["checksum"], tree=crate)
 
 
-def prepare_sdk30(source, home):
+def prepare_sdk30(source):
     crates = source / "contracts"
     # The router depends on the published 0.3.0, not the checkout's 2.0.0.
     router = crates / "router"
-    path = locked_crate(home, router, "soroswap-library")
+    path = locked_crate(router, "soroswap-library")
     with tarfile.open(path) as tar:
         tar.extractall(crates, filter="data")
     (crates / path.stem).rename(crates / "router-library")
@@ -117,7 +104,7 @@ def prepare_sdk30(source, home):
     # helpers against SDK 30 to retain the topics and payloads of both tokens.
     for file in ("token/src/contract.rs", "pair/src/soroswap_pair_token/contract.rs"):
         path = crates / file
-        archive = locked_crate(home, crates / Path(file).parts[0], "soroban-token-sdk")
+        archive = locked_crate(crates / Path(file).parts[0], "soroban-token-sdk")
         with tarfile.open(archive) as tar:
             events = tar.extractfile(f"{archive.stem}/src/event.rs").read()
         path.with_name("token_events.rs").write_bytes(events)
@@ -162,7 +149,7 @@ def compile_contracts(source, target, rows, profile, sdk30=False):
     remap = f"--remap-path-prefix={home}=/home/weller/.cargo"
     library_env = {**env, "CARGO_ENCODED_RUSTFLAGS": f"--cap-lints=warn\x1f{remap}"}
     if sdk30:
-        prepare_sdk30(source, home)
+        prepare_sdk30(source)
         del env["RUSTFLAGS"]
         env["CARGO_BUILD_RUSTFLAGS"] = "--cap-lints=warn"
         # The router's 0.3.0 dependency also emits soroswap_library.wasm.

@@ -328,14 +328,7 @@ def sdk_graph(tree, case):
     return nullcontext()
 
 
-def isolated_build(key, case):
-    # The patched v1 libraries and the v2 workspace both produce unversioned
-    # stellar_tokens.rlib, etc. Cargo may place intermediates outside target/.
-    target = OUT / "replay-isolated" / key / case
-    return dict(os.environ, **build_dirs(target))
-
-
-def production_pair(tree, case, name, symbol, cached_reference, build_env, *, sizes, pins):
+def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
@@ -360,14 +353,20 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env, *, si
     retained = OUT / "matched" / case / "reference.wasm"
     if registry is not None:
         sdk30.verify(registry, oz_upgrade.WASM[oz_upgrade.CANONICAL])
-    if cached_reference:
+    if cached:
         shutil.copyfile(retained, reference)
     else:
+        # Separate workspaces can produce identically named WASMs or rlibs.
+        # Isolate those release builds inside the disposable source tree.
+        env = None
+        if package in packages or case == "examples/upgradeable/v1":
+            env = dict(os.environ, **build_dirs(tree / "isolated" / case))
+        packages.add(package)
         with sdk_graph(tree, case):
-            sdk30.build_wasm(manifest, reference.parent, build_env)
+            sdk30.build_wasm(manifest, reference.parent, env)
     if case in pins:
         sdk30.verify(reference, pins[case])
-    if not cached_reference:
+    if not cached:
         retained.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(reference, retained)
     run("wasm-tools", "validate", reference)
@@ -389,12 +388,6 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env, *, si
     print(f"SIZE {case} {a} {b}", *digests, flush=True)
     sizes.append(dict(version=1, sequence=len(sizes), case=case, full=[a, b], sha256=digests))
     return src, bindings, reference
-
-
-def replay(tree, case, name, symbol, pair, cached_reference=False, build_env=None):
-    artifacts = pair(tree, case, name, symbol, cached_reference, build_env)
-    with sdk_graph(tree, case):
-        return replay_tests(tree, case, name, symbol, *artifacts)
 
 
 def replay_tests(tree, case, name, symbol, src, bindings, reference):
@@ -573,9 +566,6 @@ def replay_suite(tree, key, rebuild_reference=False):
     cache = reference_cache(key)
     stamp_path, stamp, outputs, original, matched = cache
     cached = not rebuild_reference and references_cached(*cache)
-    # Independent workspaces can reuse a package name and version (for
-    # example, deep_contract_auth and deployer/deployer). Isolate only the
-    # release WASM build so cargo test still reuses compiled host dependencies.
     saved = {k: os.environ.get(k) for k in (
         "CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR", "CARGO_PROFILE_DEV_DEBUG",
         "CARGO_PROFILE_TEST_DEBUG", "CARGO_INCREMENTAL",
@@ -584,10 +574,9 @@ def replay_suite(tree, key, rebuild_reference=False):
     os.environ.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
     os.environ.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
     os.environ.setdefault("CARGO_INCREMENTAL", "0")
-    packages = set()
     results = {}
     sizes = []
-    pair = partial(production_pair, sizes=sizes, pins=matched)
+    pair = partial(production_pair, cached=cached, packages=set(), sizes=sizes, pins=matched)
     try:
         if not cached:
             original_references(tree, key, original)
@@ -607,15 +596,11 @@ def replay_suite(tree, key, rebuild_reference=False):
                             return run(*args, **kwargs)
 
                     tests = replay_registry(isolated, pair, registry_test)
-                results[case] = (name, tests)
-                continue
-            package = tomllib.loads((tree / case / "Cargo.toml").read_text())["package"]
-            artifact = package["name"].replace("-", "_")
-            build_env = None
-            if artifact in packages or case == "examples/upgradeable/v1":
-                build_env = isolated_build(key, case)
-            packages.add(artifact)
-            results[case] = (name, replay(tree, case, name, symbol, pair, cached_reference=cached, build_env=build_env))
+            else:
+                artifacts = pair(tree, case, name, symbol)
+                with sdk_graph(tree, case):
+                    tests = replay_tests(tree, case, name, symbol, *artifacts)
+            results[case] = (name, tests)
         stamp_path.parent.mkdir(parents=True, exist_ok=True)
         stamp_path.write_text(artifact_stamp(stamp, outputs))
     finally:

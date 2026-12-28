@@ -1,7 +1,9 @@
 """Reference cache regressions. Run with python3 -m unittest discover -s conformance."""
+from contextlib import nullcontext
 from hashlib import sha256
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
@@ -34,9 +36,23 @@ class VerifierCache(unittest.TestCase):
         def build(repo, version, output):
             (output / version).mkdir()
             (output / version / "result").write_text("new")
+            if version == oz.HISTORICAL:
+                (output / "integration").mkdir()
+            else:
+                (output / "upgrade.patch").write_text("verified")
 
         self.build = self.enterContext(patch.object(oz, "build", side_effect=build))
         self.adopt = self.enterContext(patch.object(oz, "adopt"))
+
+    def test_local_tools_can_precede_the_first_build(self):
+        tool = oz.OUT / "tools/prover"
+        tool.parent.mkdir(parents=True)
+        tool.write_text("installed")
+        oz.prepare()
+        oz.prepare()
+        self.assertEqual(self.build.call_count, 2)
+        self.assertEqual(tool.read_text(), "installed")
+        self.adopt.assert_called_with(oz.OUT.parent, oz.OUT)
 
     def test_rebuild_refreshes_verified_outputs_and_registry_only(self):
         oz.prepare()
@@ -87,6 +103,18 @@ class VerifierCache(unittest.TestCase):
 
 
 class ReferenceCache(unittest.TestCase):
+    def test_choose_the_verified_crate_across_registry_indexes(self):
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, CARGO_HOME=tmp):
+            cache = Path(tmp) / "registry/cache"
+            digest = sha256(b"locked").hexdigest()
+            for index, data in [("git", b"other"), ("sparse", b"locked"), ("mirror", b"locked")]:
+                path = cache / index / "package-1.2.3.crate"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+            self.assertEqual(sdk30.cached_crate("package", "1.2.3", digest).read_bytes(), b"locked")
+            with self.assertRaisesRegex(SystemExit, "package-1.2.3.crate"):
+                sdk30.cached_crate("package", "1.2.3", "f" * 64)
+
     def test_migration_inventory_rejects_missing_and_unexpected_cases(self):
         for bad in ("alloc", "privacy-pools/contract"):
             original = sdk30.pins(ROOT / "conformance/stellar-upstream.txt")
@@ -225,31 +253,39 @@ class ReferenceCache(unittest.TestCase):
                 patch.object(protocols, "ensure_source", return_value=Path(tmp)), \
                 patch.object(protocols, "tool_stamp", return_value="current\n"), \
                 patch.object(protocols.subprocess, "run") as run:
-            release = Path(tmp) / "target/wasm32v1-none/release"
-            release.mkdir(parents=True)
+            upstream = {}
             sdk = {}
 
             def compiled(_, tree):
-                # The SDK 30 build starts in an empty tree. Supply its outputs.
+                self.assertEqual(list(tree.iterdir()), [])
                 target = tree / "target/wasm32v1-none/release"
                 target.mkdir(parents=True)
-                for name, data in sdk.items():
+                for name, data in upstream.items():
                     (target / name).write_bytes(data)
 
+            def rebind(tree, _):
+                target = tree / "target/wasm32v1-none/release"
+                for name, data in sdk.items():
+                    (target / name).write_bytes(data)
+                return nullcontext()
+
             extract.side_effect = compiled
+            protocols.sdk30.test_host.side_effect = rebind
             manifest = Path(tmp) / "conformance/reflector-sdk30.txt"
             manifest.parent.mkdir()
             pins = []
             outputs = []
             for case, _, artifact in protocols.inventory("reflector"):
-                upstream = f"original {case}".encode()
-                (release / f"{artifact}.wasm").write_bytes(upstream)
-                original[case] = sha256(upstream).hexdigest()
+                data = f"original {case}".encode()
+                upstream[f"{artifact}.wasm"] = data
+                original[case] = sha256(data).hexdigest()
                 sdk[f"{artifact}.wasm"] = case.encode()
                 pins.append(f"{case}\t{sha256(case.encode()).hexdigest()}\n")
                 outputs.append(Path(tmp) / "matched" / case / "reference.wasm")
             manifest.write_text("".join(pins))
             protocols.build("reflector")
+            self.assertEqual(extract.call_count, 2)
+            self.assertFalse(any(call.args[1].exists() for call in extract.call_args_list))
             run.reset_mock()
             protocols.build("reflector")
             run.assert_not_called()

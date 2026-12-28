@@ -1,4 +1,5 @@
 """Build protocol references, including all three upstream Votes profiles."""
+from contextlib import nullcontext
 import hashlib
 import os
 from pathlib import Path
@@ -52,10 +53,8 @@ def compile_contracts(suite, rows, tree, performance):
     stellar = ["stellar", "contract", "build", "--locked"]
     if suite == "reflector":
         subprocess.run(stellar, cwd=tree, env=env, check=True)
-    else:
-        # Governor imports the bonding client at compile time.
-        rows.sort(key=lambda row: row[0] == "governor_core")
-    for case, artifact, out in rows:
+    # Governor imports the bonding client at compile time.
+    for case, artifact, out in sorted(rows, key=lambda row: row[0] == "governor_core"):
         wasm = release / f"{artifact}.wasm"
         if suite == "governor":
             package = {"governor_core": "soroban-governor", "governor_subcall": "mock-subcall"}.get(case, "soroban-votes")
@@ -98,14 +97,10 @@ def build(suite):
         cached = all(cache_matches(out.with_suffix(".revision"), stamp + case + "\n", [out])
                      for case, _, out in rows)
         if not cached:
-            if performance:
-                with scratch(f"build-{suite}", REF) as tree:
-                    extract_archive(suite, tree)
-                    with sdk30.test_host(tree, suite):
-                        compile_contracts(suite, rows, tree, True)
-            else:
-                tree = ensure_source(suite)
-                compile_contracts(suite, rows, tree, False)
+            with scratch(f"build-{suite}", REF) as tree:
+                extract_archive(suite, tree)
+                with sdk30.test_host(tree, suite) if performance else nullcontext():
+                    compile_contracts(suite, rows, tree, performance)
         verify(suite, rows, performance)
         if not cached:
             for case, _, out in rows:

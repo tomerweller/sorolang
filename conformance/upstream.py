@@ -79,9 +79,9 @@ def ensure_source(key, source=None):
     return source_tree(key, source)
 
 
-def extract_archive(key, tree):
+def extract_archive(key, tree, source=None):
     """Only export tracked files at the pin; callers can safely patch the copy."""
-    source = ensure_source(key)
+    source = ensure_source(key, source)
     with tempfile.TemporaryFile() as archive:
         subprocess.run(["git", "archive", PINS[key][1]], cwd=source, stdout=archive, check=True)
         archive.seek(0)
