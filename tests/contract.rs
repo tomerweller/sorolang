@@ -335,6 +335,56 @@ fn entry_checks_unused_shapes_and_stops_at_collections() {
 }
 
 #[test]
+fn record_storage_keys_reject_undeclared_and_omitted_fields() {
+    let source = r#"contract Index {
+        struct Row { id: u32, note: u32? }
+        persistent values[row: Row]: u32 key ['Value', row]
+        pub fn save(row: Row, value: u32) { write values[row] = value }
+        pub view fn load(row: Row) -> u32 { return read values[row] else trap }
+        pub view fn decode(raw: Any) -> Row { return raw as Row }
+    }
+    test "only the declared keys are accepted" {
+        let row = ['id': 7, 'note': unit]
+        let extra = ['id': 7, 'note': unit, 'tag': 1]
+        let replacement = ['id': 7, 'tag': 2]
+        let size = env::xdr("000000020000000400000009")
+        let name = env::xdr("000000020000000400000002")
+        assert save(row, 10) == unit
+        assert env::fails(save(extra, 11)) == size
+        assert env::fails(load(['id': 7])) == size
+        assert env::fails(load(replacement)) == name
+        assert env::fails(decode(extra)) == size
+        assert load(row) == 10
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn record_comparisons_and_collection_keys_require_exact_fields() {
+    let source = r#"contract Index {
+        struct Item { id: u32 }
+        struct Wrapper { item: Item }
+        struct Key { id: u32 }
+        struct Lookup { id: u32 }
+        pub view fn same(a: Wrapper, b: Wrapper) -> bool { return a == b }
+        pub view fn has(m: [Key: u32], k: Key) -> bool { return k in m }
+        pub view fn get(m: [Lookup: u32], k: Lookup) -> u32 { return m[k] ?? 0 }
+        pub view fn first(rows: [Item]) -> Item { return rows[0] }
+    }
+    test "nested identity" {
+        let row = ['id': 7]
+        let extra = ['id': 7, 'tag': 1]
+        let size = env::xdr("000000020000000400000009")
+        assert same(['item': row], ['item': row])
+        assert env::fails(same(['item': row], ['item': extra])) == size
+        assert env::fails(first([extra])) == size
+        assert env::fails(has([:], extra)) == size
+        assert env::fails(get([:], extra)) == size
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
 fn record_keys_are_checked_even_for_unused_and_nested_fields() {
     let source = r#"contract Orders {
         struct Order { amount: u32 }

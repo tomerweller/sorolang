@@ -45,7 +45,9 @@ Declared and inferred types allow up to seven nested collection layers around a 
 
 The compiler emits Soroban contract specifications for public functions. Records travel as maps keyed by field symbols; tuple structs use vectors, and union vectors start with a case symbol. Numeric enums use `u32`. An absent option uses the host void value.
 
-Record validation permits extra symbol keys and rejects any non-symbol key, even when the function reads no fields. A missing optional field validates as void. Use `unpack(row)` before reading an omitted field as `none`; a direct map lookup still requires the key.
+Soroban compares the entire record map. If a contract uses a record type as a storage index, map key, comparison operand or collection search value, Soro requires exactly its declared keys. This applies throughout the contract, including to nested record types. Supply an explicit void for an absent optional value. Adding one of these uses can make older inputs and stored values invalid.
+
+Other records allow extra symbol keys and omitted optional fields. Use `unpack(row)` before reading an omitted field as `none`; a direct map lookup still requires the key. All record validation rejects non-symbol keys. Validation preserves the original map. Raw XDR, `Any` and whole collections can still contain extra fields. Construct a fresh record from the declared fields before using its serialized bytes as an identifier.
 
 After an `if`, unpacking applies when every continuing arm unpacked the same record or field path. The compiler recognizes literal conditions, returns, `check false` and direct `fail` operands. If a helper or a more complex condition prevents a branch from continuing, unpack the record again after the `if`.
 

@@ -308,9 +308,13 @@ impl Lower<'_> {
             builtins::val(0),
             builtins::val(fields.len()),
         ]);
-        // Sparse unpack checks *all* keys for symbols, even those past the
-        // last declared field. Looking up just the declared names cannot.
-        self.host("sparse_map_unpack_to_linear_memory");
+        // Dense unpack checks exact names and arity, including optional
+        // fields. Merely checking length misses a replaced optional key.
+        self.host(if self.exact_records.contains(record.name().unwrap()) {
+            "map_unpack_to_linear_memory"
+        } else {
+            "sparse_map_unpack_to_linear_memory"
+        });
         // A stored value may be unpacked again through a local or a parameter.
         // Keep every validation of the same shape visible to the prover.
         let read_back = !self.choices.cache_reads
