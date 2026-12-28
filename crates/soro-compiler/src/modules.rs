@@ -3,6 +3,10 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) fn source_path(name: &str) -> String {
+    name.trim_start_matches('$').replace('$', ".")
+}
+
 #[derive(Default)]
 struct Names {
     values: BTreeMap<String, String>,
@@ -315,7 +319,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
         for (n, mut st) in m.storage {
             let id = qualify(&n);
-            st.path = format!("{alias}.{}", st.path);
+            st.path = source_path(&id);
             // Packages implementing an existing ledger schema can retain its keys.
             if let StorageKey::ImplicitSymbol(symbol) = &mut st.key {
                 *symbol = format!("{alias}_{symbol}");

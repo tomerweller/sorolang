@@ -33,6 +33,20 @@ impl Drop for Project {
 }
 
 #[test]
+fn module_claims_use_source_paths() {
+    let lock = soro::Source::new(HARBOR, std::path::Path::new("examples/harbor"))
+        .guarantees()
+        .unwrap()
+        .render_lock();
+    assert!(!lock.contains('$'), "{lock}");
+    assert!(
+        lock.lines()
+            .any(|line| line.trim() == "ensures authorized(old(control.admin))"),
+        "{lock}"
+    );
+}
+
+#[test]
 fn underscores_in_module_names_do_not_alias_members() {
     let root = Project::new();
     let source = r#"contract Parent {

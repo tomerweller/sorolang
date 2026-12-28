@@ -15,7 +15,7 @@ pub(super) fn extract_policies(c: &Contract) -> Vec<PolicyGuarantee> {
                 continue;
             };
             let pred = &c.functions[check.predicate.0].name;
-            let display_pred = pred.trim_start_matches('$').replace('$', ".");
+            let display_pred = crate::modules::source_path(pred);
             let error_label = check.error.to_string();
             out.push(PolicyGuarantee {
                 function: key.clone(),
