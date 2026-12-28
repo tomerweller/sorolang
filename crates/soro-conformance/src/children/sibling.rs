@@ -80,6 +80,8 @@ fn compare_numbered(sibling: &Implementations, gaps: &mut Vec<String>) {
         &run(&control.wasm),
         &run(&sibling.sdk),
     );
+    gaps.extend(regressions);
+    gaps.extend(missing);
     assert_eq!(
         rows.iter()
             .map(|row| row.method.as_str())
@@ -89,8 +91,6 @@ fn compare_numbered(sibling: &Implementations, gaps: &mut Vec<String>) {
     for row in rows {
         println!("NUMBERED {row:?}");
     }
-    gaps.extend(regressions);
-    gaps.extend(missing);
 }
 
 #[test]
@@ -129,21 +129,40 @@ fn paired_sdk_sibling() {
         });
     }
 
+    independently("atomic_multiswap", &mut gaps, |gaps| {
+        total += compare_multiswap(&sibling, &mut expected, gaps);
+    });
+    println!("Measured {total} graph calls");
+    gaps.extend(
+        expected
+            .keys()
+            .map(|label| format!("missing sibling scenario: {label}")),
+    );
+    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
+    assert_eq!(total, 14);
+}
+
+fn compare_multiswap(
+    sibling: &Implementations,
+    expected: &mut Inventory,
+    gaps: &mut Vec<String>,
+) -> usize {
+    let mut total = 0;
     let path = repo_path(MULTI);
     assert_eq!(edges("atomic_multiswap"), &[(CHILD, "atomic_swap")]);
     println!("BIND atomic_multiswap {CHILD} => {SDK_SWAP} sdk_swap");
-    let parent = Implementations::load("atomic_multiswap", &path, &mut gaps);
+    let parent = Implementations::load("atomic_multiswap", &path, gaps);
     parent.report();
     let graph = Graph {
         root: &parent,
-        dependencies: BTreeMap::from([(CHILD, direct.root)]),
+        dependencies: BTreeMap::from([(CHILD, sibling)]),
     };
     for label in [
         MULTI_CASE,
         "atomic_multiswap::test::test_multi_swap_with_duplicate_account",
         "local::order_validation",
     ] {
-        independently(label, &mut gaps, |gaps| {
+        independently(label, gaps, |gaps| {
             let test = workload(&path, label);
             let order_control = label == "local::order_validation";
             let run = |side| {
@@ -158,7 +177,7 @@ fn paired_sdk_sibling() {
                 }
                 trace
             };
-            let calls = compare_graph(&graph, &test, run, &mut expected, gaps);
+            let calls = compare_graph(&graph, &test, run, expected, gaps);
             if order_control {
                 assert_eq!(calls, 16);
             } else {
@@ -166,14 +185,7 @@ fn paired_sdk_sibling() {
             }
         });
     }
-    println!("Measured {total} graph calls");
-    gaps.extend(
-        expected
-            .keys()
-            .map(|label| format!("missing sibling scenario: {label}")),
-    );
-    assert!(gaps.is_empty(), "{}", gaps.join("\n"));
-    assert_eq!(total, 14);
+    total
 }
 
 fn multiswap(label: &str, child: &Program) -> Vec<Call> {

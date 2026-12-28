@@ -682,20 +682,12 @@ fn paired_child_roles() {
     let mut gaps = vec![];
     let mut total = 0;
     for suite in ["stellar", "oz"] {
-        let inventory =
-            std::fs::read_to_string(repo_path(format!("conformance/{suite}-tests.txt"))).unwrap();
-        for line in inventory.lines() {
-            let mut fields = line.split('\t');
-            let case = fields.next().unwrap_or_default();
+        each_case(suite, &filter, &mut gaps, |case, path, gaps| {
             // Deep authorization deploys two additional instances of the root WASM.
-            if (edges(case).is_empty() && case != "deep_contract_auth") || !case.contains(&filter) {
-                continue;
+            if !edges(case).is_empty() || case == "deep_contract_auth" {
+                total += compare_case(case, path, &mut expected, gaps);
             }
-            independently(case, &mut gaps, |gaps| {
-                let path = repo_path("examples").join(fields.next().unwrap());
-                total += compare_case(case, &path, &mut expected, gaps);
-            });
-        }
+        });
     }
     println!("Measured {total} graph calls");
     gaps.extend(

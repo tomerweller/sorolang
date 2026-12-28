@@ -1174,12 +1174,7 @@ fn compare(inventories: &[&str]) {
     let mut failures = vec![];
     for profile in profiles {
         independently(profile, &mut failures, |gaps| {
-            gaps.extend(compare_inventory(
-                inventories,
-                &filter,
-                profile,
-                &mut journal,
-            ));
+            compare_inventory(inventories, &filter, profile, &mut journal, gaps);
         });
     }
     journal.flush();
@@ -1197,6 +1192,71 @@ fn independently(label: &str, failures: &mut Vec<String>, check: impl FnOnce(&mu
         gaps.push(panic_message(payload));
     }
     failures.extend(gaps.into_iter().map(|gap| format!("[{label}] {gap}")));
+}
+
+// An invalid companion or a missing WASM affects just one root. Keep all
+// earlier diagnostics and prepare the remaining roots in inventory order.
+#[cfg(test)]
+fn each_case(
+    inventory: &str,
+    filter: &str,
+    gaps: &mut Vec<String>,
+    mut prepare: impl FnMut(&str, &Path, &mut Vec<String>),
+) {
+    let path = repo_path(format!("conformance/{inventory}-tests.txt"));
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) => {
+            gaps.push(format!("{}: {error}", path.display()));
+            return;
+        }
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for line in text.lines().filter(|l| !l.starts_with(' ')) {
+        let fields = line.split('\t').collect::<Vec<_>>();
+        let &[case, file, kind] = fields.as_slice() else {
+            gaps.push(format!("{inventory}: invalid inventory row {line:?}"));
+            continue;
+        };
+        if !seen.insert(case) {
+            gaps.push(format!("{inventory}: duplicate {case}"));
+        } else if kind != "dependency" && case.contains(filter) {
+            independently(case, gaps, |gaps| {
+                prepare(case, &repo_path("examples").join(file), gaps);
+            });
+        }
+    }
+}
+
+#[test]
+fn preparation_failures_keep_earlier_errors_and_later_cases() {
+    let mut failures = vec![];
+    let mut ready = vec![];
+    each_case(
+        "amm",
+        "soroswap_",
+        &mut failures,
+        |case, _, gaps| match case {
+            "soroswap_library" => gaps.push("missing observation".into()),
+            "soroswap_token" => {
+                gaps.push("invalid ABI".into());
+                panic!("invalid companion");
+            }
+            _ => ready.push(case.to_owned()),
+        },
+    );
+    assert_eq!(
+        failures,
+        [
+            "[soroswap_library] missing observation",
+            "[soroswap_token] invalid ABI",
+            "[soroswap_token] invalid companion",
+        ]
+    );
+    assert_eq!(
+        ready,
+        ["soroswap_pair", "soroswap_factory", "soroswap_router"]
+    );
 }
 
 #[cfg(test)]
@@ -1293,7 +1353,8 @@ fn compare_inventory(
     filter: &str,
     profile: &str,
     journal: &mut Journal,
-) -> Vec<String> {
+    gaps: &mut Vec<String>,
+) {
     let native = inventories == NATIVE;
     let extra = std::env::var("SORO_METER_LOCAL").ok();
     if let Some(label) = &extra {
@@ -1306,99 +1367,14 @@ fn compare_inventory(
     let mut prepared = vec![];
     let mut modules = vec![];
     let mut work = vec![];
-    let mut gaps = vec![];
     for inventory in inventories {
-        let text = std::fs::read_to_string(repo_path(format!("conformance/{inventory}-tests.txt")))
-            .unwrap();
-        for line in text.lines().filter(|l| !l.starts_with(' ')) {
-            let fields = line.split('\t').collect::<Vec<_>>();
-            let [case, file, count] = fields.as_slice() else {
-                continue;
-            };
-            if *count == "dependency" || !case.contains(filter) {
-                continue;
-            }
-            let path = repo_path("examples").join(file);
-            let root = path.parent().unwrap();
-            let input = read_suite(&path).unwrap();
-            let syntax::SuiteAst {
-                contract, tests, ..
-            } = input.parse(root).unwrap();
-            let rust = std::fs::read(repo_path(format!(
-                "target/reference/matched/{case}/{profile}.wasm"
-            )))
-            .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
-            let upstream = upstream_wasm(case, profile, &rust);
-            let soro = match compile_contract(contract) {
-                Ok(soro) => soro,
-                Err(error) => {
-                    let compile_err = input.diagnostic(error);
-                    gaps.push(format!(
-                        "{case}: cannot compile for protocol 30: {compile_err}"
-                    ));
-                    continue;
-                }
-            };
-            let protocol = wasm_protocol(&soro.wasm)
-                .unwrap_or_else(|e| panic!("{case}: invalid Soro protocol: {e}"));
-            if protocol != 30 {
-                gaps.push(format!("{case}: expected Soro protocol 30, got {protocol}"));
-                continue;
-            }
+        each_case(inventory, filter, gaps, |case, path, gaps| {
+            let (program, module, tests) =
+                roles::Prepared::load(inventory, case, path, profile, gaps);
             let case_idx = prepared.len();
-            let contract = Implementations::new(case, soro, rust, upstream);
-            let original = contract.hash(Side::Upstream).to_string();
-            children::oz_upgrade::check_pair(case, &original, &contract.soro.wasm);
-            let mut module = evidence::Module {
-                suite: (*inventory).into(),
-                case: (*case).into(),
-                revision: evidence::revision(inventory, case),
-                protocol,
-                sdk_protocol: 30,
-                upstream: original,
-                soro: contract.hash(Side::Soro).to_string(),
-                sdk: contract.hash(Side::Sdk).to_string(),
-                full: None,
-                core: None,
-                linker: None,
-                companion: None,
-            };
-            // Measure the actual invocation bytes.
-            if !native {
-                let a = wasm_bytes::measure(&contract.soro.wasm).unwrap();
-                let b = wasm_bytes::measure(&contract.sdk).unwrap();
-                let pair = format!(
-                    "{case}/{profile} full={}/{} core={}/{} sha256={}/{}",
-                    a.full, b.full, a.core, b.core, a.sha256, b.sha256
-                );
-                module.full = Some([a.full, b.full]);
-                module.core = Some([a.core, b.core]);
-                if a.full > b.full || a.core > b.core {
-                    gaps.push(format!("Soro exceeds SDK: {pair}"));
-                }
-            }
-            match abi::check_references(
-                case,
-                &contract.soro,
-                &contract.upstream,
-                &contract.sdk,
-                root,
-                profile,
-            ) {
-                Ok(linker) => module.linker = linker,
-                Err(message) => gaps.push(format!("{case}: {message}")),
-            }
-            let prefix = format!("{case}::");
-            let package = roles::votes(case, root, &mut gaps);
-            let upgrade = upgrades::Upgrade::load(case, root, &mut gaps);
-            if let Some(p) = &package {
-                module.companion = Some(p.companion());
-            }
-            if let Some(u) = &upgrade {
-                module.companion = Some(u.companion());
-            }
             modules.push(module);
-            prepared.push((contract, root.to_path_buf(), package, upgrade));
+            prepared.push(program);
+            let prefix = format!("{case}::");
             let start = work.len();
             for test in tests {
                 let label = test.label();
@@ -1406,7 +1382,7 @@ fn compare_inventory(
                     continue;
                 }
                 if label.starts_with("local::") {
-                    if *case != filter || extra.as_deref() != Some(label) {
+                    if case != filter || extra.as_deref() != Some(label) {
                         continue;
                     }
                     assert!(!included_extra, "ambiguous local comparison");
@@ -1417,14 +1393,13 @@ fn compare_inventory(
                 work.push((case_idx, test));
             }
             if work.len() == start {
-                gaps.push(format!("{case}: no paired tests"));
+                gaps.push("no paired tests".into());
             }
-        }
+        });
     }
-    assert!(
-        extra.is_none() || included_extra,
-        "no matching local comparison"
-    );
+    if extra.is_some() && !included_extra {
+        gaps.push("no matching local comparison".into());
+    }
     journal.write(Record::Inventory {
         host: soroban_env_host::VERSION.pkg,
         profile,
@@ -1444,56 +1419,9 @@ fn compare_inventory(
         .min(work.len().max(1));
     let run = |idx: usize| {
         let (case_idx, test) = &work[idx];
-        let (name, checks) = (&test.name, &test.checks);
-        let (contract, root, package, upgrade) = &prepared[*case_idx];
-        let package = package.as_ref().filter(|_| {
-            test.label()
-                .starts_with("examples/fungible-votes::package_votes::")
-        });
-        let contract = package.unwrap_or(contract);
-        let case = contract.case.as_str();
-        let (soro, rust, upstream) = (&contract.soro, &contract.sdk, &contract.upstream);
-        if liquidity::applies(case, name) {
-            return liquidity::compare(soro, upstream, rust, root, checks);
-        }
-        if deposits::applies(case, name) {
-            return deposits::compare(soro, upstream, rust, root, checks);
-        }
-        if let Some(upgrade) = upgrade {
-            return upgrade
-                .compare(root, name, checks, contract)
-                .unwrap_or_else(|e| panic!("{case} {name}: {e}"));
-        }
-        let run = |wasm: &[u8]| {
-            if case == "modular_account" {
-                callback::measure_account(wasm, root, &soro.schema, checks)
-            } else {
-                measure(wasm, root, case, &soro.schema, checks)
-            }
-        };
-        let (a, b) = if case == "deep_contract_auth" {
-            children::deep_auth(root, checks, contract)
-                .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
-        } else {
-            let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
-            let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
-            if rust != upstream {
-                let original =
-                    run(upstream).unwrap_or_else(|e| panic!("upstream {case} {name}: {e}"));
-                check_rebuild(case, name, &original, &b);
-            }
-            (a, b)
-        };
-        if let Some(p) = package {
-            roles::check_votes(p, &a, &b);
-        }
-        let mut comparison = compare_trace(case, name, &a, &b);
-        if case == "soroswap_factory" {
-            factory::check(root, name, &a, &b, &mut comparison.0);
-        }
-        comparison
+        prepared[*case_idx].run(test)
     };
-    let mut regressions = vec![];
+    let mut failures = 0;
     let mut total = 0;
     let mut constructors = 0;
     let mut approved = 0;
@@ -1511,10 +1439,10 @@ fn compare_inventory(
             constructors += usize::from(row.deployment);
             approved += usize::from(row.disposition == Disposition::ApprovedDifference);
         }
+        failures += bad.len();
+        gaps.extend(bad);
         journal.scenario(rows);
-        regressions.extend(bad);
     });
-    let failures = regressions.len();
     println!(
         "{filter} [{profile}]: {constructors} deployments, {} methods, {approved} approved differences, {failures} regressions",
         total - constructors
@@ -1528,9 +1456,9 @@ fn compare_inventory(
     if inventories == ["amm"]
         && let Some((count, deployments, methods)) = coverage
     {
-        let cases = prepared
+        let cases = modules
             .iter()
-            .map(|p| &p.0.case)
+            .map(|m| &m.case)
             .collect::<std::collections::BTreeSet<_>>();
         if (prepared.len(), cases.len()) != (count, count) {
             gaps.push(format!(
@@ -1544,10 +1472,9 @@ fn compare_inventory(
     if total <= constructors + approved {
         gaps.push("no matching method calls".into());
     }
-    gaps.extend(regressions);
     // Keep failed journals incomplete, but still measure subsequent profiles.
     if !gaps.is_empty() {
-        return gaps;
+        return;
     }
     journal.write(Record::Summary {
         calls: total,
@@ -1555,5 +1482,4 @@ fn compare_inventory(
         approved,
         regressions: failures,
     });
-    gaps
 }
