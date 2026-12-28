@@ -448,7 +448,14 @@ impl Lower<'_> {
         let (a, b, r) = (self.pair(), self.pair(), self.pair());
         self.unpack_signed(0, a);
         self.unpack_signed(1, b);
-        self.push(I::Block(BlockType::Empty));
+        // Without a dispatch branch, give the limb calculation its own fuel
+        // scope. An inlined caller that exits early need not pay for it.
+        let scoped = !self.arithmetic.signed_in_loop && matches!(ops, [Add | Sub]);
+        self.push(if scoped {
+            I::Loop(BlockType::Empty)
+        } else {
+            I::Block(BlockType::Empty)
+        });
         for op in [Add, Sub] {
             if !ops.contains(&op) {
                 continue;

@@ -10,6 +10,55 @@ const SOURCE: &str = "contract Arithmetic {
     pub fn root(x:i128,y:i128,d:i128)->i128 { return sqrt(x) }
 }";
 
+fn env() -> Env {
+    let mut e = Env::default();
+    e.set_config(EnvTestConfig {
+        capture_snapshot_at_drop: false,
+    });
+    e
+}
+
+#[test]
+fn early_exit_before_inlined_arithmetic() {
+    // Limits from a8069a20. WASM charges a whole scope up front, even
+    // when the first check prevents the addition or subtraction.
+    let x = 1i128 << 100;
+    for (op, expected, cpu) in [("+", x + 1, 80440), ("-", x - 1, 80444)] {
+        let wasm = soro::compile(&format!(
+            "contract Balance {{
+                pub fn adjust(ok: bool, x: i128, y: i128) -> i128 {{
+                    check ok else trap
+                    return x {op} y
+                }}
+            }}"
+        ))
+        .unwrap();
+        let e = env();
+        let id = e.register(wasm.as_slice(), ());
+        for (ok, cpu, mem) in [(false, 77410, 77084), (true, cpu, 77188)] {
+            let result = e.try_invoke_contract::<i128, Error>(
+                &id,
+                &Symbol::new(&e, "adjust"),
+                (ok, x, 1i128).into_val(&e),
+            );
+            if ok {
+                assert_eq!(result.unwrap().unwrap(), expected);
+            } else {
+                assert!(matches!(result, Err(Ok(_))));
+            }
+            let cost = e.cost_estimate().resources();
+            println!(
+                "I128_GUARD {op} {ok} {} {}",
+                cost.instructions, cost.mem_bytes
+            );
+            assert!(
+                cost.instructions <= cpu && cost.mem_bytes <= mem,
+                "{cost:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn repeated_full_width_division() {
     // Keep the dividend full-width on every iteration. Limits measured on
@@ -35,10 +84,7 @@ fn repeated_full_width_division() {
             }}"
             );
             let wasm = soro::compile(&source).unwrap();
-            let mut e = Env::default();
-            e.set_config(EnvTestConfig {
-                capture_snapshot_at_drop: false,
-            });
+            let e = env();
             let id = e.register(wasm.as_slice(), ());
             let result = e.invoke_contract::<i128>(
                 &id,
@@ -65,10 +111,7 @@ fn repeated_full_width_division() {
 fn signed_arithmetic_costs() {
     let wasm = soro::compile(SOURCE).unwrap();
     let (min, max) = (i128::MIN, i128::MAX);
-    let mut e = Env::default();
-    e.set_config(EnvTestConfig {
-        capture_snapshot_at_drop: false,
-    });
+    let e = env();
     let id = e.register(wasm.as_slice(), ());
     // Protocol 30 CPU and memory for this exact fixture compiled at 7d7dab8f.
     // Check each invocation separately, including the overflow paths.
