@@ -190,28 +190,27 @@ contract PageBook {
         let found = slice(s.bits, if s.up { s.lo } else { mid }, if s.up { mid } else { s.hi }) > s.zeros
         return if found == s.up { Search(hi: mid, ..s) } else { Search(lo: mid, ..s) }
     }
-    view fn edge(n: u32, up: bool) -> u32 {
-        let a = if (n < 16 && !up) || (bit_and(n, 15) != 0 && up) { 0 } else { 4 }
-        let b = shift_right(n, a)
-        let c = if (b < 4 && !up) || (bit_and(b, 3) != 0 && up) { a } else { a + 2 }
-        let d = shift_right(n, c)
-        return if (d < 2 && !up) || (bit_and(d, 1) != 0 && up) { c } else { c + 1 }
-    }
     // Inclusive start, 2048 means absent.
     view fn scan(bits: Bytes, start: u32, up: bool) -> u32 {
         let i = start / 8
         let mask = if up { 256 - shift_left(1, start % 8) } else { shift_left(2, start % 8) - 1 }
-        let n = bit_and(bits[i], mask)
+        let masked = bit_and(bits[i], mask)
+        let at = if masked != 0 { i } else { next_byte(bits, i, up) }
+        if at == 256 { return 2048 }
+        let byte = if at == i { masked } else { bits[at] }
+        // For an upward scan, isolate the lowest set bit with the byte's
+        // two's complement. Both directions can now use the highest set bit.
+        let bit = if up { bit_and(byte, 256 - byte) } else { byte }
+        return at * 8 + 31 - leading_zeros(bit)
+    }
+    // Search strictly beyond byte i. A word has 256 bytes.
+    view fn next_byte(bits: Bytes, i: u32, up: bool) -> u32 {
         let lo = if up { i + 1 } else { 0 }
         let hi = if up { 256 } else { i }
-        return if n != 0 { i * 8 + edge(n, up) } else {
-            locate(Search(bits: bits, zeros: blank(), up: up, lo: lo, hi: hi))
-        }
-    }
-    view fn locate(start: Search) -> u32 {
-        if slice(start.bits, start.lo, start.hi) <= start.zeros { return 2048 }
-        let s = repeat(8, start, halve)
-        return s.lo * 8 + edge(s.bits[s.lo], s.up)
+        let zeros = blank()
+        if slice(bits, lo, hi) <= zeros { return 256 }
+        let start = Search(bits: bits, zeros: zeros, up: up, lo: lo, hi: hi)
+        return repeat(8, start, halve).lo
     }
     view fn beyond(bits: Bytes, pos: u32, up: bool) -> u32 {
         return if up {
@@ -539,9 +538,8 @@ contract PageBook {
         market: u32, is_bid: bool, limit_tick: u32, qty_lots: u64,
         start_tick: u32, nonce: u64, flags: PlaceFlags
     }
-    fn account(net: Net, m: Market, leg: Leg, w: Walk, rested: bool) -> Net {
+    fn account(net: Net, m: Market, leg: Leg, w: Walk, rested: bool, filled: u64) -> Net {
         let bid = leg.is_bid
-        let filled = leg.qty_lots - w.left
         let token = input(m, bid)
         let total = escrow(m, bid, leg.limit_tick, leg.qty_lots)
         let locked = if rested { escrow(m, bid, leg.limit_tick, w.left) } else { 0i128 }
@@ -587,8 +585,9 @@ contract PageBook {
         check w.left == 0u64 || !leg.flags.fill_or_kill else Unfilled
         let rested = w.left >= m.min_order_lots && !leg.flags.no_rest && !result.blocked
         if rested { rest(taker, leg.market, m, leg.is_bid, leg.limit_tick, w.left, leg.nonce, false) }
-        let out = (rested, leg.qty_lots - w.left, w.quote)
-        return Execution(budget: w.budget, rested: rested, net: account(net, m, leg, w, rested), out: out)
+        let filled = leg.qty_lots - w.left
+        let out = (rested, filled, w.quote)
+        return Execution(budget: w.budget, rested: rested, net: account(net, m, leg, w, rested, filled), out: out)
     }
     fn execute_leg(r: Route, item: PlaceLeg, i: u32) -> Route {
         let m = r.books[i]
