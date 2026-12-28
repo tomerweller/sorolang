@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 
 import replay
-from sizes import compile_module, measure, replay_path, replay_sizes
-from upstream import ROOT, REPOS, STELLAR_MODULES
+from sizes import measure, replay_path, replay_sizes
+from upstream import ROOT, REPOS, STELLAR_MODULES, cargo_executable, compile_module
 
 
 class ReplayJournals(unittest.TestCase):
@@ -19,7 +19,7 @@ class ReplayJournals(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(replay, "ROOT", self.root))
         self.enterContext(patch.object(replay, "OUT", self.root / "target/reference"))
-        self.build = self.enterContext(patch.object(replay, "run"))
+        self.build = self.enterContext(patch.object(replay, "soro_cli"))
         (self.root / "conformance").mkdir()
         for key in REPOS:
             (self.root / f"conformance/{key}-tests.txt").write_text("coverage\n")
@@ -110,6 +110,21 @@ class ReplayJournals(unittest.TestCase):
 
 
 class Sizes(unittest.TestCase):
+    def test_replay_reuses_cargos_cli_path_for_disposable_modules(self):
+        cargo_executable.cache_clear()
+        self.addCleanup(cargo_executable.cache_clear)
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        executable = directory / "custom target/debug/soro"
+        output = json.dumps({"executable": str(executable)}) + '\n{"reason":"build-finished"}\n'
+        with patch("upstream.subprocess.check_output", return_value=output) as build, \
+                patch("upstream.subprocess.run") as run:
+            self.assertEqual(replay.soro_cli(), executable)
+            src = directory / "fixture.soro"
+            self.assertEqual(compile_module(src), src.with_suffix(".wasm"))
+            self.assertEqual(run.call_args.args[0][0], executable)
+            build.assert_called_once()
+            self.assertIn("--locked", build.call_args.args[0])
+
     @patch("sizes.cargo_executable", return_value="wasm_sizes")
     @patch("sizes.subprocess.check_output")
     def test_size_helper_schema(self, output, executable):

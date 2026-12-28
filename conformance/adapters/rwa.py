@@ -1,8 +1,10 @@
 """Exercise the RWA package's storage tests through Soro WASM clients."""
 import re
 
+from upstream import compile_module
 
-def rwa_tests(tree, crate, src, run, root):
+
+def rwa_tests(tree, crate, src):
     # The package tests start without a verifier, policy, or constructor
     # events. Unlike the example, the base package accepts muxed transfers.
     code = src.read_text()
@@ -28,7 +30,7 @@ def rwa_tests(tree, crate, src, run, root):
         check !exists ceiling || total_supply() + amount <= cap() else FungibleTokenError.ExceededCap""")
     test_src = crate / "package.soro"
     test_src.write_text(code)
-    run(root / "target/debug/soro", "build", test_src)
+    compile_module(test_src)
 
     text = (tree / "packages/tokens/src/rwa/test.rs").read_text()
     text = text.replace("use crate::{", "use stellar_tokens::{")

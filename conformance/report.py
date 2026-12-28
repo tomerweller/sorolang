@@ -6,12 +6,12 @@ from statistics import median
 import subprocess
 import sys
 
-from upstream import (ROOT as project, PINS, STELLAR_MODULES, matched_sources,
+from upstream import (ROOT as project, PINS, STELLAR_MODULES, compile_module, matched_sources,
                       source_tree, source_size, rust_sources)
 from build_times import CASES, SNAPSHOT, check_pair, summarize
 from benchmark import benchmark, stellar_measurements
 from measurements import RESOURCE_FIELDS, soro_sources
-from sizes import TABLE, compile_module, measure, table_row
+from sizes import TABLE, measure, table_row
 
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
 os.chdir(project)

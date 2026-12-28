@@ -6,14 +6,7 @@ import re
 import subprocess
 
 from paired import decode, digest, records, require, unique
-from upstream import PINS, ROOT, cargo_executable
-
-
-def compile_module(source, output):
-    output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([cargo_executable("build", "--bin", "soro"), "build", source,
-                    "--out", output], check=True, stdout=subprocess.DEVNULL)
-    return output
+from upstream import PINS, ROOT, cargo_executable, compile_module
 
 
 @dataclass

@@ -27,7 +27,7 @@ import oz_upgrade
 from scratch import build_dirs, scratch
 from sizes import replay_header, replay_path
 from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, VOTES, artifact_stamp,
-                      cache_matches, exports, extract_archive, tool_stamp)
+                      cache_matches, compile_module, exports, extract_archive, soro_cli, tool_stamp)
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
@@ -184,7 +184,7 @@ def policy_tests(tree, crate, binary, policy, client):
         return total_weight(signers, get_signer_weights(context_rule, smart_account))
     }
     pub fn enforce("""))
-        run(ROOT / "target/debug/soro", "build", helper)
+        compile_module(helper)
         source = source.replace("policies::weighted_threshold::*", "policies::weighted_threshold::WeightedThresholdAccountParams")
     elif policy == "spending_limit":
         source = source.replace("policies::spending_limit::*",
@@ -224,7 +224,7 @@ def account_auth_tests(tree, src):
     helper = tests / "account.soro"
     helper.write_text(re.sub(r"    init\(signers:.*?\n    }", "    init() { checks.init() }",
                              src.read_text(), count=1, flags=re.S))
-    run(ROOT / "target/debug/soro", "build", helper)
+    compile_module(helper)
     source = (package / "src/smart_account/test/auth_entries.rs").read_text()
     source = source.replace("use crate::{", "use stellar_accounts::{")
     source = source.replace("e.register(SmartAccountContract, ())",
@@ -232,7 +232,7 @@ def account_auth_tests(tree, src):
     (tests / "soro_auth_entries.rs").write_text(source)
     signed = run("cargo", "test", "--locked", "--manifest-path", package / "Cargo.toml",
                "--test", "soro_auth_entries", "--", "--include-ignored", stdout=subprocess.PIPE).stdout
-    return signed + account_storage_tests(package, helper, run, ROOT)
+    return signed + account_storage_tests(package, helper, run)
 
 
 def webauthn_tests(tree, crate, src):
@@ -240,7 +240,7 @@ def webauthn_tests(tree, crate, src):
     # Export them only from a disposable build.
     helper = crate / "validators.soro"
     helper.write_text(src.read_text().replace("    view fn validate_", "    pub view fn validate_"))
-    run(ROOT / "target/debug/soro", "build", helper)
+    compile_module(helper)
     source = (tree / "packages/accounts/src/verifiers/test/webauthn.rs").read_text()
     source = source.replace("use crate::verifiers::{", """
 use soroban_sdk::xdr::ToXdr;
@@ -267,8 +267,7 @@ def votes_tests(tree, crate):
     # Deploy the module directly to test the package's internal unit-moving
     # API without exposing it in the production voting tokens.
     module = tree / "soro/packages/openzeppelin/votes.soro"
-    run(ROOT / "target/debug/soro", "build", module)
-    shutil.copyfile(module.with_suffix(".wasm"), crate / "votes.wasm")
+    compile_module(module, crate / "votes.wasm")
     source = (tree / "packages/governance/src/votes/test.rs").read_text()
     source = re.sub(r"use crate::votes::\{[^}]+\};",
         'mod votes { soroban_sdk::contractimport!(file = "votes.wasm"); }', source)
@@ -335,8 +334,7 @@ def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
     artifact = package + ".wasm"
     registry = oz_upgrade.select_registry(case, name, symbol, artifact, PINS["oz"][1])
     src = tree / f"soro/examples/{name}.soro"
-    run(ROOT / "target/debug/soro", "build", src)
-    binary = src.with_suffix(".wasm")
+    binary = compile_module(src)
     bindings = {symbol: binary} if symbol else {}
     # Both governance workspaces keep their integration tests in the token crate.
     if case == "examples/fungible-governor/token":
@@ -405,7 +403,7 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
     }
 }
 """)
-        run(ROOT / "target/debug/soro", "build", src)
+        compile_module(src)
     if name.startswith("openzeppelin/"):
         def inline(match):
             # Preserve sibling references when moving members to the fixture.
@@ -460,7 +458,7 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
     if case == "examples/multisig-smart-account/webauthn-verifier":
         webauthn_tests(tree, crate, src)
     if case == "examples/rwa/token":
-        rwa_tests(tree, crate, src, run, ROOT)
+        rwa_tests(tree, crate, src)
     if case == "examples/timelock-controller":
         timelock_tests(tree, crate)
     if case == "examples/fungible-votes":
@@ -519,7 +517,7 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
     if not tests:
         raise SystemExit(f"{case}: no tests ran")
     if case == "examples/confidential/compliant-token":
-        output = confidential_tests(tree, src, ROOT, run)
+        output = confidential_tests(tree, src, run)
         package_tests = re.findall(r"^test (.+?) \.\.\. ok$", output, re.M)
         if not package_tests:
             raise SystemExit("no confidential package tests ran")
@@ -663,7 +661,8 @@ def main(args):
         evidence.parent.mkdir(parents=True)
     print(f"Replay run: {options.run}", flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    run("cargo", "build", "--locked")
+    # Resolve the CLI before replay_suite redirects Cargo to the SDK workspace.
+    soro_cli()
     for key, evidence in outputs.items():
         if key == "oz":
             oz_upgrade.prepare(rebuild_reference)

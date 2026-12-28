@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 from replay import CASES, reference_cache, references_cached
-from upstream import PINS, REFERENCE, ROOT, source_path
+from upstream import PINS, REFERENCE, ROOT, soro_cli, source_path
 
 
 @cache
@@ -37,7 +37,7 @@ def origin(case, name):
 
 @cache
 def test_helpers():
-    signatures = subprocess.check_output([ROOT / "target/debug/soro", "--help", "testing"], text=True)
+    signatures = subprocess.check_output([soro_cli(), "--help", "testing"], text=True)
     return {row.split("(")[0] for row in signatures.splitlines()}
 
 

@@ -25,6 +25,18 @@ def cargo_executable(*args):
     return Path(path)
 
 
+def soro_cli():
+    return cargo_executable("build", "--bin", "soro")
+
+
+def compile_module(source, output=None):
+    if output is None:
+        output = source.with_suffix(".wasm")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([soro_cli(), "build", source, "--out", output], check=True, stdout=subprocess.DEVNULL)
+    return output
+
+
 def exports(path):
     wat = subprocess.check_output(["wasm-tools", "print", path], text=True)
     return set(re.findall(r'\(export "([^"]+)" \(func\b', wat))
