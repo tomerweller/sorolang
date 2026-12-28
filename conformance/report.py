@@ -11,7 +11,7 @@ from upstream import (ROOT as project, STELLAR_MODULES, compile_module, matched_
 from build_times import CASES, check_pair, checked_timings
 from benchmark import benchmark, stellar_measurements
 from measurements import RESOURCE_FIELDS, soro_sources
-from sizes import TABLE, measure, table_row
+from sizes import TABLE, check_limits, measure, table_row
 
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
 os.chdir(project)
@@ -41,6 +41,7 @@ for case in sorted(modules):
     data["core"][case] = row["core"]
     if case in CASES:
         check_pair(case, output, reference)
+check_limits(data["artifacts"])
 timings = checked_timings(data["artifacts"])
 
 def ratio(x):
@@ -131,7 +132,6 @@ core_reduction = ratio(median(1-a/b for a,b in cores))
 cs,cr = map(sum,zip(*cores))
 report += ["", f"Core: Soro is smaller in **{sum(a<b for a,b in cores)} of {len(cores)}** pairs. "
            f"Median reduction **{core_reduction}**. Totals: **{cs:,} vs {cr:,} bytes**."]
-Path("conformance/RESULTS.md").write_text("\n".join(report)+"\n")
 
 # The docs build is offline: include the exact Rust sources used for the five comparisons.
 data["revision"] = subprocess.check_output(["git", "-C", src, "rev-parse", "HEAD"], text=True).strip()
@@ -141,5 +141,8 @@ data["summary"] = {
     "cpu": ratio(1 - median(ratios[1])),
     "lines": ratio(median(line_delta)),
 }
-Path("conformance/benchmarks.json").write_text(json.dumps(data, indent=2) + "\n")
-Path("docs/public/soroban-examples-LICENSE.txt").write_bytes((src / "LICENSE").read_bytes())
+license_text = (src / "LICENSE").read_bytes()
+snapshot = json.dumps(data, indent=2) + "\n"
+Path("conformance/RESULTS.md").write_text("\n".join(report)+"\n")
+Path("conformance/benchmarks.json").write_text(snapshot)
+Path("docs/public/soroban-examples-LICENSE.txt").write_bytes(license_text)

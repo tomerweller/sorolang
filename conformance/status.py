@@ -9,7 +9,7 @@ from benchmark import BLEND, benchmark, blend_measurements, stellar_cpu
 from build_times import checked_timings
 from measurements import soro_sources
 from paired import NATIVE, read_runs, unique
-from sizes import TABLE, matched, replay_sizes, table_row
+from sizes import TABLE, check_limits, matched, replay_sizes, table_row
 from suites import attempt, native_journal
 from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
@@ -28,13 +28,17 @@ class Contracts:
     def replay(self, run, key):
         sizes = replay_sizes(ROOT, run, key)
         repo = ensure_source(key)
+        failures = []
         for case, source in matched_sources(key):
-            if case not in sizes:
-                raise ValueError(f"Missing replay size: {case}")
-            self.add(case, Path("examples", source), repo / case,
-                     Path("target/reference/matched", case, "reference.wasm"), sizes.pop(case))
+            with attempt(failures, case):
+                if case not in sizes:
+                    raise ValueError(f"Missing replay size: {case}")
+                self.add(case, Path("examples", source), repo / case,
+                         Path("target/reference/matched", case, "reference.wasm"), sizes.pop(case))
         if sizes:
-            raise ValueError(f"Unexpected sizes: {list(sizes)}")
+            failures.append(ValueError(f"Unexpected sizes: {list(sizes)}"))
+        if failures:
+            raise BaseExceptionGroup(f"failed {key} artifacts", failures)
 
 
 def blend(contracts):
@@ -102,7 +106,7 @@ def snapshots(run):
         stellar = json.loads(Path("conformance/benchmarks.json").read_text(), object_pairs_hook=unique)
         operations = stellar_cpu(stellar)
         for case in STELLAR_MODULES:
-            if stellar["artifacts"][Path(case).name] != artifacts[case]:
+            if stellar["artifacts"][Path(case).name] != artifacts.get(case):
                 raise ValueError(f"{case}: benchmark and replay artifacts differ")
     with attempt(failures, "build times"):
         timings = checked_timings(artifacts)
@@ -110,6 +114,8 @@ def snapshots(run):
         native, worst = native_calls(artifacts)
     with attempt(failures, "Blend"):
         cpu, memory, records = blend(contracts)
+    with attempt(failures, "deployable and core WASM limits"):
+        check_limits(artifacts)
     if failures:
         raise BaseExceptionGroup("failed benchmark checks", failures)
 
@@ -121,7 +127,8 @@ def snapshots(run):
             group = {k: v for k, v in rows.items() if k.startswith(prefix)}
             if group:
                 print(metric, prefix or "all", len(group), reduction(group), *map(sum, zip(*group.values())))
-        for case, (soro, rust) in rows.items():
+    for metric in ("lines", "cpu"):
+        for case, (soro, rust) in metrics[metric].items():
             if soro > rust:
                 raise ValueError(f"{case} {metric}: Soro {soro} exceeds Rust {rust}")
     summary = {key: reduction(rows) for key, rows in metrics.items()}

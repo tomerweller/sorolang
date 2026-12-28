@@ -50,7 +50,9 @@ It excludes every custom section (ID 0), counting the ID, length, name and
 payload toward custom bytes. This includes `contractspecv0`, `contractenvmetav0`,
 `contractmetav0`, `name` and `producers`. Core is not a deployable artifact.
 Each pair must fit within the Rust byte count for **both** metrics, including
-cases outside the medians. AMM and protocol inventories record both sizes
+cases outside the medians. The reports check both ceilings across all measured
+pairs before publication. A core overrun keeps the verified module hashes
+available for the independent invocation checks. AMM and protocol inventories record both sizes
 and digests for each invocation artifact and build profile.
 Host comparisons always use complete modules.
 

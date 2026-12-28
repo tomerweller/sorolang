@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import replay
-from sizes import measure, replay_path, replay_sizes
+from sizes import check_limits, measure, replay_path, replay_sizes
 from upstream import ROOT, REPOS, STELLAR_MODULES, cargo_executable, compile_module
 
 
@@ -208,8 +208,10 @@ class Sizes(unittest.TestCase):
                 a.write_bytes(header + left)
                 b.write_bytes(header + right)
                 hashes = [sha256(p.read_bytes()).hexdigest() for p in (a, b)]
-                with self.assertRaisesRegex(SystemExit, error):
-                    measure("fixture", [a], b, hashes)
+                row = measure("fixture", [a], b, hashes)
+                self.assertEqual(row["sha256"], [[hashes[0]], hashes[1]])
+                with self.assertRaisesRegex(ValueError, error):
+                    check_limits({"fixture": row})
 
     def test_published_inventories(self):
         root = ROOT / "conformance"

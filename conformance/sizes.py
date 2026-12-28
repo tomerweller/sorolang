@@ -84,12 +84,20 @@ def measure(case, sources, reference, hashes, full=None):
               for key in ("full", "core", "custom", "contractspecv0")}
     if full is not None and result["full"] != full:
         raise SystemExit(f"{case}: WASM length mismatch")
-    overruns = [f"{key}: Soro {s} > Rust {r} (+{s-r})"
-                for key in ("full", "core") for s, r in [result[key]] if s > r]
-    if overruns:
-        raise SystemExit(f"{case}: " + "; ".join(overruns))
     result["sha256"] = [hashes[:-1], hashes[-1]]
     return result
+
+
+def check_limits(artifacts):
+    """Report every overrun after verifying the identity of each measured pair."""
+    overruns = []
+    for case, row in artifacts.items():
+        for key in ("full", "core"):
+            s, r = row[key]
+            if s > r:
+                overruns.append(f"{case} {key}: Soro {s} > Rust {r} (+{s-r})")
+    if overruns:
+        raise ValueError("; ".join(overruns))
 
 
 def matched(case, files, reference, evidence):

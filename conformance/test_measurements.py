@@ -152,6 +152,22 @@ class SourceAccounting(unittest.TestCase):
         self.assertEqual(soro_sources([matcher]), [matcher])
 
 
+class ReplayArtifacts(unittest.TestCase):
+    def test_one_bad_artifact_does_not_stop_its_suite(self):
+        contracts = status.Contracts()
+        pairs = [("a", "a.soro"), ("b", "b.soro"), ("c", "c.soro")]
+        sizes = {"a": 1, "b": 2, "c": 3, "extra": 4}
+        with patch("status.replay_sizes", return_value=sizes), \
+                patch("status.ensure_source", return_value=Path("sdk")), \
+                patch("status.matched_sources", return_value=pairs), \
+                patch.object(contracts, "add", side_effect=[SystemExit("digest"), None, ValueError("length")]) as add, \
+                self.assertRaises(BaseExceptionGroup) as failure:
+            contracts.replay("run", "stellar")
+        self.assertEqual([call.args[0] for call in add.call_args_list], ["a", "b", "c"])
+        self.assertEqual([str(e) for e in failure.exception.exceptions],
+                         ["digest", "length", "Unexpected sizes: ['extra']"])
+
+
 class BenchmarkReports(unittest.TestCase):
     def setUp(self):
         self.artifacts = json.loads(Path("conformance/status.json").read_text())["artifacts"]
@@ -173,6 +189,19 @@ class BenchmarkReports(unittest.TestCase):
         error, = failure.exception.exceptions
         self.assertIn("benchmark and replay artifacts differ", str(error))
         self.native.assert_called_once()
+        self.blend.assert_called_once()
+        self.write.assert_not_called()
+
+    def test_size_failures_keep_the_verified_pairs_for_other_comparisons(self):
+        for case, metric in [("examples/fungible-votes", "core"), ("blend/factory", "full")]:
+            row = self.artifacts[case]
+            row[metric][0] = row[metric][1] + 1
+        with self.assertRaises(ExceptionGroup) as failure:
+            status.snapshots("run")
+        error, = failure.exception.exceptions
+        self.assertIn("examples/fungible-votes core:", str(error))
+        self.assertIn("blend/factory full:", str(error))
+        self.native.assert_called_once_with(self.artifacts)
         self.blend.assert_called_once()
         self.write.assert_not_called()
 

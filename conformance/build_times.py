@@ -115,8 +115,8 @@ def checked_timings(artifacts):
     data = json.loads(SNAPSHOT.read_text())
     stale = []
     for case in CASES:
-        (soro,), rust = artifacts[case]["sha256"]
-        if data["cases"][case]["sha256"] != [soro, rust]:
+        soro, rust = data["cases"][case]["sha256"]
+        if artifacts.get(case, {}).get("sha256") != [[soro], rust]:
             stale.append(case)
     if stale or data["stellarRevision"] != PINS["stellar"][1]:
         raise ValueError(f"Stale Stellar build-time snapshot (changed binaries: {stale}). "
