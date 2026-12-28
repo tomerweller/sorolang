@@ -221,7 +221,7 @@ impl Test<'_> {
     fn collection(&mut self, e: &Expr) -> Result<(Binding, Option<Type>)> {
         let value = self.binding(e)?;
         let declared = match &value {
-            Binding::Wire(_, ty @ (Type::Vector(_) | Type::Map(..))) => Some(ty.clone()),
+            Binding::Wire(_, ty) if *ty != Type::Val => Some(ty.clone()),
             _ => None,
         };
         Ok((value.unpack(self.schema), declared))
@@ -541,7 +541,10 @@ impl Test<'_> {
                             .ok_or("byte index out of bounds")? = u8::try_from(n).map_err(err)?;
                         *bytes = ScBytes(items.try_into().map_err(err)?);
                     }
-                    (Map { entries, .. }, key) => Binding::insert(entries, key, item)?,
+                    (Map { entries, .. }, key) => {
+                        entries.push((key, item));
+                        target = Binding::map(std::mem::take(entries))?;
+                    }
                     _ => return Err("invalid collection index".into()),
                 }
             }

@@ -390,10 +390,7 @@ fn literal_inner(v: &ScVal, depth: usize, budget: &mut usize) -> String {
             )
         }
         ScVal::Map(Some(entries))
-            if depth > 0
-                && *budget > 0
-                && entries.len() <= 32
-                && entries.windows(2).all(|w| w[0].key < w[1].key) =>
+            if depth > 0 && *budget > 0 && entries.len() <= 32 && canonical_map(entries) =>
         {
             *budget -= 1;
             if entries.is_empty() {

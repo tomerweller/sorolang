@@ -2,7 +2,7 @@
 //! maps and variant payloads from ordinary tuple fields with identical XDR.
 use super::*;
 use crate::ir::Contract;
-use std::{borrow::Cow, cmp::Ordering};
+use std::borrow::Cow;
 
 #[derive(Clone)]
 pub(super) enum Binding {
@@ -271,29 +271,19 @@ impl Binding {
         }
     }
 
-    pub(super) fn map(entries: Vec<(Self, Self)>) -> Result<Self> {
+    fn keyed(entries: Vec<(Self, Self)>) -> Result<BTreeMap<ScVal, (Self, Self)>> {
         let mut sorted = BTreeMap::new();
         for (key, value) in entries {
             sorted.insert(key.clone().value()?, (key, value));
         }
-        Ok(Self::Map {
-            record: false,
-            entries: sorted.into_values().collect(),
-        })
+        Ok(sorted)
     }
 
-    pub(super) fn insert(entries: &mut Vec<(Self, Self)>, key: Self, item: Self) -> Result<()> {
-        let needle = key.as_value()?;
-        for (i, (k, value)) in entries.iter_mut().enumerate() {
-            match k.as_value()?.cmp(&needle) {
-                Ordering::Less => continue,
-                Ordering::Equal => *value = item,
-                Ordering::Greater => entries.insert(i, (key, item)),
-            }
-            return Ok(());
-        }
-        entries.push((key, item));
-        Ok(())
+    pub(super) fn map(entries: Vec<(Self, Self)>) -> Result<Self> {
+        Ok(Self::Map {
+            record: false,
+            entries: Self::keyed(entries)?.into_values().collect(),
+        })
     }
 
     // Open just the outer collection. Preserve the order and keys of raw XDR.
@@ -370,26 +360,36 @@ impl Binding {
                 }
             }
             (Self::Sequence(x), Self::Sequence(y)) => {
+                compatible = x.is_empty() == y.is_empty();
                 for (l, r) in x.into_iter().zip(y) {
                     compatible &= l.compatible_tags(r, c)?;
                 }
             }
             (Self::Map { entries: x, .. }, Self::Map { entries: y, .. }) => {
-                // Align values by key so unrelated fields never impose a
-                // type on one another.
-                let (mut left, mut right) = (x.as_slice(), y.as_slice());
-                while let ([(l, a), ls @ ..], [(r, b), rs @ ..]) = (left, right) {
-                    let order = l.as_value()?.cmp(&r.as_value()?);
-                    if order != Ordering::Equal {
-                        compatible &= l.clone().compatible_tags(r.clone(), c)?;
+                // Match common keys first, including in raw XDR with a
+                // different order. Extra keys in a subset comparison do
+                // not constrain the types of keys already matched.
+                compatible = x.is_empty() == y.is_empty();
+                let mut right = Self::keyed(y)?;
+                let mut left = Vec::new();
+                for (key, (k, a)) in Self::keyed(x)? {
+                    if let Some((_, b)) = right.remove(&key) {
+                        compatible &= a.compatible_tags(b, c)?;
+                    } else {
+                        left.push(k);
                     }
-                    match order {
-                        Ordering::Less => left = ls,
-                        Ordering::Greater => right = rs,
-                        Ordering::Equal => {
-                            compatible &= a.clone().compatible_tags(b.clone(), c)?;
-                            (left, right) = (ls, rs);
-                        }
+                }
+                let mut right: Vec<_> = right.into_values().map(|(k, _)| k).collect();
+                if left.len() == right.len() {
+                    for (l, r) in left.into_iter().zip(right) {
+                        compatible &= l.compatible_tags(r, c)?;
+                    }
+                } else {
+                    if left.len() > right.len() {
+                        std::mem::swap(&mut left, &mut right);
+                    }
+                    for key in left {
+                        compatible &= key.has_compatible(right.iter(), c)?;
                     }
                 }
             }
@@ -432,27 +432,33 @@ impl Binding {
     // mismatch on another entry. A compatible miss is also meaningful.
     fn position<'a>(
         self,
-        items: impl Iterator<Item = &'a Self>,
+        items: impl Iterator<Item = &'a Self> + Clone,
         c: &Contract,
     ) -> Result<Option<usize>> {
         let key = self.as_value()?;
-        let mut compatible = false;
-        let mut mismatch = None;
-        for (i, item) in items.enumerate() {
+        for (i, item) in items.clone().enumerate() {
             if item.as_value()? == key {
                 return Ok(Some(i));
             }
-            if !compatible {
-                match item.clone().compatible_tags(self.clone(), c) {
-                    Ok(found) => compatible = found,
-                    Err(error) => mismatch = Some(error),
-                }
+        }
+        self.has_compatible(items, c)?;
+        Ok(None)
+    }
+
+    fn has_compatible<'a>(
+        &self,
+        items: impl Iterator<Item = &'a Self>,
+        c: &Contract,
+    ) -> Result<bool> {
+        let mut mismatch = None;
+        for item in items {
+            match item.clone().compatible_tags(self.clone(), c) {
+                Ok(true) => return Ok(true),
+                Ok(false) => (),
+                Err(error) => mismatch = Some(error),
             }
         }
-        if !compatible && let Some(error) = mismatch {
-            return Err(error);
-        }
-        Ok(None)
+        mismatch.map_or(Ok(false), Err)
     }
 
     pub(super) fn contains(self, key: Self, c: &Contract) -> Result<bool> {

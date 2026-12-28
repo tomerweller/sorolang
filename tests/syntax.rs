@@ -1432,6 +1432,9 @@ fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
         "[1: 5u64, 2: 6u64] != [0: 4u64, 2: 6]",
         "[1: 5u64, 2: 6u64] != [2: 6]",
         "[2: 6] != [1: 5u64, 2: 6u64]",
+        "[1: 9u64, 2u64: 7] != [1u64: 9u64, 2u64: 7]",
+        "!([1] in [[1u64], []])",
+        "!([1: 5] in [[:], [1: 5u64]])",
         "!((self, 5) in [(self, 5u64)])",
         "!((self, 5) in [(self, 5u64), (address(2), 6u64)])",
         "!((self, 5) in [(address(2), 6u64), (self, 5u64)])",
@@ -1468,6 +1471,10 @@ fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
         "[5u64, 1u64] < [6u64]",
         "[5u64: 0, 6u64: 0] < [6u64: 0]",
         "['one': 5u64, 'two': 6] != ['two': 6]",
+        "[1: 'a', 2u64: 'b'] != [2u64: 'b']",
+        "[2u64: 'b'] != [1: 'a', 2u64: 'b']",
+        "[1: 'a', 2u64: 'b'] != [1: 'a']",
+        "[3u64: 'b'] != [1: 'a', 2u64: 'b']",
         "!([5] in [[5u64], [6, 7]])",
         "!([5] in [[6, 7], [5u64]])",
         "([[5u64]: 1, [6, 7]: 2][[5]] ?? 0) == 0",
@@ -1693,6 +1700,81 @@ fn test_collection_operations_retain_declared_types() {
         assert 1 in [1u64].append(1)
         assert 1 in ([1u64] ++ [1])
     "#,
+    ))
+    .unwrap();
+}
+
+#[test]
+fn typed_updates_keep_record_tuple_and_variant_declarations() {
+    let source = r#"contract Values {
+        struct Row { length: u32, amount: u64 }
+        struct Pair(u32, Row)
+        union Choice { Yes(u32), No(u64) }
+        pub fn noop() {}
+    }
+    test "update" {
+        let row = Row(length: 5, amount: 10u64)
+        let pair: (u32, Row) = (1, row)
+        let updated = ['amount': 12u64, 'length': 8]
+        CHECK
+    }"#;
+    for (expr, expected) in [
+        ("row.with('amount', 20)", "expected Row"),
+        ("row.with('unknown', 1)", "expected Row"),
+        ("Pair(1, row).with(0, 2u64)", "expected Pair"),
+        ("pair.with(1, false)", "expected (u32"),
+        ("pair.append(row)", "expected (u32"),
+        ("Choice.No(1u64).with(1, 3)", "expected Choice"),
+        ("Choice.Yes(1).append(false)", "expected Choice"),
+    ] {
+        let err =
+            run_tests(&source.replace("CHECK", &format!("_ = {expr}; assert true"))).unwrap_err();
+        assert!(err.contains(expected), "{expr}: {err}");
+    }
+    run_tests(&source.replace(
+        "CHECK",
+        "assert row.with('amount', 20u64).length == 5
+         assert pair.with(1, updated)[1].length == 8
+         assert Pair(1, row).with(1, updated)[1].length == 8
+         assert Choice.Yes(1).with(1, 2) != Choice.No(1u64).with(1, 2u64)",
+    ))
+    .unwrap();
+}
+
+#[test]
+fn raw_maps_keep_wire_order_until_updated_and_require_canonical_keys_for_annotations() {
+    // Raw XDR is [('b', 2), ('a', 1)] in that order.
+    let source = r#"contract C {
+        struct Counts { a: u32, b: u32 }
+        pub fn noop() {}
+    }
+    test "map order" {
+        let raw = env::xdr("0000001100000001000000020000000f000000016200000000000003000000020000000f00000001610000000000000300000001")
+        CHECK
+    }"#;
+    for (check, expected) in [
+        ("assert raw != ['a': 1u64, 'b': 2]", "cannot compare"),
+        ("assert ['a': 1u64, 'b': 2] != raw", "cannot compare"),
+        ("let v: Counts = raw; assert true", "expected Counts"),
+        (
+            "let v: [Symbol: u32] = raw; assert true",
+            "expected [Symbol: u32]",
+        ),
+    ] {
+        let err = run_tests(&source.replace("CHECK", check)).unwrap_err();
+        assert!(err.contains(expected), "{err}");
+    }
+    let duplicate = source.replace("0162000000", "0161000000");
+    let err = run_tests(&duplicate.replace("CHECK", "let v: [Symbol: u32] = raw; assert true"))
+        .unwrap_err();
+    assert!(err.contains("expected [Symbol: u32]"), "{err}");
+    run_tests(&source.replace(
+        "CHECK",
+        "assert !same_value(raw, ['a': 1, 'b': 2])
+         let fixed: Counts = raw.with('a', 3)
+         assert fixed == ['a': 3, 'b': 2]
+         assert raw.with('c', 4) == ['a': 1, 'b': 2, 'c': 4]
+         assert ['x': 1, 'x': 2]['x'] == 2",
     ))
     .unwrap();
 }

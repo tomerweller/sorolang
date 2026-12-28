@@ -134,6 +134,10 @@ fn named_field<'a, T>(fields: &'a [(String, T)], key: &ScVal) -> Option<&'a T> {
         .map(|(_, t)| t)
 }
 
+fn canonical_map(entries: &[ScMapEntry]) -> bool {
+    entries.windows(2).all(|w| w[0].key < w[1].key)
+}
+
 // Tuples start at zero. A union or enum stores its tag before the payload.
 fn sequence_fields<'a>(
     c: &'a crate::ir::Contract,
@@ -162,6 +166,9 @@ fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
     match (ty, v) {
         (Type::Fixed(n), ScVal::Bytes(b)) => b.len() == *n as usize,
         (Type::Optional(inner), _) => *v == ScVal::Void || matches_type(c, v, inner),
+        // Raw XDR can contain unsorted or duplicate keys. Only canonical
+        // maps can cross a typed map or record boundary.
+        (Type::Map(..) | Type::Named(_), ScVal::Map(Some(items))) if !canonical_map(items) => false,
         (Type::Vector(inner), ScVal::Vec(Some(items))) => {
             items.iter().all(|v| matches_type(c, v, inner))
         }

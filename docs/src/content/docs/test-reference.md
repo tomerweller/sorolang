@@ -68,9 +68,14 @@ type mismatch because `5` defaults to `u32`. A declared element or key
 type applies to the entire lookup, including tuple and record fields,
 even for empty collections and optional values. Numeric enums
 use the `u32` tag. `unordered`, `++`, `.with` and `.append` preserve declared
-vector and map types and check new entries. Two typed vectors must have the
+collection types and check new entries. An update to a record, tuple or union
+must still match its declaration. Two typed vectors must have the
 same element type for `++`. For a mixed fixture, use an untyped literal;
 the runner looks for an exact match among entries with the requested tag.
+
+Raw XDR preserves the encoded order, even for a malformed map. A typed map
+or record requires unique keys in ascending order. Map literals and `.with`
+sort the keys and keep the last value supplied for a repeated key.
 
 For example, run this companion against [Tallies](/tallies/). The first call sets up state; the second checks the total. The last assertion checks that the host returned a different integer tag from `5u64`.
 
