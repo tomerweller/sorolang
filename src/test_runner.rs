@@ -132,16 +132,22 @@ fn scalar_type(value: &ScVal) -> Option<Type> {
     })
 }
 fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
-    if let (Some(x), Some(y)) = (scalar_type(a), scalar_type(b))
-        && x != y
-        && x.is_integer()
+    if let Some(x) = scalar_type(a) {
+        check_integer_tag(&x, b)?;
+    }
+    Ok(a == b)
+}
+fn check_integer_tag(x: &Type, value: &ScVal) -> Result<()> {
+    if x.is_integer()
+        && let Some(y) = scalar_type(value)
         && y.is_integer()
+        && x != &y
     {
         return Err(format!(
             "cannot compare {x} and {y}; use env::same_value for exact host equality"
         ));
     }
-    Ok(a == b)
+    Ok(())
 }
 
 fn named_field<'a, T>(fields: &'a [(String, T)], key: &ScVal) -> Option<&'a T> {

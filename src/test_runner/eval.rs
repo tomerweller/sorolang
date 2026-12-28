@@ -177,20 +177,17 @@ pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
 // Test fixtures can mix integer tags. An exact tag anywhere in the collection
 // makes a lookup meaningful, regardless of the order of its entries.
 fn position<'a>(key: &ScVal, items: impl Iterator<Item = &'a ScVal>) -> Result<Option<usize>> {
-    let mut mismatch = None;
-    let mut comparable = false;
+    let mut tag = None;
     for (i, item) in items.enumerate() {
-        if item.discriminant() == key.discriminant() {
-            comparable = true;
-            if item == key {
-                return Ok(Some(i));
-            }
-        } else if !comparable && mismatch.is_none() {
-            mismatch = equal(item, key).err();
+        if item == key {
+            return Ok(Some(i));
+        }
+        if tag.is_none() || item.discriminant() == key.discriminant() {
+            tag = scalar_type(item).filter(Type::is_integer);
         }
     }
-    if !comparable && let Some(error) = mismatch {
-        return Err(error);
+    if let Some(tag) = tag {
+        check_integer_tag(&tag, key)?;
     }
     Ok(None)
 }
@@ -215,6 +212,18 @@ impl From<ScVal> for Binding {
 }
 
 impl Binding {
+    // A declared key or element type applies even to an empty collection.
+    fn check_member(&self, value: &ScVal) -> Result<()> {
+        if let Self::Wire(_, Type::Map(key, _) | Type::Vector(key)) = self {
+            check_integer_tag(key, value)?;
+        }
+        Ok(())
+    }
+
+    fn present(self) -> Option<Self> {
+        (!matches!(self, Self::Wire(ScVal::Void, _))).then_some(self)
+    }
+
     pub(super) fn typed(value: ScVal, ty: &Type) -> Self {
         match ty {
             Type::Optional(inner) => Self::typed(value, inner),
@@ -383,12 +392,9 @@ impl Test<'_> {
                 .collect::<Result<_>>()
                 .map(Binding::Sequence),
             ExprKind::Map { entries, .. } => self.eval_map(entries),
-            ExprKind::Index { base, indices } => {
-                let collection = self.collection(base)?;
-                Ok(self
-                    .eval_index(collection, indices)?
-                    .unwrap_or_else(|| Void.into()))
-            }
+            ExprKind::Index { base, indices } => Ok(self
+                .eval_index(base, indices)?
+                .unwrap_or_else(|| Void.into())),
             ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
             ExprKind::Call { name, args, .. } => self.eval_call(name, args, mode),
             ExprKind::NamespacedCall {
@@ -492,7 +498,11 @@ impl Test<'_> {
             return Ok(Bool(rhs));
         }
         let a = self.eval(left)?;
-        let b = self.eval(right)?;
+        let b = self.binding(right)?;
+        if op == BinaryOp::In {
+            b.check_member(&a)?;
+        }
+        let b = b.value()?;
         match op {
             BinaryOp::Eq => Ok(Bool(equal(&a, &b)?)),
             BinaryOp::Ne => Ok(Bool(!equal(&a, &b)?)),
@@ -551,19 +561,26 @@ impl Test<'_> {
         }
     }
 
-    /// Only a missing map key returns `None`.
-    fn eval_index(&mut self, collection: Binding, indices: &[Expr]) -> Result<Option<Binding>> {
+    fn eval_index(&mut self, base: &Expr, indices: &[Expr]) -> Result<Option<Binding>> {
         use Binding::*;
+        let collection = self.binding(base)?;
         let [index] = indices else {
             return Err("expected one index".into());
         };
-        Ok(match (collection, self.eval(index)?) {
+        let key = self.eval(index)?;
+        if matches!(collection, Wire(ScVal::Map(_), _)) {
+            collection.check_member(&key)?;
+        }
+        Ok(match (collection.unpack(self.schema), key) {
+            // A map can hold a void value. Its presence comes from the key.
             (Map { mut entries, .. }, key) => {
                 position(&key, entries.iter().map(|(k, _)| k))?.map(|i| entries.swap_remove(i).1)
             }
-            (Sequence(v), ScVal::U32(i)) => {
-                Some(v.into_iter().nth(i as usize).ok_or("index out of range")?)
-            }
+            (Sequence(v), ScVal::U32(i)) => v
+                .into_iter()
+                .nth(i as usize)
+                .ok_or("index out of range")?
+                .present(),
             (Wire(ScVal::Bytes(v), _), ScVal::U32(i)) => {
                 let byte = v.get(i as usize).ok_or("byte index out of bounds")?;
                 Some(ScVal::U32(*byte as u32).into())
@@ -573,17 +590,11 @@ impl Test<'_> {
     }
 
     fn eval_optional(&mut self, source: &Expr) -> Result<Option<Binding>> {
-        let value = if let ExprKind::Index { base, indices } = &source.kind {
-            let collection = self.collection(base)?;
-            // A map can hold a void value. Its presence comes from the key.
-            if matches!(collection, Binding::Map { .. }) {
-                return self.eval_index(collection, indices);
-            }
-            self.eval_index(collection, indices)?
+        if let ExprKind::Index { base, indices } = &source.kind {
+            self.eval_index(base, indices)
         } else {
-            Some(self.binding(source)?)
-        };
-        Ok(value.filter(|v| !matches!(v, Binding::Wire(ScVal::Void, _))))
+            Ok(self.binding(source)?.present())
+        }
     }
 
     fn eval_map(&mut self, pairs: &[(Expr, Expr)]) -> Result<Binding> {

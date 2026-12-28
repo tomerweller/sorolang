@@ -1277,11 +1277,25 @@ fn test_membership_and_map_lookup_check_integer_tags() {
         "!(5 in scores())",
         "(scores()[5] ?? 0) == 0",
     ] {
-        let err = soro::run_tests(&suite(check)).unwrap_err();
-        assert!(err.contains("cannot compare u64 and u32"), "{err}");
+        let nonempty = suite(check);
+        let empty = nonempty.replace("[5u64]", "[]").replace("[5u64: 7]", "[:]");
+        for source in [nonempty, empty] {
+            let err = soro::run_tests(&source).unwrap_err();
+            assert!(err.contains("cannot compare u64 and u32"), "{err}");
+        }
     }
+    let annotated = suite("!(5 in scores())").replace(
+        "assert !(5 in scores())",
+        "let x: [u64: u32] = [:]; assert !(5 in x)",
+    );
+    assert!(
+        soro::run_tests(&annotated)
+            .unwrap_err()
+            .contains("cannot compare u64 and u32")
+    );
     for check in [
         "5u64 in ids()",
+        "ids()[0] == 5u64",
         "5u64 in scores()",
         "scores()[5u64] == 7",
         "(scores()[6u64] ?? 0) == 0",
