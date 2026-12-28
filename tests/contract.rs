@@ -444,6 +444,68 @@ fn unpack_caches_fresh_and_reused_projections_in_their_own_scope() {
 }
 
 #[test]
+fn unpack_survives_every_continuing_arm_of_a_branch() {
+    let src = r#"contract Join {
+        errors { Bad = 1 }
+        struct Row { n: u32, note: u32? }
+        struct Wrapper { row: Row }
+        pub fn both(x: Row, take: bool) -> u32 {
+            if take { unpack(x) } else { unpack(x) }
+            return x.note ?? 7
+        }
+        pub fn nested(x: Wrapper, take: bool) -> u32 {
+            if take { unpack(x.row) } else { unpack(x.row) }
+            return x.row.note ?? 8
+        }
+        pub fn early(x: Row, take: bool) -> u32 {
+            if take { return 2 } else { unpack(x) }
+            return x.note ?? 9
+        }
+        pub fn other(x: Row, take: bool) -> u32 {
+            if take { unpack(x) } else { if x.n == 0 { return 3 } else { return 4 } }
+            return x.note ?? 10
+        }
+        pub fn partial(x: Row, take: bool) -> u32 {
+            if take { unpack(x) }
+            return x.note ?? 11
+        }
+        pub fn rejected(x: Row, take: bool) -> u32 {
+            if take { unpack(x) } else { check false else Bad }
+            return x.note ?? 12
+        }
+        pub fn failed(x: Row, take: bool) -> u32 {
+            if take { let stop: u32 = fail Bad } else { unpack(x) }
+            return x.note ?? 13
+        }
+        pub fn constant(x: Row) -> u32 {
+            if true { unpack(x) }
+            return x.note ?? 14
+        }
+    }
+    test "control flow" {
+        let x = ['n': 1]
+        let y = ['row': x]
+        assert both(x, true) == 7
+        assert both(x, false) == 7
+        assert both(['n': 1, 'note': 5], true) == 5
+        assert both(['n': 1, 'note': 6], false) == 6
+        assert nested(y, true) == 8
+        assert nested(y, false) == 8
+        assert early(x, true) == 2
+        assert early(x, false) == 9
+        assert other(x, true) == 10
+        assert other(x, false) == 4
+        assert env::fails(partial(x, false)) == env::xdr("000000020000000400000003")
+        assert rejected(x, true) == 12
+        assert rejected(x, false) fails 1
+        assert failed(x, false) == 13
+        assert failed(x, true) fails 1
+        assert constant(x) == 14
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+}
+
+#[test]
 fn unpack_projection_is_independent_of_outer_record_representation() {
     use soroban_env_host::{
         EnvBase,

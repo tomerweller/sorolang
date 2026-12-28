@@ -47,4 +47,6 @@ The compiler emits Soroban contract specifications for public functions. Records
 
 Record validation permits extra symbol keys and rejects any non-symbol key, even when the function reads no fields. A missing optional field validates as void. Use `unpack(row)` before reading an omitted field as `none`; a direct map lookup still requires the key.
 
+After an `if`, unpacking applies when every continuing arm unpacked the same record or field path. The compiler recognizes literal conditions, returns, `check false` and direct `fail` operands. If a helper or a more complex condition prevents a branch from continuing, unpack the record again after the `if`.
+
 Fixed-shape values are validated recursively at public entry points, `unpack`, storage reads, casts and cross-contract results. Validation stops at vector and map boundaries; element checks happen on access. Check domain constraints, collection lengths and raw argument types before using caller-supplied values. See [decoding](/library/builtins/#conversion-and-decoding).

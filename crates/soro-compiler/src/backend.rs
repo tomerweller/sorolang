@@ -127,10 +127,10 @@ struct Lower<'a> {
     /// Reachable from a loop body: prefer speed to size.
     hot: bool,
     choices: Choices,
-    // A record projection is immutable. Cache the already validated value
-    // only where its first evaluation dominates subsequent reads.
-    fields: BTreeMap<(u32, String), (u32, usize)>,
-    depth: usize,
+    // Give each immutable projection a stable slot, including across arms of
+    // an if. A slot can be read only after initialization on every live path.
+    fields: BTreeMap<(u32, String), u32>,
+    initialized: Vec<BTreeSet<u32>>,
 }
 
 impl Lower<'_> {
@@ -184,12 +184,10 @@ impl Lower<'_> {
     }
     fn push(&mut self, i: I<'static>) {
         match i {
-            I::If(_) | I::Loop(_) | I::Block(_) => self.depth += 1,
-            I::Else | I::End => {
-                self.fields.retain(|_, (_, depth)| *depth < self.depth);
-                if matches!(i, I::End) {
-                    self.depth = self.depth.saturating_sub(1);
-                }
+            I::If(_) | I::Loop(_) | I::Block(_) => self.initialized.push(BTreeSet::new()),
+            I::Else => self.initialized.last_mut().unwrap().clear(),
+            I::End => {
+                self.initialized.pop();
             }
             _ => {}
         }
@@ -548,10 +546,17 @@ impl Lower<'_> {
             I::I64Or,
         ]);
     }
-    fn block(&mut self, body: &[Stmt], nested: bool) -> Result<()> {
+    /// Whether execution can reach the end of the block. Keep emitting
+    /// checked statements after a known failure for the WASM stack types.
+    fn block(&mut self, body: &[Stmt], nested: bool) -> Result<bool> {
+        use crate::ir::Kind;
         use StmtKind::*;
+        let mut continues = true;
         let mut body = body.iter().peekable();
         while let Some(s) = body.next() {
+            if s.expressions().any(|e| matches!(e.kind, Kind::Fail(_))) {
+                continues = false;
+            }
             match &s.kind {
                 If {
                     condition,
@@ -561,20 +566,35 @@ impl Lower<'_> {
                     self.expr(condition)?;
                     self.seq([I::I32WrapI64, I::If(BlockType::Empty)]);
                     let locals = self.locals.clone();
-                    self.block(then_body, true)?;
-                    if let Some(otherwise) = else_body {
+                    let then_live = self.block(then_body, true)?
+                        && condition.kind != Kind::Literal(Literal::Bool(false));
+                    let mut fields = std::mem::take(self.initialized.last_mut().unwrap());
+                    let else_live = if let Some(otherwise) = else_body {
                         self.locals.clone_from(&locals);
                         self.push(I::Else);
-                        self.block(otherwise, true)?;
+                        self.block(otherwise, true)?
+                    } else {
+                        true
+                    } && condition.kind != Kind::Literal(Literal::Bool(true));
+                    // Explicit unpack turns omitted optional fields into void.
+                    // Keep fields initialized by every arm that reaches the join.
+                    let other = self.initialized.last_mut().unwrap();
+                    if !then_live {
+                        fields = std::mem::take(other);
+                    } else if else_live {
+                        fields.retain(|slot| other.contains(slot));
                     }
-                    self.locals = locals;
                     self.push(I::End);
+                    self.locals = locals;
+                    continues &= then_live || else_live;
+                    self.initialized.last_mut().unwrap().extend(fields);
                 }
                 Do(value) | Discard(value) => {
                     self.expr(value)?;
                     self.push(I::Drop);
                 }
                 Check { condition, error } => {
+                    continues &= condition.kind != Kind::Literal(Literal::Bool(false));
                     self.expr(condition)?;
                     self.seq([I::I64Eqz, I::If(BlockType::Empty)]);
                     self.fail(error)?;
@@ -646,10 +666,11 @@ impl Lower<'_> {
                     if nested {
                         self.push(I::Return);
                     }
+                    return Ok(false);
                 }
             }
         }
-        Ok(())
+        Ok(continues)
     }
     fn function(&mut self, f: &Func) -> Result<()> {
         for (idx, (_, t)) in f.params.iter().enumerate() {
@@ -1059,7 +1080,7 @@ fn emit_module(
                 hot: $hot,
                 choices,
                 fields: BTreeMap::new(),
-                depth: 0,
+                initialized: vec![BTreeSet::new()],
             }
         };
     }

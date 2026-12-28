@@ -166,13 +166,28 @@ impl Lower<'_> {
         let Op::Wasm(I::LocalGet(slot) | I::LocalTee(slot)) = self.ops.last()? else {
             return None;
         };
-        (self.locals.values().any(|i| i == slot) || self.fields.values().any(|(i, _)| i == slot))
-            .then_some(*slot)
+        (self.locals.values().any(|i| i == slot) || self.field_available(*slot)).then_some(*slot)
+    }
+    fn field_available(&self, slot: u32) -> bool {
+        self.initialized.iter().rev().any(|s| s.contains(&slot))
+    }
+    fn cached_field(&self, key: &(u32, String)) -> Option<u32> {
+        self.fields
+            .get(key)
+            .copied()
+            .filter(|&s| self.field_available(s))
     }
     fn cache_field(&mut self, key: (u32, String)) {
-        let slot = self.slot();
+        let slot = match self.fields.get(&key) {
+            Some(&slot) => slot,
+            None => {
+                let slot = self.slot();
+                self.fields.insert(key, slot);
+                slot
+            }
+        };
         self.push(I::LocalTee(slot));
-        self.fields.insert(key, (slot, self.depth));
+        self.initialized.last_mut().unwrap().insert(slot);
     }
     fn flat_required(&self, fields: &[(String, Type)]) -> bool {
         fields
@@ -225,7 +240,7 @@ impl Lower<'_> {
             source
         };
         if let Some(slot) = lookup
-            && let Some(&(cached, _)) = self.fields.get(&(slot, field.to_owned()))
+            && let Some(cached) = self.cached_field(&(slot, field.to_owned()))
         {
             // Avoid interrupting a pure key expression with a discarded load.
             // An unwrap, on the other hand, must still run its check.
@@ -331,7 +346,7 @@ impl Lower<'_> {
                 _ => None,
             };
             if let Some(key) = cache.map(|source| (source, field.clone()))
-                && !self.fields.contains_key(&key)
+                && self.cached_field(&key).is_none()
             {
                 self.cache_field(key);
             }
