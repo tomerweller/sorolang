@@ -12,24 +12,44 @@ from scratch import fresh
 
 
 LOCKS = Path(__file__).parent / "locks"
-VOTES = "packages/governance/votes"
 
 
-def pins(suite, role):
-    path = LOCKS.parents[1] / f"{suite}-{role}.txt"
+def pin_rows(text, source, *, metadata=0, digests=1):
+    """Read a case, optional release metadata, then a fixed number of SHA-256s."""
     result = {}
-    for row in path.read_text().splitlines():
-        case, digest = row.split("\t")
-        if not case or case in result or not re.fullmatch("[0-9a-f]{64}", digest):
-            raise SystemExit(f"{path}: invalid or duplicate pin: {row}")
-        result[case] = digest
+    for row in text.splitlines():
+        if row.startswith("#"):
+            continue
+        case, *values = row.split("\t")
+        if (not case or case in result or len(values) != metadata + digests
+                or not all(re.fullmatch("[0-9a-f]{64}", d) for d in values[metadata:])):
+            raise SystemExit(f"{source}: invalid or duplicate pin: {row}")
+        result[case] = values
+    if not result:
+        raise SystemExit(f"{source}: empty pin inventory")
     return result
 
 
-def verify(wasm, expected):
+def pins(path, *metadata):
+    rows = pin_rows(path.read_text(), path, metadata=len(metadata))
+    for case, values in rows.items():
+        if tuple(values[:-1]) != metadata:
+            raise SystemExit(f"{path}: unexpected revision or SDK for {case}")
+    return {case: values[-1] for case, values in rows.items()}
+
+
+def verify(wasm, expected, source="WASM"):
     actual = sha256(wasm.read_bytes()).hexdigest()
     if actual != expected:
-        raise SystemExit(f"{wasm}: digest {actual} does not match {expected}")
+        raise SystemExit(f"{source}: {wasm}: digest {actual}, expected {expected}")
+
+
+def verify_inventory(source, outputs, expected):
+    if len(outputs) != len(expected) or {case for case, _ in outputs} != expected.keys():
+        raise SystemExit(f"{source}: wrong contract inventory")
+    for case, wasm in outputs:
+        verify(wasm, expected[case], source)
+        print(f"{case}/{wasm.name}: SHA-256 {expected[case]}", flush=True)
 
 
 def build_wasm(manifest, output, env=None):

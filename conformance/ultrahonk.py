@@ -58,6 +58,15 @@ def authenticate(repo):
             require(read(published) == (src / path).read_bytes(), f"crate differs: {path}")
 
 
+def build(source, work, expected):
+    subprocess.run(["stellar", "contract", "build", "--locked", "--manifest-path",
+                    source / "contracts/rs-soroban-ultrahonk/Cargo.toml", "--out-dir", work / "wasm"],
+                   env=dict(os.environ, CARGO_BUILD_JOBS="2", **build_dirs(work / "target")), check=True)
+    wasm = work / "wasm/rs_soroban_ultrahonk.wasm"
+    require(hashlib.sha256(wasm.read_bytes()).hexdigest() == expected, "reference WASM digest mismatch")
+    return wasm
+
+
 def build_sdk30(repo, out):
     """Build the same release profile from an isolated archive, retaining the SDK 28 WASM."""
     lock = (ROOT / "conformance/adapters/locks/nethermind.lock").read_bytes()
@@ -76,13 +85,8 @@ def build_sdk30(repo, out):
         require(original.count(old) == 1, "unexpected Nethermind SDK declaration")
         manifest.write_text(original.replace(old, old.replace("28.0.0", "=30.0.0")))
         (tree / "Cargo.lock").write_bytes(lock)
-        subprocess.run(["stellar", "contract", "build", "--locked", "--manifest-path",
-                        tree / "contracts/rs-soroban-ultrahonk/Cargo.toml", "--out-dir", tree / "wasm"],
-                       env=dict(os.environ, CARGO_BUILD_JOBS="2",
-                                **build_dirs(tree / "target")), check=True)
-        wasm = tree / "wasm/rs_soroban_ultrahonk.wasm"
-        require(hashlib.sha256(wasm.read_bytes()).hexdigest() == SHA256["ultrahonk_sdk30"]
-                and (tree / "Cargo.lock").read_bytes() == lock, "SDK 30 reference drift")
+        wasm = build(tree, tree, SHA256["ultrahonk_sdk30"])
+        require((tree / "Cargo.lock").read_bytes() == lock, "SDK 30 lock changed during build")
         wasm.replace(out / "sdk30.wasm")
 
 
@@ -99,12 +103,10 @@ def main():
     require(run("rustc", "--version").startswith("rustc 1.95.0 "), "use Rust 1.95.0")
     require("30.0.1" in run("stellar", "--version").splitlines()[0], "use Stellar CLI 30.0.1")
     out = TARGET / "nethermind-reference"
-    subprocess.run(["stellar", "contract", "build", "--locked", "--manifest-path",
-                    repo / "contracts/rs-soroban-ultrahonk/Cargo.toml", "--out-dir", out],
-                   env=dict(os.environ, CARGO_BUILD_JOBS="2",
-                            CARGO_TARGET_DIR=str(TARGET / "nethermind-build")), check=True)
-    require(hashlib.sha256((out / "rs_soroban_ultrahonk.wasm").read_bytes()).hexdigest() == WASM,
-            "reference WASM digest mismatch")
+    out.mkdir(exist_ok=True)
+    with scratch("build-nethermind", TARGET) as work:
+        wasm = build(repo, work, WASM)
+        wasm.replace(out / wasm.name)
     build_sdk30(repo, out)
 
 

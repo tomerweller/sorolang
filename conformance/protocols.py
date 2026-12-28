@@ -26,23 +26,14 @@ def inventory(suite):
     return rows
 
 
-def verify_governor(rows):
+def governor_pins():
     """Bind each linker-marker case to the exact SDK and release profile."""
     lock = ensure_source("governor") / "Cargo.lock"
     sdk = [p["version"] for p in tomllib.loads(lock.read_text())["package"]
            if p["name"] == "soroban-sdk"]
     if sdk != ["20.5.0"]:
         raise SystemExit(f"Unexpected Governor SDK versions: {sdk}")
-    manifest = ROOT / "conformance/sdk20-markers.txt"
-    pins = [line.split("\t") for line in manifest.read_text().splitlines()
-            if line and not line.startswith("#")]
-    actual = []
-    for case, _, wasm in rows:
-        digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
-        print(f"{case}: SDK {sdk[0]}, SHA-256 {digest}", flush=True)
-        actual.append([case, PINS["governor"][1], sdk[0], digest])
-    if sorted(actual) != sorted(pins):
-        raise SystemExit("Governor reference artifacts disagree with sdk20-markers.txt")
+    return sdk30.pins(ROOT / "conformance/sdk20-markers.txt", PINS["governor"][1], sdk[0])
 
 
 def compile_contracts(suite, rows, tree, performance):
@@ -87,15 +78,12 @@ def compile_contracts(suite, rows, tree, performance):
 
 def verify(suite, rows, performance):
     if performance:
-        manifest = ROOT / f"conformance/{suite}-sdk30.txt"
-        pins = [line.split("\t") for line in manifest.read_text().splitlines()]
+        pins = sdk30.pins(ROOT / f"conformance/{suite}-sdk30.txt")
     elif suite == "governor":
-        return verify_governor(rows)
+        pins = governor_pins()
     else:
-        pins = [[case, digest] for case, digest in REFLECTOR.items()]
-    actual = [[case, hashlib.sha256(out.read_bytes()).hexdigest()] for case, _, out in rows]
-    if sorted(actual) != sorted(pins):
-        raise SystemExit(f"{suite}: unexpected {rows[0][2].name} hashes: {actual}")
+        pins = REFLECTOR
+    sdk30.verify_inventory(suite, [(case, out) for case, _, out in rows], pins)
 
 
 def build(suite):

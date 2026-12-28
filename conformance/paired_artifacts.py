@@ -3,11 +3,9 @@ from functools import cache
 from hashlib import sha256
 import json
 
-from upstream import PINS, REPOS
+from upstream import PINS, REPOS, VOTES
 
 
-VOTES = "packages/governance/votes"
-V1 = "examples/upgradeable/v1"
 PAGEBOOK_REVISION = PINS["pagebook"][1]
 PROFILES = ("reference", "first", "second")
 MARKERS = {"aquarius": "aquarius", "governor": "sdk20", "soroswap": "soroswap"}

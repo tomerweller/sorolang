@@ -26,7 +26,7 @@ import oz_upgrade
 from oz_replay import replay_registry
 from scratch import build_dirs, scratch
 from sizes import replay_header, replay_path
-from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, artifact_stamp,
+from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, VOTES, artifact_stamp,
                       cache_matches, exports, extract_archive, tool_stamp)
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
@@ -544,9 +544,9 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
 def reference_cache(key):
     cases = CASES[key]
     migrated = {case for case, _, _ in cases if sdk_workspace(case)}
-    original = sdk30.pins(key, "upstream")
-    matched = sdk30.pins(key, "sdk30")
-    extra = {sdk30.VOTES} if key == "oz" else set()
+    original = sdk30.pins(ROOT / f"conformance/{key}-upstream.txt")
+    matched = sdk30.pins(ROOT / f"conformance/{key}-sdk30.txt")
+    extra = {VOTES} if key == "oz" else set()
     if migrated != original.keys() or migrated | extra != matched.keys():
         raise SystemExit(f"{key}: wrong SDK 30 migration inventory")
     matched = {case: matched[case] for case in original}

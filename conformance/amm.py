@@ -7,13 +7,13 @@ import hashlib
 import tomllib
 
 import soroswap
-from adapters.sdk30 import LOCKS, require_test_host, test_dependency
+from adapters import sdk30
 from scratch import build_dirs, scratch
 from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
 SUITES = ("soroswap", "aquarius")
 AQUARIUS_LOCK = "54da0a393b5fecbd7f968ea1ed187b8a707b80a711e01637edd789c7b4f01f44"
-SDK30_LOCK = LOCKS / "aquarius.lock"
+SDK30_LOCK = sdk30.LOCKS / "aquarius.lock"
 SDK30_PATCH = Path(__file__).parent / "adapters/aquarius.patch"
 
 
@@ -27,26 +27,13 @@ def verify_aquarius(rows):
         raise SystemExit("Expected Aquarius soroban-sdk 22.0.6")
     revision = PINS["aquarius"][1]
     print(f"Aquarius {revision}, Cargo.lock {AQUARIUS_LOCK}, SDK checksum {sdk[0]['checksum']}")
-    manifest = ROOT / "conformance/aquarius-markers.txt"
-    pins = [line.split("\t") for line in manifest.read_text().splitlines()
-            if line and not line.startswith("#")]
-    actual = []
-    for case, _, _ in rows:
-        wasm = REFERENCE / "matched" / case / "upstream.wasm"
-        digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
-        print(f"{case}: SDK {sdk[0]['version']}, SHA-256 {digest}", flush=True)
-        actual.append([case, revision, sdk[0]["version"], digest])
-    if len(actual) != 10 or len({row[0] for row in actual}) != 10 or sorted(actual) != sorted(pins):
-        raise SystemExit("Aquarius reference artifacts disagree with aquarius-markers.txt")
-    pins = (ROOT / "conformance/aquarius-sdk30.txt").read_text().splitlines()
-    actual = []
-    for case, _, _ in rows:
-        wasm = REFERENCE / "matched" / case / "reference.wasm"
-        digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
-        print(f"{case}: SDK 30.0.0, SHA-256 {digest}", flush=True)
-        actual.append(f"{case}\t{digest}")
-    if sorted(actual) != sorted(pins):
-        raise SystemExit("Aquarius performance artifacts disagree with aquarius-sdk30.txt")
+    if len(rows) != 10:
+        raise SystemExit("Expected ten Aquarius cases")
+    for filename, role, metadata in [("upstream.wasm", "markers", (revision, sdk[0]["version"])),
+                                     ("reference.wasm", "sdk30", ())]:
+        path = ROOT / f"conformance/aquarius-{role}.txt"
+        outputs = [(case, REFERENCE / "matched" / case / filename) for case, _, _ in rows]
+        sdk30.verify_inventory(path, outputs, sdk30.pins(path, *metadata))
 
 
 def build(suite):
@@ -58,8 +45,8 @@ def build(suite):
         raise SystemExit(f"{suite}: missing contract inventory")
     if suite == "soroswap":
         return soroswap.build(rows)
-    require_test_host(SDK30_LOCK)
-    inputs = (Path(__file__), SDK30_LOCK, SDK30_PATCH)
+    sdk30.require_test_host(SDK30_LOCK)
+    inputs = (Path(__file__), Path(sdk30.__file__), SDK30_LOCK, SDK30_PATCH)
     stamp_value = tool_stamp(PINS[suite][1], rows, *(hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs))
 
     def cached(case, filename):
@@ -82,7 +69,7 @@ def migrate_aquarius(source):
     lock = source / "Cargo.lock"
     packages = tomllib.loads(lock.read_text())["package"]
     math, = (p for p in packages if p["name"] == "soroban-fixed-point-math")
-    patch = test_dependency(source, math)
+    patch = sdk30.test_dependency(source, math)
     manifest = source / "sdk-deps/soroban-fixed-point-math-1.3.0/Cargo.toml"
     manifest.write_text(manifest.read_text().replace('"22.0.1"', '"=30.0.0"'))
     # Preserve the Address ABI and SDK 22 token event topics. The disabled

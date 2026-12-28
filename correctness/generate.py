@@ -8,24 +8,20 @@ import shutil
 import sys
 
 os.chdir(Path(__file__).resolve().parents[1])
+sys.path.insert(0, str(Path("conformance").resolve()))
+from scratch import build_dirs, scratch
+from upstream import artifact_stamp, cache_matches, tool_stamp
+
 root = Path("target/generated")
 root.mkdir(parents=True, exist_ok=True)
 expected = ["primitives", *(f"batch{batch}" for batch in range(100))]
 stamp_path = root / ".stamp"
-stamp = "\n".join([
-    subprocess.check_output(["rustc", "--version"], text=True).strip(),
-    subprocess.check_output(["stellar", "--version"], text=True).strip(),
-    sha256(Path(__file__).read_bytes()).hexdigest(),
-    sha256(Path("Cargo.lock").read_bytes()).hexdigest(),
-]) + "\n"
-if (
-    "--force" not in sys.argv[1:]
-    and stamp_path.exists()
-    and stamp_path.read_text() == stamp
-    and all((root / "wasm" / f"{name}.wasm").exists() and (root / name / "pair.soro").exists() for name in expected)
-):
+stamp = tool_stamp(sha256(Path(__file__).read_bytes()).hexdigest(), sha256(Path("Cargo.lock").read_bytes()).hexdigest())
+outputs = [path for name in expected for path in (root / "wasm" / f"{name}.wasm", root / name / "pair.soro")]
+if "--force" not in sys.argv[1:] and cache_matches(stamp_path, stamp, outputs):
     sys.exit(0)
 
+stamp_path.unlink(missing_ok=True)
 members = []
 ops = {"+": "add", "-": "sub", "*": "mul", "/": "div", "%": "rem"}
 # Keep the host's u32 ABI. The 256-bit cases use at most two operations on
@@ -119,6 +115,7 @@ overflow-checks = true
 panic = "abort"
 """)
 shutil.copy("Cargo.lock", root / "Cargo.lock")
-subprocess.run(["stellar", "contract", "build", "--out-dir", "wasm", "-q"],
-               cwd=root, check=True)
-stamp_path.write_text(stamp)
+with scratch("build-generated", root.parent.resolve()) as work:
+    subprocess.run(["stellar", "contract", "build", "--out-dir", "wasm", "-q"],
+                   cwd=root, env=dict(os.environ, **build_dirs(work)), check=True)
+stamp_path.write_text(artifact_stamp(stamp, outputs))

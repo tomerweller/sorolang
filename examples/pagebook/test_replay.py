@@ -8,6 +8,7 @@ from unittest.mock import patch
 import replay
 from compare import RUST_SHA256, SDK30_SHA256, local_run
 from paired_fixtures import costs, observations
+from upstream import PINS
 
 SORO = "a" * 64
 
@@ -122,7 +123,7 @@ class LocalObservations(unittest.TestCase):
 
         def check(soro, sdk, upstream=upstream):
             module = dict(suite="protocol", case="pagebook", protocol=30, sdk_protocol=30, upstream=upstream,
-                          revision=replay.REV,
+                          revision=PINS["pagebook"][1],
                           soro=soro, sdk=sdk, full=[1, 2], core=[1, 2], companion=None, linker=None)
             call = dict(kind="call", case="pagebook", scenario=scenario, implementations=[soro, sdk],
                         costs=costs(), probe=None, child=None, disposition="EXACT",

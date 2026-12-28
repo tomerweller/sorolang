@@ -17,51 +17,42 @@ sys.path[:0] = [str(HERE), str(ROOT / "conformance")]
 from adapters.sdk30 import require_test_host
 from compare import RUST_SHA256, SDK30_SHA256
 from paired import decode, digest as sha256_digest, records, require
+from scratch import build_dirs, scratch
+from upstream import ensure_source
 
 TARGET = ROOT / "target"
 SOURCE = TARGET / "pagebook-rust"
-WORK = TARGET / "pagebook-replay"
-REV = "557bdd1e2fb4ba24f40bae23e083f2c5acf53da0"
-WASM = TARGET / "pagebook-wasm/wasm32v1-none/release/pagebook.wasm"
-SDK30 = TARGET / "pagebook-sdk30"
-REFERENCE = SDK30 / "target/wasm32v1-none/release/pagebook.wasm"
 
 
 def run(*args, cwd=ROOT, **kwargs):
     return subprocess.run(args, cwd=cwd, check=True, text=True, **kwargs)
 
 
-def prepare():
+def prepare(tree):
     require(run("rustc", "--version", capture_output=True).stdout.split()[1] == "1.95.0",
             "PageBook requires Rust 1.95.0")
-    if not SOURCE.exists():
-        run("git", "clone", "https://github.com/tomerweller/pagebook", SOURCE)
-        run("git", "checkout", "--detach", REV, cwd=SOURCE)
-    if run("git", "rev-parse", "HEAD", cwd=SOURCE, capture_output=True).stdout.strip() != REV:
-        raise RuntimeError(f"expected {REV} in {SOURCE}")
-    if run("git", "status", "--porcelain", cwd=SOURCE, capture_output=True).stdout:
-        raise RuntimeError("dirty upstream checkout")
-    release(SOURCE, WASM, "27.0.6", RUST_SHA256)
+    ensure_source("pagebook", SOURCE)
+    rust = release(SOURCE, tree / "rust", "27.0.6", RUST_SHA256)
     # Keep the observer and its patched host out of both release workspaces.
-    SDK30.mkdir(exist_ok=True)
-    for name in ("contracts", "crates"):
-        if (SDK30 / name).exists():
-            shutil.rmtree(SDK30 / name)
-        shutil.copytree(SOURCE / name, SDK30 / name)
-    (SDK30 / "Cargo.toml").write_text(sdk30_manifest())
-    shutil.copy(HERE / "sdk30.lock", SDK30 / "Cargo.lock")
-    release(SDK30, REFERENCE, "30.0.0", SDK30_SHA256)
-    run("cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib")
+    sdk30 = tree / "sdk30"
+    copy_workspace(sdk30)
+    shutil.copy(HERE / "sdk30.lock", sdk30 / "Cargo.lock")
+    reference = release(sdk30, sdk30 / "target", "30.0.0", SDK30_SHA256)
+    run("cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib",
+        env=dict(os.environ, **build_dirs(tree / "rust")))
     run("cargo", "run", "--locked", "--", "build", HERE / "pagebook.soro",
         "--out", TARGET / "pagebook.wasm")
-    return hashlib.sha256((TARGET / "pagebook.wasm").read_bytes()).hexdigest()
+    return rust, reference, hashlib.sha256((TARGET / "pagebook.wasm").read_bytes()).hexdigest()
 
 
-def sdk30_manifest():
-    return (SOURCE / "Cargo.toml").read_text().replace('soroban-sdk = "27.0.6"', 'soroban-sdk = "=30.0.0"')
+def copy_workspace(work):
+    for name in ("contracts", "crates"):
+        shutil.copytree(SOURCE / name, work / name)
+    manifest = (SOURCE / "Cargo.toml").read_text().replace('soroban-sdk = "27.0.6"', 'soroban-sdk = "=30.0.0"')
+    (work / "Cargo.toml").write_text(manifest)
 
 
-def release(source, wasm, version, expected):
+def release(source, output, version, expected):
     target = "wasm32v1-none"
     manifest = ["--manifest-path", source / "Cargo.toml"]
     # Rust embeds the SDK's env.rs panic location in the release data
@@ -75,7 +66,7 @@ def release(source, wasm, version, expected):
     sdk = Path(package["manifest_path"]).parent
     original = f"/home/weller/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/soroban-sdk-{version}"
     flags = f"--remap-path-prefix={sdk}={original}"
-    env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS=flags, CARGO_TARGET_DIR=str(wasm.parents[2]))
+    env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS=flags, **build_dirs(output))
     if version == "30.0.0":
         # SDK 30 requires the CLI's spec processing. Keep Cargo's release
         # profile without adding a separate wasm-opt pass.
@@ -86,8 +77,10 @@ def release(source, wasm, version, expected):
     else:
         run("cargo", "build", "--locked", *manifest, "-p", "pagebook", "--release",
             "--target", target, env=env)
+    wasm = output / target / "release/pagebook.wasm"
     digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
     require(digest == expected, f"unexpected SDK {version} release WASM {digest}")
+    return wasm
 
 
 def client(lib):
@@ -116,22 +109,17 @@ impl Client<'_> {{
     return code
 
 
-def harness():
+def harness(work):
     # Neither release build nor the native suite uses this test workspace.
-    WORK.mkdir(exist_ok=True)
+    copy_workspace(work)
     meta = json.loads(run("cargo", "metadata", "--locked", "--format-version=1",
                           capture_output=True).stdout)
     host, = [Path(p["manifest_path"]).parent for p in meta["packages"]
              if p["name"] == "soroban-env-host"]
-    for name, src in (("contracts", SOURCE / "contracts"), ("crates", SOURCE / "crates"),
-                      ("host", host)):
-        dst = WORK / name
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(src, dst)
+    shutil.copytree(host, work / "host")
     # The native store::trace is compiled out in release builds. Expose the
     # host's real recorded keys read-only, after the meter has finished.
-    with (WORK / "host/src/host/data_helper.rs").open("a") as f:
+    with (work / "host/src/host/data_helper.rs").open("a") as f:
         f.write("""
 impl Host {
     pub fn recorded_keys(&self) -> Result<Vec<Rc<LedgerKey>>, HostError> {
@@ -140,9 +128,9 @@ impl Host {
     }
 }
 """)
-    manifest = sdk30_manifest()
-    (WORK / "Cargo.toml").write_text(manifest + '\n[patch.crates-io]\nsoroban-env-host = { path = "host" }\n')
-    pkg = WORK / "contracts/pagebook"
+    with (work / "Cargo.toml").open("a") as f:
+        f.write('\n[patch.crates-io]\nsoroban-env-host = { path = "host" }\n')
+    pkg = work / "contracts/pagebook"
     manifest = pkg / "Cargo.toml"
     manifest.write_text(manifest.read_text().replace('proptest = "1"', 'proptest = "=1.11.0"'))
     with (pkg / "Cargo.toml").open("a") as f:
@@ -161,9 +149,10 @@ impl Host {
         path.write_text(text)
     lock = HERE / "replay.lock"
     require_test_host(lock)
-    shutil.copy(lock, WORK / "Cargo.lock")
+    shutil.copy(lock, work / "Cargo.lock")
     result = run("cargo", "test", "--locked", "-p", "pagebook", "--lib",
-                 "--no-run", "--message-format=json-render-diagnostics", cwd=WORK, stdout=subprocess.PIPE)
+                 "--no-run", "--message-format=json-render-diagnostics", cwd=work, stdout=subprocess.PIPE,
+                 env=dict(os.environ, **build_dirs(work / "target")))
     exe, = [v["executable"] for v in map(json.loads, result.stdout.splitlines()) if v.get("executable")]
     return exe
 
@@ -246,14 +235,15 @@ def compare(soro_sha256):
     return total == 10611 and len(methods) == 17 and failures == 0
 
 
-def replay(exe, soro_sha256):
+def replay(work, rust, reference, soro_sha256):
+    exe = harness(work)
     passed = True
-    for side, wasm in (("rust", WASM), ("sdk30", REFERENCE), ("soro", TARGET / "pagebook.wasm")):
+    for side, wasm in (("rust", rust), ("sdk30", reference), ("soro", TARGET / "pagebook.wasm")):
         log = TARGET / f"pagebook-{side}.log"
         calls = log.with_suffix(".jsonl")
         calls.unlink(missing_ok=True)
         with log.open("w") as f:
-            result = subprocess.run([exe, "--nocapture"], cwd=WORK, stdout=f, stderr=subprocess.STDOUT,
+            result = subprocess.run([exe, "--nocapture"], cwd=work, stdout=f, stderr=subprocess.STDOUT,
                                     env={**os.environ, "PAGEBOOK": str(wasm), "PAGEBOOK_CALLS": str(calls),
                                          "PAGEBOOK_SIDE": side, "PROPTEST_RNG_SEED": "557"})
         print(side, log, result.returncode)
@@ -264,8 +254,9 @@ def replay(exe, soro_sha256):
 
 
 if __name__ == "__main__":
-    soro_sha256 = prepare()
-    with (TARGET / "pagebook-local.log").open("w") as log:
-        paired = subprocess.run(["python3", HERE / "compare.py", WASM, REFERENCE], stdout=log)
-    if not replay(harness(), soro_sha256) or paired.returncode:
-        raise SystemExit(1)
+    with scratch("build-pagebook", TARGET) as tree:
+        rust, reference, soro_sha256 = prepare(tree)
+        with (TARGET / "pagebook-local.log").open("w") as log:
+            paired = subprocess.run([sys.executable, HERE / "compare.py", rust, reference], stdout=log)
+        if not replay(tree / "observer", rust, reference, soro_sha256) or paired.returncode:
+            raise SystemExit(1)

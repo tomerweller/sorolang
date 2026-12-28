@@ -25,6 +25,9 @@ cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_
 deployer/contract deployer/deployer upgradeable_contract/old_contract
 upgradeable_contract/new_contract account""".split()
 REPOS = ("stellar", "oz")
+VOTES = "packages/governance/votes"
+
+
 def _unique(pairs):
     result = {}
     for k, v in pairs:

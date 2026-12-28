@@ -236,12 +236,20 @@ class SoroswapReferences(unittest.TestCase):
             lock.write_text(lock.read_text() + "\n")
             with self.assertRaisesRegex(SystemExit, "Cargo.lock"):
                 soroswap.inputs(root, rows, text)
-            with patch.object(soroswap.subprocess, "run") as validate:
-                wasm = root / "first.wasm"
-                wasm.write_bytes(b"soroswap_pair:legacy")
-                with self.assertRaisesRegex(SystemExit, "expected"):
-                    soroswap.verify(wasm, pins["soroswap_pair"]["first"])
-                validate.assert_not_called()
+            with patch.object(soroswap, "REFERENCE", root), \
+                    patch.object(soroswap, "cache_matches", return_value=True), \
+                    patch.object(soroswap.subprocess, "run") as validate:
+                for profile in ("legacy", "first"):
+                    for case, _, _ in rows:
+                        wasm = soroswap.output(case, profile)
+                        wasm.parent.mkdir(parents=True, exist_ok=True)
+                        wasm.write_bytes(f"{case}:{profile}".encode())
+                wrong = soroswap.output("soroswap_pair", "first")
+                wrong.write_bytes(b"soroswap_pair:legacy")
+                with self.assertRaisesRegex(SystemExit, "first.wasm: digest"):
+                    soroswap.build_profiles(rows, pins, "test", True)
+                self.assertTrue(validate.called)
+                self.assertNotIn(wrong, [call.args[0][-1] for call in validate.call_args_list])
 
     def test_wrapper_only_changes_named_local_crate_identity(self):
         args = ["rustc", "--crate-name", "soroswap_pair", "-C", "opt-level=z",

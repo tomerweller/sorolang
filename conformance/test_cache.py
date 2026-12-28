@@ -1,5 +1,7 @@
 """Reference cache regressions. Run with python3 -m unittest discover -s conformance."""
 from hashlib import sha256
+from io import BytesIO
+import json
 from pathlib import Path
 from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
@@ -7,17 +9,88 @@ import unittest
 from unittest.mock import patch
 
 import amm
+import oz_upgrade as oz
 import protocols
 import replay
 from adapters import sdk30
-from upstream import artifact_stamp, cache_matches
+from upstream import ROOT, VOTES, artifact_stamp, cache_matches
+
+
+class VerifierCache(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(oz, "OUT", root / "retained"))
+        self.enterContext(patch.object(oz, "ensure_source", return_value=root))
+        self.enterContext(patch.object(oz, "run", side_effect=lambda cmd, *_: {
+            "rustc": b"rustc 1.95.0 (test)", "stellar": b"stellar 30.0.1 (test)",
+            "git": oz.TAG.encode(),
+        }[cmd]))
+        self.index = b"\n".join(json.dumps(dict(vers=v, cksum=h, yanked=y)).encode()
+                                for v, h, y in [(oz.HISTORICAL, oz.OLD, True),
+                                                (oz.CANONICAL, oz.NEW, False)])
+        self.fetch = self.enterContext(patch.object(oz, "urlopen", side_effect=lambda *_args, **_kw:
+                                                   BytesIO(self.index)))
+
+        def build(repo, version, output):
+            (output / version).mkdir()
+            (output / version / "result").write_text("new")
+
+        self.build = self.enterContext(patch.object(oz, "build", side_effect=build))
+        self.adopt = self.enterContext(patch.object(oz, "adopt"))
+
+    def test_rebuild_refreshes_verified_outputs_and_registry_only(self):
+        oz.prepare()
+        tools = oz.OUT / "tools"
+        tools.mkdir()
+        for version in oz.WASM:
+            (oz.OUT / version / "result").write_text("old")
+        oz.prepare()
+        self.assertEqual(self.build.call_count, 2)
+        self.fetch.assert_called_once()
+        self.index += b"\n"
+        oz.prepare(rebuild=True)
+        self.assertEqual(self.fetch.call_count, 2)
+        self.assertEqual((oz.OUT / "registry.jsonl").read_bytes(), self.index)
+        self.assertTrue(tools.is_dir())
+        for version in oz.WASM:
+            self.assertEqual((oz.OUT / version / "result").read_text(), "new")
+
+    def test_rejected_rebuild_preserves_retained_outputs(self):
+        oz.prepare()
+        saved = oz.OUT / oz.CANONICAL / "result"
+        saved.write_text("old")
+        self.adopt.side_effect = SystemExit("bad source")
+        with self.assertRaisesRegex(SystemExit, "bad source"):
+            oz.prepare(rebuild=True)
+        self.assertEqual(saved.read_text(), "old")
+        original = self.index
+        self.index = b""
+        with self.assertRaisesRegex(SystemExit, "review registry"):
+            oz.prepare(rebuild=True)
+        self.assertEqual((oz.OUT / "registry.jsonl").read_bytes(), original)
+
+    def test_install_failure_rolls_back_previous_renames(self):
+        oz.prepare()
+        rename = Path.rename
+        for version in oz.WASM:
+            (oz.OUT / version / "result").write_text("old")
+
+        def interrupt(path, dest):
+            if dest == oz.OUT / oz.CANONICAL and path.parent.name == "next":
+                raise OSError("rename failed")
+            return rename(path, dest)
+
+        with patch.object(Path, "rename", interrupt), self.assertRaisesRegex(OSError, "rename failed"):
+            oz.prepare(rebuild=True)
+        for version in oz.WASM:
+            self.assertEqual((oz.OUT / version / "result").read_text(), "old")
 
 
 class ReferenceCache(unittest.TestCase):
     def test_migration_inventory_rejects_missing_and_unexpected_cases(self):
         for bad in ("alloc", "privacy-pools/contract"):
-            original = sdk30.pins("stellar", "upstream")
-            matched = sdk30.pins("stellar", "sdk30")
+            original = sdk30.pins(ROOT / "conformance/stellar-upstream.txt")
+            matched = sdk30.pins(ROOT / "conformance/stellar-sdk30.txt")
             if bad in matched:
                 del matched[bad]
             else:
@@ -56,10 +129,10 @@ class ReferenceCache(unittest.TestCase):
                 self.assertEqual(upstream.keys(), matched.keys())
                 self.assertEqual(len(outputs), len(replay.CASES[suite]) + len(upstream))
                 self.assertTrue(all(upstream[c] != matched[c] for c in matched))
-        self.assertEqual(sdk30.pins("oz", "upstream")[replay.oz_upgrade.CASE],
+        self.assertEqual(sdk30.pins(ROOT / "conformance/oz-upstream.txt")[replay.oz_upgrade.CASE],
                          replay.oz_upgrade.WASM[replay.oz_upgrade.CANONICAL])
-        self.assertIn(sdk30.VOTES, sdk30.pins("oz", "sdk30"))
-        self.assertNotIn("alloc", sdk30.pins("stellar", "sdk30"))
+        self.assertIn(VOTES, sdk30.pins(ROOT / "conformance/oz-sdk30.txt"))
+        self.assertNotIn("alloc", sdk30.pins(ROOT / "conformance/stellar-sdk30.txt"))
 
     def test_matched_cache_rejects_a_restamped_role_swap(self):
         with TemporaryDirectory() as tmp:
@@ -192,7 +265,7 @@ class ReferenceCache(unittest.TestCase):
                 path.write_bytes(b.read_bytes())
                 stamp = path.with_suffix(".revision")
                 stamp.write_text(artifact_stamp(f"current\n{name}\nreflector_pulse\n", [path]))
-                with self.assertRaisesRegex(SystemExit, f"unexpected {name}.wasm hashes"):
+                with self.assertRaisesRegex(SystemExit, rf"reflector: .*{name}\.wasm: digest"):
                     protocols.build("reflector")
                 stamp.unlink()
                 protocols.build("reflector")

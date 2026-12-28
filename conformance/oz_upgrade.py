@@ -1,4 +1,5 @@
 """Build the canonical and historical verifier from isolated, pinned archives."""
+from contextlib import ExitStack
 import difflib
 import hashlib
 import io
@@ -139,18 +140,21 @@ def verify_registry(entries):
           "review registry versions, checksums and yank status")
 
 
-def verify_inputs():
+def verify_inputs(output):
     if not Path("target/nethermind").exists():
         run("git", "clone", "--depth=1", "--branch", ultrahonk.TAG,
             ultrahonk.REPO, "target/nethermind")
     check(run("git", "-C", "target/nethermind", "rev-parse",
               f"{CRATE}-v0.1.1^{{commit}}").strip().decode() == TAG, "tag mismatch")
-    index = Path("target/index.jsonl")
-    if not index.exists():
+    index = output / "registry.jsonl"
+    if index.exists():
+        data = index.read_bytes()
+    else:
         with urlopen(f"https://index.crates.io/ul/tr/{CRATE}", timeout=60) as response:
-            index.write_bytes(response.read())
-    entries = [json.loads(line) for line in index.read_text().splitlines()]
-    verify_registry(entries)
+            data = response.read()
+    verify_registry(json.loads(line) for line in data.splitlines())
+    if not index.exists():
+        index.write_bytes(data)
 
 
 def provenance():
@@ -216,16 +220,20 @@ def check_retained():
     return reference
 
 
-def adopt(repo):
+def adopt(repo, output):
+    verify_crates()
+    for name, pin in CHILDREN.items():
+        wasm = f"confidential_{name.replace('-', '_')}_example.wasm"
+        check(digest(output / "integration" / wasm) == pin, f"{name} WASM mismatch")
     # Compare the entire archived source, not just the workspace manifest.
     source = run("git", "--no-replace-objects", "-C", repo, "archive", OZ)
     with tarfile.open(fileobj=io.BytesIO(source)) as archive:
         files = {m.name: archive.extractfile(m).read() for m in archive if m.isfile()}
     desired, patch = upgraded(files["Cargo.lock"])
-    check((OUT / "upgrade.patch").read_bytes() == patch.encode(), "wrong patch")
+    check((output / "upgrade.patch").read_bytes() == patch.encode(), "wrong patch")
     outputs = {}
     for version, dest in destinations().items():
-        root = OUT / version
+        root = output / version
         actual = {str(p.relative_to(root)) for base in root.iterdir() if base.name not in ("build", "wasm")
                   for p in ([base] if base.is_file() else base.rglob("*")) if p.is_file()}
         check(actual == files.keys(), f"{version}: source inventory drift: {actual ^ files.keys()}")
@@ -249,22 +257,39 @@ def adopt(repo):
     print("canonical local upgrade:", canonical_reference())
 
 
+def install(output):
+    if not OUT.exists():
+        output.rename(OUT)
+        return
+    # Only replace build outputs. OUT can also hold locally installed proof tools.
+    # Keep previous entries in the scratch directory until every rename succeeds.
+    with ExitStack() as rollback:
+        for path in sorted(output.iterdir()):
+            dest = OUT / path.name
+            if dest.exists() or dest.is_symlink():
+                old = dest.rename(output.parent / path.name)
+                rollback.callback(old.rename, dest)
+            path.rename(dest)
+            rollback.callback(dest.rename, path)
+        rollback.pop_all()
+
+
 def prepare(rebuild=False):
     repo = ensure_source("oz")
-    verify_inputs()
-    if not OUT.exists() or rebuild:
-        check(run("rustc", "-V").startswith(b"rustc 1.95.0 "), "need Rust 1.95.0")
-        check(run("stellar", "version").startswith(b"stellar 30.0.1 "), "need CLI 30.0.1")
-        with scratch("build-oz-upgrade", OUT.parent) as tmp:
-            for version in WASM:
-                build(repo, version, tmp)
-            if not OUT.exists():
-                tmp.rename(OUT)
-    verify_crates()
-    adopt(repo)
-    for name, pin in CHILDREN.items():
-        wasm = f"confidential_{name.replace('-', '_')}_example.wasm"
-        check(digest(OUT / "integration" / wasm) == pin, f"{name} WASM mismatch")
+    if OUT.exists() and not rebuild:
+        verify_inputs(OUT)
+        adopt(repo, OUT)
+        return
+    check(run("rustc", "-V").startswith(b"rustc 1.95.0 "), "need Rust 1.95.0")
+    check(run("stellar", "version").startswith(b"stellar 30.0.1 "), "need CLI 30.0.1")
+    with scratch("build-oz-upgrade", OUT.parent) as tmp:
+        output = tmp / "next"
+        output.mkdir()
+        verify_inputs(output)
+        for version in WASM:
+            build(repo, version, output)
+        adopt(repo, output)
+        install(output)
 
 
 if __name__ == "__main__":
