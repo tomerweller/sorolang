@@ -750,8 +750,72 @@ fn cast_operands_bind_before_arithmetic_and_keep_their_width() {
 }
 
 #[test]
+fn test_record_length_is_a_field_but_map_length_counts_entries() {
+    let source = r#"contract Values {
+        struct Item { length: u32 }
+        struct Boxed { item: Item }
+        struct Pair(u32, Item)
+        union Change { Set(Item), Clear }
+        interface Feed { fn load() -> Boxed }
+        instance stored: Boxed
+        pub view fn item() -> Item { return Item(length: 99) }
+        pub view fn count(x: Item) -> u32 { return x.length }
+        pub view fn scores() -> [Symbol: u32] { return ['length': 99] }
+    }
+    test "length" {
+        let row = Item(length: 99)
+        let boxed = Boxed(item: row)
+        let items = [row]
+        let map = ['length': 99]
+        let typed: Item = map
+        let untyped: [Symbol: u32] = row
+        assert count(row) == 99
+        assert Item(length: 99).length == 99 && row.length == 99
+        assert boxed.item.length == 99 && items[0].length == 99
+        assert typed.length == 99 && untyped.length == 1
+        assert item().length == 99
+        assert map.length == 1 && map['length'] == 99
+        assert scores().length == 1 && scores()['length'] == 99
+        assert collect(2, i, Item(length: i + 3))[1].length == 4
+        assert (if true { row } else { map }).length == 99
+        let mixed = [map, row]
+        assert mixed[0].length == 1 && mixed[1].length == 99
+        assert mixed.with(0, row)[0].length == 99
+        assert (mixed ++ [row])[2].length == 99
+        let catalog = ['a': row, 'b': map]
+        assert catalog['a'].length == 99 && catalog['b'].length == 1
+        assert catalog.with('b', row)['b'].length == 99
+        assert (catalog['c'] ?? item()).length == 99
+        assert [unit, row][1].length == 99
+        assert [].append(row)[0].length == 99
+        assert unordered([row, map])[0].length == 99
+        assert unordered([row, map])[1].length == 1
+        assert [row, ['length': 5, 'x': 3]][1].length == 2
+        let optional: Item? = map
+        assert (optional ?? map).length == 99
+        let pair: (Item, [Symbol: u32]) = (map, row)
+        assert pair[0].length == 99 && pair[1].length == 1
+        assert Pair(0, row)[1].length == 99
+        assert Change.Set(row)[1].length == 99
+        let declared: [Symbol: [Boxed]] = ['a': [boxed]]
+        assert declared['a'][0].item.length == 99
+        setup stored = boxed
+        assert inspect(stored).item.length == 99
+        let user = address(3)
+        mock call Feed(user).load() => boxed
+        let result = call Feed(user).load()
+        assert result.item.length == 99
+    }
+    test "parameter" (row: Item) { assert row.length == count(row) }"#;
+    assert_eq!(run_tests(source).unwrap(), 2);
+}
+
+#[test]
 fn test_expressions_index_and_measure_like_contract_code() {
-    let source = r#"contract Values { pub view fn noop() {} }
+    let source = r#"contract Values {
+        pub view fn noop() {}
+        pub view fn repeated() -> [Symbol: u32] { return ['a': 7, 'a': 11] }
+    }
     test "values" {
         noop()
         let rows = [5, 6]
@@ -763,6 +827,8 @@ fn test_expressions_index_and_measure_like_contract_code() {
         assert (scores['missing'] ?? 9) == 9
         assert (scores['b'] ?? 9) == unit
         assert ([unit][0] ?? 9) == 9
+        assert repeated() == ['a': 7, 'a': 11]
+        assert repeated()['a'] == 11
     }"#;
     assert_eq!(run_tests(source).unwrap(), 1);
     for (bad, message) in [

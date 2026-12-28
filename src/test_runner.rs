@@ -4,6 +4,7 @@
 mod addresses;
 mod eval;
 use addresses::*;
+use eval::Binding;
 #[cfg(feature = "meter-harness")]
 pub mod harness;
 pub mod resources;
@@ -143,12 +144,39 @@ fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
     Ok(a == b)
 }
 
+fn named_field<'a, T>(fields: &'a [(String, T)], key: &ScVal) -> Option<&'a T> {
+    let ScVal::Symbol(s) = key else { return None };
+    fields
+        .iter()
+        .find(|(name, _)| name.as_bytes() == s.0.as_slice())
+        .map(|(_, t)| t)
+}
+
+// Tuples start at zero. A union or enum stores its tag before the payload.
+fn sequence_fields<'a>(
+    c: &'a crate::ir::Contract,
+    ty: &'a Type,
+    items: &[ScVal],
+) -> Option<(usize, &'a [Type])> {
+    if let Type::Tuple(fields) = ty {
+        return Some((0, fields));
+    }
+    let name = ty.name()?;
+    match c.schemas.get(name) {
+        Some(syntax::Schema::Tuple(fields)) => Some((0, fields)),
+        Some(syntax::Schema::Union(cases)) => Some((1, named_field(cases, items.first()?)?)),
+        _ if let Some(ScVal::Symbol(tag)) = items.first()
+            && c.enums.get(name)?.contains(&tag.to_utf8_string_lossy()) =>
+        {
+            Some((1, &[]))
+        }
+        _ => None,
+    }
+}
+
 // Tests can construct raw XDR. Check the actual shape, including every
 // element, rather than trusting the name of the constructor or helper.
 fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
-    let tuple = |items: &[ScVal], fields: &[Type]| {
-        items.len() == fields.len() && items.iter().zip(fields).all(|(v, t)| matches_type(c, v, t))
-    };
     match (ty, v) {
         (Type::Fixed(n), ScVal::Bytes(b)) => b.len() == *n as usize,
         (Type::Optional(inner), _) => *v == ScVal::Void || matches_type(c, v, inner),
@@ -158,7 +186,14 @@ fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
         (Type::Map(k, t), ScVal::Map(Some(items))) => items
             .iter()
             .all(|e| matches_type(c, &e.key, k) && matches_type(c, &e.val, t)),
-        (Type::Tuple(fields), ScVal::Vec(Some(items))) => tuple(items, fields),
+        (Type::Tuple(_) | Type::Named(_), ScVal::Vec(Some(items))) => sequence_fields(c, ty, items)
+            .is_some_and(|(start, fields)| {
+                items.len() == start + fields.len()
+                    && items[start..]
+                        .iter()
+                        .zip(fields)
+                        .all(|(v, t)| matches_type(c, v, t))
+            }),
         (Type::Val, _)
         | (
             Type::MuxedAddress,
@@ -181,23 +216,6 @@ fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
         }),
         (Type::Named(name), ScVal::U32(n)) => {
             matches!(c.schemas.get(name), Some(syntax::Schema::Numeric(cases)) if cases.iter().any(|(_,code)| code==n))
-        }
-        (Type::Named(name), ScVal::Vec(Some(items))) => {
-            let schema = c.schemas.get(name);
-            if let Some(syntax::Schema::Tuple(fields)) = schema {
-                return tuple(items, fields);
-            }
-            let Some(ScVal::Symbol(tag)) = items.first() else {
-                return false;
-            };
-            let tag = tag.to_utf8_string_lossy();
-            if let Some(syntax::Schema::Union(cases)) = schema {
-                cases
-                    .iter()
-                    .any(|(name, fields)| *name == tag && tuple(&items[1..], fields))
-            } else {
-                items.len() == 1 && c.enums.get(name).is_some_and(|cases| cases.contains(&tag))
-            }
         }
         _ => scalar_type(v).as_ref() == Some(ty),
     }
@@ -493,7 +511,7 @@ pub struct Test<'a> {
     pub wasm: &'a [u8],
     pub root_hash: Option<Hash>,
     schema: &'a crate::ir::Contract,
-    vars: BTreeMap<String, ScVal>,
+    vars: BTreeMap<String, Binding>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
     mock_failure: MockFailure,
     pub current: ContractId,
@@ -1036,7 +1054,7 @@ impl<'a> Test<'a> {
                 let outer = self.vars.clone();
                 for i in 0..n {
                     self.vars = outer.clone();
-                    self.vars.insert(index.to_owned(), ScVal::U32(i));
+                    self.vars.insert(index.to_owned(), ScVal::U32(i).into());
                     for step in body {
                         self.step(step).map_err(|e| format!("{index}={i}: {e}"))?;
                     }
@@ -1120,15 +1138,17 @@ impl<'a> Test<'a> {
                 annotation,
                 value,
             } => {
-                let v = self.eval(value)?;
-                if let Some(ty) = annotation
-                    && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
-                {
-                    return Err(format!("expected {ty}, found {}", format_scval(&v)));
+                let mut binding = self.binding(value)?;
+                if let Some(ty) = annotation {
+                    let v = binding.value()?;
+                    if !ty.valid(self.schema) || !matches_type(self.schema, &v, ty) {
+                        return Err(format!("expected {ty}, found {}", format_scval(&v)));
+                    }
+                    binding = Binding::typed(v, ty);
                 }
                 if reserved_var(name)
                     || self.schema.constants.contains_key(name)
-                    || self.vars.insert(name.clone(), v).is_some()
+                    || self.vars.insert(name.clone(), binding).is_some()
                 {
                     return Err(format!("duplicate or reserved binding {name}"));
                 }

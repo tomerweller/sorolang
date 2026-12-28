@@ -1293,6 +1293,23 @@ fn replay_companions_reproduce_property_and_native_claim_failures() {
 }
 
 #[test]
+fn replay_preserves_record_fields_named_length() {
+    let source = "contract Example {
+        struct Item { length: u32 }
+        pub fn value(row: Item) -> u32 { return row.length }
+    }";
+    let p = Project::new("replay-record", source);
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "zero length" (row: Item) { assert row.length != 0 }"#,
+    )
+    .unwrap();
+    p.check(&[], false);
+    let error = p.replay(source);
+    assert!(error.contains("assertion failed"), "{error}");
+}
+
+#[test]
 fn quick_checks_only_the_static_baseline() {
     let p = Project::new("audit", ID);
     fs::write(p.0.join("main.spec.lock"), "not a valid proof").unwrap();
@@ -1466,8 +1483,8 @@ fn shrinking_preserves_the_failing_assertion_on_one_line_and_in_loops() {
         .unwrap();
         let report = p.check(&[], false);
         let msg = report["errors"][0].as_str().unwrap();
-        assert!(msg.contains("let a = 4294967295"), "{msg}");
-        assert!(msg.contains("let b = 4294967295"), "{msg}");
+        assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
+        assert!(msg.contains("let b: u32 = 4294967295"), "{msg}");
         let replay = p.replay(ID);
         for error in [msg, &replay] {
             assert!(error.contains("assertion failed: Bool(false)"), "{error}");
@@ -1494,8 +1511,8 @@ fn shrinking_preserves_assertions_over_call_errors_and_updates_the_message() {
     .unwrap();
     let report = p.check(&[], false);
     let msg = report["errors"][0].as_str().unwrap();
-    assert!(msg.contains("let a = 4294967295"), "{msg}");
-    assert!(msg.contains("let b = 0"), "{msg}");
+    assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
+    assert!(msg.contains("let b: u32 = 0"), "{msg}");
     let replay = p.replay(source);
     for error in [msg, &replay] {
         assert!(
@@ -1520,7 +1537,7 @@ fn shrinking_cannot_move_a_rejection_to_another_call_in_the_assertion() {
     let report = p.check(&[], false);
     let msg = report["errors"][0].as_str().unwrap();
     assert!(
-        msg.contains("let a = 4294967295") && msg.contains("let b = 0"),
+        msg.contains("let a: u32 = 4294967295") && msg.contains("let b: u32 = 0"),
         "{msg}"
     );
     assert!(p.replay(source).contains("value: Error(Contract"));
@@ -1697,7 +1714,7 @@ fn shrinking_preserves_mock_declarations_and_methods_at_reset_and_completion() {
             let report = p.check(&[], false);
             let msg = report["errors"][0].as_str().unwrap();
             assert!(
-                msg.contains(reason) && msg.contains("let a = 4294967295"),
+                msg.contains(reason) && msg.contains("let a: u32 = 4294967295"),
                 "{test}\n{msg}"
             );
             let replay = p.replay(ID);
@@ -1723,7 +1740,7 @@ fn property_shrinking_preserves_the_claim_on_the_same_method() {
     .unwrap();
     let report = p.check(&[], false);
     let msg = report["errors"][0].as_str().unwrap();
-    assert!(msg.contains("let a = 4294967295"), "{msg}");
+    assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
     let replay = p.replay(source);
     for error in [msg, &replay] {
         assert!(

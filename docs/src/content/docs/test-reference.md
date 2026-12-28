@@ -44,6 +44,8 @@ Call test helpers directly. If the contract exports a method with the same name,
 
 Use `let` for a local binding and `assert` for a Boolean condition. Tests can reference contract integer constants. Optional types check host values, including collection elements: `let ids: [u32] = [1, 2]`. Only calls returning unit can stand alone. Use `_ = count()` to deliberately discard a result. A bare comparison is an error.
 
+For a record with a field named `length`, `row.length` reads that field. For a map, `row.length` counts entries and `row['length']` reads the key. If you construct a record from raw XDR, give it a type, for example `let row: Item = ['length': 99]`. In map literals the last value for a repeated key wins.
+
 Compare values with `==` or `!=`. Numeric operands must have the same width and signedness. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
 
 For example, run this companion against [Tallies](/tallies/). The first call sets up state; the second checks the total. The last assertion checks that the host returned a different integer tag from `5u64`.

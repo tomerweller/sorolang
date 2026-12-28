@@ -302,8 +302,9 @@ fn example(
     let run = |args: &[ScVal], e: &mut Evidence| -> CheckResult<bool> {
         let mut t = Test::new(&p.wasm, &p.schema, root)?;
         e.hash = hash;
-        for ((param, _), value) in case.params.iter().zip(args) {
-            t.vars.insert(param.clone(), value.clone());
+        for ((param, ty), value) in case.params.iter().zip(args) {
+            t.vars
+                .insert(param.clone(), Binding::typed(value.clone(), ty));
         }
         for step in &case.checks {
             let result = t.step(step);
@@ -373,7 +374,7 @@ fn example(
                     .params
                     .iter()
                     .zip(&args)
-                    .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a)))
+                    .map(|((n, ty), a)| format!("    let {n}: {ty} = {}\n", values::literal(a)))
                     .collect::<String>();
                 e.replay = Some(property_replay(input, case, &bindings));
                 return Err(format!(
