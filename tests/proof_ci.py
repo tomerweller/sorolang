@@ -42,6 +42,7 @@ CONTROLS = {
         "prove_conditional_snapshots_and_refute_reversed_selection",
         "prove_rule_paths_and_reject_unreachable_or_incorrect_branches",
         "settlement::compiled_token_leg",
+        "settlement::linked_swap",
         "stored_muxed_addresses_accept_both_wire_tags",
         "stored_permission_cannot_be_supplied_by_the_new_seller",
         "stored_permission_requires_a_present_address",

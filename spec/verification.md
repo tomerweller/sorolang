@@ -426,9 +426,24 @@ binding qualifies only if both branches are known immediates.
 ## Swap settlement and rollback
 
 The ordinary Swap lock covers the caller's price checks, refund arithmetic
-and ordered authorization requests. Two additional controls exercise the
-contract boundary. They share a transfer sequence and run separately so
-each harness preserves the release instructions of its subject.
+and ordered authorization requests. Three CI controls exercise the
+contract boundary. Their results are separate from the single-module lock.
+
+* `settlement::linked_swap` deploys the compiled Swap and two instances of
+  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-1/linked/README.md).
+  The Rust test pins both JARs, compiles the modules and passes their original
+  bytes to [the rule](../tests/certora/LinkedSwap.java). The companion uses
+  the prover's Chicory parser and checks bitvector paths directly with Z3.
+  It dispatches the actual external calls by address and exported symbol.
+  Every invocation has fresh memory; token storage persists by address.
+  The test checks all six calls, events and resulting balances. On a short
+  second collection, it requires `InsufficientBalance` after the first
+  token's six balance writes. Injected errors after the second token's
+  debit and credit and after the caller completes both legs exercise
+  rollback after eight and twelve writes. All three failures must restore
+  every storage entry, including presence and modeled TTL, and discard
+  the events. A wrong recipient and an overcredit in token B must each
+  yield a balance counterexample.
 
 * `swap_transfer_journal` reads the targets and arguments of all six calls
   from compiled Swap. For each asset it checks collection of the offer,
@@ -444,7 +459,11 @@ each harness preserves the release instructions of its subject.
 
 The controls use distinct parties, escrow and assets, positive `u32` offers
 and minimums encoded as `i128`, and initially empty buyer and escrow
-balances. They assume independent assets. The journal models atomicity;
+balances. The linked rule fixes distinct address handles, allows the sellers
+and escrow to authorize, and seeds unpaused tokens with the sellers' funds.
+An infeasible setup, unsupported reached operation, solver timeout or
+exhausted exploration bound fails the linked check. It models a single ledger
+with abstract lifetimes and no fees. The journal models atomicity;
 the [host test](../examples/swap/swap.test.soro) checks rollback with two
 real asset contracts. These rules cannot bind a deployed address to code
 or establish the behavior of arbitrary callbacks or custom token contracts.
@@ -460,9 +479,9 @@ what currently replaces it, and where formal proof coverage has an open gap:
 | --- | --- | --- |
 | `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: per-method functional specs (`mint`, `transfer`, `transfer_from`, `burn`, `burn_from`, `approve`, `pause`, `unpause`, `balance`, `total_supply`, `paused`, constructor), pause policies, `total_supply() >= 0` (`prove_initial` + `prove_keep_*`) | Rules check the nine pause policy error codes, method postconditions, events, reachability and `total_supply() >= 0` across full-width inputs and snapshots. | Allowance expiry and ledger-wide supply accounting need separate evidence. |
 | `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: `Backed` / `Sound` (`deployment_sound`, `preserves_supply`: sum of all map balances equals `total_supply`) and `OzFungible.Linked.conforms` (linked cross-contract storage specification) | Separate successful-call rules check pointwise conservation: mint credits, burns debit and transfers move the same amount between distinct accounts. Self-transfers preserve every balance. An arbitrary `who` observes unchanged balances elsewhere, including a distinct spender. Includes delegated calls; direct transfers use plain `Address` recipients only. Supply deltas and transfer supply framing remain separate method checks. | The one-step checks leave deployment, map sums, allowance expiry and linked conformance open. Muxed-address projections are symbolic. Stateful host fuzzing (`tests/correctness.rs` `token_model`) samples multi-step conservation. |
-| `examples/swap/swap.spec.lean`: `fair_exchange` | Price bounds, refunds and both scoped authorizations. `swap_transfer_journal` separately checks six transfers and rollback with positive u32 amounts and distinct parties and assets. | Arbitrary callees, callbacks and general transaction rollback require host tests. |
-| `Swap.openzeppelin`, `network_exchange` | The caller trace and compiled token leg share the transfer sequence above. | Deployment binding, arbitrary routing and general balance deltas remain open. |
-| `Swap.atomic` | The journal checks rollback after a short second collection. The asset-contract test checks the host's behavior. | Transaction atomicity is an assumption of the journal. |
+| `examples/swap/swap.spec.lean`: `fair_exchange` | Price bounds, refunds, scoped authorizations and both linked transfer legs for positive u32 amounts and distinct parties and assets. | Arbitrary callees and callbacks require host tests. |
+| `Swap.openzeppelin`, `network_exchange` | Linked execution checks the actual caller and both compiled token instances on the deployment above. | Network code identity, arbitrary routing and general initial balances remain open. |
+| `Swap.atomic` | Linked errors restore both token namespaces and events. The asset-contract test checks the host's behavior. | The linked model implements frame rollback; this does not prove the network implementation. |
 | `Swap.preserves_ready`, `repeat_ready` | No corresponding proof. | Neither deployment stability nor preservation of transfer laws across one or repeated swaps is modeled. |
 | `single_offer.spec.lean`: `withdraw` | Successful withdrawal requires permission for the pre-state `current.seller`. The [SingleOffer lock](../examples/soroban-examples/single_offer/single_offer.spec.lock) also checks that permission on price updates, seller permission on creation, buyer permission on trade and positive input prices on creation and update. | `withdraw` has no local sign check. The retired nonnegative amount and balance delta relied on a token law. Certora does not model `Token.transfer`; `single_offer.test.soro` checks one invocation and both resulting balances on the host. |
 | `correctness/Primitives.lean`: `roundtrip`, `canonical`, `checkedAdd`, `checkedSub`, `immediate` | Replaced directly by 5 Certora bitvector (`-smt_useBV`) rules in `tests/certora.rs` (`certora_proves_soroban_tag_primitives`). | Mathematical-integer `halves` (`(x / 2^64) * 2^64 + x % 2^64 = x`) is an algebraic identity rather than a WASM instruction check; `i128` limb reconstruction is differentially tested across 1,000,000 ABI calls (`tests/correctness.rs` `primitives`). |

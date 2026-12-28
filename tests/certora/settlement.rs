@@ -200,3 +200,124 @@ fn compiled_token_leg() {
         );
     }
 }
+
+/// Run the actual caller and two independently deployed token instances in one
+/// linked execution. Neither the transfer journal nor a rewritten call site
+/// participates in these proofs.
+#[test]
+#[ignore = "requires Certora Prover and the linked Soroban verifier"]
+fn linked_swap() {
+    use sha2::{Digest, Sha256};
+    use std::fs;
+
+    let prover = soro::certora::find_jar(None)
+        .unwrap()
+        .canonicalize()
+        .unwrap();
+    let linked = prover.with_file_name("soroban-linked-1.jar");
+    for (jar, digest) in [
+        (
+            &prover,
+            "2e1b48a010798d99f11dce939fec36764588e08b7ba31dadadbc4ee8de71cfe1",
+        ),
+        (
+            &linked,
+            "e0751dafbf81774896c43f8c18cdf07e0fb4a2c582970590a8aaa4a133b2b3b6",
+        ),
+    ] {
+        let mut h = Sha256::new();
+        std::io::copy(&mut fs::File::open(jar).unwrap(), &mut h).unwrap();
+        assert_eq!(format!("{:x}", h.finalize()), digest, "{}", jar.display());
+    }
+    let root = std::env::temp_dir().join(format!("soro-linked-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let swap = include_str!("../../examples/swap/swap.soro");
+    let token =
+        include_str!("../../examples/openzeppelin/fungible_pausable/fungible_pausable.soro");
+    let compile_swap = |src| {
+        Source::new(src, Path::new("examples/swap"))
+            .compile()
+            .unwrap()
+    };
+    let release = Source::new(token, Path::new("examples/openzeppelin/fungible_pausable"))
+        .compile()
+        .unwrap();
+    let last = "settle(token_b, b, a, amount_b, min_b_for_a)";
+    assert_eq!(swap.matches(last).count(), 1);
+    let late = swap.replace(
+        last,
+        &format!("{last}\n        check amount_a == 0i128 else TooLittleA"),
+    );
+    let wrong_recipient = swap.replace(last, "settle(token_b, b, b, amount_b, min_b_for_a)");
+
+    // Compile the same token package locally before introducing a credit bug
+    // into the second deployment only. Check that relocation is byte-neutral.
+    for name in [
+        "fungible_mint.soro",
+        "fungible_burn.soro",
+        "fungible_errors.soro",
+    ] {
+        fs::copy(
+            Path::new("packages/openzeppelin").join(name),
+            root.join(name),
+        )
+        .unwrap();
+    }
+    let local = token.replace("\"openzeppelin/", "\"./");
+    let ledger = include_str!("../../packages/openzeppelin/fungible.soro");
+    let compile_token = |module: &str| {
+        fs::write(root.join("fungible.soro"), module).unwrap();
+        Source::new(&local, &root).compile().unwrap()
+    };
+    assert_eq!(compile_token(ledger), release);
+    assert_eq!(ledger.matches("credit(dest, amount)").count(), 1);
+    let overcredit =
+        compile_token(&ledger.replace("credit(dest, amount)", "credit(dest, amount + 1i128)"));
+    // The first transfer on token B debits and credits, then aborts. This
+    // exercises both the failing child frame and its caller's prior writes.
+    let child = compile_token(&ledger.replace(
+        "credit(dest, amount)",
+        "credit(dest, amount)\n        check amount == 0i128 else LessThanZero",
+    ));
+    let mut java = Command::new("java");
+    java.arg("-cp")
+        .arg(std::env::join_paths([prover, linked]).unwrap())
+        .arg("tests/certora/LinkedSwap.java");
+    for (name, wasm) in [
+        ("swap", compile_swap(swap)),
+        ("token", release),
+        ("late", compile_swap(&late)),
+        ("recipient", compile_swap(&wrong_recipient)),
+        ("overcredit", overcredit),
+        ("child", child),
+    ] {
+        let file = root.join(format!("{name}.wasm"));
+        println!("{name}: {:x}", Sha256::digest(&wasm));
+        fs::write(&file, wasm).unwrap();
+        java.arg(file);
+    }
+    let output = java.output().unwrap();
+    fs::remove_dir_all(&root).unwrap();
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    print!("{stdout}");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let verdicts = stdout
+        .lines()
+        .map(|l| l.split_once(':').unwrap().0)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        verdicts,
+        [
+            "VERIFIED settled",
+            "VERIFIED short",
+            "VERIFIED late",
+            "VERIFIED child",
+            "REFUTED caller",
+            "REFUTED callee"
+        ]
+    );
+}
