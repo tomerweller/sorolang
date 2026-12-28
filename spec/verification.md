@@ -430,7 +430,7 @@ and ordered authorization requests. Three CI controls exercise the
 contract boundary. Their results are separate from the single-module lock.
 
 * `settlement::linked_swap` deploys the compiled Swap and two instances of
-  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-4/linked/README.md).
+  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-5/linked/README.md).
   The Rust test pins both JARs, compiles the modules and passes their original
   bytes to [the rule](../tests/certora/LinkedSwap.java). The companion uses
   the prover's Chicory parser and checks bitvector paths directly with Z3.
@@ -445,7 +445,10 @@ contract boundary. Their results are separate from the single-module lock.
   rollback after eight and twelve writes. All three failures must restore
   every storage entry, including presence and modeled TTL, and discard
   the events. A wrong recipient and an overcredit in token B must each
-  yield a balance counterexample.
+  yield a balance counterexample. The rule binds each authorization, write
+  and event to its invocation. A third mutant moves the refund authorization
+  to the payment, preserving the count and ordered principals. The rule must
+  reject it for requesting authorization during the wrong transfer.
   The same JAR runs caught-error controls where the parent commits, exposing
   a missing child rollback even when an outer abort would hide it. Nested
   branch controls require three paths and a counterexample unique to each.
