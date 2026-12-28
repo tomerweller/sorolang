@@ -35,7 +35,7 @@ Call test helpers directly. If the contract exports a method with the same name,
 | `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128`, `5u256`, `-5i256` | Integer literals; use the exact argument type |
 | `'topic'`, `"text"`, `helper:hex` | Symbol, string and raw bytes |
 | `helper:xdr`, `helper:to_xdr` | Decode a hex-encoded Soroban value or serialize a test value to bytes. In contract code use `interop::from_xdr` and `interop::to_xdr`. |
-| `[a, b]`, `(a, b)`, `['key': value]` | Vector, tuple and map literals. Test map keys must be unique. |
+| `[a, b]`, `(a, b)`, `['key': value]` | Vector, tuple and map literals. In a map the last value for a repeated key wins. |
 | `helper:same_value` | Compare exact host representations, including integer tags. `same_value(1, 1u64)` is false. |
 | `items[i]`, `items.length` | Index or count a collection, as in contract code. In tests a missing map key gives `unit`. |
 | `helper:unordered` | Sort a vector for order-insensitive comparison |
@@ -44,7 +44,7 @@ Call test helpers directly. If the contract exports a method with the same name,
 
 Use `let` for a local binding and `assert` for a Boolean condition. Tests can reference contract integer constants. Optional types check host values, including collection elements: `let ids: [u32] = [1, 2]`. Only calls returning unit can stand alone. Use `_ = count()` to deliberately discard a result. A bare comparison is an error.
 
-For a record with a field named `length`, `row.length` reads that field. For a map, `row.length` counts entries and `row['length']` reads the key. If you construct a record from raw XDR, give it a type, for example `let row: Item = ['length': 99]`. In map literals the last value for a repeated key wins.
+For a record with a field named `length`, `row.length` reads that field. For a map, `row.length` counts entries and `row['length']` reads the key. Give a record a type when it comes from raw XDR or `invoke_at` on another contract, for example `let row: Item = ['length': 99]`.
 
 Compare values with `==` or `!=`. Numeric operands must have the same width and signedness. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
 

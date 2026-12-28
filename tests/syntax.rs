@@ -763,6 +763,10 @@ fn test_record_length_is_a_field_but_map_length_counts_entries() {
         pub view fn scores() -> [Symbol: u32] { return ['length': 99] }
     }
     test "length" {
+        let first = try item()
+        assert first.length == 99
+        assert try_call('item').length == 99
+        assert invoke_at(self, 'item').length == 99
         let row = Item(length: 99)
         let boxed = Boxed(item: row)
         let items = [row]

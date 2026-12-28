@@ -374,23 +374,7 @@ impl Test<'_> {
                 ns: Namespace::Env,
                 name,
                 args,
-            } => match name.as_str() {
-                helper::collect => self.eval_env_collect(args),
-                helper::unordered if let [arg] = args.as_slice() => {
-                    let Binding::Sequence(items) = self.collection(arg)? else {
-                        return Err("expected vector for unordered".into());
-                    };
-                    let mut keyed = items
-                        .into_iter()
-                        .map(|v| Ok((v.clone().value()?, v)))
-                        .collect::<Result<std::vec::Vec<_>>>()?;
-                    keyed.sort_by(|a, b| a.0.cmp(&b.0));
-                    Ok(Binding::Sequence(
-                        keyed.into_iter().map(|(_, v)| v).collect(),
-                    ))
-                }
-                _ => self.eval_env(name, args, e.at, mode).map(Into::into),
-            },
+            } => self.eval_env(name, args, e.at, mode),
             ExprKind::Setup {
                 slot,
                 indices,
@@ -698,12 +682,29 @@ impl Test<'_> {
             ));
         }
         let args = self.eval_all(raw_args)?;
+        self.call_current(name, &args, mode)
+    }
+
+    fn call_current(&mut self, name: &str, args: &[ScVal], mode: CallMode) -> Result<Binding> {
         let id = self.current.clone();
         if !self.deployed {
             self.invoke(&id, None, &[], CallMode::Normal)?;
             self.deployed = true;
         }
-        let value = self.invoke(&id, Some(name), &args, mode)?;
+        self.call_at(&id, name, args, mode)
+    }
+
+    fn call_at(
+        &mut self,
+        id: &ContractId,
+        name: &str,
+        args: &[ScVal],
+        mode: CallMode,
+    ) -> Result<Binding> {
+        let value = self.invoke(id, Some(name), args, mode)?;
+        if *id != self.current {
+            return Ok(value.into());
+        }
         let output = self
             .schema
             .functions
@@ -880,11 +881,25 @@ impl Test<'_> {
         raw_args: &[Expr],
         at: usize,
         mode: CallMode,
-    ) -> Result<ScVal> {
+    ) -> Result<Binding> {
         use ScVal::*;
         match name {
-            helper::error => return self.eval_env_error(raw_args),
-            helper::fails => return self.eval_env_fails(raw_args),
+            helper::error => return self.eval_env_error(raw_args).map(Into::into),
+            helper::fails => return self.eval_env_fails(raw_args).map(Into::into),
+            helper::collect => return self.eval_env_collect(raw_args),
+            helper::unordered if let [arg] = raw_args => {
+                let Binding::Sequence(items) = self.collection(arg)? else {
+                    return Err("expected vector for unordered".into());
+                };
+                let mut keyed = items
+                    .into_iter()
+                    .map(|v| Ok((v.clone().value()?, v)))
+                    .collect::<Result<std::vec::Vec<_>>>()?;
+                keyed.sort_by(|a, b| a.0.cmp(&b.0));
+                return Ok(Binding::Sequence(
+                    keyed.into_iter().map(|(_, v)| v).collect(),
+                ));
+            }
             _ => (),
         }
         let args = self.eval_all(raw_args)?;
@@ -917,17 +932,7 @@ impl Test<'_> {
                 Ok(U32(entry.to_xdr(XDR_LIMITS).map_err(err)?.len() as u32))
             }
             (helper::try_call, [Symbol(method), rest @ ..]) => {
-                let id = self.current.clone();
-                if !self.deployed {
-                    self.invoke(&id, None, &[], CallMode::Normal)?;
-                    self.deployed = true;
-                }
-                self.invoke(
-                    &id,
-                    Some(&method.to_utf8_string_lossy()),
-                    rest,
-                    CallMode::Try,
-                )
+                return self.call_current(&method.to_utf8_string_lossy(), rest, CallMode::Try);
             }
             (helper::event, [Address(_), Vec(Some(_)), _]) => vector(args),
             (
@@ -1094,7 +1099,7 @@ impl Test<'_> {
             }
             (helper::invoke_at, [id, Symbol(method), rest @ ..]) => {
                 let id = contract_address("env::invoke_at", id)?;
-                self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)
+                return self.call_at(id, &method.to_utf8_string_lossy(), rest, mode);
             }
             (helper::init, _) => {
                 let v = self.invoke(&self.current.clone(), None, &args, mode)?;
@@ -1107,6 +1112,7 @@ impl Test<'_> {
                 "unknown helper or invalid arguments for @env::{name}"
             )),
         }
+        .map(Into::into)
     }
 
     fn eval_env_error(&mut self, raw_args: &[Expr]) -> Result<ScVal> {
