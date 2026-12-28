@@ -79,6 +79,22 @@ impl Seed {
         c: &crate::ir::Contract,
         params: &[(String, Type)],
     ) -> Result<Vec<ScVal>> {
+        self.generate(c, params, true)
+    }
+
+    pub(super) fn simplest_args(
+        c: &crate::ir::Contract,
+        params: &[(String, Type)],
+    ) -> Result<Vec<ScVal>> {
+        Self::new(0, 0, "shrink").generate(c, params, false)
+    }
+
+    fn generate(
+        &self,
+        c: &crate::ir::Contract,
+        params: &[(String, Type)],
+        expand: bool,
+    ) -> Result<Vec<ScVal>> {
         let mut budget = Budget {
             contract: c,
             sizes: BTreeMap::new(),
@@ -91,6 +107,11 @@ impl Seed {
             budget.spare = budget.spare.checked_sub(required).ok_or_else(|| {
                 format!("cannot generate {name}: {ty}: no value fits within depth {DEPTH} and {NODES} nodes")
             })?;
+        }
+        // Row zero normally explores the first declared variant, which may
+        // itself be recursive. Shrinking should use only the reserved nodes.
+        if !expand {
+            budget.spare = 0;
         }
         params
             .iter()
@@ -423,6 +444,10 @@ fn literal_inner(v: &ScVal, depth: usize, budget: &mut usize) -> String {
 pub(super) fn literal(v: &ScVal) -> String {
     let mut budget = 64;
     literal_inner(v, 6, &mut budget)
+}
+
+pub(super) fn no_larger(candidate: &ScVal, original: &ScVal) -> bool {
+    literal(candidate).len() <= literal(original).len()
 }
 
 #[test]

@@ -1388,7 +1388,29 @@ fn recursive_values_work_in_properties_and_automatic_exploration() {
             .contains("seed 42 case 1")
     );
     assert_eq!(report["errors"], p.check(&options, false)["errors"]);
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("let t: Tree = ['Leaf', 0]")
+    );
     assert!(p.replay(source).contains("expected Void"));
+}
+
+#[test]
+fn shrinking_a_sequence_uses_the_smallest_recursive_variant() {
+    let source = "contract Example {
+        union Tree { Pair(Tree, Tree), Leaf(u32) }
+        init(tree: Tree) {}
+        pub fn check(t: Tree, n: u32) -> bool { return n != 1 }
+        spec { check(t, n) { ensures result } }
+    }";
+    let p = Project::new("shrink-tree", source);
+    let report = p.check(&[], false);
+    let test = fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+    assert!(test.contains("env::init(['Leaf', 0])"), "{test}");
+    assert!(test.contains("'check', ['Leaf', 0], 1"), "{test}");
+    assert!(p.replay(source).contains("check: violated ensures result"));
 }
 
 #[test]

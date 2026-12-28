@@ -364,10 +364,17 @@ fn example(
                 if !property {
                     return Err(format!("{title} {}", failure.message));
                 }
-                for i in 0..args.len() {
-                    for simple in 0..2 {
+                let minimal = Seed::simplest_args(&p.schema, &case.params)?;
+                for (i, (first, second)) in minimal.into_iter().zip(inputs(1)?).enumerate() {
+                    for simple in [first, second] {
+                        if simple == args[i] {
+                            break;
+                        }
+                        if !values::no_larger(&simple, &args[i]) {
+                            continue;
+                        }
                         let mut candidate = args.clone();
-                        candidate[i] = inputs(simple)?[i].clone();
+                        candidate[i] = simple;
                         if failure.accept(|| run(&candidate, &mut Evidence::default())) {
                             args = candidate;
                             break;

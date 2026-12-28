@@ -258,20 +258,26 @@ impl Sequence {
         if same(&simplified) {
             best = simplified;
         }
-        for i in 0..best.steps.len() {
-            let f = s
-                .program
-                .schema
-                .functions
-                .iter()
-                .find(|f| f.name == best.steps[i].name)
-                .unwrap();
-            if let Ok(simple) = Seed::new(0, 0, "shrink").args(&s.program.schema, &f.params) {
-                for (j, x) in simple.into_iter().enumerate() {
-                    let mut candidate = best.clone();
-                    candidate.steps[i].args[j] = x;
+        let schema = &s.program.schema;
+        // Simplify the deployment last, after removing unnecessary calls.
+        for i in 0..=best.steps.len() {
+            let name = best.steps.get(i).map_or("__constructor", |step| &step.name);
+            let Some(f) = schema.functions.iter().find(|f| f.name == name) else {
+                continue;
+            };
+            let Ok(simple) = Seed::simplest_args(schema, &f.params) else {
+                continue;
+            };
+            for (j, x) in simple.into_iter().enumerate() {
+                let mut candidate = best.clone();
+                let args = candidate
+                    .steps
+                    .get_mut(i)
+                    .map_or(&mut candidate.init, |s| &mut s.args);
+                if x != args[j] && values::no_larger(&x, &args[j]) {
+                    args[j] = x;
                     if same(&candidate) {
-                        best = candidate
+                        best = candidate;
                     }
                 }
             }
