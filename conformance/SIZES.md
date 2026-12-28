@@ -1,6 +1,6 @@
 # WASM sizes across Stellar, OpenZeppelin and Blend
 
-Across the same 100 cases, the median reduction relative to Rust is **27.0% deployable** and **44.9% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
+Across the same 100 cases, the median reduction relative to Rust is **27.5% deployable** and **44.9% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
 
 Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original encoded standard sections. It excludes every custom section including framing and is not a deployment artifact. Deployable = core + custom. Spec is the `contractspecv0` subset of custom. Changes are relative to Rust; positive means larger in Soro.
 
@@ -9,7 +9,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `account` | 5,892 / 6,957 | -15.3% | 3,058 / 3,925 | -22.1% | 2,834 / 3,032 | 2,802 / 2,802 |
 | `alloc` | 547 / 2,197 | -75.1% | 357 / 1,809 | -80.3% | 190 / 388 | 158 / 158 |
 | `atomic_multiswap` | 1,521 / 1,801 | -15.5% | 1,211 / 1,293 | -6.3% | 310 / 508 | 278 / 278 |
-| `atomic_swap` | 1,082 / 1,634 | -33.8% | 848 / 1,202 | -29.5% | 234 / 432 | 202 / 202 |
+| `atomic_swap` | 1,064 / 1,634 | -34.9% | 830 / 1,202 | -30.9% | 234 / 432 | 202 / 202 |
 | `auth` | 419 / 932 | -55.0% | 229 / 544 | -57.9% | 190 / 388 | 158 / 158 |
 | `bls_signature` | 3,329 / 4,406 | -24.4% | 727 / 1,606 | -54.7% | 2,602 / 2,800 | 2,570 / 2,570 |
 | `cross_contract/contract_a` | 186 / 477 | -61.0% | 77 / 170 | -54.7% | 109 / 307 | 77 / 77 |
@@ -21,7 +21,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `errors` | 465 / 748 | -37.8% | 183 / 268 | -31.7% | 282 / 480 | 250 / 250 |
 | `eth_abi` | 441 / 7,452 | -94.1% | 275 / 7,088 | -96.1% | 166 / 364 | 134 / 134 |
 | `events` | 443 / 916 | -51.6% | 197 / 472 | -58.3% | 246 / 444 | 214 / 214 |
-| `fuzzing` | 2,400 / 3,300 | -27.3% | 1,962 / 2,664 | -26.4% | 438 / 636 | 406 / 406 |
+| `fuzzing` | 2,382 / 3,300 | -27.8% | 1,944 / 2,664 | -27.0% | 438 / 636 | 406 / 406 |
 | `groth16_verifier/contracts/bls12_381_verifier` | 1,610 / 4,781 | -66.3% | 1,080 / 4,053 | -73.4% | 530 / 728 | 498 / 498 |
 | `groth16_verifier/contracts/bn254_verifier` | 1,592 / 3,685 | -56.8% | 1,062 / 2,957 | -64.1% | 530 / 728 | 498 / 498 |
 | `hello_world` | 238 / 626 | -62.0% | 137 / 327 | -58.1% | 101 / 299 | 69 / 69 |
@@ -32,7 +32,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `liquidity_pool` | 4,054 / 8,862 | -54.3% | 3,472 / 8,017 | -56.7% | 582 / 845 | 550 / 550 |
 | `logging` | 229 / 432 | -47.0% | 132 / 137 | -3.6% | 97 / 295 | 65 / 65 |
 | `merkle_distribution` | 1,980 / 3,668 | -46.0% | 850 / 2,340 | -63.7% | 1,130 / 1,328 | 1,098 / 1,098 |
-| `mint-lock` | 2,861 / 4,565 | -37.3% | 1,679 / 3,185 | -47.3% | 1,182 / 1,380 | 1,150 / 1,150 |
+| `mint-lock` | 2,847 / 4,565 | -37.6% | 1,665 / 3,185 | -47.7% | 1,182 / 1,380 | 1,150 / 1,150 |
 | `ml_dsa_account` | 2,812 / 3,455 | -18.6% | 306 / 751 | -59.3% | 2,506 / 2,704 | 2,474 / 2,474 |
 | `modular_account` | 3,118 / 3,812 | -18.2% | 516 / 1,012 | -49.0% | 2,602 / 2,800 | 2,570 / 2,570 |
 | `multisig_1_of_n_account/contract` | 3,163 / 3,798 | -16.7% | 493 / 930 | -47.0% | 2,670 / 2,868 | 2,638 / 2,638 |
@@ -54,7 +54,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `examples/confidential/factory` | 5,663 / 6,995 | -19.0% | 1,337 / 2,471 | -45.9% | 4,326 / 4,524 | 4,294 / 4,294 |
 | `examples/confidential/verifier` | 28,730 / 39,531 | -27.3% | 17,260 / 27,863 | -38.1% | 11,470 / 11,668 | 11,438 / 11,438 |
 | `examples/fee-forwarder-permissioned` | 15,949 / 20,598 | -22.6% | 5,431 / 9,882 | -45.0% | 10,518 / 10,716 | 10,486 / 10,486 |
-| `examples/fee-forwarder-permissionless` | 2,514 / 4,364 | -42.4% | 1,120 / 2,772 | -59.6% | 1,394 / 1,592 | 1,362 / 1,362 |
+| `examples/fee-forwarder-permissionless` | 2,494 / 4,364 | -42.9% | 1,100 / 2,772 | -60.3% | 1,394 / 1,592 | 1,362 / 1,362 |
 | `examples/fungible-allowlist` | 23,918 / 29,092 | -17.8% | 6,627 / 11,603 | -42.9% | 17,291 / 17,489 | 17,259 / 17,259 |
 | `examples/fungible-blocklist` | 23,622 / 28,438 | -16.9% | 6,467 / 11,085 | -41.7% | 17,155 / 17,353 | 17,123 / 17,123 |
 | `examples/fungible-capped` | 9,570 / 11,971 | -20.1% | 2,824 / 5,027 | -43.8% | 6,746 / 6,944 | 6,714 / 6,714 |
@@ -64,18 +64,18 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `examples/fungible-governor-timelock/token` | 20,206 / 23,586 | -14.3% | 6,864 / 10,046 | -31.7% | 13,342 / 13,540 | 13,310 / 13,310 |
 | `examples/fungible-merkle-airdrop` | 2,293 / 4,130 | -44.5% | 1,135 / 2,774 | -59.1% | 1,158 / 1,356 | 1,126 / 1,126 |
 | `examples/fungible-pausable` | 7,751 / 10,903 | -28.9% | 3,293 / 6,247 | -47.3% | 4,458 / 4,656 | 4,426 / 4,426 |
-| `examples/fungible-vault` | 25,944 / 34,335 | -24.4% | 6,933 / 15,126 | -54.2% | 19,011 / 19,209 | 18,979 / 18,979 |
+| `examples/fungible-vault` | 25,908 / 34,335 | -24.5% | 6,897 / 15,126 | -54.4% | 19,011 / 19,209 | 18,979 / 18,979 |
 | `examples/fungible-votes` | 22,050 / 25,759 | -14.4% | 7,028 / 10,539 | -33.3% | 15,022 / 15,220 | 14,990 / 14,990 |
-| `examples/merkle-voting` | 2,693 / 4,502 | -40.2% | 1,475 / 3,086 | -52.2% | 1,218 / 1,416 | 1,186 / 1,186 |
-| `examples/multisig-smart-account/account` | 34,437 / 46,990 | -26.7% | 12,250 / 24,605 | -50.2% | 22,187 / 22,385 | 22,155 / 22,155 |
+| `examples/merkle-voting` | 2,679 / 4,502 | -40.5% | 1,461 / 3,086 | -52.7% | 1,218 / 1,416 | 1,186 / 1,186 |
+| `examples/multisig-smart-account/account` | 34,020 / 46,990 | -27.6% | 11,833 / 24,605 | -51.9% | 22,187 / 22,385 | 22,155 / 22,155 |
 | `examples/multisig-smart-account/ed25519-verifier` | 1,166 / 1,759 | -33.7% | 316 / 711 | -55.6% | 850 / 1,048 | 818 / 818 |
-| `examples/multisig-smart-account/factory` | 5,810 / 7,010 | -17.1% | 1,680 / 2,682 | -37.4% | 4,130 / 4,328 | 4,098 / 4,098 |
+| `examples/multisig-smart-account/factory` | 5,753 / 7,010 | -17.9% | 1,623 / 2,682 | -39.5% | 4,130 / 4,328 | 4,098 / 4,098 |
 | `examples/multisig-smart-account/spending-limit-policy` | 13,783 / 15,798 | -12.8% | 5,249 / 7,066 | -25.7% | 8,534 / 8,732 | 8,502 / 8,502 |
 | `examples/multisig-smart-account/threshold-policy` | 10,365 / 13,073 | -20.7% | 3,059 / 5,569 | -45.1% | 7,306 / 7,504 | 7,274 / 7,274 |
 | `examples/multisig-smart-account/webauthn-verifier` | 6,706 / 12,208 | -45.1% | 4,436 / 9,740 | -54.5% | 2,270 / 2,468 | 2,238 / 2,238 |
 | `examples/multisig-smart-account/weighted-threshold-policy` | 11,993 / 15,629 | -23.3% | 4,375 / 7,813 | -44.0% | 7,618 / 7,816 | 7,586 / 7,586 |
 | `examples/nft-access-control` | 23,511 / 28,693 | -18.1% | 6,796 / 11,780 | -42.3% | 16,715 / 16,913 | 16,683 / 16,683 |
-| `examples/nft-consecutive` | 10,037 / 12,798 | -21.6% | 5,211 / 7,774 | -33.0% | 4,826 / 5,024 | 4,794 / 4,794 |
+| `examples/nft-consecutive` | 9,961 / 12,798 | -22.2% | 5,135 / 7,774 | -33.9% | 4,826 / 5,024 | 4,794 / 4,794 |
 | `examples/nft-enumerable` | 15,299 / 18,946 | -19.2% | 4,341 / 7,790 | -44.3% | 10,958 / 11,156 | 10,926 / 10,926 |
 | `examples/nft-royalties` | 25,897 / 31,510 | -17.8% | 8,286 / 13,701 | -39.5% | 17,611 / 17,809 | 17,579 / 17,579 |
 | `examples/nft-sequential-minting` | 12,697 / 15,833 | -19.8% | 3,247 / 6,185 | -47.5% | 9,450 / 9,648 | 9,418 / 9,418 |
@@ -103,6 +103,6 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `examples/upgradeable/upgrader` | 958 / 1,768 | -45.8% | 484 / 1,096 | -55.8% | 474 / 672 | 442 / 442 |
 | `examples/upgradeable/v1` | 18,500 / 23,403 | -21.0% | 6,310 / 11,015 | -42.7% | 12,190 / 12,388 | 12,158 / 12,158 |
 | `examples/upgradeable/v2` | 22,906 / 28,359 | -19.2% | 5,811 / 11,066 | -47.5% | 17,095 / 17,293 | 17,063 / 17,063 |
-| `blend/backstop` | 16,696 / 25,754 | -35.2% | 12,770 / 22,602 | -43.5% | 3,926 / 3,152 | 3,894 / 2,922 |
+| `blend/backstop` | 16,687 / 25,754 | -35.2% | 12,761 / 22,602 | -43.5% | 3,926 / 3,152 | 3,894 / 2,922 |
 | `blend/factory` | 2,231 / 3,545 | -37.1% | 1,269 / 2,457 | -48.4% | 962 / 1,088 | 930 / 858 |
-| `blend/pool` | 39,809 / 50,453 | -21.1% | 32,275 / 43,581 | -25.9% | 7,534 / 6,872 | 7,502 / 6,642 |
+| `blend/pool` | 39,766 / 50,453 | -21.2% | 32,232 / 43,581 | -26.0% | 7,534 / 6,872 | 7,502 / 6,642 |
