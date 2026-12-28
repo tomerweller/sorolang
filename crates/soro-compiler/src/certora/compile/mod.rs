@@ -9,7 +9,7 @@ pub(super) use builder::RuleBuilder;
 
 use super::{
     Bundle, HarnessRule, Rule, RuleKind, SkippedClaim,
-    support::{WIDE_ABI, scenario_support, term_support},
+    support::term_support,
     wasm::{Linker, assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
@@ -19,6 +19,7 @@ use crate::{
     syntax::RuleStep,
 };
 use sha2::{Digest, Sha256};
+use soroban_env_common::Tag;
 use std::collections::{BTreeMap, BTreeSet};
 use terms::collect_reads;
 use wasm_encoder::{Instruction as I, ValType};
@@ -36,8 +37,8 @@ struct Imports {
     obj_cmp_fn: u32,
     vec_from_mem_fn: u32,
     sym_from_mem_fn: u32,
-    u64_to_val_fn: u32,
-    i64_to_val_fn: u32,
+    obj_to_u64_fn: u32,
+    obj_to_i64_fn: u32,
     i128_lo64_fn: u32,
     i128_hi64_fn: u32,
 }
@@ -61,30 +62,42 @@ pub(super) fn val_sort(ty: &Type) -> Option<ValSort> {
         Type::I64 => Some(ValSort::I64),
         Type::I128 => Some(ValSort::I128),
         Type::Bool => Some(ValSort::Bool),
-        Type::Address | Type::MuxedAddress => Some(ValSort::Address),
+        Type::Address => Some(ValSort::Address),
         _ => None,
     }
 }
 
-pub(super) fn param_wasm_type(ty: &Type) -> Option<ValType> {
+const U64_TAGS: [Tag; 2] = [Tag::U64Small, Tag::U64Object];
+const I64_TAGS: [Tag; 2] = [Tag::I64Small, Tag::I64Object];
+const I128_TAGS: [Tag; 2] = [Tag::I128Small, Tag::I128Object];
+
+// Types passed through the harness as Soroban Vals. Some, like Symbol,
+// can be forwarded without being decoded as specification operands.
+fn input_tags(ty: &Type) -> &'static [Tag] {
+    match ty {
+        Type::U64 => &U64_TAGS,
+        Type::I64 => &I64_TAGS,
+        Type::I128 => &I128_TAGS,
+        Type::Address => &[Tag::AddressObject],
+        Type::MuxedAddress => &[Tag::AddressObject, Tag::MuxedAddressObject],
+        Type::Bytes | Type::Fixed(32) => &[Tag::BytesObject],
+        Type::String => &[Tag::StringObject],
+        Type::Symbol => &[Tag::SymbolSmall, Tag::SymbolObject],
+        _ => &[],
+    }
+}
+
+fn param_wasm_type(ty: &Type) -> Option<ValType> {
     match ty {
         Type::U32 | Type::I32 | Type::Bool => Some(ValType::I32),
-        Type::U64
-        | Type::I64
-        | Type::I128
-        | Type::Address
-        | Type::MuxedAddress
-        | Type::Bytes
-        | Type::Fixed(32)
-        | Type::String
-        | Type::Symbol => Some(ValType::I64),
+        _ if !input_tags(ty).is_empty() => Some(ValType::I64),
         _ => None,
     }
 }
 
 // These symbolic bindings are allocated by Sunbeam instead of being passed
 // as raw WASM parameters. Keep the import order stable.
-pub(super) fn symbolic_object_imports() -> [(Type, &'static str); 2] {
+fn symbolic_object_imports() -> [(Type, &'static str); 2] {
     [
         (Type::Fixed(32), "CVT_nondet_bytes_n_32"),
         (Type::map(Type::Val, Type::Val), "CVT_nondet_map"),
@@ -186,8 +199,8 @@ pub fn build_bundle(
         obj_cmp_fn: linker.host("obj_cmp")?,
         vec_from_mem_fn: linker.host("vec_new_from_linear_memory")?,
         sym_from_mem_fn: linker.host("symbol_new_from_linear_memory")?,
-        u64_to_val_fn: linker.host("obj_to_u64")?,
-        i64_to_val_fn: linker.host("obj_to_i64")?,
+        obj_to_u64_fn: linker.host("obj_to_u64")?,
+        obj_to_i64_fn: linker.host("obj_to_i64")?,
         i128_lo64_fn: linker.host("obj_to_i128_lo64")?,
         i128_hi64_fn: linker.host("obj_to_i128_hi64")?,
     };
@@ -220,12 +233,10 @@ pub fn build_bundle(
     // Named scenarios have independent assumptions. Never apply them to an
     // inferred method rule, a policy or an invariant.
     for (name, scenario) in &guarantees.rules {
-        scenario_support(c, scenario)
-            .map_err(|why| format!("verification incomplete: rule {name}: {why}"))?;
         for witness in [false, true] {
-            let (params, body, mem) = ctx.build_scenario(scenario, witness).ok_or_else(|| {
-                format!("verification incomplete: unsupported expression or ABI in rule {name}. {WIDE_ABI}")
-            })?;
+            let (params, body, mem) = ctx
+                .build_scenario(scenario, witness)
+                .map_err(|why| format!("verification incomplete: rule {name}: {why}"))?;
             needs_memory |= mem;
             let prefix = if witness { "witness" } else { "rule" };
             let export = format!("__certora_{prefix}_{}", sanitize_id(name));

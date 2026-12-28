@@ -4,7 +4,10 @@ use super::{
     sanitize_id, terms::collect_reads,
 };
 use crate::{
-    certora::{Rule, RuleKind},
+    certora::{
+        Rule, RuleKind,
+        support::{WIDE_ABI, key_shape_support},
+    },
     guarantees::{
         Claim, ClaimId, ClaimKind, ClaimOrigin, Invariant, MethodGuarantees, PolicyGuarantee,
     },
@@ -12,6 +15,7 @@ use crate::{
     spec::{Scenario, Term},
     syntax::{BinaryOp, RuleGoal, RuleStep},
 };
+use soroban_env_common::Tag;
 use std::collections::BTreeMap;
 use wasm_encoder::{Function, Instruction as I, ValType};
 
@@ -64,54 +68,55 @@ impl BundleContext<'_> {
         &mut self,
         rule: &Scenario,
         witness: bool,
-    ) -> Option<(Vec<ValType>, Function, bool)> {
+    ) -> Result<(Vec<ValType>, Function, bool), String> {
         let indices = self.fn_index;
         let mut rb = self.builder();
-        let raw = rule
-            .params
-            .iter()
-            .map(|(_, ty)| Some(rb.add_param(param_wasm_type(ty)?)))
-            .collect::<Option<Vec<_>>>()?;
+        let satisfy = rb.imp.satisfy_fn.ok_or("missing satisfy import")?;
+        let mut raw = vec![];
+        for (_, ty) in &rule.params {
+            raw.push(rb.add_param(param_wasm_type(ty).ok_or(WIDE_ABI)?));
+        }
         // Independent WASM inputs are symbolic. Allocate all parameters before
         // locals, but expose each fresh binding only at its declaration.
-        let objects = &rb.imp.symbolic_objects;
-        let fresh = rule
+        let mut fresh = BTreeMap::new();
+        for step in &rule.steps {
+            if let RuleStep::Symbolic { name, ty } = step
+                && !rb.imp.symbolic_objects.contains_key(ty)
+            {
+                let wasm = param_wasm_type(ty).ok_or_else(|| {
+                    format!("unsupported symbolic input type {ty}; use a host test")
+                })?;
+                fresh.insert(name, rb.add_param(wasm));
+            }
+        }
+        for ((name, ty), arg) in rule.params.iter().zip(raw) {
+            rb.bind_param(name, ty, arg)
+                .ok_or("unsupported rule parameter")?;
+        }
+        if rule
             .steps
             .iter()
-            .filter_map(|step| match step {
-                RuleStep::Symbolic { name, ty } if !objects.contains_key(ty) => Some((name, ty)),
-                _ => None,
-            })
-            .map(|(name, ty)| Some((name, rb.add_param(param_wasm_type(ty)?))))
-            .collect::<Option<BTreeMap<_, _>>>()?;
-        for ((name, ty), arg) in rule.params.iter().zip(raw) {
-            rb.bind_param(name, ty, arg)?;
-        }
-        let first_call = rule.steps.iter().find_map(|step| match step {
-            RuleStep::Call { method, .. } => Some(method.as_str()),
-            _ => None,
-        })?;
-        if first_call == "init" {
+            .any(|s| matches!(s, RuleStep::Call { method, .. } if method == "init"))
+        {
             // A fresh deployment has empty storage. Only accept layouts for which
             // the entire key set is enumerable, including the constructor's reads.
-            for st in rb.contract.storage.values() {
+            for (name, st) in &rb.contract.storage {
                 if !st.indices.is_empty() {
-                    return None;
+                    return Err(format!(
+                        "call init requires unindexed storage; `{name}` has indices"
+                    ));
                 }
-                let key = rb.emit_storage_key(st, &[])?;
-                rb.seq(&[
-                    I::LocalGet(key),
-                    I::I64Const(st.class as i64),
-                    I::Call(rb.imp.has_data_fn),
-                    I::I64Eqz,
-                ]);
-                rb.assume_i32();
+                key_shape_support(st).map_err(|why| format!("call init: `{name}`: {why}"))?;
+                let key = rb
+                    .emit_storage_key(st, &[])
+                    .ok_or("cannot encode initial storage key")?;
+                rb.assume_empty(st, key);
             }
         }
         for step in &rule.steps {
             match step {
                 RuleStep::Symbolic { .. } => (),
-                RuleStep::Assume(t) => rb.capture_reads(t)?,
+                RuleStep::Assume(t) => rb.prepare_term(t)?,
                 RuleStep::Let { value, .. } => rb.prepare_value(value)?,
                 RuleStep::Call { args, .. } => {
                     for v in args {
@@ -121,7 +126,7 @@ impl BundleContext<'_> {
             }
         }
         if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
-            rb.capture_reads(t)?;
+            rb.prepare_term(t)?;
         }
         rb.reads = ReadMode::PreState;
         for (idx, step) in rule.steps.iter().enumerate() {
@@ -132,22 +137,24 @@ impl BundleContext<'_> {
                         rb.seq(&[I::Call(import), I::LocalSet(local)]);
                         rb.param_vals.insert(name.clone(), (local, ty.clone()));
                     } else {
-                        rb.bind_param(name, ty, fresh[name])?;
+                        rb.bind_param(name, ty, fresh[name])
+                            .ok_or("unsupported symbolic input")?;
                     }
                     continue;
                 }
                 RuleStep::Assume(term) => {
                     rb.begin_checks();
-                    rb.eval_term(term)?;
-                    if !witness && rb.checks_dirty {
-                        rb.emit(I::LocalGet(rb.checks_ok?));
-                        rb.assert_i32();
+                    rb.scenario_term(term)?;
+                    if !witness {
+                        rb.emit_checks(false);
                     }
                     rb.assume_with_checks_i32();
                     continue;
                 }
                 RuleStep::Let { name, ty, value } => {
-                    let local = rb.checked_value(value, ty, witness)?;
+                    let local = rb
+                        .checked_value(value, ty, witness)
+                        .map_err(|why| format!("let {name}: {why}"))?;
                     if *ty != Type::I128 || !rb.immediate_i128(value) {
                         rb.call_results.insert(local);
                     }
@@ -166,12 +173,20 @@ impl BundleContext<'_> {
             } else {
                 method
             };
-            let f = rb.contract.functions.iter().find(|f| f.name == method)?;
+            let f = rb
+                .contract
+                .functions
+                .iter()
+                .find(|f| f.name == method)
+                .ok_or("missing rule method")?;
             let inputs = args
                 .iter()
                 .zip(&f.params)
-                .map(|(arg, (_, ty))| rb.checked_value(arg, ty, witness))
-                .collect::<Option<Vec<_>>>()?;
+                .map(|(arg, (name, ty))| {
+                    rb.checked_value(arg, ty, witness)
+                        .map_err(|why| format!("argument `{name}` of {method}: {why}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             // For rejection, prove the prefix succeeds and reaches the attempted call.
             if witness && matches!(rule.goal, RuleGoal::Reject) && idx + 1 == rule.steps.len() {
                 break;
@@ -181,7 +196,10 @@ impl BundleContext<'_> {
             }
             let output = f.output.clone();
             let result = rb.local(ValType::I64);
-            rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
+            rb.seq(&[
+                I::Call(*indices.get(method).ok_or("missing rule export")?),
+                I::LocalSet(result),
+            ]);
             rb.reads = ReadMode::PostState;
             if let Some(name) = binding {
                 rb.call_results.insert(result);
@@ -192,15 +210,15 @@ impl BundleContext<'_> {
         match (&rule.goal, witness) {
             (RuleGoal::Assert(t), false) => {
                 rb.begin_checks();
-                rb.eval_term(t)?;
+                rb.scenario_term(t)?;
                 rb.assert_claim_i32();
             }
             (RuleGoal::Satisfy(t), _) => {
                 rb.begin_checks();
-                rb.eval_term(t)?;
+                rb.scenario_term(t)?;
                 if witness {
                     rb.assume_with_checks_i32();
-                    rb.seq(&[I::I32Const(1), I::Call(rb.imp.satisfy_fn?)]);
+                    rb.seq(&[I::I32Const(1), I::Call(satisfy)]);
                 } else {
                     // Universal definedness check complements existential feasibility.
                     rb.emit(I::Drop);
@@ -208,7 +226,7 @@ impl BundleContext<'_> {
                     rb.assert_claim_i32();
                 }
             }
-            (_, true) => rb.seq(&[I::I32Const(1), I::Call(rb.imp.satisfy_fn?)]),
+            (_, true) => rb.seq(&[I::I32Const(1), I::Call(satisfy)]),
             (RuleGoal::Reject, false) => {
                 rb.emit(I::I32Const(0));
                 rb.assert_i32();
@@ -216,7 +234,7 @@ impl BundleContext<'_> {
         }
         let mem = rb.needs_memory;
         let (params, body) = rb.finish();
-        Some((params, body, mem))
+        Ok((params, body, mem))
     }
 
     pub(super) fn build_policy_rule(
@@ -369,13 +387,7 @@ impl BundleContext<'_> {
         // 4. Snapshot all `unchanged` / `unchanged_except` slots before the call.
         for (field, except, probe_opt) in unchanged_probes {
             let key_locals = if let Some(probe) = probe_opt {
-                rb.seq(&[
-                    I::LocalGet(probe),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(77),
-                    I::I64Eq,
-                ]);
+                rb.has_tag(probe, Tag::AddressObject);
                 rb.assume_i32();
                 if let Some(ex) = except {
                     let ex_val = rb.eval_key_val(&ex)?;
@@ -519,13 +531,7 @@ impl BundleContext<'_> {
             let st = rb.contract.storage.get(&field)?;
             let key_locals = rb.storage_indices(st, &keys)?;
             let key_val = rb.emit_storage_key(st, &key_locals)?;
-            rb.seq(&[
-                I::LocalGet(key_val),
-                I::I64Const(st.class as i64),
-                I::Call(rb.imp.has_data_fn),
-                I::I64Eqz,
-            ]);
-            rb.assume_i32();
+            rb.assume_empty(st, key_val);
         }
         if ctor.is_some() {
             rb.fresh_constructor(&call_args)?;
@@ -607,10 +613,7 @@ impl BundleContext<'_> {
         let call_args = rb.invariant_inputs(inv, Some(method))?;
         rb.invariant(&inv.term, ReadMode::InvariantPre)?;
         // Arithmetic overflow in the premise must not shrink the induction domain.
-        if rb.checks_dirty {
-            rb.emit(I::LocalGet(rb.checks_ok?));
-            rb.assert_i32();
-        }
+        rb.emit_checks(false);
         rb.assume_i32();
 
         for arg in call_args {

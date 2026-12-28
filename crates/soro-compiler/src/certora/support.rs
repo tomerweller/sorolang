@@ -1,10 +1,10 @@
 //! Decide which source obligations the symbolic model can represent.
-use super::compile::{RuleBuilder, literal, param_wasm_type, val_sort};
+use super::compile::{RuleBuilder, literal, val_sort};
 use crate::{
     guarantees::{Claim, ClaimFacet, ClaimKind, ClaimOrigin},
     ir::{Contract, Func, Type},
-    spec::{RuleValue, Scenario, Term},
-    syntax::{BinaryOp, RuleGoal, RuleStep, Storage, StorageClass, StorageKey, UnaryOp},
+    spec::Term,
+    syntax::{BinaryOp, Storage, StorageClass, StorageKey, UnaryOp},
 };
 
 // The CLI and the reference inventory use the same limitations as the
@@ -44,74 +44,6 @@ pub(super) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u6
 
 fn unsupported_integer(ty: &Type) -> bool {
     ty.is_integer() && val_sort(ty).is_none()
-}
-
-pub(super) fn scenario_support(
-    c: &Contract,
-    scenario: &Scenario,
-) -> std::result::Result<(), String> {
-    for (_, ty) in &scenario.params {
-        if unsupported_integer(ty) {
-            return Err(WIDE_ABI.into());
-        }
-        if param_wasm_type(ty).is_none() {
-            return Err(format!("unsupported rule parameter type {ty}; {WIDE_ABI}"));
-        }
-    }
-    for step in &scenario.steps {
-        match step {
-            RuleStep::Symbolic { ty, .. } => {
-                if !super::supports_input(ty) {
-                    return Err(format!(
-                        "unsupported symbolic input type {ty}; use a host test"
-                    ));
-                }
-            }
-            RuleStep::Assume(t) => term_support_inner(c, t, false)?,
-            RuleStep::Let { ty, value, .. } => {
-                if unsupported_integer(ty) {
-                    return Err(WIDE_ABI.into());
-                }
-                rule_value_support(c, value)?;
-            }
-            RuleStep::Call { args, .. } => {
-                for arg in args {
-                    rule_value_support(c, arg)?;
-                }
-            }
-        }
-    }
-    if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &scenario.goal {
-        term_support(c, t)?;
-    }
-    Ok(())
-}
-
-fn rule_value_support(c: &Contract, value: &RuleValue) -> std::result::Result<(), &'static str> {
-    match value {
-        RuleValue::Word { .. } => Ok(()),
-        RuleValue::Expr(t) => term_support_inner(c, t, false),
-        RuleValue::If(cond, a, b) => {
-            term_support_inner(c, cond, false)?;
-            rule_value_support(c, a)?;
-            rule_value_support(c, b)
-        }
-        RuleValue::Storage {
-            name,
-            keys,
-            fallback,
-        } => {
-            let st = c.storage.get(name).ok_or("unknown storage field")?;
-            key_shape_support(st)?;
-            if fallback.is_some() && unsupported_integer(&st.ty) {
-                return Err(WIDE_ABI);
-            }
-            for k in keys.iter().chain(fallback.as_deref()) {
-                rule_value_support(c, k)?;
-            }
-            Ok(())
-        }
-    }
 }
 
 pub(crate) fn method_support(
@@ -185,7 +117,7 @@ pub(crate) fn method_support(
     }
 }
 
-fn key_shape_support(st: &Storage) -> std::result::Result<(), &'static str> {
+pub(super) fn key_shape_support(st: &Storage) -> std::result::Result<(), &'static str> {
     if matches!(st.key, StorageKey::String(_)) || !st.key.valid() {
         return Err("storage key shape not supported in Certora rule");
     }

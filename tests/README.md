@@ -128,7 +128,7 @@ review the affected postconditions, invariant steps and witnesses against
 the source and lock before changing the expected inventory.
 
 The CI controls job runs `tests/proof_ci.py controls` after building the CLI.
-It checks the names of all five host failure tests and 27 ignored Certora
+It checks the names of all five host failure tests and 28 ignored Certora
 tests against `CONTROLS`. The proof summary requires both lists of passes.
 
 `python3 tests/verify_ci.py TokenMutations` runs a separate

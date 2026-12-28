@@ -177,7 +177,8 @@ rule overflow(x: u32) {
   Parameters and bindings cannot shadow reserved names (including `true`,
   `false` and `result`), constants or storage. The name `init` is reserved
   for the constructor. `call init(...)` may appear first
-  for a constructor with an enumerable, unindexed storage layout. Otherwise
+  for a constructor with an enumerable, unindexed storage layout and no
+  string keys. Otherwise
   the initial ledger is symbolic, not necessarily reachable from deployment.
 - Finish with exactly one goal. `assert` holds on all returning paths and
   requires a successful witness. `satisfy` requires one returning execution
@@ -228,6 +229,12 @@ sum over all keys. Use separate `satisfy` rules to demand both branch outcomes;
 the ordinary witness covers one execution.
 
 Direct parameters and prior returns keep their tagged representation.
+A rule can forward a `u128`, `u256` or `i256` return to another call of
+the same argument type. Use host tests to compute or compare those values.
+Storage observers can forward `Bytes`, `Bytes32`, `String`, `Symbol` and
+`MuxedAddress` using a fallback of the same type. They check the Soroban
+tag, including both plain and multiplexed addresses for `MuxedAddress`.
+An object tag alone cannot establish the contents or length of the object.
 Computed integers must fit the destination type and the harness encoding
 (56-bit immediate for `u64`/`i64`, the documented small bound for `i128`).
 Range and evaluation failures are proof failures even for `rejects`, whose

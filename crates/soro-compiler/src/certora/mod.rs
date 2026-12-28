@@ -12,13 +12,6 @@ pub use compile::{build_bundle, presence_probe};
 pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness};
 pub use wasm::{HarnessImport, HarnessRule, instrument_sunbeam};
 
-fn supports_input(ty: &crate::ir::Type) -> bool {
-    compile::param_wasm_type(ty).is_some()
-        || compile::symbolic_object_imports()
-            .iter()
-            .any(|(object, _)| object == ty)
-}
-
 /// Bound small `i128` rule inputs/reads to `[-2^48, 2^48]` so linear sums and
 /// differences stay within 56-bit `I128Small` (tag 11) and avoid Certora 8.22.0's
 /// unordered `obj_cmp` model for large `I128Object` values.

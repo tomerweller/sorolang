@@ -40,6 +40,7 @@ CONTROLS = {
         "prove_authored_siblings_and_refute_false_versions",
         "prove_conditional_snapshots_and_refute_reversed_selection",
         "prove_rule_paths_and_reject_unreachable_or_incorrect_branches",
+        "stored_muxed_addresses_accept_both_wire_tags",
         "stored_permission_cannot_be_supplied_by_the_new_seller",
         "stored_permission_requires_a_present_address",
         "stored_record_permissions_survive_local_record_allocation",

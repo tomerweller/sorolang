@@ -37,7 +37,9 @@ safety claims. Skipped claims and incomplete invariants retain their coverage ga
 Host observations use recording authorization. They prove which principals and argument shapes a contract requests; they do not prove signature, nonce, or credential rejection. Exercise those paths with explicit signed or negative host scenarios.
 
 For object arguments such as `Address` and `Bytes32`, the rule constrains the
-Soroban value tag. A matching tag alone does not establish that an object
+Soroban value tag. Named rules apply the same tag checks to values forwarded
+from storage. `MuxedAddress` accepts both plain and multiplexed addresses.
+A matching tag alone does not establish that an object
 handle exists on a particular host or that a byte string has length 32.
 A witness demonstrates feasibility in the model. To demonstrate that a
 specific invocation succeeds on Soroban, run it in a host test.

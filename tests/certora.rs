@@ -2256,6 +2256,120 @@ fn typed_points_check_branches_frames_and_argument_definedness() {
 }
 
 #[test]
+fn rule_limit_diagnostics_distinguish_deployment_and_wide_operands() {
+    for (slot, reason) in [
+        (
+            "persistent key[i: u32]: u32 key ['K', i]",
+            "requires unindexed storage",
+        ),
+        (r#"instance key: u32 key "k""#, "storage key shape"),
+    ] {
+        let src = format!(
+            "contract C {{ {slot} init() {{}}
+             spec {{ rule deploy() {{ call init(); assert true }} }} }}"
+        );
+        let err = soro::emit_certora(&src).unwrap_err();
+        assert!(
+            err.contains("rule deploy: call init") && err.contains(reason),
+            "{err}"
+        );
+    }
+    let source = |steps: &str| {
+        format!(
+            "contract Wide {{
+            persistent n[k: u128]: bool key k
+            pub fn get() -> u128 {{ return 1u128 }}
+            pub fn take(x: u128) {{}}
+            spec {{ rule check() {{ {steps} }} }}
+        }}"
+        )
+    };
+    for steps in [
+        "call take(1); assert true",
+        "call get(); assert result == 1",
+        "let x = call get(); assume x > 0; assert true",
+        "let p = exists n[1]; call get(); assert p",
+    ] {
+        let error = soro::emit_certora(&source(steps)).unwrap_err();
+        assert!(
+            error.contains("rule check:") && error.contains("use host tests for u128"),
+            "{error}"
+        );
+    }
+    // A raw forwarding step does not decode or construct a wide integer.
+    for steps in [
+        "let x = call get(); call take(x); assert true",
+        "call get(); call take(result); assert true",
+        "let x = call get(); let p = exists n[x]; call take(x); assert p",
+    ] {
+        soro::emit_certora(&source(steps)).unwrap();
+    }
+}
+
+const FORWARDED_SLOT: &str = r#"contract Store {
+    instance slot: MuxedAddress
+    pub fn set(x: MuxedAddress) { write slot = x }
+    spec {
+        rule observe(x: MuxedAddress, other: MuxedAddress) {
+            let input = wasm_low(x)
+            call set(x)
+            let after = read slot ?? other
+            let stored = wasm_low(after)
+            call set(after)
+            assert input == stored
+        }
+        rule fresh(x: MuxedAddress) {
+            assume exists slot
+            let before = read slot ?? x
+            let addr = wasm_low(before)
+            assume addr == 78
+            call set(before)
+            let after = read slot ?? x
+            let stored = wasm_low(after)
+            satisfy stored == 78
+        }
+    }
+}"#;
+
+#[test]
+fn rule_storage_can_forward_opaque_values_before_and_after_calls() {
+    for (ty, tag) in [
+        ("Bytes", 72),
+        ("Bytes32", 72),
+        ("String", 73),
+        ("Symbol", 14),
+        ("Symbol", 74),
+        ("Address", 77),
+        ("MuxedAddress", 77),
+        ("MuxedAddress", 78),
+    ] {
+        let source = FORWARDED_SLOT
+            .replace("MuxedAddress", ty)
+            .replace("78", &tag.to_string());
+        let bundle = soro::emit_certora(&source).unwrap();
+        wasmparser::Validator::new()
+            .validate_all(bundle.wasm())
+            .unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn stored_muxed_addresses_accept_both_wire_tags() {
+    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
+    for tag in ["77", "78"] {
+        let result = prove(&FORWARDED_SLOT.replace("78", tag)).unwrap();
+        assert_eq!(result.results["__certora_witness_fresh"], "SUCCESS");
+        assert_eq!(result.results["__certora_rule_observe"], "SUCCESS");
+    }
+    let error = prove(&FORWARDED_SLOT.replace("write slot = x", "delete slot")).unwrap_err();
+    assert!(
+        error.contains("__certora_rule_observe (*) failed: expected SUCCESS, got FAIL"),
+        "{error}"
+    );
+}
+
+#[test]
 fn scenario_names_cannot_replace_literals_or_leak_into_old() {
     let source = r#"contract Echo {
         pub fn echo(x: bool) -> bool { return x }

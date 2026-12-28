@@ -2,14 +2,18 @@
 use super::{
     RuleBuilder, ValSort, arithmetic,
     builder::{ReadMode, ReadSlot},
-    is_int_sort, read_cache_key, val_sort,
+    is_int_sort, param_wasm_type, read_cache_key, val_sort,
 };
 use crate::{
-    certora::SMALL_I128_BOUND,
+    certora::{
+        SMALL_I128_BOUND,
+        support::{WIDE_ABI, key_shape_support, term_support},
+    },
     ir::Type,
     spec::{RuleValue, Term},
     syntax::{BinaryOp, UnaryOp},
 };
+use soroban_env_common::Tag;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 impl RuleBuilder<'_> {
@@ -184,6 +188,14 @@ impl RuleBuilder<'_> {
         }
     }
 
+    fn binding(&self, term: &Term) -> Option<&(u32, Type)> {
+        match term {
+            Term::Param(name) => self.param_vals.get(name),
+            Term::Result => self.result_local.as_ref(),
+            _ => None,
+        }
+    }
+
     /// Evaluate a `Term` into a decoded value on the WASM stack:
     /// - `Bool`: `i32` (0 or 1)
     /// - integers: four base-2^32 digits and a sign word (see arithmetic)
@@ -222,17 +234,12 @@ impl RuleBuilder<'_> {
                     Some(ValSort::I128)
                 }
             },
-            Term::Param(name) => {
-                let (local, ty) = self.param_vals.get(name)?.clone();
-                let sort = val_sort(&ty)?;
+            Term::Param(_) | Term::Result => {
+                let (local, ty) = self.binding(term)?;
+                let sort = val_sort(ty)?;
                 // A scenario binding may hold an object returned by a prior call.
-                self.decode_val_local(local, sort, !self.call_results.contains(&local));
-                Some(sort)
-            }
-            Term::Result => {
-                let (local, ty) = self.result_local.clone()?;
-                let sort = val_sort(&ty)?;
-                self.decode_val_local(local, sort, false);
+                let known = matches!(term, Term::Param(_)) && !self.call_results.contains(local);
+                self.decode_val_local(*local, sort, known);
                 Some(sort)
             }
             Term::Read {
@@ -287,7 +294,7 @@ impl RuleBuilder<'_> {
                     // Sunbeam 8.22 misreads an if result here.
                     let out = self.local(ValType::I32);
                     self.emit(I::LocalGet(has));
-                    self.has_tag(val, 77);
+                    self.has_tag(val, Tag::AddressObject);
                     self.seq(&[
                         I::I32And,
                         I::If(BlockType::Empty),
@@ -381,45 +388,96 @@ impl RuleBuilder<'_> {
         }
     }
 
-    pub(super) fn prepare_value(&mut self, value: &RuleValue) -> Option<()> {
+    // Check each source obligation while collecting its pre-call snapshots.
+    pub(super) fn prepare_term(&mut self, t: &Term) -> Result<(), &'static str> {
+        term_support(self.contract, t)?;
+        self.capture_reads(t)
+            .ok_or("cannot snapshot pre-state storage")
+    }
+
+    pub(super) fn prepare_value(&mut self, value: &RuleValue) -> Result<(), &'static str> {
         let t = match value {
-            RuleValue::Word { .. } => return Some(()),
+            RuleValue::Word { .. } => return Ok(()),
             RuleValue::Expr(t) => t,
             RuleValue::If(t, a, b) => {
                 self.prepare_value(a)?;
                 self.prepare_value(b)?;
                 t
             }
-            RuleValue::Storage { keys, fallback, .. } => {
+            RuleValue::Storage {
+                name,
+                keys,
+                fallback,
+            } => {
+                let st = self
+                    .contract
+                    .storage
+                    .get(name)
+                    .ok_or("unknown storage field")?;
+                key_shape_support(st)?;
+                if fallback.is_some() && param_wasm_type(&st.ty).is_none() {
+                    return Err(if st.ty.is_integer() {
+                        WIDE_ABI
+                    } else {
+                        "storage value type not supported in Certora rule"
+                    });
+                }
                 for k in keys.iter().chain(fallback.as_deref()) {
                     self.prepare_value(k)?;
                 }
-                return Some(());
+                return Ok(());
             }
         };
-        self.capture_reads(t)
+        self.prepare_term(t)
+    }
+
+    // A previous call may have returned a wide integer. Raw forwarding is
+    // valid, but evaluating a predicate or arithmetic requires decoding it.
+    pub(super) fn scenario_term(&mut self, t: &Term) -> Result<(), &'static str> {
+        if self.eval_term(t).is_some() {
+            return Ok(());
+        }
+        let wide = t.any(&|term| {
+            self.binding(term)
+                .is_some_and(|(_, ty)| ty.is_integer() && val_sort(ty).is_none())
+        });
+        Err(if wide {
+            WIDE_ABI
+        } else {
+            "unsupported rule expression"
+        })
     }
 
     // Produce a tagged Val. Checks stay inside the selected branch and must
     // succeed before the next release call can trap or constrain execution.
-    fn scenario_value(&mut self, value: &RuleValue, ty: &Type) -> Option<u32> {
+    fn scenario_value(&mut self, value: &RuleValue, ty: &Type) -> Result<u32, &'static str> {
+        if let RuleValue::Expr(t) = value
+            && let Some(&(local, _)) = self.binding(t)
+        {
+            return Ok(local);
+        }
         let out = self.local(ValType::I64);
         match value {
             RuleValue::Word { binding, high } => {
-                self.emit(I::LocalGet(self.param_vals.get(binding)?.0));
+                self.emit(I::LocalGet(
+                    self.param_vals
+                        .get(binding)
+                        .ok_or("unknown rule binding")?
+                        .0,
+                ));
                 if *high {
                     self.seq(&[I::I64Const(32), I::I64ShrU]);
                 }
                 self.seq(&[
                     I::I64Const(32),
                     I::I64Shl,
-                    I::I64Const(4),
+                    I::I64Const(Tag::U32Val as i64),
                     I::I64Or,
                     I::LocalSet(out),
                 ]);
             }
             RuleValue::If(cond, a, b) => {
-                self.eval_term(cond)?;
+                self.scenario_term(cond)?;
                 self.emit(I::If(BlockType::Empty));
                 let yes = self.scenario_value(a, ty)?;
                 self.seq(&[I::LocalGet(yes), I::LocalSet(out), I::Else]);
@@ -431,60 +489,58 @@ impl RuleBuilder<'_> {
                 keys,
                 fallback,
             } => {
-                let st = self.contract.storage.get(name)?;
+                let st = self
+                    .contract
+                    .storage
+                    .get(name)
+                    .ok_or("unknown storage field")?;
                 let indices = keys
                     .iter()
                     .zip(&st.indices)
                     .map(|(k, t)| self.scenario_value(k, t))
-                    .collect::<Option<Vec<_>>>()?;
+                    .collect::<Result<Vec<_>, _>>()?;
                 if let Some(default) = fallback {
                     let pre = self.reads == ReadMode::PreState;
-                    let (has, val) = self.emit_read_storage(name, &indices, None, pre)?;
+                    let (has, val) = self
+                        .emit_read_storage(name, &indices, None, pre)
+                        .ok_or("cannot read storage value")?;
                     self.seq(&[I::LocalGet(has), I::If(BlockType::Empty)]);
                     if !pre {
-                        self.decode_val_local(val, val_sort(ty)?, false);
-                        if ty.is_integer() {
-                            self.integer_fits(ty)?;
-                            self.record_check();
-                        } else {
-                            self.emit(I::Drop);
-                        }
+                        self.valid_val(ty, val)
+                            .ok_or("cannot check stored value tag")?;
+                        self.record_check();
                     }
                     self.seq(&[I::LocalGet(val), I::LocalSet(out), I::Else]);
                     let d = self.scenario_value(default, ty)?;
                     self.seq(&[I::LocalGet(d), I::LocalSet(out), I::End]);
                 } else {
-                    let key = self.emit_storage_key(st, &indices)?;
-                    self.seq(&[
-                        I::LocalGet(key),
-                        I::I64Const(st.class as i64),
-                        I::Call(self.imp.has_data_fn),
-                        I::LocalSet(out),
-                    ]);
+                    let key = self
+                        .emit_storage_key(st, &indices)
+                        .ok_or("cannot encode storage key")?;
+                    self.has_data(st, key);
+                    self.emit(I::LocalSet(out));
                 }
             }
-            RuleValue::Expr(Term::Param(n)) => return Some(self.param_vals.get(n)?.0),
-            RuleValue::Expr(Term::Result) => return Some(self.result_local.as_ref()?.0),
             RuleValue::Expr(t) => {
-                self.eval_term(t)?;
+                self.scenario_term(t)?;
                 match ty {
                     Type::Bool => self.emit(I::I64ExtendI32U),
                     Type::Address => (),
                     _ => {
                         let (min, max, shift, tag) = match ty {
-                            Type::U32 => (0, u32::MAX as i64, 32, 4),
-                            Type::I32 => (i32::MIN as i64, i32::MAX as i64, 32, 5),
-                            Type::U64 => (0, (1 << 56) - 1, 8, 6),
-                            Type::I64 => (-(1 << 55), (1 << 55) - 1, 8, 7),
-                            Type::I128 => (-SMALL_I128_BOUND, SMALL_I128_BOUND, 8, 11),
-                            _ => return None,
+                            Type::U32 => (0, u32::MAX as i64, 32, Tag::U32Val),
+                            Type::I32 => (i32::MIN as i64, i32::MAX as i64, 32, Tag::I32Val),
+                            Type::U64 => (0, (1 << 56) - 1, 8, Tag::U64Small),
+                            Type::I64 => (-(1 << 55), (1 << 55) - 1, 8, Tag::I64Small),
+                            Type::I128 => (-SMALL_I128_BOUND, SMALL_I128_BOUND, 8, Tag::I128Small),
+                            _ => return Err(WIDE_ABI),
                         };
                         // Check the full mathematical value before packing its low bits.
                         let words = self.pop_integer();
                         for (limit, op) in [(min, BinaryOp::Ge), (max, BinaryOp::Le)] {
                             self.load_integer(words);
                             self.push_integer(limit < 0, limit.unsigned_abs().into());
-                            self.integer_binary(op)?;
+                            self.integer_binary(op).ok_or("unsupported range check")?;
                             self.record_check();
                         }
                         self.seq(&[
@@ -495,7 +551,7 @@ impl RuleBuilder<'_> {
                             I::I64Or,
                             I::I64Const(shift),
                             I::I64Shl,
-                            I::I64Const(tag),
+                            I::I64Const(tag as i64),
                             I::I64Or,
                         ]);
                     }
@@ -503,7 +559,7 @@ impl RuleBuilder<'_> {
                 self.emit(I::LocalSet(out));
             }
         }
-        Some(out)
+        Ok(out)
     }
 
     pub(super) fn checked_value(
@@ -511,18 +567,11 @@ impl RuleBuilder<'_> {
         value: &RuleValue,
         ty: &Type,
         witness: bool,
-    ) -> Option<u32> {
+    ) -> Result<u32, &'static str> {
         self.begin_checks();
         let val = self.scenario_value(value, ty)?;
-        if self.checks_dirty {
-            self.emit(I::LocalGet(self.checks_ok?));
-            if witness {
-                self.assume_i32();
-            } else {
-                self.assert_i32();
-            }
-        }
-        Some(val)
+        self.emit_checks(witness);
+        Ok(val)
     }
 }
 
