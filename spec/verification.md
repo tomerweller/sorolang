@@ -116,8 +116,10 @@ the other two:
   Bind parameters by position. A spec may use different names from the
   method, for example `id(x) { ensures result == x }` for `id(result: u32)`.
   Both evaluators select only one arm of `if` and short-circuit `&&` and `||`
-  from left to right. Explicit integer suffixes
-  constrain the literal's range; predicates compare mathematical values.
+  from left to right. An explicit integer suffix constrains the literal's
+  range. Predicates use mathematical arithmetic, so for `const LIMIT = 5u32`,
+  `-LIMIT` equals `-5`. As a `u32` argument or storage key, `-LIMIT` is out
+  of range.
   `authorized(old(current.seller))` checks permission for an `Address` field
   of an unindexed instance or persistent record. The rule snapshots the
   named field before calling the entry point, assuming typed storage when

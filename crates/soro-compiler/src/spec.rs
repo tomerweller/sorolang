@@ -349,7 +349,10 @@ impl Context<'_> {
                 } else if lit.digits != "0" {
                     lit.digits.insert(0, '-');
                 }
-                lit
+                // The operand's spelling has already been checked. Negation
+                // is mathematical; only inference and wire uses need the
+                // result to fit the original suffix.
+                return Ok(Some(lit));
             }
             _ => return Ok(None),
         };

@@ -1,6 +1,8 @@
 use super::*;
 
 const EXACT: &str = r#"contract Exact {
+    const LIMIT = 5u32
+    const MIN = -2147483648i32
     pub fn square(x: u32) -> u32 { return x }
     pub fn unsigned(x: u64) -> u64 { return x }
     pub fn signed(x: i64) -> i64 { return x }
@@ -11,6 +13,9 @@ const EXACT: &str = r#"contract Exact {
         square(x) {
             ensures result * x + 1 > 0
             ensures -(result * x) <= 0
+            ensures result >= -LIMIT
+            ensures -old(LIMIT) == 0 - LIMIT
+            ensures -MIN == 2147483648
         }
         unsigned(x) {
             ensures true || 340282366920938463463374607431768211455 + 1 == 0
@@ -101,6 +106,11 @@ fn host_integer_controls() {
     for src in [EXACT, &false_claims()] {
         let b = soro::emit_certora(src).unwrap();
         assert!(b.skipped().iter().all(|s| !s.required), "{:?}", b.skipped());
+    }
+    for wrong in ["-LIMIT == 5", "-MIN < 0"] {
+        let source = EXACT.replace("-MIN == 2147483648", wrong);
+        let err = soro::run_tests(&format!("{source}\n{BOUNDARIES}")).unwrap_err();
+        assert!(err.contains("violated ensures"), "{err}");
     }
 }
 

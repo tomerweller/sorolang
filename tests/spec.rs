@@ -158,6 +158,7 @@ fn spec_storage_indices_require_the_declared_wire_type() {
         format!(
             r#"contract Keys {{
             const WIDE = 1u64
+            const FIVE = 5u32
             const ONE = 1
             const NEG = -1i64
             persistent n[id: u32]: u32 key ['N', id]
@@ -183,6 +184,8 @@ fn spec_storage_indices_require_the_declared_wire_type() {
         "old(WIDE)",
         "-ONE",
         "old(-ONE)",
+        "-FIVE",
+        "-old(FIVE)",
         "-NEG",
         "-old(NEG)",
         "--1i64",
@@ -267,6 +270,7 @@ fn rule_literals_preserve_their_sign_and_explicit_type() {
     let src = "contract Values {
         const ONE = 1
         const WIDE = 1i128
+        const FIVE = 5u32
         const MIN = -2147483648i32
         pub fn take(x: i64) {}
         spec { rule test(u: u32) {
@@ -282,6 +286,9 @@ fn rule_literals_preserve_their_sign_and_explicit_type() {
         "let y = -1u32",
         "let y = -u",
         "let y: i32 = -MIN",
+        "let y = -MIN",
+        "let y: u32 = -FIVE",
+        "let y: i64 = -old(FIVE)",
         "call take(-1u32)",
         "call take(old(-1u32))",
         "call take(-old(WIDE))",
