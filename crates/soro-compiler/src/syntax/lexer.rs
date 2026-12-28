@@ -1,10 +1,6 @@
 use super::*;
-pub fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
-    lex_at(src, 0)
-}
-
-pub fn lex_at(src: &str, base: usize) -> Result<Vec<(&str, usize)>> {
-    scan_at(src, base, &mut BTreeMap::new())
+pub(crate) fn lex(src: &str) -> Result<Vec<(&str, usize)>> {
+    scan_at(src, 0, &mut BTreeMap::new())
 }
 
 pub(super) fn scan_at<'a>(

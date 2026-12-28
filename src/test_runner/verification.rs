@@ -247,6 +247,28 @@ fn hex_hash(hash: &[u8; 32]) -> String {
     hash.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn property_replay(input: &syntax::SuiteSource, case: &syntax::TestCase, bindings: &str) -> String {
+    let mut body = input.text[case.body.clone()].to_owned();
+    // A concrete replay must check the assumptions instead of discarding inputs.
+    for step in &case.checks {
+        if !matches!(step.kind, syntax::ExprKind::Assume(_)) {
+            break;
+        }
+        let pos = step.at - case.body.start;
+        body.replace_range(pos..pos + "assume".len(), "assert");
+    }
+    let fixture = case
+        .fixture
+        .as_ref()
+        .map(|n| format!(" with {n}"))
+        .unwrap_or_default();
+    format!(
+        "test \"regression: {}\"{fixture} {{\n{bindings}    {}\n}}\n",
+        case.label(),
+        body.trim_end()
+    )
+}
+
 fn example(
     p: &Program,
     root: &Path,
@@ -346,37 +368,7 @@ fn example(
                     .zip(&args)
                     .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a)))
                     .collect::<String>();
-                let start = case.checks[0].at;
-                let src = &input.text;
-                let mut depth = 1;
-                let mut assumptions = vec![];
-                for (tok, at) in syntax::lex(&src[start..]).map_err(err)? {
-                    if tok == "assume" {
-                        assumptions.push(at);
-                    }
-                    match tok {
-                        "{" => depth += 1,
-                        "}" => depth -= 1,
-                        _ => (),
-                    }
-                    if depth == 0 {
-                        let fixture = case
-                            .fixture
-                            .as_ref()
-                            .map(|n| format!(" with {n}"))
-                            .unwrap_or_default();
-                        let mut body = src[start..start + at].to_owned();
-                        for pos in assumptions.into_iter().rev() {
-                            body.replace_range(pos..pos + 6, "assert");
-                        }
-                        e.replay = Some(format!(
-                            "test \"regression: {}\"{fixture} {{\n{bindings}    {}\n}}\n",
-                            title.trim_matches('"'),
-                            body.trim()
-                        ));
-                        break;
-                    }
-                }
+                e.replay = Some(property_replay(input, case, &bindings));
                 return Err(format!(
                     "{title} seed {} case {row}: {}\n{bindings}",
                     e.seed, failure.message

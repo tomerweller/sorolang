@@ -140,12 +140,9 @@ fn account_security() {
     let cases = suite
         .tests
         .iter()
-        .filter(|t| t.name.trim_matches('"').starts_with("local::"))
+        .filter(|t| t.label().starts_with("local::"))
         .collect::<Vec<_>>();
-    let names = cases
-        .iter()
-        .map(|t| t.name.trim_matches('"'))
-        .collect::<Vec<_>>();
+    let names = cases.iter().map(|t| t.label()).collect::<Vec<_>>();
     assert_eq!(names.join(","), std::env::var("ACCOUNT_CASES").unwrap());
     let case = std::env::var("ACCOUNT_CASE").unwrap();
     let fixture = cases[names.iter().position(|&label| label == case).unwrap()];

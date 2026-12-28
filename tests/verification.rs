@@ -1306,6 +1306,41 @@ fn generated_cases_are_replayable_and_require_a_witness() {
 }
 
 #[test]
+fn property_replay_only_rewrites_assumption_statements() {
+    let p = Project::new("assumption-replay", ID);
+    let path = p.0.join("main.test.soro");
+    fs::write(
+        &path,
+        r#"test "a quoted \"name\"" (assume: u32) {
+            assume assume > 0
+            assume assume < 10
+            for i in 1 { assert value(assume) == 0 }
+        }
+        test "unrelated" { assert true }"#,
+    )
+    .unwrap();
+    let report = p.check(&[], false);
+    let replay = fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+    assert!(
+        replay.contains(r#"test "regression: a quoted \"name\"""#),
+        "{replay}"
+    );
+    assert_eq!(replay.matches("assert assume").count(), 2, "{replay}");
+    assert!(!replay.contains("unrelated"));
+    let error = p.replay(ID);
+    assert!(
+        error.contains("@value returned U32(1), expected U32(0)"),
+        "{error}"
+    );
+
+    fs::write(path, replay.replace("== 0", "== 1")).unwrap();
+    assert_eq!(
+        soro::run_named_tests(&p.0.join("main.soro")).unwrap(),
+        [r#"regression: a quoted \"name\""#]
+    );
+}
+
+#[test]
 fn shrinking_preserves_the_failing_assertion_on_one_line_and_in_loops() {
     let p = Project::new("assertion-site", ID);
     for body in [

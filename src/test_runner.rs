@@ -1320,7 +1320,7 @@ fn run(input: syntax::SuiteSource, root: &Path) -> Result<Vec<String>> {
     let mut names = vec![];
     for selected in suite.cases(None) {
         let (case, program) = selected?;
-        names.push(case.name.trim_matches('"').to_owned());
+        names.push(case.label().to_owned());
         if let Err(e) = suite.run_case(case, program, &mut Default::default()) {
             errors.push(e)
         }

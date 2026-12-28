@@ -11,10 +11,7 @@ fn workload(path: &Path, label: &str) -> syntax::TestCase {
         .unwrap()
         .parse(path.parent().unwrap())
         .unwrap();
-    let mut matches = suite
-        .tests
-        .into_iter()
-        .filter(|t| t.name.trim_matches('"') == label);
+    let mut matches = suite.tests.into_iter().filter(|t| t.label() == label);
     let test = matches
         .next()
         .unwrap_or_else(|| panic!("missing {label} in {path:?}"));

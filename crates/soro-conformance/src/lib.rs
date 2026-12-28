@@ -1382,15 +1382,9 @@ fn compare_inventory(
                 upgrade,
             ));
             let start = work.len();
-            for syntax::TestCase {
-                name,
-                fixture,
-                checks,
-                params,
-            } in tests
-            {
-                let label = name.trim_matches('"');
-                if fixture.is_some() || !params.is_empty() {
+            for test in tests {
+                let label = test.label();
+                if test.fixture.is_some() || !test.params.is_empty() {
                     continue;
                 }
                 if label.starts_with("local::") {
@@ -1402,7 +1396,7 @@ fn compare_inventory(
                 } else if enforce_cost && !label.starts_with(&prefix) {
                     continue;
                 }
-                work.push((case_idx, name, checks));
+                work.push((case_idx, test));
             }
             if work.len() == start && (strict || !enforce_cost) {
                 gaps.push(format!("{case}: no paired tests"));
@@ -1432,9 +1426,10 @@ fn compare_inventory(
         )
         .min(work.len().max(1));
     let run = |idx: usize| {
-        let (case_idx, name, checks) = &work[idx];
+        let (case_idx, test) = &work[idx];
+        let (name, checks) = (&test.name, &test.checks);
         let (case, root, soro, rust, upstream, package, upgrade) = &prepared[*case_idx];
-        let package = package.as_ref().filter(|p| p.applies(name));
+        let package = package.as_ref().filter(|p| p.applies(test.label()));
         let (case, soro, rust, upstream) = match package {
             Some(p) => (roles::VOTES, &p.soro, &p.sdk, &p.upstream),
             None => (case.as_str(), soro, rust, upstream),

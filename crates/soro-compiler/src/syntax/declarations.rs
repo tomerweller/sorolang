@@ -158,6 +158,7 @@ impl Parser<'_> {
             None
         };
         self.need("{")?;
+        let start = self.at();
         let mut asserted = false;
         self.testing = true;
         let checks = self.test_steps(&mut asserted, 0, !params.is_empty())?;
@@ -170,6 +171,7 @@ impl Parser<'_> {
             params,
             fixture,
             checks,
+            body: start..self.tokens[self.pos - 1].1,
         })
     }
 

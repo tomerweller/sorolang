@@ -42,9 +42,8 @@ impl Package {
         })
     }
 
-    pub fn applies(&self, name: &str) -> bool {
-        name.trim_matches('"')
-            .starts_with("examples/fungible-votes::package_votes::")
+    pub fn applies(&self, label: &str) -> bool {
+        label.starts_with("examples/fungible-votes::package_votes::")
     }
 
     pub fn check(&self, a: &[Call], b: &[Call]) {

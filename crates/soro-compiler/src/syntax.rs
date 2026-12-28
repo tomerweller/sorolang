@@ -12,7 +12,7 @@ pub mod test_helpers;
 use imports::Imports;
 pub use imports::STANDARD;
 mod lexer;
-pub use lexer::lex;
+pub(crate) use lexer::lex;
 use lexer::scan_at;
 
 pub type Doc = StringM<SC_SPEC_DOC_LIMIT>;
@@ -621,12 +621,20 @@ pub struct Spec {
     pub methods: BTreeMap<String, (usize, Vec<String>, Vec<Expr>)>,
 }
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct TestCase {
     pub name: String,
     pub params: Vec<(String, Type)>,
     pub fixture: Option<String>,
     pub checks: Vec<Expr>,
+    pub body: std::ops::Range<usize>,
+}
+
+impl TestCase {
+    /// Source spelling without the two delimiter quotes. Keep escapes intact.
+    pub fn label(&self) -> &str {
+        &self.name[1..self.name.len() - 1]
+    }
 }
 
 #[derive(Clone)]

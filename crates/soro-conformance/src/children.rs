@@ -630,7 +630,7 @@ fn paired_child_roles() {
             let start = total;
             for test in suite.tests {
                 let name = &test.name;
-                if !name.trim_matches('"').starts_with(&format!("{case}::"))
+                if !test.label().starts_with(&format!("{case}::"))
                     || test.fixture.is_some()
                     || !test.params.is_empty()
                     || !test.checks.clone().iter_mut().any(has_child)
