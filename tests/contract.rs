@@ -454,6 +454,17 @@ fn unpack_survives_every_continuing_arm_of_a_branch() {
             if take { unpack(x) } else { unpack(x) }
             return x.note ?? 7
         }
+        pub fn expression(x: Row, take: bool) -> u32 {
+            _ = if take { unpack(x) } else { unpack(x) }
+            return x.note ?? 7
+        }
+        pub fn arms(x: Row, tag: u32?, take: bool) -> u32 {
+            _ = match tag {
+                Some(n) => if take { unpack(x) } else { fail Bad },
+                None => unpack(x),
+            }
+            return x.note ?? 16
+        }
         pub fn nested(x: Wrapper, take: bool) -> u32 {
             if take { unpack(x.row) } else { unpack(x.row) }
             return x.row.note ?? 8
@@ -498,6 +509,11 @@ fn unpack_survives_every_continuing_arm_of_a_branch() {
         assert both(x, false) == 7
         assert both(['n': 1, 'note': 5], true) == 5
         assert both(['n': 1, 'note': 6], false) == 6
+        assert expression(x, true) == 7
+        assert expression(x, false) == 7
+        assert arms(x, none, false) == 16
+        assert arms(x, 1, true) == 16
+        assert arms(x, 1, false) fails 1
         assert nested(y, true) == 8
         assert nested(y, false) == 8
         assert early(x, true) == 2

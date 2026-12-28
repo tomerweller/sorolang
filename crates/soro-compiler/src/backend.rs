@@ -110,6 +110,9 @@ impl Arithmetic {
     }
 }
 
+/// Fields initialized on every path to this point. None means no path continues.
+type Fields = Option<BTreeSet<u32>>;
+
 struct Lower<'a> {
     contract: &'a Contract,
     validators: &'a mut Vec<Type>,
@@ -129,7 +132,7 @@ struct Lower<'a> {
     // Give each immutable projection a stable slot, including across arms of
     // an if. A slot can be read only after initialization on every live path.
     fields: BTreeMap<(u32, String), u32>,
-    initialized: Vec<BTreeSet<u32>>,
+    initialized: Vec<Fields>,
 }
 
 impl Lower<'_> {
@@ -183,14 +186,69 @@ impl Lower<'_> {
     }
     fn push(&mut self, i: I<'static>) {
         match i {
-            I::If(_) | I::Loop(_) | I::Block(_) => self.initialized.push(BTreeSet::new()),
-            I::Else => self.initialized.last_mut().unwrap().clear(),
+            I::If(_) | I::Loop(_) | I::Block(_) => self.initialized.push(Some(BTreeSet::new())),
+            I::Else => *self.fields_here() = Some(BTreeSet::new()),
+            I::Return | I::Unreachable => *self.fields_here() = None,
             I::End => {
                 self.initialized.pop();
             }
             _ => {}
         }
         self.ops.push(Op::Wasm(i))
+    }
+    fn fields_here(&mut self) -> &mut Fields {
+        self.initialized.last_mut().unwrap()
+    }
+    // An explicit unpack makes a missing optional field readable as void.
+    // Preserve that guarantee only where all continuing arms provide it.
+    fn join_arm(&mut self, common: &mut Fields) {
+        if let Some(fields) = self.fields_here().take() {
+            if let Some(known) = common {
+                known.retain(|slot| fields.contains(slot));
+            } else {
+                *common = Some(fields);
+            }
+        }
+    }
+    fn resume(&mut self, common: Fields, result: &Type) {
+        match (self.fields_here(), common) {
+            // Only void arms can perform an unpack. Saving ordinary projections
+            // across a value expression adds a local.tee on paths that may
+            // never use it, including hot checkpoint updates.
+            (Some(known), Some(fields)) if *result == Type::Void => known.extend(fields),
+            (Some(_), Some(_)) => (),
+            (scope, _) => *scope = None,
+        }
+    }
+    fn branch(
+        &mut self,
+        condition: &Expr,
+        result: Option<&Type>,
+        has_else: bool,
+        mut arm: impl FnMut(&mut Self, bool) -> Result<()>,
+    ) -> Result<()> {
+        use crate::ir::Kind;
+        self.expr(condition)?;
+        let ty = result.map_or(BlockType::Empty, |_| BlockType::Result(I64));
+        self.seq([I::I32WrapI64, I::If(ty)]);
+        let mut common = None;
+        arm(self, true)?;
+        if condition.kind != Kind::Literal(Literal::Bool(false)) {
+            self.join_arm(&mut common);
+        }
+        if has_else {
+            self.push(I::Else);
+            arm(self, false)?;
+            if condition.kind != Kind::Literal(Literal::Bool(true)) {
+                self.join_arm(&mut common);
+            }
+        } else if condition.kind != Kind::Literal(Literal::Bool(true)) {
+            // The implicit else continues without initializing any fields.
+            common = Some(BTreeSet::new());
+        }
+        self.push(I::End);
+        self.resume(common, result.unwrap_or(&Type::Void));
+        Ok(())
     }
     fn seq<const N: usize>(&mut self, is: [I<'static>; N]) {
         for i in is {
@@ -545,62 +603,46 @@ impl Lower<'_> {
             I::I64Or,
         ]);
     }
-    /// Whether execution can reach the end of the block. Keep emitting
-    /// checked statements after a known failure for the WASM stack types.
-    fn block(&mut self, body: &[Stmt], nested: bool) -> Result<bool> {
+    fn block(&mut self, body: &[Stmt], nested: bool) -> Result<()> {
         use crate::ir::Kind;
         use StmtKind::*;
-        let mut continues = true;
         // A read can leave its key for the immediately following renewal.
         // Still lower both statements so a failing TTL ends the branch.
         let mut renewal_key = None;
         let mut body = body.iter().peekable();
         while let Some(s) = body.next() {
-            if s.expressions().any(|e| matches!(e.kind, Kind::Fail(_))) {
-                continues = false;
-            }
             match &s.kind {
                 If {
                     condition,
                     then_body,
                     else_body,
                 } => {
-                    self.expr(condition)?;
-                    self.seq([I::I32WrapI64, I::If(BlockType::Empty)]);
-                    let locals = self.locals.clone();
-                    let then_live = self.block(then_body, true)?
-                        && condition.kind != Kind::Literal(Literal::Bool(false));
-                    let mut fields = std::mem::take(self.initialized.last_mut().unwrap());
-                    let else_live = if let Some(otherwise) = else_body {
-                        self.locals.clone_from(&locals);
-                        self.push(I::Else);
-                        self.block(otherwise, true)?
-                    } else {
-                        true
-                    } && condition.kind != Kind::Literal(Literal::Bool(true));
-                    // Explicit unpack turns omitted optional fields into void.
-                    // Keep fields initialized by every arm that reaches the join.
-                    let other = self.initialized.last_mut().unwrap();
-                    if !then_live {
-                        fields = std::mem::take(other);
-                    } else if else_live {
-                        fields.retain(|slot| other.contains(slot));
-                    }
-                    self.push(I::End);
-                    self.locals = locals;
-                    continues &= then_live || else_live;
-                    self.initialized.last_mut().unwrap().extend(fields);
+                    self.branch(condition, None, else_body.is_some(), |this, yes| {
+                        let locals = this.locals.clone();
+                        this.block(
+                            if yes {
+                                then_body
+                            } else {
+                                else_body.as_ref().unwrap()
+                            },
+                            true,
+                        )?;
+                        this.locals = locals;
+                        Ok(())
+                    })?;
                 }
                 Do(value) | Discard(value) => {
                     self.expr(value)?;
                     self.push(I::Drop);
                 }
                 Check { condition, error } => {
-                    continues &= condition.kind != Kind::Literal(Literal::Bool(false));
                     self.expr(condition)?;
                     self.seq([I::I64Eqz, I::If(BlockType::Empty)]);
                     self.fail(error)?;
                     self.push(I::End);
+                    if condition.kind == Kind::Literal(Literal::Bool(false)) {
+                        *self.fields_here() = None;
+                    }
                 }
                 Emit { args, .. } => {
                     let (payload, topics) = args.split_last().unwrap();
@@ -665,11 +707,11 @@ impl Lower<'_> {
                     if nested {
                         self.push(I::Return);
                     }
-                    return Ok(false);
+                    return Ok(());
                 }
             }
         }
-        Ok(continues)
+        Ok(())
     }
     fn function(&mut self, f: &Func) -> Result<()> {
         for (idx, (_, t)) in f.params.iter().enumerate() {
@@ -838,7 +880,7 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
 /// keep the one the host charges less to instantiate.
 pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     let declared = &ir.contract;
-    let plan = plan(declared)?;
+    let (plan, inferred) = plan(declared)?;
     let mut choices = Choices {
         narrow: false,
         bulk_records: plan.record_params && !declared.local_records.is_empty(),
@@ -848,7 +890,6 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     let mut contract = declared;
     // Reading and building local records is far cheaper too, so only
     // reject them when they bring in memory or imports.
-    let inferred = crate::ir::infer_local(declared);
     if let Some(trial) = &inferred
         && let Some((module, other)) = settle(trial, &plan, choices, cost)?
     {
@@ -958,7 +999,7 @@ struct Plan {
     records: BTreeMap<String, usize>,
 }
 
-fn plan(c: &Contract) -> Result<Plan> {
+fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
     fn collect<'a>(
         e: &'a Expr,
         hot: bool,
@@ -1023,13 +1064,37 @@ fn plan(c: &Contract) -> Result<Plan> {
             .is_some_and(|fields| (4..=32).contains(&fields.len()))
             && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
     });
-    Ok(Plan {
+    let plan = Plan {
         specs,
         arithmetic,
         hot,
         record_params,
         records,
-    })
+    };
+    let inferred = crate::ir::infer_local(c, |name| constructors.contains_key(name));
+    Ok((plan, inferred))
+}
+
+#[test]
+fn local_record_alternative_requires_a_constructed_local() {
+    let inferred = |method: &str| {
+        let src = format!(
+            "contract C {{
+            struct Inner {{ n: u32 }}
+            struct Outer {{ inner: Inner }}
+            struct Unused {{ x: u32 }}
+            {method}
+        }}"
+        );
+        let source = crate::syntax::parse(&src, std::path::Path::new(".")).unwrap();
+        let ir = crate::ir::check(source).unwrap();
+        plan(&ir.contract).unwrap().1
+    };
+    assert!(inferred("pub fn noop() {}").is_none());
+    assert!(inferred("pub fn wire() -> Inner { return Inner(n: 3) }").is_none());
+    let trial = inferred("pub fn number() -> u32 { return Inner(n: 3).n }").unwrap();
+    assert!(trial.local_records.contains("Inner"));
+    assert!(trial.local_records.contains("Outer"));
 }
 
 /// Emit with the memory layout found by an earlier pass.
@@ -1078,7 +1143,7 @@ fn emit_module(
                 hot: $hot,
                 choices,
                 fields: BTreeMap::new(),
-                initialized: vec![BTreeSet::new()],
+                initialized: vec![Some(BTreeSet::new())],
             }
         };
     }

@@ -169,7 +169,11 @@ impl Lower<'_> {
         (self.locals.values().any(|i| i == slot) || self.field_available(*slot)).then_some(*slot)
     }
     fn field_available(&self, slot: u32) -> bool {
-        self.initialized.iter().rev().any(|s| s.contains(&slot))
+        self.initialized
+            .iter()
+            .rev()
+            .flatten()
+            .any(|s| s.contains(&slot))
     }
     fn cached_field(&self, key: &(u32, String)) -> Option<u32> {
         self.fields
@@ -187,7 +191,9 @@ impl Lower<'_> {
             }
         };
         self.push(I::LocalTee(slot));
-        self.initialized.last_mut().unwrap().insert(slot);
+        if let Some(known) = self.fields_here() {
+            known.insert(slot);
+        }
     }
     fn flat_required(&self, fields: &[(String, Type)]) -> bool {
         fields
@@ -765,24 +771,15 @@ impl Lower<'_> {
                 });
             }
             Kind::Branch | Kind::Logic(_) => {
-                self.expr(&a[0])?;
-                self.seq([I::I32WrapI64, I::If(BlockType::Result(I64))]);
-                if e.kind == Kind::Logic(Logic::Or) {
-                    self.push(I::I64Const(1));
-                } else {
-                    self.expr(&a[1])?
-                };
-                self.push(I::Else);
-                if e.kind == Kind::Logic(Logic::And) {
-                    self.push(I::I64Const(0))
-                } else {
-                    let Some(otherwise) = a.last() else {
-                        return Err((0, "missing branch operand".into()));
-                    };
-                    self.expr(otherwise)?
-                }
-                self.push(I::End);
-                return Ok(());
+                return self.branch(&a[0], Some(&e.ty), true, |this, yes| {
+                    match (&e.kind, yes) {
+                        (Kind::Logic(Logic::Or), true) => this.push(I::I64Const(1)),
+                        (Kind::Logic(Logic::And), false) => this.push(I::I64Const(0)),
+                        (Kind::Branch, false) => this.expr(&a[2])?,
+                        _ => this.expr(&a[1])?,
+                    }
+                    Ok(())
+                });
             }
             Kind::Compare(op) => {
                 self.expr(&a[0])?;
@@ -815,6 +812,7 @@ impl Lower<'_> {
                     self.host("vec_get");
                 }
                 self.push(I::LocalSet(tag));
+                let mut common = None;
                 for arm in &a[1..] {
                     self.push(I::LocalGet(tag));
                     let Kind::Arm { label, bindings } = &arm.kind else {
@@ -858,6 +856,7 @@ impl Lower<'_> {
                         }
                     }
                     self.expr(&arm.args[0])?;
+                    self.join_arm(&mut common);
                     for id in bindings {
                         self.locals.remove(id);
                     }
@@ -867,6 +866,7 @@ impl Lower<'_> {
                 for _ in &a[1..] {
                     self.push(I::End)
                 }
+                self.resume(common, &e.ty);
                 return Ok(());
             }
             Kind::Variant(Label::Numeric(_, value)) => {

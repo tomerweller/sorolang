@@ -111,12 +111,16 @@ pub(super) fn check(c: &Contract) -> Result<()> {
 /// exactly the rules for `local struct`, so an ordinary struct used only as
 /// an intermediate value needs no annotation. Adding a container can admit
 /// the records inside it, so repeat until nothing changes.
-pub(crate) fn infer(c: &Contract) -> Option<Contract> {
+pub(crate) fn infer(c: &Contract, constructed: impl Fn(&str) -> bool) -> Option<Contract> {
     let candidates = c
         .records
         .keys()
         .filter(|name| !name.starts_with('$') && !c.local_records.contains(*name));
-    candidates.clone().next()?;
+    // Only a constructed record can change the emitted code. Still consider
+    // enclosing declarations: an unused outer struct can constrain an inner one.
+    if !candidates.clone().any(|name| constructed(name)) {
+        return None;
+    }
     let mut trial = c.clone();
     loop {
         let before = trial.local_records.len();
@@ -126,7 +130,11 @@ pub(crate) fn infer(c: &Contract) -> Option<Contract> {
             }
         }
         if trial.local_records.len() == before {
-            return (before > c.local_records.len()).then_some(trial);
+            return trial
+                .local_records
+                .difference(&c.local_records)
+                .any(|name| constructed(name))
+                .then_some(trial);
         }
     }
 }
