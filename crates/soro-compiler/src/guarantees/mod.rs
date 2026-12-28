@@ -18,7 +18,7 @@ use infer::{Summary, summarize};
 use lock::dependencies;
 use profiles::{extract_policies, fungible_claims};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
 
 /// Canonical evidence key. Identical obligations share observations across
 /// origins, but never across methods or distinct policy facets.
@@ -26,17 +26,27 @@ use std::collections::BTreeMap;
 pub struct ClaimId {
     /// Public method or `*` for a contract-wide obligation.
     pub method: String,
-    obligation: Obligation,
+    obligation: Arc<Obligation>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum Obligation {
     Rollback,
-    Policy { guard: String, facet: PolicyFacet },
+    Policy {
+        guard: String,
+        facet: PolicyFacet,
+    },
     Scenario(String),
-    Invariant(String),
+    Invariant {
+        term: Term,
+        binders: Vec<(String, Type)>,
+    },
     Denial(String),
-    Ensures(String),
+    Ensures {
+        kind: ClaimKind,
+        before_upgrade: bool,
+        text: String,
+    },
     MethodCoverage,
     Witness(String),
 }
@@ -45,7 +55,7 @@ impl ClaimId {
     fn new(method: &str, obligation: Obligation) -> Self {
         Self {
             method: method.into(),
-            obligation,
+            obligation: Arc::new(obligation),
         }
     }
 
@@ -70,17 +80,19 @@ impl ClaimId {
         Self::new(method, Obligation::Denial(principal.into()))
     }
     #[doc(hidden)]
-    pub fn invariant(body: impl Into<String>) -> Self {
-        Self::new("*", Obligation::Invariant(body.into()))
-    }
-    #[doc(hidden)]
-    pub fn ensures(method: &str, body: impl Into<String>) -> Self {
-        Self::new(method, Obligation::Ensures(body.into()))
+    pub fn invariant(term: &Term, binders: &[(String, Type)]) -> Self {
+        Self::new(
+            "*",
+            Obligation::Invariant {
+                term: term.clone(),
+                binders: binders.to_vec(),
+            },
+        )
     }
 
     /// The separate non-return part of a policy naming a specific error.
     pub fn non_return(&self) -> Option<Self> {
-        match &self.obligation {
+        match self.obligation.as_ref() {
             Obligation::Policy {
                 guard,
                 facet: PolicyFacet::ErrorIdentity(_),
@@ -97,13 +109,13 @@ impl ClaimId {
 
     /// Category shown in the claim table.
     pub fn scope(&self) -> &'static str {
-        match self.obligation {
+        match self.obligation.as_ref() {
             Obligation::Rollback => "on_failure",
             Obligation::Policy { .. } => "policy",
             Obligation::Scenario(_) => "rule",
-            Obligation::Invariant(_) => "invariant",
+            Obligation::Invariant { .. } => "invariant",
             Obligation::Denial(_) => "rejects",
-            Obligation::Ensures(_) => "ensures",
+            Obligation::Ensures { .. } => "ensures",
             Obligation::MethodCoverage => "method",
             Obligation::Witness(_) => "witness",
         }
@@ -111,7 +123,7 @@ impl ClaimId {
 
     /// Render only at the report, lock or diagnostics boundary.
     pub fn statement(&self) -> String {
-        match &self.obligation {
+        match self.obligation.as_ref() {
             Obligation::Rollback => "on_failure rollback".into(),
             Obligation::Policy { guard, facet } => match facet {
                 PolicyFacet::NonReturn => format!("policy {guard} (no return on guard failure)"),
@@ -119,9 +131,20 @@ impl ClaimId {
                 PolicyFacet::ErrorIdentity(label) => format!("policy {guard} else {label}"),
             },
             Obligation::Scenario(text) | Obligation::Witness(text) => text.clone(),
-            Obligation::Invariant(body) => format!("invariant {body}"),
+            Obligation::Invariant { term, binders } => {
+                let body = requirement(term, false);
+                if binders.is_empty() {
+                    format!("invariant {body}")
+                } else {
+                    let names = binders
+                        .iter()
+                        .map(|(n, t)| format!("{n}: {t}"))
+                        .collect::<Vec<_>>();
+                    format!("invariant forall {} => {body}", names.join(", "))
+                }
+            }
             Obligation::Denial(who) => denial_claim(who),
-            Obligation::Ensures(body) => format!("ensures {body}"),
+            Obligation::Ensures { text, .. } => format!("ensures {text}"),
             Obligation::MethodCoverage => "method coverage".into(),
         }
     }
@@ -198,14 +221,18 @@ pub struct Invariant {
     pub binders: Vec<(String, Type)>,
     /// Invariant predicate term.
     pub(crate) term: Term,
-    /// Human-readable invariant statement.
-    pub display: String,
     /// Provenance of the invariant.
     pub origin: ClaimOrigin,
 }
 
+impl Invariant {
+    pub(crate) fn id(&self) -> ClaimId {
+        ClaimId::invariant(&self.term, &self.binders)
+    }
+}
+
 /// Structured semantics of a method-level guarantee claim.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[doc(hidden)]
 pub enum ClaimKind {
     Predicate(Term),
@@ -259,14 +286,13 @@ pub struct Claim {
     pub kind: ClaimKind,
     #[doc(hidden)]
     pub facet: ClaimFacet,
+    #[serde(skip)]
+    pub(crate) unsupported: Option<&'static str>,
 }
 
 /// Guarantees extracted for a single public contract method.
 #[derive(Clone, Debug, Serialize)]
 pub struct MethodGuarantees {
-    /// Generated postconditions whose storage layout or types require host checks.
-    #[serde(skip)] // The report binds the channel, not diagnostic wording.
-    pub runtime_reasons: BTreeMap<String, &'static str>,
     /// Public parameter `(name, type)` list.
     pub params: Vec<(String, Type)>,
     /// Public return type.
@@ -341,12 +367,27 @@ impl Channel {
 }
 
 impl Claim {
-    fn predicate(term: Term, origin: ClaimOrigin, facet: ClaimFacet) -> Self {
+    /// Evidence follows the typed obligation. A getter and a host counter can
+    /// have the same spelling, as can a return value and a storage write.
+    pub fn id(&self, method: &str) -> ClaimId {
+        ClaimId::new(
+            method,
+            Obligation::Ensures {
+                kind: self.kind.clone(),
+                before_upgrade: self.facet == ClaimFacet::BeforeUpgrade,
+                text: self.text.clone(),
+            },
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn predicate(term: Term, origin: ClaimOrigin, facet: ClaimFacet) -> Self {
         Self {
             text: requirement(&term, false),
             kind: ClaimKind::Predicate(term),
             origin,
             facet,
+            unsupported: None,
         }
     }
 
@@ -358,32 +399,17 @@ impl Claim {
             kind: ClaimKind::Store { field, keys, value },
             origin: ClaimOrigin::Inferred,
             facet: ClaimFacet::Whole,
+            unsupported: None,
         }
     }
 
     pub(crate) fn channel(&self) -> Channel {
-        use ClaimKind::*;
-        match self.kind {
-            Authorized { .. } if self.facet == ClaimFacet::BeforeUpgrade => Channel::Audit,
-            Authorized { .. }
-            | AuthCount(_)
-            | EventCount(_)
-            | SingleEventTopics(_)
-            | TokenEvent { .. }
-            | ExternalCallsZero
-            | Upgrade(_)
-            | Allowance(_) => Channel::Runtime,
-            Predicate(_) | Fits { .. } | Store { .. } | Unchanged { .. } => Channel::Formal,
-        }
-    }
-}
-
-impl MethodGuarantees {
-    pub(crate) fn channel(&self, claim: &Claim) -> Channel {
-        if claim.origin != ClaimOrigin::Explicit && self.runtime_reasons.contains_key(&claim.text) {
+        if self.facet == ClaimFacet::BeforeUpgrade {
+            Channel::Audit
+        } else if self.origin != ClaimOrigin::Explicit && self.unsupported.is_some() {
             Channel::Runtime
         } else {
-            claim.channel()
+            Channel::Formal
         }
     }
 }
@@ -413,11 +439,7 @@ impl Guarantees {
             ));
         }
         for inv in &self.invariants {
-            rows.push(row(
-                ClaimId::invariant(&inv.display),
-                inv.origin.label(),
-                Formal,
-            ));
+            rows.push(row(inv.id(), inv.origin.label(), Formal));
         }
         for (method, guarantees) in &self.methods {
             if let Some(who) = &guarantees.denial_auth {
@@ -425,10 +447,10 @@ impl Guarantees {
             }
             for claim in &guarantees.claims {
                 rows.push(ReportClaim {
-                    id: ClaimId::ensures(method, &claim.text),
+                    id: claim.id(method),
                     origin: claim.origin.label(),
-                    channel: guarantees.channel(claim),
-                    reason: guarantees.runtime_reasons.get(&claim.text).copied(),
+                    channel: claim.channel(),
+                    reason: claim.unsupported,
                 });
             }
         }
@@ -446,7 +468,6 @@ pub fn extract(ir: &Typed) -> Guarantees {
         let origin = *origin;
         invariants.push(Invariant {
             binders: vec![],
-            display: requirement(term, false),
             term: term.clone(),
             origin,
         });
@@ -495,14 +516,9 @@ pub fn extract(ir: &Typed) -> Guarantees {
             }),
             Box::new(Term::Literal("0".into())),
         );
-        let mut display = requirement(&term, false);
-        if !binders.is_empty() {
-            display = format!("forall account: Address => {display}");
-        }
         invariants.push(Invariant {
             binders,
             term,
-            display,
             origin: ClaimOrigin::Inferred,
         });
     }
@@ -562,20 +578,13 @@ pub fn extract(ir: &Typed) -> Guarantees {
                 unique.push(claim);
             }
         }
-        let mut runtime_reasons = BTreeMap::new();
-        for claim in &unique {
-            if claim.origin != ClaimOrigin::Explicit
-                && claim.channel() == Channel::Formal
-                && let Err(why) =
-                    crate::certora::support::method_support(c, &f.params, &f.output, claim)
-            {
-                runtime_reasons.insert(claim.text.clone(), why);
-            }
+        for claim in &mut unique {
+            claim.unsupported =
+                crate::certora::support::method_support(c, &f.params, &f.output, claim).err();
         }
         methods.insert(
             f.name.clone(),
             MethodGuarantees {
-                runtime_reasons,
                 params: f.params.clone(),
                 output: f.output.clone(),
                 claims: unique,

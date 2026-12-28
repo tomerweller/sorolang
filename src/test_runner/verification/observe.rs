@@ -1,7 +1,7 @@
 //! Interpret pure guarantee terms on XDR snapshots. Never call a
 //! getter here: a getter may renew TTL or fail for reasons unrelated to a read.
 use super::*;
-use crate::guarantees::{ClaimFacet, ClaimKind, Guarantees, requirement};
+use crate::guarantees::{Claim, ClaimFacet, ClaimKind, Guarantees};
 use crate::spec::Term;
 use crate::syntax::{BinaryOp, StorageClass, StorageKey, UnaryOp};
 use num_bigint::BigInt;
@@ -35,29 +35,30 @@ impl Checks {
                     .entry(method.clone())
                     .or_default()
                     .push(Check {
-                        id: ClaimId::ensures(method, &claim.text),
+                        id: claim.id(method),
                         kind: claim.kind.clone(),
                     });
             }
         }
         // Retain every native clause, including duplicates. Only observation
         // counts are deduplicated, never the checks themselves.
-        let native = |id, term: &Term| Check {
-            id,
-            kind: ClaimKind::Predicate(term.clone()),
-        };
         for (_, term) in &spec.invariants {
-            checks
-                .invariants
-                .push(native(ClaimId::invariant(requirement(term, false)), term));
+            checks.invariants.push(Check {
+                id: ClaimId::invariant(term, &[]),
+                kind: ClaimKind::Predicate(term.clone()),
+            });
         }
         for (method, terms) in &spec.methods {
             checks.postconditions.insert(
                 method.clone(),
                 terms
                     .iter()
-                    .map(|(_, term)| {
-                        native(ClaimId::ensures(method, requirement(term, false)), term)
+                    .map(|(origin, term)| {
+                        let claim = Claim::predicate(term.clone(), *origin, ClaimFacet::Native);
+                        Check {
+                            id: claim.id(method),
+                            kind: claim.kind,
+                        }
                     })
                     .collect(),
             );

@@ -615,6 +615,37 @@ fn prove_authored_siblings_and_refute_false_versions() {
 }
 
 #[test]
+fn getter_and_host_counter_keep_separate_proof_coverage() {
+    let src = r#"contract Counts {
+        instance n: u32
+        pub view fn auth_count() -> u32 { return read n ?? 0 }
+        pub fn ping() {}
+        spec { ping() { ensures auth_count() == 0 } }
+    }"#;
+    let (bundle, guarantees) = Source::new(src, Path::new("."))
+        .emit_certora_with_guarantees()
+        .unwrap();
+    let claims = guarantees.report_claims();
+    let matching: Vec<_> = claims
+        .iter()
+        .filter(|r| r.id.method == "ping" && r.id.statement() == "ensures auth_count() == 0")
+        .collect();
+    let [getter, counter] = matching.as_slice() else {
+        panic!("{matching:?}")
+    };
+    assert_ne!(getter.id, counter.id);
+    assert_eq!(getter.origin, "explicit");
+    assert!(bundle.requirements().iter().any(|r| r.id == counter.id));
+    let method = bundle
+        .rules()
+        .iter()
+        .find(|r| r.name == "__certora_method_ping")
+        .unwrap();
+    assert!(method.claims.contains(&getter.id));
+    assert!(!method.claims.contains(&counter.id));
+}
+
+#[test]
 fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
     let src = r#"contract Identity {
         pub fn id(x: u32) -> u32 { return x }

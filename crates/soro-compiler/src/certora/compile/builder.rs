@@ -11,7 +11,7 @@ use soroban_env_common::Symbol;
 use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{BlockType, Function, Instruction as I, MemArg, MemArgTarget, ValType};
 
-pub(super) type OldReadKey = (String, Vec<String>, Option<String>);
+pub(super) type OldReadKey = (String, Vec<Term>, Option<Term>);
 pub(super) type ReadSlot = (u32, Option<u32>, ValSort);
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -183,7 +183,7 @@ pub enum RuleValue {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum Term {
     Literal(String),
     Param(String),

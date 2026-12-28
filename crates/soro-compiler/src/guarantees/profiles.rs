@@ -139,6 +139,7 @@ pub(super) fn fungible_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
             payload,
         },
         facet: ClaimFacet::Whole,
+        unsupported: None,
     });
     if delegated
         && let Some((field, _)) = c.storage.iter().find(|(_, s)| {
@@ -163,6 +164,7 @@ pub(super) fn fungible_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
             origin: ClaimOrigin::Fungible,
             kind: ClaimKind::Allowance(field.clone()),
             facet: ClaimFacet::Whole,
+            unsupported: None,
         });
     }
     Some(claims)

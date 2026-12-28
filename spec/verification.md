@@ -83,8 +83,9 @@ substitute for a prover reachability check.
 
 Identical typed predicates within one method or invariant scope count once,
 even when both authored and inferred. The explicit origin takes precedence.
-If distinct obligations share a report key, proof generation stops rather
-than crediting both with the same verdict.
+Proof and host evidence follow the checked expression, including its storage
+keys and quantifiers. A getter called `auth_count()` can share the spelling
+of a runtime counter without sharing its observations or proof status.
 
 The prover unrolls loops four times to cover the four 32-bit digits of
 checked `i128` arithmetic. It still checks that no further iteration is

@@ -96,6 +96,7 @@ impl Summary {
             origin: ClaimOrigin::Inferred,
             kind,
             facet: ClaimFacet::Whole,
+            unsupported: None,
         });
     }
 

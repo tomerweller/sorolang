@@ -9,11 +9,11 @@ pub(super) use builder::RuleBuilder;
 
 use super::{
     Bundle, HarnessRule, Rule, RuleKind, SkippedClaim,
-    support::{WIDE_ABI, method_support, scenario_support, term_support},
+    support::{WIDE_ABI, scenario_support, term_support},
     wasm::{Linker, assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
-    guarantees::{ClaimId, ClaimOrigin, Guarantees},
+    guarantees::{Channel, ClaimId, ClaimOrigin, Guarantees},
     ir::{Contract, Type},
     spec::Term,
     syntax::RuleStep,
@@ -98,16 +98,8 @@ fn is_int_sort(s: ValSort) -> bool {
     )
 }
 
-fn read_cache_key(
-    name: &str,
-    keys: &[Term],
-    default: Option<&Term>,
-) -> (String, Vec<String>, Option<String>) {
-    (
-        name.into(),
-        keys.iter().map(|k| format!("{k:?}")).collect(),
-        default.map(|d| format!("{d:?}")),
-    )
+fn read_cache_key(name: &str, keys: &[Term], default: Option<&Term>) -> builder::OldReadKey {
+    (name.into(), keys.to_vec(), default.cloned())
 }
 
 fn sanitize_id(name: &str) -> String {
@@ -150,11 +142,10 @@ pub fn build_bundle(
     release_wasm: &[u8],
 ) -> std::result::Result<Bundle, String> {
     let parsed = parse_module(release_wasm)?;
-    // Report consumers key evidence by method and statement. Identical typed
-    // claims have already been merged; do not share credit across other rows.
+    let inventory = guarantees.report_claims();
     let mut identities = BTreeSet::new();
-    for row in guarantees.report_claims() {
-        if !identities.insert((row.id.method.clone(), row.id.statement())) {
+    for row in &inventory {
+        if !identities.insert(&row.id) {
             return Err(format!(
                 "verification incomplete: ambiguous obligation [{}] {}",
                 row.id.method,
@@ -279,36 +270,22 @@ pub fn build_bundle(
 
     // 2. Method postcondition rules + reachability witnesses.
     for (method_name, method) in &guarantees.methods {
-        let mut supported = vec![];
-        for claim in &method.claims {
-            if method.channel(claim) != crate::guarantees::Channel::Formal {
-                continue;
-            }
-            let support = method_support(c, &method.params, &method.output, claim);
-            match support {
-                Ok(()) => supported.push(claim.clone()),
-                Err(reason) if claim.origin == ClaimOrigin::Explicit => {
-                    return Err(format!("spec {method_name}: {reason}"));
-                }
-                Err(reason) => skipped.push(SkippedClaim {
-                    id: ClaimId::ensures(method_name, &claim.text),
-                    reason: reason.into(),
-                    required: false,
-                }),
-            }
+        let supported: Vec<_> = method
+            .claims
+            .iter()
+            .filter(|c| c.channel() == Channel::Formal)
+            .collect();
+        // Unsupported authored postconditions must fail the proof request.
+        // Unsupported generated ones are already classified as runtime checks.
+        if let Some(reason) = supported.iter().find_map(|c| c.unsupported) {
+            return Err(format!("spec {method_name}: {reason}"));
         }
         if supported.is_empty() {
-            if !method
-                .claims
-                .iter()
-                .any(|c| method.channel(c) == crate::guarantees::Channel::Formal)
-            {
-                skipped.push(SkippedClaim {
-                    id: ClaimId::uncovered(method_name),
-                    reason: "no method postcondition or successful-return witness".into(),
-                    required: false,
-                });
-            }
+            skipped.push(SkippedClaim {
+                id: ClaimId::uncovered(method_name),
+                reason: "no method postcondition or successful-return witness".into(),
+                required: false,
+            });
             continue;
         }
         if let Some((rule, params, func, mem)) =
@@ -330,7 +307,7 @@ pub fn build_bundle(
         } else {
             for claim in supported {
                 skipped.push(SkippedClaim {
-                    id: ClaimId::ensures(method_name, &claim.text),
+                    id: claim.id(method_name),
                     reason: "method expression or ABI not supported in Certora rule".into(),
                     required: claim.origin == ClaimOrigin::Explicit,
                 });
@@ -342,7 +319,7 @@ pub fn build_bundle(
     // and inductive preservation across EVERY public non-constructor entry point.
     for (inv_idx, inv) in guarantees.invariants.iter().enumerate() {
         let required = inv.origin != ClaimOrigin::Inferred;
-        let inv_claim = ClaimId::invariant(&inv.display);
+        let inv_claim = inv.id();
         if let Err(reason) = term_support(c, &inv.term) {
             if inv.origin == ClaimOrigin::Explicit {
                 return Err(format!("invariant: {reason}"));
@@ -450,10 +427,9 @@ pub fn build_bundle(
     let release_sha256 = hex::encode(Sha256::digest(release_wasm));
 
     Ok(Bundle {
-        requirements: guarantees
-            .report_claims()
+        requirements: inventory
             .into_iter()
-            .filter(|r| r.channel != crate::guarantees::Channel::Formal)
+            .filter(|r| r.channel != Channel::Formal)
             .collect(),
         wasm,
         release_sha256,

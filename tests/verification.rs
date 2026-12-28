@@ -258,6 +258,58 @@ fn quick_mode_observes_wide_increments_and_deduplicates_checks() {
 }
 
 #[test]
+fn a_getter_cannot_supply_evidence_for_a_host_counter() {
+    let p = Project::new(
+        "counter-getter",
+        r#"contract Example {
+            instance n: u32
+            pub view fn auth_count() -> u32 { return read n ?? 0 }
+            pub fn ping() {}
+            spec { ping() { ensures auth_count() == 0 } }
+        }
+        test "ping" { assert ping() == unit }"#,
+    );
+    let report = p.check(&["--cases", "1"], true);
+    let claims = report["claims"].as_array().unwrap();
+    let matching: Vec<_> = claims
+        .iter()
+        .filter(|r| r["method"] == "ping" && r["claim"] == "ensures auth_count() == 0")
+        .collect();
+    assert_eq!(matching.len(), 2);
+    for row in matching {
+        match row["channel"].as_str().unwrap() {
+            "formal" => {
+                assert_eq!(row["host"], "tested");
+                assert!(row["observations"].as_u64().unwrap() > 0);
+            }
+            "runtime" => {
+                assert_eq!(row["host"], "not observed");
+                assert_eq!(row["observations"], 0);
+            }
+            _ => panic!("{row}"),
+        }
+    }
+}
+
+#[test]
+fn a_refuted_return_value_does_not_refute_a_successful_write() {
+    let p = Project::new(
+        "storage-result",
+        r#"contract Example {
+            instance result: u32
+            pub fn ping() -> u32 { write result = 0; return 1 }
+            spec { ping() { ensures result == 0 } }
+        }
+        test "ping" { assert ping() == 1 }"#,
+    );
+    let report = p.check(&["--cases", "1"], false);
+    let claims = report["claims"].as_array().unwrap();
+    let status = |claim| claims.iter().find(|r| r["claim"] == claim).unwrap()["host"].clone();
+    assert_eq!(status("ensures result == 0"), "refuted");
+    assert_eq!(status("ensures storage.result == 0"), "tested");
+}
+
+#[test]
 fn quick_mode_separates_runtime_evidence_from_proof_status() {
     let project = Project::new("channels", ID);
     let report = project.check(&[], true);

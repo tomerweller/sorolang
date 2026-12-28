@@ -278,7 +278,7 @@ impl BundleContext<'_> {
         &mut self,
         method_name: &str,
         method: &MethodGuarantees,
-        claims: &[Claim],
+        claims: &[&Claim],
         reachability: bool,
     ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
         let target_idx = *self.fn_index.get(method_name)?;
@@ -458,10 +458,7 @@ impl BundleContext<'_> {
                 RuleKind::Method
             },
             method: method_name.into(),
-            claims: claims
-                .iter()
-                .map(|cl| ClaimId::ensures(method_name, &cl.text))
-                .collect(),
+            claims: claims.iter().map(|cl| cl.id(method_name)).collect(),
             expect_violation: reachability,
         };
         Some((rule, params, func, mem))
@@ -565,7 +562,7 @@ impl BundleContext<'_> {
             } else {
                 "*".into()
             },
-            claims: vec![ClaimId::invariant(&inv.display)],
+            claims: vec![inv.id()],
             expect_violation: reachability,
         };
         Some((rule, params, func, mem))
@@ -607,7 +604,7 @@ impl BundleContext<'_> {
             name: format!("__certora_inv_{inv_idx}_sat"),
             kind: RuleKind::Reachability,
             method: "*".into(),
-            claims: vec![ClaimId::invariant(&inv.display)],
+            claims: vec![inv.id()],
             expect_violation: true,
         };
         Some((rule, params, func, mem))
@@ -684,7 +681,7 @@ impl BundleContext<'_> {
             name: format!("__certora_inv_{inv_idx}_{}", sanitize_id(method_name)),
             kind: RuleKind::Invariant,
             method: method_name.into(),
-            claims: vec![ClaimId::invariant(&inv.display)],
+            claims: vec![inv.id()],
             expect_violation: false,
         };
         Some((rule, params, func, mem))

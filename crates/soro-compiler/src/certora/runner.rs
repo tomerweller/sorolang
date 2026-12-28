@@ -715,7 +715,8 @@ mod tests {
             let source = crate::Source::new(&text, std::path::Path::new("."));
             let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
             assert_eq!(bundle.bounded_i128(), !declaration.is_empty());
-            let id = ClaimId::ensures("f", "result == x");
+            let id = guarantees.methods["f"].claims[0].id("f");
+            assert_eq!(id.statement(), "ensures result == x");
             for accept in [false, true] {
                 let report = coverage(&bundle, BTreeMap::new(), String::new(), accept);
                 let partial = !declaration.is_empty() && !accept;

@@ -113,7 +113,7 @@ The named rules above run only with Certora. `soro test` and `--quick` do not ru
 
 Rule bindings infer their type from the expression or called method. Use `let next = x + 1` when the type is clear and `let next: u64 = x + 1` when a computed integer needs a specific representation. A type on a call binding must match the declared return type.
 
-When the ABI names a parameter `result`, the report prints that input as `args.result` to distinguish it from the return value. Bind it by position in source, for example `identity(x) { ensures result == x }`.
+The report reserves `result` for the return value. It prints a parameter with that name as `args.result` and a storage field as `storage.result`. Bind the parameter by position in source, for example `identity(x) { ensures result == x }`.
 
 `assert` checks every successful sequence. `satisfy` asks for one example. `assume` applies only within its rule, and contradictory assumptions fail the reachability check. Use `rejects` instead of a final assertion to require that the last call cannot return. These are calls in one symbolic module, with shared storage, under the [host assumptions](/verification/host/).
 

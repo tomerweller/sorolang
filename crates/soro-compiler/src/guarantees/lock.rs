@@ -12,7 +12,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 fn indexed(name: &str, keys: &str) -> String {
-    let path = source_path(name);
+    let path = if name == "result" {
+        "storage.result".into()
+    } else {
+        source_path(name)
+    };
     if keys.is_empty() {
         path
     } else {
@@ -160,11 +164,7 @@ impl Guarantees {
             let uncovered = self
                 .methods
                 .iter()
-                .filter(|(name, m)| {
-                    !m.claims
-                        .iter()
-                        .any(|c| checked.contains(&ClaimId::ensures(name, &c.text)))
-                })
+                .filter(|(name, m)| !m.claims.iter().any(|c| checked.contains(&c.id(name))))
                 .count();
             format!(
                 "// {prover}: {proven}/{} formal claims proven; {gaps} unresolved; {uncovered} methods without proven postconditions.",
@@ -201,7 +201,7 @@ impl Guarantees {
             writeln!(out, "    {text}{note}").unwrap();
         }
         for inv in &self.invariants {
-            let id = ClaimId::invariant(&inv.display);
+            let id = inv.id();
             let text = id.statement();
             let origin = (inv.origin != ClaimOrigin::Inferred).then_some(inv.origin.label());
             let note = annotate(&id, origin);
@@ -229,10 +229,10 @@ impl Guarantees {
                 out.push_str("        partial // Inference did not cover the entire method.\n");
             }
             for claim in &method.claims {
-                if method.channel(claim) != Channel::Formal {
+                if claim.channel() != Channel::Formal {
                     continue;
                 }
-                let id = ClaimId::ensures(name, &claim.text);
+                let id = claim.id(name);
                 let text = id.statement();
                 let origin =
                     (claim.origin != ClaimOrigin::Inferred).then_some(claim.origin.label());

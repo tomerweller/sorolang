@@ -31,4 +31,4 @@ requirements { // Evidence collected separately from proofs.
     runtime total: ensures event_count() == 0 // inferred
     runtime total: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:a96614aa7a84774317d9d2f08d0dc220b5694ecb11ba8410bc142ba9134f76a2
+// obligations: sha256:db9efdbf37b48852566ca4c0b6e80924d6fa2fc171842b1abb8ba67750a4f3cc
