@@ -11,7 +11,7 @@ use soroban_env_common::Symbol;
 use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{BlockType, Function, Instruction as I, MemArg, MemArgTarget, ValType};
 
-pub(super) type OldReadKey = (String, Vec<Term>, Option<Term>);
+pub(super) type ReadKey = (String, Vec<Term>, Option<Term>);
 pub(super) type ReadSlot = (u32, Option<u32>, ValSort);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,8 +20,20 @@ pub(super) enum ReadMode {
     PreState,
     /// After a call, validate values written by the contract.
     PostState,
-    /// An explicit invariant also needs to preserve the i128 input bound.
-    Invariant,
+    /// Invariant proofs snapshot both arms before evaluating a predicate.
+    InvariantPre,
+    /// An explicit invariant must preserve every assumed i128 bound.
+    InvariantPost,
+}
+
+impl ReadMode {
+    pub(super) fn snapshot(self, old: bool) -> bool {
+        old || matches!(self, Self::InvariantPre | Self::InvariantPost)
+    }
+
+    pub(super) fn assume_valid(self, old: bool) -> bool {
+        old || matches!(self, Self::PreState | Self::InvariantPre)
+    }
 }
 
 fn symbol_small(s: &str) -> Option<i64> {
@@ -41,9 +53,9 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     /// Encoded Soroban `Val` local (i64) for each named contract parameter.
     pub(super) param_vals: BTreeMap<String, (u32, Type)>,
     pub(super) call_results: BTreeSet<u32>,
-    /// Pre-state cached `old(...)` reads keyed by `(field, keys, default)`.
-    pub(super) old_reads: BTreeMap<OldReadKey, ReadSlot>,
-    pub(super) old_presence: BTreeMap<OldReadKey, u32>,
+    /// One snapshot per state, keyed by `(field, keys, default)`.
+    pub(super) snapshots: BTreeMap<ReadKey, ReadSlot>,
+    pub(super) old_presence: BTreeMap<ReadKey, u32>,
     pub(super) old_addresses: BTreeMap<(String, String), (u32, u32)>,
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
     pub(super) old_unchanged: Vec<(String, Option<u32>, u32, u32)>,
@@ -74,7 +86,7 @@ impl<'a> RuleBuilder<'a> {
             ops: vec![],
             param_vals: BTreeMap::new(),
             call_results: BTreeSet::new(),
-            old_reads: BTreeMap::new(),
+            snapshots: BTreeMap::new(),
             old_presence: BTreeMap::new(),
             old_addresses: BTreeMap::new(),
             old_unchanged: vec![],
@@ -256,7 +268,7 @@ impl<'a> RuleBuilder<'a> {
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
             Type::I128 => {
-                self.emit_assume_small_i128(raw_param);
+                self.small_i128(raw_param, Self::assume_i32);
                 self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
             }
             Type::U64 | Type::I64 => {
@@ -285,7 +297,7 @@ impl<'a> RuleBuilder<'a> {
         self.assume_i32();
     }
 
-    fn emit_assume_small_i128(&mut self, local: u32) {
+    fn small_i128(&mut self, local: u32, check: fn(&mut Self)) {
         self.seq(&[
             I::LocalGet(local),
             I::I64Const(255),
@@ -293,23 +305,20 @@ impl<'a> RuleBuilder<'a> {
             I::I64Const(11),
             I::I64Eq,
         ]);
-        self.assume_i32();
-        self.seq(&[
-            I::LocalGet(local),
-            I::I64Const(8),
-            I::I64ShrS,
-            I::I64Const(-SMALL_I128_BOUND),
-            I::I64GeS,
-        ]);
-        self.assume_i32();
-        self.seq(&[
-            I::LocalGet(local),
-            I::I64Const(8),
-            I::I64ShrS,
-            I::I64Const(SMALL_I128_BOUND),
-            I::I64LeS,
-        ]);
-        self.assume_i32();
+        check(self);
+        for (limit, cmp) in [
+            (-SMALL_I128_BOUND, I::I64GeS),
+            (SMALL_I128_BOUND, I::I64LeS),
+        ] {
+            self.seq(&[
+                I::LocalGet(local),
+                I::I64Const(8),
+                I::I64ShrS,
+                I::I64Const(limit),
+                cmp,
+            ]);
+            check(self);
+        }
     }
 
     fn emit_assume_stored_valid(&mut self, ty: &Type, local: u32) -> bool {
@@ -337,7 +346,7 @@ impl<'a> RuleBuilder<'a> {
                 self.assume_i32();
             }
             Type::I128 => {
-                self.emit_assume_small_i128(local);
+                self.small_i128(local, Self::assume_i32);
             }
             Type::U64 | Type::I64 => {
                 self.assume_integer_tag(ty, local);
@@ -466,6 +475,9 @@ impl<'a> RuleBuilder<'a> {
         ]);
         if assume_valid && !self.emit_assume_stored_valid(&st.ty, val) {
             return None;
+        }
+        if self.reads == ReadMode::InvariantPost && st.ty == Type::I128 {
+            self.small_i128(val, Self::record_check);
         }
         if let Some(def) = default_val {
             self.seq(&[I::Else, I::I64Const(def), I::LocalSet(val)]);
@@ -669,7 +681,7 @@ impl<'a> RuleBuilder<'a> {
                 ..
             } => {
                 let ck = read_cache_key(name, keys, None);
-                let &(val, _, _) = self.old_reads.get(&ck)?;
+                let &(val, _, _) = self.snapshots.get(&ck)?;
                 Some(val)
             }
             _ => None,

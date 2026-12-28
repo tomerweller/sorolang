@@ -44,7 +44,7 @@ specific invocation succeeds on Soroban, run it in a host test.
 
 Inspect `soro emit-certora` output or, after successful bundle generation, `assumptions` and `certora.skipped` in `report.json`. Quick mode generates no bundle.
 
-For explicit invariants over bounded slots, initialization and transitions must keep the values in range. A bounded step without that closure argument cannot establish induction over arbitrary traces. Host specification arithmetic uses unbounded integers; contract arithmetic retains its declared widths. A principal permission check does not establish a negative, nested or multi-call authorization condition. Test the actual authorization tree separately.
+For explicit invariants over bounded slots, initialization and every successful transition must keep the values in range. This includes storage read only in an unselected `if` branch: a later call can select that branch. Host specification arithmetic uses unbounded integers; contract arithmetic retains its declared widths. A principal permission check cannot establish a negative, nested or multi-call authorization condition. Test the actual authorization tree separately.
 
 `i64` and `u64` inputs can be immediates or objects. Signed and unsigned operands compare by mathematical value, including the high bit. Specification literals and every intermediate of negation, addition, subtraction and multiplication must have magnitude at most `2^128 - 1`. This covers `u64` squares and both halves of `i128` results. A larger intermediate blocks proof even if the final value fits. Use host tests for larger expressions and `u128`, `u256` or `i256` ABI operands.
 

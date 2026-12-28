@@ -10,7 +10,6 @@ use crate::{
     spec::{RuleValue, Term},
     syntax::{BinaryOp, UnaryOp},
 };
-use std::collections::BTreeSet;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 impl RuleBuilder<'_> {
@@ -33,17 +32,18 @@ impl RuleBuilder<'_> {
         Some((val, default.is_none().then_some(has), sort))
     }
 
-    /// Snapshot every `old(...)` storage read before the first call.
-    pub(super) fn capture_old_reads(&mut self, term: &Term) -> Option<()> {
+    /// Capture `old` reads before a call, or all reads of an invariant at
+    /// one ledger boundary. Both branches contribute to the induction domain.
+    pub(super) fn capture_reads(&mut self, term: &Term) -> Option<()> {
         match term {
             Term::If(c, a, b) => {
-                self.capture_old_reads(c)?;
-                self.capture_old_reads(a)?;
-                self.capture_old_reads(b)
+                self.capture_reads(c)?;
+                self.capture_reads(a)?;
+                self.capture_reads(b)
             }
             Term::Present { old, name, keys } => {
                 for k in keys {
-                    self.capture_old_reads(k)?;
+                    self.capture_reads(k)?;
                 }
                 let key = read_cache_key(name, keys, None);
                 if *old && !self.old_presence.contains_key(&key) {
@@ -69,36 +69,29 @@ impl RuleBuilder<'_> {
                 Some(())
             }
             Term::Read {
-                old: true,
+                old,
                 name,
                 keys,
                 default,
                 ..
             } => {
-                for k in keys {
-                    self.capture_old_reads(k)?;
+                for k in keys.iter().chain(default.as_deref()) {
+                    self.capture_reads(k)?;
                 }
-                let ck = read_cache_key(name, keys, default.as_deref());
-                if self.old_reads.contains_key(&ck) {
-                    return Some(());
-                }
-                let slot = self.read_slot(name, keys, default.as_deref(), true)?;
-                self.old_reads.insert(ck, slot);
-                Some(())
-            }
-            Term::Read { keys, default, .. } => {
-                for k in keys {
-                    self.capture_old_reads(k)?;
-                }
-                if let Some(d) = default {
-                    self.capture_old_reads(d)?;
+                if self.reads.snapshot(*old) {
+                    let key = read_cache_key(name, keys, default.as_deref());
+                    if !self.snapshots.contains_key(&key) {
+                        let pre = self.reads.assume_valid(*old);
+                        let slot = self.read_slot(name, keys, default.as_deref(), pre)?;
+                        self.snapshots.insert(key, slot);
+                    }
                 }
                 Some(())
             }
-            Term::Authorized(who, _) | Term::Unary(_, who) => self.capture_old_reads(who),
+            Term::Authorized(who, _) | Term::Unary(_, who) => self.capture_reads(who),
             Term::Binary(_, a, b) => {
-                self.capture_old_reads(a)?;
-                self.capture_old_reads(b)
+                self.capture_reads(a)?;
+                self.capture_reads(b)
             }
             Term::Literal(_) | Term::Param(_) | Term::Result => Some(()),
         }
@@ -126,14 +119,14 @@ impl RuleBuilder<'_> {
                 return Some(());
             }
             Term::Read {
-                old: true,
+                old,
                 name,
                 keys,
                 default,
                 ..
-            } => {
+            } if *old || self.reads == ReadMode::InvariantPre => {
                 let key = read_cache_key(name, keys, default.as_deref());
-                let &(val, None, ValSort::I128) = self.old_reads.get(&key)? else {
+                let &(val, None, ValSort::I128) = self.snapshots.get(&key)? else {
                     return None;
                 };
                 val
@@ -224,10 +217,10 @@ impl RuleBuilder<'_> {
                 default,
                 ..
             } => {
-                let pre = *old || self.reads == ReadMode::PreState;
-                let (val, presence, sort) = if *old {
+                let pre = self.reads.assume_valid(*old);
+                let (val, presence, sort) = if self.reads.snapshot(*old) {
                     let ck = read_cache_key(name, keys, default.as_deref());
-                    *self.old_reads.get(&ck)?
+                    *self.snapshots.get(&ck)?
                 } else {
                     self.read_slot(name, keys, default.as_deref(), pre)?
                 };
@@ -235,30 +228,8 @@ impl RuleBuilder<'_> {
                     self.emit(I::LocalGet(has));
                     self.record_check();
                 }
-                if !*old && self.reads == ReadMode::Invariant && sort == ValSort::I128 {
-                    self.seq(&[
-                        I::LocalGet(val),
-                        I::I64Const(255),
-                        I::I64And,
-                        I::I64Const(11),
-                        I::I64Eq,
-                    ]);
-                    self.record_check();
-                    for (limit, cmp) in [
-                        (-SMALL_I128_BOUND, I::I64GeS),
-                        (SMALL_I128_BOUND, I::I64LeS),
-                    ] {
-                        self.seq(&[
-                            I::LocalGet(val),
-                            I::I64Const(8),
-                            I::I64ShrS,
-                            I::I64Const(limit),
-                            cmp,
-                        ]);
-                        self.record_check();
-                    }
-                }
-                self.decode_val_local(val, sort, pre);
+                let bounded = self.reads == ReadMode::InvariantPost && sort == ValSort::I128;
+                self.decode_val_local(val, sort, pre || bounded);
                 Some(sort)
             }
             Term::Authorized(who, optional) => {
@@ -271,7 +242,7 @@ impl RuleBuilder<'_> {
                         ..
                     } if *optional => {
                         let ck = read_cache_key(name, keys, None);
-                        let &(val, has, ValSort::Address) = self.old_reads.get(&ck)? else {
+                        let &(val, has, ValSort::Address) = self.snapshots.get(&ck)? else {
                             return None;
                         };
                         Some((has?, val))
@@ -410,7 +381,7 @@ impl RuleBuilder<'_> {
                 return Some(());
             }
         };
-        self.capture_old_reads(t)
+        self.capture_reads(t)
     }
 
     // Produce a tagged Val. Checks stay inside the selected branch and must
@@ -559,85 +530,5 @@ pub(super) fn collect_reads(term: &Term, out: &mut Vec<(String, Vec<Term>)>) {
             collect_reads(b, out);
         }
         Term::Literal(_) | Term::Param(_) | Term::Result => {}
-    }
-}
-
-pub(super) fn rename_params(term: &Term, map: &BTreeSet<(String, String)>) -> Term {
-    match term {
-        Term::If(c, a, b) => Term::If(
-            Box::new(rename_params(c, map)),
-            Box::new(rename_params(a, map)),
-            Box::new(rename_params(b, map)),
-        ),
-        Term::Present { old, name, keys } => Term::Present {
-            old: *old,
-            name: name.clone(),
-            keys: keys.iter().map(|k| rename_params(k, map)).collect(),
-        },
-        Term::Param(name) => {
-            let new_name = map
-                .iter()
-                .find(|(old, _)| old == name)
-                .map_or(name.clone(), |(_, new)| new.clone());
-            Term::Param(new_name)
-        }
-        Term::Read {
-            old,
-            name,
-            getter,
-            keys,
-            default,
-        } => Term::Read {
-            old: *old,
-            name: name.clone(),
-            getter: getter.clone(),
-            keys: keys.iter().map(|k| rename_params(k, map)).collect(),
-            default: default.as_ref().map(|d| Box::new(rename_params(d, map))),
-        },
-        Term::Authorized(who, opt) => Term::Authorized(Box::new(rename_params(who, map)), *opt),
-        Term::Unary(op, x) => Term::Unary(*op, Box::new(rename_params(x, map))),
-        Term::Binary(op, x, y) => Term::Binary(
-            *op,
-            Box::new(rename_params(x, map)),
-            Box::new(rename_params(y, map)),
-        ),
-        other => other.clone(),
-    }
-}
-
-pub(super) fn mark_old(term: &Term) -> Term {
-    match term {
-        Term::If(c, a, b) => Term::If(
-            Box::new(mark_old(c)),
-            Box::new(mark_old(a)),
-            Box::new(mark_old(b)),
-        ),
-        Term::Present { name, keys, .. } => Term::Present {
-            old: true,
-            name: name.clone(),
-            keys: keys.iter().map(mark_old).collect(),
-        },
-        Term::AddressField { storage, field, .. } => Term::AddressField {
-            old: true,
-            storage: storage.clone(),
-            field: field.clone(),
-        },
-        Term::Read {
-            name,
-            getter,
-            keys,
-            default,
-            ..
-        } => Term::Read {
-            old: true,
-            name: name.clone(),
-            getter: getter.clone(),
-            keys: keys.iter().map(mark_old).collect(),
-            default: default.as_ref().map(|d| Box::new(mark_old(d))),
-        },
-        Term::Authorized(who, opt) => Term::Authorized(Box::new(mark_old(who)), *opt),
-        Term::Unary(op, x) => Term::Unary(*op, Box::new(mark_old(x))),
-        Term::Binary(op, x, y) => Term::Binary(*op, Box::new(mark_old(x)), Box::new(mark_old(y))),
-        other => other.clone(),
     }
 }

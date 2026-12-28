@@ -248,7 +248,11 @@ pub(super) fn contains_auth(t: &Term) -> bool {
 }
 
 pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
-    if !matches!(term, Term::Authorized(..)) && contains_auth(term) {
+    let inner = match term {
+        Term::Authorized(who, _) => who.as_ref(),
+        _ => term,
+    };
+    if contains_auth(inner) {
         return Err(
             "authorized must be a standalone positive implication; Sunbeam models permission, not requests",
         );

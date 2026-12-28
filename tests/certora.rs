@@ -2498,6 +2498,58 @@ fn unused_permission_is_not_an_auth_request() {
 }
 
 #[test]
+fn principal_selection_cannot_depend_on_another_permission() {
+    let permission = "authorized(if authorized(b) { a } else { b })";
+    for claim in [
+        format!("f(a, b) {{ ensures {permission} }}"),
+        format!("rule check(a: Address, b: Address) {{ call f(a, b); assert {permission} }}"),
+    ] {
+        let source = format!(
+            "contract C {{
+                pub fn f(a: Address, b: Address) {{ auth a }}
+                spec {{ {claim} }}
+            }}"
+        );
+        soro::compile(&source).unwrap();
+        let error = soro::emit_certora(&source).unwrap_err();
+        assert!(error.contains("standalone positive implication"), "{error}");
+    }
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn invariant_bounds_apply_even_while_a_field_is_hidden() {
+    // hide() establishes a state which show() would otherwise exclude from
+    // its induction hypothesis. The range must hold after initialization too.
+    for (entry, rule) in [
+        ("pub fn hide()", "__certora_inv_0_hide"),
+        ("init()", "__certora_inv_0_init"),
+    ] {
+        let source = format!(
+            "contract Hidden {{
+                instance active: bool
+                instance n: i128
+                {entry} {{ write active = false; write n = 281474976710657i128 }}
+                pub fn show() {{ write active = true }}
+                spec {{
+                    show() {{ ensures true }}
+                    invariant if read active ?? false {{
+                        (read n ?? 0) <= 281474976710656
+                    }} else {{ true }}
+                }}
+            }}"
+        );
+        let check = |src: &str| {
+            let bundle = soro::emit_certora(src).unwrap();
+            prove_bundle(&bundle, &ProveOptions::default())
+        };
+        let error = check(&source).unwrap_err();
+        assert!(error.contains(rule) && error.contains("FAIL"), "{error}");
+        check(&source.replace("281474976710657", "281474976710656")).unwrap();
+    }
+}
+
+#[test]
 fn constructor_freshness_uses_only_in_scope_aliases() {
     let source = |body: &str| {
         format!(

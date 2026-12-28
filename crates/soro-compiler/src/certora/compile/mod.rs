@@ -98,7 +98,7 @@ fn is_int_sort(s: ValSort) -> bool {
     )
 }
 
-fn read_cache_key(name: &str, keys: &[Term], default: Option<&Term>) -> builder::OldReadKey {
+fn read_cache_key(name: &str, keys: &[Term], default: Option<&Term>) -> builder::ReadKey {
     (name.into(), keys.to_vec(), default.cloned())
 }
 

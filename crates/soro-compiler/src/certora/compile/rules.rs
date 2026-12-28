@@ -1,9 +1,7 @@
 //! Certora rule builders for scenarios, policies, methods, and invariants.
 use super::{
-    BundleContext, ValSort,
-    builder::ReadMode,
-    is_int_sort, param_wasm_type, sanitize_id,
-    terms::{collect_reads, mark_old, rename_params},
+    BundleContext, RuleBuilder, ValSort, builder::ReadMode, is_int_sort, param_wasm_type,
+    sanitize_id, terms::collect_reads,
 };
 use crate::{
     certora::{Rule, RuleKind, support::contains_auth},
@@ -14,8 +12,50 @@ use crate::{
     spec::{Scenario, Term},
     syntax::{BinaryOp, RuleGoal, RuleStep},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use wasm_encoder::{Function, Instruction as I, ValType};
+
+impl RuleBuilder<'_> {
+    fn invariant_inputs(
+        &mut self,
+        inv: &Invariant,
+        method: Option<&MethodGuarantees>,
+    ) -> Option<Vec<u32>> {
+        // The call uses positional locals. Only the invariant looks up names,
+        // so its binders can shadow method parameters without rewriting terms.
+        let params = method.map_or(&[][..], |m| m.params.as_slice());
+        let inputs = params.iter().chain(&inv.binders);
+        let raw = inputs
+            .clone()
+            .map(|(_, ty)| Some(self.add_param(param_wasm_type(ty)?)))
+            .collect::<Option<Vec<_>>>()?;
+        let mut args = inputs
+            .zip(raw)
+            .map(|((name, ty), index)| self.bind_param(name, ty, index))
+            .collect::<Option<Vec<_>>>()?;
+        args.truncate(params.len());
+        Some(args)
+    }
+
+    fn invariant(&mut self, term: &Term, mode: ReadMode) -> Option<()> {
+        self.begin_checks();
+        self.reads = mode;
+        self.snapshots.clear();
+        self.capture_reads(term)?;
+        (self.eval_term(term)? == ValSort::Bool).then_some(())
+    }
+
+    fn assert_invariant(&mut self, term: &Term, origin: ClaimOrigin) -> Option<()> {
+        let mode = if origin == ClaimOrigin::Explicit {
+            ReadMode::InvariantPost
+        } else {
+            ReadMode::PostState
+        };
+        self.invariant(term, mode)?;
+        self.assert_claim_i32();
+        Some(())
+    }
+}
 
 impl BundleContext<'_> {
     /// Emit separate assertion and satisfiability exports, as required by Sunbeam.
@@ -71,7 +111,7 @@ impl BundleContext<'_> {
         for step in &rule.steps {
             match step {
                 RuleStep::Symbolic { .. } => (),
-                RuleStep::Assume(t) => rb.capture_old_reads(t)?,
+                RuleStep::Assume(t) => rb.capture_reads(t)?,
                 RuleStep::Let { value, .. } => rb.prepare_value(value)?,
                 RuleStep::Call { args, .. } => {
                     for v in args {
@@ -86,7 +126,7 @@ impl BundleContext<'_> {
             {
                 return None;
             }
-            rb.capture_old_reads(t)?;
+            rb.capture_reads(t)?;
         }
         rb.reads = ReadMode::PreState;
         for (idx, step) in rule.steps.iter().enumerate() {
@@ -315,17 +355,16 @@ impl BundleContext<'_> {
         // 3. Snapshot all `old(...)` storage reads before the call.
         for claim in claims {
             match &claim.kind {
-                ClaimKind::Predicate(t) => rb.capture_old_reads(t)?,
-                ClaimKind::Fits { expr, .. } => rb.capture_old_reads(expr)?,
+                ClaimKind::Predicate(t) | ClaimKind::Fits { expr: t, .. } => rb.capture_reads(t)?,
                 ClaimKind::Store { keys, value, .. } => {
                     for k in keys {
-                        rb.capture_old_reads(k)?;
+                        rb.capture_reads(k)?;
                     }
-                    rb.capture_old_reads(value)?;
+                    rb.capture_reads(value)?;
                 }
                 ClaimKind::Unchanged { except, .. } => {
                     if let Some(ex) = except {
-                        rb.capture_old_reads(ex)?;
+                        rb.capture_reads(ex)?;
                     }
                 }
                 _ => return None,
@@ -477,36 +516,10 @@ impl BundleContext<'_> {
     ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
         let fn_index = self.fn_index;
         let mut rb = self.builder();
-        let mut ctor_raw = vec![];
-        if let Some(m) = ctor {
-            for (name, ty) in &m.params {
-                ctor_raw.push((name.clone(), ty.clone(), rb.add_param(param_wasm_type(ty)?)));
-            }
-        }
-        let mut binder_names = BTreeSet::new();
-        let mut raw_binders = vec![];
-        for (bname, bty) in &inv.binders {
-            let unique = if ctor.is_some_and(|m| m.params.iter().any(|(p, _)| p == bname)) {
-                format!("$inv_{bname}")
-            } else {
-                bname.clone()
-            };
-            binder_names.insert((bname.clone(), unique.clone()));
-            raw_binders.push((unique, bty.clone(), rb.add_param(param_wasm_type(bty)?)));
-        }
-        let mut call_args = vec![];
-        for (name, ty, raw) in ctor_raw {
-            let val = rb.bind_param(&name, &ty, raw)?;
-            call_args.push(val);
-        }
-        for (name, ty, raw) in raw_binders {
-            rb.bind_param(&name, &ty, raw)?;
-        }
-
-        let renamed = rename_params(&inv.term, &binder_names);
+        let call_args = rb.invariant_inputs(inv, ctor)?;
         // Assume fresh empty storage for every slot read by the invariant.
         let mut reads = vec![];
-        collect_reads(&renamed, &mut reads);
+        collect_reads(&inv.term, &mut reads);
         for (field, keys) in reads {
             let st = rb.contract.storage.get(&field)?;
             let key_locals = rb.storage_indices(st, &keys)?;
@@ -532,15 +545,7 @@ impl BundleContext<'_> {
             rb.emit(I::I32Const(0));
             rb.assert_i32();
         } else {
-            rb.begin_checks();
-            if inv.origin == ClaimOrigin::Explicit {
-                rb.reads = ReadMode::Invariant;
-            }
-            let post_sort = rb.eval_term(&renamed)?;
-            if post_sort != ValSort::Bool {
-                return None;
-            }
-            rb.assert_claim_i32();
+            rb.assert_invariant(&inv.term, inv.origin)?;
         }
 
         let mem = rb.needs_memory;
@@ -576,24 +581,8 @@ impl BundleContext<'_> {
         inv: &Invariant,
     ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
         let mut rb = self.builder();
-        let mut raw_binders = vec![];
-        for (bname, bty) in &inv.binders {
-            raw_binders.push((
-                bname.clone(),
-                bty.clone(),
-                rb.add_param(param_wasm_type(bty)?),
-            ));
-        }
-        for (name, ty, raw) in raw_binders {
-            rb.bind_param(&name, &ty, raw)?;
-        }
-        let pre_term = mark_old(&inv.term);
-        rb.capture_old_reads(&pre_term)?;
-        rb.begin_checks();
-        let pre_sort = rb.eval_term(&pre_term)?;
-        if pre_sort != ValSort::Bool {
-            return None;
-        }
+        rb.invariant_inputs(inv, None)?;
+        rb.invariant(&inv.term, ReadMode::InvariantPre)?;
         rb.assume_with_checks_i32();
         rb.emit(I::I32Const(0));
         rb.assert_i32();
@@ -620,39 +609,8 @@ impl BundleContext<'_> {
         let target_idx = *self.fn_index.get(method_name)?;
         let mut rb = self.builder();
 
-        // Avoid name collisions between method params and invariant binders.
-        let mut binder_names = BTreeSet::new();
-        let mut raw_params = vec![];
-        for (name, ty) in &method.params {
-            raw_params.push((name.clone(), ty.clone(), rb.add_param(param_wasm_type(ty)?)));
-        }
-        let mut raw_binders = vec![];
-        for (bname, bty) in &inv.binders {
-            let unique = if method.params.iter().any(|(p, _)| p == bname) {
-                format!("$inv_{bname}")
-            } else {
-                bname.clone()
-            };
-            binder_names.insert((bname.clone(), unique.clone()));
-            raw_binders.push((unique, bty.clone(), rb.add_param(param_wasm_type(bty)?)));
-        }
-
-        let mut call_args = vec![];
-        for (name, ty, raw) in raw_params {
-            call_args.push(rb.bind_param(&name, &ty, raw)?);
-        }
-        for (name, ty, raw) in raw_binders {
-            rb.bind_param(&name, &ty, raw)?;
-        }
-
-        let renamed = rename_params(&inv.term, &binder_names);
-        let pre_term = mark_old(&renamed);
-        rb.capture_old_reads(&pre_term)?;
-        rb.begin_checks();
-        let pre_sort = rb.eval_term(&pre_term)?;
-        if pre_sort != ValSort::Bool {
-            return None;
-        }
+        let call_args = rb.invariant_inputs(inv, Some(method))?;
+        rb.invariant(&inv.term, ReadMode::InvariantPre)?;
         // Arithmetic overflow in the premise must not shrink the induction domain.
         if rb.checks_dirty {
             rb.emit(I::LocalGet(rb.checks_ok?));
@@ -665,15 +623,7 @@ impl BundleContext<'_> {
         }
         rb.seq(&[I::Call(target_idx), I::Drop]);
 
-        rb.begin_checks();
-        if inv.origin == ClaimOrigin::Explicit {
-            rb.reads = ReadMode::Invariant;
-        }
-        let post_sort = rb.eval_term(&renamed)?;
-        if post_sort != ValSort::Bool {
-            return None;
-        }
-        rb.assert_claim_i32();
+        rb.assert_invariant(&inv.term, inv.origin)?;
 
         let mem = rb.needs_memory;
         let (params, func) = rb.finish();
