@@ -295,7 +295,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     );
     assert!(
         std::panic::catch_unwind(|| {
-            compare_trace("expiry", "ttl-diff", &t.calls, &t_alt.calls, true);
+            compare_trace("expiry", "ttl-diff", &t.calls, &t_alt.calls);
         })
         .is_err()
     );
@@ -318,7 +318,6 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
                 "code-ttl-only",
                 &ttl_only_a.calls,
                 &ttl_only_b.calls,
-                true,
             );
         })
         .is_err()
@@ -337,7 +336,6 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
                 "missing-post-code",
                 &missing_code.calls,
                 &ttl_only_b.calls,
-                true,
             );
         })
         .is_err()
@@ -359,7 +357,6 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
                 "missing-pre-code",
                 &missing_pre_code.calls,
                 &ttl_only_b.calls,
-                true,
             );
         })
         .is_err()
@@ -649,12 +646,21 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     let a_light = measure(&light.wasm, root, "pair", &light.schema, checks).unwrap();
     let b_heavy = measure(&heavy.wasm, root, "pair", &light.schema, checks).unwrap();
     // Lighter Soro vs heavier reference passes strict deployment and method gates.
-    let (rows, regressions, missing) = compare_trace("pair", "t", &a_light, &b_heavy, true);
+    let (rows, regressions, missing) = compare_trace("pair", "t", &a_light, &b_heavy);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(regressions.is_empty(), "{regressions:?}");
     assert!(rows.iter().any(|row| row.deployment));
+    // A CPU saving must not obscure a memory regression.
+    let mut more_memory = measure(&light.wasm, root, "pair", &light.schema, checks).unwrap();
+    more_memory[1].resources.as_mut().unwrap().mem_bytes =
+        b_heavy[1].resources.as_ref().unwrap().mem_bytes + 1;
+    let (rows, bad, missing) = compare_trace("pair", "t", &more_memory, &b_heavy);
+    assert!(missing.is_empty());
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].contains("#1 ping"));
+    assert_eq!(rows.last().unwrap().disposition, Disposition::Mismatch);
     // Reversed (heavier Soro vs lighter reference) must flag a strict deployment regression.
-    let (_, bad, missing) = compare_trace("pair", "t", &b_heavy, &a_light, true);
+    let (_, bad, missing) = compare_trace("pair", "t", &b_heavy, &a_light);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(
         bad.iter().any(|row| row.contains(" #0 __constructor ")),
@@ -662,11 +668,11 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     );
     // A segment following an approved call must retain its original ordinals
     // in both the journal and any failure diagnostics.
-    let (rows, bad, _) = compare_trace_at("pair", "t", &b_heavy, &a_light, true, 4);
+    let (rows, bad, _) = compare_trace_at("pair", "t", &b_heavy, &a_light, 4);
     assert_eq!(rows[0].ordinal, 4);
     assert!(bad.iter().any(|row| row.contains(" #4 __constructor ")));
-    // Identical WASMs must be rejected even on __constructor in strict mode.
-    let (_, _, same) = compare_trace("pair", "t", &a_light, &a_light, true);
+    // Identical WASMs must be rejected even on __constructor.
+    let (_, _, same) = compare_trace("pair", "t", &a_light, &a_light);
     assert!(
         same.iter()
             .any(|msg| msg.contains("__constructor expected distinct WASMs")),
@@ -693,7 +699,7 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         custom_checks,
     )
     .unwrap();
-    let (_, _, unmetered) = compare_trace("pair", "t", &a_custom, &b_custom, true);
+    let (_, _, unmetered) = compare_trace("pair", "t", &a_custom, &b_custom);
     assert!(
         unmetered
             .iter()
@@ -732,7 +738,7 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     assert_ne!(calls_auth[0].auth, calls_no_auth[0].auth);
     assert!(
         std::panic::catch_unwind(|| {
-            compare_trace("auth", "t", &calls_auth, &calls_no_auth, true);
+            compare_trace("auth", "t", &calls_auth, &calls_no_auth);
         })
         .is_err()
     );
@@ -844,7 +850,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
 
     // In paired comparison, only the real deployment counts as a constructor row;
     // direct '__constructor' calls are metered as regular paired calls.
-    let (rows, regressions, missing) = compare_trace("reserved", "t", &a, &b, true);
+    let (rows, regressions, missing) = compare_trace("reserved", "t", &a, &b);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(regressions.is_empty(), "{regressions:?}");
     assert_eq!(rows.len(), 4);
@@ -856,7 +862,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     mismatched[1].deployment = true;
     assert!(
         std::panic::catch_unwind(|| {
-            compare_trace("reserved", "deployment-flag", &mismatched, &b, true);
+            compare_trace("reserved", "deployment-flag", &mismatched, &b);
         })
         .is_err()
     );
@@ -866,7 +872,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
 const NATIVE: &[&str] = &["oz", "stellar"];
 
 #[test]
-#[ignore = "requires optimized WASMs from conformance/replay.py"]
+#[ignore = "requires optimized WASMs from conformance/replay.py and conformance/votes.py"]
 fn paired_invocations() {
     compare(NATIVE);
 }
@@ -1102,49 +1108,27 @@ fn verify_decision(original: Comparison, mut rebuilt: Comparison) -> Comparison 
 }
 
 #[cfg(test)]
-fn compare_trace(case: &str, name: &str, a: &[Call], b: &[Call], strict: bool) -> Comparison {
-    compare_trace_at(case, name, a, b, strict, 0)
+fn compare_trace(case: &str, name: &str, a: &[Call], b: &[Call]) -> Comparison {
+    compare_trace_at(case, name, a, b, 0)
 }
 
 #[cfg(test)]
-fn compare_trace_at(
-    case: &str,
-    name: &str,
-    a: &[Call],
-    b: &[Call],
-    strict: bool,
-    start: usize,
-) -> Comparison {
+fn compare_trace_at(case: &str, name: &str, a: &[Call], b: &[Call], start: usize) -> Comparison {
     assert_eq!(a.len(), b.len());
     let mut rows = vec![];
     let mut regressions = vec![];
     let mut missing = vec![];
     for (i, (x, y)) in (start..).zip(a.iter().zip(b)) {
         assert_effects(case, name, i, x, y);
-        // After an upgrade both sides can be running the same
-        // fixture. That is not a Rust/Soro comparison.
-        if x.deployment {
-            if !strict {
-                continue;
-            }
-            if x.resources.is_none() || y.resources.is_none() {
-                missing.push(format!("{case} {name} #{i} unmetered constructor"));
-                continue;
-            }
-            if x.implementation == y.implementation {
-                missing.push(format!(
-                    "{case} {name} #{i} {} expected distinct WASMs",
-                    x.name
-                ));
-                continue;
-            }
-        } else if x.implementation == y.implementation {
-            if strict {
-                missing.push(format!(
-                    "{case} {name} #{i} {} expected distinct WASMs",
-                    x.name
-                ));
-            }
+        if x.deployment && (x.resources.is_none() || y.resources.is_none()) {
+            missing.push(format!("{case} {name} #{i} unmetered constructor"));
+            continue;
+        }
+        if x.implementation == y.implementation {
+            missing.push(format!(
+                "{case} {name} #{i} {} expected distinct WASMs",
+                x.name
+            ));
             continue;
         }
         let measured = Costs {
@@ -1165,15 +1149,12 @@ fn compare_trace_at(
                 sdk: evidence::measured(right),
             };
         }
-        if !strict {
-            row.disposition = Disposition::CpuOnly;
-        }
-        if row.costs.higher(strict || row.probe.is_some()) {
+        if row.costs.higher() {
             row.disposition = Disposition::Mismatch;
             regressions.push(format!("{case} {name} #{i} {} {:?}", row.method, row.costs));
         }
         if let Some(probe) = &row.probe
-            && probe.higher(true)
+            && probe.higher()
         {
             row.disposition = Disposition::Mismatch;
             regressions.push(format!("{case} {name} #{i} protected {probe:?}"));
@@ -1186,8 +1167,6 @@ fn compare_trace_at(
 #[cfg(test)]
 fn compare(inventories: &[&str]) {
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
-    // Only the Stellar/OZ benchmark tables use the CPU-only comparison.
-    let strict = inventories != NATIVE || std::env::var_os("SORO_STRICT_PARITY").is_some();
     let mut journal = Journal::open();
     let profiles: &[&str] = if inventories == ["amm"] && filter == "soroswap_" {
         &["reference", "first", "second"]
@@ -1196,7 +1175,7 @@ fn compare(inventories: &[&str]) {
     };
     let mut failures = vec![];
     for profile in profiles {
-        let gaps = compare_inventory(inventories, &filter, strict, profile, &mut journal);
+        let gaps = compare_inventory(inventories, &filter, profile, &mut journal);
         failures.extend(gaps.into_iter().map(|gap| format!("[{profile}] {gap}")));
     }
     journal.flush();
@@ -1262,7 +1241,6 @@ fn failed_scenarios_preserve_ordered_siblings_and_prevent_completion() {
 fn compare_inventory(
     inventories: &[&str],
     filter: &str,
-    strict: bool,
     profile: &str,
     journal: &mut Journal,
 ) -> Vec<String> {
@@ -1270,8 +1248,8 @@ fn compare_inventory(
     let extra = std::env::var("SORO_METER_LOCAL").ok();
     if let Some(label) = &extra {
         assert!(
-            strict && native && !filter.is_empty() && label.starts_with("local::"),
-            "local comparisons require strict Stellar/OZ mode and an exact case"
+            native && !filter.is_empty() && label.starts_with("local::"),
+            "local comparisons require an exact Stellar or OpenZeppelin case"
         );
     }
     let mut included_extra = false;
@@ -1349,31 +1327,20 @@ fn compare_inventory(
                     gaps.push(format!("Soro exceeds SDK: {pair}"));
                 }
             }
-            // Deep auth uses the checked graph even for the CPU-only table.
-            if strict || *case == "deep_contract_auth" {
-                match abi::check_references(
-                    case,
-                    &contract.soro,
-                    &contract.upstream,
-                    &contract.sdk,
-                    root,
-                    profile,
-                ) {
-                    Ok(linker) => module.linker = linker,
-                    Err(message) => gaps.push(format!("{case}: {message}")),
-                }
+            match abi::check_references(
+                case,
+                &contract.soro,
+                &contract.upstream,
+                &contract.sdk,
+                root,
+                profile,
+            ) {
+                Ok(linker) => module.linker = linker,
+                Err(message) => gaps.push(format!("{case}: {message}")),
             }
             let prefix = format!("{case}::");
-            let package = if strict {
-                roles::votes(case, root, &mut gaps)
-            } else {
-                None
-            };
-            let upgrade = if strict {
-                upgrades::Upgrade::load(case, root, &mut gaps)
-            } else {
-                None
-            };
+            let package = roles::votes(case, root, &mut gaps);
+            let upgrade = upgrades::Upgrade::load(case, root, &mut gaps);
             if let Some(p) = &package {
                 module.companion = Some(p.companion());
             }
@@ -1399,7 +1366,7 @@ fn compare_inventory(
                 }
                 work.push((case_idx, test));
             }
-            if work.len() == start && strict {
+            if work.len() == start {
                 gaps.push(format!("{case}: no paired tests"));
             }
         }
@@ -1411,7 +1378,6 @@ fn compare_inventory(
     journal.write(Record::Inventory {
         host: soroban_env_host::VERSION.pkg,
         profile,
-        strict,
         filter,
         local: extra.as_deref(),
         modules: &modules,
@@ -1443,8 +1409,13 @@ fn compare_inventory(
         if deposits::applies(case, name) {
             return deposits::compare(soro, upstream, rust, root, checks);
         }
+        if let Some(upgrade) = upgrade {
+            return upgrade
+                .compare(root, name, checks, contract)
+                .unwrap_or_else(|e| panic!("{case} {name}: {e}"));
+        }
         let run = |wasm: &[u8]| {
-            if strict && case == "modular_account" {
+            if case == "modular_account" {
                 callback::measure_account(wasm, root, &soro.schema, checks)
             } else {
                 measure(wasm, root, case, &soro.schema, checks)
@@ -1452,10 +1423,6 @@ fn compare_inventory(
         };
         let (a, b) = if case == "deep_contract_auth" {
             children::deep_auth(root, checks, contract)
-                .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
-        } else if let Some(upgrade) = upgrade {
-            upgrade
-                .run(root, checks, contract)
                 .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
         } else {
             let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
@@ -1470,8 +1437,8 @@ fn compare_inventory(
         if let Some(p) = package {
             roles::check_votes(p, &a, &b);
         }
-        let mut comparison = compare_trace(case, name, &a, &b, strict);
-        if strict && case == "soroswap_factory" {
+        let mut comparison = compare_trace(case, name, &a, &b);
+        if case == "soroswap_factory" {
             factory::check(root, name, &a, &b, &mut comparison.0);
         }
         comparison

@@ -85,7 +85,6 @@ fn paired_sdk_sibling() {
         &success.name,
         &run(&control.wasm),
         &run(&sibling.sdk),
-        true,
     );
     assert!(rows.iter().any(|row| row.method == "swap"));
     for row in rows {

@@ -28,10 +28,10 @@ class JournalIsolation(unittest.TestCase):
             self.assertIn("--show-output", cargo.call_args.args[0])
 
     def test_native_ignores_shell_selections(self):
-        flags = dict(SORO_METER_CASE="governor_", SORO_METER_LOCAL="local::test",
-                     SORO_STRICT_PARITY="1", SORO_METER_EVIDENCE="unrelated")
+        flags = dict(SORO_METER_CASE="governor_", SORO_METER_LOCAL="local::test", SORO_METER_EVIDENCE="unrelated")
         with TemporaryDirectory() as folder, patch("benchmark.ROOT", Path(folder)), \
-                patch.dict(os.environ, flags, GITHUB_OUTPUT=""), patch("benchmark.subprocess.run") as cargo:
+                patch.dict(os.environ, flags, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo:
+            cargo.return_value = subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")
             path = native_journal()
             env = cargo.call_args.kwargs["env"]
             self.assertEqual({k: env[k] for k in flags if k in env}, {"SORO_METER_EVIDENCE": str(path)})
@@ -61,9 +61,10 @@ class JournalIsolation(unittest.TestCase):
                         # before the first caller can open its journal.
                         second = invoke()
                         self.assertEqual(list(records(second)), [{"sequence": 0}])
-                    return subprocess.CompletedProcess(cmd, 0, "test example ... ok\n")
+                    test = "paired_invocations" if suite == "native" else "example"
+                    return subprocess.CompletedProcess(cmd, 0, f"test {test} ... ok\n")
 
-                with patch("benchmark.ROOT", root), patch("benchmark.subprocess.run", cargo), \
+                with patch("benchmark.ROOT", root), patch("suites.subprocess.run", cargo), \
                         patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
                     first = invoke()
                 with self.assertRaisesRegex(ValueError, "truncated line"):

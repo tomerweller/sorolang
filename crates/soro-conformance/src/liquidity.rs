@@ -208,12 +208,11 @@ fn compare_one(soro: &Program, sdk: &[u8], root: &Path, checks: &[Expr]) -> Comp
         },
     );
     approved.disposition = Disposition::ApprovedDifference;
-    approved.decision = Some(evidence::Decision::new(&raised[3]));
+    approved.control = Some(evidence::Control::new(&raised[3]));
     let (mut rows, mut regressions, mut gaps) =
-        compare_trace("aquarius_calculator", TEST, &a[..3], &b[..3], true);
+        compare_trace("aquarius_calculator", TEST, &a[..3], &b[..3]);
     rows.push(approved);
-    let (reads, bad, missing) =
-        compare_trace_at("aquarius_calculator", TEST, &a[4..], &b[4..], true, 4);
+    let (reads, bad, missing) = compare_trace_at("aquarius_calculator", TEST, &a[4..], &b[4..], 4);
     rows.extend(reads);
     regressions.extend(bad);
     gaps.extend(missing);

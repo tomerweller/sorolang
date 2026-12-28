@@ -219,7 +219,7 @@ class Observation:
 
 
 @dataclass
-class Decision:
+class Control:
     method: str
     implementation: str
     observation: Observation
@@ -473,12 +473,7 @@ UPGRADES = upgrade_traces()
 
 
 def check_upgrade(calls, destination):
-    # Native CPU traces stop at the shared fixture pinned by check_artifacts.
-    # Strict traces use the normalized Soro role after checking both binaries.
     first = next(c for c in calls if c.method == "upgrade")
-    if destination is None:
-        destination = first.soro.upgrade
-        require(destination is not None, f"missing native upgrade {first.identity}")
     steps = UPGRADES[first.scenario]
     for call in calls:
         obs = call.soro
@@ -492,6 +487,11 @@ def check_upgrade(calls, destination):
             require(all(destination in dict(s.code) for s in (obs.before, obs.after)), f"missing upgrade code {label}")
         require(obs.expected == obs.outcome == encoded(step.result), f"wrong migration result {label}")
         require(obs.events == ([encoded(step.event)] if step.event else []), f"wrong upgrade events {label}")
+    fixed = first.control
+    require(fixed.implementation == first.implementations[1] and fixed.method == "upgrade"
+            and fixed.observation == first.soro and fixed.recording_nonce is None,
+            f"wrong fixed upgrade target or effects: {first.identity}")
+    fixed.observation.check(first.identity, fixed.costs, STOCK)
 
 
 def instance(ttl, *fields, target=TARGET, code="00" * 32):
@@ -560,7 +560,7 @@ def liquidity_effects():
 
 
 def check_deposit(call):
-    a, b, d = call.soro, call.sdk, call.decision
+    a, b, d = call.soro, call.sdk, call.control
     # The exhausted SDK leaves exactly the same temporary recording nonce
     # as the successful transfer. It is reported separately from contract data.
     require(b.exceeded[0] and d.recording_nonce == SECOND_DEPOSIT_NONCE,
@@ -574,7 +574,7 @@ def check_deposit(call):
 
 
 def check_liquidity(call):
-    a, b, d = call.soro, call.sdk, call.decision
+    a, b, d = call.soro, call.sdk, call.control
     require(not b.exceeded[0], "wrong calculator budget")
     raised = [400_000_000, STOCK[1]]
     d.observation.check(call.identity, d.costs, raised)
@@ -607,7 +607,7 @@ def check_decision(key, trace):
         require((call.costs.soro, call.costs.sdk) == REVIEWED_COSTS[key][i],
                 f"wrong approved costs: {call.identity}")
     call = trace[key[2]]
-    require(call.decision.costs == DIAGNOSTIC_COSTS[key], f"wrong diagnostic costs: {key}")
+    require(call.control.costs == DIAGNOSTIC_COSTS[key], f"wrong diagnostic costs: {key}")
     if key == DEPOSIT:
         check_deposit(call)
     else:

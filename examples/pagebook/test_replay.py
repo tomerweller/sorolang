@@ -139,13 +139,13 @@ class LocalObservations(unittest.TestCase):
                         costs=costs(), probe=None, child=None, disposition="EXACT",
                         **observations())
             rows = [
-                dict(kind="inventory", host="30.0.1", profile="reference", strict=True, filter="", local=None, modules=[module]),
+                dict(kind="inventory", host="30.0.1", profile="reference", filter="", local=None, modules=[module]),
                 dict(call, ordinal=0, method="__constructor", deployment=True),
                 dict(call, ordinal=1, method="create_market", deployment=False),
                 *(dict(call, ordinal=i, method="place", deployment=False) for i in range(2, 5)),
                 dict(kind="summary", calls=5, constructors=1, approved=0, regressions=0),
             ]
-            write(path, [dict(row, version=2, sequence=i) for i, row in enumerate(rows)])
+            write(path, [dict(row, version=3, sequence=i) for i, row in enumerate(rows)])
             return local_run(path, root, SORO)
 
         self.assertEqual(check(SORO, sdk).summary.calls, 5)

@@ -4,7 +4,6 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import subprocess
 import tempfile
 
 from measurements import RESOURCE_FIELDS
@@ -35,10 +34,8 @@ def benchmark(suite, tests, *args, **env):
 
 def native_journal():
     path = journal_path("native", "native-costs.jsonl")
-    subprocess.run(
-        ["cargo", "test", "--locked", "-p", "soro-conformance", "--lib", "paired_invocations", "--",
-         "--exact", "--ignored", "--nocapture", "--test-threads=1"],
-        env=meter_env(path), check=True)
+    run_tests(["paired_invocations"], "-p", "soro-conformance", "--lib", "--", "--exact", "--ignored",
+              "--show-output", "paired_invocations", env=meter_env(path))
     return path
 
 

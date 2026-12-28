@@ -48,9 +48,11 @@ def reduction(rows):
 
 def native_calls():
     """Check every call, retaining the least favorable ratio per entry point."""
-    run, = read_runs(native_journal(), NATIVE, "", strict=False, native_artifacts=artifacts)
+    run, = read_runs(native_journal(), NATIVE, "", native_artifacts=artifacts)
     calls, worst = {}, {}
     for call in run.calls:
+        if call.deployment:
+            continue
         pair = [call.costs.soro[0], call.costs.sdk[0]]
         key = f"{call.case} · {call.method}"
         label = f'{key} "{call.scenario}" #{call.ordinal}'
@@ -83,13 +85,13 @@ for key in REPOS:
                  sizes.pop(case))
     if sizes:
         raise SystemExit(f"Unexpected sizes: {list(sizes)}")
-blend()
 for case in STELLAR_MODULES:
     if stellar["artifacts"][Path(case).name] != artifacts[case]:
         raise SystemExit(f"{case}: benchmark and replay artifacts differ")
+native, worst = native_calls()
+blend()
 if len(cpu) != 203:
     raise SystemExit("Incomplete host measurements")
-native, worst = native_calls()
 modules = {case: row["full"] for case, row in artifacts.items()}
 core = {case: row["core"] for case, row in artifacts.items()}
 metrics = {"modules": modules, "lines": counts, "cpu": cpu | operations | native}

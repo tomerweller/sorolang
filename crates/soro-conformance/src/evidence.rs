@@ -111,21 +111,21 @@ impl Observation {
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub(super) struct Decision {
+pub(super) struct Control {
     method: String,
     implementation: String,
-    observation: Observation,
-    costs: [i64; 16],
+    pub observation: Observation,
+    pub costs: [i64; 16],
     pub recording_nonce: Option<(String, String, Option<u32>)>,
 }
 
-impl Decision {
-    pub fn new(diagnostic: &Call) -> Self {
+impl Control {
+    pub fn new(call: &Call) -> Self {
         Self {
-            method: diagnostic.name.clone(),
-            implementation: diagnostic.implementation.as_ref().unwrap().to_string(),
-            observation: Observation::new(diagnostic),
-            costs: measured(diagnostic.resources.as_ref().unwrap()),
+            method: call.name.clone(),
+            implementation: call.implementation.as_ref().unwrap().to_string(),
+            observation: Observation::new(call),
+            costs: measured(call.resources.as_ref().unwrap()),
             recording_nonce: None,
         }
     }
@@ -155,12 +155,8 @@ pub(super) struct Costs {
 }
 
 impl Costs {
-    pub fn higher(&self, strict: bool) -> bool {
-        self.soro
-            .iter()
-            .zip(self.sdk)
-            .take(if strict { 16 } else { 1 })
-            .any(|(&v, limit)| v > limit)
+    pub fn higher(&self) -> bool {
+        self.soro.iter().zip(self.sdk).any(|(&v, limit)| v > limit)
     }
 }
 
@@ -226,7 +222,6 @@ pub(super) enum Disposition {
     Exact,
     ApprovedDifference,
     Mismatch,
-    CpuOnly,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -239,7 +234,8 @@ pub(super) struct Row {
     pub implementations: [String; 2],
     pub soro: Observation,
     pub sdk: Observation,
-    pub decision: Option<Decision>,
+    // Separate observation for a budget decision or a fixed upgrade target.
+    pub control: Option<Control>,
     pub costs: Costs,
     // For __check_auth the envelope overlaps the callback; gate both.
     pub probe: Option<Costs>,
@@ -265,7 +261,7 @@ impl Row {
             ],
             soro: Observation::new(x),
             sdk: Observation::new(y),
-            decision: None,
+            control: None,
             costs,
             probe: None,
             child: None,
@@ -319,7 +315,6 @@ pub(super) enum Record<'a> {
     Inventory {
         host: &'static str,
         profile: &'a str,
-        strict: bool,
         filter: &'a str,
         local: Option<&'a str>,
         modules: &'a [Module],
@@ -349,7 +344,7 @@ pub(super) struct Journal {
 impl Journal {
     pub fn open() -> Self {
         let file = std::env::var_os("SORO_METER_EVIDENCE")
-            .map(|path| BufWriter::new(std::fs::File::create(repo_path(path)).unwrap()));
+            .map(|path| BufWriter::new(std::fs::File::create_new(repo_path(path)).unwrap()));
         Self { file, sequence: 0 }
     }
 
@@ -369,7 +364,7 @@ impl Journal {
             serde_json::to_writer(
                 &mut *file,
                 &Line {
-                    version: 2,
+                    version: 3,
                     sequence: self.sequence,
                     record,
                 },
@@ -433,14 +428,14 @@ fn call_schema_keeps_names_and_counters_separate() {
         implementations: ["a".repeat(64), "b".repeat(64)],
         soro: seen.clone(),
         sdk: seen.clone(),
-        decision: None,
+        control: None,
         costs: Costs { soro, sdk },
         probe: None,
         child: None,
         disposition: Disposition::Exact,
     };
     let encoded = serde_json::to_string(&Line {
-        version: 2,
+        version: 3,
         sequence: 2,
         record: Record::Call(&row),
     })
@@ -449,10 +444,10 @@ fn call_schema_keeps_names_and_counters_separate() {
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&encoded).unwrap(),
         serde_json::json!({
-            "version": 2, "sequence": 2, "kind": "call", "case": "example",
+            "version": 3, "sequence": 2, "kind": "call", "case": "example",
             "scenario": row.scenario, "ordinal": 1, "deployment": false,
             "method": "__constructor", "implementations": row.implementations,
-            "soro": seen, "sdk": seen, "decision": null,
+            "soro": seen, "sdk": seen, "control": null,
             "costs": {"soro": soro, "sdk": sdk},
             "probe": null, "child": null, "disposition": "EXACT",
         })

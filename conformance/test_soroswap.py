@@ -36,7 +36,7 @@ class SoroswapCosts(unittest.TestCase):
                                      revision=revision("amm", case),
                                      soro=roots[case], sdk=hashes[i], full=[10, 12], core=[8, 9],
                                      companion=None)
-            rows.append(dict(kind="inventory", host="30.0.1", profile=profile, strict=True, filter="soroswap_",
+            rows.append(dict(kind="inventory", host="30.0.1", profile=profile, filter="soroswap_",
                              local=None, modules=list(modules.values())))
             traces = {}
             for key, vector in ceilings.items():
@@ -71,7 +71,7 @@ class SoroswapCosts(unittest.TestCase):
             path, trade = Path(tmp) / "costs", Path(tmp) / "trades"
 
             def validate():
-                path.write_text("".join(json.dumps(dict(version=2, sequence=j, **row)) + "\n"
+                path.write_text("".join(json.dumps(dict(version=3, sequence=j, **row)) + "\n"
                                         for j, row in enumerate(rows)))
                 trade.write_text("".join(json.dumps(row) + "\n" for row in trades))
                 return check(path, trade)

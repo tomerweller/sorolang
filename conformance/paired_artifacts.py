@@ -1,4 +1,4 @@
-"""Independent WASM identities for the paired meter, including strict companions."""
+"""Independent WASM identities for the paired meter and its companion contracts."""
 from functools import cache
 from hashlib import sha256
 import json
@@ -61,7 +61,7 @@ def sdk_hashes(directory, project):
     return unique((case, hashes) for case, *hashes in rows(directory / f"{project}-sdk30.txt"))
 
 
-def check_artifacts(inventory, root, native_artifacts, fixtures):
+def check_artifacts(inventory, root, native_artifacts):
     directory = root / "conformance"
     profile = PROFILES.index(inventory.profile)
 
@@ -81,12 +81,6 @@ def check_artifacts(inventory, root, native_artifacts, fixtures):
         return unique(rows(directory / f"{suite}-upstream.txt"))
 
     soro = cache(soro_hashes)
-    # CPU-only runs install the same Soro fixture on both hosts. These
-    # dependencies have artifact pins but no module in the run inventory.
-    for case, destination in fixtures:
-        pair = native().get(case, {}).get("sha256")
-        if not pair or pair[0] != [destination]:
-            raise ValueError(f"wrong native upgrade fixture hash: {case}")
     roles = [(m, role) for m in inventory.modules for role in (m, m.companion) if role is not None]
     for module, role in roles:
         case = role.case

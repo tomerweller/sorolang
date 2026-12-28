@@ -1,4 +1,4 @@
-//! Strict upgrade tests must change implementations on *both* hosts. Only
+//! Upgrade tests must change implementations on *both* hosts. Only
 //! executable hashes in typed upgrade positions are paired; arbitrary bytes,
 //! including storage, event data and return values, remain exact comparisons.
 use super::*;
@@ -39,12 +39,13 @@ impl Upgrade {
         self.dependency.companion()
     }
 
-    pub fn run(
+    pub fn compare(
         &self,
         root: &Path,
+        name: &str,
         checks: &[Expr],
         primary: &Implementations,
-    ) -> Result<(Vec<Call>, Vec<Call>)> {
+    ) -> Result<Comparison> {
         let case = &primary.case;
         let (start, end) = if self.initial_path.is_some() {
             (&self.dependency, primary)
@@ -53,11 +54,11 @@ impl Upgrade {
         };
         let destination = end.hash(Side::Soro);
         assert_ne!(destination, end.hash(Side::Sdk));
-        let run = |side| -> Result<Vec<Call>> {
+        let run = |side, target| -> Result<Vec<Call>> {
             let mut t = Test::new(start.bytes(side), &primary.soro.schema, root)?;
             t.paired_meter = true;
             t.paired_deployment = self.initial_path;
-            t.paired_upgrade = Some((self.target_path, end.bytes(side)));
+            t.paired_upgrade = Some((self.target_path, end.bytes(target)));
             for check in checks {
                 t.step(check)?;
             }
@@ -65,17 +66,48 @@ impl Upgrade {
             check_chain(
                 &mut t.calls,
                 start.hash(side).clone(),
-                end.hash(side),
+                end.hash(target),
                 destination,
             )?;
             Ok(t.calls)
         };
-        let a = run(Side::Soro).map_err(|e| format!("Soro {case}: {e}"))?;
-        let b = run(Side::Sdk).map_err(|e| format!("SDK {case}: {e}"))?;
+        use Side::{Sdk, Soro, Upstream};
+        let a = run(Soro, Soro)?;
+        let b = run(Sdk, Sdk)?;
         if start.sdk != start.upstream || end.sdk != end.upstream {
-            check_rebuild(case, "upgrade", &run(Side::Upstream)?, &b);
+            check_rebuild(case, "upgrade", &run(Upstream, Upstream)?, &b);
         }
-        Ok((a, b))
+        let (mut rows, mut regressions, gaps) = compare_trace(case, name, &a, &b);
+
+        // Isolate the cost of the old implementation by also giving both
+        // hosts the very same destination bytes. After installation the two
+        // hosts run identical code, so only the first upgrade is a new pair.
+        let fixed = run(Sdk, Soro)?;
+        if start.sdk != start.upstream {
+            check_rebuild(case, "fixed target", &run(Upstream, Soro)?, &fixed);
+        }
+        check_rebuild(case, "fixed target", &a, &fixed);
+        let i = a.iter().position(|call| call.upgrade.is_some()).unwrap();
+        for row in rows.iter_mut().take_while(|row| row.ordinal <= i) {
+            let call = &fixed[row.ordinal];
+            assert_eq!(call.implementation, b[row.ordinal].implementation);
+            let control = evidence::Control::new(call);
+            assert_eq!(control.observation, row.soro);
+            if row.ordinal < i {
+                assert_eq!(control.costs, row.costs.sdk);
+                continue;
+            }
+            let costs = Costs {
+                soro: row.costs.soro,
+                sdk: control.costs,
+            };
+            if costs.higher() {
+                row.disposition = Disposition::Mismatch;
+                regressions.push(format!("{case} {name} #{i} fixed target {costs:?}"));
+            }
+            row.control = Some(control);
+        }
+        Ok((rows, regressions, gaps))
     }
 }
 

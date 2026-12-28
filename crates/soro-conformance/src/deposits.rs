@@ -73,7 +73,7 @@ fn compare_one(soro: &Program, sdk: &[u8], root: &Path, checks: &[Expr]) -> Comp
     let names = |t: &Test| t.calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&a), ["__constructor", METHOD]);
     assert_eq!(names(&a), names(&b));
-    let mut rows = compare_trace("privacy-pools/contract", TEST, &a.calls, &b.calls, true);
+    let mut rows = compare_trace("privacy-pools/contract", TEST, &a.calls, &b.calls);
 
     for step in &checks[second..] {
         a.step(step).unwrap();
@@ -168,7 +168,7 @@ fn compare_one(soro: &Program, sdk: &[u8], root: &Path, checks: &[Expr]) -> Comp
     assert_eq!(x.inputs, inputs);
     b.verify_mocks().unwrap();
     let mut after = snapshot(&h, &id, hash.as_ref(), None).unwrap();
-    let mut decision = evidence::Decision::new(root);
+    let mut decision = evidence::Control::new(root);
     after.storage.retain(|key, (value, ttl)| {
         let new = !before.storage.contains_key(key)
             && matches!(key, LedgerKey::ContractData(d)
@@ -237,7 +237,7 @@ fn compare_one(soro: &Program, sdk: &[u8], root: &Path, checks: &[Expr]) -> Comp
         },
     );
     approved.disposition = Disposition::ApprovedDifference;
-    approved.decision = Some(decision);
+    approved.control = Some(decision);
     rows.0.push(approved);
     rows
 }

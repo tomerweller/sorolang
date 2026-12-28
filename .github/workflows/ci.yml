@@ -591,12 +591,13 @@ jobs:
         with:
           path: *test-paths
           key: cargo-bench-1.95.0-${{ runner.environment }}-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-      - name: Check matched contract sizes, source lines and metered calls
+      - name: Build Blend references
+        if: ${{ !cancelled() }}
+        run: python3 conformance/blend.py
+      - name: Check matched sizes, source lines, deployments and metered calls
         id: measurements
         if: ${{ !cancelled() }}
-        run: |
-          python3 conformance/blend.py
-          python3 conformance/status.py --run "$GITHUB_RUN_ID"
+        run: python3 conformance/status.py --run "$GITHUB_RUN_ID"
       - uses: *upload
         if: always() && steps.measurements.outputs.blend != ''
         with:
@@ -615,48 +616,6 @@ jobs:
       - name: Compare production dependency graphs and swap deployments
         if: ${{ !cancelled() }}
         run: python3 conformance/suites.py graphs
-      - name: Compare all OpenZeppelin operations and constructors
-        if: ${{ !cancelled() }}
-        env:
-          SORO_STRICT_PARITY: "1"
-          SORO_METER_CASE: examples/
-          SORO_METER_EVIDENCE: target/oz-paired.jsonl
-          RUST_TEST_THREADS: "1"
-        shell: bash
-        run: |
-          cargo test --locked -j2 -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture --test-threads=1
-          python3 conformance/paired.py oz target/oz-paired.jsonl
-      - uses: *upload
-        if: ${{ !cancelled() && hashFiles('target/oz-paired.jsonl') != '' }}
-        with:
-          name: oz-paired-costs
-          path: target/oz-paired.jsonl
-      - name: Compare Stellar modular account callbacks and their enclosing calls
-        if: ${{ !cancelled() }}
-        env:
-          SORO_STRICT_PARITY: "1"
-          SORO_METER_CASE: modular_account
-          SORO_METER_EVIDENCE: target/modular-account.jsonl
-        run: |
-          cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture
-          python3 conformance/paired.py modular-account "$SORO_METER_EVIDENCE"
-      - name: Compare Stellar upgrades on both contract versions
-        if: ${{ !cancelled() }}
-        env:
-          SORO_STRICT_PARITY: "1"
-          SORO_METER_CASE: upgradeable_contract/old_contract
-          SORO_METER_EVIDENCE: target/stellar-upgrade.jsonl
-        run: |
-          cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture
-          python3 conformance/paired.py stellar-upgrade "$SORO_METER_EVIDENCE"
-      - uses: *upload
-        if: ${{ !cancelled() }}
-        with:
-          name: stellar-paired-costs
-          path: |
-            target/modular-account.jsonl
-            target/stellar-upgrade.jsonl
-          if-no-files-found: error
       - name: Check benchmark snapshots
         if: ${{ !cancelled() }}
         run: python3 conformance/check_snapshots.py matched
@@ -675,7 +634,6 @@ jobs:
       - name: Compare allocation growth and overflow costs
         if: ${{ !cancelled() }}
         env:
-          SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: alloc
         run: |
           SORO_METER_EVIDENCE=target/alloc-boundaries.jsonl SORO_METER_LOCAL=local::allocation_boundaries cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
@@ -683,7 +641,6 @@ jobs:
       - name: Compare large first deposits against the Stellar liquidity pool
         if: ${{ !cancelled() }}
         env:
-          SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: liquidity_pool
         run: |
           SORO_METER_EVIDENCE=target/liquidity-billion.jsonl SORO_METER_LOCAL=local::balanced_1000000000 cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
@@ -692,7 +649,6 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: privacy-pools/contract
         run: |
           SORO_METER_EVIDENCE=target/deposits-order.jsonl SORO_METER_LOCAL='local::a commitment equal to the field order' cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture

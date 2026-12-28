@@ -19,7 +19,7 @@ def observation(*, args=vec(), outcome=VOID, success=True):
 
 
 def observations():
-    return dict(soro=observation(), sdk=observation(), decision=None)
+    return dict(soro=observation(), sdk=observation(), control=None)
 
 
 def linker(costs):

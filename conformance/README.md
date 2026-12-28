@@ -10,6 +10,7 @@ python3 conformance/report.py
 python3 conformance/blend.py
 run=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
 python3 conformance/replay.py --run "$run"
+python3 conformance/votes.py
 python3 conformance/status.py --run "$run"
 ```
 
@@ -97,9 +98,10 @@ The comparison page displays both files. The timed and measured `atomic_swap`
 entry is `examples/soroban-examples/atomic_swap/sdk_swap.soro`. OpenZeppelin contracts use
 [source extensions](../packages/openzeppelin/) for shared implementations.
 
-**CPU:** Each invocation, including expected failures, counts once.
-Repeated spending-history calls therefore have a
-large influence on the median. The result applies to these inputs.
+**CPU:** Each method invocation, including expected failures, counts once.
+The median covers 3,859 native calls, 203 Blend calls and 20 Stellar
+benchmark operations. Repeated spending-history calls have a large
+influence on the median. The result applies to these inputs.
 
 `report.py` and `status.py` run the Stellar and Blend tests with
 `SORO_BENCHMARK_EVIDENCE` set to `stellar-benchmark.jsonl` and
@@ -147,38 +149,39 @@ hash; upgrade destinations are checked separately. A failed call must leave
 contract data and code TTLs unchanged on each host. Code snapshots compare
 hashes and live-until ledgers, normalizing only the original program hash;
 upload is setup before the constructor snapshot. Diagnostic logs are outside
-the snapshot. Default CPU comparisons exclude constructors and identical
-fixture binaries. Test-only profiles are excluded from the paired run.
-Dependencies and mocks are held fixed. Optimized Rust omits debug logging,
-so the paired run skips the log assertion. The token's test-only accessor
+the snapshot. Each deployment and method must pass all 16 resource checks.
+Only methods enter the CPU median. Test-only profiles are excluded from
+the paired run. Dependencies and mocks stay fixed except for the paired
+roles described below. Optimized Rust omits debug logging, so the paired
+run skips the log assertion. The token's test-only accessor
 is absent from both production artifacts. The Arkworks fixture lifts
 resource limits for both sides, as the Rust contract exceeds them.
 
 The [site data](status.json) retains each entry point's highest Soro/Rust CPU
-ratio. To see individual calls after replay, run:
+ratio. To see individual calls after replay and `votes.py`, run:
 
 ```sh
 dir=$(mktemp -d target/native.XXXXXXXX)
 SORO_METER_EVIDENCE="$dir/native-costs.jsonl" \
-  cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored &&
+  cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
   python3 conformance/paired.py native "$dir/native-costs.jsonl" --details
 ```
 
 `SORO_METER_EVIDENCE` selects a fresh output file per test command. The
-[paired meter](../crates/soro-conformance/src/evidence.rs) writes version 2 JSONL
+[paired meter](../crates/soro-conformance/src/evidence.rs) writes version 3 JSONL
 in suite and scenario order, independent of worker scheduling. Each line
 has a `version`, zero-based `sequence` and `kind`:
 
-- `inventory` identifies the host version, reference profile, strict mode,
+- `inventory` identifies the host version, reference profile,
   filters and ordered modules. It records the upstream revision, both
   module protocols and SHA-256 hashes, companion
   implementations, AMM and protocol sizes and any isolated linker probes.
 - `call` identifies the case, scenario, ordinal, deployment flag, method
   and both active implementations. It includes both host observations,
   `costs.soro`, `costs.sdk`,
-  any callback envelope or factory child, and the disposition. `CPU_ONLY`
-  identifies the default comparison. Strict comparisons count `EXACT` and
-  `APPROVED_DIFFERENCE` separately. The latter retain their real ordinals.
+  any callback envelope, factory child or control invocation, and the
+  disposition. The report counts `EXACT` and `APPROVED_DIFFERENCE`
+  separately. Both retain their original ordinals.
 - `summary` closes each profile after the Rust checks. A failed run may
   leave a partial journal. If a scenario panics, the writer still flushes
   completed scenarios in inventory order and the profile has no summary.
@@ -192,7 +195,7 @@ the same scenario. Each `storage` item is either a `[key, value, TTL]` triple
 with base64 XDR key and value, or a zero-based index into earlier triples.
 `code` lists the code identities and TTLs. Only inline definitions advance
 their respective indices. Both tables restart for each scenario and profile.
-Linker probes and decision observations are self-contained.
+Linker probes and control observations are self-contained.
 
 The reader resolves references before checking the observations. It compares
 the two sides and verifies each failed call against its own pre-state. A
@@ -205,12 +208,13 @@ the ordered scenario list against the contract and companion declarations
 in the selected inventory. Each scenario must also match the
 [ordered call inventory](paired-calls.txt), including repeated calls,
 deployments after resets, and the position of the factory child. The native
-CPU report requires 3,652 calls across 528 scenarios and 395 entry points.
-It excludes deployment-only scenarios and shared fixtures, including
-the Votes facade and the v1-to-v2 upgrade; strict runs require these traces.
+comparison requires 674 deployments and 3,859 calls across 573 scenarios
+and 415 method entry points. This includes deployment-only scenarios,
+the separate Votes facade, modular account callbacks and both versions
+in upgrade scenarios.
 `status.py` checks the native hashes against the rebuilt replay artifacts.
 The [artifact checker](paired_artifacts.py) uses [published hashes](status.json)
-for standalone native, strict and supplemental Stellar and OpenZeppelin runs.
+for standalone and supplemental Stellar and OpenZeppelin runs.
 For every measured pair, Rust reads `contractenvmetav0` and requires protocol
 30 on both sides. The ledger uses host 30.0.1. When the pinned Rust source
 targets an older protocol, the builder also retains its original release in
@@ -220,7 +224,7 @@ as `sdk`. They coincide for contracts already built with SDK 30.
 
 The paired runner replays the same scenarios on the original release and
 the rebuild, including failures, upgrades, authorization, events, storage
-and expiry. A behavioral mismatch fails the comparison. Strict checks
+and expiry. A behavioral mismatch fails the comparison. The checks
 compare the complete published spec and raw exports against the original
 release. They check the SDK 30 build's callable exports separately:
 SDK 30 can remove storage-only types and add event declarations.
@@ -248,7 +252,7 @@ leaves no visible change, including reads and rolled-back writes.
 and the Votes facade. The Soroswap router trade uses the production pair,
 pinned in [its checker](check_soroswap.py).
 Verify changes to these hashes against the production sources.
-Strict upgrade scenarios must use the expected implementation
+Upgrade scenarios must use the expected implementation
 on each side of the upgrade, and every modular account trace must include
 its callback and the surrounding probe costs.
 The reader checks the first installation and subsequent code entries.
@@ -308,7 +312,7 @@ both rejections. The successful callback must pay for the delegate's
 The [observation checker](paired_observations.py) independently constructs
 the arguments, mock responses, ledger settings, authorizations, initial and
 final states and outcomes for every call in the two
-[approved scenarios](PARITY.md). Their `decision` also retains a separate
+[approved scenarios](PARITY.md). Their `control` also retains a separate
 observation and cost vector for the Soro root read or the Rust run with
 400 million CPU. All 16 counters for each side and diagnostic must match
 the reviewed measurements. Diagnostics do not count as paired calls. The
@@ -317,16 +321,13 @@ journal records it separately and checks it against the successful side
 while requiring rollback of all contract data and code.
 
 The call inventory uses the earlier approved version 1 journals from the
-paired meter work at `b5934b17`. Strict and native runs share one sequence
-per case and scenario. Each tab-separated row lists both names and the
-operations starting at ordinal zero. `@` means deployment of `__constructor`,
+paired meter work at `b5934b17`. Each tab-separated row lists the case,
+scenario and operations starting at ordinal zero. `@` means deployment of `__constructor`,
 `+create_pair` requires child evidence, and `a,b*4` repeats `a b` four times.
-Native comparisons skip deployments and calls after the first upgrade in
-the pinned upgrade scenarios, preserving the original ordinals.
 For upgrades, modular account callbacks and the two budget decisions,
 the reader first checks the full inventory row against `REQUIRED_TRACES`
 in [paired.py](paired.py). Changing both the inventory and the journal
-cannot remove a rejection, setup call or recovery read. Strict comparisons
+cannot remove a rejection, setup call or recovery read. Upgrade comparisons
 require the second pair of implementations after the first upgrade.
 The reader checks approved differences separately by case, scenario,
 ordinal, method and SDK hash. The [decision checks](PARITY.md) enforce
@@ -344,20 +345,26 @@ approved run. Include the reason and reference revision in the review.
 Run `python3 -m unittest discover -s conformance -p test_paired.py` and the
 affected comparisons. Never regenerate pins from the journal under test.
 
-Before running strict OpenZeppelin comparisons, build the separate Votes
+Before running OpenZeppelin comparisons, build the separate Votes
 package reference with `python3 conformance/votes.py`. The package tests call
 governance helpers that the production voting token does not expose. The
 [test facade](votes.rs) forwards them to the pinned `stellar-governance`
 crate, using the upstream workspace's locked dependencies and release profile.
 Keep the token and package artifacts separate when interpreting results.
 The helper digest in `votes.sha256` was built with Rust 1.95.0 and Stellar
-CLI 30.0.1. Strict upgrade comparisons also load the pinned dependency WASM
+CLI 30.0.1. Upgrade comparisons also load the pinned dependency WASM
 for each version (including the protocol-26 token). They check the active
 implementation and the actual destination on each host before pairing the
 upgrade argument, matching authorization and code-expiry key. All other
 bytes and live-until ledgers must compare exactly.
 
-For `modular_account`, the strict `probe` field measures the entire call to the
+Each first upgrade also records a `control`: the SDK contract installing the
+same Soro binary as its counterpart. This isolates the cost of the original
+implementation. The entire observation must match Soro, including the
+physical argument, and Soro must stay within both SDK cost vectors. Only
+the pair that installs distinct binaries contributes to the median.
+
+For `modular_account`, the `probe` field measures the entire call to the
 shared `Probe.protected` fixture, including delegated authorization.
 The `__check_auth` costs measure the selected account callback inside it.
 Both costs are gated independently; they overlap and must not be added.
@@ -365,16 +372,16 @@ The host's detailed invocation tree must show exactly one direct callback
 at the account address. The approving delegate's `contexts` getter is an
 assertion helper, not an account operation.
 
-CI retains two strict protocol 30 journals in `stellar-paired-costs`,
-including partial output on failure. To reproduce them after Stellar replay:
+CI retains these observations in `native-costs`, including partial output
+on failure. To reproduce just the account and upgrade cases after Stellar replay:
 
 ```sh
 dir=$(mktemp -d target/stellar.XXXXXXXX)
-SORO_STRICT_PARITY=1 SORO_METER_CASE=modular_account \
+SORO_METER_CASE=modular_account \
   SORO_METER_EVIDENCE="$dir/modular-account.jsonl" \
   cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
   python3 conformance/paired.py modular-account "$dir/modular-account.jsonl" --details
-SORO_STRICT_PARITY=1 SORO_METER_CASE=upgradeable_contract/old_contract \
+SORO_METER_CASE=upgradeable_contract/old_contract \
   SORO_METER_EVIDENCE="$dir/stellar-upgrade.jsonl" \
   cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
   python3 conformance/paired.py stellar-upgrade "$dir/stellar-upgrade.jsonl" --details
@@ -431,15 +438,13 @@ no independent implementation comparison.
 
 For an additional local production test, set `SORO_METER_LOCAL` to the full
 `local::` test label and `SORO_METER_CASE` to the exact inventory case on
-the strict `paired_invocations` command. This runs the imported tests too.
+the `paired_invocations` command. This runs the imported tests too.
 CI retains the allocation, liquidity pool and privacy pool journals in
 `deposits-costs`. Use `python3 conformance/paired.py supplemental target`
 to check the six boundary runs and `python3 conformance/paired.py deposits
 target/deposits.jsonl` for the approved later deposit.
 
-AMM and protocol comparisons always enforce strict parity. For Stellar
-and OpenZeppelin, set `SORO_STRICT_PARITY=1` on `paired_invocations`.
-Strict mode compiles Soro for protocol 30, compares raw WASM
+The paired meter compiles Soro for protocol 30, compares raw WASM
 function signatures and full contract specs, probes
 pinned matching SDK linker markers on isolated hosts for identical failure,
 unchanged state and cost parity, then reports per-call costs even if metadata
@@ -448,15 +453,14 @@ differs. Default-target deployments run through the host's
 creation and constructor execution for both pre-22 and post-22 modules.
 Custom-ID deployments (`target` or `init_at`) measure constructor
 execution via `call_constructor_for_stored_contract_unsafe`, so pre-protocol-22
-custom-ID deployments remain fail-closed without a meter. Strict mode fails on
+custom-ID deployments remain fail-closed without a meter. The comparison fails on
 protocol gaps, missing meters, shared implementations (including deployments),
-metadata gaps or any higher cost. The historical CPU tables
-use the default mode. Passing those tables does not establish strict parity.
+metadata gaps or any higher cost.
 See [parity decisions and evidence](PARITY.md) for the distinction between
 exact matches and specifically approved outcomes.
 
 Some SDK builds export a `_` function absent from the published spec.
-Strict mode requires a pinned build, matching local no-op bodies and
+The meter requires a pinned build, matching local no-op bodies and
 isolated probes on both hosts. An unmatched export fails the comparison.
 
 The host tracks recording and diagnostic work in a separate shadow budget.
@@ -512,7 +516,7 @@ artifacts, 100 generated WASM batches and the primitives module, plus the
 three Blend releases.
 
 **Every `UNRESOLVED` difference fails CI.** Both metadata commands require
-zero discrepancies, regardless of `SORO_STRICT_PARITY`. The historical
+zero discrepancies. The historical
 [Stellar](stellar-metadata.txt) and [Blend](blend-metadata.txt) diagnostic
 snapshots record the complete differing entries, raw export signatures,
 source paths, protocols and SDK SHA-256 digests at `fc7cdfb`. The tests
@@ -914,7 +918,7 @@ python3 conformance/replay.py oz
 python3 conformance/oz_selector_checks.py
 python3 conformance/oz_gate.py
 python3 conformance/votes.py
-SORO_STRICT_PARITY=1 SORO_METER_CASE=examples/ SORO_METER_EVIDENCE=target/oz-paired.jsonl RUST_TEST_THREADS=1 \
+SORO_METER_CASE=examples/ SORO_METER_EVIDENCE=target/oz-paired.jsonl RUST_TEST_THREADS=1 \
   cargo test --locked -j2 -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture --test-threads=1
 python3 conformance/paired.py oz target/oz-paired.jsonl
 ```

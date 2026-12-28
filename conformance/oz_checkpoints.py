@@ -170,7 +170,7 @@ def main():
             subprocess.run(
                 [runner, "paired_invocations", "--ignored", "--nocapture", "--test-threads=1"],
                 cwd=work, check=True,
-                env=dict(os.environ, SORO_STRICT_PARITY="1", SORO_METER_CASE=CASE,
+                env=dict(os.environ, SORO_METER_CASE=CASE,
                          SORO_METER_LOCAL=label, RUST_TEST_THREADS="1", SORO_METER_EVIDENCE=str(path)))
             check_inventory(path, label, methods, work)
 
