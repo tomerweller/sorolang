@@ -131,7 +131,7 @@ class LocalObservations(unittest.TestCase):
         self.enterContext(patch("compare.RUST_SHA256", upstream))
         self.enterContext(patch("compare.SDK30_SHA256", sdk))
         self.enterContext(patch("paired.observation_pins", return_value={
-            "pagebook": "5816f706ab8367880af7a45332c7173713ffe98c481c42a164dc919eb62b7344"
+            "pagebook": "d2c090b18cb3d0c5c21640e8cfa44e17ca2fd591f56dc0b53244009b4a99d473"
         }))
 
         def check(soro, sdk, upstream=upstream):

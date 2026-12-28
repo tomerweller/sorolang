@@ -212,14 +212,18 @@ settings, assertions, results, authorization, ordered events and both
 snapshots. For each invocation in order, hash the UTF-8 encoding of
 `[case, scenario, ordinal, method, deployment, sdk]` with SHA-256, using
 compact JSON with sorted object keys, expanded snapshot references and a
-newline after every record. Costs are checked separately per invocation.
+newline after every record. For modules with a linker probe, start with
+`[case, "_", linker.sdk]`. Costs are checked separately per invocation.
 
-The initial digests come from SDK runs at `a8069a20`. Six Soro fixtures
-changed executable hashes: the atomic swap, multisig account and factory,
-Aquarius pool, Governor voting token and Reflector Beam. Their new hashes
-are included wherever the SDK uses those fixtures. Review the expanded
-observations against the earlier run and the test source before changing
-a pin. Report generation leaves these digests untouched.
+The initial digests come from SDK runs at `a8069a20`. Those journals omitted
+TTL limits, so we used the host 30.0.1 defaults `[4096, 16, 6312000]` and
+the explicit `[500, 100, 15000]` in the Stellar `ttl` tests and PageBook's
+`admin_caps_authorization_and_ttl` scenario. Six Soro fixtures changed
+executable hashes: the atomic swap, multisig account and factory, Aquarius
+pool, Governor voting token and Reflector Beam. Their new hashes are included
+wherever the SDK uses those fixtures. Review the expanded observations
+against the earlier run and the test source before changing a pin. Report
+generation leaves these digests untouched.
 
 The [reader](paired.py) checks framing, types, inventories, ordinals,
 implementations, individual costs and totals before reporting. It checks
@@ -290,9 +294,10 @@ must name the corresponding module in the pinned inventory.
 ### Reading a paired invocation
 
 `soro` and `sdk` each contain `inputs` with the target contract ID, ledger
-number, timestamp, ledger protocol, CPU and memory limits, argument vector,
-queued mocks, `auth_mode` and `auth_entries`. `enforcing` carries the ordered
-list of supplied `SorobanAuthorizationEntry` values as base64 XDR, which
+number, timestamp, ledger protocol, `ttl_limits` (minimum persistent,
+minimum temporary and maximum lifetimes in ledgers), CPU and memory limits,
+argument vector, queued mocks, `auth_mode` and `auth_entries`. `enforcing`
+carries the ordered list of supplied `SorobanAuthorizationEntry` values as base64 XDR, which
 can be empty. `recording` allows mock authorization and `recording_root`
 records only root authorization during source-account deployment. Both
 recording modes have empty entry lists. Completing a top-level frame clears

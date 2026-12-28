@@ -77,13 +77,19 @@ class CallInventory(unittest.TestCase):
         retry["auth"] = call_auth(2, b"clawback", args)
         rows[6].update(soro=failed, sdk=failed)
         rows[7].update(soro=retry, sdk=retry)
-        pin = "49d09237f3d2cf279f06840e94d84fbeef85b4ec6d72bd2ae5198f1840323716"
+        pin = "f4727565afc53307ec8147373e629eb8694b4a606c47e3be051d5612d5fee920"
         state = failed["before"] | dict(code=[[None, 4094]])
         mock = encoded(vec(addr(2), opaque(15, b"balance"), vec(addr(1)), sc_i128(100)))
         with patch.dict(observation_pins(), {case: pin}):
             read()
+            linker = module["linker"]
+            with patch.dict(linker["soro"]["inputs"], timestamp=1), \
+                    patch.dict(linker["sdk"]["inputs"], timestamp=1), \
+                    self.assertRaisesRegex(ValueError, "changed SDK observations"):
+                read()
             for obj, change in [(retry, dict(auth=[])), (retry["inputs"], dict(ledger=1)),
                                 (retry["inputs"], dict(mocks=[mock])), (retry["inputs"], dict(timestamp=9)),
+                                (retry["inputs"], dict(ttl_limits=[4096, 16, 6_311_999])),
                                 (retry["inputs"], dict(args=encoded(vec(addr(1), sc_i128(9))))),
                                 (rows[6], dict(soro=retry, sdk=retry)),
                                 (failed, dict(before=state, after=state))]:
@@ -731,6 +737,10 @@ class PairedEvidence(unittest.TestCase):
         self.rows[2].update(soro=obs, sdk=obs)
         key, value, _ = obs["before"]["storage"][0]
         for obj, change in [(obs["inputs"], dict(ledger=2**32)),
+                            (obs["inputs"], dict(ttl_limits=[1, 1, 2**32])),
+                            (obs["inputs"], dict(ttl_limits=[2, 1, 1])),
+                            (obs["inputs"], dict(ttl_limits=[1, 2, 1])),
+                            (obs["inputs"], dict(ledger=2**32 - 1, ttl_limits=[1, 1, 2])),
                             (obs["before"], dict(storage=[[key, value, 2**32]])),
                             (obs["after"], dict(code=[[None, 2**32]]))]:
             with patch.dict(obj, change), self.assertRaises(ValueError):

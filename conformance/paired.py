@@ -335,18 +335,23 @@ def observation_group(case, scenario):
     return f"{case} {scenario}" if scenario.startswith("local::") else case
 
 
-def check_observations(calls):
+def check_observations(run):
     """Two matching hosts must still execute the reviewed workload."""
     groups = {}
-    for call in calls:
-        key = observation_group(call.case, call.scenario)
+
+    def add(key, record):
         if key not in groups:
             groups[key] = sha256()
         # Hash resolved observations, independent of the writer's choice of
         # snapshot references. Stream one call at a time for long histories.
-        record = [*call.identity, call.deployment, call.sdk]
         line = json.dumps(record, default=vars, sort_keys=True, separators=(",", ":"))
         groups[key].update((line + "\n").encode())
+
+    for module in run.inventory.modules:
+        if module.linker:
+            add(module.case, [module.case, module.linker.method, module.linker.sdk])
+    for call in run.calls:
+        add(observation_group(call.case, call.scenario), [*call.identity, call.deployment, call.sdk])
     pins = observation_pins()
     for key, group in groups.items():
         require(group.hexdigest() == pins.get(key), f"changed SDK observations: {key}")
@@ -609,7 +614,7 @@ def read_runs(path, suites, selection, *, profiles=("reference",), local=None, r
     require(next(rows, None) is None, f"{path}: unexpected trailing evidence")
     host_checks(result)
     for run in result:
-        check_observations(run.calls)
+        check_observations(run)
     return result
 
 

@@ -404,6 +404,17 @@ fn call_schema_keeps_names_and_counters_separate() {
         .unwrap();
     let seen = Observation::new(&t.calls[0]);
     assert_eq!(seen.inputs.target, t.current);
+    assert_eq!(seen.inputs.ttl_limits, [4096, 16, 6_312_000]);
+    t.h.with_mut_ledger_info(|info| {
+        info.min_persistent_entry_ttl = 500;
+        info.min_temp_entry_ttl = 100;
+        info.max_entry_ttl = 15_000;
+    })
+    .unwrap();
+    assert_eq!(
+        Inputs::capture(&t, &t.current, &[]).ttl_limits,
+        [500, 100, 15_000]
+    );
     assert_eq!(
         serde_json::to_value(&seen.inputs).unwrap()["target"],
         t.current.0.to_string()

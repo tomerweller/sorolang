@@ -51,6 +51,8 @@ pub struct Inputs {
     pub ledger: u32,
     pub timestamp: u64,
     pub protocol: u32,
+    /// Minimum persistent, minimum temporary and maximum TTL, in ledgers.
+    pub ttl_limits: [u32; 3],
     pub limits: Option<[u64; 2]>,
     pub args: String,
     pub mocks: Vec<String>,
@@ -69,12 +71,7 @@ impl Inputs {
     // Preserve the arguments before any executable-role normalization,
     // including each side's own upgrade hash and queued mock responses.
     pub fn capture(test: &Test, id: &ContractId, args: &[ScVal]) -> Self {
-        let (ledger, timestamp, protocol) = test
-            .h
-            .with_ledger_info(|info| {
-                Ok((info.sequence_number, info.timestamp, info.protocol_version))
-            })
-            .unwrap();
+        let info = test.h.with_ledger_info(|info| Ok(info.clone())).unwrap();
         let mut mocks = Vec::new();
         if test.paired_meter {
             for (target, mock) in &test.mocks {
@@ -91,9 +88,14 @@ impl Inputs {
         }
         Self {
             target: id.clone(),
-            ledger,
-            timestamp,
-            protocol,
+            ledger: info.sequence_number,
+            timestamp: info.timestamp,
+            protocol: info.protocol_version,
+            ttl_limits: [
+                info.min_persistent_entry_ttl,
+                info.min_temp_entry_ttl,
+                info.max_entry_ttl,
+            ],
             limits: None,
             args: xdr(&vector(args.to_vec()).unwrap()),
             mocks,

@@ -60,6 +60,7 @@ def instance_key(target):
 
 
 STOCK = [100_000_000, 40 * 1024**2]
+DEFAULT_TTLS = (4096, 16, 6_312_000)
 VOID = u32(1)
 EXHAUSTED = u32(2) + u32(7) + u32(5)
 LINKER_ERROR = u32(2) + u32(1) + u32(9)
@@ -79,6 +80,7 @@ class Inputs:
     mocks: list[str]
     auth_mode: str
     auth_entries: list[str]
+    ttl_limits: tuple[int, int, int] = DEFAULT_TTLS
 
 
 Entry = tuple[str, str, int | None]
@@ -130,6 +132,9 @@ class Observation:
         i = self.inputs
         digest(i.target)
         require(i.ledger < 2**32, f"invalid ledger: {label}")
+        persistent, temporary, maximum = i.ttl_limits
+        require(0 < persistent <= maximum < 2**32 and 0 < temporary <= maximum and i.ledger + maximum <= 2**32,
+                f"invalid TTL limits: {label}")
         require(i.protocol == 30 and i.limits == limits, f"wrong host limits or protocol: {label}")
         check_costs(costs, label)
         args = xdr(i.args)

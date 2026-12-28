@@ -1036,6 +1036,12 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
         "{case} {name} #{i}"
     );
     assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
+    assert_eq!(x.inputs.timestamp, y.inputs.timestamp, "{case} {name} #{i}");
+    assert_eq!(
+        x.inputs.ttl_limits, y.inputs.ttl_limits,
+        "{case} {name} #{i}"
+    );
+    assert_eq!(x.inputs.mocks, y.inputs.mocks, "{case} {name} #{i}");
     assert!(
         x.id == y.id,
         "{case} {name} #{i} target {} vs {}",

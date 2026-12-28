@@ -1,7 +1,7 @@
 """Small synthetic paired observations for reader tests."""
 from copy import deepcopy
 
-from paired_observations import LINKER_ERROR, STOCK, TARGET, VOID, deployment_auth, encoded, instance, vec
+from paired_observations import DEFAULT_TTLS, LINKER_ERROR, STOCK, TARGET, VOID, deployment_auth, encoded, instance, vec
 
 
 def costs(deployment=False):
@@ -21,7 +21,7 @@ def observation(*, args=vec(), outcome=VOID, success=True, deployment=False):
     if deployment and success:
         after["storage"].append(list(instance(4095)))
         auth = deployment_auth(args)
-    return dict(inputs=dict(target=TARGET, ledger=0, timestamp=0, protocol=30,
+    return dict(inputs=dict(target=TARGET, ledger=0, timestamp=0, protocol=30, ttl_limits=list(DEFAULT_TTLS),
                             limits=STOCK.copy(), args=encoded(args), mocks=[], auth_mode="recording", auth_entries=[]),
                 success=success, expected=encoded(outcome), outcome=encoded(outcome), exceeded=[False] * 4,
                 auth=auth, events=[], upgrade=None, before=before, after=after, rollback=not success)
