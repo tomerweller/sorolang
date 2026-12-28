@@ -63,7 +63,9 @@ The [formatter](../crates/soro-compiler/src/tooling.rs) compares compiled WASM f
 It checks token sequences for fragments and test companions. The
 [test runner](test_runner.rs) executes compiled contracts on the
 embedded host. Its [expression evaluator](test_runner/eval.rs) implements test
-helpers. The [paired runner](../crates/soro-conformance/src/lib.rs) compares Soro and Rust
+helpers. [Test bindings](test_runner/binding.rs) keep the types needed to
+index and compare collections, events and authorization trees. The
+[paired runner](../crates/soro-conformance/src/lib.rs) compares Soro and Rust
 WASM under the same test steps. Use `run_tests` for strings, `run_test_file` for paths with
 optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another

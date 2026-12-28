@@ -51,7 +51,16 @@ contract runs. For an `i128` field, write `Row(amount: 5i128)`. To test
 how a contract rejects malformed input, pass a raw map such as
 `['amount': 5]` or a raw vector for a tuple or union.
 
-Compare values with `==` or `!=`. Numeric operands must have the same width and signedness. This check applies to shared positions in tuples and vectors, compared map keys and values under the same key. For example, `(self, 5u64) != (self, 5)` reports a type mismatch. Different union variants can have unrelated payloads. Use `same_value` to test for an exact host representation. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
+Compare values with `==` or `!=`. Numeric operands must have the same width
+and signedness. This check applies to shared positions in tuples and vectors,
+compared map keys and values under the same key. For example,
+`('a', 5u64) != ('b', 5)` reports a type mismatch. Different union variants,
+events with different emitters or topic prefixes, and authorizations for
+different contracts or methods can have unrelated payloads. Use `same_value`
+to test for an exact host representation. Ordering requires comparable values
+of the same kind. The test evaluator also supports `!`, short-circuit `&&`
+and `||`, `if` expressions, map field access and checked arithmetic on
+matching integer types at all four widths.
 
 Use the same integer suffix for vector membership, map membership and map
 lookup. For example, `5u64 in [5u64]` succeeds; `5 in [5u64]` reports a

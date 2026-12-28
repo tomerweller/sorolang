@@ -57,7 +57,12 @@ impl PartialEq for Difference {
 }
 
 impl Sequence {
-    fn replay(&self, expected: &[trace::Call], difference: Option<&Difference>) -> Result<String> {
+    fn replay(
+        &self,
+        c: &crate::ir::Contract,
+        expected: &[trace::Call],
+        difference: Option<&Difference>,
+    ) -> Result<String> {
         let at = |step| difference.filter(|d| d.step == step);
         let list = |args: &[ScVal]| {
             args.iter()
@@ -77,12 +82,12 @@ impl Sequence {
                 "    assert env::fails({init}) == {}\n",
                 values::literal(&reference.outcome)
             );
-            replay_observations(&mut text, None, reference, at(0))?;
+            replay_observations(c, &mut text, None, reference, at(0))?;
             return Ok(text + "}\n");
         }
         text += &format!("    assert {init} == unit\n");
         if let Some(reference) = expected.first() {
-            replay_observations(&mut text, None, reference, at(0))?;
+            replay_observations(c, &mut text, None, reference, at(0))?;
         }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
@@ -103,7 +108,7 @@ impl Sequence {
                 args
             );
             if let Some(reference) = expected.get(i + 1) {
-                replay_observations(&mut text, Some(&call), reference, at(i + 1))?;
+                replay_observations(c, &mut text, Some(&call), reference, at(i + 1))?;
             } else {
                 text += &format!("    _ = {call}\n")
             }
@@ -117,7 +122,7 @@ impl Sequence {
         difference: &Difference,
     ) -> Result<String> {
         let trace = self.execute(s, reference)?;
-        let test = self.replay(&trace, Some(difference))?;
+        let test = self.replay(&s.program.schema, &trace, Some(difference))?;
         // Validate the assertions alone. The reference WASM doesn't inherit
         // the candidate's view declarations or other native requirements.
         let input = syntax::SuiteSource::new(s.input.contract().into(), Some(&test));
@@ -278,6 +283,7 @@ impl Sequence {
 }
 
 fn replay_observations(
+    schema: &crate::ir::Contract,
     text: &mut String,
     call: Option<&str>,
     reference: &trace::Call,
@@ -286,7 +292,7 @@ fn replay_observations(
     let mut assertion = |expr: &str, field: &str| -> Result<()> {
         let project = |c: &trace::Call| match field {
             "outcome" => Ok(c.outcome.clone()),
-            "auth" => auths(&c.auth),
+            "auth" => auths(&c.auth)?.value(),
             "events" => vector(c.events.clone()),
             _ => c.observed(field),
         };
@@ -296,7 +302,9 @@ fn replay_observations(
         // an event, authorization tree or ledger entry.
         if let Some(d) = difference
             && d.field == field
-            && compatible_tags(&project(&d.candidate)?, &expected).is_err()
+            && Binding::from(project(&d.candidate)?)
+                .compatible_tags(expected.into(), schema)
+                .is_err()
         {
             *text += &format!("    assert env::same_value({expr}, {value})\n");
         } else {
@@ -475,12 +483,12 @@ pub(super) fn run(
                     minimal.differential_replay(s, p, difference)
                 }
                 (Some(FailureId::TraceLength), _) => Err("no matching reference step".into()),
-                _ => minimal.replay(&[], None),
+                _ => minimal.replay(c, &[], None),
             };
             match replay {
                 Ok(test) => e.replay = Some(test),
                 Err(reason) => {
-                    let history = minimal.replay(&[], None)?;
+                    let history = minimal.replay(c, &[], None)?;
                     e.reference_history = Some(format!(
                         "// Input history only; requires --reference.\n{history}"
                     ));

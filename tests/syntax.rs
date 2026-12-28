@@ -1288,6 +1288,12 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
         ("f()", "unused test result"),
         ("assert f() == 1u64", "cannot compare"),
         ("assert f() != 1i32", "cannot compare"),
+        ("assert f() < 6u64", "cannot compare u32 and u64"),
+        ("assert 2u64 >= f()", "cannot compare u64 and u32"),
+        (
+            "assert 1 < true",
+            "ordering requires values of the same kind",
+        ),
         ("assert !(f() == 1u64)", "cannot compare"),
         ("let x: u64 = f()", "expected u64"),
         ("let x: [u32] = [1, 1u64]", "expected [u32]"),
@@ -1394,6 +1400,8 @@ fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
         pub fn voted() -> [(Address, u64)] {{ return [(self, 5u64)] }}
         pub fn last() -> (Address, u64) {{ return (self, 5u64) }}
         pub fn totals() -> [(Address, u64): u32] {{ return [(self, 5u64): 7] }}
+        pub fn pair() -> (Symbol, u64) {{ return ('a', 5u64) }}
+        pub fn choices() -> [Choice] {{ return [Choice.Yes(1)] }}
     }}
     test "vote" {{
         init()
@@ -1415,6 +1423,12 @@ fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
         "[6: 0] < [5u64: 0, 6u64: 0]",
         "([1], 5u64) != ([1, 2], 5)",
         "(Choice.Yes(1), 5u64) != (Choice.No(1u64), 5)",
+        "(self, Choice.Yes(1), 5u64) != (self, Choice.No(1u64), 5)",
+        "pair() != ('b', 5)",
+        "!(('b', 5) in [pair()])",
+        "['a', 5u64] != ['b', 5]",
+        "('a', 5u64) != ('b', 5)",
+        "Choice.Yes(1) != ['Yes', 1u64]",
         "[1: 5u64, 2: 6u64] != [0: 4u64, 2: 6]",
         "[1: 5u64, 2: 6u64] != [2: 6]",
         "[2: 6] != [1: 5u64, 2: 6u64]",
@@ -1444,6 +1458,12 @@ fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
         "totals()[(self, 5u64)] == 7",
         "last() != (self, 6u64)",
         "Choice.Yes(1) != Choice.No(1u64)",
+        "!(Choice.No(1u64) in choices())",
+        "!(['No', 1u64] in choices())",
+        "!(Choice.No(1u64) in [Choice.Yes(1): true])",
+        "([Choice.Yes(1): true][Choice.No(1u64)] ?? false) == false",
+        "[Choice.Yes(1): true] != [Choice.No(1u64): true]",
+        "choices() != [Choice.No(1u64)]",
         "[5u64] < [5u64, 1u64]",
         "[5u64, 1u64] < [6u64]",
         "[5u64: 0, 6u64: 0] < [6u64: 0]",
@@ -1459,6 +1479,69 @@ fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
     ] {
         run_tests(&suite(check)).unwrap();
     }
+}
+
+#[test]
+fn test_observations_compare_payload_types_only_for_matching_events_and_methods() {
+    let suite = |format: &str, prefix: &str, checks: &str| {
+        format!(
+            r#"contract C {{
+            event Minted({prefix}'minted') {format} {{ topic to: Address, amount: i128 }}
+            event Ticket({prefix}'ticket') {format} {{ topic to: Address, amount: u32 }}
+            pub fn pay(to: Address, n: i128) {{ auth to; emit Minted(to, n) }}
+            pub fn vote(to: Address, n: u32) {{ auth to; emit Ticket(to, n) }}
+        }}
+        test "observations" {{
+            let user = address(2)
+            mock auth
+            pay(user, 5i128)
+            {checks}
+        }}"#
+        )
+    };
+    for format in ["", "single", "vec"] {
+        for prefix in ["", "'group', "] {
+            run_tests(&suite(
+                format,
+                prefix,
+                r#"
+                let expected = Ticket(user, 5)
+                let all = events
+                assert !(expected in all)
+                assert all != [expected]
+                assert unordered([expected]) != unordered(events)
+                assert [events[0]] != [expected]
+                assert events == [Minted(user, 5i128)]
+                let other = user authorizes self.vote(user, 5)
+                assert auths != [other]
+                assert !(other in auths)
+                assert auths == [user authorizes self.pay(user, 5i128)]
+                assert auths != [[user, [self, 'vote', [user, 5], []]]]
+                assert env::auth(user, self, 'call', [], [[self, 'vote', [5], []]]) !=
+                       env::auth(user, self, 'call', [], [[self, 'pay', [5i128], []]])
+            "#,
+            ))
+            .unwrap();
+        }
+    }
+    for check in [
+        "events != [event(self, ['minted', user], ['amount': 5])]",
+        "!(event(self, ['minted', user], ['amount': 5]) in events)",
+        "auths != [user authorizes self.pay(user, 5)]",
+        "auths != [[user, [self, 'pay', [user, 5], []]]]",
+        "env::auth(user, self, 'call', [], [[self, 'pay', [5i128], []]]) != env::auth(user, self, 'call', [], [[self, 'pay', [5], []]])",
+    ] {
+        let err = run_tests(&suite("", "", &format!("assert {check}"))).unwrap_err();
+        assert!(
+            err.contains("cannot compare i128 and u32"),
+            "{check}: {err}"
+        );
+    }
+    let err = run_tests(&suite("", "", "assert events == [Ticket(user, 5)]")).unwrap_err();
+    assert!(
+        err.contains("events returned") && err.contains("expected"),
+        "{err}"
+    );
 }
 
 #[test]

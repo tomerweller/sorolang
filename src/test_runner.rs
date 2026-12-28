@@ -2,9 +2,10 @@
 //! Compare XDR values, not object handles (even two equal strings can have
 //! different handles). Each test has a separate ledger and mock registry.
 mod addresses;
+mod binding;
 mod eval;
 use addresses::*;
-use eval::Binding;
+use binding::Binding;
 #[cfg(feature = "meter-harness")]
 pub mod harness;
 pub mod resources;
@@ -22,7 +23,6 @@ use soroban_env_host::{
 };
 use std::{
     cell::{Cell, RefCell},
-    cmp::Ordering,
     collections::{BTreeMap, VecDeque},
     path::Path,
     rc::Rc,
@@ -126,65 +126,6 @@ fn scalar_type(value: &ScVal) -> Option<Type> {
         _ => return None,
     })
 }
-// Lookups need at least one compatible candidate. Comparisons require
-// matching integer tags in every corresponding field, even after another
-// field differs. Keep checking those fields when `compatible` becomes false.
-fn compatible_tags(a: &ScVal, b: &ScVal) -> Result<bool> {
-    if a.discriminant() != b.discriminant() {
-        if let Some(x) = scalar_type(a) {
-            check_integer_tag(&x, b)?;
-        }
-        return Ok(false);
-    }
-    let mut compatible = true;
-    match (a, b) {
-        (ScVal::Vec(Some(x)), ScVal::Vec(Some(y))) => {
-            if let (Some(ScVal::Symbol(l)), Some(ScVal::Symbol(r))) = (x.first(), y.first())
-                && l != r
-            {
-                return Ok(false);
-            }
-            for (l, r) in x.iter().zip(y.iter()) {
-                compatible &= compatible_tags(l, r)?;
-            }
-        }
-        (ScVal::Map(Some(x)), ScVal::Map(Some(y))) => {
-            // Soroban maps are ordered. Align values by key so unrelated
-            // record fields never impose a type on one another.
-            let (mut left, mut right) = (x.as_slice(), y.as_slice());
-            while let ([l, ls @ ..], [r, rs @ ..]) = (left, right) {
-                compatible &= compatible_tags(&l.key, &r.key)?;
-                match l.key.cmp(&r.key) {
-                    Ordering::Less => left = ls,
-                    Ordering::Greater => right = rs,
-                    Ordering::Equal => {
-                        compatible &= compatible_tags(&l.val, &r.val)?;
-                        (left, right) = (ls, rs);
-                    }
-                }
-            }
-        }
-        _ => (),
-    }
-    Ok(compatible)
-}
-fn compare(a: &ScVal, b: &ScVal) -> Result<Ordering> {
-    compatible_tags(a, b)?;
-    Ok(a.cmp(b))
-}
-fn check_integer_tag(x: &Type, value: &ScVal) -> Result<()> {
-    if x.is_integer()
-        && let Some(y) = scalar_type(value)
-        && y.is_integer()
-        && x != &y
-    {
-        return Err(format!(
-            "cannot compare {x} and {y}; use env::same_value for exact host equality"
-        ));
-    }
-    Ok(())
-}
-
 fn named_field<'a, T>(fields: &'a [(String, T)], key: &ScVal) -> Option<&'a T> {
     let ScVal::Symbol(s) = key else { return None };
     fields
@@ -387,13 +328,13 @@ pub fn fresh() -> Result<Host> {
     h.enable_invocation_metering();
     Ok(h)
 }
-fn auths(entries: &[(ScAddress, SorobanAuthorizedInvocation)]) -> Result<ScVal> {
-    vector(
+fn auths(entries: &[(ScAddress, SorobanAuthorizedInvocation)]) -> Result<Binding> {
+    Ok(Binding::Sequence(
         entries
             .iter()
-            .map(|(a, i)| vector(vec![ScVal::Address(a.clone()), auth_tree(i)?]))
+            .map(|(a, i)| Ok(Binding::auth(ScVal::Address(a.clone()), auth_tree(i)?)))
             .collect::<Result<_>>()?,
-    )
+    ))
 }
 fn auth_tree(inv: &SorobanAuthorizedInvocation) -> Result<ScVal> {
     let SorobanAuthorizedFunction::ContractFn(call) = &inv.function else {
@@ -1111,11 +1052,12 @@ impl<'a> Test<'a> {
             {
                 #[cfg(feature = "meter-harness")]
                 let start = self.calls.len();
-                let actual = self.eval(left)?;
+                let actual = self.binding(left)?;
                 #[cfg(feature = "meter-harness")]
                 let end = self.calls.len();
-                let expected = self.eval(right)?;
-                if !compare(&actual, &expected)?.is_eq() {
+                let expected = self.binding(right)?;
+                let (actual, expected) = actual.comparable(expected, self.schema)?;
+                if actual != expected {
                     return self.failed(
                         ExpectationFailure::Assertion,
                         format!(

@@ -174,153 +174,6 @@ pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
     }
 }
 
-// Test fixtures can mix integer tags. An exact tag anywhere in the collection
-// makes a lookup meaningful, regardless of the order of its entries.
-fn position<'a>(key: &ScVal, items: impl Iterator<Item = &'a ScVal>) -> Result<Option<usize>> {
-    let mut compatible = false;
-    let mut mismatch = None;
-    for (i, item) in items.enumerate() {
-        if item == key {
-            return Ok(Some(i));
-        }
-        if !compatible {
-            match compatible_tags(item, key) {
-                Ok(found) => compatible = found,
-                Err(error) => mismatch = Some(error),
-            }
-        }
-    }
-    if !compatible && let Some(error) = mismatch {
-        return Err(error);
-    }
-    Ok(None)
-}
-
-// Records and maps can have identical XDR but distinct `.length` semantics.
-// Test collections can mix both, so keep each element's declaration until
-// the test passes its value to the host or compares it.
-#[derive(Clone)]
-pub(super) enum Binding {
-    Wire(ScVal, Type),
-    Sequence(Vec<Self>),
-    Map {
-        record: bool,
-        entries: Vec<(ScVal, Self)>,
-    },
-}
-
-impl From<ScVal> for Binding {
-    fn from(value: ScVal) -> Self {
-        Self::Wire(value, Type::Val)
-    }
-}
-
-impl Binding {
-    // `some` has no wrapper in XDR. Its payload keeps the declared wire type.
-    fn wire_type(mut ty: &Type) -> &Type {
-        while let Type::Optional(inner) = ty {
-            ty = inner;
-        }
-        ty
-    }
-
-    // A declared key or element type applies even to an empty collection.
-    fn check_member(&self, c: &crate::ir::Contract, value: &ScVal) -> Result<()> {
-        if let Self::Wire(_, Type::Map(key, _) | Type::Vector(key)) = self {
-            if matches_type(c, value, key) {
-                return Ok(());
-            }
-            let tag = Self::wire_type(key);
-            let tag = match tag.name().and_then(|n| c.schemas.get(n)) {
-                Some(syntax::Schema::Numeric(_)) => &Type::U32,
-                _ => tag,
-            };
-            check_integer_tag(tag, value)?;
-            return Err(format!(
-                "expected {key} for collection lookup, found {}",
-                format_scval(value)
-            ));
-        }
-        Ok(())
-    }
-
-    fn present(self) -> Option<Self> {
-        (!matches!(self, Self::Wire(ScVal::Void, _))).then_some(self)
-    }
-
-    pub(super) fn typed(value: ScVal, ty: &Type) -> Self {
-        Self::Wire(value, Self::wire_type(ty).clone())
-    }
-
-    // A collection update has the same type requirements as a typed let.
-    // Raw fixtures can mix types and keep their individual bindings.
-    pub(super) fn checked(self, c: &crate::ir::Contract, ty: Option<&Type>) -> Result<Self> {
-        let Some(ty) = ty else { return Ok(self) };
-        let v = self.value()?;
-        if !ty.valid(c) || !matches_type(c, &v, ty) {
-            return Err(format!("expected {ty}, found {}", format_scval(&v)));
-        }
-        Ok(Self::typed(v, ty))
-    }
-
-    pub(super) fn value(self) -> Result<ScVal> {
-        match self {
-            Self::Wire(v, _) => Ok(v),
-            Self::Sequence(items) => {
-                vector(items.into_iter().map(Self::value).collect::<Result<_>>()?)
-            }
-            Self::Map { entries, .. } => {
-                let entries = entries
-                    .into_iter()
-                    .map(|(key, v)| {
-                        Ok(ScMapEntry {
-                            key,
-                            val: v.value()?,
-                        })
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
-            }
-        }
-    }
-
-    // Open just the outer collection. Preserve the order and keys of raw XDR.
-    fn unpack(self, c: &crate::ir::Contract) -> Self {
-        match self {
-            Self::Wire(ScVal::Map(Some(m)), ty) => {
-                let fields = ty.name().and_then(|n| c.records.get(n));
-                let entries =
-                    m.0.into_iter()
-                        .map(|e| {
-                            let t = ty
-                                .entries()
-                                .map(|(_, v)| v)
-                                .or_else(|| named_field(fields?, &e.key));
-                            (e.key, Self::typed(e.val, t.unwrap_or(&Type::Val)))
-                        })
-                        .collect();
-                Self::Map {
-                    record: fields.is_some(),
-                    entries,
-                }
-            }
-            Self::Wire(ScVal::Vec(Some(v)), ty) => {
-                let (offset, fields) = sequence_fields(c, &ty, &v).unwrap_or_default();
-                Self::Sequence(
-                    v.0.into_iter()
-                        .enumerate()
-                        .map(|(i, item)| {
-                            let t = ty.item().or_else(|| fields.get(i.checked_sub(offset)?));
-                            Self::typed(item, t.unwrap_or(&Type::Val))
-                        })
-                        .collect(),
-                )
-            }
-            v => v,
-        }
-    }
-}
-
 impl Test<'_> {
     fn storage_op(
         &mut self,
@@ -484,22 +337,19 @@ impl Test<'_> {
 
     fn eval_ident(&self, name: &str) -> Result<Binding> {
         match name {
-            "events" => vector(self.events.clone()),
+            "events" => Ok(Binding::Sequence(
+                self.events.iter().cloned().map(Binding::Event).collect(),
+            )),
             "auths" => auths(&self.auth),
-            "unit" => Ok(ScVal::Void),
-            "self" => Ok(address(&self.current)),
-            _ => {
-                if let Some(lit) = self.schema.constants.get(name) {
-                    return eval_int(lit).map(Binding::from);
-                }
-                return self
-                    .vars
-                    .get(name)
-                    .cloned()
-                    .ok_or_else(|| format!("unknown test expression {name}"));
-            }
+            "unit" => Ok(ScVal::Void.into()),
+            "self" => Ok(address(&self.current).into()),
+            _ if let Some(lit) = self.schema.constants.get(name) => eval_int(lit).map(Into::into),
+            _ => self
+                .vars
+                .get(name)
+                .cloned()
+                .ok_or_else(|| format!("unknown test expression {name}")),
         }
-        .map(Binding::from)
     }
 
     fn eval_unary(&mut self, op: UnaryOp, operand: &Expr) -> Result<ScVal> {
@@ -534,20 +384,25 @@ impl Test<'_> {
             };
             return Ok(Bool(rhs));
         }
-        let a = self.eval(left)?;
+        let a = self.binding(left)?;
         let b = self.binding(right)?;
-        if op == BinaryOp::In {
-            b.check_member(self.schema, &a)?;
-        }
-        let b = b.value()?;
         match op {
-            BinaryOp::Eq => Ok(Bool(compare(&a, &b)?.is_eq())),
-            BinaryOp::Ne => Ok(Bool(!compare(&a, &b)?.is_eq())),
-            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
-                if a.discriminant() == b.discriminant() =>
-            {
-                let order = compare(&a, &b)?;
+            BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Le
+            | BinaryOp::Gt
+            | BinaryOp::Ge => {
+                let (a, b) = a.comparable(b, self.schema)?;
+                if !matches!(op, BinaryOp::Eq | BinaryOp::Ne)
+                    && a.discriminant() != b.discriminant()
+                {
+                    return Err("ordering requires values of the same kind".into());
+                }
+                let order = a.cmp(&b);
                 Ok(Bool(match op {
+                    BinaryOp::Eq => order.is_eq(),
+                    BinaryOp::Ne => !order.is_eq(),
                     BinaryOp::Gt => order.is_gt(),
                     BinaryOp::Lt => order.is_lt(),
                     BinaryOp::Ge => order.is_ge(),
@@ -555,7 +410,7 @@ impl Test<'_> {
                 }))
             }
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
-                match (&a, &b) {
+                match (&a.value()?, &b.value()?) {
                     (U32(x), U32(y)) => Ok(U32(calc!(op, *x, *y)?)),
                     (I32(x), I32(y)) => Ok(I32(calc!(op, *x, *y)?)),
                     (I64(x), I64(y)) => Ok(I64(calc!(op, *x, *y)?)),
@@ -569,14 +424,7 @@ impl Test<'_> {
                     _ => Err("expected matching arithmetic types".into()),
                 }
             }
-            BinaryOp::In => {
-                let found = match &b {
-                    Vec(Some(items)) => position(&a, items.iter())?,
-                    Map(Some(items)) => position(&a, items.iter().map(|row| &row.key))?,
-                    _ => return Err("unknown test expression in:".into()),
-                };
-                Ok(Bool(found.is_some()))
-            }
+            BinaryOp::In => Ok(Bool(b.contains(a, self.schema)?)),
             _ => Err(format!("unknown test expression {}", op.token())),
         }
     }
@@ -607,31 +455,11 @@ impl Test<'_> {
     }
 
     fn eval_index(&mut self, base: &Expr, indices: &[Expr]) -> Result<Option<Binding>> {
-        use Binding::*;
         let collection = self.binding(base)?;
         let [index] = indices else {
             return Err("expected one index".into());
         };
-        let key = self.eval(index)?;
-        if matches!(collection, Wire(ScVal::Map(_), _)) {
-            collection.check_member(self.schema, &key)?;
-        }
-        Ok(match (collection.unpack(self.schema), key) {
-            // A map can hold a void value. Its presence comes from the key.
-            (Map { mut entries, .. }, key) => {
-                position(&key, entries.iter().map(|(k, _)| k))?.map(|i| entries.swap_remove(i).1)
-            }
-            (Sequence(v), ScVal::U32(i)) => v
-                .into_iter()
-                .nth(i as usize)
-                .ok_or("index out of range")?
-                .present(),
-            (Wire(ScVal::Bytes(v), _), ScVal::U32(i)) => {
-                let byte = v.get(i as usize).ok_or("byte index out of bounds")?;
-                Some(ScVal::U32(*byte as u32).into())
-            }
-            _ => return Err("invalid collection index".into()),
-        })
+        collection.index(self.binding(index)?, self.schema)
     }
 
     fn eval_optional(&mut self, source: &Expr) -> Result<Option<Binding>> {
@@ -643,14 +471,11 @@ impl Test<'_> {
     }
 
     fn eval_map(&mut self, pairs: &[(Expr, Expr)]) -> Result<Binding> {
-        let mut rows = BTreeMap::new();
+        let mut rows = Vec::with_capacity(pairs.len());
         for (k, v) in pairs {
-            rows.insert(self.eval(k)?, self.binding(v)?);
+            rows.push((self.binding(k)?, self.binding(v)?));
         }
-        Ok(Binding::Map {
-            record: false,
-            entries: rows.into_iter().collect(),
-        })
+        Binding::map(rows)
     }
 
     fn eval_member(&mut self, base: &Expr, name: &str, args: Option<&[Expr]>) -> Result<Binding> {
@@ -689,15 +514,15 @@ impl Test<'_> {
         match (name, &mut target, args) {
             ("append", Sequence(items), Some([item])) => items.push(self.binding(item)?),
             ("with", collection, Some([key, item])) => {
-                let key = self.eval(key)?;
+                let key = self.binding(key)?;
                 let item = self.binding(item)?;
                 match (collection, key) {
-                    (Sequence(items), U32(i)) => {
+                    (Sequence(items), Wire(U32(i), _)) => {
                         *items
                             .get_mut(i as usize)
                             .ok_or("vector index out of bounds")? = item
                     }
-                    (Wire(Bytes(bytes), _), U32(i)) => {
+                    (Wire(Bytes(bytes), _), Wire(U32(i), _)) => {
                         let U32(n) = item.value()? else {
                             return Err("expected byte".into());
                         };
@@ -707,12 +532,7 @@ impl Test<'_> {
                             .ok_or("byte index out of bounds")? = u8::try_from(n).map_err(err)?;
                         *bytes = ScBytes(items.try_into().map_err(err)?);
                     }
-                    (Map { entries, .. }, key) => {
-                        match entries.binary_search_by(|(k, _)| k.cmp(&key)) {
-                            Ok(i) => entries[i].1 = item,
-                            Err(i) => entries.insert(i, (key, item)),
-                        }
-                    }
+                    (Map { entries, .. }, key) => Binding::insert(entries, key, item)?,
                     _ => return Err("invalid collection index".into()),
                 }
             }
@@ -731,7 +551,7 @@ impl Test<'_> {
                 let k = symbol(name)?;
                 let i = entries
                     .iter()
-                    .position(|(key, _)| *key == k)
+                    .position(|(key, _)| matches!(key, Wire(value, _) if *value == k))
                     .ok_or_else(|| format!("missing field .{name}"))?;
                 return Ok(entries.swap_remove(i).1);
             }
@@ -742,7 +562,7 @@ impl Test<'_> {
 
     fn eval_call(&mut self, name: &str, raw_args: &[Expr], mode: CallMode) -> Result<Binding> {
         if let Some(event) = self.schema.events.get(name) {
-            return self.eval_event(name, event, raw_args).map(Binding::from);
+            return self.eval_event(name, event, raw_args).map(Binding::Event);
         }
         if let Some(fields) = self.schema.records.get(name) {
             let value = self.eval_record(name, fields, raw_args)?;
@@ -1063,7 +883,9 @@ impl Test<'_> {
             (helper::try_call, [Symbol(method), rest @ ..]) => {
                 return self.call_current(&method.to_utf8_string_lossy(), rest, CallMode::Try);
             }
-            (helper::event, [Address(_), Vec(Some(_)), _]) => vector(args),
+            (helper::event, [Address(_), Vec(Some(_)), _]) => {
+                return vector(args).map(Binding::Event);
+            }
             (
                 helper::auth,
                 [
@@ -1078,10 +900,10 @@ impl Test<'_> {
                     Some(v) => v.clone(),
                     None => vector(vec![])?,
                 };
-                vector(vec![
+                return Ok(Binding::auth(
                     who.clone(),
                     vector(vec![id.clone(), method.clone(), values.clone(), sub])?,
-                ])
+                ));
             }
             (helper::address, [U32(n)]) => Ok(address(&fixture_contract(*n))),
             (helper::address, [String(s)]) => parse_address_strkey(s, false),
