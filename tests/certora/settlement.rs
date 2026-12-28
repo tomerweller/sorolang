@@ -214,7 +214,7 @@ fn linked_swap() {
         .unwrap()
         .canonicalize()
         .unwrap();
-    let linked = prover.with_file_name("soroban-linked-2.jar");
+    let linked = prover.with_file_name("soroban-linked-4.jar");
     let mut report = serde_json::json!({
         "domain":"distinct deployments; authorized senders; positive u32 offers >= positive u32 dues; unpaused",
         "host":30
@@ -226,7 +226,7 @@ fn linked_swap() {
         ),
         (
             &linked,
-            "d6d44e219c91595a4b02ecf17d63403a1fb63b86da9bd8e1871cce38eed1f153",
+            "a977acaab9a05e27c6e689f66a77827b6422093750c86316407e814eaee953f9",
         ),
     ] {
         let mut h = Sha256::new();

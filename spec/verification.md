@@ -430,7 +430,7 @@ and ordered authorization requests. Three CI controls exercise the
 contract boundary. Their results are separate from the single-module lock.
 
 * `settlement::linked_swap` deploys the compiled Swap and two instances of
-  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-2/linked/README.md).
+  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-4/linked/README.md).
   The Rust test pins both JARs, compiles the modules and passes their original
   bytes to [the rule](../tests/certora/LinkedSwap.java). The companion uses
   the prover's Chicory parser and checks bitvector paths directly with Z3.
