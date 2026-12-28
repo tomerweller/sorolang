@@ -1,6 +1,6 @@
 # WASM sizes across Stellar, OpenZeppelin and Blend
 
-Across the same 100 cases, the median reduction relative to Rust is **27.5% deployable** and **44.9% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
+Across the same 100 cases, the median reduction relative to Rust is **27.3% deployable** and **44.9% core**. [Methodology](README.md#current-measurements) · [Artifact hashes](status.json)
 
 Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original encoded standard sections. It excludes every custom section including framing and is not a deployment artifact. Deployable = core + custom. Spec is the `contractspecv0` subset of custom. Changes are relative to Rust; positive means larger in Soro.
 
@@ -67,7 +67,7 @@ Byte pairs are **Soro / Rust**. Core counts the eight-byte header and original e
 | `examples/fungible-vault` | 25,908 / 34,335 | -24.5% | 6,897 / 15,126 | -54.4% | 19,011 / 19,209 | 18,979 / 18,979 |
 | `examples/fungible-votes` | 22,050 / 25,759 | -14.4% | 7,028 / 10,539 | -33.3% | 15,022 / 15,220 | 14,990 / 14,990 |
 | `examples/merkle-voting` | 2,679 / 4,502 | -40.5% | 1,461 / 3,086 | -52.7% | 1,218 / 1,416 | 1,186 / 1,186 |
-| `examples/multisig-smart-account/account` | 34,020 / 46,990 | -27.6% | 11,833 / 24,605 | -51.9% | 22,187 / 22,385 | 22,155 / 22,155 |
+| `examples/multisig-smart-account/account` | 34,191 / 46,990 | -27.2% | 12,004 / 24,605 | -51.2% | 22,187 / 22,385 | 22,155 / 22,155 |
 | `examples/multisig-smart-account/ed25519-verifier` | 1,166 / 1,759 | -33.7% | 316 / 711 | -55.6% | 850 / 1,048 | 818 / 818 |
 | `examples/multisig-smart-account/factory` | 5,753 / 7,010 | -17.9% | 1,623 / 2,682 | -39.5% | 4,130 / 4,328 | 4,098 / 4,098 |
 | `examples/multisig-smart-account/spending-limit-policy` | 13,783 / 15,798 | -12.8% | 5,249 / 7,066 | -25.7% | 8,534 / 8,732 | 8,502 / 8,502 |

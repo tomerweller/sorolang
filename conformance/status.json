@@ -245,7 +245,7 @@
       4502
     ],
     "examples/multisig-smart-account/account": [
-      34020,
+      34191,
       46990
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -647,7 +647,7 @@
       3086
     ],
     "examples/multisig-smart-account/account": [
-      11833,
+      12004,
       24605
     ],
     "examples/multisig-smart-account/ed25519-verifier": [
@@ -2270,11 +2270,11 @@
     },
     "examples/multisig-smart-account/account": {
       "full": [
-        34020,
+        34191,
         46990
       ],
       "core": [
-        11833,
+        12004,
         24605
       ],
       "custom": [
@@ -2287,7 +2287,7 @@
       ],
       "sha256": [
         [
-          "f7cace2c9edd75a514c37a2b688a8e07731f117f5aa4ebed2b2be802c0271a3d"
+          "e4aebe4b53a811399c65210bc90778d756e52197a6244075368c14a6c0fee779"
         ],
         "fc4c54d9bdfce1c00dc9aa89dc437a2dbaa506fa6a305bada9922cbcc58bd450"
       ]
@@ -5717,11 +5717,11 @@
       389928
     ],
     "examples/multisig-smart-account/account \u00b7 batch_add_signer": [
-      882177,
+      880730,
       1298662
     ],
     "examples/multisig-smart-account/account \u00b7 get_context_rule": [
-      520386,
+      510585,
       831471
     ],
     "examples/multisig-smart-account/ed25519-verifier \u00b7 batch_canonicalize_key": [
@@ -5737,8 +5737,8 @@
       1011369
     ],
     "examples/multisig-smart-account/factory \u00b7 deploy": [
-      1578831,
-      1776382
+      1579067,
+      1776618
     ],
     "examples/multisig-smart-account/factory \u00b7 predict_address": [
       378026,
@@ -6899,7 +6899,7 @@
   },
   "nativeCount": 3859,
   "summary": {
-    "modules": "27.5%",
+    "modules": "27.3%",
     "lines": "64.3%",
     "cpu": "28.5%",
     "core": "44.9%"

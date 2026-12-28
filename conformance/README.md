@@ -490,8 +490,12 @@ no independent implementation comparison.
 For an additional local production test, set `SORO_METER_LOCAL` to the full
 `local::` test label and `SORO_METER_CASE` to the exact inventory case on
 the `paired_invocations` command. This runs the imported tests too.
-`python3 conformance/suites.py supplemental` runs all seven allocation,
-liquidity pool and privacy pool comparisons and prints the evidence directory.
+`python3 conformance/suites.py supplemental` runs all eight allocation,
+liquidity pool, multisig and privacy pool comparisons and prints the evidence directory.
+The multisig test checks a missing rule and a full rule with 15 signers and
+five policies. Both pinned SDK builds treat an omitted `valid_until` field
+as no expiry. The test checks that reads and updates preserve this behavior
+and that setting an expiry returns and stores the new value.
 CI retains these journals in `deposits-costs`. To check the archived results,
 run `python3 conformance/paired.py supplemental DIRECTORY`. This includes the
 approved later deposit.

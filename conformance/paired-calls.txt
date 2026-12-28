@@ -211,6 +211,7 @@ examples/fungible-votes	examples/fungible-votes::test::transfer_updates_delegate
 examples/merkle-voting	examples/merkle-voting::test::test_merkle_voting	@ vote vote has_voted has_voted get_vote_results vote
 examples/multisig-smart-account/account	examples/multisig-smart-account/account::test::batch_add_signer_adds_all_signers	@ batch_add_signer get_context_rule
 examples/multisig-smart-account/account	examples/multisig-smart-account/account::test::create_account	@
+examples/multisig-smart-account/account	local::expand a full rule with optional expiry	@ get_context_rule*2 batch_add_signer update_context_rule_name update_context_rule_valid_until get_context_rule
 examples/multisig-smart-account/ed25519-verifier	examples/multisig-smart-account/ed25519-verifier::ed25519_batch_canonicalize_key_preserves_order	@ batch_canonicalize_key
 examples/multisig-smart-account/ed25519-verifier	examples/multisig-smart-account/ed25519-verifier::ed25519_canonicalize_key	@ canonicalize_key
 examples/multisig-smart-account/ed25519-verifier	examples/multisig-smart-account/ed25519-verifier::ed25519_verify_invalid_signature	@ verify

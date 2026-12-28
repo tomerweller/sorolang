@@ -657,6 +657,7 @@ SUPPLEMENTAL = {
     "alloc-growth": ("alloc", "local::capacity_growth"),
     "liquidity-billion": ("liquidity_pool", "local::balanced_1000000000"),
     "liquidity-large": ("liquidity_pool", "local::balanced_13043817825332782212"),
+    "multisig-expiry": ("examples/multisig-smart-account/account", "local::expand a full rule with optional expiry"),
     "deposits-order": (DEPOSIT[0], "local::a commitment equal to the field order"),
     "deposits-largest": (DEPOSIT[0], "local::the largest commitment"),
     "deposits": DEPOSIT[:2],

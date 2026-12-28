@@ -9,7 +9,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from paired import (APPROVALS, DEPOSIT, GOVERNOR, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES, call_inventory,
+import oz_checkpoints
+from paired import (APPROVALS, DEPOSIT, GOVERNOR, LIQUIDITY, NATIVE, ROOT, STELLAR, SUPPLEMENTAL, VOTES, call_inventory,
                     expected_calls, expected_inventory, observation_group, observation_pins, read_runs)
 from paired_artifacts import REFLECTOR, marker_hashes, revision, sdk_hashes, soro_hashes
 from paired_fixtures import costs, linker as probe, observation, observations
@@ -40,8 +41,13 @@ class CallInventory(unittest.TestCase):
     def test_strict_inventory_matches_source_scenarios(self):
         _, traces = expected_inventory((*NATIVE, "amm", "protocol"), "", ROOT)
         pinned = {(case, name) for case, name in call_inventory()
-                  if case != "pagebook" and not name.startswith("local::")}
+                   if case != "pagebook" and not name.startswith("local::")}
         self.assertEqual(set(traces), pinned)
+        checkpoints = [(oz_checkpoints.CASE, "local::governor_checkpoints_" + name)
+                       for history in ("minted", "sparse", "boundaries")
+                       for name, _, _ in oz_checkpoints.scenarios(history)]
+        local = [trace for trace in call_inventory() if trace[1].startswith("local::")]
+        self.assertCountEqual([*SUPPLEMENTAL.values(), *checkpoints], local)
         self.assertEqual({observation_group(*trace) for trace in call_inventory()}, observation_pins().keys())
 
     def test_matching_hosts_must_reproduce_the_reviewed_scenario(self):

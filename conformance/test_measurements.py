@@ -89,13 +89,14 @@ class JournalIsolation(unittest.TestCase):
         with TemporaryDirectory() as folder, patch("suites.ROOT", Path(folder)), \
                 patch.dict(os.environ, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo, \
                 patch("suites.read_runs", return_value=[object()]) as check, patch("suites.report"):
+            total = len(suites.SUPPLEMENTAL)
             cargo.side_effect = [subprocess.CompletedProcess([], 0, "")] + [
-                subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")] * 6
+                subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")] * (total - 1)
             with self.assertRaises(ExceptionGroup) as failure:
                 suites.check("supplemental")
             self.assertEqual(len(failure.exception.exceptions), 1)
-            self.assertEqual(check.call_count, 6)
-            self.assertEqual(cargo.call_count, 7)
+            self.assertEqual(check.call_count, total - 1)
+            self.assertEqual(cargo.call_count, total)
             for call, (name, (case, label)) in zip(cargo.call_args_list, suites.SUPPLEMENTAL.items(), strict=True):
                 self.assertIn("--exact", call.args[0])
                 env = call.kwargs["env"]
