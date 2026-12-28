@@ -115,6 +115,7 @@ type Fields = Option<BTreeSet<u32>>;
 
 struct Lower<'a> {
     contract: &'a Contract,
+    exact_records: &'a BTreeSet<String>,
     validators: &'a mut Vec<Type>,
     /// Build host aggregates from linear memory. The module has some anyway.
     bulk: bool,
@@ -996,6 +997,7 @@ struct Plan {
     arithmetic: Operations,
     hot: BTreeSet<FuncId>,
     record_params: bool,
+    exact_records: BTreeSet<String>,
     records: BTreeMap<String, usize>,
 }
 
@@ -1006,9 +1008,14 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
         ops: &mut Operations,
         constructors: &mut BTreeMap<&'a str, usize>,
         records: &mut BTreeMap<String, usize>,
+        identities: &mut Vec<&'a Type>,
     ) {
-        use crate::ir::Kind;
+        use crate::ir::{Kind, Op as B};
         match e.kind {
+            Kind::Compare(_) | Kind::Builtin(B::In) => identities.push(&e.args[0].ty),
+            Kind::Builtin(B::IndexOf | B::Put | B::Erase | B::LookupOr) => {
+                identities.push(&e.args[1].ty)
+            }
             Kind::Construct if let Type::Named(name) = &e.ty => {
                 *constructors.entry(name).or_default() += 1;
             }
@@ -1033,7 +1040,7 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
             _ => {}
         }
         for arg in &e.args {
-            collect(arg, hot, ops, constructors, records);
+            collect(arg, hot, ops, constructors, records, identities);
         }
     }
     let mut arithmetic = Operations::default();
@@ -1041,6 +1048,7 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
     let mut records = BTreeMap::new();
     let mut specs = spec::definitions(c)?;
     let mut record_params = false;
+    let mut identities: Vec<_> = c.storage.values().flat_map(|s| &s.indices).collect();
     let hot = hot_functions(c);
     for (index, f) in c.functions.iter().enumerate() {
         if f.public {
@@ -1055,6 +1063,7 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
                 &mut arithmetic,
                 &mut constructors,
                 &mut records,
+                &mut identities,
             );
         }
     }
@@ -1064,7 +1073,24 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
             .is_some_and(|fields| (4..=32).contains(&fields.len()))
             && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
     });
+    // Host comparison and key lookup observe the entire encoded value.
+    // Propagate that requirement through named types, including recursive
+    // schemas. Every validation path must agree about the same record.
+    let mut exact_records = BTreeSet::new();
+    while let Some(ty) = identities.pop() {
+        identities.extend(ty.children());
+        if let Some(name) = ty.name()
+            && exact_records.insert(name.to_owned())
+        {
+            if let Some(fields) = c.record(ty) {
+                identities.extend(fields.iter().map(|(_, t)| t));
+            } else if let Some(schema) = c.schema(ty) {
+                identities.extend(schema.types());
+            }
+        }
+    }
     let plan = Plan {
+        exact_records,
         specs,
         arithmetic,
         hot,
@@ -1130,6 +1156,7 @@ fn emit_module(
         ($arity:expr, $hot:expr) => {
             Lower {
                 contract: c,
+                exact_records: &plan.exact_records,
                 validators: &mut validators,
                 bulk,
                 locals: BTreeMap::new(),

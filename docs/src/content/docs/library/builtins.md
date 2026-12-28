@@ -86,7 +86,7 @@ test "round trip" {
 | `value as T` | Check the host representation of `T`, recursively for fixed-shape records, tuples and unions. Container elements are checked on access. |
 | `value as [Symbol: Any]` | Decode a field map for inspection |
 | `value as [Any]` | Decode a raw vector |
-| `unpack(Record) → void` | Unpack and validate every field of a contract record map via `sparse_map_unpack_to_linear_memory` |
+| `unpack(Record) → void` | Unpack every field and apply the [record validation rules](/language/types/) |
 
 A failed type check during decoding traps. Fixed-shape nested fields are validated recursively; vector and map elements are checked on access. Check raw values before decoding where a predicate exists.
 
