@@ -311,7 +311,7 @@ jobs:
           cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture --test-threads=1
           python3 conformance/check_soroswap.py
       - uses: *upload
-        if: always() && hashFiles('target/soroswap.jsonl') != ''
+        if: always() && hashFiles('target/soroswap*.jsonl') != ''
         with:
           name: soroswap-costs
           path: |
@@ -396,15 +396,21 @@ jobs:
           name: ultrahonk-costs
           path: target/ultrahonk/*.jsonl
           if-no-files-found: error
-      - name: Prune test binaries before cache save
-        if: steps.cargo-cache.outputs.cache-hit != 'true'
-        run: |
-          find target/debug/deps target/release/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
       - &replay-budget
         id: budget
         env:
           MINUTES: *replay-limit
         run: *check-budget
+      - name: Prune test binaries before cache save
+        if: &save-cargo steps.budget.outputs.save == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+        env:
+          CACHE_PATHS: *diff-paths
+        run: &prune-binaries |
+          while IFS= read -r dir; do
+            if [[ "$dir" == target/*/deps && -d "$dir" ]]; then
+              find "$dir" -maxdepth 1 -type f -executable ! -name '*.so' -delete
+            fi
+          done <<< "$CACHE_PATHS"
       - uses: *save
         if: steps.budget.outputs.save == 'true' && steps.stellar-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -434,7 +440,7 @@ jobs:
           path: *protocols-paths
           key: ${{ steps.protocols-cache.outputs.cache-primary-key }}
       - uses: *save
-        if: steps.budget.outputs.save == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+        if: *save-cargo
         continue-on-error: true
         timeout-minutes: 1
         with:
@@ -456,7 +462,7 @@ jobs:
       - *rust
       - &restore-replay
         uses: *restore
-        id: replay-cache
+        id: cargo-cache
         with:
           path: &replay-paths |
             ~/.cargo/registry/index
@@ -471,24 +477,21 @@ jobs:
           key: cargo-replay-${{ matrix.suite }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ runner.environment }}-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'conformance/pins.json', 'conformance/adapters/locks/**') }}
           restore-keys: cargo-replay-${{ matrix.suite }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ runner.environment }}-${{ runner.os }}-
       - run: python3 conformance/protocol_replay.py ${{ matrix.suite }}
+      - *replay-budget
       - &prune-replay
         name: Prune test binaries before cache save
-        if: steps.replay-cache.outputs.cache-hit != 'true'
-        run: |
-          for dir in target/debug/deps target/reference/replay-build-${{ matrix.suite }}/debug/deps; do
-            if [[ -d "$dir" ]]; then
-              find "$dir" -maxdepth 1 -type f -executable ! -name '*.so' -delete
-            fi
-          done
-      - *replay-budget
+        if: *save-cargo
+        env:
+          CACHE_PATHS: *replay-paths
+        run: *prune-binaries
       - &save-replay
         uses: *save
-        if: steps.budget.outputs.save == 'true' && steps.replay-cache.outputs.cache-hit != 'true'
+        if: *save-cargo
         continue-on-error: true
         timeout-minutes: 4
         with:
           path: *replay-paths
-          key: ${{ steps.replay-cache.outputs.cache-primary-key }}
+          key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
 
   replay:
     needs: [changes]
@@ -558,8 +561,8 @@ jobs:
             target/reference/matched
           retention-days: 1
           if-no-files-found: error
-      - *prune-replay
       - *replay-budget
+      - *prune-replay
       - uses: *save
         if: steps.budget.outputs.save == 'true' && steps.matched-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -639,19 +642,19 @@ jobs:
           name: deposits-costs
           path: ${{ steps.supplemental.outputs.supplemental }}
           if-no-files-found: error
-      - &prune-debug
-        name: Prune test binaries before cache save
-        if: steps.cargo-cache.outputs.cache-hit != 'true'
-        run: |
-          find target/debug/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
-
       - id: budget
         env:
           MINUTES: *bench-limit
         run: *check-budget
+      - &prune-debug
+        name: Prune test binaries before cache save
+        if: *save-cargo
+        env:
+          CACHE_PATHS: *test-paths
+        run: *prune-binaries
       - &save-debug
         uses: *save
-        if: steps.budget.outputs.save == 'true' && steps.cargo-cache.outputs.cache-hit != 'true'
+        if: *save-cargo
         continue-on-error: true
         timeout-minutes: 4
         with:
@@ -680,11 +683,11 @@ jobs:
         run: |
           ../debug/soro build --out ../demo.wasm
           cmp main.wasm ../demo.wasm
-      - *prune-debug
       - id: budget
         env:
           MINUTES: *test-limit
         run: *check-budget
+      - *prune-debug
       - *save-debug
 
   docs:
