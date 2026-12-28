@@ -430,13 +430,15 @@ and ordered authorization requests. Three CI controls exercise the
 contract boundary. Their results are separate from the single-module lock.
 
 * `settlement::linked_swap` deploys the compiled Swap and two instances of
-  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-1/linked/README.md).
+  compiled PausableToken in one [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-2/linked/README.md).
   The Rust test pins both JARs, compiles the modules and passes their original
   bytes to [the rule](../tests/certora/LinkedSwap.java). The companion uses
   the prover's Chicory parser and checks bitvector paths directly with Z3.
   It dispatches the actual external calls by address and exported symbol.
-  Every invocation has fresh memory; token storage persists by address.
-  The test checks all six calls, events and resulting balances. On a short
+  Every invocation has fresh memory and its own relative object table;
+  token storage persists by address. The test checks mandatory dispatch,
+  scoped seller requests, transfer authorization, debits, credits, lifetime
+  changes, attempted and committed events and resulting balances. On a short
   second collection, it requires `InsufficientBalance` after the first
   token's six balance writes. Injected errors after the second token's
   debit and credit and after the caller completes both legs exercise
@@ -444,6 +446,17 @@ contract boundary. Their results are separate from the single-module lock.
   every storage entry, including presence and modeled TTL, and discard
   the events. A wrong recipient and an overcredit in token B must each
   yield a balance counterexample.
+  The same JAR runs caught-error controls where the parent commits, exposing
+  a missing child rollback even when an outer abort would hide it. Nested
+  branch controls require three paths and a counterexample unique to each.
+
+  A [protocol 30 replay](../tests/certora/host_replay.rs) deploys the same
+  bytes through real constructors. It checks positive and zero refunds and
+  all three failures against the same expected outcomes, including ordered
+  events and the complete contract data and expiry snapshot. Account auth
+  nonces are outside this comparison. The symbolic fixture projects the
+  initial state to seller balances with the pause flag absent. Supply,
+  metadata and administrator state are checked for preservation on the host.
 
 * `swap_transfer_journal` reads the targets and arguments of all six calls
   from compiled Swap. For each asset it checks collection of the offer,

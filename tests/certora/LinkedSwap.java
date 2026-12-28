@@ -28,8 +28,7 @@ public class LinkedSwap {
                 p.assume("(bvugt " + due[i] + " " + val(0) + ")");
                 p.assume("(bvuge " + offer[i] + " " + due[i] + ")");
                 String funds = i == 1 && error == INSUFFICIENT ? sub(offer[i], val(1)) : offer[i];
-                ledger.seed(balance(tokens[i], sellers[i]), amount(funds), 10);
-                ledger.seed(new Key(tokens[i], 2, List.of(symbol("Paused"))), val(0), 10);
+                ledger.seed(balance(tokens[i], sellers[i]), amount(funds), 1);
             }
             var before = ledger.storage();
             Result result = ledger.transact(SWAP, "swap", val(A), val(B), val(X), val(Y),
@@ -38,10 +37,18 @@ public class LinkedSwap {
             int transfers = error == INSUFFICIENT || error == CHILD ? 4 : 6;
             check(p, "attempt count", ledger.attempts().size() == transfers + 1);
             int writes = error == INSUFFICIENT ? 6 : error == CHILD ? 8 : 12;
-            check(p, "writes before exit", ledger.writes().size() == writes);
-            for (int i = 0; i < writes; i++) {
-                check(p, "write namespace", ledger.writes().get(i).contract() == tokens[i / 6]);
+            var puts = ledger.writes().stream().filter(w -> !w.operation().equals("l.7")).toList();
+            var extensions = ledger.writes().stream().filter(w -> w.operation().equals("l.7")
+                && w.before().ttl() != w.after().ttl()).toList();
+            check(p, "extension count", extensions.size() == (transfers == 4 ? 3 : 4));
+            for (int k = 0; k < extensions.size(); k++) {
+                var w = extensions.get(k);
+                check(p, "extension", w.key().equals(balance(tokens[k/2], k%2 == 0 ? sellers[k/2] : SWAP))
+                    && w.depth() == 2 && w.before().ttl() == 1 && w.after().ttl() == 518400);
             }
+            check(p, "writes before exit", puts.size() == writes);
+            check(p, "auth count", ledger.requests().size() == transfers + 2);
+            check(p, "event attempts", ledger.emissions().size() == (error == CHILD ? 3 : writes / 2));
             check(p, "event count", ledger.events().size() == (error == 0 ? 6 : 0));
             if (error != 0) {
                 // Includes absent keys, both token namespaces and any TTL extensions.
@@ -50,12 +57,17 @@ public class LinkedSwap {
                 p.prove("return", eq(result.value(), val(VOID)));
                 for (long token : tokens) {
                     Key paused = new Key(token, 2, List.of(symbol("Paused")));
-                    check(p, "pause state", before.get(paused).equals(ledger.storage().get(paused)));
+                    check(p, "pause state", !ledger.storage().containsKey(paused));
                 }
             }
             for (int i = 0; i < 2; i++) {
                 long asset = tokens[i], seller = sellers[i], buyer = sellers[1-i];
                 String refund = sub(offer[i], due[i]);
+                var auth = ledger.requests().get(i);
+                check(p, "seller auth", auth.contract() == SWAP && auth.principal() == seller
+                    && auth.scope().size() == 4);
+                var scope = List.of(val(asset), val(tokens[1-i]), amount(offer[i]), amount(due[1-i]));
+                for (int k = 0; k < 4; k++) p.prove("scope", eq(auth.scope().get(k), scope.get(k)));
                 if (error == 0) {
                     for (long who : new long[]{seller, buyer, SWAP}) {
                         var entry = ledger.storage().get(balance(asset, who));
@@ -64,7 +76,7 @@ public class LinkedSwap {
                         p.prove("balance " + i + ":" + who, eq(entry.value(), amount(expected)));
                         // Seller and escrow are read while present, exercising the
                         // same lifetime writes that an abort must roll back.
-                        if (who != buyer) check(p, "lifetime", entry.ttl() == 518400);
+                        check(p, "lifetime", entry.ttl() == (who == buyer ? 1 : 518400));
                     }
                 }
                 for (int j = 0; j < 3 && 3*i+j < transfers; j++) {
@@ -72,19 +84,33 @@ public class LinkedSwap {
                     var call = ledger.attempts().get(index+1);
                     long from = j == 0 ? seller : SWAP, to = j == 0 ? SWAP : j == 1 ? buyer : seller;
                     String payment = amount(j == 0 ? offer[i] : j == 1 ? due[i] : refund);
-                    check(p, "dispatch", call.address() == asset && call.method().equals("transfer"));
+                    check(p, "dispatch", call.kind().equals("d._") && call.address() == asset && call.method().equals("transfer"));
+                    check(p, "transfer auth", ledger.requests().get(index+2).equals(new Auth(asset, from, null)));
                     p.prove("from", eq(call.args().get(0), val(from)));
                     p.prove("to", eq(call.args().get(1), val(to)));
                     p.prove("amount", eq(call.args().get(2), payment));
-                    if (error == 0) {
-                        var event = ledger.events().get(index);
+                    if (2*index < writes) {
+                        var debit = puts.get(2*index);
+                        var credit = puts.get(2*index+1);
+                        check(p, "debit and credit", debit.key().equals(balance(asset, from))
+                            && credit.key().equals(balance(asset, to)) && debit.depth() == 2 && credit.depth() == 2
+                            && debit.operation().equals("l._") && credit.operation().equals("l._"));
+                        p.prove("pre-debit", eq(debit.before().value(), amount(j == 2 ? refund : offer[i])));
+                        p.prove("debit", eq(debit.after().value(), amount(j == 1 ? refund : val(0))));
+                        check(p, "credit presence", (credit.before() == null) == (j != 2));
+                        if (j == 2) p.prove("pre-credit", eq(credit.before().value(), amount(val(0))));
+                        p.prove("credit", eq(credit.after().value(), payment));
+                    }
+                    if (index < ledger.emissions().size()) {
+                        var event = ledger.emissions().get(index);
                         check(p, "event", event.address() == asset && event.topics().equals(
                             List.of(val(symbol("transfer")), val(from), val(to))));
                         p.prove("event data", eq(event.data(), payment));
                     }
                 }
             }
-            if (error == 0) check(p, "storage footprint", ledger.storage().size() == 8);
+            if (error == 0) check(p, "storage footprint", ledger.storage().size() == 6
+                && ledger.events().equals(ledger.emissions()));
         });
     }
 

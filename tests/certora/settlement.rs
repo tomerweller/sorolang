@@ -214,7 +214,11 @@ fn linked_swap() {
         .unwrap()
         .canonicalize()
         .unwrap();
-    let linked = prover.with_file_name("soroban-linked-1.jar");
+    let linked = prover.with_file_name("soroban-linked-2.jar");
+    let mut report = serde_json::json!({
+        "domain":"distinct deployments; authorized senders; positive u32 offers >= positive u32 dues; unpaused",
+        "host":30
+    });
     for (jar, digest) in [
         (
             &prover,
@@ -222,15 +226,34 @@ fn linked_swap() {
         ),
         (
             &linked,
-            "e0751dafbf81774896c43f8c18cdf07e0fb4a2c582970590a8aaa4a133b2b3b6",
+            "d6d44e219c91595a4b02ecf17d63403a1fb63b86da9bd8e1871cce38eed1f153",
         ),
     ] {
         let mut h = Sha256::new();
         std::io::copy(&mut fs::File::open(jar).unwrap(), &mut h).unwrap();
         assert_eq!(format!("{:x}", h.finalize()), digest, "{}", jar.display());
+        report["tools"][jar.file_name().unwrap().to_str().unwrap()] = digest.into();
     }
-    let root = std::env::temp_dir().join(format!("soro-linked-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    let scratch = Scratch(
+        (0..)
+            .find_map(|n| {
+                let path =
+                    std::env::temp_dir().join(format!("soro-linked-{}-{n}", std::process::id()));
+                match fs::create_dir(&path) {
+                    Ok(()) => Some(path),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
+                    Err(e) => panic!("{e}"),
+                }
+            })
+            .unwrap(),
+    );
+    let root = scratch.0.as_path();
     let swap = include_str!("../../examples/swap/swap.soro");
     let token =
         include_str!("../../examples/openzeppelin/fungible_pausable/fungible_pausable.soro");
@@ -267,7 +290,7 @@ fn linked_swap() {
     let ledger = include_str!("../../packages/openzeppelin/fungible.soro");
     let compile_token = |module: &str| {
         fs::write(root.join("fungible.soro"), module).unwrap();
-        Source::new(&local, &root).compile().unwrap()
+        Source::new(&local, root).compile().unwrap()
     };
     assert_eq!(compile_token(ledger), release);
     assert_eq!(ledger.matches("credit(dest, amount)").count(), 1);
@@ -279,25 +302,42 @@ fn linked_swap() {
         "credit(dest, amount)",
         "credit(dest, amount)\n        check amount == 0i128 else LessThanZero",
     ));
-    let mut java = Command::new("java");
-    java.arg("-cp")
-        .arg(std::env::join_paths([prover, linked]).unwrap())
-        .arg("tests/certora/LinkedSwap.java");
+    let java = || {
+        let mut cmd = Command::new("timeout");
+        cmd.args(["-k", "5", "90", "java", "-cp"])
+            .arg(std::env::join_paths([&prover, &linked]).unwrap());
+        cmd
+    };
+    for tool in ["java", "z3"] {
+        let version = Command::new(tool).arg("--version").output().unwrap();
+        assert!(version.status.success());
+        report["tools"][tool] = String::from_utf8(version.stdout).unwrap().into();
+    }
+    let controls = java().arg("linked.Controls").output().unwrap();
+    assert!(controls.status.success(), "{controls:?}");
+    let log = String::from_utf8(controls.stdout).unwrap();
+    assert!(log.contains("VERIFIED branch: 3 feasible paths, 3 assertions"));
+    report["controls"] = log.into();
+    let mut java = java();
+    java.arg("tests/certora/LinkedSwap.java");
+    let caller = compile_swap(swap);
+    let late = compile_swap(&late);
+    host_replay(&caller, &release, &late, &child);
     for (name, wasm) in [
-        ("swap", compile_swap(swap)),
+        ("swap", caller),
         ("token", release),
-        ("late", compile_swap(&late)),
+        ("late", late),
         ("recipient", compile_swap(&wrong_recipient)),
         ("overcredit", overcredit),
         ("child", child),
     ] {
         let file = root.join(format!("{name}.wasm"));
         println!("{name}: {:x}", Sha256::digest(&wasm));
+        report["modules"][name] = format!("{:x}", Sha256::digest(&wasm)).into();
         fs::write(&file, wasm).unwrap();
         java.arg(file);
     }
     let output = java.output().unwrap();
-    fs::remove_dir_all(&root).unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();
     print!("{stdout}");
     assert!(
@@ -305,19 +345,32 @@ fn linked_swap() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let verdicts = stdout
-        .lines()
-        .map(|l| l.split_once(':').unwrap().0)
-        .collect::<Vec<_>>();
-    assert_eq!(
-        verdicts,
-        [
-            "VERIFIED settled",
-            "VERIFIED short",
-            "VERIFIED late",
-            "VERIFIED child",
-            "REFUTED caller",
-            "REFUTED callee"
-        ]
-    );
+    let mut lines = stdout.lines();
+    for (rule, assertions) in [("settled", 117), ("short", 63), ("late", 96), ("child", 68)] {
+        assert_eq!(
+            lines.next().unwrap(),
+            format!("VERIFIED {rule}: 1 feasible paths, {assertions} assertions")
+        );
+        report["results"][rule] = serde_json::json!({"paths":1,"assertions":assertions});
+    }
+    for mutant in ["caller", "callee"] {
+        let witness = lines
+            .next()
+            .unwrap()
+            .strip_prefix(&format!("REFUTED {mutant}: balance 1:"))
+            .unwrap();
+        for i in 0..4 {
+            assert!(witness.contains(&format!("((arg{i} #x")));
+        }
+        report["counterexamples"][mutant] = witness.into();
+    }
+    assert_eq!(lines.next(), None);
+    report["host_replays"] = serde_json::json!(["refund", "exact", "short", "late", "child"]);
+    if let Some(path) = std::env::var_os("SORO_LINKED_REPORT") {
+        fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    }
 }
+
+#[path = "host_replay.rs"]
+mod replay;
+use replay::host_replay;

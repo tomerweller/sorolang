@@ -81,6 +81,6 @@ Run `soro --help model` for the first two columns. Import presence alone does no
 
 The fork's [protocol 30 inventory](https://github.com/tomerweller/CertoraProver/blob/8.22.0-soro.3/soroban-coverage.tsv) classifies all 202 imports. The [model notes](https://github.com/tomerweller/CertoraProver/blob/8.22.0-soro.3/SOROBAN.md) describe structural digests, request traces and the transfer journal.
 
-The separate [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-1/linked/README.md) runs compiled callees for fixed deployments. The Swap control uses two unpaused token instances and authorized senders. Its rollback checks cover storage, modeled lifetimes and events. It does not establish deployed code identity, validate credentials, or cover reentrant calls.
+The separate [linked verifier](https://github.com/tomerweller/CertoraProver/blob/soroban-linked-2/linked/README.md) runs compiled callees for fixed deployments. The Swap control uses two unpaused token instances and authorized senders. Its rollback checks cover storage, modeled lifetimes and events. Five protocol 30 host cases run the same compiled modules through their constructors and check settlement and rollback. This does not establish network code identity, validate credentials, or cover reentrant calls.
 
 See [verification status](/verification/status/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) for details.
