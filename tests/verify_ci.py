@@ -87,7 +87,7 @@ def expected_rules(contract):
         rules["__certora_inv_0_init"] = "SUCCESS"
         rules["__certora_inv_0_sat"] = "FAIL"
         for method in INVARIANT_STEPS[contract]:
-            rules[f"__certora_inv_0_{method}"] = "SUCCESS"
+            rules[f"__certora_inv_0_step_{method}"] = "SUCCESS"
     if contract == "PausableToken":
         for name in TOKEN_RULES:
             rules[f"__certora_rule_{name}"] = "SUCCESS"

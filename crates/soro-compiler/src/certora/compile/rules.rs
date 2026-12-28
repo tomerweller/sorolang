@@ -628,7 +628,7 @@ impl BundleContext<'_> {
         let mem = rb.needs_memory;
         let (params, func) = rb.finish();
         let rule = Rule {
-            name: format!("__certora_inv_{inv_idx}_{}", sanitize_id(method_name)),
+            name: format!("__certora_inv_{inv_idx}_step_{}", sanitize_id(method_name)),
             kind: RuleKind::Invariant,
             method: method_name.into(),
             claims: vec![inv.id()],

@@ -301,8 +301,8 @@ fn invariant_covers_unspecified_entries() {
     let bundle = source.emit_certora().unwrap();
     let names: Vec<&str> = bundle.rules().iter().map(|r| r.name.as_str()).collect();
     for name in [
-        "__certora_inv_0_total",
-        "__certora_inv_0_increment",
+        "__certora_inv_0_step_total",
+        "__certora_inv_0_step_increment",
         "__certora_method_increment",
     ] {
         assert!(names.contains(&name), "missing {name} in {names:?}");

@@ -272,7 +272,7 @@ fn audit_domain_counterexamples() {
     }
     spec { invariant read n ?? 0 >= 0 }
 }"#,
-            "__certora_inv_0_step",
+            "__certora_inv_0_step_step",
         ),
         (
             r#"contract Wide {
@@ -786,8 +786,34 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
         bundle
             .rules()
             .iter()
-            .any(|r| r.name == "__certora_inv_0_add")
+            .any(|r| r.name == "__certora_inv_0_step_add")
     );
+}
+
+#[test]
+fn invariant_steps_cannot_shadow_initialization_or_witnesses() {
+    let bundle = soro::emit_certora(
+        "contract Levels {
+            instance n: u32
+            init() { write n = 1 }
+            pub fn sat() { write n = 2 }
+            pub fn init_reach() { write n = 3 }
+            spec { invariant read n ?? 0 >= 0 }
+        }",
+    )
+    .unwrap();
+    for (suffix, method, violation) in [
+        ("init", "__constructor", false),
+        ("init_reach", "__constructor", true),
+        ("sat", "*", true),
+        ("step_sat", "sat", false),
+        ("step_init_reach", "init_reach", false),
+    ] {
+        let name = format!("__certora_inv_0_{suffix}");
+        let rule = bundle.rules().iter().find(|r| r.name == name).unwrap();
+        assert_eq!(rule.method, method);
+        assert_eq!(rule.expect_violation, violation);
+    }
 }
 
 /// Sources for a named-error policy contract and its wrong-error mutant.
@@ -1404,7 +1430,7 @@ fn certora_prover_discharges_generated_rules() {
     }"#;
     let bad_inv_bundle = Source::new(bad_inv, Path::new(".")).emit_certora().unwrap();
     let err = prove_bundle(&bad_inv_bundle, &opts).unwrap_err();
-    assert!(err.contains("__certora_inv_0_sub"), "{err}");
+    assert!(err.contains("__certora_inv_0_step_sub"), "{err}");
 
     // Negative control 3: a missing authorization check MUST fail verification.
     let missing_auth = r#"
@@ -2586,7 +2612,7 @@ fn invariant_bounds_apply_even_while_a_field_is_hidden() {
     // hide() establishes a state which show() would otherwise exclude from
     // its induction hypothesis. The range must hold after initialization too.
     for (entry, rule) in [
-        ("pub fn hide()", "__certora_inv_0_hide"),
+        ("pub fn hide()", "__certora_inv_0_step_hide"),
         ("init()", "__certora_inv_0_init"),
     ] {
         let source = format!(

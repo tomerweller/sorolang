@@ -66,7 +66,9 @@ substitute for a prover reachability check.
      key, but a key derived from its loop index leaves initialization uncovered.
    - `__certora_reach_<fn>`: companion reachability witness (`assert(0)` after a
      successful return) that must report `FAIL`, preventing vacuous method rules.
-   - `__certora_inv_<idx>_<fn>`: preservation step for a supported entry point.
+   - `__certora_inv_<idx>_step_<fn>`: preservation step for a supported entry point.
+     The `step` segment keeps methods named `sat` or `init_reach` distinct
+     from the invariant's witnesses.
      Missing entries or an unproved domain-closure condition limit coverage.
 3. **[Prover execution](../crates/soro-compiler/src/certora/runner.rs) and
    [lock comparison](../src/test_runner/verification.rs).** The runner applies
