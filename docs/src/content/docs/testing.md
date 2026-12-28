@@ -119,7 +119,7 @@ Try `soro verify examples/tallies/tallies.soro --infer` from the repository root
 
 ## Explore sequences and adversarial calls
 
-The first six sequences visit supported entries in declaration order with boundary inputs such as zero, one and integer extremes, including a round without credentials. Later sequences choose methods, vary argument and address relationships, sometimes reuse successful example arguments, switch authorization and advance the ledger. They try five transactions each, or twelve in deep mode. The runner uses a successful example initialization when available. A rejected constructor ends that sequence. Supply a realistic deployment example if calls never get past initialization.
+The first six sequences visit supported entries in declaration order with boundary inputs such as zero, one and integer extremes, including a round without credentials. Later sequences choose methods, vary argument and address relationships, switch authorization and advance the ledger. They try five transactions each, or twelve in deep mode. For each method they can reuse arguments from its first successful example call. The runner also uses a successful example initialization when available. A rejected constructor ends that sequence. Supply a realistic deployment example if calls never get past initialization.
 
 The stateful fuzzer keeps sequences that expose a new method success or error. Later attempts can reuse a prefix, change authorization and try a fresh suffix. `exploration` in the report counts reused prefixes and sequences that installed alternative contracts.
 

@@ -1218,6 +1218,32 @@ fn quick_checks_only_the_static_baseline() {
 }
 
 #[test]
+fn property_types_are_checked_before_sampling_against_the_selected_fixture() {
+    let p = Project::new("property-types", ID);
+    let companion = p.0.join("main.test.soro");
+    for ty in ["Unit?", "Any?", "[Missing]"] {
+        let property = format!(r#"test "bad" (x: {ty}) {{ assert x == x }}"#);
+        fs::write(&companion, &property).unwrap();
+        let error = soro::run_tests(&format!("{ID}\n{property}")).unwrap_err();
+        assert!(
+            error.contains("invalid type for test parameter x"),
+            "{error}"
+        );
+        let report = p.check(&["--cases", "1"], false);
+        assert_eq!(report["errors"][0], error);
+        assert!(report["counterexample"].is_null());
+    }
+    let property = r#"fixture extra { struct Item { amount: u32 } }
+        test "fixture" (x: Item) with extra { assert x.amount == x.amount }"#;
+    fs::write(companion, property).unwrap();
+    assert_eq!(soro::run_tests(&format!("{ID}\n{property}")).unwrap(), 1);
+    assert_eq!(
+        p.check(&["--cases", "1"], true)["runs"]["property_cases"],
+        1
+    );
+}
+
+#[test]
 fn generated_record_fields_vary_independently_of_later_arguments() {
     let source = "contract Example {
         struct Item { amount: u32 }

@@ -319,13 +319,8 @@ pub(super) fn run(
         .map_or(&[][..], |f| &f.params);
     let seed = e.seed;
     let ctor = |row| Seed::new(seed, row, "constructor").args(c, params);
-    let Some(initial) = e
-        .witnesses
-        .iter()
-        .find(|(n, _)| n == "__constructor")
-        .map(|(_, a)| a.clone())
-        .or_else(|| ctor(1).ok())
-    else {
+    let mut witnesses = std::mem::take(&mut e.witnesses);
+    let Some(initial) = witnesses.remove("__constructor").or_else(|| ctor(1).ok()) else {
         e.unsupported.insert(
             "__constructor".into(),
             "cannot generate deployment inputs".into(),
@@ -386,10 +381,9 @@ pub(super) fn run(
             } else {
                 methods[u16::from_be_bytes([random[0], random[5]]) as usize % methods.len()]
             };
-            let witness = e.witnesses.iter().find(|(n, _)| n == &f.name);
             let args = if !boundary
                 && random[1].is_multiple_of(4)
-                && let Some((_, args)) = witness
+                && let Some(args) = witnesses.get(&f.name)
             {
                 args.clone()
             } else {
@@ -498,6 +492,32 @@ pub(super) fn replay(s: &Suite, p: &Program, corpus: &[Sequence], e: &mut Eviden
             .map_err(|failure| failure.message)?
     }
     Ok(())
+}
+
+#[test]
+fn examples_retain_the_first_success_per_method() {
+    let root = Path::new(".");
+    let input = syntax::SuiteSource::inline(
+        r#"contract Example {
+            pub fn first(n: u32) -> u32 { return n }
+            pub fn last(n: u32) -> u32 { return n }
+        }
+        fixture extra { pub fn helper() {} }
+        test "fixture" with extra { assert helper() == unit }
+        test "repeated" {
+            for i in 33 { assert first(i) == i }
+            assert last(42) == 42
+        }"#
+        .into(),
+    );
+    let ast = input.parse(root).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ()).unwrap();
+    let mut e = Evidence::default();
+    suite.examples(&mut e, None).unwrap();
+    assert_eq!(e.witnesses.len(), 3);
+    assert!(e.witnesses["__constructor"].is_empty());
+    assert_eq!(e.witnesses["first"], [ScVal::U32(0)]);
+    assert_eq!(e.witnesses["last"], [ScVal::U32(42)]);
 }
 
 #[test]

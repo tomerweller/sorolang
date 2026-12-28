@@ -187,9 +187,17 @@ pub(super) struct Evidence {
     unsupported: BTreeMap<String, String>,
     replay: Option<String>,
     reference_history: Option<String>,
-    witnesses: Vec<(String, Vec<ScVal>)>,
+    witnesses: BTreeMap<String, Vec<ScVal>>,
 }
 impl Evidence {
+    fn local(&self, call: &trace::Call) -> bool {
+        call.deployment
+            || call
+                .implementation
+                .as_ref()
+                .is_some_and(|h| h.0 == self.hash)
+    }
+
     fn hit(&mut self, id: ClaimId) {
         *self.hits.entry(id).or_default() += 1;
     }
@@ -277,6 +285,17 @@ fn example(
     case: &syntax::TestCase,
     e: &mut Evidence,
 ) -> Result<()> {
+    let title = &case.name;
+    for (param, ty) in &case.params {
+        if reserved_var(param) || p.schema.constants.contains_key(param) {
+            return Err(format!("{title}: reserved test parameter {param}"));
+        }
+        if !ty.valid(&p.schema) {
+            return Err(format!(
+                "{title}: invalid type for test parameter {param}: {ty}"
+            ));
+        }
+    }
     let property = !case.params.is_empty();
     let count = if property {
         if e.cases == 0 { TEST_CASES } else { e.cases }
@@ -284,14 +303,11 @@ fn example(
         1
     };
     let mut passed = 0;
-    let title = &case.name;
+    let hash = digest(&p.wasm);
     let run = |args: &[ScVal], e: &mut Evidence| -> CheckResult<bool> {
         let mut t = Test::new(&p.wasm, &p.schema, root)?;
-        e.hash = digest(&p.wasm);
+        e.hash = hash;
         for ((param, _), value) in case.params.iter().zip(args) {
-            if reserved_var(param) || p.schema.constants.contains_key(param) {
-                return Err(format!("reserved test parameter {param}").into());
-            }
             t.vars.insert(param.clone(), value.clone());
         }
         for step in &case.checks {
@@ -319,17 +335,12 @@ fn example(
             });
         }
         observe(p, &t.calls, e)?;
-        for call in t
-            .calls
-            .iter()
-            .filter(|x| {
-                x.success
-                    && (x.deployment || x.implementation.as_ref().is_some_and(|h| h.0 == e.hash))
-            })
-            .take(32)
-        {
-            if e.witnesses.len() < 256 {
-                e.witnesses.push((call.name.clone(), call.args.clone()));
+        for call in t.calls {
+            if e.witnesses.len() >= 256 {
+                break;
+            }
+            if call.success && e.local(&call) {
+                e.witnesses.entry(call.name).or_insert(call.args);
             }
         }
         Ok(true)

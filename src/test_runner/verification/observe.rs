@@ -501,7 +501,7 @@ impl Frame<'_> {
 }
 pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> CheckResult<()> {
     for call in calls {
-        if !call.deployment && call.implementation.as_ref().is_none_or(|h| h.0 != e.hash) {
+        if !e.local(call) {
             e.foreign += 1;
             continue;
         }
