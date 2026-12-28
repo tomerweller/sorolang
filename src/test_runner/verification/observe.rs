@@ -121,11 +121,7 @@ impl Value {
     fn wire(self, ty: &Type) -> Result<ScVal> {
         match self {
             Self::Int(n) => {
-                let v = values::number(ty, &n)?;
-                if Self::from(&v)? != Self::Int(n) {
-                    return Err("key outside wire range".into());
-                }
-                Ok(v)
+                values::number(ty, &n).map_err(|_| format!("key outside wire range for {ty}: {n}"))
             }
             Self::Bool(b) => Ok(ScVal::Bool(b)),
             Self::Address(Some(a)) => Ok(ScVal::Address(a)),
@@ -133,6 +129,32 @@ impl Value {
         }
     }
 }
+
+#[test]
+fn wire_keys_reject_truncation_at_every_integer_width() {
+    for ty in [
+        Type::I32,
+        Type::U32,
+        Type::I64,
+        Type::U64,
+        Type::I128,
+        Type::U128,
+        Type::I256,
+        Type::U256,
+    ] {
+        let limit = BigInt::from(1) << (ty.integer_bits().unwrap() - usize::from(ty.is_signed()));
+        let min = if ty.is_signed() { -&limit } else { 0.into() };
+        for n in [min.clone(), &limit - 1] {
+            let wire = Value::Int(n.clone()).wire(&ty).unwrap();
+            assert_eq!(Value::from(&wire).unwrap(), Value::Int(n), "{ty}");
+        }
+        for n in [min - 1, limit] {
+            let error = Value::Int(n).wire(&ty).unwrap_err();
+            assert!(error.contains("key outside wire range"), "{ty}: {error}");
+        }
+    }
+}
+
 pub(in crate::test_runner) fn storage_key(
     s: &syntax::Storage,
     mut indices: Vec<ScVal>,
@@ -291,7 +313,7 @@ impl Frame<'_> {
                             ])?)
                 }
             }
-            ClaimKind::Predicate(t) => self.eval(t)? == Value::Bool(true),
+            ClaimKind::Predicate(t) => self.boolean(t)?,
             ClaimKind::Fits { ty, expr: t } => {
                 let Value::Int(n) = self.eval(t)? else {
                     return Err("expected integer".into());
@@ -385,6 +407,12 @@ impl Frame<'_> {
             }
         }))
     }
+    fn boolean(&self, t: &Term) -> Result<bool> {
+        match self.eval(t)? {
+            Value::Bool(b) => Ok(b),
+            _ => Err("expected Boolean condition".into()),
+        }
+    }
     fn eval(&self, t: &Term) -> Result<Value> {
         use self::Value::*;
         let call = self.call;
@@ -402,11 +430,7 @@ impl Frame<'_> {
                 Value::from(call.args.get(i).ok_or("missing argument")?)?
             }
             Term::Result => Value::from(&call.outcome)?,
-            Term::If(c, a, b) => match self.eval(c)? {
-                Bool(true) => self.eval(a)?,
-                Bool(false) => self.eval(b)?,
-                _ => return Err("expected Boolean condition".into()),
-            },
+            Term::If(c, a, b) => self.eval(if self.boolean(c)? { a } else { b })?,
             Term::AddressField {
                 old,
                 storage,
@@ -461,6 +485,8 @@ impl Frame<'_> {
                 Int(n) if *op == UnaryOp::Neg => Int(-n),
                 _ => return Err("invalid unary term".into()),
             },
+            Term::Binary(BinaryOp::And, x, y) => Bool(self.boolean(x)? && self.boolean(y)?),
+            Term::Binary(BinaryOp::Or, x, y) => Bool(self.boolean(x)? || self.boolean(y)?),
             Term::Binary(op, x, y) => match (op, self.eval(x)?, self.eval(y)?) {
                 (BinaryOp::Eq, a, b) => Bool(a == b),
                 (BinaryOp::Ne, a, b) => Bool(a != b),
@@ -483,8 +509,6 @@ impl Frame<'_> {
                         _ => order.is_ge(),
                     })
                 }
-                (BinaryOp::And, Bool(a), Bool(b)) => Bool(a && b),
-                (BinaryOp::Or, Bool(a), Bool(b)) => Bool(a || b),
                 _ => return Err("invalid binary term".into()),
             },
         })
@@ -531,7 +555,10 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
         let mut witnessed = std::collections::BTreeSet::new();
         for check in program.checks.applicable(name) {
             let id = &check.id;
-            match frame.test(&check.kind)? {
+            match frame
+                .test(&check.kind)
+                .map_err(|error| format!("{name}: cannot evaluate {}: {error}", id.statement()))?
+            {
                 Some(false) => {
                     e.refuted = Some(id.clone());
                     return Err(Failure::new(

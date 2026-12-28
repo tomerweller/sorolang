@@ -157,7 +157,7 @@ pub(super) fn expr_label(e: &Expr) -> String {
     }
 }
 
-fn eval_int(lit: &IntLit) -> Result<ScVal> {
+pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
     use ScVal::*;
     match lit.suffix {
         Some(Type::I256) => Ok(signed256(lit.digits.parse().map_err(err)?)),

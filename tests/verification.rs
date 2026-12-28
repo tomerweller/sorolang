@@ -1252,6 +1252,42 @@ fn explicit_calls_check_other_instances_of_the_same_code() {
 }
 
 #[test]
+fn guarded_storage_observations_only_evaluate_live_keys() {
+    let src = "contract Example {
+        persistent n[id: u32]: u32 key ['n', id]
+        pub fn put(x: u32) { if x > 0 { write n[x - 1] = 1 } }
+        spec { put(x) {
+            ensures x == 0 || exists n[x - 1]
+            ensures (x > 0 && exists n[x - 1]) == (x > 0)
+        } }
+    }";
+    let tests = r#"test "guarded" { assert put(0) == unit; assert put(1) == unit }"#;
+    assert_eq!(soro::run_tests(&format!("{src}\n{tests}")).unwrap(), 1);
+    let p = Project::new("guarded-keys", src);
+    assert_eq!(p.check(&[], true)["coverage"]["put"]["success"], 6);
+    for (change, expected) in [
+        (src.replace("|| exists", "|| !exists"), "violated ensures"),
+        (src.replace("&& exists", "&& !exists"), "violated ensures"),
+        (
+            src.replace("x == 0 || ", ""),
+            "key outside wire range for u32: -1",
+        ),
+    ] {
+        let error = soro::run_tests(&format!("{change}\n{tests}")).unwrap_err();
+        assert!(
+            error.contains(expected) && error.contains("put:"),
+            "{error}"
+        );
+        fs::write(p.0.join("main.soro"), &change).unwrap();
+        let error = p.verify_error();
+        assert!(
+            error.contains(expected) && error.contains("put:"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn shrink_a_stateful_failure_without_losing_its_setup() {
     let source = "contract Example {
         instance enabled: bool

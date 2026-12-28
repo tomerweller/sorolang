@@ -184,33 +184,9 @@ impl<'a> Budget<'a> {
 }
 
 pub(super) fn number(t: &Type, n: &BigInt) -> Result<ScVal> {
-    let b = n.to_string();
-    Ok(match t {
-        Type::U32 => ScVal::U32(b.parse().map_err(err)?),
-        Type::I32 => ScVal::I32(b.parse().map_err(err)?),
-        Type::U64 => ScVal::U64(b.parse().map_err(err)?),
-        Type::I64 => ScVal::I64(b.parse().map_err(err)?),
-        Type::I128 | Type::U128 | Type::I256 | Type::U256 => {
-            let mut data = match t {
-                Type::I128 => ScVal::I128(Default::default()),
-                Type::U128 => ScVal::U128(Default::default()),
-                Type::I256 => ScVal::I256(Default::default()),
-                _ => ScVal::U256(Default::default()),
-            }
-            .to_xdr(Limits::none())
-            .map_err(err)?;
-            let bytes = n.to_signed_bytes_be();
-            let width = data.len() - 4;
-            data[4..].fill(if n.sign() == num_bigint::Sign::Minus {
-                255
-            } else {
-                0
-            });
-            let kept = width.min(bytes.len());
-            data[4 + width - kept..].copy_from_slice(&bytes[bytes.len() - kept..]);
-            ScVal::from_xdr(data, Limits::none()).map_err(err)?
-        }
-        _ => return Err(format!("not an integer: {t}")),
+    eval::eval_int(&syntax::IntLit {
+        digits: n.to_string(),
+        suffix: Some(t.clone()),
     })
 }
 
