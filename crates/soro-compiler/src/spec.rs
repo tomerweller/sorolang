@@ -2,7 +2,7 @@
 //! host calls or effects survive this boundary.
 use crate::{
     Result,
-    ir::{Contract, Expr as CheckedExpr, Func, Kind, Literal, LocalId, Op, Stmt, StorageRef, Type},
+    ir::{Contract, Expr as CheckedExpr, Func, Kind, LocalId, Op, Stmt, StorageRef, Type},
     syntax::*,
 };
 use std::{borrow::Cow, collections::BTreeMap};
@@ -284,7 +284,7 @@ impl<'a> Getter<'a> {
                 .iter()
                 .enumerate()
                 .all(|(i, k)| k.kind == Kind::Local(LocalId(i)) && k.args.is_empty())
-            || (!matches!(literal, Literal::Bool(_)) && literal.sign().is_none_or(|s| s.is_lt()))
+            || !(fallback.ty == Type::Bool || fallback.ty.is_integer())
         {
             return None;
         }
@@ -653,6 +653,15 @@ impl Context<'_> {
 
     fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
         let at = e.at;
+        let literal = |lit: &IntLit| {
+            let digits = match &lit.suffix {
+                Some(ty) => crate::ir::integer_literal(&lit.digits, Some(ty), at)?
+                    .0
+                    .to_string(),
+                None => lit.digits.clone(),
+            };
+            Ok((Sort::Int, Term::Literal(digits)))
+        };
         let invalid = || {
             (
                 at,
@@ -740,6 +749,23 @@ impl Context<'_> {
                     },
                 ))
             }
+            // The parser folds a leading minus on signed, suffixed literals.
+            // Unsuffixed literals acquire their wire type at the use site.
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } if let ExprKind::Int(IntLit {
+                digits,
+                suffix: None,
+            }) = &operand.kind =>
+            {
+                let n = if digits == "0" {
+                    "0".into()
+                } else {
+                    format!("-{digits}")
+                };
+                Ok((Sort::Int, Term::Literal(n)))
+            }
             ExprKind::Unary { op, operand } => {
                 let ty = match op {
                     UnaryOp::Not => Sort::Bool,
@@ -772,18 +798,10 @@ impl Context<'_> {
                 Sort::Bool,
                 Term::Literal(if *b { "true" } else { "false" }.into()),
             )),
-            ExprKind::Int(lit) => {
-                if lit.suffix.is_some() {
-                    crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
-                }
-                Ok((Sort::Int, Term::Literal(lit.digits.clone())))
-            }
+            ExprKind::Int(lit) => literal(lit),
             ExprKind::Ident(name) => {
                 if let Some(lit) = self.contract.constants.get(name.as_str()) {
-                    if lit.suffix.is_some() {
-                        crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
-                    }
-                    return Ok((Sort::Int, Term::Literal(lit.digits.clone())));
+                    return literal(lit);
                 }
                 if name == "result" {
                     if !old && let Some(method) = self.method {

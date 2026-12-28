@@ -97,20 +97,6 @@ impl Literal {
             _ => return None,
         })
     }
-
-    pub fn sign(&self) -> Option<std::cmp::Ordering> {
-        Some(match self {
-            Self::U32(v) => v.cmp(&0),
-            Self::I32(v) => v.cmp(&0),
-            Self::U64(v) => v.cmp(&0),
-            Self::I64(v) => v.cmp(&0),
-            Self::U128(v) => v.cmp(&0),
-            Self::I128(v) => v.cmp(&0),
-            Self::U256(v) => v.cmp(&U256::ZERO),
-            Self::I256(v) => v.cmp(&I256::ZERO),
-            _ => return None,
-        })
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]

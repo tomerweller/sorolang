@@ -328,8 +328,40 @@ fn getter_defaults_treat_signed_zero_as_zero() {
             .render_lock()
     };
     assert_eq!(lock(source), lock(&zero));
-    let error = soro::compile(&source.replace("-0i32", "-1i32")).unwrap_err();
-    assert!(error.contains("expected a public getter"), "{error}");
+    let negative = source.replace("-0i32", "-1i32");
+    assert_ne!(lock(source), lock(&negative));
+    assert_eq!(lock(&negative), lock(&negative.replace("-1i32", "-1")));
+}
+
+#[test]
+fn signed_spec_literals_match_their_checked_wire_values() {
+    let src = "contract Signed {
+        persistent n[k: i32]: i32 key ['N', k]
+        pub fn get() -> i32 { return read n[-1] ?? -1 }
+        pub fn accept(x: i32) { check x >= -1 else trap }
+        spec {
+            get() { ensures result == old(read n[-1] ?? -1) }
+            accept(x) { ensures x >= -1 }
+        }
+    }";
+    let lock = |text: &str| {
+        let (_, claims) = soro::Source::new(text, Path::new("."))
+            .emit_certora_with_guarantees()
+            .unwrap();
+        assert_eq!(
+            claims.methods["accept"]
+                .claims
+                .iter()
+                .filter(|c| c.text == "x >= -1")
+                .count(),
+            1
+        );
+        claims.render_lock()
+    };
+    assert_eq!(lock(src), lock(&src.replace("-1", "-1i32")));
+    let bad = src.replace("old(read n[-1]", "old(read n[-4294967296]");
+    let err = soro::compile(&bad).unwrap_err();
+    assert!(err.contains("out-of-range literal -4294967296"), "{err}");
 }
 
 #[test]

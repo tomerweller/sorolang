@@ -53,6 +53,7 @@ fn unsupported_indices_fail_at_the_source_clause() {
     for (ty, index, reason) in [
         ("u32", "x + 1", "computed storage index"),
         ("u64", "72057594037927936", "storage index literal"),
+        ("i64", "-36028797018963969", "storage index literal"),
     ] {
         let src = format!(
             r#"contract Key {{
@@ -69,6 +70,9 @@ fn unsupported_indices_fail_at_the_source_clause() {
         let valid = src.replace(&format!("n[{index}]"), "n[x]");
         let b = soro::emit_certora(&valid).unwrap();
         assert!(b.rules().iter().any(|r| r.name == "__certora_method_id"));
+        if ty == "i64" {
+            soro::emit_certora(&src.replace(index, "-36028797018963968")).unwrap();
+        }
     }
 }
 

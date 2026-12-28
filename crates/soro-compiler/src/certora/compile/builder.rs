@@ -501,8 +501,11 @@ impl<'a> RuleBuilder<'a> {
     fn literal_word(lit: &Literal) -> Option<i64> {
         let domain = -SMALL_I128_BOUND..=SMALL_I128_BOUND;
         match *lit {
-            Literal::Bool(_) | Literal::U32(_) | Literal::I32(_) | Literal::U64(_) => (),
-            Literal::I64(n) if domain.contains(&n) => (),
+            Literal::Bool(_)
+            | Literal::U32(_)
+            | Literal::I32(_)
+            | Literal::U64(_)
+            | Literal::I64(_) => (),
             Literal::I128(n) if domain.contains(&i64::try_from(n).ok()?) => (),
             _ => return None,
         }
