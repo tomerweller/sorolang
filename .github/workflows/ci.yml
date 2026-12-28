@@ -142,6 +142,8 @@ jobs:
             echo "Certora 8.22.0-soro.3 P30: -Dcvt.soroban.wholeQuery=true -Dcvt.soroban.scalarDefs=true -smt_useBV -multiAssertCheck -loopIter 4 -t 150 -lowTimeout 150 -smt_BVSolvers z3:def -smt_overrideSolvers true; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
             sha256sum target/debug/soro tests/verify_ci.py
           elif [[ '${{ matrix.suite }}' == controls ]]; then
+            curl -fsSL --retry 3 https://github.com/tomerweller/CertoraProver/releases/download/soroban-linked-1/soroban-linked-1.jar -o certora-tools/soroban-linked-1.jar
+            echo 'e0751dafbf81774896c43f8c18cdf07e0fb4a2c582970590a8aaa4a133b2b3b6  certora-tools/soroban-linked-1.jar' | sha256sum -c
             # Limit concurrent JVMs during settlement proofs in a 9 GiB slot.
             export RUST_TEST_THREADS=1 JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3
           fi
