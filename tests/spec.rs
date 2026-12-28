@@ -287,6 +287,33 @@ fn constants_cannot_replace_the_return_value_in_specs() {
 }
 
 #[test]
+fn result_fields_cannot_select_a_storage_record() {
+    let src = "contract Offers {
+        struct Offer { seller: Address }
+        instance result: Offer
+        pub fn replace(caller: Address, next: Address) -> Address {
+            auth caller
+            write result = Offer(seller: caller)
+            return next
+        }
+        spec { replace(who, next) { ensures authorized(result.seller) } }
+    }";
+    soro::compile(&src.replace("result", "current")).unwrap();
+    for field in ["result.seller", "old(result.seller)"] {
+        let err = soro::compile(&src.replace("result.seller", field)).unwrap_err();
+        assert!(err.contains("fields of `result`"), "{err}");
+    }
+    soro::compile(
+        "contract Count {
+            instance result: u32
+            pub fn get() -> u32 { return read result ?? 0 }
+            spec { get() { ensures result == (read result ?? 0) } }
+        }",
+    )
+    .unwrap();
+}
+
+#[test]
 fn reject_invalid_observations_before_emission() {
     for clause in [
         "authorized(value)",

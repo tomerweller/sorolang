@@ -754,6 +754,9 @@ impl Context<'_> {
                 name: field,
                 args: None,
             } if let ExprKind::Ident(storage) = &base.kind => {
+                if storage == "result" {
+                    return Err((at, "specifications cannot select fields of `result`".into()));
+                }
                 let slot = self.contract.storage.get(storage).ok_or_else(invalid)?;
                 if slot.class == StorageClass::Temporary
                     || !slot.indices.is_empty()

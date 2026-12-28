@@ -110,7 +110,9 @@ the other two:
   parameters, `result`, `old(...)` pre-state reads, `read location ?? fallback`, `authorized(...)`,
   storage getters, `exists ...`, contract constants, `if` expressions,
   arithmetic (`+`, `-`, `*`) and Boolean logic (`!`, `&&`, `||`).
-  `result` always refers to the return value. A constant cannot use that name.
+  Bare `result` refers to the return value. A constant cannot use that name.
+  Access storage named `result` with `read result` or `exists result`.
+  A specification cannot select a field such as `result.seller`.
   Bind parameters by position. A spec may use different names from the
   method, for example `id(x) { ensures result == x }` for `id(result: u32)`.
   Both evaluators select only one arm of `if`. Explicit integer suffixes
