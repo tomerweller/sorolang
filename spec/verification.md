@@ -269,6 +269,9 @@ Here `echo` returns its input and `positive` rejects zero. `wasm_low` and
 `wasm_high` extract the low and high 32-bit words of a rule binding's tagged
 Soroban value as `u32`. For a u32 the low word is 4. For an object the words
 describe its handle, which cannot establish equality of the underlying data.
+These names are reserved for helpers in specification expressions. Bind the
+word before using it in arithmetic. Use `call wasm_low(x)` to invoke a public
+method of that name.
 
 ### Low-level Sunbeam access
 

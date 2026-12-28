@@ -739,6 +739,10 @@ impl Context<'_> {
                     ))
                 }
                 ("old" | "authorized", _) => Err(invalid()),
+                ("wasm_low" | "wasm_high", _) => Err((
+                    at,
+                    format!("{name} is a rule helper; use `call {name}(...)` to invoke a method"),
+                )),
                 _ => self.getter(at, args, old, name),
             },
             ExprKind::If {

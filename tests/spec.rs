@@ -221,6 +221,34 @@ fn permission_checks_cannot_supply_intermediate_rule_values() {
 }
 
 #[test]
+fn rule_word_helpers_never_fall_back_to_public_getters() {
+    for helper in ["wasm_low", "wasm_high"] {
+        let source = format!(
+            "contract Words {{
+                persistent words[k: u32]: u32 key ['W', k]
+                pub view fn {helper}(k: u32) -> u32 {{ return read words[k] ?? 0 }}
+                pub fn echo(x: u32) -> u32 {{ return x }}
+                spec {{ rule check_word(x: u32) {{
+                    let y = {helper}(x)
+                    call echo(y)
+                    assert result == y
+                }} }}
+            }}"
+        );
+        let direct = soro::emit_certora(&source).unwrap();
+        let method = soro::emit_certora(&source.replace("let y = ", "let y = call ")).unwrap();
+        assert_ne!(direct.wasm(), method.wasm());
+        for wrong in [
+            source.replace(&format!("{helper}(x)"), &format!("{helper}(x) + 0")),
+            source.replace("result == y", &format!("result == {helper}(x)")),
+        ] {
+            let err = soro::compile(&wrong).unwrap_err();
+            assert!(err.contains("is a rule helper"), "{err}");
+        }
+    }
+}
+
+#[test]
 fn rule_literals_preserve_their_sign_and_explicit_type() {
     let src = "contract Values {
         const ONE = 1
