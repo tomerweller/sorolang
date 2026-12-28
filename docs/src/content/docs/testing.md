@@ -133,8 +133,6 @@ The resolved source path must be valid UTF-8. Keep the physical source and outpu
 
 Soro locks the source through publication. It reads the contract and companion before clearing earlier reports and replays for that source, even if the contract changed names or the read failed. A broken companion symlink fails the run. If another source used the same contract name, its report stays in place until the new suite compiles. Check the command status first: invalid options, a busy lock or an unreadable report can leave earlier files in place.
 
-When upgrading from reports with relative `source` paths, archive any evidence you need and clear `target/verification/` once while no verifier is running. Soro cannot identify the owner of those older reports.
-
 `suite_sha256` identifies the combined source and test companion text. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
 
 Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Certora Prover. If Certora Prover, Java 21 or solvers are missing, completed host results remain in the report, but a run that requires proofs still fails. Configure `SORO_CERTORA_JAR` (Certora Prover 8.22.0-soro.1) with Java 21 and `z3`/`cvc5` on `PATH` and rerun, or use `--quick` for host feedback.

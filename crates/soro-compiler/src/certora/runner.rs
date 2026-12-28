@@ -193,6 +193,14 @@ fn run_java(
     }
 }
 
+const PROVER_JAR: &str = "certora-prover-8.22.0-soro.1.jar";
+
+fn installed_jar(dirs: &[PathBuf]) -> Option<PathBuf> {
+    dirs.iter()
+        .map(|dir| dir.join(PROVER_JAR))
+        .find(|p| p.is_file())
+}
+
 /// Locate the Certora Prover 8.22.0-soro.1 JAR from an explicit path, `SORO_CERTORA_JAR`,
 /// or standard local locations.
 pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String> {
@@ -214,36 +222,24 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
                 Ok(p)
             } else {
                 Err(format!(
-                    "SORO_CERTORA_JAR points to missing file {}; set it to certora-prover-8.22.0-soro.1.jar or pass --quick",
+                    "SORO_CERTORA_JAR points to missing file {}; set it to {PROVER_JAR} or pass --quick",
                     p.display()
                 ))
             };
         }
     }
-    let mut candidates = vec![
-        PathBuf::from("target/certora-prover-8.22.0-soro.1.jar"),
-        PathBuf::from("target/certora-prover.jar"),
-    ];
+    let mut dirs = vec![PathBuf::from("target")];
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        candidates.push(dir.join("certora-prover-8.22.0-soro.1.jar"));
-        candidates.push(dir.join("certora-prover.jar"));
+        dirs.push(dir.to_owned());
     }
     if let Ok(home) = std::env::var("HOME") {
-        let base = PathBuf::from(home).join(".local/share/soro");
-        candidates.push(base.join("certora-prover-8.22.0-soro.1.jar"));
-        candidates.push(base.join("certora-prover.jar"));
+        dirs.push(PathBuf::from(home).join(".local/share/soro"));
     }
-    for cand in candidates {
-        if cand.is_file() {
-            return Ok(cand);
-        }
-    }
-    Err(
-        "Certora Prover 8.22.0-soro.1 JAR not found; set SORO_CERTORA_JAR to certora-prover-8.22.0-soro.1.jar (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
-            .into(),
-    )
+    installed_jar(&dirs).ok_or_else(|| format!(
+        "Certora Prover 8.22.0-soro.1 JAR not found; set SORO_CERTORA_JAR to {PROVER_JAR} (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
+    ))
 }
 
 /// Render a human-readable summary of Certora verification assumptions and
@@ -631,6 +627,20 @@ fn coverage(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn automatic_lookup_ignores_unversioned_jars() {
+        let tmp = TempDir::new("soro-jar").unwrap();
+        let dirs = [tmp.0.join("target"), tmp.0.join("bin")];
+        for dir in &dirs {
+            std::fs::create_dir(dir).unwrap();
+        }
+        std::fs::write(dirs[0].join("certora-prover.jar"), b"stale").unwrap();
+        assert_eq!(installed_jar(&dirs), None);
+        let jar = dirs[1].join(PROVER_JAR);
+        std::fs::write(&jar, b"versioned").unwrap();
+        assert_eq!(installed_jar(&dirs), Some(jar));
+    }
 
     #[test]
     fn rule_only_i128_inputs_require_opt_in_for_checked_coverage_and_locks() {

@@ -75,8 +75,9 @@ substitute for a prover reachability check.
    runs `java -Dcvt.soroban.wholeQuery=true -jar certora-prover-8.22.0-soro.1.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
    in an isolated temporary directory, rejects duplicate `rules` fields and
    repeated rule names in `Reports/output.json`, and checks
-   that every safety rule and native `satisfy` witness returns `SUCCESS`. Legacy
-   deliberate `assert(0)` witnesses must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
+   that every safety rule and native `satisfy` witness returns `SUCCESS`.
+   Method, policy and invariant reachability witnesses use a deliberate
+   `assert(0)` and must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
    guarantees against an adjacent `.spec.lock` file.
 
 Identical typed predicates within one method or invariant scope count once,
