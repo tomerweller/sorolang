@@ -1252,6 +1252,42 @@ fn explicit_calls_check_other_instances_of_the_same_code() {
 }
 
 #[test]
+fn call_results_use_the_executed_implementation_for_record_fields() {
+    let source = "contract Example {
+        struct Item { length: u32 }
+        pub fn value() -> Item { return Item(length: 12) }
+        pub fn install(hash: Bytes32) -> Item {
+            upgrade hash
+            return Item(length: 21)
+        }
+    }";
+    let p = Project::new("call-result-schema", source);
+    fs::write(
+        p.0.join("other.soro"),
+        "contract Other { pub fn value() -> [Symbol: u32] { return ['length': 99] } }",
+    )
+    .unwrap();
+    let test = r#"test "address and implementation" {
+        let root = self
+        let other = address(2)
+        let peer = address(3)
+        init()
+        deploy(peer, "self")
+        deploy(other, "other.soro")
+        assert invoke_at(peer, 'value').length == 12
+        target(other)
+        assert value().length == 1
+        assert try_call('value')['length'] == 99
+        assert invoke_at(root, 'value').length == 12
+        target(root)
+        assert install(wasm_hash("other.soro")).length == 21
+        assert value().length == 1
+    }"#;
+    fs::write(p.0.join("main.test.soro"), test).unwrap();
+    assert_eq!(soro::run_test_file(&p.0.join("main.soro")).unwrap(), 1);
+}
+
+#[test]
 fn guarded_storage_observations_only_evaluate_live_keys() {
     let src = "contract Example {
         persistent n[id: u32]: u32 key ['n', id]
@@ -1447,6 +1483,29 @@ fn shrinking_a_sequence_uses_the_smallest_recursive_variant() {
     assert!(test.contains("env::init(['Leaf', 0])"), "{test}");
     assert!(test.contains("'check', ['Leaf', 0], 1"), "{test}");
     assert!(p.replay(source).contains("check: violated ensures result"));
+}
+
+#[test]
+fn unsupported_shrink_candidates_keep_the_failing_property_input() {
+    let source = "contract Example {
+        union Choice { Both(u32, u32), Pair(u32, u32), Small(Bytes65537) }
+        pub fn ping() {}
+    }";
+    let p = Project::new("shrink-unsupported", source);
+    for (ty, original) in [("Choice", "['Both', 0, 0]"), ("Bytes65537?", "unit")] {
+        fs::write(
+            p.0.join("main.test.soro"),
+            format!(r#"test "fail" (arg: {ty}) {{ assert false }}"#),
+        )
+        .unwrap();
+        let report = p.check(&["--cases", "1"], false);
+        let message = report["errors"][0].as_str().unwrap();
+        assert!(
+            message.contains(&format!("let arg: {ty} = {original}")),
+            "{message}"
+        );
+        assert!(p.replay(source).contains("assertion failed"));
+    }
 }
 
 #[test]

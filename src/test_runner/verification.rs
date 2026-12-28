@@ -364,17 +364,20 @@ fn example(
                 if !property {
                     return Err(format!("{title} {}", failure.message));
                 }
-                let minimal = Seed::simplest_args(&p.schema, &case.params)?;
-                for (i, (first, second)) in minimal.into_iter().zip(inputs(1)?).enumerate() {
-                    for simple in [first, second] {
-                        if simple == args[i] {
+                // A different variant may contain a type the sampler cannot
+                // generate. Keep the failing row even when a shrink fails.
+                let minimal = Seed::simplest_args(&p.schema, &case.params).ok();
+                let one = if row > 1 { inputs(1).ok() } else { None };
+                for i in 0..args.len() {
+                    for simple in minimal.iter().chain(&one) {
+                        if simple[i] == args[i] {
                             break;
                         }
-                        if !values::no_larger(&simple, &args[i]) {
+                        if !values::no_larger(&simple[i], &args[i]) {
                             continue;
                         }
                         let mut candidate = args.clone();
-                        candidate[i] = simple;
+                        candidate[i] = simple[i].clone();
                         if failure.accept(|| run(&candidate, &mut Evidence::default())) {
                             args = candidate;
                             break;

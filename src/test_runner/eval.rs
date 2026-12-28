@@ -701,8 +701,19 @@ impl Test<'_> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<Binding> {
+        let next = self.calls.len();
         let value = self.invoke(id, Some(name), args, mode)?;
-        if *id != self.current {
+        // Selecting an address doesn't install the root's schema. Use the
+        // implementation that actually ran, including on the upgrade call.
+        let Some(code) = self.calls.get(next).and_then(|c| c.implementation.as_ref()) else {
+            return Ok(value.into());
+        };
+        // Graph comparisons keep all code hashes visible in their ledgers.
+        let root = self
+            .root_hash
+            .clone()
+            .unwrap_or_else(|| Hash(Sha256::digest(self.wasm).into()));
+        if *code != root {
             return Ok(value.into());
         }
         let output = self
