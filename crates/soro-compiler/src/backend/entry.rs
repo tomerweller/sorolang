@@ -55,12 +55,11 @@ impl Lower<'_> {
         self.validate(ty);
         if self.contract.record(ty).is_some() {
             self.unpack(ty, data::Unpack::Validator);
-            self.push(I::End);
-            return;
         } else if let Some(fields) = ty.tuple_fields(self.contract) {
             self.push(I::LocalGet(0));
             self.host("vec_len");
             self.check_fields(0, fields);
+            self.push(I::LocalGet(0));
         } else {
             let variants = self.contract.variants(ty).unwrap();
             let len = self.slot();
@@ -84,9 +83,7 @@ impl Lower<'_> {
                 self.check_fields(1, fields);
                 self.seq([I::LocalGet(0), I::Return, I::End]);
             }
-            self.seq([I::Unreachable, I::End]);
-            return;
+            self.push(I::Unreachable);
         }
-        self.seq([I::LocalGet(0), I::End]);
     }
 }

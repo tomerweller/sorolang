@@ -640,8 +640,7 @@ impl Lower<'_> {
         }
         Ok(())
     }
-    fn lower(mut self, f: &Func) -> Result<(u32, Vec<Op>)> {
-        self.slots = f.params.len() as u32;
+    fn function(&mut self, f: &Func) -> Result<()> {
         for (idx, (_, t)) in f.params.iter().enumerate() {
             let i = idx as u32;
             self.locals.insert(LocalId(idx), i);
@@ -668,9 +667,17 @@ impl Lower<'_> {
                 self.push(I::I64Const(2));
             }
         }
+        Ok(())
+    }
+
+    fn finish(mut self, arity: u32) -> optimize::Body {
         self.push(I::End);
-        let ops = join_results(self.ops, &mut self.slots);
-        Ok((self.slots - f.params.len() as u32, ops))
+        optimize::Body {
+            arity,
+            ops: join_results(self.ops, &mut self.slots),
+            slots: self.slots,
+            cold: !self.hot,
+        }
     }
 }
 
@@ -1005,11 +1012,6 @@ fn emit_module(
     limit: u64,
 ) -> Result<Emitted> {
     let arithmetic = &plan.arithmetic;
-    let mut module = Module::new();
-    let mut types = TypeSection::new();
-    let mut functions = FunctionSection::new();
-    let mut exports = ExportSection::new();
-    let mut code = CodeSection::new();
     let mut literals = vec![0; layout.literals];
     let mut memory = Memory {
         scratch: 0,
@@ -1027,64 +1029,46 @@ fn emit_module(
     }
     let record_defs: Vec<(&String, &Vec<(String, Type)>)> = c.records.iter().collect();
     let mut bodies = vec![];
-    let mut imports = ImportSection::new();
-    let mut ids = BTreeMap::new();
-    let mut signatures = BTreeMap::new();
-    let mut signature = |arity| {
-        *signatures.entry(arity).or_insert_with(|| {
-            let index = types.len();
-            types.ty().function(vec![I64; arity], [I64]);
-            index
-        })
-    };
     let mut validators = Vec::new();
+    // Each body borrows the same module buffers but starts with fresh locals.
+    macro_rules! lower {
+        ($arity:expr, $hot:expr) => {
+            Lower {
+                contract: c,
+                validators: &mut validators,
+                bulk,
+                locals: BTreeMap::new(),
+                slots: $arity,
+                ops: vec![],
+                literals: &mut literals,
+                memory: &mut memory,
+                records: &records,
+                record_defs: &record_defs,
+                arithmetic,
+                hot: $hot,
+                choices,
+                fields: BTreeMap::new(),
+                depth: 0,
+            }
+        };
+    }
     for (index, f) in c.functions.iter().enumerate() {
-        let (slots, ops) = Lower {
-            records: &records,
-            record_defs: &record_defs,
-            fields: BTreeMap::new(),
-            depth: 0,
-            arithmetic,
-            hot: plan.hot.contains(&FuncId(index)),
-            choices,
-            contract: c,
-            validators: &mut validators,
-            bulk,
-            locals: BTreeMap::new(),
-            slots: 0,
-            ops: vec![],
-            literals: &mut literals,
-            memory: &mut memory,
-        }
-        .lower(f)?;
-        bodies.push((f.params.len(), slots, ops));
+        let arity = f.params.len() as u32;
+        let mut lower = lower!(arity, plan.hot.contains(&FuncId(index)));
+        lower.function(f)?;
+        bodies.push(lower.finish(arity));
     }
     // Each validator may enqueue further types. Emit each shape once, even
-    // when several entry points share a deeply nested record.
+    // when several entry points share a deeply nested record. Validators
+    // run on every entry and storage read, so keep their checks inline.
     while let Some(ty) = validators.get(bodies.len() - c.functions.len()).cloned() {
-        let mut lower = Lower {
-            records: &records,
-            record_defs: &record_defs,
-            fields: BTreeMap::new(),
-            depth: 0,
-            arithmetic,
-            hot: true,
-            choices,
-            contract: c,
-            validators: &mut validators,
-            bulk,
-            locals: BTreeMap::new(),
-            slots: 1,
-            ops: vec![],
-            literals: &mut literals,
-            memory: &mut memory,
-        };
+        let mut lower = lower!(1, true);
         lower.argument_body(&ty);
-        bodies.push((1, lower.slots - 1, lower.ops));
+        bodies.push(lower.finish(1));
     }
     let mut uses = BTreeMap::<Conversion, usize>::new();
     let mut ordered = vec![];
-    for op in bodies.iter().flat_map(|(_, _, ops)| ops) {
+    for op in bodies.iter().flat_map(|body| &body.ops) {
         if let Op::Convert(kind) = op {
             let count = uses.entry(*kind).or_default();
             *count += 1;
@@ -1114,23 +1098,7 @@ fn emit_module(
             Conversion::Key(n) => n,
             _ => 1,
         };
-        let mut lower = Lower {
-            records: &records,
-            record_defs: &record_defs,
-            fields: BTreeMap::new(),
-            depth: 0,
-            arithmetic,
-            hot: true,
-            choices,
-            contract: c,
-            validators: &mut validators,
-            bulk,
-            locals: BTreeMap::new(),
-            slots: arity,
-            ops: vec![],
-            literals: &mut literals,
-            memory: &mut memory,
-        };
+        let mut lower = lower!(arity, true);
         if single(kind) {
             for _ in 0..arity {
                 lower.push(I::I64Store(MemArg {
@@ -1146,35 +1114,29 @@ fn emit_module(
             continue;
         }
         helpers.insert(kind, bodies.len() as u32);
-        if let Conversion::Native(op, signed) = kind {
-            lower.native_op(&[op], signed);
-        } else if let Conversion::Divide(signed) = kind {
-            lower.native_op(&[Arithmetic::Div, Arithmetic::Rem], signed);
-        } else if kind == Conversion::NativeSigned {
-            lower.native_signed(&arithmetic.signed);
-        } else if let Conversion::Word64(op, signed) = kind {
-            lower.word64(op, signed);
-        } else if kind == Conversion::SymbolCmp {
-            lower.symbol_cmp();
-        } else if kind == Conversion::Product {
-            lower.fixed();
-        } else if let Conversion::Key(n) = kind {
-            debug_assert!(n <= 32);
-            lower.aggregate_body(kind);
-        } else if let Conversion::Record(index) = kind {
-            let (name, fields) = record_defs[index];
-            if c.local_records.contains(name) {
+        match kind {
+            Conversion::Native(op, signed) => lower.native_op(&[op], signed),
+            Conversion::Divide(signed) => {
+                lower.native_op(&[Arithmetic::Div, Arithmetic::Rem], signed)
+            }
+            Conversion::NativeSigned => lower.native_signed(&arithmetic.signed),
+            Conversion::Word64(op, signed) => lower.word64(op, signed),
+            Conversion::SymbolCmp => lower.symbol_cmp(),
+            Conversion::Product => lower.fixed(),
+            Conversion::Record(index) if !placed(kind) => {
+                let (name, fields) = record_defs[index];
                 lower.record(name, fields);
-            } else {
+            }
+            Conversion::Key(_) | Conversion::Record(_) => {
+                debug_assert!(arity <= 32);
                 lower.aggregate_body(kind);
             }
-        } else {
-            lower.push(I::LocalGet(0));
-            lower.convert(kind);
+            _ => {
+                lower.push(I::LocalGet(0));
+                lower.convert(kind);
+            }
         }
-        lower.push(I::End);
-        let ops = join_results(std::mem::take(&mut lower.ops), &mut lower.slots);
-        bodies.push((arity as usize, lower.slots - arity, ops));
+        bodies.push(lower.finish(arity));
     }
     // A helper pass can add literals after every address is assigned.
     let data = literals.split_off(layout.literals);
@@ -1184,7 +1146,25 @@ fn emit_module(
     if (memory.scratch, memory.literals) != (layout.scratch, layout.literals) {
         return Ok(Emitted::Needs(memory));
     }
+    let mut resolved = vec![];
+    for body in &mut bodies {
+        for op in body.ops.drain(..) {
+            match op {
+                Op::Place(kind, address) if finish.contains_key(&kind) => {
+                    resolved.push(Op::Wasm(I::I32Const(address as i32)));
+                }
+                Op::Place(..) => {}
+                Op::Convert(kind) => match helpers.get(&kind) {
+                    Some(&index) => resolved.push(Op::LocalCall(index)),
+                    None => resolved.extend(finish[&kind].iter().cloned()),
+                },
+                op => resolved.push(op),
+            }
+        }
+        std::mem::swap(&mut body.ops, &mut resolved);
+    }
     let mut program = optimize::Program {
+        bodies,
         literals: layout.literals,
         pinned: pinned(c),
         exports: c
@@ -1193,34 +1173,6 @@ fn emit_module(
             .enumerate()
             .filter(|(_, f)| f.public)
             .map(|(i, f)| (f.name.clone(), i))
-            .collect(),
-        bodies: bodies
-            .into_iter()
-            .enumerate()
-            .map(|(i, (arity, slots, ops))| {
-                let mut body = optimize::Body {
-                    arity: arity as u32,
-                    slots: arity as u32 + slots,
-                    ops: vec![],
-                    // Validators run on entry and storage reads, so their
-                    // checks stay inline instead of paying a shared call.
-                    cold: i < c.functions.len() && !plan.hot.contains(&FuncId(i)),
-                };
-                for op in ops {
-                    match op {
-                        Op::Place(kind, address) if finish.contains_key(&kind) => {
-                            body.ops.push(Op::Wasm(I::I32Const(address as i32)));
-                        }
-                        Op::Place(..) => {}
-                        Op::Convert(kind) => match helpers.get(&kind) {
-                            Some(&index) => body.ops.push(Op::LocalCall(index)),
-                            None => body.ops.extend(finish[&kind].iter().cloned()),
-                        },
-                        op => body.ops.push(op),
-                    }
-                }
-                body
-            })
             .collect(),
     };
     program.simplify();
@@ -1254,6 +1206,21 @@ fn emit_module(
     if cost > limit {
         return Ok(Emitted::TooCostly);
     }
+    let mut module = Module::new();
+    let mut types = TypeSection::new();
+    let mut functions = FunctionSection::new();
+    let mut exports = ExportSection::new();
+    let mut code = CodeSection::new();
+    let mut imports = ImportSection::new();
+    let mut ids = BTreeMap::new();
+    let mut signatures = BTreeMap::new();
+    let mut signature = |arity| {
+        *signatures.entry(arity).or_insert_with(|| {
+            let index = types.len();
+            types.ty().function(vec![I64; arity], [I64]);
+            index
+        })
+    };
     for body in &program.bodies {
         for op in &body.ops {
             if let Op::Host(n) = op {
