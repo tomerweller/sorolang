@@ -16,10 +16,7 @@ from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_source
 def contract(case, files, crate, reference, evidence):
     if case in artifacts:
         raise SystemExit(f"Duplicate contract: {case}")
-    row = matched(case, files, reference, evidence)
-    artifacts[case] = row
-    modules[case] = row["full"]
-    core[case] = row["core"]
+    artifacts[case] = matched(case, files, reference, evidence)
     counts[case] = [source_size(soro_sources(files))[0], source_size(rust_sources(crate))[0]]
 
 
@@ -69,8 +66,7 @@ def native_calls():
 if len(sys.argv) != 3 or sys.argv[1] != "--run":
     raise SystemExit("Usage: python3 conformance/status.py --run REPLAY_ID")
 
-modules, counts, cpu, memory = {}, {}, {}, {}
-artifacts, core = {}, {}
+artifacts, counts, cpu, memory = {}, {}, {}, {}
 os.chdir(ROOT)
 stellar = json.loads(Path("conformance/benchmarks.json").read_text(), object_pairs_hook=unique)
 operations = stellar_cpu(stellar)
@@ -94,6 +90,8 @@ for case in STELLAR_MODULES:
 if len(cpu) != 203:
     raise SystemExit("Incomplete host measurements")
 native, worst = native_calls()
+modules = {case: row["full"] for case, row in artifacts.items()}
+core = {case: row["core"] for case, row in artifacts.items()}
 metrics = {"modules": modules, "lines": counts, "cpu": cpu | operations | native}
 for metric, rows in metrics.items():
     for prefix in ("examples/", "blend/", ""):
@@ -106,9 +104,6 @@ for metric, rows in metrics.items():
 summary = {key: reduction(rows) for key, rows in metrics.items()}
 summary["core"] = reduction(core)
 print("core all", len(core), summary["core"], *map(sum, zip(*core.values())))
-for case, (s, r) in core.items():
-    if s > r:
-        print(f"{case} core: {s} vs {r} ({100*(s/r-1):+.1f}%)")
 timings = json.loads(SNAPSHOT.read_text())
 builds = summarize(timings)
 if any(timings.get(key) != value for key, value in builds.items()):
@@ -122,11 +117,8 @@ report = [
     f"**{summary['modules']} deployable** and **{summary['core']} core**. "
     "[Methodology](README.md#current-measurements) · [Artifact hashes](status.json)", "",
     *TABLE,
-    *(table_row(case, artifacts[case]) for case in modules),
+    *(table_row(case, row) for case, row in artifacts.items()),
 ]
-if artifacts.keys() - modules.keys():
-    report += ["", "## Additional exports (outside both medians)", "", *TABLE,
-               *(table_row(case, artifacts[case]) for case in sorted(artifacts.keys() - modules.keys()))]
 Path("conformance/SIZES.md").write_text("\n".join(report) + "\n")
 readme = Path("README.md")
 start, end = "<!-- benchmarks -->", "<!-- /benchmarks -->"

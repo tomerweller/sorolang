@@ -11,11 +11,11 @@ from types import UnionType
 from typing import get_args, get_origin
 
 from measurements import RESOURCE_FIELDS
-from paired_artifacts import VOTES, check_artifacts, unique
+from paired_artifacts import check_artifacts, unique
 from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, UPGRADES, Decision, Entry, Observation, State,
                                  check_callback, check_decision, check_pair, check_upgrade, digest, encoded,
                                  instance_key, require, u32, vec, xdr)
-from upstream import ROOT, SHA256
+from upstream import ROOT, SHA256, VOTES
 
 
 class Snapshots:
@@ -601,7 +601,7 @@ def reflector(run):
     for case, minimum in (("reflector_pulse", 112), ("reflector_beam", 42)):
         require(sum(c.case == case and c.scenario.startswith("partial chunks") for c in methods) >= minimum,
                 f"missing {case} chunk boundaries")
-    require(run.summary.constructors >= 49 and len(methods) >= 238, "missing Reflector calls")
+    require(run.summary.constructors >= 53 and len(methods) >= 288, "missing Reflector calls")
 
 
 SUPPLEMENTAL = {
@@ -640,7 +640,7 @@ def main():
         run, = read_runs(args.path, NATIVE, DEPOSIT[0], local=DEPOSIT[1])
     elif args.suite == "aquarius":
         run, = read_runs(args.path, ("amm",), "aquarius_")
-        require(run.summary.constructors >= 34 and run.summary.calls - run.summary.constructors >= 261,
+        require(run.summary.constructors >= 38 and run.summary.calls - run.summary.constructors >= 283,
                 "missing Aquarius calls")
     else:
         run, = read_runs(args.path, NATIVE, "", strict=False)

@@ -15,8 +15,7 @@ import tomllib
 from scratch import build_dirs, scratch
 from upstream import ROOT, REFERENCE, PINS, exports, matched_sources, source_tree
 
-# The five source pairs on the comparison page. Account is not included:
-# its __check_auth uses different SDK and Soro argument and result types.
+# The five source pairs on the comparison page.
 CASES = dict(increment="increment", atomic_swap="swap", token="mint",
              liquidity_pool="deposit", timelock="claim")
 EDITS = 12
@@ -54,21 +53,12 @@ def build(command, cwd):
     return elapsed
 
 
-def rename_soro(text, method, name):
-    """Edit only the timed copy. The Swap proof names the export twice."""
-    def rename(source, prefix):
-        pattern = rf"^({prefix}){re.escape(method)}\("
-        edited, count = re.subn(pattern, rf"\g<1>{name}(", source, flags=re.M)
-        if count != 1:
-            raise ValueError(f"expected one {prefix}{method}(, found {count}")
-        return edited
-
-    text = rename(text, "    pub fn ")
-    body, marker, spec = text.partition("\n    spec {\n")
-    if method == "swap" and marker:
-        spec = rename(spec, "        ")
-        spec = rename(spec, "            call ")
-    return body + marker + spec
+def rename_export(text, method, name):
+    """Apply the same edit to the Rust and Soro copies."""
+    edited, count = re.subn(rf"^([ \t]*pub fn ){re.escape(method)}\(", rf"\g<1>{name}(", text, flags=re.M)
+    if count != 1:
+        raise ValueError(f"expected one export of {method}, found {count}")
+    return edited
 
 
 def measure(upstream, work, case, method, example):
@@ -83,9 +73,6 @@ def measure(upstream, work, case, method, example):
     commands = [[ROOT / "target/release/soro", "build", "main.soro"],
                 ["stellar", "contract", "build", "--locked", "-q"]]
     originals = [p.read_text() for p in sources]
-    signature = f"pub fn {method}("
-    if originals[0].count(f"pub fn {method}(") != 1 or originals[1].count(signature) != 1:
-        raise ValueError(f"{case}: expected exactly one export of {method} on each side")
 
     # Warm both pipelines and require the exact artifacts used by report.py.
     for command, path, directory in zip(commands, outputs, [ROOT / "target/benchmarks", REFERENCE]):
@@ -97,8 +84,8 @@ def measure(upstream, work, case, method, example):
     samples = []
     for i in range(EDITS):
         name = f"{method}{i:02}"
-        source.write_text(rename_soro(originals[0], method, name))
-        sources[1].write_text(originals[1].replace(signature, f"pub fn {name}("))
+        for path, text in zip(sources, originals, strict=True):
+            path.write_text(rename_export(text, method, name))
         pair = [0, 0]
         for side in (i % 2, 1 - i % 2):
             pair[side] = build(commands[side], crate)

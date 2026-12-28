@@ -60,7 +60,7 @@ From the repository root, with the pinned tools available:
 ```sh
 export RUSTUP_TOOLCHAIN=1.95.0 CARGO_BUILD_JOBS=2
 PYTHONPATH=conformance python3 -c 'import amm; amm.build("soroswap")'
-SORO_STRICT_PARITY=1 SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE=target/soroswap.jsonl \
+SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE=target/soroswap.jsonl \
   cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored
 SORO_TRADE_EVIDENCE=target/soroswap-trades.jsonl \
   cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored

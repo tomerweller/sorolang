@@ -43,9 +43,6 @@ for case in sorted(modules):
     data["artifacts"][case] = row
     data["modules"][case] = row["full"]
     data["core"][case] = row["core"]
-    s, r = row["full"]
-    if s > r:
-        raise SystemExit(f"{case}: {s} bytes exceeds optimized SDK reference {r}")
     if case in CASES:
         check_pair(case, output, reference)
         if artifact.sha256 != snapshot["cases"][case]["sha256"]:

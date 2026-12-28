@@ -293,18 +293,18 @@ jobs:
       - run: python3 correctness/generate.py
       - run: python3 correctness/report.py
         id: correctness
+      - name: Check conformance builders and evidence readers
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest discover -s conformance
       - name: Compare all three pinned Soroswap inventories
         if: ${{ !cancelled() }}
         shell: bash
         env:
           SORO_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-          SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: soroswap_
           SORO_METER_EVIDENCE: target/soroswap.jsonl
           SORO_TRADE_EVIDENCE: target/soroswap-trades.jsonl
         run: |
-          python3 -m unittest discover -s conformance -p test_soroswap.py
-          python3 -m unittest discover -s conformance -p test_paired.py
           cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture --test-threads=1
           cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored --nocapture --test-threads=1
           python3 conformance/check_soroswap.py
@@ -319,15 +319,12 @@ jobs:
             conformance/soroswap-markers.txt
             conformance/soroswap-sdk30.txt
             conformance/soroswap-limits.json
-      - run: cargo test --locked --release -p soro-conformance --lib amm_invocations -- --ignored
-        if: ${{ !cancelled() }}
       - name: Compare pinned Aquarius deployments, calls and linker probes
         if: ${{ !cancelled() }}
         run: |
-          cargo test --locked --release -p soro-conformance --lib amm_invocations -- --ignored --nocapture
+          cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture
           python3 conformance/paired.py aquarius target/aquarius.jsonl
         env:
-          SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: aquarius_
           SORO_METER_EVIDENCE: target/aquarius.jsonl
       - uses: *upload
@@ -338,7 +335,6 @@ jobs:
       - name: Check Reflector specs, behavior and every resource field
         if: ${{ !cancelled() }}
         env:
-          SORO_STRICT_PARITY: '1'
           SORO_METER_CASE: reflector
           SORO_METER_EVIDENCE: target/reflector-costs.jsonl
         shell: bash
@@ -353,13 +349,10 @@ jobs:
             target/reflector-costs.jsonl
             target/reference/matched/reflector_*/*.revision
             conformance/reflector-sdk30.txt
-      - run: cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --ignored --nocapture
-        if: ${{ !cancelled() }}
       - name: Check Governor interfaces, effects and per-call costs
         if: ${{ !cancelled() }}
         shell: bash
         env:
-          SORO_STRICT_PARITY: "1"
           SORO_METER_CASE: governor_
           SORO_METER_EVIDENCE: target/governor.jsonl
         run: |
@@ -534,8 +527,6 @@ jobs:
         if: matrix.suite == 'oz'
         run: |
           python3 conformance/oz_selector_checks.py
-          python3 -m unittest discover -s conformance -p test_oz_seal.py
-          python3 -m unittest discover -s conformance -p test_verifier_sdk30.py
           python3 conformance/oz_gate.py
       - uses: *upload
         if: matrix.suite == 'oz' && !cancelled()
@@ -634,12 +625,6 @@ jobs:
           name: native-costs
           path: ${{ steps.measurements.outputs.native }}
           if-no-files-found: error
-      - name: Check size and benchmark evidence controls
-        if: ${{ !cancelled() }}
-        run: |
-          python3 -m unittest discover -s conformance -p test_scratch.py
-          python3 -m unittest discover -s conformance -p test_sizes.py
-          python3 -m unittest discover -s conformance -p test_measurements.py
       - name: Check Stellar and OpenZeppelin interfaces including dependencies
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py matched
@@ -694,9 +679,6 @@ jobs:
       - name: Check Stellar allocation limits, rollback and recovery
         if: ${{ !cancelled() }}
         run: python3 conformance/allocation.py
-      - name: Check stock evidence negative controls
-        if: ${{ !cancelled() }}
-        run: python3 -m unittest discover -s conformance -p test_stock.py
       - uses: *upload
         if: ${{ !cancelled() }}
         with:

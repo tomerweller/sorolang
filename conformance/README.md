@@ -432,8 +432,9 @@ CI retains the allocation, liquidity pool and privacy pool journals in
 to check the six boundary runs and `python3 conformance/paired.py deposits
 target/deposits.jsonl` for the approved later deposit.
 
-For a strict parity audit, set `SORO_STRICT_PARITY=1` on the test command
-for any inventory. It compiles Soro for protocol 30, compares raw WASM
+AMM and protocol comparisons always enforce strict parity. For Stellar
+and OpenZeppelin, set `SORO_STRICT_PARITY=1` on `paired_invocations`.
+Strict mode compiles Soro for protocol 30, compares raw WASM
 function signatures and full contract specs, probes
 pinned matching SDK linker markers on isolated hosts for identical failure,
 unchanged state and cost parity, then reports per-call costs even if metadata
@@ -561,9 +562,8 @@ not compiler internals, clean builds, unchanged inputs or execution speed.
 
 Before timing, both outputs must match the exact binaries from the
 [differential scenarios](RESULTS.md) byte for byte. Both must export the
-same functions, parameter names, input types and output types. This excludes
-the account example: its `__check_auth` uses different context and return
-types. After every edit, `wasm-tools` validates each binary
+same functions, parameter names, input types and output types.
+After every edit, `wasm-tools` validates each binary
 and the script checks that exactly the requested export was renamed.
 The scenarios test selected behavior; the edited binaries are not replayed.
 
@@ -627,7 +627,7 @@ and the [SDK 30 builds](soroswap-sdk30.txt) used for costs
 Run all three Soroswap inventories with the same strict checks as CI:
 
 ```sh
-SORO_STRICT_PARITY=1 SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE=target/soroswap.jsonl \
+SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE=target/soroswap.jsonl \
   cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored
 SORO_TRADE_EVIDENCE=target/soroswap-trades.jsonl \
   cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored
@@ -670,14 +670,14 @@ events and ledger entries including instance and code expiry. For known
 dependency binaries, the trade tests pair executable hashes and stored
 deployment hashes by contract, excluding the code bytes and derived cost inputs.
 The Aquarius multi-pool trade uses relaxed host resource limits on both sides.
-The second command runs adjacent test cases with the same native comparison
-described above. Deployed fixtures in these cases use the
-same Soro code on both hosts. Set `SORO_METER_CASE=aquarius_pool` to filter
-the paired run. The default run reports CPU differences. CI also runs:
+The `amm_invocations` command runs adjacent tests against the reference
+profile. Deployed fixtures in these cases use the same Soro code on both
+hosts. Set `SORO_METER_CASE=aquarius_pool` to run one contract. To record
+and check the full Aquarius journal as CI does:
 
 ```sh
-SORO_STRICT_PARITY=1 SORO_METER_CASE=aquarius_ SORO_METER_EVIDENCE=target/aquarius.jsonl \
-  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --ignored
+SORO_METER_CASE=aquarius_ SORO_METER_EVIDENCE=target/aquarius.jsonl \
+  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored
 python3 conformance/paired.py aquarius target/aquarius.jsonl
 ```
 
@@ -730,7 +730,7 @@ To reproduce the strict Governor check against
 
 ```sh
 python3 conformance/protocols.py governor
-SORO_STRICT_PARITY=1 SORO_METER_CASE=governor_ SORO_METER_EVIDENCE=target/governor.jsonl \
+SORO_METER_CASE=governor_ SORO_METER_EVIDENCE=target/governor.jsonl \
   cargo test --locked -p soro-conformance --lib protocol_invocations -- --ignored
 python3 conformance/governor.py target/governor.jsonl
 python3 conformance/protocol_replay.py governor
@@ -748,20 +748,20 @@ by 12. Each component must be no higher than its SDK counterpart.
 
 | Suite | Paired calls | Higher CPU in Soro | Median CPU change vs Rust |
 | --- | ---: | ---: | ---: |
-| Reflector | 238 | 0 | −20.4% |
-| Governor and Votes, including subcall | 63 | 0 | −19.2% |
+| Reflector | 288 | 0 | −27.1% |
+| Governor and Votes, including subcall | 63 | 0 | −26.2% |
 
 Reflector also runs in strict mode against the optimized Pulse and Beam
 WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`:
 
 ```sh
-SORO_STRICT_PARITY=1 SORO_METER_CASE=reflector SORO_METER_EVIDENCE=target/reflector-costs.jsonl \
+SORO_METER_CASE=reflector SORO_METER_EVIDENCE=target/reflector-costs.jsonl \
   cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored
 python3 conformance/paired.py reflector target/reflector-costs.jsonl
 ```
 
-The `reflector-costs` CI artifact includes 49 constructors and
-238 method calls. Each row compares Soro and Rust in this order: CPU,
+The `reflector-costs` CI artifact includes 53 constructors and
+288 method calls. Each row compares Soro and Rust in this order: CPU,
 memory, disk reads, memory reads, writes, disk bytes, write bytes, event
 bytes, persistent ledger bytes and bumps, temporary ledger bytes and bumps,
 fee, persistent rent, temporary rent and rent floor. A higher value in any

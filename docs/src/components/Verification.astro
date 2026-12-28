@@ -1,6 +1,4 @@
 ---
-import { source } from '../../scripts/sources.mjs';
-
 const { SORO_MODELS, SORO_EVIDENCE, GITHUB_SHA, GITHUB_RUN_ID, GITHUB_REF } = process.env;
 const models = SORO_MODELS && JSON.parse(SORO_MODELS);
 const evidence = SORO_EVIDENCE && JSON.parse(SORO_EVIDENCE);
@@ -11,10 +9,6 @@ if (models || evidence || GITHUB_REF === 'refs/heads/main') {
     throw Error('Missing or mismatched verification results for this revision');
   }
 }
-const pending = ['stellar', 'oz'].flatMap(suite =>
-  source(`conformance/${suite}-tests.txt`).split('\n')
-    .filter(line => line.endsWith('\tPENDING')).map(line => `${suite}: ${line.split('\t')[0]}`)
-);
 ---
 {evidence && models ? (
   <>
@@ -38,7 +32,3 @@ const pending = ['stellar', 'oz'].flatMap(suite =>
 ) : (
   <p>This preview has no CI results. See the <a href={`${repo}/actions/workflows/ci.yml`}>verification runs</a>.</p>
 )}
-<h2>Upstream replay</h2>
-{pending.length ? (
-  <p>Cases still marked pending in the replay inventories: <code>{pending.join(', ')}</code>.</p>
-) : <p>No cases are marked pending in the replay inventories.</p>}

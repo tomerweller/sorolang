@@ -858,22 +858,25 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     );
 }
 
+#[cfg(test)]
+const NATIVE: &[&str] = &["oz", "stellar"];
+
 #[test]
 #[ignore = "requires optimized WASMs from conformance/replay.py"]
 fn paired_invocations() {
-    compare(&["oz", "stellar"], true);
+    compare(NATIVE);
 }
 
 #[test]
 #[ignore = "requires pinned AMM WASMs from conformance/amm.py"]
 fn amm_invocations() {
-    compare(&["amm"], false);
+    compare(&["amm"]);
 }
 
 #[test]
 #[ignore = "requires conformance/protocols.py"]
 fn protocol_invocations() {
-    compare(&["protocol"], false);
+    compare(&["protocol"]);
 }
 
 // Build the expected PageBook module independently of the test suite.
@@ -1177,25 +1180,19 @@ fn compare_trace_at(
 }
 
 #[cfg(test)]
-fn compare(inventories: &[&str], enforce_cost: bool) {
+fn compare(inventories: &[&str]) {
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
-    let strict = std::env::var_os("SORO_STRICT_PARITY").is_some();
+    // Only the Stellar/OZ benchmark tables use the CPU-only comparison.
+    let strict = inventories != NATIVE || std::env::var_os("SORO_STRICT_PARITY").is_some();
     let mut journal = Journal::open();
-    let profiles: &[&str] = if strict && inventories == ["amm"] && filter == "soroswap_" {
+    let profiles: &[&str] = if inventories == ["amm"] && filter == "soroswap_" {
         &["reference", "first", "second"]
     } else {
         &["reference"]
     };
     let mut failures = vec![];
     for profile in profiles {
-        let gaps = compare_inventory(
-            inventories,
-            enforce_cost,
-            &filter,
-            strict,
-            profile,
-            &mut journal,
-        );
+        let gaps = compare_inventory(inventories, &filter, strict, profile, &mut journal);
         failures.extend(gaps.into_iter().map(|gap| format!("[{profile}] {gap}")));
     }
     journal.flush();
@@ -1260,16 +1257,16 @@ fn failed_scenarios_preserve_ordered_siblings_and_prevent_completion() {
 #[cfg(test)]
 fn compare_inventory(
     inventories: &[&str],
-    enforce_cost: bool,
     filter: &str,
     strict: bool,
     profile: &str,
     journal: &mut Journal,
 ) -> Vec<String> {
+    let native = inventories == NATIVE;
     let extra = std::env::var("SORO_METER_LOCAL").ok();
     if let Some(label) = &extra {
         assert!(
-            strict && enforce_cost && !filter.is_empty() && label.starts_with("local::"),
+            strict && native && !filter.is_empty() && label.starts_with("local::"),
             "local comparisons require strict Stellar/OZ mode and an exact case"
         );
     }
@@ -1335,7 +1332,7 @@ fn compare_inventory(
                 companion: None,
             };
             // Measure the actual invocation bytes.
-            if matches!(*inventory, "amm" | "protocol") {
+            if !native {
                 let a = wasm_bytes::measure(&soro.wasm).unwrap();
                 let b = wasm_bytes::measure(&rust).unwrap();
                 let pair = format!(
@@ -1393,12 +1390,12 @@ fn compare_inventory(
                     }
                     assert!(!included_extra, "ambiguous local comparison");
                     included_extra = true;
-                } else if enforce_cost && !label.starts_with(&prefix) {
+                } else if native && !label.starts_with(&prefix) {
                     continue;
                 }
                 work.push((case_idx, test));
             }
-            if work.len() == start && (strict || !enforce_cost) {
+            if work.len() == start && strict {
                 gaps.push(format!("{case}: no paired tests"));
             }
         }
@@ -1435,7 +1432,7 @@ fn compare_inventory(
             None => (case.as_str(), soro, rust, upstream),
         };
         if liquidity::applies(case, name) {
-            return liquidity::compare(soro, upstream, rust, root, checks, strict);
+            return liquidity::compare(soro, upstream, rust, root, checks);
         }
         if deposits::applies(case, name) {
             return deposits::compare(soro, upstream, rust, root, checks, strict);
@@ -1493,12 +1490,12 @@ fn compare_inventory(
         total - constructors
     );
     let coverage = match filter {
-        "aquarius_" => Some((10, 34, 260)),
+        // One additional method has a separately checked budget decision.
+        "aquarius_" => Some((10, 38, 282)),
         "soroswap_" => Some((5, 18, 158)),
         _ => None,
     };
-    if strict
-        && inventories == ["amm"]
+    if inventories == ["amm"]
         && let Some((count, deployments, methods)) = coverage
     {
         let cases = prepared
@@ -1516,9 +1513,7 @@ fn compare_inventory(
         );
     }
     assert!(total > constructors + approved, "no matching method calls");
-    if enforce_cost || strict {
-        gaps.extend(regressions);
-    }
+    gaps.extend(regressions);
     // Keep failed journals incomplete, but still measure subsequent profiles.
     if !gaps.is_empty() {
         return gaps;

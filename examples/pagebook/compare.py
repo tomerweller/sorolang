@@ -100,7 +100,7 @@ def main():
         subprocess.run(
             [runner, "protocol_invocations", "--exact", "--ignored", "--nocapture"],
             cwd=work, check=True,
-            env={**os.environ, "SORO_STRICT_PARITY": "1", "SORO_METER_EVIDENCE": str(path)},
+            env={**os.environ, "SORO_METER_EVIDENCE": str(path)},
         )
         run = local_run(path, work, soro_sha256)
         rows = [c for c in run.calls if not c.deployment and c.case == "pagebook"]
