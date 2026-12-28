@@ -214,7 +214,11 @@ fn linked_swap() {
         .unwrap()
         .canonicalize()
         .unwrap();
-    let linked = prover.with_file_name("soroban-linked-2.jar");
+    let (digest, name) = include_str!("linked.sha256")
+        .trim()
+        .split_once("  ")
+        .unwrap();
+    let linked = prover.with_file_name(name);
     let mut report = serde_json::json!({
         "domain":"distinct deployments; authorized senders; positive u32 offers >= positive u32 dues; unpaused",
         "host":30
@@ -224,10 +228,7 @@ fn linked_swap() {
             &prover,
             "2e1b48a010798d99f11dce939fec36764588e08b7ba31dadadbc4ee8de71cfe1",
         ),
-        (
-            &linked,
-            "d6d44e219c91595a4b02ecf17d63403a1fb63b86da9bd8e1871cce38eed1f153",
-        ),
+        (&linked, digest),
     ] {
         let mut h = Sha256::new();
         std::io::copy(&mut fs::File::open(jar).unwrap(), &mut h).unwrap();
@@ -302,6 +303,17 @@ fn linked_swap() {
         "credit(dest, amount)",
         "credit(dest, amount)\n        check amount == 0i128 else LessThanZero",
     ));
+    // Preserve the ordered principals and count. Move the refund request
+    // (501) to the preceding payment (4500) on the second deployment.
+    let request = "auth from\n        debit(from, amount)";
+    let displaced = compile_token(&ledger.replacen(request,
+        "if amount != 501i128 { auth from }\n        if amount == 4500i128 { auth from }\n        debit(from, amount)", 1));
+    // A refund credits the seller's present zero balance. Skip only that
+    // extension, leaving the lifetime established at collection intact.
+    let omitted = compile_token(&ledger.replace(
+        "credit(dest, amount)",
+        "write balances[dest] = add(read balances[dest] ?? 0i128, amount)",
+    ));
     let java = || {
         let mut cmd = Command::new("timeout");
         cmd.args(["-k", "5", "90", "java", "-cp"])
@@ -330,6 +342,8 @@ fn linked_swap() {
         ("recipient", compile_swap(&wrong_recipient)),
         ("overcredit", overcredit),
         ("child", child),
+        ("displaced", displaced),
+        ("omitted", omitted),
     ] {
         let file = root.join(format!("{name}.wasm"));
         println!("{name}: {:x}", Sha256::digest(&wasm));
@@ -346,18 +360,23 @@ fn linked_swap() {
         String::from_utf8_lossy(&output.stderr)
     );
     let mut lines = stdout.lines();
-    for (rule, assertions) in [("settled", 117), ("short", 63), ("late", 96), ("child", 68)] {
+    for (rule, assertions) in [("settled", 120), ("short", 64), ("late", 99), ("child", 69)] {
         assert_eq!(
             lines.next().unwrap(),
             format!("VERIFIED {rule}: 1 feasible paths, {assertions} assertions")
         );
         report["results"][rule] = serde_json::json!({"paths":1,"assertions":assertions});
     }
-    for mutant in ["caller", "callee"] {
+    for (mutant, property) in [
+        ("displaced", "transfer auth "),
+        ("omitted", "extension "),
+        ("caller", "balance 1:"),
+        ("callee", "balance 1:"),
+    ] {
         let witness = lines
             .next()
             .unwrap()
-            .strip_prefix(&format!("REFUTED {mutant}: balance 1:"))
+            .strip_prefix(&format!("REFUTED {mutant}: {property}"))
             .unwrap();
         for i in 0..4 {
             assert!(witness.contains(&format!("((arg{i} #x")));

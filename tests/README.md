@@ -52,7 +52,7 @@ native executables in `certora-tools/bin/` as in CI.
 Download the [Soro fork](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.3)
 with `gh release download 8.22.0-soro.3 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.3.jar -D certora-tools`.
 For the linked Swap control, use a Java 21 JDK, GNU `timeout` and put the fork's companion
-JAR beside the prover with `gh release download soroban-linked-2 -R tomerweller/CertoraProver -p soroban-linked-2.jar -D certora-tools`.
+JAR beside the prover with `gh release download soroban-linked-5 -R tomerweller/CertoraProver -p soroban-linked-5.jar -D certora-tools`.
 Run `cargo test --locked --test certora settlement::linked_swap -- --ignored --nocapture`
 to see host replays, release and mutant hashes, assertions and counterexamples.
 Set `SORO_LINKED_REPORT` to a file path for the JSON evidence that CI uploads
@@ -80,6 +80,7 @@ proofs. Use the same shell for the checks in the table above.
 ```sh
 export PATH="$PWD/certora-tools/bin:${JAVA_HOME:?}/bin:${RUST_BIN:?}:/usr/bin:/bin"
 export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.3.jar"
+export LINKED_CHECKSUM="$PWD/tests/certora/linked.sha256"
 mkdir -p target
 export TMPDIR="$(mktemp -d "$PWD/target/prover.XXXXXXXX")"
 trap '[ "${SORO_KEEP_CERTORA:-}" = 1 ] || rm -rf "$TMPDIR"' EXIT
@@ -94,7 +95,7 @@ probe() {
         "$path" --version
     done
     echo "2e1b48a010798d99f11dce939fec36764588e08b7ba31dadadbc4ee8de71cfe1  $SORO_CERTORA_JAR" | sha256sum -c
-    echo "d6d44e219c91595a4b02ecf17d63403a1fb63b86da9bd8e1871cce38eed1f153  $(dirname "$SORO_CERTORA_JAR")/soroban-linked-2.jar" | sha256sum -c
+    (cd "$(dirname "$SORO_CERTORA_JAR")" && sha256sum -c "$LINKED_CHECKSUM")
 }
 probe
 (cd "$(mktemp -d "$TMPDIR/check.XXXXXXXX")" && probe)
