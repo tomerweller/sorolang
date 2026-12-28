@@ -268,6 +268,25 @@ fn mint_obligations_follow_the_public_api_not_the_credited_amount() {
 }
 
 #[test]
+fn constants_cannot_replace_the_return_value_in_specs() {
+    for clause in [
+        "ping() { ensures result == 0 }",
+        "ping() { ensures old(result) == 0 }",
+        "rule check_ping() { call ping(); let x = result; assert x == 0 }",
+    ] {
+        let src = format!(
+            "contract Example {{
+                const result = 0
+                pub fn ping() -> u32 {{ return 1 }}
+                spec {{ {clause} }}
+            }}"
+        );
+        let err = soro::compile(&src).unwrap_err();
+        assert!(err.contains("invalid constant name `result`"), "{err}");
+    }
+}
+
+#[test]
 fn reject_invalid_observations_before_emission() {
     for clause in [
         "authorized(value)",

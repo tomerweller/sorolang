@@ -934,9 +934,8 @@ pub fn check(c: &Contract) -> Result<Checked> {
         method: None,
         pre_state: None,
     };
-    let reserved = |name: &str| name == "result" || crate::ir::reserved(name);
     let conflicts = |name: &str| {
-        reserved(name) || c.constants.contains_key(name) || c.storage.contains_key(name)
+        Spec::reserved(name) || c.constants.contains_key(name) || c.storage.contains_key(name)
     };
     for (id, rule) in &spec.rules {
         let at = rule.at;

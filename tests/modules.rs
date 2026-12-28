@@ -1295,7 +1295,10 @@ fn imported_file_diagnostics_preserve_exact_locations() {
     // 3. Type, effect, and contract-wide errors inside `module m = "./child"()`.
     let mod_root = "contract Parent {\n    module m = \"./child\"()\n    export run from m\n}\n";
     for (declaration, message) in [
-        ("const self = 3", "invalid constant name"),
+        (
+            "const self = 3",
+            "invalid constant name `self`: reserved identifier",
+        ),
         ("struct Bad { value: Missing }", "unknown record field type"),
         (
             "union Bad { Case(Missing) }",

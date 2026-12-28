@@ -537,8 +537,11 @@ impl Parser<'_> {
 
     fn parse_const(&mut self, c: &mut Contract, at: usize) -> Result<()> {
         let name = self.ident()?;
-        if crate::ir::reserved(&name) {
-            return Err((at, "invalid constant name".into()));
+        if Spec::reserved(&name) {
+            return Err((
+                at,
+                format!("invalid constant name `{name}`: reserved identifier"),
+            ));
         }
         self.need("=")?;
         let negative = self.eat("-");

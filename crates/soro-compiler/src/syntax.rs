@@ -614,6 +614,14 @@ pub struct Spec {
     pub methods: BTreeMap<String, (usize, Vec<String>, Vec<Expr>)>,
 }
 
+impl Spec {
+    // Constants are visible by name in every spec. Method parameters have
+    // positional aliases and storage has explicit `read` syntax.
+    pub(crate) fn reserved(name: &str) -> bool {
+        name == "result" || crate::ir::reserved(name)
+    }
+}
+
 #[derive(Clone)]
 pub struct TestCase {
     pub name: String,
