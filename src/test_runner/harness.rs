@@ -31,7 +31,7 @@ impl Call {
     /// Render a mismatching observation only after comparing the original typed data.
     pub fn describe(&self, field: &str) -> String {
         let value = match field {
-            "auth" => auths(&self.auth).and_then(Binding::value),
+            "auth" => auths(&self.auth, None).and_then(Binding::value),
             "events" => return format_scvals(&self.events),
             _ => self.observed(field),
         };

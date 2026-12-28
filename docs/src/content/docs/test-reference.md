@@ -129,6 +129,13 @@ Use `mock auth` to record requests or `deny auth` to require credentials with an
 
 Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/logging/logging.test.soro).
 
+Saved observations keep nested record and union types for the contract
+under test. The runner uses the implementation that executed the call,
+including during an upgrade. It recognizes a declared event by its emitter,
+topic prefix and topic count, and a full authorization by its target, method
+and arguments. Ambiguous events, custom argument lists and observations
+from other implementations retain their wire values.
+
 ## Storage and ledger
 
 Use a declared storage name to avoid encoding keys by hand. After deployment, `setup count = 4` and `setup totals[alice] = 7` seed storage without calling the contract. The runner checks index and value types. Use `helper:inspect` for a singleton and `totals[alice]` for indexed storage. A test parameter or local binding named `totals` takes precedence in `totals[alice]` while it is in scope. If the contract exports `inspect`, read the singleton with `env::inspect(count)`. For example:

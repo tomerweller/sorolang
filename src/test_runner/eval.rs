@@ -338,9 +338,18 @@ impl Test<'_> {
     fn eval_ident(&self, name: &str) -> Result<Binding> {
         match name {
             "events" => Ok(Binding::Sequence(
-                self.events.iter().cloned().map(Binding::Event).collect(),
+                self.events
+                    .iter()
+                    .cloned()
+                    .map(|v| {
+                        Binding::event(v, self.local_call.as_ref().map(|l| &l.id), self.schema)
+                    })
+                    .collect(),
             )),
-            "auths" => auths(&self.auth),
+            "auths" => auths(
+                &self.auth,
+                self.local_call.as_ref().map(|l| (l, self.schema)),
+            ),
             "unit" => Ok(ScVal::Void.into()),
             "self" => Ok(address(&self.current).into()),
             _ if let Some(lit) = self.schema.constants.get(name) => eval_int(lit).map(Into::into),
@@ -562,7 +571,7 @@ impl Test<'_> {
 
     fn eval_call(&mut self, name: &str, raw_args: &[Expr], mode: CallMode) -> Result<Binding> {
         if let Some(event) = self.schema.events.get(name) {
-            return self.eval_event(name, event, raw_args).map(Binding::Event);
+            return self.eval_event(name, event, raw_args);
         }
         if let Some(fields) = self.schema.records.get(name) {
             let value = self.eval_record(name, fields, raw_args)?;
@@ -592,45 +601,14 @@ impl Test<'_> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<Binding> {
-        // Look up the receiver before an upgrade. The meter may omit a fixture
-        // call or observe its callback instead of the invoked contract.
-        let output = self
-            .schema
-            .functions
-            .iter()
-            .find(|f| f.public && f.name == name)
-            .map_or(&Type::Val, |f| Binding::wire_type(&f.output));
-        let typed = matches!(
-            output,
-            Type::Named(_) | Type::Vector(_) | Type::Map(..) | Type::Tuple(_)
-        ) && self.runs_root(id)?;
         let value = self.invoke(id, Some(name), args, mode)?;
-        if typed && !matches!(value, ScVal::Error(_)) {
-            Ok(Binding::typed(value, output))
+        if let Some(local) = &self.local_call
+            && !matches!(value, ScVal::Error(_))
+        {
+            Ok(Binding::typed(value, &local.method.output))
         } else {
             Ok(value.into())
         }
-    }
-
-    fn runs_root(&self, id: &ContractId) -> Result<bool> {
-        // Inspect stored entries directly: get_ledger_entry may restore expired state.
-        let key = instance_key(id);
-        let entries = self.h.get_stored_entries().map_err(err)?;
-        let Some((_, Some((entry, _)))) = entries.into_iter().find(|(k, _)| *k == key) else {
-            return Ok(false);
-        };
-        let LedgerEntryData::ContractData(ContractDataEntry {
-            val: ScVal::ContractInstance(instance),
-            ..
-        }) = &entry.data
-        else {
-            return Ok(false);
-        };
-        let root = self
-            .root_hash
-            .clone()
-            .unwrap_or_else(|| Hash(Sha256::digest(self.wasm).into()));
-        Ok(instance.executable == ContractExecutable::Wasm(root))
     }
 
     fn eval_field(
@@ -672,18 +650,21 @@ impl Test<'_> {
         name: &str,
         event: &syntax::Event,
         raw_args: &[Expr],
-    ) -> Result<ScVal> {
+    ) -> Result<Binding> {
         if event.fields.len() != raw_args.len() {
             return Err(format!("wrong field count for event {name}"));
         }
         let mut topics = event
             .prefix
             .iter()
-            .map(|p| symbol(p))
+            .map(|p| symbol(p).map(Binding::from))
             .collect::<Result<std::vec::Vec<_>>>()?;
         let mut data = std::vec::Vec::new();
         for (i, ((field, ty), arg)) in event.fields.iter().zip(raw_args).enumerate() {
-            let value = self.eval_field(format_args!("{name}.{field}"), ty, arg)?;
+            let value = Binding::typed(
+                self.eval_field(format_args!("{name}.{field}"), ty, arg)?,
+                ty,
+            );
             if i < event.topics {
                 topics.push(value);
             } else {
@@ -691,23 +672,23 @@ impl Test<'_> {
             }
         }
         let data = match event.format {
-            syntax::EventFormat::Single => data.pop().unwrap_or(ScVal::Void),
-            syntax::EventFormat::Vec => vector(data)?,
+            syntax::EventFormat::Single => data.pop().unwrap_or_else(|| ScVal::Void.into()),
+            syntax::EventFormat::Vec => Binding::Sequence(data),
             syntax::EventFormat::Map => {
                 let mut entries = std::vec::Vec::new();
                 for ((key, _), val) in event.fields[event.topics..].iter().zip(data) {
-                    if val != ScVal::Void {
-                        entries.push(ScMapEntry {
-                            key: symbol(key)?,
-                            val,
-                        });
+                    if let Some(value) = val.present() {
+                        entries.push((symbol(key)?.into(), value));
                     }
                 }
-                entries.sort_by(|x, y| x.key.cmp(&y.key));
-                ScVal::Map(Some(entries.try_into().map_err(err)?))
+                Binding::map(entries)?
             }
         };
-        vector(vec![address(&self.current), vector(topics)?, data])
+        Ok(Binding::Event(vec![
+            address(&self.current).into(),
+            Binding::Sequence(topics),
+            data,
+        ]))
     }
 
     fn eval_record(
@@ -837,6 +818,13 @@ impl Test<'_> {
             helper::error => return self.eval_env_error(raw_args).map(Into::into),
             helper::fails => return self.eval_env_fails(raw_args).map(Into::into),
             helper::collect => return self.eval_env_collect(raw_args),
+            helper::auth | helper::event => {
+                let args = raw_args
+                    .iter()
+                    .map(|arg| self.binding(arg))
+                    .collect::<Result<_>>()?;
+                return Binding::observation(name, args, self.schema);
+            }
             helper::unordered if let [arg] = raw_args => {
                 let (Binding::Sequence(items), ty) = self.collection(arg)? else {
                     return Err("expected vector for unordered".into());
@@ -882,28 +870,6 @@ impl Test<'_> {
             }
             (helper::try_call, [Symbol(method), rest @ ..]) => {
                 return self.call_current(&method.to_utf8_string_lossy(), rest, CallMode::Try);
-            }
-            (helper::event, [Address(_), Vec(Some(_)), _]) => {
-                return vector(args).map(Binding::Event);
-            }
-            (
-                helper::auth,
-                [
-                    who @ Address(_),
-                    id @ Address(_),
-                    method @ Symbol(_),
-                    values @ Vec(Some(_)),
-                    children @ ..,
-                ],
-            ) if matches!(children, [] | [Vec(Some(_))]) => {
-                let sub = match children.first() {
-                    Some(v) => v.clone(),
-                    None => vector(vec![])?,
-                };
-                return Ok(Binding::auth(
-                    who.clone(),
-                    vector(vec![id.clone(), method.clone(), values.clone(), sub])?,
-                ));
             }
             (helper::address, [U32(n)]) => Ok(address(&fixture_contract(*n))),
             (helper::address, [String(s)]) => parse_address_strkey(s, false),
@@ -1179,6 +1145,7 @@ impl Test<'_> {
         self.root_hash = None;
         self.current = default_contract_id(&self.h)?;
         self.deployed = false;
+        self.local_call = None;
         self.events.clear();
         self.auth.clear();
         self.calls_at_reset = self.calls.len();

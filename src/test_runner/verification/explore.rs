@@ -292,7 +292,7 @@ fn replay_observations(
     let mut assertion = |expr: &str, field: &str| -> Result<()> {
         let project = |c: &trace::Call| match field {
             "outcome" => Ok(c.outcome.clone()),
-            "auth" => auths(&c.auth)?.value(),
+            "auth" => auths(&c.auth, None)?.value(),
             "events" => vector(c.events.clone()),
             _ => c.observed(field),
         };

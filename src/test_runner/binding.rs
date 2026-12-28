@@ -7,8 +7,8 @@ use std::{borrow::Cow, cmp::Ordering};
 #[derive(Clone)]
 pub(super) enum Binding {
     Wire(ScVal, Type),
-    Event(ScVal),
-    Invocation(ScVal),
+    Event(Vec<Self>),
+    Invocation(Vec<Self>),
     Sequence(Vec<Self>),
     Map {
         record: bool,
@@ -30,6 +30,19 @@ enum Layout {
     Event,
 }
 
+fn matching_events<'a>(
+    c: &'a Contract,
+    topics: &[ScVal],
+) -> impl Iterator<Item = &'a syntax::Event> {
+    c.events.values().filter(move |e| {
+        e.prefix.len() + e.topics == topics.len()
+            && e.prefix
+                .iter()
+                .zip(topics)
+                .all(|(name, t)| matches!(t, ScVal::Symbol(s) if s.0.as_slice() == name.as_bytes()))
+    })
+}
+
 impl Layout {
     fn discriminator<'a>(
         &self,
@@ -46,16 +59,7 @@ impl Layout {
                 let ScVal::Vec(Some(topics)) = items.get(1)? else {
                     return None;
                 };
-                let matches = |e: &&syntax::Event| {
-                    e.prefix.len() + e.topics == topics.len()
-                        && e.prefix.iter().zip(topics.iter()).all(|(name, t)| {
-                            matches!(t, ScVal::Symbol(s) if s.0.as_slice() == name.as_bytes())
-                        })
-                };
-                let prefix = c
-                    .events
-                    .values()
-                    .filter(matches)
+                let prefix = matching_events(c, topics)
                     .map(|e| e.prefix.len())
                     .max()
                     .unwrap_or_else(|| {
@@ -82,7 +86,7 @@ fn check_integer_tag(x: &Type, value: &ScVal) -> Result<()> {
 
 impl Binding {
     // `some` has no wrapper in XDR. Its payload keeps the declared wire type.
-    pub(super) fn wire_type(mut ty: &Type) -> &Type {
+    fn wire_type(mut ty: &Type) -> &Type {
         while let Type::Optional(inner) = ty {
             ty = inner;
         }
@@ -97,8 +101,135 @@ impl Binding {
         Self::Wire(value, Self::wire_type(ty).clone())
     }
 
-    pub(super) fn auth(who: ScVal, invocation: ScVal) -> Self {
-        Self::Sequence(vec![who.into(), Self::Invocation(invocation)])
+    // Restore declarations only for matching local observations. Raw emits
+    // and custom auth scopes may carry values outside the declared schema.
+    fn observed(v: ScVal, ty: &Type, c: &Contract) -> Self {
+        if matches_type(c, &v, ty) {
+            Self::typed(v, ty)
+        } else {
+            v.into()
+        }
+    }
+
+    pub(super) fn event(value: ScVal, local: Option<&ContractId>, c: &Contract) -> Self {
+        let ScVal::Vec(Some(v)) = value else {
+            return value.into();
+        };
+        let schema = match v.as_slice() {
+            [
+                ScVal::Address(ScAddress::Contract(id)),
+                ScVal::Vec(Some(topics)),
+                _,
+            ] if Some(id) == local => {
+                let mut events = matching_events(c, topics);
+                events.next().filter(|_| events.next().is_none())
+            }
+            _ => None,
+        };
+        let Some(schema) = schema else {
+            return Self::Event(v.0.into_iter().map(Into::into).collect());
+        };
+        let (topics, fields) = schema.fields.split_at(schema.topics);
+        let items = v
+            .0
+            .into_iter()
+            .enumerate()
+            .map(|(i, item)| match (i, schema.format, item) {
+                (1, _, ScVal::Vec(Some(xs))) => Self::fields(xs, topics, schema.prefix.len(), c),
+                (2, syntax::EventFormat::Vec, ScVal::Vec(Some(xs))) => {
+                    Self::fields(xs, fields, 0, c)
+                }
+                (2, syntax::EventFormat::Single, data) if !fields.is_empty() => {
+                    Self::observed(data, &fields[0].1, c)
+                }
+                (2, syntax::EventFormat::Map, ScVal::Map(Some(m))) => Self::Map {
+                    record: false,
+                    entries: m
+                        .0
+                        .into_iter()
+                        .map(|e| {
+                            let ty = named_field(fields, &e.key).unwrap_or(&Type::Val);
+                            (e.key.into(), Self::observed(e.val, ty, c))
+                        })
+                        .collect(),
+                },
+                (_, _, item) => item.into(),
+            })
+            .collect();
+        Self::Event(items)
+    }
+
+    pub(super) fn fields(
+        items: ScVec,
+        fields: &[(String, Type)],
+        offset: usize,
+        c: &Contract,
+    ) -> Self {
+        let mut types = vec![Type::Symbol; offset];
+        types.extend(fields.iter().map(|(_, ty)| ty.clone()));
+        Self::observed(ScVal::Vec(Some(items)), &Type::Tuple(types), c)
+    }
+
+    fn vector(&self) -> bool {
+        matches!(
+            self,
+            Self::Sequence(_)
+                | Self::Event(_)
+                | Self::Invocation(_)
+                | Self::Wire(ScVal::Vec(Some(_)), _)
+        )
+    }
+
+    // Preserve invocation boundaries in a supplied child tree, even when
+    // the children are raw vectors. The host already supplies these directly.
+    fn child(self, c: &Contract) -> Self {
+        if matches!(self, Self::Invocation(_)) {
+            return self;
+        }
+        let value = self.unpack(c);
+        let Self::Sequence(mut items) = value else {
+            return value;
+        };
+        if items.len() == 4 {
+            let children = items.pop().unwrap().unpack(c);
+            items.push(match children {
+                Self::Sequence(xs) => Self::Sequence(xs.into_iter().map(|v| v.child(c)).collect()),
+                other => other,
+            });
+        }
+        Self::Invocation(items)
+    }
+
+    pub(super) fn observation(name: &str, mut args: Vec<Self>, c: &Contract) -> Result<Self> {
+        use Binding::Wire;
+        use ScVal::{Address, Symbol};
+        match (name, args.as_slice()) {
+            (helper::event, [Wire(Address(_), _), topics, _]) if topics.vector() => {
+                Ok(Self::Event(args))
+            }
+            (
+                helper::auth,
+                [
+                    Wire(Address(_), _),
+                    Wire(Address(_), _),
+                    Wire(Symbol(_), _),
+                    values,
+                    children @ ..,
+                ],
+            ) if values.vector()
+                && matches!(children, [] | [_])
+                && children.iter().all(Self::vector) =>
+            {
+                let who = args.remove(0);
+                if args.len() == 3 {
+                    args.push(Self::Sequence(vec![]));
+                }
+                Ok(Self::Sequence(vec![who, Self::Sequence(args).child(c)]))
+            }
+            _ => Err(format!(
+                "unknown helper or invalid arguments for @env::{name}"
+            )),
+        }
     }
 
     // A collection update has the same type requirements as a typed let.
@@ -114,8 +245,8 @@ impl Binding {
 
     pub(super) fn value(self) -> Result<ScVal> {
         match self {
-            Self::Wire(v, _) | Self::Event(v) | Self::Invocation(v) => Ok(v),
-            Self::Sequence(items) => {
+            Self::Wire(v, _) => Ok(v),
+            Self::Sequence(items) | Self::Event(items) | Self::Invocation(items) => {
                 vector(items.into_iter().map(Self::value).collect::<Result<_>>()?)
             }
             Self::Map { entries, .. } => {
@@ -135,7 +266,7 @@ impl Binding {
 
     fn as_value(&self) -> Result<Cow<'_, ScVal>> {
         match self {
-            Self::Wire(v, _) | Self::Event(v) | Self::Invocation(v) => Ok(Cow::Borrowed(v)),
+            Self::Wire(v, _) => Ok(Cow::Borrowed(v)),
             _ => self.clone().value().map(Cow::Owned),
         }
     }
@@ -201,18 +332,7 @@ impl Binding {
                         .collect(),
                 )
             }
-            Self::Invocation(ScVal::Vec(Some(v))) => Self::Sequence(
-                v.0.into_iter()
-                    .enumerate()
-                    .map(|(i, item)| match (i, item) {
-                        (3, ScVal::Vec(Some(children))) => {
-                            Self::Sequence(children.0.into_iter().map(Self::Invocation).collect())
-                        }
-                        (_, item) => item.into(),
-                    })
-                    .collect(),
-            ),
-            Self::Event(v) | Self::Invocation(v) => Self::from(v).unpack(c),
+            Self::Event(items) | Self::Invocation(items) => Self::Sequence(items),
             v => v,
         }
     }

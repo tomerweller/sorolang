@@ -1545,6 +1545,77 @@ fn test_observations_compare_payload_types_only_for_matching_events_and_methods(
 }
 
 #[test]
+fn events_and_auths_keep_union_variants_and_record_fields() {
+    let source = r#"contract C {
+        union Choice { Yes(u32), No(u64) }
+        struct Row { length: u32, choice: Choice }
+        event Picked('picked') FORMAT { topic who: Address, choice: Choice }
+        event Tagged('tagged') single { topic c: Choice, item: Row }
+        pub fn pick(who: Address, c: Choice) {
+            auth who
+            emit Picked(who, c)
+            emit Tagged(c, Row(length: 7, choice: c))
+        }
+    }
+    test "nested declarations" {
+        let user = address(1)
+        let yes = Choice.Yes(1)
+        let no = Choice.No(1u64)
+        mock auth
+        pick(user, yes)
+        let a = auths
+        let e = events
+        assert e[1][2].length == 7
+        assert e[1][2].choice != no
+        assert e[1][1][1] != no
+        assert Tagged(yes, Row(length: 7, choice: yes))[2].length == 7
+        assert !(Picked(user, no) in e)
+        assert !(user authorizes self.pick(user, no) in a)
+        assert [e[0]] != [Picked(user, no)]
+        assert a != [user authorizes self.pick(user, no)]
+        assert event(self, ['did'], yes) != event(self, ['did'], no)
+        assert env::auth(user, self, 'do', [yes]) != env::auth(user, self, 'do', [no])
+        assert env::auth(user, self, 'do', [], [[self, 'sub', [yes], []]]) !=
+               env::auth(user, self, 'do', [], [[self, 'sub', [no], []]])
+        pick(user, no)
+        assert events[0] != e[0]
+        assert events[1] != e[1]
+        assert auths != a
+    }"#;
+    for format in ["", "single", "vec"] {
+        run_tests(&source.replace("FORMAT", format)).unwrap();
+    }
+    for check in [
+        "e[0] != event(self, ['picked', user], ['choice': ['Yes', 1u64]])",
+        "!((user authorizes self.pick(user, ['Yes', 1u64])) in a)",
+    ] {
+        let err =
+            run_tests(&source.replace("FORMAT", "").replace("auths != a", check)).unwrap_err();
+        assert!(err.contains("cannot compare u32 and u64"), "{err}");
+    }
+}
+
+#[test]
+fn custom_authorization_arguments_are_independent_of_method_types() {
+    run_tests(
+        r#"contract C {
+            struct Row { length: u32 }
+            pub fn pick(who: Address, row: Row, table: [Symbol: u32]) {
+                auth who for (who, table, row)
+            }
+        }
+        test "scoped authorization" {
+            let user = address(1)
+            mock auth
+            pick(user, Row(length: 12), ['length': 77])
+            assert auths[0][1][2][1].length == 1
+            assert auths[0][1][2][1]['length'] == 77
+        }"#,
+    )
+    .unwrap();
+}
+
+#[test]
 fn test_collection_operations_retain_declared_types() {
     let suite = |steps: &str| {
         format!(

@@ -1337,16 +1337,23 @@ fn explicit_calls_check_other_instances_of_the_same_code() {
 fn call_results_use_the_executed_implementation_for_record_fields() {
     let source = "contract Example {
         struct Item { length: u32 }
+        event Value('value') single { item: Item }
         pub fn value() -> Item { return Item(length: 12) }
+        pub fn log(user: Address, item: Item) { auth user; emit Value(item) }
         pub fn install(hash: Bytes32) -> Item {
             upgrade hash
+            emit Value(Item(length: 21))
             return Item(length: 21)
         }
     }";
     let p = Project::new("call-result-schema", source);
     fs::write(
         p.0.join("other.soro"),
-        "contract Other { pub fn value() -> [Symbol: u32] { return ['length': 99] } }",
+        "contract Other {
+            event Value('value') single { table: [Symbol: u32] }
+            pub fn value() -> [Symbol: u32] { return ['length': 99] }
+            pub fn log(user: Address, table: [Symbol: u32]) { auth user; emit Value(table) }
+        }",
     )
     .unwrap();
     let test = r#"test "address and implementation" {
@@ -1357,13 +1364,24 @@ fn call_results_use_the_executed_implementation_for_record_fields() {
         deploy(peer, "self")
         deploy(other, "other.soro")
         assert invoke_at(peer, 'value').length == 12
+        mock auth
+        invoke_at(peer, 'log', address(1), ['length': 12])
+        assert events[0][2].length == 12
+        assert auths[0][1][2][1].length == 12
+        invoke_at(other, 'log', address(1), ['length': 99])
+        assert events[0][2].length == 1
+        assert auths[0][1][2][1].length == 1
         target(other)
         assert value().length == 1
         assert try_call('value')['length'] == 99
         assert invoke_at(root, 'value').length == 12
         target(root)
         assert install(wasm_hash("other.soro")).length == 21
+        assert events[0][2].length == 21
         assert value().length == 1
+        log(address(1), ['length': 99])
+        assert events[0][2].length == 1
+        assert auths[0][1][2][1].length == 1
     }"#;
     fs::write(p.0.join("main.test.soro"), test).unwrap();
     assert_eq!(soro::run_test_file(&p.0.join("main.soro")).unwrap(), 1);

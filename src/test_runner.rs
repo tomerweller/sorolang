@@ -328,34 +328,63 @@ pub fn fresh() -> Result<Host> {
     h.enable_invocation_metering();
     Ok(h)
 }
-fn auths(entries: &[(ScAddress, SorobanAuthorizedInvocation)]) -> Result<Binding> {
+// A custom authorization scope can have the same arity and wire shape as
+// the method arguments. Only the full invocation carries their declarations.
+struct LocalCall<'a> {
+    id: ContractId,
+    method: &'a crate::ir::Func,
+    args: Vec<ScVal>,
+}
+
+fn auths(
+    entries: &[(ScAddress, SorobanAuthorizedInvocation)],
+    local: Option<(&LocalCall, &crate::ir::Contract)>,
+) -> Result<Binding> {
     Ok(Binding::Sequence(
         entries
             .iter()
-            .map(|(a, i)| Ok(Binding::auth(ScVal::Address(a.clone()), auth_tree(i)?)))
+            .map(|(a, i)| {
+                Ok(Binding::Sequence(vec![
+                    ScVal::Address(a.clone()).into(),
+                    auth_tree(i, local)?,
+                ]))
+            })
             .collect::<Result<_>>()?,
     ))
 }
-fn auth_tree(inv: &SorobanAuthorizedInvocation) -> Result<ScVal> {
+fn auth_tree(
+    inv: &SorobanAuthorizedInvocation,
+    local: Option<(&LocalCall, &crate::ir::Contract)>,
+) -> Result<Binding> {
     let SorobanAuthorizedFunction::ContractFn(call) = &inv.function else {
         return Ok(ScVal::Bytes(
             inv.to_xdr(Limits::none())
                 .map_err(err)?
                 .try_into()
                 .map_err(err)?,
-        ));
+        )
+        .into());
     };
-    vector(vec![
-        ScVal::Address(call.contract_address.clone()),
-        ScVal::Symbol(call.function_name.clone()),
-        vector(call.args.to_vec())?,
-        vector(
+    let args = if let Some((executed, c)) = local
+        && call.contract_address == ScAddress::Contract(executed.id.clone())
+        && call.function_name.0.as_slice() == executed.method.name.as_bytes()
+        && call.args.as_slice() == executed.args
+    {
+        Binding::fields(ScVec(call.args.clone()), &executed.method.params, 0, c)
+    } else {
+        ScVal::Vec(Some(ScVec(call.args.clone()))).into()
+    };
+    Ok(Binding::Invocation(vec![
+        ScVal::Address(call.contract_address.clone()).into(),
+        ScVal::Symbol(call.function_name.clone()).into(),
+        args,
+        Binding::Sequence(
             inv.sub_invocations
                 .iter()
-                .map(auth_tree)
+                .map(|i| auth_tree(i, local))
                 .collect::<Result<_>>()?,
-        )?,
-    ])
+        ),
+    ]))
 }
 
 struct Expected {
@@ -498,6 +527,8 @@ pub struct Test<'a> {
     mock_failure: MockFailure,
     pub current: ContractId,
     deployed: bool,
+    // Receiver whose pre-call implementation matches the test declarations.
+    local_call: Option<LocalCall<'a>>,
     events: Vec<ScVal>,
     pub auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
     resources: Option<soroban_env_host::InvocationResources>,
@@ -551,6 +582,7 @@ impl<'a> Test<'a> {
             mocks: BTreeMap::new(),
             mock_failure: Default::default(),
             deployed: false,
+            local_call: None,
             events: vec![],
             auth: vec![],
             resources: None,
@@ -788,6 +820,29 @@ impl<'a> Test<'a> {
         self.execute(id, action, args, mode)
     }
 
+    // An unmetered fixture call or a callback probe can lack a snapshot of
+    // the receiver. Inspect the stored code without restoring expired state.
+    fn installed_code(&self, id: &ContractId) -> Result<Option<Hash>> {
+        let key = instance_key(id);
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        Ok(entries.into_iter().find_map(|(k, entry)| {
+            if k != key {
+                return None;
+            }
+            match &entry?.0.data {
+                LedgerEntryData::ContractData(ContractDataEntry {
+                    val:
+                        ScVal::ContractInstance(ScContractInstance {
+                            executable: ContractExecutable::Wasm(hash),
+                            ..
+                        }),
+                    ..
+                }) => Some(hash.clone()),
+                _ => None,
+            }
+        }))
+    }
+
     fn execute(
         &mut self,
         id: &ContractId,
@@ -834,6 +889,11 @@ impl<'a> Test<'a> {
             )?)
         } else {
             None
+        };
+        let receiver = match (&deployed_code, &before) {
+            (Some(code), _) => Some(code.clone()),
+            (_, Some(prior)) if id == &observed => prior.implementation.clone(),
+            _ => self.installed_code(id)?,
         };
         self.tracker.finished.set(false);
         #[cfg(feature = "meter-harness")]
@@ -902,6 +962,26 @@ impl<'a> Test<'a> {
             Some(code) => normalize_deploy_auth(auth, code),
             None => auth,
         };
+        self.local_call = receiver
+            .filter(|code| match &self.root_hash {
+                Some(root) => code == root,
+                None => code.0 == <[u8; 32]>::from(Sha256::digest(self.wasm)),
+            })
+            .and_then(|_| {
+                self.schema
+                    .functions
+                    .iter()
+                    .find(|f| f.public && f.name == name)
+            })
+            .map(|method| LocalCall {
+                id: id.clone(),
+                method,
+                args: if self.auth.is_empty() {
+                    vec![]
+                } else {
+                    args.to_vec()
+                },
+            });
         if let Some(prior) = before {
             let cpu = if deployment {
                 self.resources.as_ref().map_or(0, |r| r.instructions)
