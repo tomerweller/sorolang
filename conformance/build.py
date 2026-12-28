@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 import sys
 
-from adapters.sdk30 import build_wasm
+from adapters import sdk30
 from scratch import build_dirs, scratch
 from upstream import (REFERENCE as ROOT, PINS, STELLAR_MODULES, artifact_stamp,
                       cache_matches, ensure_source, extract_archive, tool_stamp)
@@ -15,7 +15,7 @@ source = Path(args[0]) if args else None
 
 ROOT.mkdir(parents=True, exist_ok=True)
 stamp_path = ROOT / ".stellar-build-stamp"
-stamp = tool_stamp(PINS["stellar"][1], *STELLAR_MODULES)
+stamp = tool_stamp(__file__, PINS["stellar"][1], *STELLAR_MODULES, inputs=[Path(sdk30.__file__)])
 outputs = [ROOT / (case.split("/")[-1] + ".wasm") for case in STELLAR_MODULES]
 if not force and cache_matches(stamp_path, stamp, outputs):
     ensure_source("stellar", source)
@@ -25,7 +25,7 @@ with scratch("build-stellar", ROOT) as tree:
     env = dict(os.environ, **build_dirs(tree / "target"))
     for case, output in zip(STELLAR_MODULES, outputs, strict=True):
         crate = tree / case
-        wasm = build_wasm(crate / "Cargo.toml", tree / "wasm", env)
+        wasm = sdk30.build_wasm(crate / "Cargo.toml", tree / "wasm", env)
         shutil.copyfile(wasm, output)
         # Some contractimport! paths are relative to the original crate.
         if case in {"atomic_swap", "cross_contract/contract_a", "deployer/contract"}:

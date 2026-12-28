@@ -1,6 +1,5 @@
 """Build protocol references, including all three upstream Votes profiles."""
 from contextlib import nullcontext
-import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -87,8 +86,7 @@ def verify(suite, rows, performance):
 
 def build(suite):
     cases = inventory(suite)
-    inputs = [Path(__file__), Path(sdk30.__file__), sdk30.LOCKS / f"{suite}.lock"]
-    revision = tool_stamp(PINS[suite][1], cases, *(hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs))
+    revision = tool_stamp(__file__, PINS[suite][1], cases, inputs=[Path(sdk30.__file__), sdk30.LOCKS / f"{suite}.lock"])
     for name in ("upstream", "reference"):
         performance = name == "reference"
         rows = [(case, artifact, REF / "matched" / case / f"{name}.wasm")

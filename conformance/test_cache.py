@@ -162,6 +162,15 @@ class ReferenceCache(unittest.TestCase):
         self.assertIn(VOTES, sdk30.pins(ROOT / "conformance/oz-sdk30.txt"))
         self.assertNotIn("alloc", sdk30.pins(ROOT / "conformance/stellar-sdk30.txt"))
 
+    def test_changed_builder_invalidates_replayed_references(self):
+        with TemporaryDirectory() as tmp, patch("upstream.subprocess.check_output", return_value="tool"):
+            builder = Path(tmp) / "replay.py"
+            with patch.object(replay, "__file__", str(builder)):
+                builder.write_text("original")
+                before = replay.reference_cache("stellar")[1]
+                builder.write_text("updated")
+                self.assertNotEqual(before, replay.reference_cache("stellar")[1])
+
     def test_matched_cache_rejects_a_restamped_role_swap(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

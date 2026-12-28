@@ -8,7 +8,7 @@ import os
 import tarfile
 import tempfile
 
-from scratch import fresh
+import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "target/reference"
@@ -86,18 +86,20 @@ def extract_archive(key, tree, source=None):
         subprocess.run(["git", "archive", PINS[key][1]], cwd=source, stdout=archive, check=True)
         archive.seek(0)
         with tarfile.open(fileobj=archive) as tar:
-            tar.extractall(tree, filter=fresh)
+            tar.extractall(tree, filter=scratch.fresh)
 
 
-def tool_stamp(*parts):
+def tool_stamp(builder, *parts, inputs=()):
+    """A restored cache must match the local build scripts as well as the tools and pins."""
     rustc = subprocess.check_output(["rustc", "--version"], cwd=ROOT, text=True).strip()
     stellar = subprocess.check_output(["stellar", "--version"], cwd=ROOT, text=True).strip()
-    return "\n".join([rustc, stellar, *map(str, parts)]) + "\n"
+    header = "\n".join([rustc, stellar, *map(str, parts)]) + "\n"
+    return artifact_stamp(header, [Path(builder), Path(__file__), Path(scratch.__file__), *inputs])
 
 
-def artifact_stamp(inputs, outputs):
-    """Bind each expected output to its bytes, including the order of cases."""
-    return inputs + "".join(sha256(path.read_bytes()).hexdigest() + "\n" for path in outputs)
+def artifact_stamp(stamp, files):
+    """Bind each expected file to its bytes, in order."""
+    return stamp + "".join(sha256(path.read_bytes()).hexdigest() + "\n" for path in files)
 
 
 def cache_matches(stamp, inputs, outputs):

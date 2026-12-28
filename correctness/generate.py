@@ -1,5 +1,4 @@
 """Generate paired entry programs outside the compiler and build the SDK side."""
-from hashlib import sha256
 import os
 from pathlib import Path
 import random
@@ -16,7 +15,7 @@ root = Path("target/generated")
 root.mkdir(parents=True, exist_ok=True)
 expected = ["primitives", *(f"batch{batch}" for batch in range(100))]
 stamp_path = root / ".stamp"
-stamp = tool_stamp(sha256(Path(__file__).read_bytes()).hexdigest(), sha256(Path("Cargo.lock").read_bytes()).hexdigest())
+stamp = tool_stamp(__file__, inputs=[Path("Cargo.lock")])
 outputs = [path for name in expected for path in (root / "wasm" / f"{name}.wasm", root / name / "pair.soro")]
 if "--force" not in sys.argv[1:] and cache_matches(stamp_path, stamp, outputs):
     sys.exit(0)

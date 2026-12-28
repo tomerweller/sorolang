@@ -46,8 +46,7 @@ def build(suite):
     if suite == "soroswap":
         return soroswap.build(rows)
     sdk30.require_test_host(SDK30_LOCK)
-    inputs = (Path(__file__), Path(sdk30.__file__), SDK30_LOCK, SDK30_PATCH)
-    stamp_value = tool_stamp(PINS[suite][1], rows, *(hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs))
+    stamp_value = tool_stamp(__file__, PINS[suite][1], rows, inputs=[Path(sdk30.__file__), SDK30_LOCK, SDK30_PATCH])
 
     def cached(case, filename):
         wasm = REFERENCE / "matched" / case / filename

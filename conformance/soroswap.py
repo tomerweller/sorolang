@@ -8,7 +8,7 @@ import subprocess
 import tarfile
 import tomllib
 
-from adapters.sdk30 import cached_crate, pin_rows, verify
+from adapters import sdk30 as sdk
 from scratch import build_dirs, scratch
 from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
@@ -21,20 +21,20 @@ LOCK = MANIFEST.with_name("soroswap-sdk30.lock")
 
 def inputs(source, rows, manifest):
     revision = PINS["soroswap"][1]
-    pins = pin_rows(manifest, MANIFEST, metadata=2, digests=1 + len(PROFILES))
+    pins = sdk.pin_rows(manifest, MANIFEST, metadata=2, digests=1 + len(PROFILES))
     if len(rows) != 5 or len(pins) != 5 or set(pins) != {case for case, _, _ in rows}:
         raise SystemExit("Expected exactly five matching Soroswap cases")
     for case, path, _ in rows:
-        rev, sdk, lock, *_ = pins[case]
+        rev, version, lock, *_ = pins[case]
         if rev != revision:
             raise SystemExit(f"Invalid Soroswap revision: {case}")
         data = (source / "contracts" / Path(path).stem / "Cargo.lock").read_bytes()
         packages = tomllib.loads(data.decode())["package"]
         versions = [p["version"] for p in packages if p["name"] == "soroban-sdk"]
         expected = "22.0.3" if case == "soroswap_library" else "20.2.0"
-        if sha256(data).hexdigest() != lock or versions != [sdk] or sdk != expected:
+        if sha256(data).hexdigest() != lock or versions != [version] or version != expected:
             raise SystemExit(f"{case}: unexpected Cargo.lock or SDK")
-        print(f"{case}: {revision} SDK {sdk} Cargo.lock {lock}")
+        print(f"{case}: {revision} SDK {version} Cargo.lock {lock}")
     return {case: dict(zip(PROFILES, values[3:], strict=True)) for case, values in pins.items()}
 
 
@@ -56,14 +56,13 @@ def build(rows):
     manifest = MANIFEST.read_text()
     pins = inputs(ensure_source("soroswap"), rows, manifest)
     sdk_manifest = SDK30.read_text()
-    profiles = pin_rows(sdk_manifest, SDK30, digests=len(PROFILES))
+    profiles = sdk.pin_rows(sdk_manifest, SDK30, digests=len(PROFILES))
     sdk_pins = {case: dict(zip(PROFILES, values, strict=True)) for case, values in profiles.items()}
     if sdk_pins.keys() != pins.keys():
         raise SystemExit("Expected matching Soroswap SDK 30 cases")
-    stamp = tool_stamp(PINS["soroswap"][1], rows, manifest, sha256(WRAPPER.read_bytes()).hexdigest(),
-                       sha256(Path(__file__).read_bytes()).hexdigest())
+    stamp = tool_stamp(__file__, PINS["soroswap"][1], rows, manifest, inputs=[Path(sdk.__file__), WRAPPER])
     build_profiles(rows, pins, stamp, False)
-    build_profiles(rows, sdk_pins, stamp + sdk_manifest + sha256(LOCK.read_bytes()).hexdigest(), True)
+    build_profiles(rows, sdk_pins, artifact_stamp(stamp + sdk_manifest, [LOCK]), True)
 
 
 def build_profiles(rows, pins, stamp, sdk30):
@@ -79,7 +78,7 @@ def build_profiles(rows, pins, stamp, sdk30):
                 compile_contracts(source, tmp / "target", rows, profile, sdk30)
             for path in paths:
                 case = path.parent.name
-                verify(path, pins[case][profile])
+                sdk.verify(path, pins[case][profile])
                 print(f"{case}/{path.name}: SHA-256 {pins[case][profile]}", flush=True)
                 subprocess.run(["wasm-tools", "validate", path], check=True)
                 path.with_suffix(".revision").write_text(artifact_stamp(key + case + "\n", [path]))
@@ -88,7 +87,7 @@ def build_profiles(rows, pins, stamp, sdk30):
 def locked_crate(crate, name):
     packages = tomllib.loads((crate / "Cargo.lock").read_text())["package"]
     package, = [p for p in packages if p["name"] == name]
-    return cached_crate(name, package["version"], package["checksum"], tree=crate)
+    return sdk.cached_crate(name, package["version"], package["checksum"], tree=crate)
 
 
 def prepare_sdk30(source):

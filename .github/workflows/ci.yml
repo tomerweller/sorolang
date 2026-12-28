@@ -239,7 +239,7 @@ jobs:
           path: &stellar-paths |
             target/reference/*.wasm
             target/reference/.stellar-build-stamp
-          key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/pins.json', 'conformance/build.py', 'conformance/blend*', 'conformance/adapters/**') }}
+          key: ref-stellar-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/scratch.py', 'conformance/pins.json', 'conformance/build.py', 'conformance/blend*', 'conformance/adapters/**') }}
       - uses: *restore
         id: generated-cache
         with:
@@ -247,7 +247,7 @@ jobs:
             target/generated/wasm
             target/generated/*/pair.soro
             target/generated/.stamp
-          key: ref-generated-1.95.0-30.0.1-${{ hashFiles('correctness/generate.py', 'Cargo.lock') }}
+          key: ref-generated-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/scratch.py', 'conformance/pins.json', 'correctness/generate.py', 'Cargo.lock') }}
       - uses: *restore
         id: cargo-cache
         with:
@@ -278,7 +278,7 @@ jobs:
           path: &amm-paths |
             target/reference/matched/soroswap_*
             target/reference/matched/aquarius_*
-          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/pins.json', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
+          key: ref-amm-1.95.0-${{ hashFiles('conformance/upstream.py', 'conformance/scratch.py', 'conformance/pins.json', 'conformance/amm.py', 'conformance/amm-tests.txt', 'conformance/soroswap*.py', 'conformance/*-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
       - run: python3 conformance/amm.py
         env:
           RUSTUP_TOOLCHAIN: 1.95.0
@@ -289,7 +289,7 @@ jobs:
           path: &protocols-paths |
             target/reference/matched/reflector_*
             target/reference/matched/governor_*
-          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/pins.json', 'conformance/protocols.py', 'conformance/protocol-tests.txt', 'conformance/sdk20-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
+          key: ref-protocols-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/scratch.py', 'conformance/pins.json', 'conformance/protocols.py', 'conformance/protocol-tests.txt', 'conformance/sdk20-markers.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
       - run: python3 conformance/protocols.py
         if: ${{ !cancelled() }}
       - run: python3 correctness/generate.py
@@ -506,7 +506,7 @@ jobs:
         id: matched-cache
         with:
           path: &matched-path target/reference/matched
-          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/pins.json', 'conformance/replay.py', 'conformance/oz_upgrade.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt', 'conformance/*-upstream.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
+          key: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-${{ hashFiles('conformance/upstream.py', 'conformance/scratch.py', 'conformance/pins.json', 'conformance/replay.py', 'conformance/oz_replay.py', 'conformance/oz_upgrade.py', 'conformance/stellar-tests.txt', 'conformance/oz-tests.txt', 'conformance/*-upstream.txt', 'conformance/*sdk30*', 'conformance/adapters/**') }}
           restore-keys: ref-matched-${{ matrix.suite }}-1.95.0-30.0.1-
       - uses: *restore
         id: replay-cache

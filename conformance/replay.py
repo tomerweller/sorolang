@@ -22,8 +22,8 @@ from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
+import oz_replay
 import oz_upgrade
-from oz_replay import replay_registry
 from scratch import build_dirs, scratch
 from sizes import replay_header, replay_path
 from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, VOTES, artifact_stamp,
@@ -547,7 +547,9 @@ def reference_cache(key):
     stamp_path = root / f".stamp-{key}"
     locks = sorted({sdk_workspace(case) for case in migrated})
     inputs = [Path(sdk30.__file__), *(sdk30.LOCKS / f"{name}.lock" for name in locks)]
-    stamp = artifact_stamp(tool_stamp(PINS[key][1], cases, original, matched), inputs)
+    if key == "oz":
+        inputs.extend([Path(oz_replay.__file__), Path(oz_upgrade.__file__)])
+    stamp = tool_stamp(__file__, PINS[key][1], cases, original, matched, inputs=inputs)
     references = [root / case / "reference.wasm" for case, _, _ in cases]
     outputs = references + [root / case / "upstream.wasm" for case in original]
     return stamp_path, stamp, outputs, original, matched
@@ -595,7 +597,7 @@ def replay_suite(tree, key, rebuild_reference=False):
                         with sdk_graph(isolated, case):
                             return run(*args, **kwargs)
 
-                    tests = replay_registry(isolated, pair, registry_test)
+                    tests = oz_replay.replay_registry(isolated, pair, registry_test)
             else:
                 artifacts = pair(tree, case, name, symbol)
                 with sdk_graph(tree, case):

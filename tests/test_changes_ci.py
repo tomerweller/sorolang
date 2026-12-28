@@ -39,6 +39,8 @@ class DifferentialSelection(unittest.TestCase):
         self.assertTrue(keys)
         for key in keys:
             self.assertIn("'conformance/pins.json'", key)
+            if "key: ref-" in key:
+                self.assertIn("'conformance/scratch.py'", key)
 
     def test_conformance_inputs(self):
         for name in [
