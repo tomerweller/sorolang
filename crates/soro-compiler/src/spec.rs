@@ -256,6 +256,30 @@ struct Context<'a> {
     pre_state: Option<&'a Func>,
 }
 
+// The parser folds a leading minus only for signed, suffixed literals.
+// Unsuffixed literals acquire their wire type at the use site.
+fn unsuffixed(e: &Expr) -> Option<Cow<'_, str>> {
+    let (inner, negative) = match &e.kind {
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } => (operand.as_ref(), true),
+        _ => (e, false),
+    };
+    let ExprKind::Int(IntLit {
+        digits,
+        suffix: None,
+    }) = &inner.kind
+    else {
+        return None;
+    };
+    Some(if negative && digits != "0" {
+        Cow::Owned(format!("-{digits}"))
+    } else {
+        Cow::Borrowed(digits)
+    })
+}
+
 // Observe a getter from the storage snapshot, without running its TTL renewal.
 // Authored expressions and generated claims share the same checked layout.
 struct Getter<'a> {
@@ -317,15 +341,6 @@ impl Context<'_> {
                 "ambiguous rule value; annotate the binding with `: Type`".into(),
             )
         };
-        let is_unsuffixed_uint = |expr: &Expr| {
-            matches!(
-                &expr.kind,
-                ExprKind::Int(IntLit {
-                    digits,
-                    suffix: None
-                }) if !digits.starts_with('-')
-            )
-        };
         match &e.kind {
             ExprKind::Ident(name) => {
                 if let Some(lit) = self.contract.constants.get(name.as_str()) {
@@ -371,15 +386,20 @@ impl Context<'_> {
                 left: a,
                 right: b,
             } => {
-                let x = self.inferred_type(a)?;
-                let y = self.inferred_type(b)?;
-                if x == y || is_unsuffixed_uint(b) && x.is_integer() {
-                    Ok(x)
-                } else if is_unsuffixed_uint(a) && y.is_integer() {
-                    Ok(y)
-                } else {
-                    Err(ambiguous())
+                for (literal, peer) in [(a, b), (b, a)] {
+                    if let Some(n) = unsuffixed(literal) {
+                        let ty = self.inferred_type(peer)?;
+                        if !ty.is_integer() {
+                            return Err(ambiguous());
+                        }
+                        return crate::ir::integer_literal(&n, Some(&ty), literal.at)
+                            .map(|(_, ty)| ty);
+                    }
                 }
+                let ty = self.inferred_type(a)?;
+                (ty == self.inferred_type(b)?)
+                    .then_some(ty)
+                    .ok_or_else(ambiguous)
             }
             ExprKind::Binary {
                 op:
@@ -653,6 +673,9 @@ impl Context<'_> {
 
     fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
         let at = e.at;
+        if let Some(n) = unsuffixed(e) {
+            return Ok((Sort::Int, Term::Literal(n.into_owned())));
+        }
         let literal = |lit: &IntLit| {
             let digits = match &lit.suffix {
                 Some(ty) => crate::ir::integer_literal(&lit.digits, Some(ty), at)?
@@ -748,23 +771,6 @@ impl Context<'_> {
                         field: field.clone(),
                     },
                 ))
-            }
-            // The parser folds a leading minus on signed, suffixed literals.
-            // Unsuffixed literals acquire their wire type at the use site.
-            ExprKind::Unary {
-                op: UnaryOp::Neg,
-                operand,
-            } if let ExprKind::Int(IntLit {
-                digits,
-                suffix: None,
-            }) = &operand.kind =>
-            {
-                let n = if digits == "0" {
-                    "0".into()
-                } else {
-                    format!("-{digits}")
-                };
-                Ok((Sort::Int, Term::Literal(n)))
             }
             ExprKind::Unary { op, operand } => {
                 let ty = match op {

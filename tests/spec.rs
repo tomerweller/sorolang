@@ -365,6 +365,46 @@ fn signed_spec_literals_match_their_checked_wire_values() {
 }
 
 #[test]
+fn rule_bindings_get_literal_context_from_either_operand() {
+    let source = |expr: &str| {
+        format!(
+            "contract Example {{
+            pub fn id(x: i64) -> i64 {{ return x }}
+            spec {{ rule checkit(x: i64) {{
+                let y = {expr}
+                call id(y)
+                assert result == y
+            }} }}
+        }}"
+        )
+    };
+    for expr in [
+        "if x < 0 { -1 } else { x }",
+        "if x < 0 { x } else { -9223372036854775808 }",
+        "9223372036854775807 + x",
+        "x - -9223372036854775808",
+        "-0 * x",
+    ] {
+        let src = source(expr);
+        let lock = |s: &str| {
+            soro::Source::new(s, Path::new("."))
+                .emit_certora_with_guarantees()
+                .unwrap()
+                .1
+                .render_lock()
+        };
+        assert_eq!(lock(&src), lock(&src.replace("let y =", "let y: i64 =")));
+    }
+    for expr in [
+        "x + 9223372036854775808",
+        "if true { -9223372036854775809 } else { x }",
+    ] {
+        let err = soro::compile(&source(expr)).unwrap_err();
+        assert!(err.contains("invalid i64 literal"), "{err}");
+    }
+}
+
+#[test]
 fn a_getter_may_renew_the_entry_it_returns() {
     let source = |body: &str| {
         format!(

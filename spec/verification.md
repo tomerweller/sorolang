@@ -197,7 +197,10 @@ rule frame(x: u32, probe: u32) {
 ```
 
 `let name = expression` infers a type from parameters, constants, storage,
-operators and earlier calls. Use `let name: Type = expression` to specify
+operators and earlier calls. An unsuffixed integer literal can take its type
+from the other arithmetic operand or conditional arm. For example, if `x`
+is an `i64`, `let y = if x < 0 { -1 } else { x }` also binds an `i64`.
+Use `let name: Type = expression` to specify
 the destination type of a computed value. `let name = call method(...)`
 binds the declared return type.
 
