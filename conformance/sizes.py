@@ -6,17 +6,12 @@ import re
 import subprocess
 
 from paired import decode, digest, records, require, unique
-from upstream import PINS, ROOT
-
-
-def build_tools():
-    subprocess.run(["cargo", "build", "--locked", "--bin", "soro",
-                    "--example", "wasm_sizes"], cwd=ROOT, check=True)
+from upstream import PINS, ROOT, cargo_executable
 
 
 def compile_module(source, output):
     output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ROOT / "target/debug/soro", "build", source,
+    subprocess.run([cargo_executable("build", "--bin", "soro"), "build", source,
                     "--out", output], check=True, stdout=subprocess.DEVNULL)
     return output
 
@@ -80,7 +75,7 @@ def measure(case, sources, reference, hashes, full=None):
     paths = [*sources, reference]
     if not sources or len(set(paths)) != len(paths):
         raise SystemExit(f"{case}: missing or duplicate WASM")
-    output = subprocess.check_output([ROOT / "target/debug/examples/wasm_sizes", *paths])
+    output = subprocess.check_output([cargo_executable("build", "--example", "wasm_sizes"), *paths])
     report = decode(SizeReport, json.loads(output, object_pairs_hook=unique))
     require(report.version == 1, f"{case}: invalid size report version")
     modules = report.modules

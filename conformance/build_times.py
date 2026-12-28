@@ -13,7 +13,7 @@ from time import perf_counter_ns
 import tomllib
 
 from scratch import build_dirs, scratch
-from upstream import ROOT, REFERENCE, PINS, exports, matched_sources, source_tree
+from upstream import ROOT, REFERENCE, PINS, cargo_executable, exports, matched_sources, source_tree
 
 # The five source pairs on the comparison page.
 CASES = dict(increment="increment", atomic_swap="swap", token="mint",
@@ -70,7 +70,7 @@ def measure(upstream, work, case, method, example):
     shutil.copyfile(ROOT / "examples" / example, source)
     sources = [source, crate / "src" / ("contract.rs" if case == "token" else "lib.rs")]
     outputs = [source.with_suffix(".wasm"), work / f"target/wasm32v1-none/release/{package}.wasm"]
-    commands = [[ROOT / "target/release/soro", "build", "main.soro"],
+    commands = [[work / "soro", "build", "main.soro"],
                 ["stellar", "contract", "build", "--locked", "-q"]]
     originals = [p.read_text() for p in sources]
 
@@ -110,7 +110,20 @@ def summarize(data):
     return dict(ms=times, speedup=f"{speedup:.0f}×")
 
 
+def source_revision():
+    # report.py can already have updated the tables and recorded measurements.
+    inputs = [".cargo", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs", "crates", "src",
+              "stdlib", "packages", "examples", "conformance/build_times.py", "conformance/stellar-tests.txt",
+              "conformance/upstream.py", "conformance/scratch.py", "conformance/pins.json"]
+    changed = subprocess.check_output(["git", "status", "--porcelain", "--", *inputs], cwd=ROOT, text=True)
+    if changed:
+        raise SystemExit(f"Commit the compiler and benchmark inputs before timing:\n{changed}")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+
+
 def benchmark(upstream, work):
+    revision = source_revision()
+    shutil.copy2(cargo_executable("build", "--release", "--bin", "soro"), work / "soro")
     os.environ.update(CARGO_NET_OFFLINE="true", **build_dirs(work / "target"))
     paths = dict(matched_sources("stellar"))
     cpu = platform.processor()
@@ -119,7 +132,7 @@ def benchmark(upstream, work):
         cpu = next((line.split(":")[1].strip() for line in info if line.startswith("model name")), cpu)
     data = dict(
         stellarRevision=PINS["stellar"][1],
-        soroRevision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        soroRevision=revision,
         system=platform.system(), cpu=cpu,
         rustc=subprocess.check_output(["rustc", "-V"], text=True).strip(),
         stellar=subprocess.check_output(["stellar", "--version"], text=True).splitlines()[0],
@@ -130,6 +143,8 @@ def benchmark(upstream, work):
         print(f"Verified {case}", flush=True)
     data.update(summarize(data))
     print(data["ms"], data["speedup"])
+    if source_revision() != revision:
+        raise SystemExit("Checkout changed while timing builds")
     SNAPSHOT.write_text(json.dumps(data, indent=2) + "\n")
 
 

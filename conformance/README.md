@@ -275,7 +275,10 @@ can be empty. `recording` allows mock authorization and `recording_root`
 records only root authorization during source-account deployment. Both
 recording modes have empty entry lists. Completing a top-level frame clears
 entries and retains the mode. Source-account deployment restores the caller's
-authorization manager afterward.
+authorization manager afterward. A successful default deployment must
+create a new WASM instance, return `void`, record the source account's
+`CreateContractV2` with the supplied arguments and pay for its writes.
+Custom-ID deployments install the empty instance before metering.
 
 In enforcing mode, each authenticated signer and invocation must match a
 distinct supplied entry in order. The host omits unused entries and
@@ -296,9 +299,10 @@ is a vector of target, method, arguments and result. `auth` contains ordered
 ordered vectors of emitter, topics and data. Each `before` and `after`
 snapshot contains `[LedgerKey, ScVal, live-until]` storage entries and
 `[SHA-256, live-until]` code entries. These are the logical snapshots used
-by the differential test: the root code key is `null`, the root executable
-in the instance and deployment authorization is zeroed, and validated
-upgrade destinations use the Soro role. Both actual upgrade arguments are
+by the differential test: the root code key is `null` (`deep_contract_auth`
+uses the Soro role's hash), the root WASM hash in the instance and deployment
+authorization is zeroed, and validated upgrade destinations use the Soro role.
+Both actual upgrade arguments are
 retained. On failure the reader requires `rollback`, unchanged snapshots,
 no upgrade and no committed events. The modular account observation
 describes the `protected` envelope. The reader checks its budget flags
@@ -579,11 +583,12 @@ The scenarios test selected behavior; the edited binaries are not replayed.
 CI also checks the measured binaries' SHA-256 hashes. To refresh on an idle
 machine, first run `build.py` and `report.py` as above. If `report.py` stops
 with “Stale Stellar build-time snapshot”, it has already produced the new
-baseline binaries. Then run:
+baseline binaries. Commit the compiler, examples and benchmark scripts before
+timing. `build_times.py` builds the locked release CLI and checks the source
+revision again before saving results.
 
 ```sh
-cargo build --release --locked
-python3 conformance/build_times.py
+python3 conformance/build_times.py &&
 python3 conformance/report.py
 ```
 

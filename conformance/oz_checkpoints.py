@@ -7,9 +7,9 @@ import shutil
 import subprocess
 import tempfile
 
-from paired import NATIVE, cargo_executable, read_runs, report
+from paired import NATIVE, read_runs, report
 from replay import reference_cache, references_cached
-from upstream import REFERENCE, ROOT
+from upstream import REFERENCE, ROOT, cargo_executable
 
 CASE = "examples/fungible-governor/token"
 ACCOUNT = "address(6)"

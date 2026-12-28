@@ -11,7 +11,7 @@ from upstream import (ROOT as project, PINS, STELLAR_MODULES, matched_sources,
 from build_times import CASES, SNAPSHOT, check_pair, summarize
 from benchmark import benchmark, stellar_measurements
 from measurements import RESOURCE_FIELDS, soro_sources
-from sizes import TABLE, build_tools, compile_module, measure, table_row
+from sizes import TABLE, compile_module, measure, table_row
 
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
 os.chdir(project)
@@ -32,7 +32,6 @@ if artifacts.keys() != modules or examples.keys() != modules:
 data = {"modules": {}, "core": {}, "artifacts": {}, "lines": {}, "operations": {}, "examples": {}}
 snapshot = json.loads(SNAPSHOT.read_text())
 timings = summarize(snapshot)
-build_tools()
 stale = []
 for case in sorted(modules):
     path = project / "examples" / examples[case]

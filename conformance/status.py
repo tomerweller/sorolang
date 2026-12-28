@@ -9,7 +9,7 @@ from benchmark import BLEND, benchmark, blend_measurements, native_journal, stel
 from build_times import SNAPSHOT, summarize
 from measurements import soro_sources
 from paired import NATIVE, read_runs, unique
-from sizes import TABLE, build_tools, matched, replay_sizes, table_row
+from sizes import TABLE, matched, replay_sizes, table_row
 from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
 
@@ -73,7 +73,6 @@ os.chdir(ROOT)
 stellar = json.loads(Path("conformance/benchmarks.json").read_text(), object_pairs_hook=unique)
 operations = stellar_cpu(stellar)
 replays = {key: replay_sizes(ROOT, sys.argv[2], key) for key in REPOS}
-build_tools()
 for key in REPOS:
     sizes = replays[key]
     repo = ensure_source(key)

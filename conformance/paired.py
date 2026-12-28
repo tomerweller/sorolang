@@ -16,7 +16,7 @@ from paired_artifacts import check_artifacts, unique
 from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, UPGRADES, Control, Entry, Observation, State,
                                  check_callback, check_costs, check_decision, check_pair, check_upgrade, digest, encoded,
                                  instance_key, require, u32, vec, xdr)
-from upstream import ROOT, SHA256, VOTES
+from upstream import ROOT, SHA256, VOTES, cargo_executable
 
 
 def meter_env(path):
@@ -463,16 +463,6 @@ def check_run(run, expected, scenarios):
     require(len(run.calls) > constructors + len(approved)
             and run.summary == Summary(len(run.calls), constructors, len(approved), 0),
             f"incomplete meter run: {run.summary}")
-
-
-@cache
-def cargo_executable(*args):
-    """Build once per process. Ask Cargo for the path, including custom target directories."""
-    output = subprocess.check_output(
-        ["cargo", *args, "--locked", "-j2", "--quiet", "--message-format=json-render-diagnostics"],
-        cwd=ROOT, text=True)
-    path, = [m["executable"] for m in map(json.loads, output.splitlines()) if m.get("executable")]
-    return Path(path)
 
 
 def host_checks(runs):

@@ -1,4 +1,5 @@
 """Shared source pins, checkout checks and source measurements."""
+from functools import cache
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -12,6 +13,16 @@ import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "target/reference"
+
+
+@cache
+def cargo_executable(*args):
+    """Build once per process. Ask Cargo for the path, including custom target directories."""
+    output = subprocess.check_output(
+        ["cargo", *args, "--locked", "-j2", "--quiet", "--message-format=json-render-diagnostics"],
+        cwd=ROOT, text=True)
+    path, = [m["executable"] for m in map(json.loads, output.splitlines()) if m.get("executable")]
+    return Path(path)
 
 
 def exports(path):

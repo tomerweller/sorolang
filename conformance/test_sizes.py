@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import replay
-from sizes import build_tools, compile_module, measure, replay_path, replay_sizes
+from sizes import compile_module, measure, replay_path, replay_sizes
 from upstream import ROOT, REPOS, STELLAR_MODULES
 
 
@@ -110,8 +110,9 @@ class ReplayJournals(unittest.TestCase):
 
 
 class Sizes(unittest.TestCase):
+    @patch("sizes.cargo_executable", return_value="wasm_sizes")
     @patch("sizes.subprocess.check_output")
-    def test_size_helper_schema(self, output):
+    def test_size_helper_schema(self, output, executable):
         module = dict(full=8, core=8, custom=0, contractspecv0=0, sha256="a"*64)
         with TemporaryDirectory() as folder:
             a, b = (Path(folder) / name for name in ("a.wasm", "b.wasm"))
@@ -124,8 +125,7 @@ class Sizes(unittest.TestCase):
                     measure("fixture", [a], b, ["a"*64]*2)
 
     def test_real_artifact_and_same_length_drift(self):
-        build_tools()
-        with TemporaryDirectory(dir=ROOT / "target") as folder:
+        with TemporaryDirectory() as folder:
             soro = compile_module(ROOT / "examples/soroban-examples/counter/counter.soro", Path(folder) / "s.wasm")
             reference = Path(folder) / "r.wasm"
             original = soro.read_bytes()
@@ -144,8 +144,7 @@ class Sizes(unittest.TestCase):
                 measure("counter", [soro], reference, hashes, full)
 
     def test_independent_size_ceilings(self):
-        build_tools()
-        with TemporaryDirectory(dir=ROOT / "target") as folder:
+        with TemporaryDirectory() as folder:
             a, b = (Path(folder) / name for name in ("a.wasm", "b.wasm"))
             header = b"\0asm\x01\0\0\0"
             memory = b"\x05\x03\x01\0\x01"
