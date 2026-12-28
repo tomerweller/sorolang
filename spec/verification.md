@@ -118,9 +118,11 @@ the other two:
   present. `authorized(current.seller)` instead uses the field at return.
   Absence makes the predicate false. This checks permission only,
   not the invocation arguments, order or number of requests.
-  Storage index literals use the field's declared Soroban tag. Computed
-   indices and literals outside the supported encoding produce a compilation
-   diagnostic. Use a named rule with a typed storage observer for computed keys.
+  Storage indices use the field's declared Soroban tag. Direct parameters,
+  results, storage reads and explicitly suffixed integers must match the
+  index type. Unsuffixed literals must fit it. Certora rejects computed
+  indices and literals outside its supported encoding. Use a named rule
+  with a typed storage observer for computed keys.
 - Temporary storage reads are rejected in `spec` blocks because expiry depends on
   ledger sequence advancement.
 

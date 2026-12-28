@@ -1445,13 +1445,6 @@ impl<'a> Parser<'a> {
                 },
             )));
         }
-        if self.token() == "upgrade" && self.tokens[self.pos + 1].0 != "(" {
-            self.pos += 1;
-            return Ok(Do(Expr::new(
-                at,
-                ExprKind::Upgrade(Box::new(self.expr(0)?)),
-            )));
-        }
         if matches!(self.token(), "call" | "host" | "interop") {
             return Ok(Do(self.expr(0)?));
         }
@@ -1467,6 +1460,9 @@ impl<'a> Parser<'a> {
             )));
         }
         Ok(match op.as_str() {
+            "upgrade" if self.token() != "(" => {
+                Do(Expr::new(at, ExprKind::Upgrade(Box::new(self.expr(0)?))))
+            }
             "check" => {
                 let condition = self.expr(0)?;
                 self.need("else")?;

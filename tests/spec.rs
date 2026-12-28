@@ -153,6 +153,45 @@ fn specifications_are_erased() {
 }
 
 #[test]
+fn spec_storage_indices_require_the_declared_wire_type() {
+    let source = |key: &str| {
+        format!(
+            r#"contract Keys {{
+            const WIDE = 1u64
+            const ONE = 1
+            persistent n[id: u32]: u32 key ['N', id]
+            instance value: u64
+            pub view fn wide() -> u64 {{ return read value ?? 0 }}
+            pub fn f(i: u64) -> u64 {{ return 4294967296u64 }}
+            spec {{ f(index) {{ ensures read n[{key}] ?? 0 == 0 }} }}
+        }}"#
+        )
+    };
+    for key in ["1", "ONE", "1u32", "4294967295"] {
+        soro::compile(&source(key)).unwrap();
+    }
+    for key in [
+        "result",
+        "index",
+        "wide()",
+        "old(wide())",
+        "read value ?? 0",
+        "4294967296",
+        "1u64",
+        "WIDE",
+        "old(WIDE)",
+        "if true { WIDE } else { 1 }",
+        "read n[0] ?? WIDE",
+    ] {
+        let result = soro::compile(&source(key));
+        assert!(
+            result.is_err_and(|e| e.contains("storage key") && e.contains("u32")),
+            "{key}"
+        );
+    }
+}
+
+#[test]
 fn plain_address_rule_arguments_do_not_narrow_muxed_inputs() {
     let src = r#"contract Pay {
         pub fn pay(to: MuxedAddress) {}

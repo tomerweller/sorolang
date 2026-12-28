@@ -100,6 +100,34 @@ fn fungible_profile_requires_the_complete_transfer_signature() {
 }
 
 #[test]
+fn imported_parameter_names_are_local_to_their_method() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub fn pay(current: Address) { auth current } }",
+    )
+    .unwrap();
+    let source = r#"contract Parent {
+        struct Row { owner: Address }
+        instance current: Row
+        module child = "./child"()
+        policy child { always: pay }
+        export pay from child
+        spec { pay(who) {
+            ensures authorized(who)
+            ensures authorized(old(current.owner))
+        } }
+    }"#;
+    let lock = soro::Source::new(source, &root)
+        .guarantees()
+        .unwrap()
+        .render_lock();
+    assert!(lock.contains("authorized(old(current.owner))"), "{lock}");
+    let invalid = source.replace("who", "current");
+    assert!(soro::Source::new(&invalid, &root).compile().is_err());
+}
+
+#[test]
 fn module_claims_use_source_paths() {
     let lock = soro::Source::new(HARBOR, std::path::Path::new("examples/harbor"))
         .guarantees()
@@ -523,6 +551,15 @@ fn qualified_calls_resolve_nested_arguments_and_check_each_initializer_once() {
     }"#;
     let compile = |text: &str| soro::Source::new(text, &root).compile();
     compile(src).unwrap();
+    compile(
+        r#"contract Parent {
+        module upgrade = "./child"()
+        policy upgrade { always: set }
+        init() { upgrade.init(0) }
+        pub fn change() { upgrade.set(upgrade.value()) }
+    }"#,
+    )
+    .unwrap();
     for (from, to, expected) in [
         ("a.init(b.value())", "", "missing a.init in constructor"),
         ("b.init(0)", "b.init(0); b.init(1)", "only once in init"),

@@ -481,30 +481,61 @@ impl Context<'_> {
             _ => (),
         }
         let term = self.expect(e, false, sort(ty, e.at)?)?;
-        let exact = match &term {
-            Term::Result => &scope.output == ty,
-            Term::Read { name, .. } => &self.contract.storage[name].ty == ty,
-            Term::Literal(n) if ty.is_integer() => {
-                let suffix = match &e.kind {
-                    ExprKind::Int(lit) => lit.suffix.as_ref(),
-                    ExprKind::Ident(name) => self
-                        .contract
-                        .constants
-                        .get(name.as_str())
-                        .and_then(|c| c.suffix.as_ref()),
-                    _ => None,
-                };
-                (suffix.is_none() || suffix == Some(ty))
-                    && crate::ir::integer_literal(n, Some(ty), e.at).is_ok()
-            }
-            Term::Param(n) => scope.params.iter().any(|(p, t)| p == n && t == ty),
-            Term::Authorized(..) => false,
-            _ => true,
-        };
-        if !exact {
+        if matches!(term, Term::Authorized(..)) || self.wire_mismatch(e, &term, ty).is_some() {
             return Err(mismatch());
         }
         Ok(RuleValue::Expr(term))
+    }
+
+    // Predicates compare mathematical integers. A direct value passed to a
+    // method or used as a ledger key also needs the declared Soroban tag.
+    fn wire_mismatch(&self, e: &Expr, term: &Term, ty: &Type) -> Option<String> {
+        // `old` changes the read state, leaving the type of its operand intact.
+        let e = match &e.kind {
+            ExprKind::Call { name, args, .. } if name == "old" => &args[0],
+            _ => e,
+        };
+        let actual = match term {
+            Term::Result => &self.method?.output,
+            Term::Param(n) => &self.method?.params.iter().find(|(p, _)| p == n)?.1,
+            Term::Read { name, default, .. } => {
+                let actual = &self.contract.storage[name].ty;
+                if actual == ty
+                    && let ExprKind::StorageRead {
+                        mode: ReadMode::Default(d),
+                        ..
+                    } = &e.kind
+                {
+                    return self.wire_mismatch(d, default.as_deref()?, ty);
+                }
+                actual
+            }
+            Term::If(_, yes, no) => {
+                let ExprKind::If {
+                    then_expr,
+                    else_expr,
+                    ..
+                } = &e.kind
+                else {
+                    unreachable!()
+                };
+                return self
+                    .wire_mismatch(then_expr, yes, ty)
+                    .or_else(|| self.wire_mismatch(else_expr, no, ty));
+            }
+            Term::Literal(n) if ty.is_integer() => {
+                if crate::ir::integer_literal(n, Some(ty), e.at).is_err() {
+                    return Some(format!("out-of-range literal {n}"));
+                }
+                match &e.kind {
+                    ExprKind::Int(lit) => lit.suffix.as_ref()?,
+                    ExprKind::Ident(name) => self.contract.constants.get(name)?.suffix.as_ref()?,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        (actual != ty).then(|| actual.to_string())
     }
 
     fn rule_storage(
@@ -569,18 +600,8 @@ impl Context<'_> {
             .zip(&field.indices)
             .map(|(k, t)| {
                 let key = self.expect(k, old, sort(t, at)?)?;
-                // Integer comparisons are mathematical, but ledger keys include
-                // the concrete Soroban tag. Never reuse a differently tagged Val.
-                if let Term::Param(name) = &key
-                    && let Some((_, actual)) = self
-                        .method
-                        .and_then(|f| f.params.iter().find(|(n, _)| n == name))
-                    && actual != t
-                {
-                    return Err((
-                        k.at,
-                        format!("storage key {name} requires {t}, found {actual}"),
-                    ));
+                if let Some(found) = self.wire_mismatch(k, &key, t) {
+                    return Err((k.at, format!("storage key requires {t}, found {found}")));
                 }
                 Ok(key)
             })
@@ -699,9 +720,6 @@ impl Context<'_> {
                 let slot = self.contract.storage.get(storage).ok_or_else(invalid)?;
                 if slot.class == StorageClass::Temporary
                     || !slot.indices.is_empty()
-                    || self
-                        .method
-                        .is_some_and(|m| m.params.iter().any(|(p, _)| p == storage))
                     || !self.contract.record(&slot.ty).is_some_and(|fields| {
                         fields
                             .iter()

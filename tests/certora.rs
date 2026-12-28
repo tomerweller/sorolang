@@ -50,14 +50,14 @@ fn unused_records_need_no_arena_for_release_or_proof() {
 
 #[test]
 fn unsupported_indices_fail_at_the_source_clause() {
-    for (index, reason) in [
-        ("x + 1", "computed storage index"),
-        ("4294967296", "storage index literal"),
+    for (ty, index, reason) in [
+        ("u32", "x + 1", "computed storage index"),
+        ("u64", "72057594037927936", "storage index literal"),
     ] {
         let src = format!(
             r#"contract Key {{
-            persistent n[id: u32]: u32 key ['N', id]
-            pub fn id(x: u32) -> u32 {{ return x }}
+            persistent n[id: {ty}]: u32 key ['N', id]
+            pub fn id(x: {ty}) -> {ty} {{ return x }}
             spec {{ id(x) {{
                 ensures result == x
                 ensures read n[{index}] ?? 0 == 0
