@@ -1,4 +1,5 @@
 """Run conformance tests and require the complete set of passing names."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import subprocess
@@ -22,10 +23,21 @@ def evidence_path(suite, filename=""):
     return path
 
 
-def run_tests(expected, *args, env=None):
+@contextmanager
+def attempt(failures, name):
+    """Keep independent checks running, including after a script's SystemExit."""
+    try:
+        yield
+    except (Exception, SystemExit) as error:
+        error.add_note(name)
+        failures.append(error)
+
+
+def run_tests(expected, *args, env=None, runner=None, cwd=None):
+    command = [runner] if runner else ["cargo", "test", "--locked"]
     result = subprocess.run(
-        ["cargo", "test", "--locked", *args],
-        cwd=ROOT, env=env,
+        [*command, *args],
+        cwd=cwd or ROOT, env=env,
         text=True, stdout=subprocess.PIPE,
     )
     print(result.stdout, flush=True)
@@ -40,12 +52,13 @@ def run_tests(expected, *args, env=None):
     return passed
 
 
-def run_meter(path, selection=None):
+def run_meter(path, selection=None, *, runner=None, cwd=None, test="paired_invocations"):
     env = meter_env(path)
     if selection is not None:
         env["SORO_METER_CASE"], env["SORO_METER_LOCAL"] = selection
-    run_tests(["paired_invocations"], "-p", "soro-conformance", "--lib", "--", "--exact", "--ignored",
-              "--show-output", "--test-threads=1", "paired_invocations", env=env)
+    args = () if runner else ("-p", "soro-conformance", "--lib", "--")
+    run_tests([test], *args, "--exact", "--ignored", "--show-output", "--test-threads=1", test,
+              env=env, runner=runner, cwd=cwd)
 
 
 def native_journal():
@@ -59,15 +72,12 @@ def supplemental():
     failures = []
     for name, (case, label) in SUPPLEMENTAL.items():
         path = directory / f"{name}.jsonl"
-        try:
+        with attempt(failures, name):
             run_meter(path, (case, label))
             run, = read_runs(path, NATIVE, case, local=label)
             report(run)
-        except (OSError, ValueError, subprocess.CalledProcessError) as error:
-            error.add_note(name)
-            failures.append(error)
     if failures:
-        raise ExceptionGroup("failed supplemental comparisons", failures)
+        raise BaseExceptionGroup("failed supplemental comparisons", failures)
 
 
 def check(suite):

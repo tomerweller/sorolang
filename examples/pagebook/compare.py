@@ -3,12 +3,12 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
-from paired import meter_env, read_runs, report, require
+from paired import read_runs, report, require
+from suites import run_meter
 from upstream import cargo_executable
 
 RUST_SHA256 = "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b"
@@ -92,11 +92,7 @@ def main():
             f"pagebook\tpagebook/pagebook.soro\t{count}\n"
         )
         path = args.journal.resolve()
-        subprocess.run(
-            [runner, "protocol_invocations", "--exact", "--ignored", "--nocapture"],
-            cwd=work, check=True,
-            env=meter_env(path),
-        )
+        run_meter(path, runner=runner, cwd=work, test="protocol_invocations")
         # The meter compiles the suite independently. Require the same WASM
         # the CLI built without the tests for the three-way upstream replay.
         run = local_run(path, work, args.soro_sha256)

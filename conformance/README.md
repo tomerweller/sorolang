@@ -995,9 +995,9 @@ python3 conformance/oz_checkpoints.py sparse
 python3 conformance/oz_checkpoints.py boundaries
 ```
 
-The runner retains a journal for each history under
-`target/oz-checkpoints-<history>.jsonl`, including a separate file for
-each boundary query. `minted` creates 1,025 checkpoints by minting on distinct ledgers. It
+Each run prints its own directory under `target/benchmarks/checkpoints-*`,
+with a journal per history. All boundary queries run even if one fails.
+`minted` creates 1,025 checkpoints by minting on distinct ledgers. It
 queries both sides of the history, gaps and exact matches. `sparse`
 constructs the live storage footprint of a 32-step search at the test
 host's last ledger compatible with its maximum TTL. It seeds only the

@@ -47,6 +47,23 @@ class JournalIsolation(unittest.TestCase):
             self.assertEqual({k: env[k] for k in flags if k in env}, {"SORO_METER_EVIDENCE": str(path)})
             self.assertIn("--exact", cargo.call_args.args[0])
 
+    def test_prebuilt_runner_requires_the_selected_test_in_its_own_workspace(self):
+        with patch.dict(os.environ, SORO_METER_CASE="stale"), patch("suites.subprocess.run") as run:
+            work, runner = Path("workspace"), Path("/bin/runner")
+            run.return_value = subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")
+            with self.assertRaisesRegex(ValueError, "expected tests"):
+                suites.run_meter("book", runner=runner, cwd=work, test="protocol_invocations")
+            self.assertNotIn("SORO_METER_CASE", run.call_args.kwargs["env"])
+            selection = ("token", "local::history")
+            suites.run_meter("journal", selection, runner=runner, cwd=work)
+            command, = run.call_args.args
+            self.assertEqual(command[0], runner)
+            self.assertIn("--exact", command)
+            self.assertEqual(run.call_args.kwargs["cwd"], work)
+            env = run.call_args.kwargs["env"]
+            self.assertEqual((env["SORO_METER_CASE"], env["SORO_METER_LOCAL"]), selection)
+            self.assertEqual(env["SORO_METER_EVIDENCE"], "journal")
+
     def test_supplemental_runs_every_scenario_after_an_earlier_failure(self):
         with TemporaryDirectory() as folder, patch("suites.ROOT", Path(folder)), \
                 patch.dict(os.environ, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo, \
