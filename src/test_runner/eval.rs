@@ -212,10 +212,18 @@ impl From<ScVal> for Binding {
 }
 
 impl Binding {
+    // `some` has no wrapper in XDR. Its payload keeps the declared wire type.
+    fn wire_type(mut ty: &Type) -> &Type {
+        while let Type::Optional(inner) = ty {
+            ty = inner;
+        }
+        ty
+    }
+
     // A declared key or element type applies even to an empty collection.
     fn check_member(&self, value: &ScVal) -> Result<()> {
         if let Self::Wire(_, Type::Map(key, _) | Type::Vector(key)) = self {
-            check_integer_tag(key, value)?;
+            check_integer_tag(Self::wire_type(key), value)?;
         }
         Ok(())
     }
@@ -225,10 +233,7 @@ impl Binding {
     }
 
     pub(super) fn typed(value: ScVal, ty: &Type) -> Self {
-        match ty {
-            Type::Optional(inner) => Self::typed(value, inner),
-            _ => Self::Wire(value, ty.clone()),
-        }
+        Self::Wire(value, Self::wire_type(ty).clone())
     }
 
     pub(super) fn value(self) -> Result<ScVal> {
@@ -621,26 +626,22 @@ impl Test<'_> {
             {
                 return Ok(U32(*n).into());
             }
-            let arity = match self.schema.schemas.get(ty) {
+            let fields = match self.schema.schemas.get(ty) {
                 Some(syntax::Schema::Union(cases)) => cases
                     .iter()
                     .find(|(tag, _)| tag == name)
-                    .map(|(_, ts)| ts.len()),
+                    .map(|(_, ts)| ts.as_slice()),
                 _ => self
                     .schema
                     .enums
                     .get(ty)
                     .filter(|tags| tags.iter().any(|tag| tag == name))
-                    .map(|_| 0),
+                    .map(|_| &[][..]),
             };
-            if let Some(n) = arity {
-                if n != payload.len() {
-                    return Err(format!("wrong payload for {name}"));
-                }
-                let mut values = vec![symbol(name)?];
-                for value in payload {
-                    values.push(self.eval(value)?);
-                }
+            if let Some(fields) = fields {
+                let mut values =
+                    self.eval_positional(format_args!("{ty}.{name}"), fields, payload)?;
+                values.insert(0, symbol(name)?);
                 return Ok(Binding::typed(vector(values)?, &Type::Named(ty.clone())));
             }
         }
@@ -708,13 +709,8 @@ impl Test<'_> {
             return Ok(Binding::typed(value, &Type::Named(name.into())));
         }
         if let Some(syntax::Schema::Tuple(fields)) = self.schema.schemas.get(name) {
-            if fields.len() != raw_args.len() {
-                return Err(format!("wrong field count for {name}"));
-            }
-            return Ok(Binding::typed(
-                vector(self.eval_all(raw_args)?)?,
-                &Type::Named(name.into()),
-            ));
+            let values = self.eval_positional(name, fields, raw_args)?;
+            return Ok(Binding::typed(vector(values)?, &Type::Named(name.into())));
         }
         let args = self.eval_all(raw_args)?;
         self.call_current(name, &args, mode)
@@ -760,6 +756,40 @@ impl Test<'_> {
         Ok(Binding::typed(value, output))
     }
 
+    fn eval_field(
+        &mut self,
+        field: impl std::fmt::Display,
+        ty: &Type,
+        arg: &Expr,
+    ) -> Result<ScVal> {
+        let value = self.eval(arg)?;
+        if !matches_type(self.schema, &value, ty) {
+            self.site = arg.at;
+            return Err(format!(
+                "expected {ty} for {field}, found {}",
+                format_scval(&value)
+            ));
+        }
+        Ok(value)
+    }
+
+    fn eval_positional(
+        &mut self,
+        name: impl std::fmt::Display,
+        fields: &[Type],
+        args: &[Expr],
+    ) -> Result<Vec<ScVal>> {
+        if fields.len() != args.len() {
+            return Err(format!("wrong field count for {name}"));
+        }
+        fields
+            .iter()
+            .zip(args)
+            .enumerate()
+            .map(|(i, (ty, arg))| self.eval_field(format_args!("{name}.{i}"), ty, arg))
+            .collect()
+    }
+
     fn eval_event(
         &mut self,
         name: &str,
@@ -776,10 +806,7 @@ impl Test<'_> {
             .collect::<Result<std::vec::Vec<_>>>()?;
         let mut data = std::vec::Vec::new();
         for (i, ((field, ty), arg)) in event.fields.iter().zip(raw_args).enumerate() {
-            let value = self.eval(arg)?;
-            if !matches_type(self.schema, &value, ty) {
-                return Err(format!("expected {ty} for {name}.{field}"));
-            }
+            let value = self.eval_field(format_args!("{name}.{field}"), ty, arg)?;
             if i < event.topics {
                 topics.push(value);
             } else {
@@ -816,7 +843,7 @@ impl Test<'_> {
             return Err(format!("wrong field count for {name}"));
         }
         let mut entries = std::vec::Vec::new();
-        for ((field, _), arg) in fields.iter().zip(raw_args) {
+        for ((field, ty), arg) in fields.iter().zip(raw_args) {
             let ExprKind::FieldArg {
                 name: arg_name,
                 value,
@@ -829,7 +856,7 @@ impl Test<'_> {
             }
             entries.push(ScMapEntry {
                 key: symbol(field)?,
-                val: self.eval(value)?,
+                val: self.eval_field(format_args!("{name}.{field}"), ty, value)?,
             });
         }
         entries.sort_by(|a, b| a.key.cmp(&b.key));

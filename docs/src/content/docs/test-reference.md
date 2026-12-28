@@ -46,11 +46,17 @@ Use `let` for a local binding and `assert` for a Boolean condition. Tests can re
 
 For a record with a field named `length`, `row.length` reads that field. For a map, `row.length` counts entries and `row['length']` reads the key. Give a record a type when it comes from raw XDR or `invoke_at` on another contract, for example `let row: Item = ['length': 99]`.
 
+Named record, tuple and union constructors check each field before the
+contract runs. For an `i128` field, write `Row(amount: 5i128)`. To test
+how a contract rejects malformed input, pass a raw map such as
+`['amount': 5]` or a raw vector for a tuple or union.
+
 Compare values with `==` or `!=`. Numeric operands must have the same width and signedness. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
 
 Use the same integer suffix for vector membership, map membership and map
 lookup. For example, `5u64 in [5u64]` succeeds; `5 in [5u64]` reports a
-type mismatch because `5` defaults to `u32`. In a mixed collection the
+type mismatch because `5` defaults to `u32`. A declared element or key
+type also applies to empty collections and optional values. In a mixed collection the
 runner looks for an exact match among entries with the requested tag.
 
 For example, run this companion against [Tallies](/tallies/). The first call sets up state; the second checks the total. The last assertion checks that the host returned a different integer tag from `5u64`.

@@ -1291,17 +1291,22 @@ fn test_membership_and_map_lookup_check_integer_tags() {
             r#"contract Collections {{
                 pub fn ids() -> [u64] {{ return [5u64] }}
                 pub fn scores() -> [u64: u32] {{ return [5u64: 7] }}
+                pub fn optional() -> [u64?] {{ return [some(5u64), none] }}
             }}
             test "lookup" {{ assert {check} }}"#
         )
     };
     for check in [
         "!(5 in ids())",
+        "!(5 in optional())",
         "!(5 in scores())",
         "(scores()[5] ?? 0) == 0",
     ] {
         let nonempty = suite(check);
-        let empty = nonempty.replace("[5u64]", "[]").replace("[5u64: 7]", "[:]");
+        let empty = nonempty
+            .replace("[5u64]", "[]")
+            .replace("[5u64: 7]", "[:]")
+            .replace("[some(5u64), none]", "[]");
         for source in [nonempty, empty] {
             let err = soro::run_tests(&source).unwrap_err();
             assert!(err.contains("cannot compare u64 and u32"), "{err}");
@@ -1318,6 +1323,8 @@ fn test_membership_and_map_lookup_check_integer_tags() {
     );
     for check in [
         "5u64 in ids()",
+        "5u64 in optional()",
+        "none in optional()",
         "ids()[0] == 5u64",
         "5u64 in scores()",
         "scores()[5u64] == 7",
@@ -1359,8 +1366,51 @@ fn test_annotations_check_record_fields_and_union_payloads() {
     }"#;
     soro::run_tests(source).unwrap();
     assert!(
-        soro::run_tests(&source.replace("7i128", "7u64"))
-            .unwrap_err()
-            .contains("expected [Change]")
+        soro::run_tests(&source.replace(
+            "Change.Set(Row(amount: 7i128))",
+            "['Set', ['amount': 7u64]]"
+        ))
+        .unwrap_err()
+        .contains("expected [Change]")
     );
+}
+
+#[test]
+fn malformed_test_constructors_cannot_satisfy_negative_assertions() {
+    let suite = |check: &str| {
+        format!(
+            r#"contract Values {{
+        struct Row {{ amount: i128, opt: u32? }}
+        struct Pair(u64, u32)
+        union U {{ A(u64), B }}
+        pub fn row() -> Row {{ return Row(amount: 5i128, opt: none) }}
+        pub fn pair() -> Pair {{ return Pair(5u64, 1) }}
+        pub fn u() -> U {{ return U.A(5u64) }}
+        pub fn put(r: Row) -> i128 {{ return r.amount }}
+    }}
+    test "typed values" {{ assert {check} }}"#
+        )
+    };
+    for (check, expected) in [
+        ("row() != Row(amount: 5, opt: none)", "i128 for Row.amount"),
+        ("row() != Row(amount: 5i128, opt: 1u64)", "u32? for Row.opt"),
+        ("pair() != Pair(5, 1)", "u64 for Pair.0"),
+        ("u() != U.A(5)", "u64 for U.A.0"),
+        (
+            "env::fails(put(Row(amount: 5, opt: none))) != unit",
+            "i128 for Row.amount",
+        ),
+    ] {
+        let error = soro::run_tests(&suite(check)).unwrap_err();
+        assert!(error.contains(expected), "{check}: {error}");
+    }
+    for check in [
+        "row() == Row(amount: 5i128, opt: none)",
+        "pair() == Pair(5u64, 1)",
+        "u() == U.A(5u64)",
+        "u() != U.B",
+        "env::fails(put(['amount': 5, 'opt': unit])) != unit",
+    ] {
+        soro::run_tests(&suite(check)).unwrap();
+    }
 }
