@@ -1147,6 +1147,41 @@ fn inferred_ordering_is_observable_even_when_symbolic_support_is_partial() {
 }
 
 #[test]
+fn wide_calls_observe_indexed_storage_frames_across_key_layouts() {
+    let src = "contract Example {
+        persistent bare[a: Address]: u256 key a
+        persistent wrapped[a: Address]: u256 key [a]
+        instance tagged[a: Address]: u256 key ['K', a]
+        instance raw[a: Address]: u256 key a
+        temporary untouched[a: Address]: u256 key a
+        persistent numbers[i: u64]: u32 key i
+        pub fn first(a: Address, n: u256) { write bare[a] = n }
+        pub fn second(a: Address, n: u256) { write wrapped[a] = n }
+        pub fn third(a: Address, n: u256) { write tagged[a] = n }
+        pub fn fourth(a: Address, n: u256) { write raw[a] = n }
+    }";
+    let report = Project::new("indexed-frames", src).check(&["--cases", "4"], true);
+    let frames: Vec<_> = report["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            row["claim"]
+                .as_str()
+                .unwrap()
+                .starts_with("ensures unchanged")
+        })
+        .collect();
+    assert_eq!(frames.len(), 4 * 6);
+    for row in frames {
+        let name = row["method"].as_str().unwrap();
+        assert_eq!(row["channel"], "runtime");
+        assert_eq!(row["host"], "tested", "{row}");
+        assert_eq!(row["observations"], report["coverage"][name]["success"]);
+    }
+}
+
+#[test]
 fn writing_a_singleton_does_not_change_indexed_entries_with_the_same_tag() {
     let src = "contract Example {
         persistent singleton: u32 key ['K']

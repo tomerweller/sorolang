@@ -174,6 +174,13 @@ pub(in crate::test_runner) fn storage_key(
         }
     }
 }
+fn instance_entries<'a>(storage: &'a Storage, id: &ContractId) -> &'a [ScMapEntry] {
+    match storage.get(instance_key(id).as_ref()) {
+        Some((ScVal::ContractInstance(x), _)) => x.storage.as_deref().map_or(&[], |m| m.as_slice()),
+        _ => &[],
+    }
+}
+
 fn read<'a>(
     storage: &'a Storage,
     id: &ContractId,
@@ -182,13 +189,9 @@ fn read<'a>(
 ) -> Result<Option<&'a ScVal>> {
     let key = storage_key(st, keys)?;
     if st.class == StorageClass::Instance {
-        let Some((ScVal::ContractInstance(x), _)) = storage.get(instance_key(id).as_ref()) else {
-            return Ok(None);
-        };
-        return Ok(x
-            .storage
-            .as_ref()
-            .and_then(|m| m.iter().find(|e| e.key == key))
+        return Ok(instance_entries(storage, id)
+            .iter()
+            .find(|e| e.key == key)
             .map(|e| &e.val));
     }
     let k = LedgerKey::ContractData(LedgerKeyContractData {
@@ -198,6 +201,96 @@ fn read<'a>(
     });
     Ok(storage.get(&k).map(|(v, _)| v))
 }
+
+// Compare the ordered key/value pairs for one declaration. A change in
+// expiry alone does not change a value. Both insertions and deletions count.
+fn unchanged<'a>(call: &'a Call, st: &syntax::Storage, except: Option<ScVal>) -> Result<bool> {
+    if st.indices.is_empty() {
+        return Ok(
+            read(&call.before, &call.id, st, vec![])? == read(&call.storage, &call.id, st, vec![])?
+        );
+    }
+    let include = |key: &ScVal| {
+        except.as_ref() != Some(key)
+            && match (&st.key, key) {
+                (StorageKey::Bare(_), v) => scalar_type(v).as_ref() == st.indices.first(),
+                (StorageKey::WrappedAddress, ScVal::Vec(Some(v))) => {
+                    matches!(v.as_slice(), [a] if scalar_type(a) == Some(Type::Address))
+                }
+                // A singleton ['K'] can coexist with ['K', index].
+                (StorageKey::Tagged(tag), ScVal::Vec(Some(v))) => {
+                    matches!(v.as_slice(), [ScVal::Symbol(t), rest @ ..]
+                    if t.0.as_slice() == tag.as_bytes() && rest.len() == st.indices.len())
+                }
+                _ => false,
+            }
+    };
+    if st.class == StorageClass::Instance {
+        let entries = |s: &'a Storage| {
+            instance_entries(s, &call.id)
+                .iter()
+                .filter(|e| include(&e.key))
+        };
+        return Ok(entries(&call.before).eq(entries(&call.storage)));
+    }
+    let durability = ContractDataDurability::try_from(st.class).map_err(err)?;
+    let contract = ScAddress::Contract(call.id.clone());
+    let entries = |s: &'a Storage| {
+        s.iter().filter_map(|(k, (v, _))| match k {
+            LedgerKey::ContractData(k)
+                if k.contract == contract && k.durability == durability && include(&k.key) =>
+            {
+                Some((&k.key, v))
+            }
+            _ => None,
+        })
+    };
+    Ok(entries(&call.before).eq(entries(&call.storage)))
+}
+
+#[test]
+fn indexed_frames_check_every_other_key_on_insert_update_and_delete() {
+    let root = Path::new(".");
+    for class in ["instance", "persistent", "temporary"] {
+        for (key, ty) in [
+            ("a", Type::Address),
+            ("[a]", Type::Address),
+            ("['K', a]", Type::Address),
+            ("a", Type::U64),
+            ("a", Type::U128),
+        ] {
+            let [index, other] = [1, 2].map(|n| match ty {
+                Type::Address => address(&fixture_contract(n)),
+                _ => values::number(&ty, &n.into()).unwrap(),
+            });
+            let src = format!(
+                "contract Frames {{
+                {class} items[a: {ty}]: u32 key {key}
+                pub fn put(a: {ty}, n: u32) {{ write items[a] = n }}
+                pub fn remove(a: {ty}) {{ delete items[a] }}
+            }}"
+            );
+            let p = compile_contract(syntax::parse(&src, root).unwrap()).unwrap();
+            let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
+            let id = t.current.clone();
+            t.invoke(&id, None, &[], CallMode::Normal).unwrap();
+            let st = &p.schema.storage["items"];
+            for n in [Some(1), Some(2), None] {
+                let mut args = vec![index.clone()];
+                args.extend(n.map(ScVal::U32));
+                let action = if n.is_some() { "put" } else { "remove" };
+                t.invoke(&id, Some(action), &args, CallMode::Normal)
+                    .unwrap();
+                let call = t.calls.last().unwrap();
+                let except = |v: &ScVal| Some(storage_key(st, vec![v.clone()]).unwrap());
+                assert!(unchanged(call, st, except(&index)).unwrap());
+                assert!(!unchanged(call, st, except(&other)).unwrap());
+                assert!(!unchanged(call, st, None).unwrap());
+            }
+        }
+    }
+}
+
 struct Frame<'a> {
     call: &'a Call,
     c: &'a crate::ir::Contract,
@@ -371,40 +464,11 @@ impl Frame<'_> {
                 except,
             } => {
                 let st = &self.c.storage[name];
-                if st.indices.is_empty() {
-                    read(&call.before, &call.id, st, vec![])?
-                        == read(&call.storage, &call.id, st, vec![])?
-                } else {
-                    let StorageKey::Tagged(tag) = &st.key else {
-                        return Ok(None);
-                    };
-                    let Ok(durability) = ContractDataDurability::try_from(st.class) else {
-                        return Ok(None);
-                    };
-                    let exception = except
-                        .as_ref()
-                        .map(|k| storage_key(st, vec![self.eval(k)?.wire(&st.indices[0])?]))
-                        .transpose()?;
-                    let tag = symbol(tag)?;
-                    call.before.keys().chain(call.storage.keys()).all(|k| {
-                        let LedgerKey::ContractData(key) = k else {
-                            return true;
-                        };
-                        if key.contract != ScAddress::Contract(call.id.clone())
-                            || Some(&key.key) == exception.as_ref()
-                            || key.durability != durability
-                        {
-                            return true;
-                        }
-                        // A singleton ['K'] can coexist with ['K', index].
-                        if !matches!(&key.key, ScVal::Vec(Some(v))
-                            if v.len() == st.indices.len() + 1 && v.first() == Some(&tag))
-                        {
-                            return true;
-                        }
-                        call.before.get(k).map(|x| &x.0) == call.storage.get(k).map(|x| &x.0)
-                    })
-                }
+                let exception = except
+                    .as_ref()
+                    .map(|k| storage_key(st, vec![self.eval(k)?.wire(&st.indices[0])?]))
+                    .transpose()?;
+                unchanged(call, st, exception)?
             }
         }))
     }

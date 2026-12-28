@@ -352,6 +352,12 @@ Inferred invariants outside the model, including those over `u128`, `u256`,
 `i256` or string keys, appear under runtime requirements. An unsupported
 explicit invariant still blocks proof.
 
+For `unchanged` and `unchanged_except`, the host compares the keys and
+values for the declared field before and after the call. It checks indexed
+instance, persistent and temporary storage, including bare indices and
+single-address vectors. The exception covers only the specified key.
+Extending a lease alone leaves the value unchanged.
+
 CI checks these locked baselines (`tests/verify_ci.py`):
 
 - `examples/soroban-examples/counter/counter.spec.lock`
