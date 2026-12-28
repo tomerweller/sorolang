@@ -247,16 +247,8 @@ pub enum ClaimKind {
         payload: bool,
     },
     ExternalCallsZero,
-    Upgrade {
-        hash_param: String,
-        owner_field: String,
-    },
-    Allowance {
-        field: String,
-        owner: String,
-        spender: String,
-        amount: String,
-    },
+    Upgrade,
+    Allowance(String),
 }
 
 /// Distinguish a permission from the stronger request or ordering condition.
@@ -372,8 +364,8 @@ impl Claim {
             | SingleEventTopics(_)
             | TokenEvent { .. }
             | ExternalCallsZero
-            | Upgrade { .. }
-            | Allowance { .. } => Channel::Runtime,
+            | Upgrade
+            | Allowance(_) => Channel::Runtime,
             Predicate(_)
             | Fits { .. }
             | Store { .. }

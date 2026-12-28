@@ -83,10 +83,7 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
                 claims.push(Claim {
                     text: format!("upgraded_to({})", arg(0)),
                     origin,
-                    kind: ClaimKind::Upgrade {
-                        hash_param: arg(0).into(),
-                        owner_field: owner.clone(),
-                    },
+                    kind: ClaimKind::Upgrade,
                     facet: ClaimFacet::Whole,
                 });
             } else {
@@ -303,12 +300,7 @@ pub(super) fn profile_claims(ir: &Typed, f: &Func) -> Option<Vec<Claim>> {
                 claims.push(Claim {
                     text: format!("spends_live_allowance({}, {}, {})", arg(1), arg(0), arg(i)),
                     origin: ClaimOrigin::Fungible,
-                    kind: ClaimKind::Allowance {
-                        field: field.clone(),
-                        owner: arg(1).into(),
-                        spender: arg(0).into(),
-                        amount: arg(i).into(),
-                    },
+                    kind: ClaimKind::Allowance(field.clone()),
                     facet: ClaimFacet::Whole,
                 });
             }

@@ -211,7 +211,7 @@ impl Frame<'_> {
                     .is_some_and(|event| event.get(1) == Some(&topics))
                     && own.next().is_none()
             }
-            ClaimKind::Upgrade { .. } => {
+            ClaimKind::Upgrade => {
                 let Some(hash) = &call.upgrade else {
                     return Ok(None);
                 };
@@ -260,7 +260,7 @@ impl Frame<'_> {
                     .collect::<Vec<_>>();
                 matches!(own.as_slice(),[event] if event[1]==topics && (!payload||event[2]==data))
             }
-            ClaimKind::Allowance { field: name, .. } => {
+            ClaimKind::Allowance(name) => {
                 let st = &self.c.storage[name];
                 let key = record(&[("owner", &call.args[1]), ("spender", &call.args[0])])?;
                 let before = read(&call.before, &call.id, st, vec![key.clone()])?;

@@ -173,8 +173,8 @@ pub(crate) fn method_support(
         | ClaimKind::SingleEventTopics(_)
         | ClaimKind::TokenEvent { .. } => Err(EVENT.1),
         ClaimKind::ExternalCallsZero => Err(EXTERNAL.1),
-        ClaimKind::Upgrade { .. } => Err(UPGRADE.1),
-        ClaimKind::Allowance { .. } => Err(ALLOWANCE.1),
+        ClaimKind::Upgrade => Err(UPGRADE.1),
+        ClaimKind::Allowance(_) => Err(ALLOWANCE.1),
     }
 }
 
