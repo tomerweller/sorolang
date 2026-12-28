@@ -462,6 +462,7 @@ impl Frame<'_> {
             ClaimKind::Authorized {
                 principal: who,
                 scoped: scope,
+                ..
             } => {
                 let signer = self.eval(who)?;
                 let params = match scope {

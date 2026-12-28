@@ -435,12 +435,13 @@ fn a_getter_cannot_supply_evidence_for_a_host_counter() {
         .collect();
     assert_eq!(matching.len(), 2);
     for row in matching {
-        match row["channel"].as_str().unwrap() {
-            "formal" => {
+        assert_eq!(row["channel"], "formal");
+        match row["source"].as_str().unwrap() {
+            "explicit" => {
                 assert_eq!(row["host"], "tested");
                 assert!(row["observations"].as_u64().unwrap() > 0);
             }
-            "runtime" => {
+            "inferred" => {
                 assert_eq!(row["host"], "not observed");
                 assert_eq!(row["observations"], 0);
             }
@@ -491,8 +492,8 @@ fn quick_mode_separates_runtime_evidence_from_proof_status() {
         fs::read_to_string(project.0.join("target/verification/Example/report.html")).unwrap();
     assert!(html.contains("do not prove signature"), "{html}");
     let rows = report["claims"].as_array().unwrap();
-    assert_eq!(report["claim_summary"]["formal"], 1);
-    assert_eq!(report["claim_summary"]["runtime"], 4);
+    assert_eq!(report["claim_summary"]["formal"], 4);
+    assert_eq!(report["claim_summary"]["runtime"], 1);
     assert_eq!(report["claim_summary"]["proven"], 0);
     for row in rows {
         match row["channel"].as_str().unwrap() {
@@ -588,9 +589,9 @@ fn generated_event_topics_are_observed_on_the_host() {
                 .contains("single_event_topics")
         })
         .unwrap();
-    assert_eq!(topic["channel"], "runtime");
+    assert_eq!(topic["channel"], "formal");
     assert_eq!(topic["host"], "tested");
-    assert_eq!(topic["proof"], "not applicable");
+    assert_eq!(topic["proof"], "not run");
 }
 
 #[test]
@@ -1259,17 +1260,22 @@ fn inferred_ordering_is_observable_even_when_symbolic_support_is_partial() {
                 .iter()
                 .any(|r| r.name == "__certora_method_flags")
         );
+        assert!(
+            bundle
+                .requirements()
+                .iter()
+                .any(|r| r.id.method == "accounts"
+                    && r.id.statement() == claim
+                    && r.channel.label() == "runtime"
+                    && r.reason == Some("Address ordering requires host tests"))
+        );
         for method in ["accounts", "signed", "unsigned"] {
-            let reason = if method == "accounts" {
-                "Address ordering requires host tests"
-            } else {
-                "i64 and u64 object comparisons require host tests"
-            };
-            assert!(bundle.requirements().iter().any(|r| r.id.method == method
-                && r.id.statement() == claim
-                && r.channel.label() == "runtime"
-                && r.reason == Some(reason)));
-            assert!(!bundle.rules().iter().any(|r| r.method == method));
+            let proved = bundle
+                .rules()
+                .iter()
+                .flat_map(|r| &r.claims)
+                .any(|id| id.method == method && id.statement() == claim);
+            assert_eq!(proved, method != "accounts");
         }
     }
 }

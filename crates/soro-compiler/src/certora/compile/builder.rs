@@ -60,6 +60,8 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     /// Encoded Soroban `Val` local (i64) for each named contract parameter.
     pub(super) param_vals: BTreeMap<String, (u32, Type)>,
     pub(super) call_results: BTreeSet<u32>,
+    /// Most recent raw i128 storage read, used only to choose a case split.
+    pub(super) last_i128: Option<u32>,
     /// One snapshot per state, keyed by `(field, keys, default)`.
     pub(super) snapshots: BTreeMap<ReadKey, ReadSlot>,
     pub(super) old_presence: BTreeMap<ReadKey, u32>,
@@ -93,6 +95,7 @@ impl<'a> RuleBuilder<'a> {
             ops: vec![],
             param_vals: BTreeMap::new(),
             call_results: BTreeSet::new(),
+            last_i128: None,
             snapshots: BTreeMap::new(),
             old_presence: BTreeMap::new(),
             old_addresses: BTreeMap::new(),
@@ -173,7 +176,7 @@ impl<'a> RuleBuilder<'a> {
         }
     }
 
-    fn include_checks(&mut self) {
+    pub(super) fn include_checks(&mut self) {
         if self.checks_dirty {
             let ok = self.checks_ok.expect("checks_ok initialized");
             self.seq(&[I::LocalGet(ok), I::I32And]);
@@ -268,7 +271,7 @@ impl<'a> RuleBuilder<'a> {
     }
 
     fn assume_input(&mut self, ty: &Type, local: u32) -> Option<()> {
-        if *ty == Type::I128 {
+        if self.imp.bounded_i128 && *ty == Type::I128 {
             self.small_i128(local, Self::assume_i32);
         } else {
             self.valid_val(ty, local)?;
@@ -295,7 +298,7 @@ impl<'a> RuleBuilder<'a> {
         }
     }
 
-    fn emit_symbol(&mut self, text: &str) -> Option<()> {
+    pub(super) fn emit_symbol(&mut self, text: &str) -> Option<()> {
         if let Some(sym) = symbol_small(text) {
             self.emit(I::I64Const(sym));
             return Some(());
@@ -350,6 +353,15 @@ impl<'a> RuleBuilder<'a> {
             StorageKey::WrappedAddress => None,
             StorageKey::Singleton(s) | StorageKey::Tagged(s) => Some(s),
         };
+        self.emit_vector(tag.map(String::as_str), key_locals, key_val)
+    }
+
+    pub(super) fn emit_vector(
+        &mut self,
+        tag: Option<&str>,
+        key_locals: &[u32],
+        key_val: u32,
+    ) -> Option<u32> {
         let prefix = usize::from(tag.is_some());
         let arity = key_locals.len() + prefix;
         if arity > RULE_KEY_CAPACITY {
@@ -412,6 +424,9 @@ impl<'a> RuleBuilder<'a> {
         let has = self.local(ValType::I32);
         let val = self.local(ValType::I64);
         self.has_data(st, key);
+        if st.ty == Type::I128 {
+            self.last_i128 = Some(val);
+        }
         self.seq(&[
             I::I32WrapI64,
             I::LocalTee(has),
@@ -424,7 +439,7 @@ impl<'a> RuleBuilder<'a> {
         if assume_valid {
             self.assume_input(&st.ty, val)?;
         }
-        if self.reads == ReadMode::InvariantPost && st.ty == Type::I128 {
+        if self.imp.bounded_i128 && self.reads == ReadMode::InvariantPost && st.ty == Type::I128 {
             self.small_i128(val, Self::record_check);
         }
         if let Some(def) = default_val {
@@ -726,7 +741,7 @@ impl<'a> RuleBuilder<'a> {
                 }
                 self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrS]);
             }
-            ValSort::I128 if known_small => {
+            ValSort::I128 if known_small && self.imp.bounded_i128 => {
                 self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
             }
             ValSort::U64 => {

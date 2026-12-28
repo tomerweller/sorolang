@@ -1,10 +1,11 @@
-// Certora: 11/11 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
+// Certora: 18/18 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Tallies {
-    // Soroban 30; Certora 8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
+    // Soroban 30; Certora 8.22.0-soro.3; bitvectors; full i128 inputs and snapshots
     standard Core_v1
     invariant forall account: Address => read_or(totals[account], 0) >= 0
 
     increment(user: Address, value: u32) -> u32 {
+        ensures authorized(user) for invocation
         ensures authorized(user)
         ensures fits(u32, (old(read_or(totals[user], 0)) + value))
         ensures totals[user] == result
@@ -13,22 +14,21 @@ guarantees Tallies {
         ensures !(value > 0) || (read_or(totals[user], 0) > old(read_or(totals[user], 0)))
         ensures !(value == 0) || (read_or(totals[user], 0) == old(read_or(totals[user], 0)))
         ensures result == (old(read_or(totals[user], 0)) + value)
+        ensures auth_count() == 1
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 
     total(user: Address) -> u32 {
         ensures result == old(read_or(totals[user], 0))
         ensures unchanged(totals)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 }
 requirements { // Evidence collected separately from proofs.
     runtime *: on_failure rollback // Core_v1
     runtime increment: rejects Unauthorized when valid_args() && root_allowlist_denies(user) && no_credentials() // inferred
-    runtime increment: ensures authorized(user) for invocation // inferred
-    runtime increment: ensures auth_count() == 1 // inferred
-    runtime increment: ensures event_count() == 0 // inferred
-    runtime increment: ensures external_calls() == 0 // inferred
-    runtime total: ensures auth_count() == 0 // inferred
-    runtime total: ensures event_count() == 0 // inferred
-    runtime total: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:c14c1e2ced7f08247c1be0552d27a2a23197ba45e042e1c118ef51bd18a252d9
+// obligations: sha256:b77ba3107dc9680907fe026647ec9fd1036c0931af107f401c62f88b3fb2b3cb

@@ -13,15 +13,14 @@ pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle,
 pub use wasm::{HarnessImport, HarnessRule, instrument_sunbeam};
 
 /// Bound small `i128` rule inputs/reads to `[-2^48, 2^48]` so linear sums and
-/// differences stay within 56-bit `I128Small` (tag 11) and avoid Certora 8.22.0's
-/// unordered `obj_cmp` model for large `I128Object` values.
+/// differences stay within 56-bit `I128Small` (tag 11).
 const SMALL_I128_BOUND: i64 = 1i64 << 48;
 
 /// Model information for the reviewed guarantee baseline.
 pub fn lock_metadata() -> guarantees::BackendMeta {
     guarantees::BackendMeta {
         name: "Certora",
-        assumptions: "8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]",
+        assumptions: "8.22.0-soro.3; bitvectors; full i128 inputs and snapshots",
     }
 }
 /// Rule-only static symbol bytes near the top of linear memory page 0.
@@ -107,10 +106,24 @@ pub struct Bundle {
     pub(crate) skipped: Vec<SkippedClaim>,
     pub(crate) requirements: Vec<crate::guarantees::ReportClaim>,
     pub(crate) bounded_i128: bool,
-    compares_64: bool,
+    full_width_i128: bool,
 }
 
 impl Bundle {
+    /// Whether the bundle uses the unrestricted symbolic i128 domain.
+    pub fn full_width_i128(&self) -> bool {
+        self.full_width_i128
+    }
+
+    /// Record the input domain that was actually used to construct the rules.
+    pub fn lock_metadata(&self) -> guarantees::BackendMeta {
+        let mut meta = lock_metadata();
+        if self.bounded_i128 {
+            meta.assumptions =
+                "8.22.0-soro.3; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]";
+        }
+        meta
+    }
     /// Verification WASM with relocated calls and appended rules.
     pub fn wasm(&self) -> &[u8] {
         &self.wasm

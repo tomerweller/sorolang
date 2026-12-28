@@ -962,8 +962,8 @@ fn arrange(
         // depends on the program, so the second pass at each setting agrees.
         match emit_module(c, plan, bulk, choices, layout, limit)? {
             Emitted::Module(module, cost, blocked) => {
-                // Certora models map_get but not map unpack's memory writes.
-                // Both optimized import sets must already preclude a bundle.
+                // Retain the existing release cost search for vector-search
+                // contracts independently of the installed verification model.
                 if choices.cache_reads && !blocked {
                     return Ok(best);
                 }
@@ -1427,6 +1427,6 @@ fn emit_module(
         name: "contractspecv0".into(),
         data: plan.specs.as_slice().into(),
     });
-    let blocked = crate::certora::support::module_blocker(|n| ids.contains_key(n)).is_some();
+    let blocked = ids.contains_key("vec_first_index_of");
     Ok(Emitted::Module(module.finish(), cost, blocked))
 }

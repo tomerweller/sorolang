@@ -12,25 +12,25 @@ import unittest
 
 
 EXPECTED_COVERAGE = {
-    "examples/soroban-examples/counter/counter.soro": ("Counter", "checked", 5, 6),
-    "examples/soroban-examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 7),
-    "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 72, 80),
+    "examples/soroban-examples/counter/counter.soro": ("Counter", "checked", 5, 9),
+    "examples/soroban-examples/mint_lock/mint_lock.soro": ("MintLock", "partial", 6, 17),
+    "examples/openzeppelin/fungible_pausable/fungible_pausable.soro": ("PausableToken", "partial", 72, 106),
     "examples/soroban-examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
-    "examples/swap/swap.soro": ("Swap", "checked", 4, 7),
-    "examples/tallies/tallies.soro": ("Tallies", "checked", 8, 11),
-    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "checked", 6, 6),
+    "examples/swap/swap.soro": ("Swap", "checked", 4, 11),
+    "examples/tallies/tallies.soro": ("Tallies", "checked", 8, 18),
+    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "checked", 6, 17),
 }
 # Pin the inventory separately from the proof counts. Every contract has
 # rollback, including contracts without any other runtime requirement.
 EXPECTED_CHANNELS = {
     # formal, runtime, audit
-    "Counter": (6, 4, 0),
-    "MintLock": (7, 17, 0),
-    "PausableToken": (81, 42, 0),
+    "Counter": (9, 1, 0),
+    "MintLock": (17, 7, 0),
+    "PausableToken": (106, 8, 0),
     "SingleOffer": (6, 1, 0),
-    "Swap": (7, 5, 0),
-    "Tallies": (11, 9, 0),
-    "Old": (6, 12, 1),
+    "Swap": (11, 1, 0),
+    "Tallies": (18, 2, 0),
+    "Old": (17, 1, 1),
 }
 # Contract: (SUCCESS including native satisfy, FAIL for deliberate reachability violations).
 EXPECTED_OUTCOMES = {
@@ -123,7 +123,7 @@ class LockedContracts(unittest.TestCase):
             if (contract == "PausableToken") != pausable:
                 continue
             with self.subTest(source=source):
-                args = ["--deep", "--cases", "12", "--bounded-i128"] if source == tallies else ["--bounded-i128"]
+                args = ["--deep", "--cases", "12"] if source == tallies else []
                 print(f"Verifying {source}", flush=True)
                 start = time.monotonic()
                 try:
@@ -166,13 +166,8 @@ class LockedContracts(unittest.TestCase):
                     self.assertEqual(sum(r["channel"] == channel for r in report["claims"]), count)
                 for row in report["claims"]:
                     self.assertEqual(row["channel"] != "formal", row["proof"] == "not applicable")
-                    # Named policy error identity is never credited to Certora.
                     if row["scope"] == "policy" and " else " in row["claim"]:
-                        self.assertEqual(
-                            row["proof"],
-                            "checked" if row["claim"].endswith(" else trap") else "not applicable",
-                            row,
-                        )
+                        self.assertEqual(row["proof"], "checked", row)
                 if contract == "SingleOffer":
                     self.assertEqual(
                         sorted((row["method"], row["claim"], row["proof"], row["host"])
@@ -185,7 +180,7 @@ class LockedContracts(unittest.TestCase):
                         ],
                     )
                 if contract == "Swap":
-                    unmodeled = [
+                    requests = [
                         "ensures authorized(a) for (token_a, token_b, amount_a, min_b_for_a)",
                         "ensures authorized(b) for (token_b, token_a, amount_b, min_a_for_b)",
                         "ensures auth_count() == 2",
@@ -194,8 +189,9 @@ class LockedContracts(unittest.TestCase):
                     self.assertEqual(skipped, [])
                     self.assertCountEqual(
                         [row["claim"] for row in report["claims"]
-                         if row["method"] == "swap" and row["channel"] == "runtime"],
-                        unmodeled,
+                         if row["method"] == "swap" and row["proof"] == "checked"
+                         and row["claim"].startswith(("ensures authorized(", "ensures auth_count(", "ensures event_count("))],
+                        requests,
                     )
                 if contract == "PausableToken":
                     self.assertEqual({
@@ -203,13 +199,13 @@ class LockedContracts(unittest.TestCase):
                         if r["claim"].startswith("rule ") and r["proof"] == "checked"
                     }, TOKEN_RULES)
                     invariant, = [r for r in report["claims"] if r["scope"] == "invariant"]
-                    self.assertEqual(invariant["proof"], "partial")
-                    self.assertIn("closure", invariant["proof_note"])
+                    self.assertEqual(invariant["proof"], "checked")
                     policies = [r for r in report["claims"] if r["scope"] == "policy"]
                     self.assertEqual(
                         sorted(r["proof"] for r in policies),
-                        ["checked"] * 9 + ["not applicable"] * 9,
+                        ["checked"] * 9,
                     )
+                    self.assertTrue(all(p["claim"].endswith(" else EnforcedPause") for p in policies))
 
 
 MUTANT_REPORT = Path("target/token-mutants.json")
@@ -217,6 +213,7 @@ MUTANT_FAILURES = {
     "rule_plain_transfer_balance", "rule_delegated_transfer_balance",
     "rule_burn_balance", "rule_delegated_burn_balance", "rule_mint_balance",
     "witness_plain_payment", "method_mint",
+    "method_approve", "method_burn",
 }
 
 
@@ -269,16 +266,16 @@ class VerificationFailures(unittest.TestCase):
         )
         self.assertEqual(data["proof"], "incomplete")
         self.assertEqual(data["spec_lock"], "not checked")
-        self.assertIn("certora-prover-8.22.0-soro.1.jar", error)
+        self.assertIn("certora-prover-8.22.0-soro.3.jar", error)
         self.assertIn("--quick", error)
 
     def test_wrong_prover_build(self):
-        jar = self.root / "certora-prover-8.22.0-soro.1.jar"
+        jar = self.root / "certora-prover-8.22.0-soro.3.jar"
         jar.write_bytes(b"untrusted build")
         data, error = self.failure(SORO_CERTORA_JAR=str(jar), PATH=str(self.root))
         self.assertEqual(data["proof"], "incomplete")
         self.assertEqual(data["spec_lock"], "not checked")
-        self.assertIn("JAR SHA-256 does not match version 8.22.0-soro.1", error)
+        self.assertIn("JAR SHA-256 does not match version 8.22.0-soro.3", error)
 
     def test_changed_lock(self):
         lock = self.root / "tallies.spec.lock"
@@ -326,8 +323,11 @@ class TokenMutations(unittest.TestCase):
         module = (package / "fungible.soro").read_text()
         for dependency in re.findall(r'^\s*use "\./(\w+)"', module, re.MULTILINE):
             shutil.copy(package / f"{dependency}.soro", root)
-        # Independent defects in disjoint entry points, retaining the supply updates.
+        # Preserve supply updates. The event defects keep the event count
+        # unchanged, so they require checking topics and data respectively.
         for method, before, after in [
+            ("approve", "['approve', owner, spender]", "['approve', spender, owner]"),
+            ("burn_untracked", "Amount(amount: amount)", "Amount(amount: 0i128)"),
             ("transfer", "credit(dest, amount)", "if dest != from { credit(dest, amount) }"),
             ("transfer_from", "credit(to, amount)",
              "credit(to, amount)\n"

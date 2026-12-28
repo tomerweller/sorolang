@@ -196,10 +196,18 @@ pub struct PolicyGuarantee {
 }
 
 impl PolicyGuarantee {
-    /// The symbolic obligation never includes a named error identity.
+    // A preceding guard may legitimately reject with a different code.
+    pub(crate) fn expected_error(&self) -> Option<u32> {
+        self.error_code.filter(|_| self.index == 0)
+    }
+
     pub(crate) fn formal_id(&self) -> ClaimId {
         let id = self.id();
-        id.non_return().unwrap_or(id)
+        if self.expected_error().is_some() {
+            id
+        } else {
+            id.non_return().unwrap_or(id)
+        }
     }
     /// The complete guarded requirement, including the failure outcome.
     pub fn id(&self) -> ClaimId {
@@ -272,6 +280,7 @@ pub enum ClaimKind {
         value: Term,
     },
     Authorized {
+        index: usize,
         principal: Term,
         scoped: Option<Vec<(Type, Term)>>,
     },
@@ -455,7 +464,7 @@ impl Guarantees {
         let mut rows = vec![row(ClaimId::rollback(), "Core_v1", Runtime)];
         for policy in &self.policies {
             rows.push(row(policy.formal_id(), "policy", Formal));
-            if policy.names_error() {
+            if policy.names_error() && policy.expected_error().is_none() {
                 rows.push(row(policy.id(), "policy", Runtime));
             }
         }

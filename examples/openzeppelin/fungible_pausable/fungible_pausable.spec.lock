@@ -1,16 +1,16 @@
-// Certora: 80/81 formal claims proven; 1 unresolved; 5 methods without proven postconditions.
+// Certora: 106/106 formal claims proven; 0 unresolved; 5 methods without proven postconditions.
 guarantees PausableToken {
-    // Soroban 30; Certora 8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
+    // Soroban 30; Certora 8.22.0-soro.3; bitvectors; full i128 inputs and snapshots
     standard Core_v1
-    policy token.burn_from_untracked when !paused() (no return on guard failure)
-    policy token.burn_untracked when !paused() (no return on guard failure)
-    policy token.increase_supply when !paused() (no return on guard failure)
-    policy token.issue when !paused() (no return on guard failure)
-    policy token.issue_untracked when !paused() (no return on guard failure)
-    policy token.burn when !paused() (no return on guard failure)
-    policy token.burn_from when !paused() (no return on guard failure)
-    policy token.transfer when !paused() (no return on guard failure)
-    policy token.transfer_from when !paused() (no return on guard failure)
+    policy token.burn_from_untracked when !paused() else EnforcedPause
+    policy token.burn_untracked when !paused() else EnforcedPause
+    policy token.increase_supply when !paused() else EnforcedPause
+    policy token.issue when !paused() else EnforcedPause
+    policy token.issue_untracked when !paused() else EnforcedPause
+    policy token.burn when !paused() else EnforcedPause
+    policy token.burn_from when !paused() else EnforcedPause
+    policy token.transfer when !paused() else EnforcedPause
+    policy token.transfer_from when !paused() else EnforcedPause
     standard Fungible
     rule burn_balance(from: Address, amount: i128, who: Address) { call burn(from, amount); assert ((who == from) && (balance(who) == (old(balance(who)) - amount))) || ((who != from) && (balance(who) == old(balance(who)))) } // explicit
     rule delegated_burn_balance(spender: Address, from: Address, amount: i128, who: Address) { call burn_from(spender, from, amount); assert ((who == from) && (balance(who) == (old(balance(who)) - amount))) || ((who != from) && (balance(who) == old(balance(who)))) } // explicit
@@ -23,7 +23,7 @@ guarantees PausableToken {
     rule plain_transfer_balance(from: Address, to: Address, amount: i128, who: Address) { let debit: i128 = if who == from { amount } else { 0 }; let credit: i128 = if who == to { amount } else { 0 }; call transfer(from, to, amount); assert balance(who) == ((old(balance(who)) - debit) + credit) } // explicit
     rule positive_burn(from: Address, amount: i128) { call burn(from, amount); satisfy amount > 0 } // explicit
     rule positive_delegated_burn(spender: Address, from: Address, amount: i128) { call burn_from(spender, from, amount); satisfy (amount > 0) && (spender != from) } // explicit
-    invariant total_supply() >= 0 // Fungible; partial
+    invariant total_supply() >= 0 // Fungible
 
     init(name: String, symbol: String, owner: Address, initial_supply: i128) {
         partial // Inference did not cover the entire method.
@@ -37,6 +37,7 @@ guarantees PausableToken {
         partial // Inference did not cover the entire method.
         ensures authorized(owner) // Fungible
         ensures amount >= 0 // Fungible
+        ensures single_event(['approve', owner, spender], AllowanceData(amount, live_until_ledger)) // Fungible
     }
 
     balance(account: Address) -> i128 {
@@ -46,6 +47,9 @@ guarantees PausableToken {
         ensures unchanged(token.supply)
         ensures unchanged(admin)
         ensures unchanged(stopped)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 
     burn(from: Address, amount: i128) {
@@ -53,6 +57,7 @@ guarantees PausableToken {
         ensures authorized(from) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == (old(total_supply()) - amount) // Fungible
+        ensures single_event(['burn', from], Amount(amount)) // Fungible
     }
 
     burn_from(spender: Address, from: Address, amount: i128) {
@@ -60,6 +65,7 @@ guarantees PausableToken {
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == (old(total_supply()) - amount) // Fungible
+        ensures single_event(['burn', from], Amount(amount)) // Fungible
     }
 
     decimals() -> u32 {
@@ -69,6 +75,7 @@ guarantees PausableToken {
     mint(to: Address, amount: i128) {
         partial // Inference did not cover the entire method.
         ensures amount >= 0 // Fungible
+        ensures single_event(['mint', to], Amount(amount)) // Fungible
         ensures balance(to) == (old(balance(to)) + amount) // Fungible
         ensures total_supply() == (old(total_supply()) + amount) // Fungible
         ensures authorized(old(admin)) // explicit
@@ -82,6 +89,7 @@ guarantees PausableToken {
     pause(caller: Address) {
         ensures old(paused()) == false // explicit
         ensures paused() == true // explicit
+        ensures authorized(caller) for invocation
         ensures authorized(caller)
         ensures old(present(admin))
         ensures caller == old(admin)
@@ -91,6 +99,10 @@ guarantees PausableToken {
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
+        ensures auth_count() == 1
+        ensures event_count() == 1
+        ensures single_event_topics('paused')
+        ensures external_calls() == 0
     }
 
     paused() -> bool {
@@ -100,6 +112,9 @@ guarantees PausableToken {
         ensures unchanged(token.supply)
         ensures unchanged(admin)
         ensures unchanged(stopped)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 
     symbol() -> String {
@@ -113,11 +128,15 @@ guarantees PausableToken {
         ensures unchanged(token.supply)
         ensures unchanged(admin)
         ensures unchanged(stopped)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 
     transfer(from: Address, to: MuxedAddress, amount: i128) {
         partial // Inference did not cover the entire method.
         ensures amount >= 0 // Fungible
+        ensures single_event(['transfer', from, address(to)], payment(amount, muxed_id(to))) // Fungible
         ensures authorized(from) // Fungible
         ensures total_supply() == old(total_supply()) // Fungible
         ensures !old(paused()) // explicit
@@ -128,11 +147,13 @@ guarantees PausableToken {
         ensures authorized(spender) // Fungible
         ensures amount >= 0 // Fungible
         ensures total_supply() == old(total_supply()) // Fungible
+        ensures single_event(['transfer', from, to], amount) // Fungible
     }
 
     unpause(caller: Address) {
         ensures old(paused()) == true // explicit
         ensures paused() == false // explicit
+        ensures authorized(caller) for invocation
         ensures authorized(caller)
         ensures old(present(admin))
         ensures caller == old(admin)
@@ -142,50 +163,20 @@ guarantees PausableToken {
         ensures unchanged(token.metadata)
         ensures unchanged(token.supply)
         ensures unchanged(admin)
+        ensures auth_count() == 1
+        ensures event_count() == 1
+        ensures single_event_topics('unpaused')
+        ensures external_calls() == 0
     }
 }
 requirements { // Evidence collected separately from proofs.
     runtime *: on_failure rollback // Core_v1
-    runtime *: policy token.burn_from_untracked when !paused() else EnforcedPause // policy
-    runtime *: policy token.burn_untracked when !paused() else EnforcedPause // policy
-    runtime *: policy token.increase_supply when !paused() else EnforcedPause // policy
-    runtime *: policy token.issue when !paused() else EnforcedPause // policy
-    runtime *: policy token.issue_untracked when !paused() else EnforcedPause // policy
-    runtime *: policy token.burn when !paused() else EnforcedPause // policy
-    runtime *: policy token.burn_from when !paused() else EnforcedPause // policy
-    runtime *: policy token.transfer when !paused() else EnforcedPause // policy
-    runtime *: policy token.transfer_from when !paused() else EnforcedPause // policy
-    runtime approve: ensures single_event(['approve', owner, spender], AllowanceData(amount, live_until_ledger)) // Fungible
     runtime balance: ensures unchanged(token.grants) // inferred
-    runtime balance: ensures auth_count() == 0 // inferred
-    runtime balance: ensures event_count() == 0 // inferred
-    runtime balance: ensures external_calls() == 0 // inferred
-    runtime burn: ensures single_event(['burn', from], Amount(amount)) // Fungible
-    runtime burn_from: ensures single_event(['burn', from], Amount(amount)) // Fungible
     runtime burn_from: ensures spends_live_allowance(from, spender, amount) // Fungible
-    runtime mint: ensures single_event(['mint', to], Amount(amount)) // Fungible
-    runtime pause: ensures authorized(caller) for invocation // inferred
     runtime pause: ensures unchanged(token.grants) // inferred
-    runtime pause: ensures auth_count() == 1 // inferred
-    runtime pause: ensures event_count() == 1 // inferred
-    runtime pause: ensures single_event_topics('paused') // inferred
-    runtime pause: ensures external_calls() == 0 // inferred
     runtime paused: ensures unchanged(token.grants) // inferred
-    runtime paused: ensures auth_count() == 0 // inferred
-    runtime paused: ensures event_count() == 0 // inferred
-    runtime paused: ensures external_calls() == 0 // inferred
     runtime total_supply: ensures unchanged(token.grants) // inferred
-    runtime total_supply: ensures auth_count() == 0 // inferred
-    runtime total_supply: ensures event_count() == 0 // inferred
-    runtime total_supply: ensures external_calls() == 0 // inferred
-    runtime transfer: ensures single_event(['transfer', from, address(to)], payment(amount, muxed_id(to))) // Fungible
-    runtime transfer_from: ensures single_event(['transfer', from, to], amount) // Fungible
     runtime transfer_from: ensures spends_live_allowance(from, spender, amount) // Fungible
-    runtime unpause: ensures authorized(caller) for invocation // inferred
     runtime unpause: ensures unchanged(token.grants) // inferred
-    runtime unpause: ensures auth_count() == 1 // inferred
-    runtime unpause: ensures event_count() == 1 // inferred
-    runtime unpause: ensures single_event_topics('unpaused') // inferred
-    runtime unpause: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:f8fb1f6b274427190f08f6a2c89df071d726b5e1b77fab2c2f9813e7df6c6ea3
+// obligations: sha256:c6421a08db941f71832bb5fa6bc79494f37649df911ad49121c6dd53e37104a8

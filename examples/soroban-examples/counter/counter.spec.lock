@@ -1,6 +1,6 @@
-// Certora: 6/6 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
+// Certora: 9/9 formal claims proven; 0 unresolved; 0 methods without proven postconditions.
 guarantees Counter {
-    // Soroban 30; Certora 8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
+    // Soroban 30; Certora 8.22.0-soro.3; bitvectors; full i128 inputs and snapshots
     standard Core_v1
     invariant read_or(count, 0) >= 0
 
@@ -10,12 +10,12 @@ guarantees Counter {
         ensures read_or(count, 0) >= old(read_or(count, 0))
         ensures read_or(count, 0) > old(read_or(count, 0))
         ensures result == (old(read_or(count, 0)) + 1)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 }
 requirements { // Evidence collected separately from proofs.
     runtime *: on_failure rollback // Core_v1
-    runtime increment: ensures auth_count() == 0 // inferred
-    runtime increment: ensures event_count() == 0 // inferred
-    runtime increment: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:75a8f5103329bd29b536c368bb386043c981e98054f53de254cc430b23b625c0
+// obligations: sha256:713fc1fd7e112f0b0010815b302cc17aebdfe5bb64d55ad0922b54e1daece388

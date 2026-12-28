@@ -19,28 +19,21 @@ macro_rules! limits {
 }
 
 limits! {
-    ORDERING: "obj_cmp" => "i64 and u64 object comparisons can disagree with decoded values; I128Object equality only; i128 inputs and snapshots in [-2^48, 2^48]",
-    VECTOR_SEARCH: "vec_first_index_of" => "verification incomplete: Sunbeam bounds vec_first_index_of to one element; cannot verify contains/index_of without a length proof",
-    PERMISSION: "require_auth" => "is_auth proves the principal only, not invocation arguments or ordering",
-    AUTH_COUNT: "auth_count()" => "auth_count() is not exposed by Certora 8.22.0",
-    SCOPED: "require_auth_for_args" => "require_auth_for_args is not modeled in Certora 8.22.0",
-    ERROR: "fail_with_error" => "untyped trap; non-return does not establish the named error",
-    EVENT: "contract_event" => "contract_event is a no-op in Certora 8.22.0",
-    EXTERNAL: "call / try_call" => "cross-contract call tracking is not modeled in Certora 8.22.0",
-    UPGRADE: "update_current_contract_wasm" => "update_current_contract_wasm is not modeled in Certora 8.22.0",
-    ALLOWANCE: "map_put" => "temporary storage expiry and map_put digests are not modeled in Certora 8.22.0",
-    MUXED: "get_address_from_muxed_address / get_id_from_muxed_address" => "no tag 78 projection model",
+    ORDERING: "obj_cmp" => "Address ordering is nondeterministic; --bounded-i128 restricts inputs and snapshots to [-2^48, 2^48]",
+    VECTOR_SEARCH: "vec_first_index_of" => "a match or the end must be reached within four elements; exceeding this bound fails verification",
+    PERMISSION: "require_auth" => "computed principals require runtime observation",
+    SCOPED: "require_auth_for_args" => "computed scope arguments or scopes over 32 elements require runtime observation",
+    ERROR: "fail_with_error" => "non-return alone does not establish the named error",
+    EVENT: "contract_event" => "token payload checks require a supported event layout",
+    EXTERNAL: "call / try_call" => "request traces do not establish callee effects",
+    UPGRADE: "update_current_contract_wasm" => "upgrade requests do not establish execution of replacement code",
+    MAP_KEYS: "map_put" => "distinct maps can have equal structural digests",
+    ALLOWANCE: "extend_contract_data_ttl" => "temporary storage expiry requires ledger evidence",
+    MUXED: "get_address_from_muxed_address / get_id_from_muxed_address" => "stable projections with symbolic address and ID",
     ROLLBACK: "on_failure rollback" => "host-only; traps abort symbolic execution",
 }
 
-/// Imports that rule out the entire bundle, regardless of its claims.
-pub(crate) fn module_blocker(has_host: impl Fn(&str) -> bool) -> Option<&'static str> {
-    // Sunbeam assumes the searched vector has at most one element.
-    // A witness on another branch cannot detect the paths it drops.
-    has_host(VECTOR_SEARCH.0).then_some(VECTOR_SEARCH.1)
-}
-
-pub(super) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and bounded i128; use host tests for u128, u256 or i256";
+pub(super) const WIDE_ABI: &str = "Certora integer operands support u32, i32, u64, i64 and i128; use host tests for u128, u256 or i256";
 
 fn unsupported_integer(ty: &Type) -> bool {
     ty.is_integer() && val_sort(ty).is_none()
@@ -64,9 +57,6 @@ pub(crate) fn method_support(
         if claim.origin == ClaimOrigin::Inferred && claim.facet == ClaimFacet::Whole {
             for (expr, ty) in comparisons {
                 let reason = match (ty, expr) {
-                    (Type::I64 | Type::U64, _) => {
-                        "i64 and u64 object comparisons require host tests"
-                    }
                     (Type::Address, Term::Binary(BinaryOp::Eq | BinaryOp::Ne, ..)) => continue,
                     (Type::Address, _) => "Address ordering requires host tests",
                     _ => continue,
@@ -92,10 +82,29 @@ pub(crate) fn method_support(
             val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
             check(value)
         }
-        ClaimKind::Authorized { scoped: None, .. } => Err(PERMISSION.1),
         ClaimKind::Authorized {
-            scoped: Some(_), ..
-        } => Err(SCOPED.1),
+            principal, scoped, ..
+        } => {
+            if !matches!(
+                principal,
+                Term::Param(_)
+                    | Term::Read {
+                        old: true,
+                        default: None,
+                        ..
+                    }
+            ) {
+                return Err(PERMISSION.1);
+            }
+            check(principal)?;
+            if let Some(args) = scoped
+                && (args.len() > super::RULE_KEY_CAPACITY
+                    || args.iter().any(|(_, t)| !matches!(t, Term::Param(_))))
+            {
+                return Err(SCOPED.1);
+            }
+            Ok(())
+        }
         ClaimKind::Unchanged { field, except } => {
             let st = c.storage.get(field).ok_or("unknown storage field")?;
             key_shape_support(st)?;
@@ -107,12 +116,12 @@ pub(crate) fn method_support(
             }
             Ok(())
         }
-        ClaimKind::AuthCount(_) => Err(AUTH_COUNT.1),
-        ClaimKind::EventCount(_)
+        ClaimKind::AuthCount(_)
+        | ClaimKind::EventCount(_)
         | ClaimKind::SingleEventTopics(_)
-        | ClaimKind::TokenEvent { .. } => Err(EVENT.1),
-        ClaimKind::ExternalCallsZero => Err(EXTERNAL.1),
-        ClaimKind::Upgrade(_) => Err(UPGRADE.1),
+        | ClaimKind::ExternalCallsZero
+        | ClaimKind::Upgrade(_) => Ok(()),
+        ClaimKind::TokenEvent { .. } => Ok(()),
         ClaimKind::Allowance(_) => Err(ALLOWANCE.1),
     }
 }
@@ -163,19 +172,7 @@ fn storage_key_support(
     Ok(())
 }
 
-// Sunbeam exposes a permission bit, not a log of auth requests. A positive
-// implication on successful return is meaningful; an unused permission is
-// not evidence that the contract requested it.
 pub(crate) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
-    let inner = match term {
-        Term::Authorized(who) => who.as_ref(),
-        _ => term,
-    };
-    if inner.contains_auth() {
-        return Err(
-            "authorized must be a standalone positive implication; Sunbeam models permission, not requests",
-        );
-    }
     term_support_inner(c, term, false)
 }
 

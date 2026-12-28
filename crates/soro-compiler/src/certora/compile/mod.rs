@@ -13,7 +13,7 @@ use super::{
 };
 use crate::{
     guarantees::{Channel, ClaimId, ClaimOrigin, Guarantees},
-    ir::{Contract, Expr, Kind, Type},
+    ir::{Contract, Type},
     spec::Term,
     syntax::RuleStep,
 };
@@ -25,11 +25,26 @@ use wasm_encoder::{Instruction as I, ValType};
 
 #[derive(Default)]
 struct Imports {
+    bounded_i128: bool,
     symbolic_objects: BTreeMap<Type, u32>,
     satisfy_fn: Option<u32>,
     assert_fn: u32,
     assume_fn: u32,
-    is_auth_fn: u32,
+    requested_fn: u32,
+    auth_count: u32,
+    auth_principal: u32,
+    auth_scope: u32,
+    event_count: u32,
+    event_topics: u32,
+    event_data: u32,
+    map_new: u32,
+    map_put: u32,
+    mux_address: u32,
+    mux_id: u32,
+    call_count: u32,
+    upgrade_count: u32,
+    upgrade_hash: u32,
+    expect_error: Option<u32>,
     map_get_fn: Option<u32>,
     has_data_fn: u32,
     get_data_fn: u32,
@@ -39,6 +54,7 @@ struct Imports {
     obj_to_u64_fn: u32,
     obj_to_i64_fn: u32,
     i128_lo64_fn: u32,
+    i128_from_pieces: u32,
     i128_hi64_fn: u32,
 }
 
@@ -152,6 +168,7 @@ pub fn build_bundle(
     c: &Contract,
     guarantees: &Guarantees,
     release_wasm: &[u8],
+    bounded_i128: bool,
 ) -> std::result::Result<Bundle, String> {
     let parsed = parse_module(release_wasm)?;
     let inventory = guarantees.report_claims();
@@ -166,9 +183,6 @@ pub fn build_bundle(
         }
     }
     let mut linker = Linker::new(&parsed)?;
-    if let Some(reason) = super::support::module_blocker(|name| linker.has_host(name)) {
-        return Err(reason.into());
-    }
 
     use ValType::{I32, I64};
     let mut symbolic_objects = BTreeMap::new();
@@ -183,6 +197,7 @@ pub fn build_bundle(
         }
     }
     let imp = Imports {
+        bounded_i128,
         symbolic_objects,
         map_get_fn: (!c.records.is_empty())
             .then(|| linker.host("map_get"))
@@ -192,15 +207,37 @@ pub fn build_bundle(
             .transpose()?,
         assert_fn: linker.resolve("env", "CERTORA_assert_c", &[I32], &[])?,
         assume_fn: linker.resolve("env", "CERTORA_assume_c", &[I32], &[])?,
-        is_auth_fn: linker.resolve("env", "CERTORA_SOROBAN_is_auth", &[I64], &[I64])?,
+        requested_fn: linker.resolve("env", "CERTORA_SOROBAN_requested", &[I64], &[I64])?,
+        auth_count: linker.resolve("env", "CERTORA_SOROBAN_auth_count", &[], &[I64])?,
+        auth_principal: linker.resolve("env", "CERTORA_SOROBAN_auth_principal", &[I64], &[I64])?,
+        auth_scope: linker.resolve("env", "CERTORA_SOROBAN_auth_scope", &[I64], &[I64])?,
+        event_count: linker.resolve("env", "CERTORA_SOROBAN_event_count", &[], &[I64])?,
+        event_topics: linker.resolve("env", "CERTORA_SOROBAN_event_topics", &[I64], &[I64])?,
+        event_data: linker.resolve("env", "CERTORA_SOROBAN_event_data", &[I64], &[I64])?,
+        map_new: linker.host("map_new")?,
+        map_put: linker.host("map_put")?,
+        mux_address: linker.host("get_address_from_muxed_address")?,
+        mux_id: linker.host("get_id_from_muxed_address")?,
+        call_count: linker.resolve("env", "CERTORA_SOROBAN_call_count", &[], &[I64])?,
+        upgrade_count: linker.resolve("env", "CERTORA_SOROBAN_upgrade_count", &[], &[I64])?,
+        upgrade_hash: linker.resolve("env", "CERTORA_SOROBAN_upgrade_hash", &[I64], &[I64])?,
+        expect_error: guarantees
+            .policies
+            .iter()
+            .any(|p| p.expected_error().is_some())
+            .then(|| linker.resolve("env", "CERTORA_SOROBAN_expect_error", &[I64], &[I64]))
+            .transpose()?,
         has_data_fn: linker.host("has_contract_data")?,
         get_data_fn: linker.host("get_contract_data")?,
-        obj_cmp_fn: linker.host("obj_cmp")?,
+        // Only equality of addresses, canonical Vals and constructed records
+        // is needed here. Contract instructions retain the ordered obj_cmp.
+        obj_cmp_fn: linker.resolve("env", "CERTORA_SOROBAN_digest_cmp", &[I64, I64], &[I64])?,
         vec_from_mem_fn: linker.host("vec_new_from_linear_memory")?,
         sym_from_mem_fn: linker.host("symbol_new_from_linear_memory")?,
         obj_to_u64_fn: linker.host("obj_to_u64")?,
         obj_to_i64_fn: linker.host("obj_to_i64")?,
         i128_lo64_fn: linker.host("obj_to_i128_lo64")?,
+        i128_from_pieces: linker.host("obj_from_i128_pieces")?,
         i128_hi64_fn: linker.host("obj_to_i128_hi64")?,
     };
 
@@ -348,7 +385,8 @@ pub fn build_bundle(
         // inductive proof unless the transition also preserves its domain.
         let mut reads = vec![];
         collect_reads(&inv.term, &mut reads);
-        if inv.origin != ClaimOrigin::Explicit
+        if bounded_i128
+            && inv.origin != ClaimOrigin::Explicit
             && reads
                 .iter()
                 .any(|(name, _)| c.storage[name].ty == Type::I128)
@@ -439,10 +477,6 @@ pub fn build_bundle(
     let wasm = assemble(linker, rule_bodies, ctx.rule_data, needs_memory)?;
     let release_sha256 = hex::encode(Sha256::digest(release_wasm));
 
-    fn compares_64(e: &Expr) -> bool {
-        matches!(e.kind, Kind::Compare(_)) && matches!(e.args[0].ty, Type::I64 | Type::U64)
-            || e.args.iter().any(compares_64)
-    }
     Ok(Bundle {
         requirements: inventory
             .into_iter()
@@ -452,12 +486,8 @@ pub fn build_bundle(
         release_sha256,
         rules,
         skipped,
-        bounded_i128: uses_bounded_i128(c, guarantees),
-        compares_64: c
-            .functions
-            .iter()
-            .flat_map(|f| f.expressions())
-            .any(compares_64),
+        bounded_i128: bounded_i128 && uses_i128(c, guarantees),
+        full_width_i128: !bounded_i128 && uses_i128(c, guarantees),
     })
 }
 
@@ -465,7 +495,7 @@ fn type_uses_i128(ty: &Type) -> bool {
     *ty == Type::I128 || ty.children().any(type_uses_i128)
 }
 
-fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
+fn uses_i128(c: &Contract, guarantees: &Guarantees) -> bool {
     // Classify the entire bundle conservatively, including unused declarations
     // and symbolic values that occur only in a rule.
     guarantees.rules.values().any(|rule| {

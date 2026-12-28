@@ -1,5 +1,12 @@
 # Checking Soro WASM with Certora Sunbeam
 
+This experiment preserves results for the stock 8.22.0 release. For the
+current fork, see the [host controls](https://github.com/tomerweller/CertoraProver/blob/8.22.0-soro.3/scripts/soroban-controls.py)
+and [Soro verification suite](../../tests/README.md). The fork handles
+value-returning branches, incremental vector keys and authorization request
+traces. The original lowering choices remain in production code to keep
+release bytes and host costs stable.
+
 This is a local diagnostic probe outside CI. Its handwritten harness is
 separate from the [generated rules](../../spec/verification.md) used by
 `soro verify`. The results below describe only the probe.

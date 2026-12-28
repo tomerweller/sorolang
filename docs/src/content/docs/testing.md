@@ -115,7 +115,7 @@ After a test completes without being discarded, `soro test` checks recorded call
 
 `soro verify` adds generated transactions and, outside quick mode, Certora Prover proofs directly on the compiled WASM. A successful-call condition says nothing about whether a call can succeed. Keep a successful example, check `no_success_observed` in the report and rely on the paired Certora reachability witnesses. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
 
-When the [bounded `i128` domain](/verification/host/#domain-bounds-and-unmodeled-host-functions) applies, `soro verify` reports otherwise checked safety claims throughout the bundle as `partial` unless you pass `--bounded-i128`. Host observations record requested principals and argument shapes. Use separate tests for signature and credential rejection.
+`soro verify` uses full-width `i128` by default. `--bounded-i128` selects a [smaller proof domain](/verification/host/#domain-bounds-and-unmodeled-host-functions). Host observations record requested principals and argument shapes. Use separate tests for signature and credential rejection.
 
 Try `soro verify examples/tallies/tallies.soro --infer` from the repository root. Soro derives straight-line results, writes, authorization and other facts even without a `spec` block. Independent standards add requirements such as token accounting. Inference can faithfully describe a bug: compare it with examples and intended behavior. `--infer` and `--lock` run just the proof workflow. After review, `--lock` writes `NAME.spec.lock`; commit it to detect drift. See [formal verification](/verification/) for assumptions, unmodeled host calls and partial coverage.
 
@@ -137,7 +137,7 @@ Soro locks the source through publication. It reads the contract and companion b
 
 `suite_sha256` identifies the combined source and test companion text. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
 
-Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Certora Prover. If Certora Prover, Java 21 or solvers are missing, completed host results remain in the report, but a run that requires proofs still fails. Configure `SORO_CERTORA_JAR` (Certora Prover 8.22.0-soro.1) with Java 21 and `z3`/`cvc5` on `PATH` and rerun, or use `--quick` for host feedback.
+Read `host`, `proof` and `spec_lock` separately. Unified verification runs examples and exploration before invoking Certora Prover. If Certora Prover, Java 21 or solvers are missing, completed host results remain in the report, but a run that requires proofs still fails. Configure `SORO_CERTORA_JAR` (Certora Prover 8.22.0-soro.3) with Java 21 and `z3`/`cvc5` on `PATH` and rerun, or use `--quick` for host feedback.
 
 | `proof` | `spec_lock` | What to do |
 | --- | --- | --- |
@@ -153,7 +153,7 @@ Read `claim_summary` alongside the proof verdict. Each row in `claims` has a `ch
 - `runtime`: a requirement for concrete execution. Check `host` and `observations`. A zero count can mean you need a dedicated test.
 - `audit`: a question about static effects, such as whether authorization precedes an upgrade. Inspect the audit separately.
 
-For example, Tallies has 11 proven formal claims and nine runtime requirements including rollback. Swap's exact authorization arguments and event counts need host tests. PausableToken still has a partial invariant because the proof lacks domain closure.
+For example, Tallies has 18 proven formal claims and two runtime requirements: rollback and rejection without credentials. Swap checks the order and arguments of both authorization requests, plus the event count. Its asset-contract tests also check balances after a failed second leg.
 
 | Claim column | Verdict | Meaning |
 | --- | --- | --- |
@@ -166,7 +166,7 @@ For example, Tallies has 11 proven formal claims and nine runtime requirements i
 | `proof` | `not applicable` | Runtime or audit requirement. For rollback, look for `host: tested` after a failed call. |
 | `proof` | `not run` or `incomplete` | The row repeats the run verdict only when proof was skipped or did not complete. |
 
-A policy with a named error has separate rows for non-return and error identity. Test the exact error on the host.
+The first guard can prove its named error directly. Later guards have separate rows for non-return and error identity because an earlier guard may reject the same call.
 
 - **Observation counts** count each invocation at most once per claim, even when the same condition appears in several clauses or also follows from inference. Every applicable clause is evaluated.
 - **Coverage** records successful calls, errors and peak observed instruction and memory use by entry. A partial summary, unsupported generator or missing success is a gap to review. These are neither branch coverage nor worst-case resource bounds. Fixture tests count as examples but don't supply production witnesses.

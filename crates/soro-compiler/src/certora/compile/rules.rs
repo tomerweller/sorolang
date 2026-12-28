@@ -17,9 +17,164 @@ use crate::{
 };
 use soroban_env_common::Tag;
 use std::collections::BTreeMap;
-use wasm_encoder::{Function, Instruction as I, ValType};
+use wasm_encoder::{BlockType, Function, Instruction as I, ValType};
 
 impl RuleBuilder<'_> {
+    // Give the prover independent assertions for each representation.
+    // Every leaf consumes the same checked predicate, even for invalid tags.
+    fn partition_assert(&mut self, result: u32, tags: &[u32]) {
+        if let Some((&local, tail)) = tags.split_first() {
+            self.has_tag(local, Tag::I128Small);
+            self.emit(I::If(BlockType::Empty));
+            self.partition_assert(result, tail);
+            self.emit(I::Else);
+            self.partition_assert(result, tail);
+            self.emit(I::End);
+        } else {
+            self.emit(I::LocalGet(result));
+            self.assert_i32();
+        }
+    }
+
+    fn record_val(&mut self, fields: &[(&str, u32)]) -> Option<u32> {
+        let record = self.local(ValType::I64);
+        self.emit(I::Call(self.imp.map_new));
+        for &(name, value) in fields {
+            self.emit_symbol(name)?;
+            self.seq(&[I::LocalGet(value), I::Call(self.imp.map_put)]);
+        }
+        self.emit(I::LocalSet(record));
+        Some(record)
+    }
+
+    fn event_topics(&mut self, topics: &[u32]) -> Option<()> {
+        let expected = self.local(ValType::I64);
+        self.emit_vector(None, topics, expected)?;
+        self.seq(&[
+            I::Call(self.imp.event_count),
+            I::I64Const(1),
+            I::I64Eq,
+            I::I64Const(0),
+            I::Call(self.imp.event_topics),
+            I::LocalGet(expected),
+            I::Call(self.imp.obj_cmp_fn),
+            I::I64Eqz,
+            I::I32And,
+        ]);
+        Some(())
+    }
+
+    fn token_event(
+        &mut self,
+        method: &str,
+        args: &[u32],
+        start: usize,
+        amount_index: usize,
+        payload: bool,
+    ) -> Option<()> {
+        let action = method.trim_end_matches("_from");
+        let label = self.local(ValType::I64);
+        self.emit_symbol(action)?;
+        self.emit(I::LocalSet(label));
+        let mut topics = vec![label];
+        let amount = args[amount_index];
+        let data = self.local(ValType::I64);
+        self.seq(&[I::LocalGet(amount), I::LocalSet(data)]);
+        for &arg in &args[start..amount_index] {
+            if method == "transfer" && topics.len() == 2 {
+                let address = self.local(ValType::I64);
+                self.seq(&[I::LocalGet(arg), I::LocalSet(address)]);
+                self.has_tag(arg, Tag::MuxedAddressObject);
+                self.seq(&[
+                    I::If(BlockType::Empty),
+                    I::LocalGet(arg),
+                    I::Call(self.imp.mux_address),
+                    I::LocalSet(address),
+                ]);
+                if payload {
+                    let id = self.local(ValType::I64);
+                    self.seq(&[I::LocalGet(arg), I::Call(self.imp.mux_id), I::LocalSet(id)]);
+                    let payment = self.record_val(&[("amount", amount), ("to_muxed_id", id)])?;
+                    self.seq(&[I::LocalGet(payment), I::LocalSet(data)]);
+                }
+                self.emit(I::End);
+                topics.push(address);
+            } else {
+                topics.push(arg);
+            }
+        }
+        self.event_topics(&topics)?;
+        if payload {
+            let expected = match action {
+                "approve" => {
+                    self.record_val(&[("amount", amount), ("live_until_ledger", args[3])])?
+                }
+                "burn" | "mint" => self.record_val(&[("amount", amount)])?,
+                "transfer" => data,
+                _ => return None,
+            };
+            self.seq(&[
+                I::I64Const(0),
+                I::Call(self.imp.event_data),
+                I::LocalGet(expected),
+                I::Call(self.imp.obj_cmp_fn),
+                I::I64Eqz,
+                I::I32And,
+            ]);
+        }
+        self.assert_i32();
+        Some(())
+    }
+
+    fn assert_count(&mut self, getter: u32, expected: usize) {
+        self.seq(&[I::Call(getter), I::I64Const(expected as i64), I::I64Eq]);
+        self.assert_i32();
+    }
+
+    fn assert_request(
+        &mut self,
+        index: usize,
+        principal: &Term,
+        scoped: Option<&[(Type, Term)]>,
+    ) -> Option<()> {
+        let who = self.eval_key_val(principal)?;
+        if let Term::Read { name, keys, .. } = principal {
+            let (_, has, _) = self
+                .snapshots
+                .get(&super::read_cache_key(name, keys, None))?;
+            if let Some(has) = *has {
+                self.emit(I::LocalGet(has));
+                self.record_check();
+            }
+        }
+        // Trace accessors assert their bounds. A deleted request is a failed
+        // obligation even if the principal has permission in the initial state.
+        let slot = I::I64Const(index as i64);
+        self.seq(&[
+            slot.clone(),
+            I::Call(self.imp.auth_principal),
+            I::LocalGet(who),
+            I::Call(self.imp.obj_cmp_fn),
+            I::I64Eqz,
+            slot,
+            I::Call(self.imp.auth_scope),
+        ]);
+        if let Some(args) = scoped {
+            let locals = args
+                .iter()
+                .map(|(_, t)| self.eval_key_val(t))
+                .collect::<Option<Vec<_>>>()?;
+            let scope = self.local(ValType::I64);
+            self.emit_vector(None, &locals, scope)?;
+            self.seq(&[I::LocalGet(scope), I::Call(self.imp.obj_cmp_fn), I::I64Eqz]);
+        } else {
+            self.seq(&[I::I64Const(Tag::Void as i64), I::I64Eq]);
+        }
+        self.emit(I::I32And);
+        self.assert_claim_i32();
+        Some(())
+    }
+
     fn invariant_inputs(
         &mut self,
         inv: &Invariant,
@@ -210,8 +365,28 @@ impl BundleContext<'_> {
         match (&rule.goal, witness) {
             (RuleGoal::Assert(t), false) => {
                 rb.begin_checks();
+                rb.last_i128 = None;
                 rb.scenario_term(t)?;
-                rb.assert_claim_i32();
+                // Limit the eight-way split to expensive combinations such
+                // as a conditional debit and credit over the same balance.
+                if !rb.imp.bounded_i128
+                    && rule
+                        .steps
+                        .iter()
+                        .filter(|s| matches!(s, RuleStep::Let { ty: Type::I128, .. }))
+                        .count()
+                        >= 2
+                    && let Some(post) = rb.last_i128
+                    && let Some(&(pre, _, _)) = rb.snapshots.values().find(|x| x.2 == ValSort::I128)
+                    && let Some((name, _)) = rule.params.iter().find(|(_, ty)| *ty == Type::I128)
+                {
+                    let result = rb.local(ValType::I32);
+                    rb.include_checks();
+                    rb.emit(I::LocalSet(result));
+                    rb.partition_assert(result, &[rb.param_vals[name].0, pre, post]);
+                } else {
+                    rb.assert_claim_i32();
+                }
             }
             (RuleGoal::Satisfy(t), _) => {
                 rb.begin_checks();
@@ -269,6 +444,15 @@ impl BundleContext<'_> {
 
         // Call the guarded function; if the policy holds, execution must trap/fail
         // and never reach `assert(0)`.
+        if let Some(code) = policy.expected_error() {
+            let error: soroban_env_common::Val =
+                soroban_env_common::Error::from_contract_error(code).into();
+            rb.seq(&[
+                I::I64Const(error.get_payload() as i64),
+                I::Call(rb.imp.expect_error?),
+                I::Drop,
+            ]);
+        }
         for arg in call_args {
             rb.emit(I::LocalGet(arg));
         }
@@ -369,6 +553,13 @@ impl BundleContext<'_> {
         for claim in claims {
             match &claim.kind {
                 ClaimKind::Predicate(t) | ClaimKind::Fits { expr: t, .. } => rb.capture_reads(t)?,
+                ClaimKind::Authorized { principal, .. } => rb.capture_reads(principal)?,
+                ClaimKind::AuthCount(_)
+                | ClaimKind::EventCount(_)
+                | ClaimKind::SingleEventTopics(_)
+                | ClaimKind::ExternalCallsZero
+                | ClaimKind::Upgrade(_)
+                | ClaimKind::TokenEvent { .. } => {}
                 ClaimKind::Store { keys, value, .. } => {
                     for k in keys {
                         rb.capture_reads(k)?;
@@ -409,7 +600,7 @@ impl BundleContext<'_> {
         }
 
         // 5. Call the contract entry point.
-        for arg in call_args {
+        for &arg in &call_args {
             rb.emit(I::LocalGet(arg));
         }
         let res = rb.local(ValType::I64);
@@ -461,6 +652,49 @@ impl BundleContext<'_> {
                             return None;
                         }
                         rb.assert_claim_i32();
+                    }
+                    ClaimKind::AuthCount(n) => rb.assert_count(rb.imp.auth_count, *n),
+                    ClaimKind::EventCount(n) => rb.assert_count(rb.imp.event_count, *n),
+                    ClaimKind::ExternalCallsZero => rb.assert_count(rb.imp.call_count, 0),
+                    ClaimKind::Authorized {
+                        index,
+                        principal,
+                        scoped,
+                    } => {
+                        rb.begin_checks();
+                        rb.assert_request(*index, principal, scoped.as_deref())?;
+                    }
+                    ClaimKind::SingleEventTopics(topics) => {
+                        let mut locals = vec![];
+                        for label in topics {
+                            let val = rb.local(ValType::I64);
+                            rb.emit_symbol(label.trim_matches('\''))?;
+                            rb.emit(I::LocalSet(val));
+                            locals.push(val);
+                        }
+                        rb.event_topics(&locals)?;
+                        rb.assert_i32();
+                    }
+                    ClaimKind::TokenEvent {
+                        start,
+                        amount_index,
+                        payload,
+                    } => {
+                        rb.token_event(method_name, &call_args, *start, *amount_index, *payload)?
+                    }
+                    ClaimKind::Upgrade(index) => {
+                        rb.seq(&[
+                            I::Call(rb.imp.upgrade_count),
+                            I::I64Const(1),
+                            I::I64Eq,
+                            I::I64Const(0),
+                            I::Call(rb.imp.upgrade_hash),
+                            I::LocalGet(*call_args.get(*index)?),
+                            I::Call(rb.imp.obj_cmp_fn),
+                            I::I64Eqz,
+                            I::I32And,
+                        ]);
+                        rb.assert_i32();
                     }
                     ClaimKind::Unchanged { .. } => {}
                     _ => return None,

@@ -18,7 +18,7 @@ the upstream Rust repositories or a Stellar account. Use `cargo test --locked
 | `upstream` | Native `.test.soro` cases, including local suites, plus exact executed names for the [Stellar and OpenZeppelin inventories](../conformance/README.md#native-soro-tests) |
 | `conformance` | Soro scenarios by default; paired optimized Rust WASM with the [comparison setup](../conformance/README.md) |
 | `correctness` | Arithmetic and branching by default. Opt in to signed authorization, [Blend](../examples/blend/), [AMM](../conformance/README.md#soroswap-and-aquarius) and [protocol](../conformance/README.md#reflector-and-soroban-governor) comparisons, plus [generated and differential checks](../correctness/README.md) |
-| `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0-soro.1 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
+| `certora` | Bundle validation by default; opt-in Certora Prover 8.22.0-soro.3 proofs (`--ignored`) covering locked contracts, policies, bitvector tag primitives and negative controls |
 
 The paired invocation tests live in `soro-conformance`. Run them with
 `-p soro-conformance --lib` and `--ignored` after building the
@@ -44,14 +44,16 @@ Start with `cargo test --locked --workspace`. Add the relevant rows below from t
 
 ## Check the local prover environment
 
-Use Java 21, Certora Prover 8.22.0-soro.1, Z3 4.13.4, cvc5 1.5.0 and rustfilt
+Use Java 21, Certora Prover 8.22.0-soro.3, Z3 4.13.4, cvc5 1.5.0 and rustfilt
 0.2.1. See the [CI workflow](../.github/workflows/ci.yml) for the pinned
 downloads and SHA-256 checks. Put the JAR in `certora-tools/` and the three
 native executables in `certora-tools/bin/` as in CI.
 
-Download the [Soro fork](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.1)
-with `gh release download 8.22.0-soro.1 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.1.jar -D certora-tools`.
-Soro enables `-Dcvt.soroban.wholeQuery=true`. `TokenMutations` also sets
+Download the [Soro fork](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.3)
+with `gh release download 8.22.0-soro.3 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.3.jar -D certora-tools`.
+Soro enables `-Dcvt.soroban.wholeQuery=true`. Full-width inductive bundles
+use `-Dcvt.soroban.scalarDefs=true` and one Z3 configuration with a
+150-second initial budget. The two token jobs also set
 `-Dcvt.soroban.smallWitness=true` to search for counterexamples on small
 ledgers alongside the unrestricted solver. Only the unrestricted query
 can prove a property.
@@ -70,7 +72,7 @@ proofs. Use the same shell for the checks in the table above.
 
 ```sh
 export PATH="$PWD/certora-tools/bin:${JAVA_HOME:?}/bin:${RUST_BIN:?}:/usr/bin:/bin"
-export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.1.jar"
+export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.3.jar"
 mkdir -p target
 export TMPDIR="$(mktemp -d "$PWD/target/prover.XXXXXXXX")"
 trap '[ "${SORO_KEEP_CERTORA:-}" = 1 ] || rm -rf "$TMPDIR"' EXIT
@@ -84,7 +86,7 @@ probe() {
         sha256sum "$path"
         "$path" --version
     done
-    echo "1cb37e94b3e04347b9bf3612a77b46b704c09366c99b3437c16d406355a47653  $SORO_CERTORA_JAR" | sha256sum -c
+    echo "2e1b48a010798d99f11dce939fec36764588e08b7ba31dadadbc4ee8de71cfe1  $SORO_CERTORA_JAR" | sha256sum -c
 }
 probe
 (cd "$(mktemp -d "$TMPDIR/check.XXXXXXXX")" && probe)
@@ -128,12 +130,14 @@ review the affected postconditions, invariant steps and witnesses against
 the source and lock before changing the expected inventory.
 
 The CI controls job runs `tests/proof_ci.py controls` after building the CLI.
-It checks the names of all five host failure tests and 28 ignored Certora
+It checks the names of all five host failure tests and 30 ignored Certora
 tests against `CONTROLS`. The proof summary requires both lists of passes.
 
 `python3 tests/verify_ci.py TokenMutations` runs a separate
 PausableToken bundle. The five balance assertions and the existing mint
-postcondition must fail, as must the impossible payment witness. Native
+postcondition must fail, as must the impossible payment witness. The
+`approve` and `burn` postconditions must catch reversed topics and a
+zeroed amount even though both methods still emit one event. Native
 `satisfy` witnesses normally report `SUCCESS`; deliberate `assert(false)`
 reachability checks normally report `FAIL`. CI checks the entire mutated
 verdict map separately from the unmodified contract's lock and proof totals.

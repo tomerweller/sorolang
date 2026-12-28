@@ -119,7 +119,8 @@ impl RuleBuilder<'_> {
 
     fn immediate_i128_param(&self, name: &str) -> Option<u32> {
         let (local, ty) = self.param_vals.get(name)?;
-        (*ty == Type::I128 && !self.call_results.contains(local)).then_some(*local)
+        (self.imp.bounded_i128 && *ty == Type::I128 && !self.call_results.contains(local))
+            .then_some(*local)
     }
 
     // Each immediate i128 has a signed 56-bit payload. With at most 128
@@ -289,9 +290,7 @@ impl RuleBuilder<'_> {
                     _ => None,
                 };
                 if let Some((has, val)) = snapshot {
-                    // is_auth on an absent address can trap and lose the
-                    // failing path. Join through a zero-initialized local:
-                    // Sunbeam 8.22 misreads an if result here.
+                    // An absent address must yield false without a trapping lookup.
                     let out = self.local(ValType::I32);
                     self.emit(I::LocalGet(has));
                     self.has_tag(val, Tag::AddressObject);
@@ -299,7 +298,7 @@ impl RuleBuilder<'_> {
                         I::I32And,
                         I::If(BlockType::Empty),
                         I::LocalGet(val),
-                        I::Call(self.imp.is_auth_fn),
+                        I::Call(self.imp.requested_fn),
                         I::I32WrapI64,
                         I::LocalSet(out),
                         I::End,
@@ -311,7 +310,7 @@ impl RuleBuilder<'_> {
                 if sort != ValSort::Address {
                     return None;
                 }
-                self.seq(&[I::Call(self.imp.is_auth_fn), I::I32WrapI64]);
+                self.seq(&[I::Call(self.imp.requested_fn), I::I32WrapI64]);
                 Some(ValSort::Bool)
             }
             Term::Unary(op, inner) => {
@@ -329,7 +328,7 @@ impl RuleBuilder<'_> {
                 }
             }
             Term::Binary(op, lhs, rhs) => {
-                if matches!(op, BinaryOp::Add | BinaryOp::Sub) {
+                if self.imp.bounded_i128 && matches!(op, BinaryOp::Add | BinaryOp::Sub) {
                     let mut sum = Vec::new();
                     let mut budget = 128;
                     if self.small_sum(term, &mut sum, &mut budget).is_some() {
@@ -526,6 +525,52 @@ impl RuleBuilder<'_> {
                 match ty {
                     Type::Bool => self.emit(I::I64ExtendI32U),
                     Type::Address => (),
+                    Type::I128 if !self.imp.bounded_i128 => {
+                        let words = self.pop_integer();
+                        self.load_integer(words);
+                        self.integer_fits(ty).ok_or(WIDE_ABI)?;
+                        self.record_check();
+                        let [lo, hi] = [0, 2].map(|i| {
+                            let part = self.local(ValType::I64);
+                            self.seq(&[
+                                I::LocalGet(words[i]),
+                                I::LocalGet(words[i + 1]),
+                                I::I64Const(32),
+                                I::I64Shl,
+                                I::I64Or,
+                                I::LocalSet(part),
+                            ]);
+                            part
+                        });
+                        // Canonical small encoding iff sign-extending bit 55
+                        // reconstructs both halves of the mathematical value.
+                        self.seq(&[
+                            I::LocalGet(lo),
+                            I::I64Const(8),
+                            I::I64Shl,
+                            I::I64Const(8),
+                            I::I64ShrS,
+                            I::LocalGet(lo),
+                            I::I64Eq,
+                            I::LocalGet(lo),
+                            I::I64Const(63),
+                            I::I64ShrS,
+                            I::LocalGet(hi),
+                            I::I64Eq,
+                            I::I32And,
+                            I::If(BlockType::Result(ValType::I64)),
+                            I::LocalGet(lo),
+                            I::I64Const(8),
+                            I::I64Shl,
+                            I::I64Const(Tag::I128Small as i64),
+                            I::I64Or,
+                            I::Else,
+                            I::LocalGet(hi),
+                            I::LocalGet(lo),
+                            I::Call(self.imp.i128_from_pieces),
+                            I::End,
+                        ]);
+                    }
                     _ => {
                         let (min, max, shift, tag) = match ty {
                             Type::U32 => (0, u32::MAX as i64, 32, Tag::U32Val),

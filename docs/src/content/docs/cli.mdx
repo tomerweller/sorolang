@@ -44,11 +44,11 @@ Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-di
 
 Use `soro --help verify` for profile budgets and verdicts. `soro --help model` lists [host model limits](/verification/host/). Neither help command invokes the prover.
 
-`soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0-soro.1 proofs](/verification/). Set `SORO_CERTORA_JAR` to the pinned JAR or place it at `target/certora-prover-8.22.0-soro.1.jar`. `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots.
+`soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0-soro.3 proofs](/verification/). Set `SORO_CERTORA_JAR` to the pinned JAR or place it at `target/certora-prover-8.22.0-soro.3.jar`. `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots.
 
 `--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
 
-`--bounded-i128` accepts the [proof bound of `[-2^48, 2^48]`](/verification/host/#domain-bounds-and-unmodeled-host-functions) for the entire bundle. Without it, even safety claims on other types appear as `partial` when the bundle uses this bound.
+Soro uses full-width `i128` inputs and snapshots by default. `--bounded-i128` selects the [smaller domain](/verification/host/#domain-bounds-and-unmodeled-host-functions) `[-2^48, 2^48]`. Locks record which domain was used.
 
 Pass each option once. Proof-only modes reject host
 options such as `--cases`, `--reference` and `--seed` (including `--seed 0`).
