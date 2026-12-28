@@ -268,7 +268,7 @@ fn quick_mode_observes_wide_increments_and_deduplicates_checks() {
 }
 
 #[test]
-fn inferred_invariants_use_every_successful_snapshot_without_claiming_universal_coverage() {
+fn inferred_invariants_count_valid_transitions_without_claiming_universal_coverage() {
     let src = r#"contract Example {
         instance total: i32 key "total"
         persistent n: u32
@@ -302,6 +302,65 @@ fn inferred_invariants_use_every_successful_snapshot_without_claiming_universal_
         assert_eq!(row["observations"], count, "{row}");
     }
     assert!(successes > 0);
+}
+
+#[test]
+fn inferred_invariants_require_a_valid_starting_state() {
+    let src = "contract Example {
+        persistent total: i32 key 'total'
+        pub fn bump() { write total = (read total ?? 0) + 1 }
+    }";
+    let p = Project::new("seeded-negative", src);
+    fs::write(
+        p.0.join("old.soro"),
+        "contract Old {
+            persistent total: i32 key 'total'
+            pub fn debit() { write total = -5 }
+            pub fn migrate(hash: Bytes32) { upgrade hash }
+        }",
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "seeded" {
+            init()
+            setup total = -5
+            bump()
+            assert inspect(total) == -4i32
+            setup total = 0i32
+            bump()
+            assert inspect(total) == 1i32
+        }
+        test "migrated" {
+            deploy(self, "old.soro")
+            debit()
+            migrate(wasm_hash("main.soro"))
+            bump()
+            assert inspect(total) == -4i32
+        }"#,
+    )
+    .unwrap();
+    let main = p.0.join("main.soro");
+    assert_eq!(soro::run_test_file(&main).unwrap(), 2);
+    let report = p.check(&["--cases", "1"], true);
+    let invariant = report["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["scope"] == "invariant")
+        .unwrap();
+    // A fresh deployment and bump in both the seeded test and exploration.
+    // Neither negative pre-state supplies an observation.
+    assert_eq!(report["coverage"]["bump"]["success"], 4);
+    assert_eq!(invariant["observations"], 4);
+
+    let explicit = src.replace("pub fn", "spec { invariant read total ?? 0 >= 0 } pub fn");
+    fs::write(&main, explicit).unwrap();
+    let err = soro::run_test_file(&main).unwrap_err();
+    assert!(
+        err.contains("violated invariant read_or(total, 0) >= 0"),
+        "{err}"
+    );
 }
 
 #[test]

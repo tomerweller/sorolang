@@ -5,74 +5,74 @@ use crate::guarantees::{ClaimFacet, ClaimKind, ClaimOrigin, Guarantees};
 use crate::spec::Term;
 use crate::syntax::{BinaryOp, StorageClass, StorageKey, UnaryOp};
 use num_bigint::BigInt;
+use std::sync::Arc;
 use trace::{Call, Storage};
 
-#[derive(Clone)]
-struct Check {
-    id: ClaimId,
-    kind: ClaimKind,
-}
-
-#[derive(Clone, Default)]
+#[derive(Default)]
 struct Group {
-    methods: BTreeMap<String, Vec<Check>>,
-    invariants: Vec<Check>,
+    methods: BTreeMap<String, Vec<ClaimId>>,
+    invariants: Vec<ClaimId>,
 }
 
 #[derive(Default)]
 pub(in crate::test_runner) struct Checks {
-    native: Group,
-    derived: Group,
+    native: Arc<Group>,
+    derived: Arc<Group>,
 }
 
 impl Checks {
     // Use the same deduplicated predicates and identities as the proof inventory.
     pub(in crate::test_runner) fn new(g: &Guarantees) -> Self {
-        let mut checks = Self::default();
+        let mut native = Group::default();
+        let mut derived = Group::default();
         for (method, group) in &g.methods {
             for claim in &group.claims {
                 let target = match claim.facet {
                     // A final authorization tree cannot establish ordering.
                     ClaimFacet::BeforeUpgrade => continue,
-                    ClaimFacet::Native => &mut checks.native,
-                    _ => &mut checks.derived,
+                    ClaimFacet::Native => &mut native,
+                    _ => &mut derived,
                 };
                 target
                     .methods
                     .entry(method.clone())
                     .or_default()
-                    .push(Check {
-                        id: claim.id(method),
-                        kind: claim.kind.clone(),
-                    });
+                    .push(claim.id(method));
             }
         }
         for inv in &g.invariants {
-            let Some(term) = inv.unquantified() else {
+            if !inv.binders.is_empty() {
                 continue;
-            };
+            }
             let target = if inv.origin == ClaimOrigin::Inferred {
-                &mut checks.derived
+                &mut derived
             } else {
-                &mut checks.native
+                &mut native
             };
-            target.invariants.push(Check {
-                id: inv.id(),
-                kind: ClaimKind::Predicate(term.clone()),
-            });
+            target.invariants.push(inv.id());
         }
-        checks
+        Self {
+            native: native.into(),
+            derived: derived.into(),
+        }
     }
 
-    fn applicable(&self, method: &str) -> impl Iterator<Item = &Check> {
-        self.derived
+    fn applicable(&self, method: &str) -> impl Iterator<Item = (&ClaimId, bool)> {
+        let derived = self
+            .derived
             .methods
             .get(method)
             .into_iter()
             .flatten()
-            .chain(&self.derived.invariants)
-            .chain(&self.native.invariants)
-            .chain(self.native.methods.get(method).into_iter().flatten())
+            .chain(&self.derived.invariants);
+        let native = self
+            .native
+            .invariants
+            .iter()
+            .chain(self.native.methods.get(method).into_iter().flatten());
+        derived
+            .map(|id| (id, true))
+            .chain(native.map(|id| (id, false)))
     }
 
     pub(super) fn native_only(&self) -> Self {
@@ -293,6 +293,7 @@ fn indexed_frames_check_every_other_key_on_insert_update_and_delete() {
 
 struct Frame<'a> {
     call: &'a Call,
+    state: &'a Storage,
     c: &'a crate::ir::Contract,
     method: Option<&'a crate::ir::Func>,
 }
@@ -307,8 +308,23 @@ fn record(fields: &[(&str, &ScVal)]) -> Result<ScVal> {
     Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
 }
 impl Frame<'_> {
-    fn test(&self, check: &ClaimKind) -> Result<Option<bool>> {
+    fn test(&self, id: &ClaimId, derived: bool) -> Result<Option<bool>> {
         let call = self.call;
+        if let Some(term) = id.unquantified() {
+            // Inference establishes preservation from a valid pre-state. A
+            // fixture or an older implementation may have seeded other values.
+            let prior = Frame {
+                state: &call.before,
+                ..*self
+            };
+            if derived && !prior.boolean(term)? {
+                return Ok(None);
+            }
+            return self.boolean(term).map(Some);
+        }
+        let check = id
+            .postcondition()
+            .ok_or("expected an observable condition")?;
         Ok(Some(match check {
             ClaimKind::AuthCount(_) | ClaimKind::ExternalCallsZero => {
                 return Ok(None);
@@ -502,7 +518,7 @@ impl Frame<'_> {
                 field,
             } => {
                 let key = symbol(field)?;
-                let state = if *old { &call.before } else { &call.storage };
+                let state = if *old { &call.before } else { self.state };
                 match read(state, &call.id, &self.c.storage[storage], vec![])? {
                     Some(ScVal::Map(Some(map))) => {
                         let entry = map
@@ -526,7 +542,7 @@ impl Frame<'_> {
                     .map(|(k, ty)| self.eval(k)?.wire(ty))
                     .collect::<Result<_>>()?;
                 match read(
-                    if *old { &call.before } else { &call.storage },
+                    if *old { &call.before } else { self.state },
                     &call.id,
                     s,
                     keys,
@@ -612,13 +628,13 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
         let method = program.schema.functions.iter().find(|m| m.name == *name);
         let frame = Frame {
             call,
+            state: &call.storage,
             c: &program.schema,
             method,
         };
-        for check in program.checks.applicable(name) {
-            let id = &check.id;
+        for (id, derived) in program.checks.applicable(name) {
             match frame
-                .test(&check.kind)
+                .test(id, derived)
                 .map_err(|error| format!("{name}: cannot evaluate {}: {error}", id.statement()))?
             {
                 Some(false) => {

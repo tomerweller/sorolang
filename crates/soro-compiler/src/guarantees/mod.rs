@@ -79,6 +79,26 @@ impl ClaimId {
     pub(crate) fn denial(method: &str, principal: &str) -> Self {
         Self::new(method, Obligation::Denial(principal.into()))
     }
+
+    /// Method condition that can be tested against an invocation.
+    pub fn postcondition(&self) -> Option<&ClaimKind> {
+        match self.obligation.as_ref() {
+            Obligation::Ensures {
+                kind,
+                before_upgrade: false,
+                ..
+            } => Some(kind),
+            _ => None,
+        }
+    }
+
+    /// Invariant observable without assigning arbitrary keys.
+    pub fn unquantified(&self) -> Option<&Term> {
+        match self.obligation.as_ref() {
+            Obligation::Invariant { term, binders } if binders.is_empty() => Some(term),
+            _ => None,
+        }
+    }
     /// The separate non-return part of a policy naming a specific error.
     pub fn non_return(&self) -> Option<Self> {
         match self.obligation.as_ref() {
@@ -226,11 +246,6 @@ impl Invariant {
                 binders: self.binders.clone(),
             },
         )
-    }
-
-    /// Predicate observable on a snapshot without assigning arbitrary keys.
-    pub fn unquantified(&self) -> Option<&Term> {
-        self.binders.is_empty().then_some(&self.term)
     }
 
     pub(crate) fn channel(&self) -> Channel {

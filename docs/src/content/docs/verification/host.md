@@ -46,8 +46,11 @@ specific invocation succeeds on Soroban, run it in a host test.
 
 Inspect `soro emit-certora` output or, after successful bundle generation, `assumptions` and `certora.skipped` in `report.json`. Quick mode generates no bundle.
 
-The host checks unquantified invariants after successful calls. Inferred
-invariants that the prover cannot model, such as a counter stored under a
+The host checks unquantified invariants after successful calls. An inferred
+invariant tests preservation: if the initial state already violates it, the
+call contributes no observation. This can happen after `setup` or an upgrade.
+Explicit and standard invariants still apply to the resulting state.
+Inferred invariants that the prover cannot model, such as a counter stored under a
 string key, appear under runtime requirements. A finite set of host calls
 cannot establish a `forall` invariant over all addresses, so those rows have
 zero host observations. An unsupported explicit invariant blocks proof.
