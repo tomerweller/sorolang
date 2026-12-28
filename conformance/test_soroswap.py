@@ -47,7 +47,7 @@ class SoroswapCosts(unittest.TestCase):
                     continue
                 name, ordinal, method = fields
                 child = dict(pair=roots[PAIR], prior=4095, instance=518400, code=518400) if key == CREATE else None
-                seen = observations()
+                seen = observations(tag == "CONSTRUCTOR")
                 if case == "soroswap_factory" and method == "create_pair":
                     for side in ("soro", "sdk"):
                         if child:
@@ -111,8 +111,8 @@ class SoroswapCosts(unittest.TestCase):
                 (dict(outcome=encoded(addr(8)), expected=encoded(addr(8))), "pair instance"),
                 (dict(before=dict(before, storage=after["storage"])), "pre-existing pair"),
                 (dict(after=dict(after, storage=before["storage"])), "pair instance"),
-                (dict(before=dict(before, code=[[pair, 4096]])), "pair code expiry"),
-                (dict(after=dict(after, code=[[pair, 518399]])), "pair code expiry"),
+                (dict(before=dict(before, code=[[None, 4095], [pair, 4096]])), "pair code expiry"),
+                (dict(after=dict(after, code=[[None, 4095], [pair, 518399]])), "pair code expiry"),
                 (dict(after=replaced_child("f" * 64, 518400)), "pair instance"),
                 (dict(after=replaced_child(pair, 518399)), "pair instance"),
             ]:

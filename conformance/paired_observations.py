@@ -89,7 +89,7 @@ class State:
     storage: list[Entry]
     code: list[tuple[str | None, int | None]]
 
-    def check(self, label, instance):
+    def check(self, label, instance, root_code):
         keys = set()
         for key, value, ttl in self.storage:
             require(key not in keys and ttl is not None and ttl < 2**32, f"invalid storage: {label}")
@@ -97,9 +97,12 @@ class State:
             xdr(key)
             data = xdr(value)
             if key == instance:
-                require(data.startswith(u32(19)), f"wrong instance: {label}")
+                # trace::snapshot masks the measured WASM hash, leaving the
+                # executable discriminant and instance storage intact.
+                require(data.startswith(u32(19) + bytes(36)), f"wrong measured WASM instance: {label}")
         require(instance is None or instance in keys, f"missing instance: {label}")
-        require(self.code and len({h for h, _ in self.code}) == len(self.code), f"invalid code: {label}")
+        code = dict(self.code)
+        require(root_code in code and len(code) == len(self.code), f"invalid root code: {label}")
         for code, ttl in self.code:
             if code is not None:
                 digest(code)
@@ -120,7 +123,7 @@ class Observation:
     after: State
     rollback: bool
 
-    def check(self, label, costs, limits, deployment=False):
+    def check(self, label, costs, limits, deployment=False, *, root_code=None, account=None):
         i = self.inputs
         digest(i.target)
         require(i.ledger < 2**32, f"invalid ledger: {label}")
@@ -130,8 +133,9 @@ class Observation:
         require(len(args) >= 12 and args.startswith(vec()[:8]), f"missing argument vector: {label}")
         for mock in i.mocks:
             xdr(mock)
-        require(i.auth_mode in ("enforcing", "recording") or deployment and i.auth_mode == "recording_root",
-                f"invalid auth mode: {label}")
+        create = deployment and i.target == TARGET
+        modes = ("recording", "recording_root") if create else ("enforcing", "recording")
+        require(i.auth_mode in modes, f"invalid auth mode: {label}")
         require(i.auth_mode == "enforcing" or not i.auth_entries, f"entries in recording mode: {label}")
         for entry in i.auth_entries:
             xdr(entry)
@@ -155,14 +159,19 @@ class Observation:
             digest(self.upgrade)
             require(all(self.upgrade in dict(state.code) for state in (self.before, self.after)),
                     f"missing upgrade code: {label}")
-        instance = instance_key(i.target)
-        self.before.check(label, None if deployment else instance)
-        self.after.check(label, instance if self.success else None)
+        instance = instance_key(account or i.target)
+        self.before.check(label, None if deployment else instance, root_code)
+        self.after.check(label, instance if self.success else None, root_code)
+        if deployment and self.success:
+            require(result == VOID, f"wrong deployment result: {label}")
+            if create:
+                require(all(k != instance for k, _, _ in self.before.storage), f"pre-existing deployment: {label}")
+                require(self.auth == deployment_auth(args), f"wrong deployment authorization: {label}")
         if not self.success:
             require(self.before == self.after and not self.events and self.upgrade is None,
                     f"failed rollback: {label}")
         elif self.before != self.after:
-            self.check_storage_costs(label, costs, instance, deployment)
+            self.check_storage_costs(label, costs, instance_key(i.target), deployment)
 
     def check_storage_costs(self, label, costs, instance, deployment):
         """Lower bounds only: the footprint can include unchanged and rolled-back writes."""
@@ -240,8 +249,12 @@ def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False, p
             require(child[0] < outer[0] and child[1] < outer[1]
                     and all(c <= p for c, p in zip(child[2:], outer[2:], strict=True)),
                     f"callback outside probe: {label}")
-    a.check(label, costs.soro, limits, deployment)
-    b.check(label, costs.sdk, limits, deployment)
+    # Graph normalization keys code by the Soro role on both sides. For
+    # callbacks the measured account is distinct from the outer probe.
+    root_code = pair.implementations[0] if label[0] == "deep_contract_auth" else None
+    account = CALLBACKS[pair.scenario][0] if probe else None
+    a.check(label, costs.soro, limits, deployment, root_code=root_code, account=account)
+    b.check(label, costs.sdk, limits, deployment, root_code=root_code, account=account)
     if upgrade:
         # check_chain paired only the first Bytes32 argument in this position.
         def rest(side, digest):
@@ -258,6 +271,7 @@ def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False, p
 
 # Deployed account, protected probe and authorized delegate in each reviewed test.
 ACCOUNT = "628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"
+PROBE_CODE = "28ef52d5db0041f3b77be8c5868fa80773d32bb446b460a5ed880bc312fa731b"
 CALLBACKS = {
     "modular_account::test::test": (ACCOUNT, 3, 1),
     "modular_account::test::test_empty_delegates_is_rejected": (ACCOUNT, 3, None),
@@ -293,6 +307,9 @@ def check_callback(deployment, callback):
     require(call.inputs == replace(init.inputs, target=addr(probe)[8:].hex(), args=encoded(args),
                                    auth_mode="enforcing", auth_entries=[encoded(entry)]),
             f"wrong protected inputs or credentials: {label}")
+    require(all(mock_instance(probe, PROBE_CODE, 4095) in state.storage
+                and (PROBE_CODE, 4095) in state.code for state in (call.before, call.after)),
+            f"wrong protected probe executable: {label}")
     auth = [(encoded(account[4:]), encoded(invocation))] if delegate == 1 else []
     result = VOID if delegate == 1 else u32(2) + u32(9) + u32(6)
     require(call.auth == auth and call.outcome == call.expected == encoded(result)
