@@ -8,7 +8,8 @@ import subprocess
 import tarfile
 import tomllib
 
-from scratch import fresh
+from scratch import build_dirs, fresh
+from upstream import artifact_stamp, cache_matches
 
 
 LOCKS = Path(__file__).parent / "locks"
@@ -44,17 +45,45 @@ def verify(wasm, expected, source="WASM"):
         raise SystemExit(f"{source}: {wasm}: digest {actual}, expected {expected}")
 
 
-def verify_inventory(source, outputs, expected):
+@contextmanager
+def pinned_outputs(source, outputs, expected, revision):
+    """Rebuild a whole profile on a miss. Only stamp a fully verified profile."""
     if len(outputs) != len(expected) or {case for case, _ in outputs} != expected.keys():
         raise SystemExit(f"{source}: wrong contract inventory")
+    stamps = [(wasm.with_suffix(".revision"), revision + f"{wasm.stem}\n{case}\n", wasm)
+              for case, wasm in outputs]
+    cached = all(cache_matches(path, key, [wasm]) for path, key, wasm in stamps)
+    yield not cached
     for case, wasm in outputs:
         verify(wasm, expected[case], source)
         print(f"{case}/{wasm.name}: SHA-256 {expected[case]}", flush=True)
+    if not cached:
+        for path, key, wasm in stamps:
+            path.write_text(artifact_stamp(key, [wasm]))
 
 
-def build_wasm(manifest, output, env=None):
+def cargo_home():
+    return Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
+
+
+def release_env(target=None, *, remap=(), flags=()):
+    """Use only the pinned release flags, including paths embedded in panic locations."""
+    env = os.environ.copy()
+    if "CARGO_HOME" in env:
+        env["CARGO_HOME"] = str(cargo_home())
+    for key in ("RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
+        env.pop(key, None)
+    if target is not None:
+        env.update(build_dirs(target))
+    if flags or remap:
+        paths = [f"--remap-path-prefix={src}={dest}" for src, dest in remap]
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join([*flags, *paths])
+    return env
+
+
+def build_wasm(manifest, output, target=None):
     subprocess.run(["stellar", "contract", "build", "--locked", "--manifest-path",
-                    manifest, "--out-dir", output, "-q"], env=env, check=True)
+                    manifest, "--out-dir", output, "-q"], env=release_env(target), check=True)
     package = tomllib.loads(manifest.read_text())["package"]["name"]
     wasm = output / (package.replace("-", "_") + ".wasm")
     subprocess.run(["wasm-tools", "validate", wasm], check=True)
@@ -75,12 +104,12 @@ def sdk_manifest(text):
     # Handle workspace declarations and Cargo's normalized crate manifests.
     return re.sub(
         r'(?m)^(soroban-sdk = (?:\{ version = )?|\[(?:workspace\.|dev-)?dependencies\.soroban-sdk\]\nversion = )'
-        r'"(?:=?26\.1\.0|20\.5\.0|28(?:\.0\.0)?)"', r'\1"=30.0.0"', text)
+        r'"(?:=?26\.1\.0|20\.5\.0|22\.0\.1|28(?:\.0\.0)?)"', r'\1"=30.0.0"', text)
 
 
 def cached_crate(name, version, checksum, *, tree=None):
     """Select pinned bytes across Cargo's registry indexes and mirrors."""
-    cache = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo") / "registry/cache"
+    cache = cargo_home() / "registry/cache"
     archive = f"{name}-{version}.crate"
 
     def find():

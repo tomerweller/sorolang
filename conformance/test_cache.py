@@ -5,7 +5,6 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
-from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -103,6 +102,29 @@ class VerifierCache(unittest.TestCase):
 
 
 class ReferenceCache(unittest.TestCase):
+    def test_locked_release_flags_and_paths_are_independent_of_shell_flags(self):
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / "target"
+            for home, expected in [("", Path.home() / ".cargo"), (tmp, Path(tmp))]:
+                with patch.dict(os.environ, CARGO_HOME=home, RUSTFLAGS="ambient",
+                                CARGO_BUILD_RUSTFLAGS="ambient", CARGO_ENCODED_RUSTFLAGS="ambient"):
+                    self.assertEqual(sdk30.cargo_home(), expected.resolve())
+                    env = sdk30.release_env(target, flags=["--cap-lints=warn"],
+                                            remap=[(sdk30.cargo_home(), "/cargo"), (tmp, "/project")])
+                    self.assertEqual(env["CARGO_HOME"], str(expected.resolve()))
+                    self.assertEqual(env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"), [
+                        "--cap-lints=warn", f"--remap-path-prefix={expected.resolve()}=/cargo",
+                        f"--remap-path-prefix={tmp}=/project"])
+                    self.assertEqual(env["CARGO_BUILD_BUILD_DIR"], str(target))
+                    self.assertEqual(env["CARGO_TARGET_DIR"], str(target))
+                    self.assertNotIn("RUSTFLAGS", env)
+                    self.assertNotIn("CARGO_BUILD_RUSTFLAGS", env)
+                    self.assertNotIn("CARGO_ENCODED_RUSTFLAGS", sdk30.release_env(target))
+
+    def test_sdk_rewrite_only_changes_the_math_helpers_sdk_dependency(self):
+        text = '[package]\nversion = "22.0.1"\n[dependencies.soroban-sdk]\nversion = "22.0.1"\n'
+        self.assertEqual(sdk30.sdk_manifest(text), text.rsplit('"22.0.1"', 1)[0] + '"=30.0.0"\n')
+
     def test_choose_the_verified_crate_across_registry_indexes(self):
         with TemporaryDirectory() as tmp, patch.dict(os.environ, CARGO_HOME=tmp):
             cache = Path(tmp) / "registry/cache"
@@ -195,7 +217,7 @@ class ReferenceCache(unittest.TestCase):
                 patch.object(amm, "ROOT", Path(tmp)), \
                 patch.object(amm, "ensure_source", return_value=Path(tmp)), \
                 patch.object(amm, "tool_stamp", return_value="current\n"), \
-                patch.object(amm.subprocess, "run", return_value=CompletedProcess([], 0)), \
+                patch.object(amm, "extract_archive"), \
                 patch.object(amm, "build_contracts") as rebuild, patch("builtins.print"):
             root = Path(tmp)
             lock = root / "Cargo.lock"
@@ -216,7 +238,7 @@ class ReferenceCache(unittest.TestCase):
                 wasm = root / "matched" / case / filename
                 wasm.parent.mkdir(parents=True, exist_ok=True)
                 wasm.write_bytes(data)
-                wasm.with_suffix(".revision").write_text(artifact_stamp(f"current\n{case}\n", [wasm]))
+                wasm.with_suffix(".revision").write_text(artifact_stamp(f"current\n{wasm.stem}\n{case}\n", [wasm]))
 
             for case in cases:
                 cache(case, case.encode())
@@ -231,10 +253,24 @@ class ReferenceCache(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "aquarius-sdk30"):
                     amm.build("aquarius")
                 cache(cases[0], ("sdk30-" + cases[0]).encode(), "reference.wasm")
+                rebuild.assert_not_called()
+                # A wrong build must not stamp even the correct prefix of the profile.
+                for case in cases:
+                    (root / "matched" / case / "reference.revision").unlink()
+                last = root / "matched" / cases[-1] / "reference.wasm"
+                correct = last.read_bytes()
+                last.write_bytes(b"wrong")
+                with self.assertRaisesRegex(SystemExit, "aquarius-sdk30"):
+                    amm.build("aquarius")
+                self.assertFalse(list(root.glob("matched/*/reference.revision")))
+                last.write_bytes(correct)
+                amm.build("aquarius")
+                amm.build("aquarius")
+                self.assertEqual(rebuild.call_count, 2)
                 lock.write_text(lock.read_text() + "# changed dependency graph\n")
                 with self.assertRaisesRegex(SystemExit, "Cargo.lock"):
                     amm.build("aquarius")
-            rebuild.assert_not_called()
+            self.assertEqual(rebuild.call_count, 2)
 
     def test_interrupted_suite_rebuild(self):
         with TemporaryDirectory() as tmp:

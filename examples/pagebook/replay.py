@@ -14,7 +14,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "conformance")]
-from adapters.sdk30 import require_test_host
+from adapters.sdk30 import release_env, require_test_host
 from benchmark import evidence_path
 from compare import RUST_SHA256, SDK30_SHA256
 from measurements import RESOURCE_FIELDS
@@ -66,8 +66,7 @@ def release(source, output, version, expected):
     require(package["version"] == version, f"expected SDK {version}")
     sdk = Path(package["manifest_path"]).parent
     original = f"/home/weller/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/soroban-sdk-{version}"
-    flags = f"--remap-path-prefix={sdk}={original}"
-    env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS=flags, **build_dirs(output))
+    env = release_env(output, remap=[(sdk, original)])
     if version == "30.0.0":
         # SDK 30 requires the CLI's spec processing. Keep Cargo's release
         # profile without adding a separate wasm-opt pass.

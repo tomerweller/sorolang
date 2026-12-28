@@ -1,11 +1,10 @@
 """Build the pinned upstream examples with the official optimizing CLI."""
-import os
 from pathlib import Path
 import shutil
 import sys
 
 from adapters import sdk30
-from scratch import build_dirs, scratch
+from scratch import scratch
 from upstream import (REFERENCE as ROOT, PINS, STELLAR_MODULES, artifact_stamp,
                       cache_matches, ensure_source, extract_archive, tool_stamp)
 
@@ -22,10 +21,9 @@ if not force and cache_matches(stamp_path, stamp, outputs):
     sys.exit(0)
 with scratch("build-stellar", ROOT) as tree:
     extract_archive("stellar", tree, source)
-    env = dict(os.environ, **build_dirs(tree / "target"))
     for case, output in zip(STELLAR_MODULES, outputs, strict=True):
         crate = tree / case
-        wasm = sdk30.build_wasm(crate / "Cargo.toml", tree / "wasm", env)
+        wasm = sdk30.build_wasm(crate / "Cargo.toml", tree / "wasm", tree / "target")
         shutil.copyfile(wasm, output)
         # Some contractimport! paths are relative to the original crate.
         if case in {"atomic_swap", "cross_contract/contract_a", "deployer/contract"}:

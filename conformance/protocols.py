@@ -1,6 +1,5 @@
 """Build protocol references, including all three upstream Votes profiles."""
 from contextlib import nullcontext
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,9 +8,8 @@ import tomllib
 
 from adapters import sdk30
 from paired_artifacts import REFLECTOR
-from scratch import build_dirs, scratch
-from upstream import (PINS, REFERENCE as REF, ROOT, artifact_stamp, cache_matches,
-                      ensure_source, extract_archive, tool_stamp)
+from scratch import scratch
+from upstream import PINS, REFERENCE as REF, ROOT, ensure_source, extract_archive, tool_stamp
 
 SUITES = ("reflector", "governor")
 ROWS = [line.split() for line in (ROOT / "conformance/protocol-tests.txt").read_text().splitlines()]
@@ -39,16 +37,12 @@ def governor_pins():
 def compile_contracts(suite, rows, tree, performance):
     target = tree / "target"
     release = target / "wasm32v1-none/release"
-    env = dict(os.environ, **build_dirs(target))
+    remap = []
     if suite == "governor" or performance:
-        # Rust panic locations embed dependency paths. Reproduce the original
-        # CI binaries even when Cargo's registry is under a different home.
-        home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
-        flags = env.get("CARGO_ENCODED_RUSTFLAGS", "\x1f".join(env.get("RUSTFLAGS", "").split()))
-        remap = f"--remap-path-prefix={home}=/home/runner/.cargo"
-        if performance:
-            remap += f"\x1f--remap-path-prefix={tree}=/workspace/{suite}"
-        env["CARGO_ENCODED_RUSTFLAGS"] = f"{flags}\x1f{remap}" if flags else remap
+        remap.append((sdk30.cargo_home(), "/home/runner/.cargo"))
+    if performance:
+        remap.append((tree, f"/workspace/{suite}"))
+    env = sdk30.release_env(target, remap=remap)
     stellar = ["stellar", "contract", "build", "--locked"]
     if suite == "reflector":
         subprocess.run(stellar, cwd=tree, env=env, check=True)
@@ -74,14 +68,10 @@ def compile_contracts(suite, rows, tree, performance):
         shutil.copyfile(wasm, out)
 
 
-def verify(suite, rows, performance):
+def pins(suite, performance):
     if performance:
-        pins = sdk30.pins(ROOT / f"conformance/{suite}-sdk30.txt")
-    elif suite == "governor":
-        pins = governor_pins()
-    else:
-        pins = REFLECTOR
-    sdk30.verify_inventory(suite, [(case, out) for case, _, out in rows], pins)
+        return sdk30.pins(ROOT / f"conformance/{suite}-sdk30.txt")
+    return governor_pins() if suite == "governor" else REFLECTOR
 
 
 def build(suite):
@@ -91,18 +81,14 @@ def build(suite):
         performance = name == "reference"
         rows = [(case, artifact, REF / "matched" / case / f"{name}.wasm")
                 for case, _, artifact in cases]
-        stamp = revision + name + "\n"
-        cached = all(cache_matches(out.with_suffix(".revision"), stamp + case + "\n", [out])
-                     for case, _, out in rows)
-        if not cached:
+        outputs = [(case, out) for case, _, out in rows]
+        with sdk30.pinned_outputs(suite, outputs, pins(suite, performance), revision) as rebuild:
+            if not rebuild:
+                continue
             with scratch(f"build-{suite}", REF) as tree:
                 extract_archive(suite, tree)
                 with sdk30.test_host(tree, suite) if performance else nullcontext():
                     compile_contracts(suite, rows, tree, performance)
-        verify(suite, rows, performance)
-        if not cached:
-            for case, _, out in rows:
-                out.with_suffix(".revision").write_text(artifact_stamp(stamp + case + "\n", [out]))
 
 
 if __name__ == "__main__":

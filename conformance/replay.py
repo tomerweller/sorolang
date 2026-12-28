@@ -365,12 +365,12 @@ def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
     else:
         # Separate workspaces can produce identically named WASMs or rlibs.
         # Isolate those release builds inside the disposable source tree.
-        env = None
+        target = None
         if package in packages or case == "examples/upgradeable/v1":
-            env = dict(os.environ, **build_dirs(tree / "isolated" / case))
+            target = tree / "isolated" / case
         packages.add(package)
         with sdk_graph(tree, case):
-            sdk30.build_wasm(manifest, reference.parent, env)
+            sdk30.build_wasm(manifest, reference.parent, target)
     if case in pins:
         sdk30.verify(reference, pins[case])
     if not cached:

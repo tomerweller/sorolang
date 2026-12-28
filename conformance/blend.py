@@ -1,7 +1,6 @@
 """Keep the Blend v2.0.0 releases and build the same contracts with SDK 30."""
 from hashlib import sha256
 from io import BytesIO
-import os
 from pathlib import Path
 import re
 import shutil
@@ -11,7 +10,7 @@ import tomllib
 from urllib.request import urlopen
 
 from adapters import sdk30
-from scratch import build_dirs, scratch
+from scratch import scratch
 from upstream import PINS, REFERENCE as out, extract_archive
 
 MODULES = {"factory": "pool-factory", "backstop": "backstop", "pool": "pool"}
@@ -90,7 +89,7 @@ def build(tree, pins):
     for module, name in MODULES.items():
         subprocess.run(["stellar", "contract", "build", "--locked", "--package", name,
                         "--optimize=false"], cwd=tree, check=True,
-                       env=dict(os.environ, **build_dirs(tree / "target")))
+                       env=sdk30.release_env(tree / "target"))
         raw = tree / "target/wasm32v1-none/release" / (name.replace("-", "_") + ".wasm")
         wasm = tree / f"blend_{module}.wasm"
         subprocess.run(["stellar", "contract", "optimize", "--wasm", raw, "--wasm-out", wasm],

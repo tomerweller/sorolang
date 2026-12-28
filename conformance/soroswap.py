@@ -1,6 +1,5 @@
 """Build every characterized Soroswap release inventory from locked sources."""
 from hashlib import sha256
-import os
 from pathlib import Path
 import re
 import shutil
@@ -9,7 +8,7 @@ import tarfile
 import tomllib
 
 from adapters import sdk30 as sdk
-from scratch import build_dirs, scratch
+from scratch import scratch
 from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
 PROFILES = ("legacy", "first", "second")
@@ -139,13 +138,11 @@ trait Token {
 
 
 def compile_contracts(source, target, rows, profile, sdk30=False):
-    env = {**os.environ, **build_dirs(target), "RUSTFLAGS": "--cap-lints=warn", "RUSTC_WRAPPER": str(WRAPPER),
+    env = {**sdk.release_env(target), "RUSTFLAGS": "--cap-lints=warn", "RUSTC_WRAPPER": str(WRAPPER),
            "SORO_SWAP_INVENTORY": profile}
-    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
     # Only SDK 22.0.3 embeds the Cargo registry path in this suite. Reproduce
     # the panic location in all three original library artifacts on CI too.
-    home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
-    remap = f"--remap-path-prefix={home}=/home/weller/.cargo"
+    remap = f"--remap-path-prefix={sdk.cargo_home()}=/home/weller/.cargo"
     library_env = {**env, "CARGO_ENCODED_RUSTFLAGS": f"--cap-lints=warn\x1f{remap}"}
     if sdk30:
         prepare_sdk30(source)
