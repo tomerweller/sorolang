@@ -89,12 +89,15 @@ class State:
     storage: list[Entry]
     code: list[tuple[str | None, int | None]]
 
-    def check(self, label, instance, root_code):
+    def check(self, label, instance, root_code, ledger):
         keys = set()
         for key, value, ttl in self.storage:
             require(key not in keys and ttl is not None and ttl < 2**32, f"invalid storage: {label}")
             keys.add(key)
-            xdr(key)
+            # trace::snapshot drops expired temporary data. Archived
+            # persistent entries remain visible until the host restores them.
+            if xdr(key)[-4:] == u32(0):
+                require(ttl >= ledger, f"expired temporary entry: {label}")
             data = xdr(value)
             if key == instance:
                 # trace::snapshot masks the measured WASM hash, leaving the
@@ -160,8 +163,8 @@ class Observation:
             require(all(self.upgrade in dict(state.code) for state in (self.before, self.after)),
                     f"missing upgrade code: {label}")
         instance = instance_key(account or i.target)
-        self.before.check(label, None if deployment else instance, root_code)
-        self.after.check(label, instance if self.success else None, root_code)
+        self.before.check(label, None if deployment else instance, root_code, i.ledger)
+        self.after.check(label, instance if self.success else None, root_code, i.ledger)
         if deployment and self.success:
             require(result == VOID, f"wrong deployment result: {label}")
             if create:
@@ -170,7 +173,7 @@ class Observation:
         if not self.success:
             require(self.before == self.after and not self.events and self.upgrade is None,
                     f"failed rollback: {label}")
-        elif self.before != self.after:
+        elif self.upgrade is not None or self.before != self.after:
             self.check_storage_costs(label, costs, instance_key(i.target), deployment)
 
     def check_storage_costs(self, label, costs, instance, deployment):
@@ -186,7 +189,12 @@ class Observation:
                 # Test::install preinstalls an empty custom-ID instance outside
                 # the meter. Only growth is certain; its initial TTL isn't recorded.
                 old, until = encoded(u32(19) + bytes(40)), ttl
-            if (value, ttl) == (old, until):
+            if key == instance and not deployment:
+                require(ttl >= until, f"shortened instance TTL: {label}")
+            # The snapshot masks the executable hash on both sides, even
+            # when switching implementations is the only committed change.
+            written = value != old or (key == instance and self.upgrade is not None)
+            if not written and ttl == until:
                 continue
             reads += key != instance
             raw = xdr(key)
@@ -194,7 +202,7 @@ class Observation:
             # to the ContractData ledger key and value.
             size = len(raw) + len(xdr(value)) + 12
             previous = len(raw) + len(xdr(old)) + 12 if old else 0
-            if value != old:  # A TTL extension alone needs only read access.
+            if written:  # A TTL extension alone needs only read access.
                 writes += 1
                 write_bytes += size
             # Charge growth for the remaining lifetime and the full new
@@ -215,6 +223,7 @@ class Observation:
         # cannot alias each other. Each code entry has at least 52 XDR bytes
         # before the WASM and any extra charges for module memory.
         code = dict(self.before.code)
+        require(all(ttl >= code.get(k, 0) for k, ttl in self.after.code), f"shortened code TTL: {label}")
         extensions = {k: ttl - max(ledger, code[k]) for k, ttl in self.after.code
                       if k in code and ttl > max(ledger, code[k])}
         root = extensions.pop(None, 0)

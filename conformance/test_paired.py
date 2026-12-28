@@ -16,7 +16,8 @@ from paired_fixtures import costs, linker as probe, observation, observations
 from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, PROBE_CODE, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
                                  SECOND_DEPOSIT_NONCE, STOCK, TRACES, UPGRADES, VOID, addr, call_auth, check_decision,
                                  delegate_instances, deployment_auth, deposit_effects, encoded, instance_key,
-                                 liquidity_effects, mock_instance, opaque, sc_i128, sc_u32, score, u32, vec, xdr)
+                                 liquidity_effects, mock_instance, opaque, recording_nonce, sc_i128, sc_u32, score,
+                                 u32, vec, xdr)
 
 
 # One ledger of rent on a 104-byte entry, no write.
@@ -342,6 +343,10 @@ class PairedEvidence(unittest.TestCase):
                 if i >= switch - 1:
                     if i == switch - 1:
                         obs["upgrade"] = new[0]
+                        # Replacing the executable rewrites the empty 104-byte instance.
+                        costs = row["costs"][side]
+                        costs[4], costs[6] = 1, 104
+                        costs[12] += 4152
                     for state in (obs["before"], obs["after"]):
                         state["code"].append([new[0], 4095])
         install = self.rows[switch]
@@ -358,6 +363,12 @@ class PairedEvidence(unittest.TestCase):
     def check_fixed_upgrade(self):
         install = next(r for r in self.rows[1:-1] if r["control"])
         fixed = install["control"]
+        for index in (4, 6):
+            invalid = install["costs"]["soro"].copy()
+            invalid[index] -= 1
+            with patch.dict(install["costs"], soro=invalid, sdk=invalid):
+                with self.assertRaisesRegex(ValueError, "unmetered storage writes"):
+                    self.read()
         for obj, change in [
             (install, dict(control=None)), (self.rows[1], dict(control=fixed)),
             (fixed, dict(implementation=install["implementations"][0])),
@@ -743,6 +754,22 @@ class PairedEvidence(unittest.TestCase):
             row.update(soro=failed, sdk=failed)
             self.read()
 
+    def test_matching_hosts_cannot_shorten_ttls_or_keep_expired_temporary_data(self):
+        obs = observation()
+        self.rows[2].update(soro=obs, sdk=obs)
+        obs["inputs"]["ledger"] = 10
+        for state in ("before", "after"):
+            obs[state]["storage"].append(list(recording_nonce(1, 123, 10)))
+        self.read()  # Live through ledger 10, inclusive.
+        with patch.dict(obs["inputs"], ledger=11), self.assertRaisesRegex(ValueError, "expired temporary"):
+            self.read()
+        for field, error in [("storage", "instance"), ("code", "code")]:
+            entry = obs["after"][field][0]
+            entry[-1] -= 1
+            with self.assertRaisesRegex(ValueError, f"shortened {error} TTL"):
+                self.read()
+            entry[-1] += 1
+
     def test_missing_measurements_and_false_provenance(self):
         for side in ("soro", "sdk"):
             for counter in (0, 1, 12):
@@ -782,7 +809,10 @@ class PairedEvidence(unittest.TestCase):
         self.assertIs(a.sdk.after, b.soro.before)
         self.assertIs(b.soro.before, b.sdk.after)
         self.assertEqual(b.sdk.after.code, [(None, 4095)])
-        init["sdk"]["after"] = dict(storage=[0], code=[[None, 4094]])
+        # Both deployments are individually possible; the new instance
+        # expires one ledger earlier on the SDK side.
+        init["sdk"]["after"] = deepcopy(init["soro"]["after"])
+        init["sdk"]["after"]["storage"][0][2] -= 1
         with self.assertRaisesRegex(ValueError, "different outcomes or effects"):
             self.read()
         init["sdk"]["after"] = 1

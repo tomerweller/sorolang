@@ -243,7 +243,10 @@ Each side must report positive memory, at least the CPU charge for one
 VM invocation and ledger reads for both instance and code. Restored
 entries count as disk reads. Zero is valid for unused resources such as rent.
 The reader also derives minimum event bytes, reads, writes and rent from
-committed effects. A deleted entry needs a write slot but no final bytes;
+committed effects. An upgrade rewrites the instance even when the normalized
+snapshots look identical. A method cannot shorten the instance or code
+lifetime, and temporary entries must be live at the invocation ledger.
+A deleted entry needs a write slot but no final bytes;
 a TTL extension alone can incur rent without a write. These lower bounds
 check consistency. Only a successful paired execution measures work that
 leaves no visible change, including reads and rolled-back writes.
