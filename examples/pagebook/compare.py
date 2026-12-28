@@ -3,14 +3,13 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
-from paired import cargo_executable, read_runs, report, require
+from paired import cargo_executable, meter_env, read_runs, report, require
 
 RUST_SHA256 = "06636e91fa4b50a8f38e7c0942acd1616102cf8a8888dd4f2d26f41771614e1b"
 SDK30_SHA256 = "bd85a513ee90bf74dea0f4d2744ec5de3cbf17ab3a10d2fc0c9ec75d4aaa3f0a"
@@ -100,7 +99,7 @@ def main():
         subprocess.run(
             [runner, "protocol_invocations", "--exact", "--ignored", "--nocapture"],
             cwd=work, check=True,
-            env={**os.environ, "SORO_METER_EVIDENCE": str(path)},
+            env=meter_env(path),
         )
         run = local_run(path, work, soro_sha256)
         rows = [c for c in run.calls if not c.deployment and c.case == "pagebook"]

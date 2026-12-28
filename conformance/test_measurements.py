@@ -13,6 +13,16 @@ from paired import records
 
 
 class JournalIsolation(unittest.TestCase):
+    def test_native_ignores_shell_selections(self):
+        flags = dict(SORO_METER_CASE="governor_", SORO_METER_LOCAL="local::test",
+                     SORO_STRICT_PARITY="1", SORO_METER_EVIDENCE="unrelated")
+        with TemporaryDirectory() as folder, patch("benchmark.ROOT", Path(folder)), \
+                patch.dict(os.environ, flags, GITHUB_OUTPUT=""), patch("benchmark.subprocess.run") as cargo:
+            path = native_journal()
+            env = cargo.call_args.kwargs["env"]
+            self.assertEqual({k: env[k] for k in flags if k in env}, {"SORO_METER_EVIDENCE": str(path)})
+            self.assertIn("--exact", cargo.call_args.args[0])
+
     def test_overlapping_commands_keep_their_own_evidence(self):
         for suite in ("stellar", "blend", "native"):
             with self.subTest(suite=suite), TemporaryDirectory() as folder:

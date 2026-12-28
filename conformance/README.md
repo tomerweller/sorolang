@@ -732,11 +732,11 @@ To reproduce the strict Governor check against
 python3 conformance/protocols.py governor
 SORO_METER_CASE=governor_ SORO_METER_EVIDENCE=target/governor.jsonl \
   cargo test --locked -p soro-conformance --lib protocol_invocations -- --ignored
-python3 conformance/governor.py target/governor.jsonl
+python3 conformance/paired.py governor target/governor.jsonl
 python3 conformance/protocol_replay.py governor
 ```
 
-The [call inventory](governor.py) checks seven deployments and 63 method
+The [call inventory](paired.py) checks seven deployments and 63 method
 calls, including rejected operations, a nested treasury transfer and a WASM
 upgrade. Five isolated `_` probes must fail with `WasmVm(UnexpectedSize)`
 without changing state. CI retains the journal as `governor-costs`.

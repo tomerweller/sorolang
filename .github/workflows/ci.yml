@@ -357,7 +357,7 @@ jobs:
           SORO_METER_EVIDENCE: target/governor.jsonl
         run: |
           cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture --test-threads=1
-          python3 conformance/governor.py target/governor.jsonl
+          python3 conformance/paired.py governor target/governor.jsonl
       - uses: *upload
         if: always() && hashFiles('target/governor.jsonl') != ''
         with:
@@ -372,11 +372,6 @@ jobs:
       - name: Check Stellar benchmarks, Blend releases and generated interfaces
         if: ${{ !cancelled() }}
         run: python3 conformance/metadata.py differential
-      - name: Prune test binaries before cache save
-        if: steps.cargo-cache.outputs.cache-hit != 'true'
-        run: |
-          find target/debug/deps target/release/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
-
       - name: Compare UltraKeccak with the pinned Nethermind release
         if: ${{ !cancelled() }}
         shell: bash
@@ -398,6 +393,10 @@ jobs:
           name: ultrahonk-costs
           path: target/ultrahonk/*.jsonl
           if-no-files-found: error
+      - name: Prune test binaries before cache save
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        run: |
+          find target/debug/deps target/release/deps -maxdepth 1 -type f -executable ! -name '*.so' -delete 2>/dev/null || true
       - &replay-budget
         id: budget
         env:

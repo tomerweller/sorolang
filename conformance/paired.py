@@ -4,6 +4,7 @@ from dataclasses import dataclass, fields, is_dataclass
 from functools import cache
 from itertools import zip_longest
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryFile
@@ -16,6 +17,14 @@ from paired_observations import (CALLBACKS, DEPOSIT, LIQUIDITY, LINKER_ERROR, UP
                                  check_callback, check_decision, check_pair, check_upgrade, digest, encoded,
                                  instance_key, require, u32, vec, xdr)
 from upstream import ROOT, SHA256, VOTES
+
+
+def meter_env(path):
+    """Run the entire inventory even when the parent shell selects a single case."""
+    env = dict(os.environ, SORO_METER_EVIDENCE=str(path))
+    for key in ("SORO_METER_CASE", "SORO_METER_LOCAL", "SORO_STRICT_PARITY"):
+        env.pop(key, None)
+    return env
 
 
 class Snapshots:
@@ -200,9 +209,28 @@ APPROVALS = {
     DEPOSIT: SHA256["privacy_pools_sdk30"],
     LIQUIDITY: SHA256["aquarius_calculator_sdk30"],
 }
+# Keep rejected calls and retries in the independent Governor inventory.
+GOVERNOR = {
+    ("governor_admin", "clawback removes delegated voting power"):
+        "@ initialize mint delegate set_admin clawback clawback get_votes",
+    ("governor_bonding", "bond, accrue emissions and withdraw"):
+        "@ initialize deposit set_emis claim claim withdraw total_supply",
+    ("governor_core", "council cancellation, snapshot expiry and upgrade"):
+        "@ initialize settings vote_token propose propose cancel cancel propose cancel "
+        "close execute propose vote close execute",
+    ("governor_core", "execute a nested authorized treasury transfer against live voting contracts"):
+        "@ initialize propose propose vote get_proposal_votes close execute execute",
+    ("governor_core", "replace council after quorum and timelock"):
+        "@ initialize propose close vote vote get_vote close execute execute council",
+    ("governor_subcall", "forward governor authority"): "@ initialize subcall call_subcall",
+    ("governor_token", "delegated transfer, allowance and historical votes"):
+        "@ initialize mint set_vote_sequence approve transfer_from allowance burn_from "
+        "burn_from delegate get_votes get_past_votes get_past_total_supply total_supply",
+}
 # A matching edit to the journal and paired-calls.txt must not drop an
 # approval's setup or recovery, a callback, or any post-upgrade operation.
 REQUIRED_TRACES = {
+    **GOVERNOR,
     DEPOSIT[:2]: "@ deposit deposit",
     LIQUIDITY[:2]: "@ init_admin set_pools_plane get_liquidity get_pools_plane",
     **{(STELLAR["modular-account"], name): "@ __check_auth" for name in CALLBACKS},
@@ -531,6 +559,9 @@ def read_runs(path, suites, selection, *, profiles=("reference",), strict=True, 
         required = [trace for trace in REQUIRED_TRACES if trace[0] == selection]
         require(expected == [("stellar", selection)] and scenarios == pinned == required,
                 f"incomplete Stellar scenario inventory: {selection}")
+    if selection == "governor_":
+        require(strict and len(expected) == 5 and set(scenarios) == GOVERNOR.keys(),
+                "incomplete Governor scenario inventory")
     rows = iter(enumerate(records(path, version=2)))
 
     def next_record():
@@ -616,7 +647,7 @@ SUPPLEMENTAL = {
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["reflector", "oz", *STELLAR, "deposits", "aquarius",
+    parser.add_argument("suite", choices=["reflector", "governor", "oz", *STELLAR, "deposits", "aquarius",
                                          "native", "supplemental"])
     parser.add_argument("path", type=Path)
     parser.add_argument("--details", action="store_true")
@@ -629,6 +660,9 @@ def main():
     if args.suite == "reflector":
         run, = read_runs(args.path, ("protocol",), "reflector")
         reflector(run)
+    elif args.suite == "governor":
+        run, = read_runs(args.path, ("protocol",), "governor_")
+        require(run.summary.constructors == 7 and run.summary.calls == 70, "missing Governor calls")
     elif args.suite == "oz":
         run, = read_runs(args.path, NATIVE, "examples/")
         verifier = [c for c in run.calls if c.case == "examples/confidential/verifier"]

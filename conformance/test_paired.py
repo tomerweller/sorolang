@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES, call_inventory,
+from paired import (APPROVALS, DEPOSIT, GOVERNOR, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES, call_inventory,
                     expected_calls, expected_inventory, read_runs)
 from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
 from paired_fixtures import costs, linker as probe, observation, observations
@@ -24,6 +24,18 @@ TTL_BUMP = [100000, 150000, 0, 2, 0, 0, 0, 0, 104, 1, 0, 0, 2614, 2544, 0, 212]
 
 
 class CallInventory(unittest.TestCase):
+    def test_governor_retries_cannot_be_dropped_from_the_call_inventory(self):
+        modules, traces = expected_inventory(("protocol",), "governor_", ROOT, True, None)
+        self.assertEqual(len(modules), 5)
+        self.assertEqual(set(traces), GOVERNOR.keys())
+        self.assertEqual(sum(len(list(expected_calls(t, True))) for t in traces), 70)
+        trace = "governor_admin", "clawback removes delegated voting power"
+        changed = call_inventory()[trace].copy()
+        changed.remove("clawback")
+        with patch("paired.call_inventory", return_value={trace: changed}), \
+                self.assertRaisesRegex(ValueError, "differs from required trace"):
+            list(expected_calls(trace, True))
+
     def test_strict_inventory_matches_source_scenarios(self):
         _, traces = expected_inventory((*NATIVE, "amm", "protocol"), "", ROOT, True, None)
         pinned = {(case, name) for case, name in call_inventory()

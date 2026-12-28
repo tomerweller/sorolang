@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 from measurements import RESOURCE_FIELDS
-from paired import Costs, decode, digest, records, require
+from paired import Costs, decode, digest, meter_env, records, require
 from sizes import Artifact
 from upstream import PINS, ROOT
 
@@ -42,12 +42,10 @@ def benchmark(suite, tests, *args, **env):
 
 def native_journal():
     path = journal_path("native", "native-costs.jsonl")
-    env = dict(os.environ, SORO_METER_EVIDENCE=str(path))
-    env.pop("SORO_METER_CASE", None)
     subprocess.run(
         ["cargo", "test", "--locked", "-p", "soro-conformance", "--lib", "paired_invocations", "--",
-         "--ignored", "--nocapture", "--test-threads=1"],
-        env=env, check=True)
+         "--exact", "--ignored", "--nocapture", "--test-threads=1"],
+        env=meter_env(path), check=True)
     return path
 
 
