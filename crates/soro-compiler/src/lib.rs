@@ -67,11 +67,11 @@ impl<'a> Source<'a> {
     }
     /// Compile this contract for protocol 30, excluding tests.
     pub fn compile(&self) -> std::result::Result<Vec<u8>, String> {
-        self.process(backend::emit)
+        self.process(|ir, _| backend::emit(ir))
     }
     /// Report effects after expanding imports and checking the contract.
     pub fn analyze(&self) -> std::result::Result<String, String> {
-        self.process(|ir| Ok(ir.report()))
+        self.process(|ir, _| Ok(ir.report()))
     }
     /// Review possible effects and authority flows without invoking a prover.
     pub fn audit(&self) -> std::result::Result<String, String> {
@@ -79,21 +79,32 @@ impl<'a> Source<'a> {
     }
     /// Return the human review and the location-independent static baseline.
     pub fn audit_with_baseline(&self) -> std::result::Result<(String, String), String> {
-        self.process_with_sources(|ir, sources| Ok(audit::report(ir, sources)))
+        self.process(|ir, sources| Ok(audit::report(ir, sources)))
     }
     /// Extract backend-independent contract guarantees (authored specs, profiles,
     /// module policies, and inferred straight-line summaries).
     pub fn guarantees(&self) -> std::result::Result<guarantees::Guarantees, String> {
-        self.process(|ir| Ok(guarantees::extract(ir)))
+        self.process(|ir, _| Ok(guarantees::extract(ir)))
     }
     /// Emit a Certora verification WASM bundle targeting the unmodified release module.
     pub fn emit_certora(&self) -> std::result::Result<certora::Bundle, String> {
-        self.process(|ir| {
+        self.emit_certora_with_guarantees()
+            .map(|(bundle, _)| bundle)
+    }
+    /// Emit a verification bundle and its guarantees from the same checked source
+    /// and imports. Use these together when rendering a proof baseline.
+    pub fn emit_certora_with_guarantees(
+        &self,
+    ) -> std::result::Result<(certora::Bundle, guarantees::Guarantees), String> {
+        self.process(|ir, _| {
             let release = backend::emit(ir)?;
-            certora::emit_bundle(ir, &release)
+            let guarantees = guarantees::extract(ir);
+            let bundle = certora::build_bundle(&ir.contract, &guarantees, &release)
+                .map_err(|msg| (0, msg))?;
+            Ok((bundle, guarantees))
         })
     }
-    fn process_with_sources<T>(
+    fn process<T>(
         &self,
         f: impl FnOnce(&ir::Typed, &diagnostic::SourceMap) -> Result<T>,
     ) -> std::result::Result<T, String> {
@@ -103,14 +114,6 @@ impl<'a> Source<'a> {
             .and_then(ir::check)
             .and_then(|ir| f(&ir, &sources))
             .map_err(|(at, msg)| sources.format(at, &msg))
-    }
-
-    #[doc(hidden)]
-    pub fn process<T>(
-        &self,
-        f: impl FnOnce(&ir::Typed) -> Result<T>,
-    ) -> std::result::Result<T, String> {
-        self.process_with_sources(|ir, _| f(ir))
     }
 }
 

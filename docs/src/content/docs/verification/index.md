@@ -7,7 +7,7 @@ description: Verify compiled Soro WebAssembly contracts with Certora Prover and 
 
 When `increment` succeeds, does it require permission for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) records both properties under the host model. Two related requirements need host tests: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
 
-Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, standard profiles and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
+Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, the Fungible profile and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
 ## 1. Choose the property
 
@@ -38,7 +38,7 @@ soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-For contracts whose symbolic inputs or stored state include `i128`, pass `--bounded-i128` to accept Certora's `[-2^48, 2^48]` domain; otherwise those claims remain `partial`. This includes `i128` rule parameters and fresh symbolic bindings, even when the contract's public methods and storage use other types.
+If the bundle uses Certora's [bounded `i128` domain](/verification/host/#domain-bounds-and-unmodeled-host-functions), all otherwise checked safety claims remain `partial` until you accept the `[-2^48, 2^48]` bound with `--bounded-i128`. Even an unused record or a fresh symbolic binding can trigger this classification.
 
 The second command prints the proof baseline. `guarantees Tallies` contains `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. The separate `requirements` block includes `ensures authorized(user) for invocation` and `on_failure rollback`. Permission for a principal does not establish the arguments of an authorization request. Replacing a lock checks no runtime behavior.
 
@@ -73,6 +73,8 @@ soro emit-certora examples/tallies/tallies.soro --out target/tallies.certora.was
 Every compiled method rule is paired with a reachability witness (`assert(0)` after a successful call) that must fail so vacuous rules cannot pass silently.
 
 ## Write explicit specifications
+
+Use a specification to require a particular ownership, pause or upgrade policy. For example, a method called `pause` can succeed twice. Add `ensures !old(paused())` to require a transition from the unpaused state on every successful call.
 
 Add a `spec { ... }` block directly inside any `.soro` contract to state invariants and method postconditions:
 
@@ -111,7 +113,7 @@ The named rules above run only with Certora. `soro test` and `--quick` do not ru
 
 Rule bindings infer their type from the expression or called method. Use `let next = x + 1` when the type is clear and `let next: u64 = x + 1` when a computed integer needs a specific representation. A type on a call binding must match the declared return type.
 
-When the ABI names a parameter `result`, the report prints that input as `args.result` to distinguish it from the return value. Bind it by position in source, for example `identity(x) { ensures result == x }`.
+The report reserves `result` for the return value. It prints a parameter with that name as `args.result` and a storage field as `storage.result`. Bind the parameter by position in source, for example `identity(x) { ensures result == x }`.
 
 `assert` checks every successful sequence. `satisfy` asks for one example. `assume` applies only within its rule, and contradictory assumptions fail the reachability check. Use `rejects` instead of a final assertion to require that the last call cannot return. These are calls in one symbolic module, with shared storage, under the [host assumptions](/verification/host/).
 
@@ -119,4 +121,10 @@ To choose the next call from an earlier result, end the rule with `if … { … 
 
 ## A larger example: pausable tokens
 
-`examples/openzeppelin/fungible_pausable/fungible_pausable.soro` composes `OzFungible` with pause and mint policies. `soro verify` checks non-return for all nine pause policies, supported method specifications, and reachability on the compiled WASM. The identity of `EnforcedPause` remains unmodeled. `total_supply() >= 0` is partial: minting can move supply outside the range assumed for the next proof step. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.
+`PausableToken` composes `OzFungible` with pause and mint policies. Exporting the `SEP41` group with a constructor, a compatible transfer method and an observable `total_supply()` getter activates the Fungible profile. The contract states its pause and unpause transitions explicitly. To reproduce its checked-in lock, use the same `i128` bounds as CI:
+
+```sh
+soro verify examples/openzeppelin/fungible_pausable/fungible_pausable.soro --bounded-i128
+```
+
+This checks non-return for all nine pause policies, supported method specifications, and reachability on the compiled WASM. The identity of `EnforcedPause` remains unmodeled. `total_supply() >= 0` is partial: minting can move supply outside the range assumed for the next proof step. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.

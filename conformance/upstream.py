@@ -1,4 +1,5 @@
 """Shared source pins, checkout checks and source measurements."""
+from functools import cache
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -8,10 +9,32 @@ import os
 import tarfile
 import tempfile
 
-from scratch import fresh
+import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = ROOT / "target/reference"
+
+
+@cache
+def cargo_executable(*args):
+    """Build once per process. Ask Cargo for the path, including custom target directories."""
+    output = subprocess.check_output(
+        ["cargo", *args, "--locked", "-j2", "--quiet", "--message-format=json-render-diagnostics"],
+        cwd=ROOT, text=True)
+    path, = [m["executable"] for m in map(json.loads, output.splitlines()) if m.get("executable")]
+    return Path(path)
+
+
+def soro_cli():
+    return cargo_executable("build", "--bin", "soro")
+
+
+def compile_module(source, output=None):
+    if output is None:
+        output = source.with_suffix(".wasm")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([soro_cli(), "build", source, "--out", output], check=True, stdout=subprocess.DEVNULL)
+    return output
 
 
 def exports(path):
@@ -25,6 +48,9 @@ cross_contract/contract_b atomic_swap token timelock atomic_multiswap liquidity_
 deployer/contract deployer/deployer upgradeable_contract/old_contract
 upgradeable_contract/new_contract account""".split()
 REPOS = ("stellar", "oz")
+VOTES = "packages/governance/votes"
+
+
 def _unique(pairs):
     result = {}
     for k, v in pairs:
@@ -76,25 +102,27 @@ def ensure_source(key, source=None):
     return source_tree(key, source)
 
 
-def extract_archive(key, tree):
+def extract_archive(key, tree, source=None):
     """Only export tracked files at the pin; callers can safely patch the copy."""
-    source = ensure_source(key)
+    source = ensure_source(key, source)
     with tempfile.TemporaryFile() as archive:
         subprocess.run(["git", "archive", PINS[key][1]], cwd=source, stdout=archive, check=True)
         archive.seek(0)
         with tarfile.open(fileobj=archive) as tar:
-            tar.extractall(tree, filter=fresh)
+            tar.extractall(tree, filter=scratch.fresh)
 
 
-def tool_stamp(*parts):
+def tool_stamp(builder, *parts, inputs=()):
+    """A restored cache must match the local build scripts as well as the tools and pins."""
     rustc = subprocess.check_output(["rustc", "--version"], cwd=ROOT, text=True).strip()
     stellar = subprocess.check_output(["stellar", "--version"], cwd=ROOT, text=True).strip()
-    return "\n".join([rustc, stellar, *map(str, parts)]) + "\n"
+    header = "\n".join([rustc, stellar, *map(str, parts)]) + "\n"
+    return artifact_stamp(header, [Path(builder), Path(__file__), Path(scratch.__file__), *inputs])
 
 
-def artifact_stamp(inputs, outputs):
-    """Bind each expected output to its bytes, including the order of cases."""
-    return inputs + "".join(sha256(path.read_bytes()).hexdigest() + "\n" for path in outputs)
+def artifact_stamp(stamp, files):
+    """Bind each expected file to its bytes, in order."""
+    return stamp + "".join(sha256(path.read_bytes()).hexdigest() + "\n" for path in files)
 
 
 def cache_matches(stamp, inputs, outputs):

@@ -1,43 +1,33 @@
 """Build the pinned upstream examples with the official optimizing CLI."""
-import os
 from pathlib import Path
 import shutil
-import subprocess
 import sys
-import tomllib
 
-from scratch import build_dirs
+from adapters import sdk30
+from scratch import scratch
 from upstream import (REFERENCE as ROOT, PINS, STELLAR_MODULES, artifact_stamp,
-                      cache_matches, ensure_source, tool_stamp)
+                      cache_matches, ensure_source, extract_archive, tool_stamp)
 
 force = "--force" in sys.argv[1:]
 args = [a for a in sys.argv[1:] if a != "--force"]
-SRC = ensure_source("stellar", Path(args[0]).resolve() if args else None)
-
-
-def run(*args):
-    subprocess.run(args, check=True)
-
+source = Path(args[0]) if args else None
 
 ROOT.mkdir(parents=True, exist_ok=True)
 stamp_path = ROOT / ".stellar-build-stamp"
-stamp = tool_stamp(PINS["stellar"][1], *STELLAR_MODULES)
+stamp = tool_stamp(__file__, PINS["stellar"][1], *STELLAR_MODULES, inputs=[Path(sdk30.__file__)])
 outputs = [ROOT / (case.split("/")[-1] + ".wasm") for case in STELLAR_MODULES]
 if not force and cache_matches(stamp_path, stamp, outputs):
+    ensure_source("stellar", source)
     sys.exit(0)
-os.environ.update(build_dirs(ROOT / "build"))
-for case in STELLAR_MODULES:
-    manifest = SRC / case / "Cargo.toml"
-    package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
-    run("stellar", "contract", "build", "--locked", "--manifest-path", manifest, "--out-dir", ROOT, "-q")
-    wasm = ROOT / (package + ".wasm")
-    run("wasm-tools", "validate", wasm)
-    output = ROOT / (Path(case).name + ".wasm")
-    if wasm != output:
+with scratch("build-stellar", ROOT) as tree:
+    extract_archive("stellar", tree, source)
+    for case, output in zip(STELLAR_MODULES, outputs, strict=True):
+        crate = tree / case
+        wasm = sdk30.build_wasm(crate / "Cargo.toml", tree / "wasm", tree / "target")
         shutil.copyfile(wasm, output)
-    # Some contractimport! paths are relative to the original crate.
-    if case in {"atomic_swap", "cross_contract/contract_a", "deployer/contract"}:
-        dest = manifest.parent / "target/wasm32v1-none/release"
-        dest.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(wasm, dest / wasm.name)
+        # Some contractimport! paths are relative to the original crate.
+        if case in {"atomic_swap", "cross_contract/contract_a", "deployer/contract"}:
+            dest = crate / "target/wasm32v1-none/release"
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(wasm, dest / wasm.name)
 stamp_path.write_text(artifact_stamp(stamp, outputs))

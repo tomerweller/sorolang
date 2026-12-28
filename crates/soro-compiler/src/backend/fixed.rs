@@ -5,46 +5,31 @@ impl Lower<'_> {
     pub(super) fn fixed(&mut self) {
         let x = self.slot();
         let y = self.slot();
+        let d = self.slot();
         let q = self.slot();
-        self.push(I::Block(BlockType::Empty));
-        // Only small tagged i128s have a signed 56-bit immediate body.
-        for i in 0..3 {
-            self.seq([
-                I::LocalGet(i),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(11),
-                I::I64Ne,
-                I::BrIf(0),
-            ]);
-        }
-        for (i, slot) in [(0, x), (1, y)] {
+        // Each checked i128 has tag 11 (immediate) or 69 (object). Test the
+        // object bit and sign bit of all three operands at once.
+        self.seq([
+            I::LocalGet(0),
+            I::LocalGet(1),
+            I::I64Or,
+            I::LocalGet(2),
+            I::I64Or,
+            I::I64Const(i64::MIN | 64),
+            I::I64And,
+            I::I64Eqz,
+            I::If(BlockType::Empty),
+        ]);
+        for (i, slot) in [(0, x), (1, y), (2, d)] {
             self.seq([
                 I::LocalGet(i),
                 I::I64Const(8),
-                I::I64ShrS,
+                I::I64ShrU,
                 I::LocalSet(slot),
             ]);
         }
-        let d = self.slot();
-        // Only the original shared fast path used a WASM divide by zero.
-        // Smaller contracts must take the Object/ArithDomain path instead.
-        if self.arithmetic.products < 12 {
-            self.seq([I::LocalGet(2), I::I64Const(11), I::I64Eq, I::BrIf(0)]);
-        }
-        self.seq([
-            I::LocalGet(2),
-            I::I64Const(8),
-            I::I64ShrS,
-            I::LocalTee(d),
-            I::LocalGet(x),
-            I::I64Or,
-            I::LocalGet(y),
-            I::I64Or,
-            I::I64Const(0),
-            I::I64LtS,
-            I::BrIf(0),
-        ]);
+        // Send zero divisors to the same host error as full-width division.
+        self.seq([I::LocalGet(d), I::I64Eqz, I::BrIf(0)]);
         self.product(x, y, d, q);
         // Both results are unsigned. Only 55 magnitude bits fit in a
         // nonnegative immediate; larger values need the full product.
@@ -88,15 +73,15 @@ impl Lower<'_> {
             I::I64Mul,
             I::LocalSet(part),
             I::LocalGet(3),
-            I::I64Eqz,
+            I::I32WrapI64,
             I::If(BlockType::Result(I64)),
             I::LocalGet(part),
             I::LocalGet(d),
-            I::I64DivU,
+            I::I64RemU,
             I::Else,
             I::LocalGet(part),
             I::LocalGet(d),
-            I::I64RemU,
+            I::I64DivU,
             I::End,
             I::LocalSet(q),
             I::Else,

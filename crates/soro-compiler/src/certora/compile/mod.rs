@@ -9,17 +9,16 @@ pub(super) use builder::RuleBuilder;
 
 use super::{
     Bundle, HarnessRule, Rule, RuleKind, SkippedClaim,
-    support::{WIDE_ABI, method_support, scenario_support, term_support},
     wasm::{Linker, assemble, parse_module, verify_rule_memory_isolation},
 };
 use crate::{
-    Result,
-    guarantees::{self, ClaimId, ClaimOrigin, Guarantees},
-    ir::{Contract, Type, Typed},
+    guarantees::{Channel, ClaimId, ClaimOrigin, Guarantees},
+    ir::{Contract, Expr, Kind, Type},
     spec::Term,
     syntax::RuleStep,
 };
 use sha2::{Digest, Sha256};
+use soroban_env_common::Tag;
 use std::collections::{BTreeMap, BTreeSet};
 use terms::collect_reads;
 use wasm_encoder::{Instruction as I, ValType};
@@ -37,8 +36,8 @@ struct Imports {
     obj_cmp_fn: u32,
     vec_from_mem_fn: u32,
     sym_from_mem_fn: u32,
-    u64_to_val_fn: u32,
-    i64_to_val_fn: u32,
+    obj_to_u64_fn: u32,
+    obj_to_i64_fn: u32,
     i128_lo64_fn: u32,
     i128_hi64_fn: u32,
 }
@@ -62,30 +61,42 @@ pub(super) fn val_sort(ty: &Type) -> Option<ValSort> {
         Type::I64 => Some(ValSort::I64),
         Type::I128 => Some(ValSort::I128),
         Type::Bool => Some(ValSort::Bool),
-        Type::Address | Type::MuxedAddress => Some(ValSort::Address),
+        Type::Address => Some(ValSort::Address),
         _ => None,
     }
 }
 
-pub(super) fn param_wasm_type(ty: &Type) -> Option<ValType> {
+const U64_TAGS: [Tag; 2] = [Tag::U64Small, Tag::U64Object];
+const I64_TAGS: [Tag; 2] = [Tag::I64Small, Tag::I64Object];
+const I128_TAGS: [Tag; 2] = [Tag::I128Small, Tag::I128Object];
+
+// Types passed through the harness as Soroban Vals. Some, like Symbol,
+// can be forwarded without being decoded as specification operands.
+fn input_tags(ty: &Type) -> &'static [Tag] {
+    match ty {
+        Type::U64 => &U64_TAGS,
+        Type::I64 => &I64_TAGS,
+        Type::I128 => &I128_TAGS,
+        Type::Address => &[Tag::AddressObject],
+        Type::MuxedAddress => &[Tag::AddressObject, Tag::MuxedAddressObject],
+        Type::Bytes | Type::Fixed(32) => &[Tag::BytesObject],
+        Type::String => &[Tag::StringObject],
+        Type::Symbol => &[Tag::SymbolSmall, Tag::SymbolObject],
+        _ => &[],
+    }
+}
+
+fn param_wasm_type(ty: &Type) -> Option<ValType> {
     match ty {
         Type::U32 | Type::I32 | Type::Bool => Some(ValType::I32),
-        Type::U64
-        | Type::I64
-        | Type::I128
-        | Type::Address
-        | Type::MuxedAddress
-        | Type::Bytes
-        | Type::Fixed(32)
-        | Type::String
-        | Type::Symbol => Some(ValType::I64),
+        _ if !input_tags(ty).is_empty() => Some(ValType::I64),
         _ => None,
     }
 }
 
 // These symbolic bindings are allocated by Sunbeam instead of being passed
 // as raw WASM parameters. Keep the import order stable.
-pub(super) fn symbolic_object_imports() -> [(Type, &'static str); 2] {
+fn symbolic_object_imports() -> [(Type, &'static str); 2] {
     [
         (Type::Fixed(32), "CVT_nondet_bytes_n_32"),
         (Type::map(Type::Val, Type::Val), "CVT_nondet_map"),
@@ -99,16 +110,8 @@ fn is_int_sort(s: ValSort) -> bool {
     )
 }
 
-fn read_cache_key(
-    name: &str,
-    keys: &[Term],
-    default: Option<&Term>,
-) -> (String, Vec<String>, Option<String>) {
-    (
-        name.into(),
-        keys.iter().map(|k| format!("{k:?}")).collect(),
-        default.map(|d| format!("{d:?}")),
-    )
+fn read_cache_key(name: &str, keys: &[Term], default: Option<&Term>) -> builder::ReadKey {
+    (name.into(), keys.to_vec(), default.cloned())
 }
 
 fn sanitize_id(name: &str) -> String {
@@ -142,13 +145,6 @@ impl<'a> BundleContext<'a> {
     }
 }
 
-/// Emit a Certora verification WASM bundle from typed IR and its unmodified
-/// release WASM.
-pub(crate) fn emit_bundle(ir: &Typed, release_wasm: &[u8]) -> Result<Bundle> {
-    let guarantees = guarantees::extract(ir);
-    build_bundle(&ir.contract, &guarantees, release_wasm).map_err(|msg| (0, msg))
-}
-
 /// Build a Certora verification WASM bundle from checked IR, extracted
 /// guarantees, and the unmodified release WASM.
 #[doc(hidden)]
@@ -158,11 +154,10 @@ pub fn build_bundle(
     release_wasm: &[u8],
 ) -> std::result::Result<Bundle, String> {
     let parsed = parse_module(release_wasm)?;
-    // Report consumers key evidence by method and statement. Identical typed
-    // claims have already been merged; do not share credit across other rows.
+    let inventory = guarantees.report_claims();
     let mut identities = BTreeSet::new();
-    for row in guarantees.report_claims() {
-        if !identities.insert((row.id.method.clone(), row.id.statement())) {
+    for row in &inventory {
+        if !identities.insert(&row.id) {
             return Err(format!(
                 "verification incomplete: ambiguous obligation [{}] {}",
                 row.id.method,
@@ -203,8 +198,8 @@ pub fn build_bundle(
         obj_cmp_fn: linker.host("obj_cmp")?,
         vec_from_mem_fn: linker.host("vec_new_from_linear_memory")?,
         sym_from_mem_fn: linker.host("symbol_new_from_linear_memory")?,
-        u64_to_val_fn: linker.host("obj_to_u64")?,
-        i64_to_val_fn: linker.host("obj_to_i64")?,
+        obj_to_u64_fn: linker.host("obj_to_u64")?,
+        obj_to_i64_fn: linker.host("obj_to_i64")?,
         i128_lo64_fn: linker.host("obj_to_i128_lo64")?,
         i128_hi64_fn: linker.host("obj_to_i128_hi64")?,
     };
@@ -237,12 +232,10 @@ pub fn build_bundle(
     // Named scenarios have independent assumptions. Never apply them to an
     // inferred method rule, a policy or an invariant.
     for (name, scenario) in &guarantees.rules {
-        scenario_support(c, scenario)
-            .map_err(|why| format!("verification incomplete: rule {name}: {why}"))?;
         for witness in [false, true] {
-            let (params, body, mem) = ctx.build_scenario(scenario, witness).ok_or_else(|| {
-                format!("verification incomplete: unsupported expression or ABI in rule {name}. {WIDE_ABI}")
-            })?;
+            let (params, body, mem) = ctx
+                .build_scenario(scenario, witness)
+                .map_err(|why| format!("verification incomplete: rule {name}: {why}"))?;
             needs_memory |= mem;
             let prefix = if witness { "witness" } else { "rule" };
             let export = format!("__certora_{prefix}_{}", sanitize_id(name));
@@ -287,36 +280,22 @@ pub fn build_bundle(
 
     // 2. Method postcondition rules + reachability witnesses.
     for (method_name, method) in &guarantees.methods {
-        let mut supported = vec![];
-        for claim in &method.claims {
-            if method.channel(claim) != crate::guarantees::Channel::Formal {
-                continue;
-            }
-            let support = method_support(c, &method.params, &method.output, claim);
-            match support {
-                Ok(()) => supported.push(claim.clone()),
-                Err(reason) if claim.origin == ClaimOrigin::Explicit => {
-                    return Err(format!("spec {method_name}: {reason}"));
-                }
-                Err(reason) => skipped.push(SkippedClaim {
-                    id: ClaimId::ensures(method_name, &claim.text),
-                    reason: reason.into(),
-                    required: false,
-                }),
-            }
+        let supported: Vec<_> = method
+            .claims
+            .iter()
+            .filter(|c| c.channel() == Channel::Formal)
+            .collect();
+        // Unsupported authored postconditions must fail the proof request.
+        // Unsupported generated ones are already classified as runtime checks.
+        if let Some(reason) = supported.iter().find_map(|c| c.unsupported) {
+            return Err(format!("spec {method_name}: {reason}"));
         }
         if supported.is_empty() {
-            if !method
-                .claims
-                .iter()
-                .any(|c| method.channel(c) == crate::guarantees::Channel::Formal)
-            {
-                skipped.push(SkippedClaim {
-                    id: ClaimId::uncovered(method_name),
-                    reason: "no method postcondition or successful-return witness".into(),
-                    required: false,
-                });
-            }
+            skipped.push(SkippedClaim {
+                id: ClaimId::uncovered(method_name),
+                reason: "no method postcondition or successful-return witness".into(),
+                required: false,
+            });
             continue;
         }
         if let Some((rule, params, func, mem)) =
@@ -338,7 +317,7 @@ pub fn build_bundle(
         } else {
             for claim in supported {
                 skipped.push(SkippedClaim {
-                    id: ClaimId::ensures(method_name, &claim.text),
+                    id: claim.id(method_name),
                     reason: "method expression or ABI not supported in Certora rule".into(),
                     required: claim.origin == ClaimOrigin::Explicit,
                 });
@@ -349,9 +328,12 @@ pub fn build_bundle(
     // 3. Invariant rules: base/initialization, pre-state non-vacuity witness,
     // and inductive preservation across EVERY public non-constructor entry point.
     for (inv_idx, inv) in guarantees.invariants.iter().enumerate() {
+        if inv.channel() != Channel::Formal {
+            continue;
+        }
         let required = inv.origin != ClaimOrigin::Inferred;
-        let inv_claim = ClaimId::invariant(&inv.display);
-        if let Err(reason) = term_support(c, &inv.term) {
+        let inv_claim = inv.id();
+        if let Some(reason) = inv.unsupported {
             if inv.origin == ClaimOrigin::Explicit {
                 return Err(format!("invariant: {reason}"));
             }
@@ -455,25 +437,27 @@ pub fn build_bundle(
     }
 
     let wasm = assemble(linker, rule_bodies, ctx.rule_data, needs_memory)?;
-    let mut hasher = Sha256::new();
-    hasher.update(release_wasm);
-    let release_sha256 = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let release_sha256 = hex::encode(Sha256::digest(release_wasm));
 
+    fn compares_64(e: &Expr) -> bool {
+        matches!(e.kind, Kind::Compare(_)) && matches!(e.args[0].ty, Type::I64 | Type::U64)
+            || e.args.iter().any(compares_64)
+    }
     Ok(Bundle {
-        requirements: guarantees
-            .report_claims()
+        requirements: inventory
             .into_iter()
-            .filter(|r| r.channel != crate::guarantees::Channel::Formal)
+            .filter(|r| r.channel != Channel::Formal)
             .collect(),
         wasm,
         release_sha256,
         rules,
         skipped,
         bounded_i128: uses_bounded_i128(c, guarantees),
+        compares_64: c
+            .functions
+            .iter()
+            .flat_map(|f| f.expressions())
+            .any(compares_64),
     })
 }
 
@@ -482,8 +466,8 @@ fn type_uses_i128(ty: &Type) -> bool {
 }
 
 fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
-    // build_scenario binds both declared parameters and fresh symbolic values
-    // even when no contract signature or storage declaration mentions them.
+    // Classify the entire bundle conservatively, including unused declarations
+    // and symbolic values that occur only in a rule.
     guarantees.rules.values().any(|rule| {
         rule.params.iter().any(|(_, ty)| type_uses_i128(ty))
             || rule
@@ -493,6 +477,7 @@ fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
     }) || c
         .functions
         .iter()
+        .chain(c.interfaces.values())
         .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
         || c.storage
             .values()
@@ -503,9 +488,6 @@ fn uses_bounded_i128(c: &Contract, guarantees: &Guarantees) -> bool {
         || c.schemas
             .values()
             .any(|schema| schema.types().iter().any(|ty| type_uses_i128(ty)))
-        || c.interfaces
-            .values()
-            .any(|f| type_uses_i128(&f.output) || f.params.iter().any(|(_, ty)| type_uses_i128(ty)))
 }
 
 /// Emit a minimal probe module that runs `RuleBuilder::presence` on Soroban
@@ -531,7 +513,7 @@ pub fn presence_probe(field: &str, indices: &[&str]) -> Vec<u8> {
     let mut types = TypeSection::new();
     let mut imports = ImportSection::new();
     let mut import = |name| {
-        let (module, field, arity) = crate::abi::import(name);
+        let (module, field, arity) = crate::abi::import(name).unwrap();
         let id = types.len();
         types.ty().function(vec![I64; arity], [I64]);
         imports.import(module, field, EntityType::Function(id));

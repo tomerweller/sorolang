@@ -316,7 +316,6 @@ pub(super) fn signature(op: B) -> Option<Signature> {
         B::WrappingAdd => (vec![Type::U256, Type::U256], Type::U256, None),
         B::BlsHashG2 => (vec![Type::Bytes, Type::Bytes], Type::Fixed(192), host),
         B::BnG1IsOnCurve => (vec![Type::Fixed(64)], Type::Bool, host),
-        B::Upgrade => (vec![Type::Fixed(32)], Type::Void, Some(Effect::Upgrade)),
         B::Sqrt => (vec![Type::I128], Type::I128, arithmetic),
         B::EmptyBytes => (vec![], Type::Bytes, None),
         B::VoidVal => (vec![], Type::Val, None),

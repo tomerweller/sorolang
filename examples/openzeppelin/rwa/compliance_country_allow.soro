@@ -7,15 +7,15 @@ contract CountryAllow {
     event CountryUnallowed('country_unallowed') { topic token: Address, country: u32 }
     use "openzeppelin/access_control"
     use "openzeppelin/compliance_dispatcher"
-    module countries = "openzeppelin/countries"()
-    policy countries {
+    module country_rules = "openzeppelin/countries"()
+    policy country_rules {
         always: set_registry, is_country_allowed, is_country_restricted,
             allow, disallow, restrict, unrestrict, receive, transfer
     }
-    export is_country_allowed from countries
+    export is_country_allowed from country_rules
     init(admin: Address, manager: Address) {
         roles.init(admin, [manager], ['manager'], [])
-        countries.init()
+        country_rules.init()
     }
     pub view fn name() -> String { return "CountryAllowModule" }
     fn authorize(operator: Address) {
@@ -24,29 +24,29 @@ contract CountryAllow {
     }
     pub fn set_identity_registry_storage(token: Address, irs: Address, operator: Address) {
         authorize(operator)
-        countries.set_registry(token, irs)
+        country_rules.set_registry(token, irs)
     }
     pub fn add_allowed_country(token: Address, country: u32, operator: Address) {
         authorize(operator)
-        countries.allow(token, [country])
+        country_rules.allow(token, [country])
     }
     pub fn remove_allowed_country(token: Address, country: u32, operator: Address) {
         authorize(operator)
-        countries.disallow(token, [country])
+        country_rules.disallow(token, [country])
     }
     pub fn batch_allow_countries(token: Address, countries: [u32], operator: Address) {
         authorize(operator)
-        countries.allow(token, countries)
+        country_rules.allow(token, countries)
     }
     pub fn batch_disallow_countries(token: Address, countries: [u32], operator: Address) {
         authorize(operator)
-        countries.disallow(token, countries)
+        country_rules.disallow(token, countries)
     }
     pub fn on_transfer(from: AccountSnapshot, to: AccountSnapshot, amount: i128, kind: TransferKind, token: Address) {
-        countries.transfer(token, to.address, kind, false)
+        country_rules.transfer(token, to.address, kind, false)
     }
     pub fn on_created(to: AccountSnapshot, amount: i128, token: Address) {
-        countries.receive(token, to.address, false)
+        country_rules.receive(token, to.address, false)
     }
     pub fn on_destroyed(from: AccountSnapshot, amount: i128, token: Address) {}
 }

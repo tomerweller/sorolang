@@ -22,9 +22,9 @@ guarantees MintLock {
     }
 
     set_admin(new_admin: Address) {
-        ensures owner == new_admin // Ownable
         ensures old(present(owner))
-        ensures authorized(old(owner)) // Ownable
+        ensures authorized(old(owner))
+        ensures owner == new_admin
     }
 
     set_minter(contract: Address, minter: Address, config: MinterConfig) {
@@ -43,11 +43,11 @@ requirements { // Evidence collected separately from proofs.
     runtime admin: ensures auth_count() == 0 // inferred
     runtime admin: ensures event_count() == 0 // inferred
     runtime admin: ensures external_calls() == 0 // inferred
-    runtime set_admin: ensures authorized(old(owner)) for invocation // Ownable
+    runtime set_admin: ensures authorized(old(owner)) for invocation // inferred
     runtime set_admin: ensures unchanged(quotas) // inferred
     runtime set_admin: ensures unchanged(usage) // inferred
     runtime set_admin: ensures auth_count() == 1 // inferred
     runtime set_admin: ensures event_count() == 0 // inferred
     runtime set_admin: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:08e012a9e68012257e2cc4d9d8a5b7e7a8c46044126c72d7e5e73b1e6f67a30c
+// obligations: sha256:29cbc6f66b41cd2597f2468be56ae24f9df8f02220e4274098641feeecf05f13

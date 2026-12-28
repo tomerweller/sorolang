@@ -95,16 +95,20 @@ impl Lower<'_> {
     }
 
     pub(super) fn convert(&mut self, kind: Conversion) {
-        let (value, high) = (self.slot(), self.slot());
-        if kind == Conversion::ToSigned {
+        use Conversion::*;
+        let (value, high) = (0, self.slot());
+        self.push(I::LocalGet(value));
+        if matches!(kind, ToSigned | ToUnsigned) {
+            let tag = if kind == ToSigned { 10 } else { 11 };
+            self.seq([I::I64Const(255), I::I64And, I::I64Const(tag), I::I64Eq]);
+        } else {
+            // Bit 6 distinguishes objects from immediates at both widths.
+            self.seq([I::I64Const(64), I::I64And, I::I64Eqz]);
+        }
+        if kind == ToSigned {
             // The caller handles values that fit an immediate. Allocating an
             // object for one would make every later operation unbox it.
             self.seq([
-                I::LocalTee(value),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(10),
-                I::I64Eq,
                 I::If(BlockType::Empty),
                 I::LocalGet(value),
                 I::I64Const(8),
@@ -127,160 +131,104 @@ impl Lower<'_> {
             self.host("obj_from_i128_pieces");
             return;
         }
-        // The small unsigned forms carry the same 56-bit body. Objects need
-        // limb conversion, including a check of both discarded high limbs.
-        if matches!(
-            kind,
-            Conversion::WidenUnsigned | Conversion::NarrowUnsigned | Conversion::ToUnsigned
-        ) {
-            let (src, dst) = match kind {
-                Conversion::WidenUnsigned => (10, 12),
-                Conversion::NarrowUnsigned => (12, 10),
-                _ => (11, 10),
-            };
-            self.seq([
-                I::LocalTee(value),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(src),
-                I::I64Eq,
-                I::If(BlockType::Result(I64)),
-            ]);
-            if kind == Conversion::ToUnsigned {
-                self.seq([I::LocalGet(value), I::I64Const(0), I::I64LtS]);
-                self.trap_if();
+        // The immediate forms carry the same 56-bit body.
+        self.push(I::If(BlockType::Result(I64)));
+        if kind == ToUnsigned {
+            self.seq([I::LocalGet(value), I::I64Const(0), I::I64LtS]);
+            self.trap_if();
+        }
+        let delta = match kind {
+            Widen | WidenUnsigned => 2,
+            Narrow | NarrowUnsigned => -2,
+            ToUnsigned => -1,
+            _ => unreachable!(),
+        };
+        self.seq([I::LocalGet(value), I::I64Const(delta), I::I64Add, I::Else]);
+        match kind {
+            WidenUnsigned => {
+                self.seq([I::I64Const(0), I::I64Const(0), I::LocalGet(value)]);
+                self.host("obj_to_u128_hi64");
+                self.push(I::LocalGet(value));
+                self.host("obj_to_u128_lo64");
+                self.host("obj_from_u256_pieces");
             }
-            self.seq([
-                I::LocalGet(value),
-                I::I64Const(dst - src),
-                I::I64Add,
-                I::Else,
-            ]);
-            match kind {
-                Conversion::WidenUnsigned => {
-                    self.seq([I::I64Const(0), I::I64Const(0), I::LocalGet(value)]);
-                    self.host("obj_to_u128_hi64");
-                    self.push(I::LocalGet(value));
-                    self.host("obj_to_u128_lo64");
-                    self.host("obj_from_u256_pieces");
-                }
-                Conversion::NarrowUnsigned if self.bulk && self.choices.narrow => {
-                    // Compare with 2^128, built once per invocation.
-                    let limit = self.buffer(8);
-                    let at = |offset: usize| MemArg {
-                        offset: offset as u64,
-                        align: 3,
-                        target: MemArgTarget::Memory(0),
-                        ordering: None,
-                    };
+            NarrowUnsigned => {
+                if self.bulk && self.choices.narrow {
+                    // Compare with u128::MAX, built once per invocation.
+                    let limit = word_at(self.buffer(8));
                     self.seq([
                         I::I32Const(0),
-                        I::I64Load(at(limit)),
+                        I::I64Load(limit),
                         I::I64Eqz,
                         I::If(BlockType::Empty),
                         I::I32Const(0),
-                        I::I64Const(0),
-                        I::I64Const(1),
-                        I::I64Const(0),
-                        I::I64Const(0),
                     ]);
-                    self.host("obj_from_u256_pieces");
+                    self.constant(&Literal::U256(u128::MAX.into()));
                     self.seq([
-                        I::I64Store(at(limit)),
+                        I::I64Store(limit),
                         I::End,
                         I::LocalGet(value),
                         I::I32Const(0),
-                        I::I64Load(at(limit)),
+                        I::I64Load(limit),
                     ]);
                     self.host("obj_cmp");
-                    self.seq([I::I64Const(0), I::I64GeS]);
+                    self.seq([I::I64Const(0), I::I64GtS]);
                     self.trap_if();
-                    self.push(I::LocalGet(value));
-                    self.host("obj_to_u256_lo_hi");
-                    self.push(I::LocalGet(value));
-                    self.host("obj_to_u256_lo_lo");
-                    self.host("obj_from_u128_pieces");
-                }
-                Conversion::NarrowUnsigned => {
+                } else {
                     for limb in ["obj_to_u256_hi_hi", "obj_to_u256_hi_lo"] {
                         self.push(I::LocalGet(value));
                         self.host(limb);
                         self.seq([I::I64Const(0), I::I64Ne]);
                         self.trap_if();
                     }
-                    self.push(I::LocalGet(value));
-                    self.host("obj_to_u256_lo_hi");
-                    self.push(I::LocalGet(value));
-                    self.host("obj_to_u256_lo_lo");
-                    self.host("obj_from_u128_pieces");
                 }
-                _ => {
-                    self.push(I::LocalGet(value));
-                    self.host("obj_to_i128_hi64");
-                    self.seq([I::LocalTee(high), I::I64Const(0), I::I64LtS]);
-                    self.trap_if();
-                    self.seq([I::LocalGet(high), I::LocalGet(value)]);
-                    self.host("obj_to_i128_lo64");
-                    self.host("obj_from_u128_pieces");
-                }
+                self.push(I::LocalGet(value));
+                self.host("obj_to_u256_lo_hi");
+                self.push(I::LocalGet(value));
+                self.host("obj_to_u256_lo_lo");
+                self.host("obj_from_u128_pieces");
             }
-            self.push(I::End);
-            return;
+            ToUnsigned => {
+                self.push(I::LocalGet(value));
+                self.host("obj_to_i128_hi64");
+                self.seq([I::LocalTee(high), I::I64Const(0), I::I64LtS]);
+                self.trap_if();
+                self.seq([I::LocalGet(high), I::LocalGet(value)]);
+                self.host("obj_to_i128_lo64");
+                self.host("obj_from_u128_pieces");
+            }
+            Widen => {
+                self.push(I::LocalGet(value));
+                self.host("obj_to_i128_hi64");
+                self.seq([
+                    I::LocalTee(high),
+                    I::I64Const(63),
+                    I::I64ShrS,
+                    I::LocalGet(high),
+                    I::I64Const(63),
+                    I::I64ShrS,
+                    I::LocalGet(high),
+                    I::LocalGet(value),
+                ]);
+                self.host("obj_to_i128_lo64");
+                self.host("obj_from_i256_pieces");
+            }
+            Narrow => {
+                self.push(I::LocalGet(value));
+                self.host("obj_to_i256_lo_hi");
+                self.push(I::LocalSet(high));
+                for limb in ["obj_to_i256_hi_hi", "obj_to_i256_hi_lo"] {
+                    self.push(I::LocalGet(value));
+                    self.host(limb);
+                    self.seq([I::LocalGet(high), I::I64Const(63), I::I64ShrS, I::I64Ne]);
+                    self.trap_if();
+                }
+                self.seq([I::LocalGet(high), I::LocalGet(value)]);
+                self.host("obj_to_i256_lo_lo");
+                self.host("obj_from_i128_pieces");
+            }
+            _ => unreachable!(),
         }
-        if kind == Conversion::Widen {
-            self.seq([
-                I::LocalTee(value),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(11),
-                I::I64Eq,
-                I::If(BlockType::Result(I64)),
-                I::LocalGet(value),
-                I::I64Const(2),
-                I::I64Add,
-                I::Else,
-                I::LocalGet(value),
-            ]);
-            self.host("obj_to_i128_hi64");
-            self.seq([
-                I::LocalTee(high),
-                I::I64Const(63),
-                I::I64ShrS,
-                I::LocalGet(high),
-                I::I64Const(63),
-                I::I64ShrS,
-                I::LocalGet(high),
-                I::LocalGet(value),
-            ]);
-            self.host("obj_to_i128_lo64");
-            self.host("obj_from_i256_pieces");
-            self.push(I::End);
-            return;
-        }
-        self.seq([
-            I::LocalTee(value),
-            I::I64Const(255),
-            I::I64And,
-            I::I64Const(13),
-            I::I64Eq,
-            I::If(BlockType::Result(I64)),
-            I::LocalGet(value),
-            I::I64Const(2),
-            I::I64Sub,
-            I::Else,
-            I::LocalGet(value),
-        ]);
-        self.host("obj_to_i256_lo_hi");
-        self.push(I::LocalSet(high));
-        for limb in ["obj_to_i256_hi_hi", "obj_to_i256_hi_lo"] {
-            self.push(I::LocalGet(value));
-            self.host(limb);
-            self.seq([I::LocalGet(high), I::I64Const(63), I::I64ShrS, I::I64Ne]);
-            self.trap_if();
-        }
-        self.seq([I::LocalGet(high), I::LocalGet(value)]);
-        self.host("obj_to_i256_lo_lo");
-        self.host("obj_from_i128_pieces");
         self.push(I::End);
     }
 }

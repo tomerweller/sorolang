@@ -155,6 +155,7 @@
         return data
     }
     fn expand(id: u32, data: ContextRuleEntry) -> ContextRule {
+        unpack(data)
         let signers = fold(data.signer_ids, [], load_signer)
         let policies = fold(data.policy_ids, [], load_policy)
         return ContextRule(id: id, context_type: data.context_type, name: data.name, signers: signers, signer_ids: data.signer_ids, policies: policies, policy_ids: data.policy_ids, valid_until: data.valid_until)
@@ -357,6 +358,7 @@
         auth self
         check bytes(name).length <= 20 else NameTooLong
         let data = read rules[context_rule_id] else ContextRuleNotFound
+        unpack(data)
         return update_meta(context_rule_id, data, name, data.valid_until)
     }
     /// Updates the expiration time of an existing context rule, returning the
@@ -444,6 +446,7 @@
     }
     fn save(id: u32, data: ContextRuleEntry, sids: [u32], pids: [u32]) -> ContextRuleEntry {
         validate_ids(sids, pids)
+        unpack(data)
         let updated = ContextRuleEntry(signer_ids: sids, policy_ids: pids, ..data)
         write rules[id] = updated
         return updated

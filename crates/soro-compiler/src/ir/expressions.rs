@@ -131,9 +131,7 @@ impl Checker<'_> {
     }
 
     fn check_ident(&mut self, at: usize, name: &str) -> Result<Expr> {
-        let (kind, ty) = if (!self.imported || name.starts_with('$'))
-            && let Some(lit) = self.c.constants.get(name)
-        {
+        let (kind, ty) = if let Some(lit) = self.constant(name) {
             let (n, ty) = integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
             (Kind::Literal(n), ty)
         } else if let Some(op) = Op::parse(name) {
@@ -241,9 +239,6 @@ impl Checker<'_> {
                 } else {
                     return Err((at, format!("unknown function `{}::{name}`", ns.as_str())));
                 }
-            }
-            ExprKind::ModuleCall { module, method, .. } => {
-                return Err((at, format!("unknown function `{module}.{method}`")));
             }
             ExprKind::InterfaceCall {
                 try_call,
@@ -572,16 +567,9 @@ impl Checker<'_> {
                     },
                 ] = a =>
             {
-                if digits.is_empty()
-                    || !digits.len().is_multiple_of(2)
-                    || !digits.bytes().all(|b| b.is_ascii_hexdigit())
-                {
+                let Some(bytes) = hex::decode(digits).ok().filter(|v| !v.is_empty()) else {
                     return Err((at, "expected complete hexadecimal bytes".into()));
-                }
-                let bytes: Vec<_> = (0..digits.len())
-                    .step_by(2)
-                    .map(|i| u8::from_str_radix(&digits[i..i + 2], 16).unwrap())
-                    .collect();
+                };
                 let ty = Type::Fixed(bytes.len() as u32);
                 args.push(Expr::new(*arg_at, Kind::Bytes(bytes), ty.clone(), vec![]));
                 ty

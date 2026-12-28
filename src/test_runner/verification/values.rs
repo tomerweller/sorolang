@@ -14,7 +14,7 @@ impl Seed {
         Self {
             row,
             adversarial: false,
-            path: format!("soro-v2:{seed}:{row}/{domain}"),
+            path: format!("soro-v3:{seed}:{row}/{domain}"),
         }
     }
 
@@ -79,67 +79,127 @@ impl Seed {
         c: &crate::ir::Contract,
         params: &[(String, Type)],
     ) -> Result<Vec<ScVal>> {
-        let mut remaining = 512usize;
+        self.generate(c, params, true)
+    }
+
+    pub(super) fn simplest_args(
+        c: &crate::ir::Contract,
+        params: &[(String, Type)],
+    ) -> Result<Vec<ScVal>> {
+        Self::new(0, 0, "shrink").generate(c, params, false)
+    }
+
+    fn generate(
+        &self,
+        c: &crate::ir::Contract,
+        params: &[(String, Type)],
+        expand: bool,
+    ) -> Result<Vec<ScVal>> {
+        let mut budget = Budget {
+            contract: c,
+            sizes: BTreeMap::new(),
+            spare: NODES,
+        };
+        // Reserve all required fields first. Optional children and collections
+        // can spend the remainder without starving a later argument.
+        for (name, ty) in params {
+            let required = budget.minimum(ty, 0);
+            budget.spare = budget.spare.checked_sub(required).ok_or_else(|| {
+                format!("cannot generate {name}: {ty}: no value fits within depth {DEPTH} and {NODES} nodes")
+            })?;
+        }
+        // Row zero normally explores the first declared variant, which may
+        // itself be recursive. Shrinking should use only the reserved nodes.
+        if !expand {
+            budget.spare = 0;
+        }
         params
             .iter()
             .enumerate()
-            .map(|(i, (_, ty))| sample(c, ty, self.child("arg", i), i, 0, &mut remaining))
+            .map(|(i, (name, ty))| {
+                sample(ty, self.child("arg", i), i, 0, &mut budget)
+                    .map_err(|e| format!("cannot generate {name}: {ty}: {e}"))
+            })
             .collect()
     }
 }
 
-pub(super) fn number(t: &Type, n: &BigInt) -> Result<ScVal> {
-    let b = n.to_string();
-    Ok(match t {
-        Type::U32 => ScVal::U32(b.parse().map_err(err)?),
-        Type::I32 => ScVal::I32(b.parse().map_err(err)?),
-        Type::U64 => ScVal::U64(b.parse().map_err(err)?),
-        Type::I64 => ScVal::I64(b.parse().map_err(err)?),
-        Type::I128 | Type::U128 | Type::I256 | Type::U256 => {
-            let mut data = match t {
-                Type::I128 => ScVal::I128(Default::default()),
-                Type::U128 => ScVal::U128(Default::default()),
-                Type::I256 => ScVal::I256(Default::default()),
-                _ => ScVal::U256(Default::default()),
-            }
-            .to_xdr(Limits::none())
-            .map_err(err)?;
-            let bytes = n.to_signed_bytes_be();
-            let width = data.len() - 4;
-            data[4..].fill(if n.sign() == num_bigint::Sign::Minus {
-                255
-            } else {
-                0
-            });
-            let kept = width.min(bytes.len());
-            data[4 + width - kept..].copy_from_slice(&bytes[bytes.len() - kept..]);
-            ScVal::from_xdr(data, Limits::none()).map_err(err)?
+const DEPTH: u8 = 8;
+const NODES: usize = 512;
+
+struct Budget<'a> {
+    contract: &'a crate::ir::Contract,
+    sizes: BTreeMap<(&'a str, u8), usize>,
+    spare: usize,
+}
+
+impl<'a> Budget<'a> {
+    fn fields(&mut self, fields: &'a [Type], depth: u8) -> usize {
+        fields.iter().map(|t| self.minimum(t, depth + 1)).sum()
+    }
+
+    // A missing optional, empty collection or scalar takes one node. Memoize
+    // named types at each depth to bound work on recursive union alternatives.
+    fn minimum(&mut self, ty: &'a Type, depth: u8) -> usize {
+        if depth > DEPTH {
+            return NODES + 1;
         }
-        _ => return Err(format!("not an integer: {t}")),
+        if let Type::Tuple(fields) = ty {
+            return 1 + self.fields(fields, depth);
+        }
+        let Some(name) = ty.name() else { return 1 };
+        if let Some(&size) = self.sizes.get(&(name, depth)) {
+            return size;
+        }
+        let c = self.contract;
+        let children = match c.schemas.get(name) {
+            Some(syntax::Schema::Tuple(fields)) => self.fields(fields, depth),
+            Some(syntax::Schema::Union(cases)) => cases
+                .iter()
+                .map(|(_, fields)| self.fields(fields, depth))
+                .min()
+                .unwrap_or(NODES),
+            _ => c
+                .records
+                .get(name)
+                .into_iter()
+                .flatten()
+                .map(|(_, t)| self.minimum(t, depth + 1))
+                .sum(),
+        };
+        let size = 1 + children.min(NODES);
+        self.sizes.insert((name, depth), size);
+        size
+    }
+
+    fn count(&mut self, ty: &'a Type, depth: u8, wanted: usize) -> usize {
+        let cost = ty
+            .children()
+            .map(|t| self.minimum(t, depth + 1))
+            .sum::<usize>();
+        let n = wanted.min(self.spare / cost);
+        self.spare -= n * cost;
+        n
+    }
+}
+
+pub(super) fn number(t: &Type, n: &BigInt) -> Result<ScVal> {
+    eval::eval_int(&syntax::IntLit {
+        digits: n.to_string(),
+        suffix: Some(t.clone()),
     })
 }
 
-fn sample(
-    c: &crate::ir::Contract,
-    t: &Type,
+fn sample<'a>(
+    t: &'a Type,
     seed: Seed,
     address_slot: usize,
     depth: u8,
-    remaining: &mut usize,
+    budget: &mut Budget<'a>,
 ) -> Result<ScVal> {
-    if depth > 8 || *remaining == 0 {
-        return Err("generator shape limit".into());
-    }
-    *remaining -= 1;
+    let c = budget.contract;
     let row = seed.row;
     let bytes = seed.bits();
-    // Row one cycles through four addresses, starting each group of children
-    // one slot after its parent. This boundary pattern never seeds random data.
-    let mut child_slot = address_slot;
-    let mut next = |ty: &Type, kind: &'static str, i: usize| {
-        child_slot += 1;
-        sample(c, ty, seed.child(kind, i), child_slot, depth + 1, remaining)
-    };
     if let Some(width) = t.integer_bits() {
         let signed = t.is_signed();
         let max: BigInt = (BigInt::from(1) << (width - usize::from(signed))) - 1;
@@ -155,7 +215,9 @@ fn sample(
             3 => min,
             4 => max - 1,
             5 if signed => (-1).into(),
-            _ if bytes[0].is_multiple_of(2) => (bytes[1] % 16).into(),
+            // All 32 bytes supply a 256-bit sample. Draw the choice on its
+            // own path so full-width values can have any leading byte.
+            _ if seed.child("small", 0).bits()[0].is_multiple_of(2) => (bytes[1] % 16).into(),
             _ if signed => BigInt::from_signed_bytes_be(&bytes[..width / 8]),
             _ => BigInt::from_bytes_be(num_bigint::Sign::Plus, &bytes[..width / 8]),
         };
@@ -173,6 +235,13 @@ fn sample(
     } else {
         let index = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
         (index.is_multiple_of(2), index)
+    };
+    // Row one cycles through four addresses, starting each group of children
+    // one slot after its parent. This boundary pattern never seeds random data.
+    let mut child_slot = address_slot;
+    let mut next = |ty: &'a Type, kind: &'static str, i: usize, budget: &mut Budget<'a>| {
+        child_slot += 1;
+        sample(ty, seed.child(kind, i), child_slot, depth + 1, budget)
     };
     Ok(match t {
         Type::Bool => ScVal::Bool(match row {
@@ -194,21 +263,21 @@ fn sample(
                 .map_err(err)?,
         ),
         Type::Optional(ty) => {
-            if first {
+            if first || budget.count(t, depth, 1) == 0 {
                 ScVal::Void
             } else {
-                next(ty, "some", 0)?
+                next(ty, "some", 0, budget)?
             }
         }
         Type::Vector(ty) => vector(
-            (0..len)
-                .map(|i| next(ty, "element", i))
+            (0..budget.count(t, depth, len))
+                .map(|i| next(ty, "element", i, budget))
                 .collect::<Result<_>>()?,
         )?,
         Type::Map(k, v) => {
             let mut pairs = BTreeMap::new();
-            for i in 0..len {
-                pairs.insert(next(k, "key", i)?, next(v, "value", i)?);
+            for i in 0..budget.count(t, depth, len) {
+                pairs.insert(next(k, "key", i, budget)?, next(v, "value", i, budget)?);
             }
             ScVal::Map(Some(
                 pairs
@@ -223,7 +292,7 @@ fn sample(
             fields
                 .iter()
                 .enumerate()
-                .map(|(i, x)| next(x, "tuple", i))
+                .map(|(i, x)| next(x, "tuple", i, budget))
                 .collect::<Result<_>>()?,
         )?,
         Type::Named(t) if let Some(fields) = c.records.get(t) => {
@@ -231,7 +300,7 @@ fn sample(
             for (i, (n, ty)) in fields.iter().enumerate() {
                 entries.push(ScMapEntry {
                     key: symbol(n)?,
-                    val: next(ty, "field", i)?,
+                    val: next(ty, "field", i, budget)?,
                 });
             }
             entries.sort_by(|a, b| a.key.cmp(&b.key));
@@ -243,19 +312,29 @@ fn sample(
         {
             vector(vec![symbol(&tags[variant % tags.len()])?])?
         }
-        Type::Named(t) if let Some(schema) = c.schemas.get(t) => match schema {
+        Type::Named(name) if let Some(schema) = c.schemas.get(name) => match schema {
             syntax::Schema::Tuple(xs) => vector(
                 xs.iter()
                     .enumerate()
-                    .map(|(i, ty)| next(ty, "tuple", i))
+                    .map(|(i, ty)| next(ty, "tuple", i, budget))
                     .collect::<Result<_>>()?,
             )?,
             syntax::Schema::Numeric(xs) if !xs.is_empty() => ScVal::U32(xs[variant % xs.len()].1),
             syntax::Schema::Union(xs) if !xs.is_empty() => {
-                let (tag, fields) = &xs[variant % xs.len()];
+                let chosen = &xs[variant % xs.len()];
+                let minimum = budget.minimum(t, depth) - 1;
+                let extra = budget.fields(&chosen.1, depth) - minimum;
+                let (tag, fields) = if extra <= budget.spare {
+                    budget.spare -= extra;
+                    chosen
+                } else {
+                    xs.iter()
+                        .find(|(_, fields)| budget.fields(fields, depth) == minimum)
+                        .expect("the smallest variant was reserved")
+                };
                 let mut args = vec![symbol(tag)?];
                 for (i, ty) in fields.iter().enumerate() {
-                    args.push(next(ty, "payload", i)?);
+                    args.push(next(ty, "payload", i, budget)?);
                 }
                 vector(args)?
             }
@@ -268,11 +347,7 @@ fn sample(
 fn xdr_literal(v: &ScVal) -> String {
     format!(
         "env::xdr(\"{}\")",
-        v.to_xdr(Limits::none())
-            .unwrap()
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>()
+        hex::encode(v.to_xdr(Limits::none()).unwrap())
     )
 }
 
@@ -315,10 +390,7 @@ fn literal_inner(v: &ScVal, depth: usize, budget: &mut usize) -> String {
             )
         }
         ScVal::Map(Some(entries))
-            if depth > 0
-                && *budget > 0
-                && entries.len() <= 32
-                && entries.windows(2).all(|w| w[0].key < w[1].key) =>
+            if depth > 0 && *budget > 0 && entries.len() <= 32 && canonical_map(entries) =>
         {
             *budget -= 1;
             if entries.is_empty() {
@@ -345,6 +417,70 @@ fn literal_inner(v: &ScVal, depth: usize, budget: &mut usize) -> String {
 pub(super) fn literal(v: &ScVal) -> String {
     let mut budget = 64;
     literal_inner(v, 6, &mut budget)
+}
+
+pub(super) fn no_larger(candidate: &ScVal, original: &ScVal) -> bool {
+    literal(candidate).len() <= literal(original).len()
+}
+
+#[test]
+fn full_width_integers_can_start_with_zero_even_at_256_bits() {
+    let c = syntax::parse("contract Example { pub fn noop() {} }", Path::new("."))
+        .and_then(crate::ir::check)
+        .unwrap()
+        .contract;
+    for ty in [Type::U32, Type::I32, Type::U256, Type::I256] {
+        let params = [("n".into(), ty.clone())];
+        let mut leading = std::collections::BTreeSet::new();
+        let mut small = 0;
+        for row in BOUNDARIES..1024 {
+            let seed = Seed::new(42, row, "property");
+            let args = seed.args(&c, &params).unwrap();
+            assert_eq!(args, seed.args(&c, &params).unwrap());
+            let xdr = args[0].to_xdr(Limits::none()).unwrap();
+            let n = BigInt::from_bytes_be(num_bigint::Sign::Plus, &xdr[4..]);
+            if n < 16.into() {
+                small += 1;
+            } else {
+                leading.insert(xdr[4]);
+            }
+        }
+        assert!((400..600).contains(&small), "{ty}: {small} small samples");
+        assert!(leading.contains(&0) && leading.len() > 128, "{ty}");
+    }
+}
+
+#[test]
+fn bounded_unions_use_a_base_case_and_reserve_all_arguments() {
+    let c = syntax::parse(
+        "contract Example {
+            union Tree { Pair(Tree, Tree), Leaf(u32) }
+            pub fn f(a: Tree, b: Tree, tail: u32) {}
+        }",
+        Path::new("."),
+    )
+    .and_then(crate::ir::check)
+    .unwrap()
+    .contract;
+    fn nodes(tree: &ScVal, depth: u8) -> usize {
+        assert!(depth < DEPTH);
+        let ScVal::Vec(Some(fields)) = tree else {
+            panic!("expected union")
+        };
+        match fields.as_slice() {
+            [tag, ScVal::U32(_)] if *tag == symbol("Leaf").unwrap() => 2,
+            [tag, a, b] if *tag == symbol("Pair").unwrap() => {
+                1 + nodes(a, depth + 1) + nodes(b, depth + 1)
+            }
+            _ => panic!("invalid tree"),
+        }
+    }
+    let params = &c.functions[0].params;
+    let args = Seed::new(0, 0, "property").args(&c, params).unwrap();
+    let a = nodes(&args[0], 0);
+    let b = nodes(&args[1], 0);
+    assert!(a > b && b > 2 && a + b < NODES);
+    assert_eq!(args[2], ScVal::U32(0));
 }
 
 #[test]

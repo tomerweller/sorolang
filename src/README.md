@@ -16,8 +16,9 @@ two modules. The report shows the effects of the functions after expansion.
 1. [main.rs](main.rs) selects the command, defaults to `main.soro` and handles
    file I/O. `soro new` copies the [starter project](template.soro).
    [lib.rs](lib.rs) re-exports the string-based compiler APIs from
-   [soro-compiler](../crates/soro-compiler/src/lib.rs) and turns source
-   byte positions into line and column diagnostics.
+   [soro-compiler](../crates/soro-compiler/src/lib.rs). The compiler's
+   [source map](../crates/soro-compiler/src/diagnostic.rs) turns byte
+   positions into line and column diagnostics.
 2. [syntax.rs](../crates/soro-compiler/src/syntax.rs) defines the syntax tree and parses statements and tests.
    The [lexer](../crates/soro-compiler/src/syntax/lexer.rs), [declaration parser](../crates/soro-compiler/src/syntax/declarations.rs)
    and [expression parser](../crates/soro-compiler/src/syntax/expressions.rs) share source offsets.
@@ -38,14 +39,14 @@ two modules. The report shows the effects of the functions after expansion.
    `sqrt` uses Newton iteration on the leading 64-bit word and, for larger
    inputs, extends the root two input bits at a time in WASM. `mul_div` and
    `mul_rem` retain the full 256-bit product. The host packs and unpacks large
-   values. A zero divisor preserves the previous error: immediate fast paths
-   trap in WASM, and other cases request `Object/ArithDomain` from the host
-   using two constant zeroes;
+   values. Division or remainder by zero on `i128`, including `mul_div` and
+   `mul_rem`, raises `Object/ArithDomain` through a host import;
    [built-ins](../crates/soro-compiler/src/backend/builtins.rs) lower operations and host calls.
-5. [guarantees.rs](../crates/soro-compiler/src/guarantees.rs) extracts backend-independent guarantees from
+5. [Guarantee extraction](../crates/soro-compiler/src/guarantees/) uses
    the checked IR: explicit [specifications](../crates/soro-compiler/src/spec.rs), module policy guards,
-   standard profiles and bounded symbolic inference, plus canonical `.spec.lock`
-   rendering and host runtime observations.
+   the Fungible profile and bounded symbolic inference. The results feed the
+   [lock renderer](../crates/soro-compiler/src/guarantees/lock.rs) and
+   [host observers](test_runner/verification/observe.rs).
 6. [Certora integration](../crates/soro-compiler/src/certora/mod.rs) attaches Certora Prover WASM verification rules and
    reachability witnesses to the unmodified release WASM module (verifying
    section and body preservation) and runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`).
@@ -62,12 +63,16 @@ The [formatter](../crates/soro-compiler/src/tooling.rs) compares compiled WASM f
 It checks token sequences for fragments and test companions. The
 [test runner](test_runner.rs) executes compiled contracts on the
 embedded host. Its [expression evaluator](test_runner/eval.rs) implements test
-helpers. The [paired runner](../crates/soro-conformance/src/lib.rs) compares Soro and Rust
+helpers. [Test bindings](test_runner/binding.rs) keep the types needed to
+index and compare collections, events and authorization trees. The
+[paired runner](../crates/soro-conformance/src/lib.rs) compares Soro and Rust
 WASM under the same test steps. Use `run_tests` for strings, `run_test_file` for paths with
 optional test companions and `run_named_tests` for inventory comparisons.
 String APIs resolve imports from the working directory. For a file in another
 directory, use `soro::Source::new(&text, directory).compile()` or call
 `analyze`, `format`, `guarantees` or `emit_certora()` on the same `Source`.
+Use `emit_certora_with_guarantees()` to get the bundle and the guarantees
+used to build it in one compilation.
 The constant `soro::PROTOCOL` identifies the only supported target, protocol 30.
 
 `Source::guarantees()` exposes method parameters, results and invariant binders

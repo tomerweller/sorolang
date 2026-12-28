@@ -1,6 +1,7 @@
 """Compile isolated mutants; only the intended behavioral failure earns credit."""
 from pathlib import Path
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -10,14 +11,14 @@ sys.path.insert(0, str(root / "conformance"))
 from scratch import build_dirs, scratch
 
 sign = """I::LocalTee(high),
-                I::I64Const(63),
-                I::I64ShrS,"""
+I::I64Const(63),
+I::I64ShrS,"""
 limb_sign = """I::LocalTee(p.lo),
-            I::I64Const(63),
-            I::I64ShrS,"""
+I::I64Const(63),
+I::I64ShrS,"""
 sqrt_bit = """I::LocalGet(root),
-            I::I64Add,
-            I::I64GeU,"""
+I::I64Add,
+I::I64GeU,"""
 
 mutants = [
     ("backend.rs", "(I::I64Add, I::I64LtU)", "(I::I64Add, I::I64GtU)", "critical", "critical overflow"),
@@ -60,10 +61,17 @@ def run(work, suite, tests, expected=None):
 
 
 def mutated(source, old, new):
-    count = source.count(old)
+    # Match consecutive instructions exactly, independent of block nesting.
+    pattern = r"(\n[ \t]*)".join(map(re.escape, old.split("\n")))
+    first, *rest = new.split("\n")
+
+    def replace(match):
+        return first + "".join(gap + line for gap, line in zip(match.groups(), rest, strict=True))
+
+    result, count = re.subn(pattern, replace, source)
     if count != 1:
         raise SystemExit(f"expected one mutation site, found {count}: {old}")
-    return source.replace(old, new)
+    return result
 
 
 def detection(site):

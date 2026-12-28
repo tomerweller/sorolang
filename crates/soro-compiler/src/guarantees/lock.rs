@@ -2,6 +2,7 @@
 use super::{BackendMeta, Channel, ClaimId, ClaimOrigin, Guarantees};
 use crate::{
     ir::{Contract, Kind, Op as B, Type},
+    modules::source_path,
     spec::{RuleValue, Scenario, Term},
     syntax::{RuleGoal, RuleStep, Schema, UnaryOp},
 };
@@ -9,6 +10,30 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
+
+fn indexed(name: &str, keys: &str) -> String {
+    let path = if name == "result" {
+        "storage.result".into()
+    } else {
+        source_path(name)
+    };
+    if keys.is_empty() {
+        path
+    } else {
+        format!("{path}[{keys}]")
+    }
+}
+
+fn arguments(keys: &[Term]) -> String {
+    keys.iter()
+        .map(|k| requirement(k, false))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(super) fn storage_path(name: &str, keys: &[Term]) -> String {
+    indexed(name, &arguments(keys))
+}
 
 impl RuleValue {
     fn render(&self) -> String {
@@ -28,11 +53,7 @@ impl RuleValue {
                 keys,
                 fallback,
             } => {
-                let key = if keys.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{name}[{}]", Self::list(keys))
-                };
+                let key = indexed(name, &Self::list(keys));
                 match fallback {
                     Some(d) => format!("read_or({key}, {})", d.render()),
                     None => format!("present({key})"),
@@ -59,12 +80,9 @@ impl Scenario {
             .collect::<Vec<_>>()
             .join(", ");
         let mut out = format!("rule {name}({params}) {{ ");
-        for t in &self.assumptions {
-            write!(out, "assume {}; ", requirement(t, false)).unwrap();
-        }
         for step in &self.steps {
             match step {
-                RuleStep::Assume(value) => write!(out, "assume {}; ", value.render()).unwrap(),
+                RuleStep::Assume(t) => write!(out, "assume {}; ", requirement(t, false)).unwrap(),
                 RuleStep::Symbolic { name, ty } => {
                     write!(out, "let {name} = symbolic<{ty}>(); ").unwrap()
                 }
@@ -146,11 +164,7 @@ impl Guarantees {
             let uncovered = self
                 .methods
                 .iter()
-                .filter(|(name, m)| {
-                    !m.claims
-                        .iter()
-                        .any(|c| checked.contains(&ClaimId::ensures(name, &c.text)))
-                })
+                .filter(|(name, m)| !m.claims.iter().any(|c| checked.contains(&c.id(name))))
                 .count();
             format!(
                 "// {prover}: {proven}/{} formal claims proven; {gaps} unresolved; {uncovered} methods without proven postconditions.",
@@ -187,7 +201,10 @@ impl Guarantees {
             writeln!(out, "    {text}{note}").unwrap();
         }
         for inv in &self.invariants {
-            let id = ClaimId::invariant(&inv.display);
+            if inv.channel() != Channel::Formal {
+                continue;
+            }
+            let id = inv.id();
             let text = id.statement();
             let origin = (inv.origin != ClaimOrigin::Inferred).then_some(inv.origin.label());
             let note = annotate(&id, origin);
@@ -215,10 +232,10 @@ impl Guarantees {
                 out.push_str("        partial // Inference did not cover the entire method.\n");
             }
             for claim in &method.claims {
-                if method.channel(claim) != Channel::Formal {
+                if claim.channel() != Channel::Formal {
                     continue;
                 }
-                let id = ClaimId::ensures(name, &claim.text);
+                let id = claim.id(name);
                 let text = id.statement();
                 let origin =
                     (claim.origin != ClaimOrigin::Inferred).then_some(claim.origin.label());
@@ -402,17 +419,7 @@ pub fn requirement(term: &Term, nested: bool) -> String {
             requirement(b, false)
         ),
         Term::Present { old, name, keys } => {
-            let key = if keys.is_empty() {
-                name.clone()
-            } else {
-                format!(
-                    "{name}[{}]",
-                    keys.iter()
-                        .map(|k| requirement(k, false))
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                )
-            };
+            let key = storage_path(name, keys);
             if *old {
                 format!("old(present({key}))")
             } else {
@@ -424,10 +431,10 @@ pub fn requirement(term: &Term, nested: bool) -> String {
             storage,
             field,
         } => {
-            let path = format!("{storage}.{field}");
+            let path = format!("{}.{field}", source_path(storage));
             if *old { format!("old({path})") } else { path }
         }
-        Term::Authorized(who, _) => format!("authorized({})", requirement(who, false)),
+        Term::Authorized(who) => format!("authorized({})", requirement(who, false)),
         Term::Unary(op, x) => format!(
             "{}{}",
             match op {
@@ -452,19 +459,10 @@ pub fn requirement(term: &Term, nested: bool) -> String {
             keys,
             default,
         } => {
-            let args = keys
-                .iter()
-                .map(|k| requirement(k, false))
-                .collect::<Vec<_>>()
-                .join(", ");
             let read = if let Some(getter) = getter {
-                format!("{getter}({args})")
+                format!("{getter}({})", arguments(keys))
             } else {
-                let field = if keys.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{name}[{args}]")
-                };
+                let field = storage_path(name, keys);
                 match default {
                     Some(d) => format!("read_or({field}, {})", requirement(d, false)),
                     None => field,

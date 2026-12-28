@@ -54,13 +54,13 @@ contract PausableToken {
     }
 
     spec {
+        pause(caller) { ensures old(paused()) == false; ensures paused() == true }
+        unpause(caller) { ensures old(paused()) == true; ensures paused() == false }
         mint(to, amount) {
             ensures authorized(old(admin))
             ensures !old(paused())
         }
-        transfer(from, to, amount) {
-            ensures !old(paused())
-        }
+        transfer(from, to, amount) { ensures !old(paused()) }
         rule plain_transfer_balance(from: Address, to: Address, amount: i128, who: Address) {
             let debit: i128 = if who == from { amount } else { 0 }
             let credit: i128 = if who == to { amount } else { 0 }

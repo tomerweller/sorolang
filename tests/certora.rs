@@ -20,15 +20,45 @@ fn bundle_for(path: &str) -> Bundle {
 }
 
 #[test]
+fn unused_records_need_no_arena_for_release_or_proof() {
+    let source = |declaration: &str| {
+        format!(
+            "contract Counter {{
+                {declaration}
+                persistent vals[id: u32]: u32 key ['V', id]
+                pub fn get(id: u32) -> u32 {{ return read vals[id] ?? 0 }}
+                spec {{ get(id) {{ ensures result == (read vals[id] ?? 0) }} }}
+            }}"
+        )
+    };
+    let base = soro::compile(&source("")).unwrap();
+    for kind in ["struct", "local struct", "record"] {
+        let src = source(&format!("{kind} Unused {{ n: u32 }}"));
+        if kind != "record" {
+            // Public records, unlike structs, also contribute ABI metadata.
+            assert_eq!(soro::compile(&src).unwrap(), base, "{kind}");
+        }
+        let bundle = soro::emit_certora(&src).unwrap();
+        assert!(
+            bundle
+                .rules()
+                .iter()
+                .any(|r| r.name == "__certora_method_get")
+        );
+    }
+}
+
+#[test]
 fn unsupported_indices_fail_at_the_source_clause() {
-    for (index, reason) in [
-        ("x + 1", "computed storage index"),
-        ("4294967296", "storage index literal"),
+    for (ty, index, reason) in [
+        ("u32", "x + 1", "computed storage index"),
+        ("u64", "72057594037927936", "storage index literal"),
+        ("i64", "-36028797018963969", "storage index literal"),
     ] {
         let src = format!(
             r#"contract Key {{
-            persistent n[id: u32]: u32 key ['N', id]
-            pub fn id(x: u32) -> u32 {{ return x }}
+            persistent n[id: {ty}]: u32 key ['N', id]
+            pub fn id(x: {ty}) -> {ty} {{ return x }}
             spec {{ id(x) {{
                 ensures result == x
                 ensures read n[{index}] ?? 0 == 0
@@ -40,6 +70,9 @@ fn unsupported_indices_fail_at_the_source_clause() {
         let valid = src.replace(&format!("n[{index}]"), "n[x]");
         let b = soro::emit_certora(&valid).unwrap();
         assert!(b.rules().iter().any(|r| r.name == "__certora_method_id"));
+        if ty == "i64" {
+            soro::emit_certora(&src.replace(index, "-36028797018963968")).unwrap();
+        }
     }
 }
 
@@ -239,7 +272,7 @@ fn audit_domain_counterexamples() {
     }
     spec { invariant read n ?? 0 >= 0 }
 }"#,
-            "__certora_inv_0_step",
+            "__certora_inv_0_step_step",
         ),
         (
             r#"contract Wide {
@@ -477,6 +510,244 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
 }
 
 #[test]
+fn inferred_presence_and_checks_share_the_authored_predicate() {
+    for (body, post, text) in [
+        (
+            "instance owner: Address pub fn who() -> Address { return read owner else trap }",
+            "who() { ensures old(exists owner) }",
+            "old(present(owner))",
+        ),
+        (
+            "pub fn who(x: u32) { check x > 0 else trap }",
+            "who(x) { ensures x > 0 }",
+            "x > 0",
+        ),
+    ] {
+        let src = format!("contract C {{ {body} spec {{ {post} }} }}");
+        let (bundle, guarantees) = Source::new(&src, Path::new("."))
+            .emit_certora_with_guarantees()
+            .unwrap();
+        let rows = guarantees.report_claims();
+        let matching = rows
+            .iter()
+            .filter(|row| row.id.statement().contains(text))
+            .collect::<Vec<_>>();
+        assert_eq!(matching.len(), 1, "{rows:?}");
+        assert_eq!(matching[0].origin, "explicit");
+        for kind in [RuleKind::Method, RuleKind::Reachability] {
+            assert!(bundle.rules().iter().any(|r| {
+                r.kind == kind && r.method == "who" && r.claims.contains(&matching[0].id)
+            }));
+        }
+    }
+}
+
+const MIXED_SUPPORT: &str = r#"contract Mixed {
+    instance total: u128
+    instance n: u32
+    pub fn bump() { write total = (read total ?? 0u128) + 1u128 }
+    pub fn ordered(a: Address, b: Address) { check a < b else trap }
+    spec {
+        bump() { ensures (read n ?? 0) == old(read n ?? 0) }
+        ordered(a, b) { ensures a != b }
+    }
+}"#;
+
+const WORD_COMPARISONS: &str = r#"contract Words {
+    instance n: u64
+    pub fn cap(x: u64) { check x <= 10 else trap }
+    pub fn eq(x: u64) { check (read n ?? 0) == x else trap }
+    fn above(x: i64, y: i64) -> bool { return x > y }
+    pub fn ordered(x: i64, y: i64) -> bool { return above(x, y) }
+    pub fn increment() { write n = (read n ?? 0) + 1 }
+    pub fn bump(x: u64) -> bool {
+        let positive = x > 0
+        write n = (read n ?? 0) + x
+        return positive
+    }
+    spec { cap(x) { ensures x >= 0 } }
+}"#;
+
+#[test]
+fn only_inferred_contract_comparisons_of_words_use_the_host() {
+    let bundle = soro::emit_certora(WORD_COMPARISONS).unwrap();
+    for method in ["cap", "eq", "ordered", "bump"] {
+        assert!(bundle.requirements().iter().any(|r| r.id.method == method
+            && r.channel.label() == "runtime"
+            && r.reason.is_some_and(|s| s.contains("object comparisons"))));
+    }
+    let formal = |method: &str, text: &str| {
+        bundle.rules().iter().any(|r| {
+            r.kind == RuleKind::Method
+                && r.method == method
+                && r.claims.iter().any(|c| c.statement().contains(text))
+        })
+    };
+    assert!(formal("cap", "x >= 0"));
+    assert!(formal("increment", ">= old("));
+    assert!(formal("bump", "!(x > 0) ||"));
+    assert!(!formal("bump", "result == (x > 0)"));
+
+    let only =
+        soro::emit_certora("contract C { pub fn f(x: u64) { check x <= 10 else trap } }").unwrap();
+    let err = prove_bundle(&only, &ProveOptions::default()).unwrap_err();
+    assert!(
+        err.contains("zero Certora safety rules") && err.contains("obj_cmp"),
+        "{err}"
+    );
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn word_comparison_limits_preserve_independent_proofs_and_authored_goals() {
+    let prove =
+        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    let report = prove(WORD_COMPARISONS).unwrap();
+    for method in ["cap", "increment", "bump"] {
+        assert!(report.checked_claims.iter().any(|c| c.method == method));
+    }
+    let err = prove(&WORD_COMPARISONS.replace("ensures x >= 0", "ensures x <= 10")).unwrap_err();
+    assert!(
+        err.contains("__certora_method_cap") && err.contains("obj_cmp"),
+        "{err}"
+    );
+}
+
+#[test]
+fn unsupported_inferences_leave_authored_claims_and_witnesses_intact() {
+    let (bundle, guarantees) = Source::new(MIXED_SUPPORT, Path::new("."))
+        .emit_certora_with_guarantees()
+        .unwrap();
+    assert!(
+        !bundle.skipped().iter().any(|s| s.required),
+        "{:?}",
+        bundle.skipped()
+    );
+    for method in ["bump", "ordered"] {
+        let authored = guarantees
+            .report_claims()
+            .into_iter()
+            .find(|r| r.id.method == method && r.origin == "explicit")
+            .unwrap();
+        for kind in [RuleKind::Method, RuleKind::Reachability] {
+            assert!(
+                bundle
+                    .rules()
+                    .iter()
+                    .any(|r| { r.kind == kind && r.claims.contains(&authored.id) }),
+                "{method}: {kind:?}"
+            );
+        }
+        assert!(
+            bundle.requirements().iter().any(|r| {
+                r.id.method == method
+                    && r.reason.is_some()
+                    && r.id
+                        .statement()
+                        .contains(if method == "bump" { ">=" } else { "a < b" })
+            }),
+            "{:?}",
+            bundle.requirements()
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn prove_authored_siblings_and_refute_false_versions() {
+    let prove =
+        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    let report = prove(MIXED_SUPPORT).unwrap();
+    for (method, claim) in [
+        ("bump", "read_or(n, 0) == old(read_or(n, 0))"),
+        ("ordered", "a != b"),
+    ] {
+        assert!(
+            report
+                .checked_claims
+                .iter()
+                .any(|id| { id.method == method && id.statement() == format!("ensures {claim}") })
+        );
+    }
+    let wrong = MIXED_SUPPORT
+        .replace("== old", "!= old")
+        .replace("a != b", "a == b");
+    let err = prove(&wrong).unwrap_err();
+    for method in ["bump", "ordered"] {
+        assert!(err.contains(&format!("__certora_method_{method}")), "{err}");
+    }
+}
+
+#[test]
+fn inferred_invariants_follow_symbolic_support_without_relaxing_explicit_goals() {
+    for (ty, key, reason) in [
+        ("i32", r#""total""#, "storage key shape"),
+        ("u128", "'total'", "Certora integer operands"),
+        ("i256", "'total'", "Certora integer operands"),
+    ] {
+        let src = format!(
+            "contract Counter {{
+            persistent total: {ty} key {key}
+            pub fn bump() -> bool {{
+                write total = (read total ?? 0{ty}) + 1{ty}
+                return true
+            }}
+        }}"
+        );
+        let (bundle, guarantees) = Source::new(&src, Path::new("."))
+            .emit_certora_with_guarantees()
+            .unwrap();
+        assert!(bundle.skipped().is_empty(), "{:?}", bundle.skipped());
+        assert!(bundle.rules().iter().any(|r| r.kind == RuleKind::Method));
+        let inv = bundle
+            .requirements()
+            .iter()
+            .find(|r| r.id.scope() == "invariant")
+            .unwrap();
+        assert_eq!(inv.channel.label(), "runtime");
+        assert!(inv.reason.unwrap().contains(reason));
+        let lock = guarantees.render_lock();
+        let (formal, runtime) = lock.split_once("\nrequirements {").unwrap();
+        assert!(!formal.contains("invariant "));
+        assert!(runtime.contains("runtime *: invariant read_or(total, 0) >= 0 // inferred"));
+        let explicit = src.replace("pub fn", "spec { invariant read total ?? 0 >= 0 } pub fn");
+        let err = soro::emit_certora(&explicit).unwrap_err();
+        assert!(err.contains("invariant:") && err.contains(reason), "{err}");
+    }
+}
+
+#[test]
+fn getter_and_host_counter_keep_separate_proof_coverage() {
+    let src = r#"contract Counts {
+        instance n: u32
+        pub view fn auth_count() -> u32 { return read n ?? 0 }
+        pub fn ping() {}
+        spec { ping() { ensures auth_count() == 0 } }
+    }"#;
+    let (bundle, guarantees) = Source::new(src, Path::new("."))
+        .emit_certora_with_guarantees()
+        .unwrap();
+    let claims = guarantees.report_claims();
+    let matching: Vec<_> = claims
+        .iter()
+        .filter(|r| r.id.method == "ping" && r.id.statement() == "ensures auth_count() == 0")
+        .collect();
+    let [getter, counter] = matching.as_slice() else {
+        panic!("{matching:?}")
+    };
+    assert_ne!(getter.id, counter.id);
+    assert_eq!(getter.origin, "explicit");
+    assert!(bundle.requirements().iter().any(|r| r.id == counter.id));
+    let method = bundle
+        .rules()
+        .iter()
+        .find(|r| r.name == "__certora_method_ping")
+        .unwrap();
+    assert!(method.claims.contains(&getter.id));
+    assert!(!method.claims.contains(&counter.id));
+}
+
+#[test]
 fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
     let src = r#"contract Identity {
         pub fn id(x: u32) -> u32 { return x }
@@ -491,7 +762,8 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
         }
     }"#;
     let source = Source::new(src, Path::new("."));
-    let rows = source.guarantees().unwrap().report_claims();
+    let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+    let rows = guarantees.report_claims();
     for (method, statement) in [
         ("*", "invariant true"),
         ("id", "ensures result == x"),
@@ -504,7 +776,6 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
             .collect::<Vec<_>>();
         assert_eq!(origins, ["explicit"], "{statement}");
     }
-    let bundle = source.emit_certora().unwrap();
     let method = bundle
         .rules()
         .iter()
@@ -538,12 +809,11 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
         }
     }"#;
     let source = Source::new(src, Path::new("."));
-    let g = source.guarantees().unwrap();
+    let (bundle, g) = source.emit_certora_with_guarantees().unwrap();
     let lock = g.render_lock();
     assert!(lock.contains("invariant read_or(total, 0) >= 0 // explicit"));
     assert!(lock.contains("ensures result == (old(read_or(total, 0)) + n) // explicit"));
     assert!(lock.contains("// obligations: sha256:"));
-    let bundle = source.emit_certora().unwrap();
     assert!(
         bundle
             .rules()
@@ -554,8 +824,34 @@ fn guarantees_lock_captures_explicit_and_inferred_claims() {
         bundle
             .rules()
             .iter()
-            .any(|r| r.name == "__certora_inv_0_add")
+            .any(|r| r.name == "__certora_inv_0_step_add")
     );
+}
+
+#[test]
+fn invariant_steps_cannot_shadow_initialization_or_witnesses() {
+    let bundle = soro::emit_certora(
+        "contract Levels {
+            instance n: u32
+            init() { write n = 1 }
+            pub fn sat() { write n = 2 }
+            pub fn init_reach() { write n = 3 }
+            spec { invariant read n ?? 0 >= 0 }
+        }",
+    )
+    .unwrap();
+    for (suffix, method, violation) in [
+        ("init", "__constructor", false),
+        ("init_reach", "__constructor", true),
+        ("sat", "*", true),
+        ("step_sat", "sat", false),
+        ("step_init_reach", "init_reach", false),
+    ] {
+        let name = format!("__certora_inv_0_{suffix}");
+        let rule = bundle.rules().iter().find(|r| r.name == name).unwrap();
+        assert_eq!(rule.method, method);
+        assert_eq!(rule.expect_violation, violation);
+    }
 }
 
 /// Sources for a named-error policy contract and its wrong-error mutant.
@@ -952,7 +1248,9 @@ fn policy_lock_tracks_iteration_callback_bodies() {
 fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let (root, good, wrong) = named_policy_sources("fast");
     let source = Source::new(&good, &root);
-    let bundle = source.emit_certora().unwrap();
+    let (bundle, g) = source.emit_certora_with_guarantees().unwrap();
+    assert_eq!(bundle.wasm(), source.emit_certora().unwrap().wasm());
+    assert_eq!(g.render_lock(), source.guarantees().unwrap().render_lock());
     let runtime: Vec<_> = bundle
         .requirements()
         .iter()
@@ -969,7 +1267,6 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     assert!(soro::certora::assumptions(&bundle).contains(NAMED_POLICY));
 
     // Credit exactly what a passing policy rule proves.
-    let g = source.guarantees().unwrap();
     let non_return = g.policies[0].id().non_return().unwrap();
     assert_eq!(non_return.statement(), NAMED_POLICY_NON_RETURN);
     let policy = bundle
@@ -1022,14 +1319,15 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     let trap = good.replace("else Disabled: enable", "else trap: enable");
     let message = trap.replace("else trap: enable", "else \"bad\": enable");
     let message_policy = Source::new(&message, &root).guarantees().unwrap();
-    let trap_policy = Source::new(&trap, &root).guarantees().unwrap();
+    let (trap_bundle, trap_policy) = Source::new(&trap, &root)
+        .emit_certora_with_guarantees()
+        .unwrap();
     assert!(!message_policy.policies[0].names_error());
     assert_eq!(
         message_policy.policies[0].id(),
         trap_policy.policies[0].id()
     );
     assert_ne!(message_policy.render_lock(), trap_policy.render_lock());
-    let trap_bundle = Source::new(&trap, &root).emit_certora().unwrap();
     assert!(
         !trap_bundle
             .skipped()
@@ -1051,7 +1349,7 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
     let mut locks = vec![];
     for (src, label) in [(&good, "Disabled"), (&wrong, "Other")] {
         let source = Source::new(src, &root);
-        let bundle = source.emit_certora().unwrap();
+        let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
         let report = prove_bundle(&bundle, &opts).unwrap_or_else(|e| panic!("{label}: {e}"));
         assert_eq!(report.status, ProofStatus::Checked, "{label}");
         assert!(
@@ -1071,7 +1369,7 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
             "{label}: error identity credited: {:?}",
             report.checked_claims
         );
-        let lock = source.guarantees().unwrap().render_lock_with_coverage(
+        let lock = guarantees.render_lock_with_coverage(
             soro::certora::lock_metadata(),
             &report.checked_claims,
             &report.partial_claims,
@@ -1170,7 +1468,7 @@ fn certora_prover_discharges_generated_rules() {
     }"#;
     let bad_inv_bundle = Source::new(bad_inv, Path::new(".")).emit_certora().unwrap();
     let err = prove_bundle(&bad_inv_bundle, &opts).unwrap_err();
-    assert!(err.contains("__certora_inv_0_sub"), "{err}");
+    assert!(err.contains("__certora_inv_0_step_sub"), "{err}");
 
     // Negative control 3: a missing authorization check MUST fail verification.
     let missing_auth = r#"
@@ -1206,8 +1504,38 @@ fn exchange_specs_preserve_release_bytes() {
     }
 }
 
+const STORED_PRINCIPAL: &str = r#"contract Transfer {
+    instance owner: Address
+    pub fn assign(who: Address, keep: bool) {
+        auth who
+        if keep { write owner = who } else { delete owner }
+    }
+    spec {
+        assign(who, keep) { ensures authorized(owner) }
+        rule check(who: Address, keep: bool) {
+            call assign(who, keep)
+            assert authorized(owner)
+        }
+    }
+}"#;
+
 #[test]
 fn stored_principal_requires_an_address_in_the_selected_state() {
+    let after_delete = format!(
+        r#"{STORED_PRINCIPAL}
+        test "delete" {{
+            mock auth
+            assert assign(env::address(1), true) == unit
+            assert assign(env::address(1), false) == unit
+        }}"#
+    );
+    let error = soro::run_tests(&after_delete).unwrap_err();
+    assert!(
+        error.contains("violated ensures authorized(owner)"),
+        "{error}"
+    );
+    soro::run_tests(&after_delete.replace("delete owner", "write owner = who")).unwrap();
+
     let src = include_str!("../examples/soroban-examples/single_offer/single_offer.soro");
     let after = src.replace("old(current.seller)", "current.seller");
     let bundle = soro::emit_certora(&after).unwrap();
@@ -1242,6 +1570,29 @@ fn stored_principal_requires_an_address_in_the_selected_state() {
             "{bad}"
         );
     }
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn stored_permission_requires_a_present_address() {
+    // A successful write witnesses both rules. Calling is_auth on the
+    // missing address can lose the other path before the assertion runs.
+    let prove =
+        |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
+    prove(&STORED_PRINCIPAL.replace("delete owner", "write owner = who")).unwrap();
+    let error = prove(STORED_PRINCIPAL).unwrap_err();
+    for rule in ["__certora_method_assign", "__certora_rule_check"] {
+        assert!(
+            error
+                .lines()
+                .any(|l| l.contains(rule) && l.contains("expected SUCCESS, got FAIL")),
+            "{error}"
+        );
+    }
+    assert!(
+        !error.contains("__certora_reach_") && !error.contains("__certora_witness_"),
+        "{error}"
+    );
 }
 
 const CONDITIONAL_SPEC: &str = r#"contract Change {
@@ -1721,13 +2072,7 @@ fn guards_and_upgrade_authority_are_checked_independently() {
     // An upgrade contract missing owner authorization must fail when checked
     // against an explicit upgrade authorization requirement.
     let upgrade = include_str!("../examples/soroban-examples/upgrade/old_contract.soro");
-    let bad = upgrade
-        .replace("auth admin", "")
-        .trim_end()
-        .strip_suffix('}')
-        .unwrap()
-        .to_owned()
-        + "\n    spec { upgrade(new_wasm_hash) { ensures authorized(old(owner)) } }\n}\n";
+    let bad = upgrade.replace("auth admin", "");
     let out = verify(&bad);
     assert!(
         !out.status.success()
@@ -1792,7 +2137,7 @@ fn native_verification_rejects_mutations_and_stale_locks() {
     };
     let src = include_str!("../examples/tallies/tallies.soro");
     let report = verify(src, &["--lock"], true);
-    assert!(report.contains("ensures totals[user] >= old(read_or(totals[user], 0))"));
+    assert!(report.contains("ensures read_or(totals[user], 0) >= old(read_or(totals[user], 0))"));
     assert!(report.contains("ensures unchanged_except(totals, user)"));
     let lock = std::fs::read_to_string(root.join("main.spec.lock")).unwrap();
     assert!(lock.contains("guarantees Tallies {") && lock.contains("// obligations: sha256:"));
@@ -1949,6 +2294,120 @@ fn typed_points_check_branches_frames_and_argument_definedness() {
 }
 
 #[test]
+fn rule_limit_diagnostics_distinguish_deployment_and_wide_operands() {
+    for (slot, reason) in [
+        (
+            "persistent key[i: u32]: u32 key ['K', i]",
+            "requires unindexed storage",
+        ),
+        (r#"instance key: u32 key "k""#, "storage key shape"),
+    ] {
+        let src = format!(
+            "contract C {{ {slot} init() {{}}
+             spec {{ rule deploy() {{ call init(); assert true }} }} }}"
+        );
+        let err = soro::emit_certora(&src).unwrap_err();
+        assert!(
+            err.contains("rule deploy: call init") && err.contains(reason),
+            "{err}"
+        );
+    }
+    let source = |steps: &str| {
+        format!(
+            "contract Wide {{
+            persistent n[k: u128]: bool key k
+            pub fn get() -> u128 {{ return 1u128 }}
+            pub fn take(x: u128) {{}}
+            spec {{ rule check() {{ {steps} }} }}
+        }}"
+        )
+    };
+    for steps in [
+        "call take(1); assert true",
+        "call get(); assert result == 1",
+        "let x = call get(); assume x > 0; assert true",
+        "let p = exists n[1]; call get(); assert p",
+    ] {
+        let error = soro::emit_certora(&source(steps)).unwrap_err();
+        assert!(
+            error.contains("rule check:") && error.contains("use host tests for u128"),
+            "{error}"
+        );
+    }
+    // A raw forwarding step does not decode or construct a wide integer.
+    for steps in [
+        "let x = call get(); call take(x); assert true",
+        "call get(); call take(result); assert true",
+        "let x = call get(); let p = exists n[x]; call take(x); assert p",
+    ] {
+        soro::emit_certora(&source(steps)).unwrap();
+    }
+}
+
+const FORWARDED_SLOT: &str = r#"contract Store {
+    instance slot: MuxedAddress
+    pub fn set(x: MuxedAddress) { write slot = x }
+    spec {
+        rule observe(x: MuxedAddress, other: MuxedAddress) {
+            let input = wasm_low(x)
+            call set(x)
+            let after = read slot ?? other
+            let stored = wasm_low(after)
+            call set(after)
+            assert input == stored
+        }
+        rule fresh(x: MuxedAddress) {
+            assume exists slot
+            let before = read slot ?? x
+            let addr = wasm_low(before)
+            assume addr == 78
+            call set(before)
+            let after = read slot ?? x
+            let stored = wasm_low(after)
+            satisfy stored == 78
+        }
+    }
+}"#;
+
+#[test]
+fn rule_storage_can_forward_opaque_values_before_and_after_calls() {
+    for (ty, tag) in [
+        ("Bytes", 72),
+        ("Bytes32", 72),
+        ("String", 73),
+        ("Symbol", 14),
+        ("Symbol", 74),
+        ("Address", 77),
+        ("MuxedAddress", 77),
+        ("MuxedAddress", 78),
+    ] {
+        let source = FORWARDED_SLOT
+            .replace("MuxedAddress", ty)
+            .replace("78", &tag.to_string());
+        let bundle = soro::emit_certora(&source).unwrap();
+        wasmparser::Validator::new()
+            .validate_all(bundle.wasm())
+            .unwrap();
+    }
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn stored_muxed_addresses_accept_both_wire_tags() {
+    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
+    for tag in ["77", "78"] {
+        let result = prove(&FORWARDED_SLOT.replace("78", tag)).unwrap();
+        assert_eq!(result.results["__certora_witness_fresh"], "SUCCESS");
+        assert_eq!(result.results["__certora_rule_observe"], "SUCCESS");
+    }
+    let error = prove(&FORWARDED_SLOT.replace("write slot = x", "delete slot")).unwrap_err();
+    assert!(
+        error.contains("__certora_rule_observe (*) failed: expected SUCCESS, got FAIL"),
+        "{error}"
+    );
+}
+
+#[test]
 fn scenario_names_cannot_replace_literals_or_leak_into_old() {
     let source = r#"contract Echo {
         pub fn echo(x: bool) -> bool { return x }
@@ -1975,7 +2434,50 @@ fn scenario_names_cannot_replace_literals_or_leak_into_old() {
         pub fn init() {}
         spec { rule deployment() { call init(); assert true } }
     }"#;
-    assert!(soro::compile(ambiguous).unwrap_err().contains("call init"));
+    assert!(
+        soro::compile(ambiguous)
+            .unwrap_err()
+            .contains("`init` is reserved")
+    );
+}
+
+#[test]
+#[ignore = "requires Certora Prover"]
+fn pre_call_storage_is_typed_after_bindings_and_in_branches() {
+    let source = r#"contract Ledger {
+        persistent balances[id: u32]: u32 key ['B', id]
+        pub fn reset(id: u32) { write balances[id] = 0 }
+        spec {
+            rule reset_nonzero() {
+                let k = symbolic<u32>()
+                assume read balances[k] ?? 0 > 0
+                call reset(k)
+                assert read balances[k] ?? 0 == 0
+            }
+            rule choose(k: u32) {
+                if read balances[k] ?? 0 > 0 {
+                    call reset(k)
+                    assert read balances[k] ?? 0 == 0
+                } else {
+                    call reset(k)
+                    assert exists balances[k]
+                }
+            }
+        }
+    }"#;
+    let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
+    let results = prove(source).unwrap().results;
+    for name in ["reset_nonzero", "choose__then", "choose__else"] {
+        for kind in ["rule", "witness"] {
+            assert_eq!(results[&format!("__certora_{kind}_{name}")], "SUCCESS");
+        }
+    }
+    let err =
+        prove(&source.replace("write balances[id] = 0", "write balances[id] = 1")).unwrap_err();
+    assert!(
+        err.contains("__certora_rule_reset_nonzero (*) failed: expected SUCCESS, got FAIL"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -2041,8 +2543,8 @@ const OBJECTS: &str = r#"contract Objects {
 #[test]
 fn symbolic_object_types_match_host_imports_and_lock_spelling() {
     let source = Source::new(OBJECTS, Path::new("."));
-    let bundle = source.emit_certora().unwrap();
-    let lock = source.guarantees().unwrap().render_lock();
+    let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+    let lock = guarantees.render_lock();
     assert!(lock.contains("let b = symbolic<Bytes32>(); let m = symbolic<[Any: Any]>();"));
     let imports = wasmparser::Parser::new(0)
         .parse_all(bundle.wasm())
@@ -2288,6 +2790,63 @@ fn unused_permission_is_not_an_auth_request() {
     soro::compile(src).unwrap();
     let error = soro::emit_certora(src).unwrap_err();
     assert!(error.contains("permission"), "{error}");
+}
+
+#[test]
+fn principal_selection_cannot_depend_on_another_permission() {
+    let permission = "authorized(if authorized(b) { a } else { b })";
+    for claim in [
+        format!("f(a, b) {{ ensures {permission} }}"),
+        format!("rule check(a: Address, b: Address) {{ call f(a, b); assert {permission} }}"),
+    ] {
+        let source = format!(
+            "contract C {{
+                pub fn f(a: Address, b: Address) {{ auth a }}
+                spec {{ {claim} }}
+            }}"
+        );
+        soro::compile(&source).unwrap();
+        let error = soro::emit_certora(&source).unwrap_err();
+        assert!(error.contains("standalone positive implication"), "{error}");
+    }
+}
+
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn invariant_bounds_apply_even_while_a_field_is_hidden() {
+    // hide() establishes a state which show() would otherwise exclude from
+    // its induction hypothesis. The range must hold after initialization too.
+    for (entry, rule) in [
+        ("pub fn hide()", "__certora_inv_0_step_hide"),
+        ("init()", "__certora_inv_0_init"),
+    ] {
+        let source = format!(
+            "contract Hidden {{
+                instance active: bool
+                instance n: i128
+                {entry} {{ write active = false; write n = 281474976710657i128 }}
+                pub fn show() {{ write active = true }}
+                spec {{
+                    show() {{ ensures true }}
+                    invariant if read active ?? false {{
+                        (read n ?? 0) <= 281474976710656
+                    }} else {{ true }}
+                }}
+            }}"
+        );
+        let check = |src: &str| {
+            let bundle = soro::emit_certora(src).unwrap();
+            prove_bundle(&bundle, &ProveOptions::default())
+        };
+        let disjunction = source
+            .replace("if read active ?? false {", "!(read active ?? false) ||")
+            .replace("} else { true }", "");
+        for invariant in [source, disjunction] {
+            let error = check(&invariant).unwrap_err();
+            assert!(error.contains(rule) && error.contains("FAIL"), "{error}");
+            check(&invariant.replace("281474976710657", "281474976710656")).unwrap();
+        }
+    }
 }
 
 #[test]

@@ -1,83 +1,83 @@
 //! Interpret pure guarantee terms on XDR snapshots. Never call a
 //! getter here: a getter may renew TTL or fail for reasons unrelated to a read.
 use super::*;
-use crate::guarantees::{ClaimFacet, ClaimKind, Guarantees, requirement};
+use crate::guarantees::{ClaimFacet, ClaimKind, ClaimOrigin, Guarantees};
 use crate::spec::Term;
 use crate::syntax::{BinaryOp, StorageClass, StorageKey, UnaryOp};
 use num_bigint::BigInt;
+use std::sync::Arc;
 use trace::{Call, Storage};
 
-#[derive(Clone)]
-struct Check {
-    id: ClaimId,
-    kind: ClaimKind,
+#[derive(Default)]
+struct Group {
+    methods: BTreeMap<String, Vec<ClaimId>>,
+    invariants: Vec<ClaimId>,
 }
 
 #[derive(Default)]
 pub(in crate::test_runner) struct Checks {
-    derived: BTreeMap<String, Vec<Check>>,
-    invariants: Vec<Check>,
-    postconditions: BTreeMap<String, Vec<Check>>,
+    native: Arc<Group>,
+    derived: Arc<Group>,
 }
 
 impl Checks {
-    pub(in crate::test_runner) fn new(g: &Guarantees, spec: &crate::spec::Checked) -> Self {
-        let mut checks = Self::default();
-        // Preserve first-failure order. Requests before an upgrade cannot be
-        // reconstructed from the final authorization tree alone.
+    // Use the same deduplicated predicates and identities as the proof inventory.
+    pub(in crate::test_runner) fn new(g: &Guarantees) -> Self {
+        let mut native = Group::default();
+        let mut derived = Group::default();
         for (method, group) in &g.methods {
             for claim in &group.claims {
-                if matches!(claim.facet, ClaimFacet::Native | ClaimFacet::BeforeUpgrade) {
-                    continue;
-                }
-                checks
-                    .derived
+                let target = match claim.facet {
+                    // A final authorization tree cannot establish ordering.
+                    ClaimFacet::BeforeUpgrade => continue,
+                    ClaimFacet::Native => &mut native,
+                    _ => &mut derived,
+                };
+                target
+                    .methods
                     .entry(method.clone())
                     .or_default()
-                    .push(Check {
-                        id: ClaimId::ensures(method, &claim.text),
-                        kind: claim.kind.clone(),
-                    });
+                    .push(claim.id(method));
             }
         }
-        // Retain every native clause, including duplicates. Only observation
-        // counts are deduplicated, never the checks themselves.
-        let native = |id, term: &Term| Check {
-            id,
-            kind: ClaimKind::Predicate(term.clone()),
-        };
-        for (_, term) in &spec.invariants {
-            checks
-                .invariants
-                .push(native(ClaimId::invariant(requirement(term, false)), term));
+        for inv in &g.invariants {
+            if !inv.binders.is_empty() {
+                continue;
+            }
+            let target = if inv.origin == ClaimOrigin::Inferred {
+                &mut derived
+            } else {
+                &mut native
+            };
+            target.invariants.push(inv.id());
         }
-        for (method, terms) in &spec.methods {
-            checks.postconditions.insert(
-                method.clone(),
-                terms
-                    .iter()
-                    .map(|(_, term)| {
-                        native(ClaimId::ensures(method, requirement(term, false)), term)
-                    })
-                    .collect(),
-            );
+        Self {
+            native: native.into(),
+            derived: derived.into(),
         }
-        checks
     }
 
-    fn applicable(&self, method: &str) -> impl Iterator<Item = &Check> {
-        self.derived
+    fn applicable(&self, method: &str) -> impl Iterator<Item = (&ClaimId, bool)> {
+        let derived = self
+            .derived
+            .methods
             .get(method)
             .into_iter()
             .flatten()
-            .chain(&self.invariants)
-            .chain(self.postconditions.get(method).into_iter().flatten())
+            .chain(&self.derived.invariants);
+        let native = self
+            .native
+            .invariants
+            .iter()
+            .chain(self.native.methods.get(method).into_iter().flatten());
+        derived
+            .map(|id| (id, true))
+            .chain(native.map(|id| (id, false)))
     }
 
     pub(super) fn native_only(&self) -> Self {
         Self {
-            invariants: self.invariants.clone(),
-            postconditions: self.postconditions.clone(),
+            native: self.native.clone(),
             ..Default::default()
         }
     }
@@ -90,7 +90,9 @@ impl Checks {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.derived.is_empty() && self.invariants.is_empty() && self.postconditions.is_empty()
+        [&self.native, &self.derived]
+            .iter()
+            .all(|g| g.methods.is_empty() && g.invariants.is_empty())
     }
 }
 
@@ -120,11 +122,7 @@ impl Value {
     fn wire(self, ty: &Type) -> Result<ScVal> {
         match self {
             Self::Int(n) => {
-                let v = values::number(ty, &n)?;
-                if Self::from(&v)? != Self::Int(n) {
-                    return Err("key outside wire range".into());
-                }
-                Ok(v)
+                values::number(ty, &n).map_err(|_| format!("key outside wire range for {ty}: {n}"))
             }
             Self::Bool(b) => Ok(ScVal::Bool(b)),
             Self::Address(Some(a)) => Ok(ScVal::Address(a)),
@@ -132,6 +130,32 @@ impl Value {
         }
     }
 }
+
+#[test]
+fn wire_keys_reject_truncation_at_every_integer_width() {
+    for ty in [
+        Type::I32,
+        Type::U32,
+        Type::I64,
+        Type::U64,
+        Type::I128,
+        Type::U128,
+        Type::I256,
+        Type::U256,
+    ] {
+        let limit = BigInt::from(1) << (ty.integer_bits().unwrap() - usize::from(ty.is_signed()));
+        let min = if ty.is_signed() { -&limit } else { 0.into() };
+        for n in [min.clone(), &limit - 1] {
+            let wire = Value::Int(n.clone()).wire(&ty).unwrap();
+            assert_eq!(Value::from(&wire).unwrap(), Value::Int(n), "{ty}");
+        }
+        for n in [min - 1, limit] {
+            let error = Value::Int(n).wire(&ty).unwrap_err();
+            assert!(error.contains("key outside wire range"), "{ty}: {error}");
+        }
+    }
+}
+
 pub(in crate::test_runner) fn storage_key(
     s: &syntax::Storage,
     mut indices: Vec<ScVal>,
@@ -150,6 +174,13 @@ pub(in crate::test_runner) fn storage_key(
         }
     }
 }
+fn instance_entries<'a>(storage: &'a Storage, id: &ContractId) -> &'a [ScMapEntry] {
+    match storage.get(instance_key(id).as_ref()) {
+        Some((ScVal::ContractInstance(x), _)) => x.storage.as_deref().map_or(&[], |m| m.as_slice()),
+        _ => &[],
+    }
+}
+
 fn read<'a>(
     storage: &'a Storage,
     id: &ContractId,
@@ -158,13 +189,9 @@ fn read<'a>(
 ) -> Result<Option<&'a ScVal>> {
     let key = storage_key(st, keys)?;
     if st.class == StorageClass::Instance {
-        let Some((ScVal::ContractInstance(x), _)) = storage.get(instance_key(id).as_ref()) else {
-            return Ok(None);
-        };
-        return Ok(x
-            .storage
-            .as_ref()
-            .and_then(|m| m.iter().find(|e| e.key == key))
+        return Ok(instance_entries(storage, id)
+            .iter()
+            .find(|e| e.key == key)
             .map(|e| &e.val));
     }
     let k = LedgerKey::ContractData(LedgerKeyContractData {
@@ -174,8 +201,99 @@ fn read<'a>(
     });
     Ok(storage.get(&k).map(|(v, _)| v))
 }
+
+// Compare the ordered key/value pairs for one declaration. A change in
+// expiry alone does not change a value. Both insertions and deletions count.
+fn unchanged<'a>(call: &'a Call, st: &syntax::Storage, except: Option<ScVal>) -> Result<bool> {
+    if st.indices.is_empty() {
+        return Ok(
+            read(&call.before, &call.id, st, vec![])? == read(&call.storage, &call.id, st, vec![])?
+        );
+    }
+    let include = |key: &ScVal| {
+        except.as_ref() != Some(key)
+            && match (&st.key, key) {
+                (StorageKey::Bare(_), v) => scalar_type(v).as_ref() == st.indices.first(),
+                (StorageKey::WrappedAddress, ScVal::Vec(Some(v))) => {
+                    matches!(v.as_slice(), [a] if scalar_type(a) == Some(Type::Address))
+                }
+                // A singleton ['K'] can coexist with ['K', index].
+                (StorageKey::Tagged(tag), ScVal::Vec(Some(v))) => {
+                    matches!(v.as_slice(), [ScVal::Symbol(t), rest @ ..]
+                    if t.0.as_slice() == tag.as_bytes() && rest.len() == st.indices.len())
+                }
+                _ => false,
+            }
+    };
+    if st.class == StorageClass::Instance {
+        let entries = |s: &'a Storage| {
+            instance_entries(s, &call.id)
+                .iter()
+                .filter(|e| include(&e.key))
+        };
+        return Ok(entries(&call.before).eq(entries(&call.storage)));
+    }
+    let durability = ContractDataDurability::try_from(st.class).map_err(err)?;
+    let contract = ScAddress::Contract(call.id.clone());
+    let entries = |s: &'a Storage| {
+        s.iter().filter_map(|(k, (v, _))| match k {
+            LedgerKey::ContractData(k)
+                if k.contract == contract && k.durability == durability && include(&k.key) =>
+            {
+                Some((&k.key, v))
+            }
+            _ => None,
+        })
+    };
+    Ok(entries(&call.before).eq(entries(&call.storage)))
+}
+
+#[test]
+fn indexed_frames_check_every_other_key_on_insert_update_and_delete() {
+    let root = Path::new(".");
+    for class in ["instance", "persistent", "temporary"] {
+        for (key, ty) in [
+            ("a", Type::Address),
+            ("[a]", Type::Address),
+            ("['K', a]", Type::Address),
+            ("a", Type::U64),
+            ("a", Type::U128),
+        ] {
+            let [index, other] = [1, 2].map(|n| match ty {
+                Type::Address => address(&fixture_contract(n)),
+                _ => values::number(&ty, &n.into()).unwrap(),
+            });
+            let src = format!(
+                "contract Frames {{
+                {class} items[a: {ty}]: u32 key {key}
+                pub fn put(a: {ty}, n: u32) {{ write items[a] = n }}
+                pub fn remove(a: {ty}) {{ delete items[a] }}
+            }}"
+            );
+            let p = compile_contract(syntax::parse(&src, root).unwrap()).unwrap();
+            let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
+            let id = t.current.clone();
+            t.invoke(&id, None, &[], CallMode::Normal).unwrap();
+            let st = &p.schema.storage["items"];
+            for n in [Some(1), Some(2), None] {
+                let mut args = vec![index.clone()];
+                args.extend(n.map(ScVal::U32));
+                let action = if n.is_some() { "put" } else { "remove" };
+                t.invoke(&id, Some(action), &args, CallMode::Normal)
+                    .unwrap();
+                let call = t.calls.last().unwrap();
+                let except = |v: &ScVal| Some(storage_key(st, vec![v.clone()]).unwrap());
+                assert!(unchanged(call, st, except(&index)).unwrap());
+                assert!(!unchanged(call, st, except(&other)).unwrap());
+                assert!(!unchanged(call, st, None).unwrap());
+            }
+        }
+    }
+}
+
 struct Frame<'a> {
     call: &'a Call,
+    state: &'a Storage,
     c: &'a crate::ir::Contract,
     method: Option<&'a crate::ir::Func>,
 }
@@ -190,10 +308,25 @@ fn record(fields: &[(&str, &ScVal)]) -> Result<ScVal> {
     Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
 }
 impl Frame<'_> {
-    fn test(&self, check: &ClaimKind) -> Result<Option<bool>> {
+    fn test(&self, id: &ClaimId, derived: bool) -> Result<Option<bool>> {
         let call = self.call;
+        if let Some(term) = id.unquantified() {
+            // Inference only establishes preservation from a pre-state where
+            // the predicate holds. An upgrade can even change a key's type.
+            let prior = Frame {
+                state: &call.before,
+                ..*self
+            };
+            if derived && !matches!(prior.boolean(term), Ok(true)) {
+                return Ok(None);
+            }
+            return self.boolean(term).map(Some);
+        }
+        let check = id
+            .postcondition()
+            .ok_or("expected an observable condition")?;
         Ok(Some(match check {
-            ClaimKind::AuthCount(_) | ClaimKind::ExternalCallsZero | ClaimKind::Monotone { .. } => {
+            ClaimKind::AuthCount(_) | ClaimKind::ExternalCallsZero => {
                 return Ok(None);
             }
             ClaimKind::SingleEventTopics(labels) => {
@@ -211,11 +344,12 @@ impl Frame<'_> {
                     .is_some_and(|event| event.get(1) == Some(&topics))
                     && own.next().is_none()
             }
-            ClaimKind::Upgrade { .. } => {
-                let Some(hash) = &call.upgrade else {
+            ClaimKind::Upgrade(index) => {
+                // A successful reinstall can leave the executable unchanged.
+                let Some(hash) = call.upgrade.as_ref().or(call.implementation.as_ref()) else {
                     return Ok(None);
                 };
-                matches!(call.args.first(),Some(ScVal::Bytes(bytes)) if bytes.as_slice()==hash.0)
+                matches!(call.args.get(*index), Some(ScVal::Bytes(bytes)) if bytes.as_slice() == hash.0)
             }
             ClaimKind::TokenEvent {
                 start,
@@ -260,7 +394,7 @@ impl Frame<'_> {
                     .collect::<Vec<_>>();
                 matches!(own.as_slice(),[event] if event[1]==topics && (!payload||event[2]==data))
             }
-            ClaimKind::Allowance { field: name, .. } => {
+            ClaimKind::Allowance(name) => {
                 let st = &self.c.storage[name];
                 let key = record(&[("owner", &call.args[1]), ("spender", &call.args[0])])?;
                 let before = read(&call.before, &call.id, st, vec![key.clone()])?;
@@ -289,7 +423,7 @@ impl Frame<'_> {
                             ])?)
                 }
             }
-            ClaimKind::Predicate(t) => self.eval(t)? == Value::Bool(true),
+            ClaimKind::Predicate(t) => self.boolean(t)?,
             ClaimKind::Fits { ty, expr: t } => {
                 let Value::Int(n) = self.eval(t)? else {
                     return Err("expected integer".into());
@@ -303,16 +437,6 @@ impl Frame<'_> {
                         n >= 0.into()
                     }
             }
-            ClaimKind::Present { field, keys } => matches!(
-                self.eval(&Term::Read {
-                    old: true,
-                    name: field.clone(),
-                    getter: None,
-                    keys: keys.clone(),
-                    default: None,
-                })?,
-                Value::Address(Some(_))
-            ),
             ClaimKind::Store {
                 field: name,
                 keys,
@@ -338,7 +462,6 @@ impl Frame<'_> {
             ClaimKind::Authorized {
                 principal: who,
                 scoped: scope,
-                ..
             } => {
                 let signer = self.eval(who)?;
                 let params = match scope {
@@ -357,42 +480,19 @@ impl Frame<'_> {
                 except,
             } => {
                 let st = &self.c.storage[name];
-                if st.indices.is_empty() {
-                    read(&call.before, &call.id, st, vec![])?
-                        == read(&call.storage, &call.id, st, vec![])?
-                } else {
-                    let StorageKey::Tagged(tag) = &st.key else {
-                        return Ok(None);
-                    };
-                    let Ok(durability) = ContractDataDurability::try_from(st.class) else {
-                        return Ok(None);
-                    };
-                    let exception = except
-                        .as_ref()
-                        .map(|k| storage_key(st, vec![self.eval(k)?.wire(&st.indices[0])?]))
-                        .transpose()?;
-                    let tag = symbol(tag)?;
-                    call.before.keys().chain(call.storage.keys()).all(|k| {
-                        let LedgerKey::ContractData(key) = k else {
-                            return true;
-                        };
-                        if key.contract != ScAddress::Contract(call.id.clone())
-                            || Some(&key.key) == exception.as_ref()
-                            || key.durability != durability
-                        {
-                            return true;
-                        }
-                        // A singleton ['K'] can coexist with ['K', index].
-                        if !matches!(&key.key, ScVal::Vec(Some(v))
-                            if v.len() == st.indices.len() + 1 && v.first() == Some(&tag))
-                        {
-                            return true;
-                        }
-                        call.before.get(k).map(|x| &x.0) == call.storage.get(k).map(|x| &x.0)
-                    })
-                }
+                let exception = except
+                    .as_ref()
+                    .map(|k| storage_key(st, vec![self.eval(k)?.wire(&st.indices[0])?]))
+                    .transpose()?;
+                unchanged(call, st, exception)?
             }
         }))
+    }
+    fn boolean(&self, t: &Term) -> Result<bool> {
+        match self.eval(t)? {
+            Value::Bool(b) => Ok(b),
+            _ => Err("expected Boolean condition".into()),
+        }
     }
     fn eval(&self, t: &Term) -> Result<Value> {
         use self::Value::*;
@@ -411,18 +511,14 @@ impl Frame<'_> {
                 Value::from(call.args.get(i).ok_or("missing argument")?)?
             }
             Term::Result => Value::from(&call.outcome)?,
-            Term::If(c, a, b) => match self.eval(c)? {
-                Bool(true) => self.eval(a)?,
-                Bool(false) => self.eval(b)?,
-                _ => return Err("expected Boolean condition".into()),
-            },
+            Term::If(c, a, b) => self.eval(if self.boolean(c)? { a } else { b })?,
             Term::AddressField {
                 old,
                 storage,
                 field,
             } => {
                 let key = symbol(field)?;
-                let state = if *old { &call.before } else { &call.storage };
+                let state = if *old { &call.before } else { self.state };
                 match read(state, &call.id, &self.c.storage[storage], vec![])? {
                     Some(ScVal::Map(Some(map))) => {
                         let entry = map
@@ -446,12 +542,19 @@ impl Frame<'_> {
                     .map(|(k, ty)| self.eval(k)?.wire(ty))
                     .collect::<Result<_>>()?;
                 match read(
-                    if *old { &call.before } else { &call.storage },
+                    if *old { &call.before } else { self.state },
                     &call.id,
                     s,
                     keys,
                 )? {
                     value if matches!(t, Term::Present { .. }) => Bool(value.is_some()),
+                    Some(v) if !matches_type(self.c, v, &s.ty) => {
+                        return Err(format!(
+                            "expected {} in {name}, found {}",
+                            s.ty,
+                            format_scval(v)
+                        ));
+                    }
                     Some(v) => Value::from(v)?,
                     None => match t {
                         Term::Read {
@@ -461,7 +564,7 @@ impl Frame<'_> {
                     },
                 }
             }
-            Term::Authorized(who, _) => {
+            Term::Authorized(who) => {
                 let principal = self.eval(who)?;
                 Bool(call.auth.iter().any(|(a,i)|principal==Address(Some(a.clone()))&&matches!(&i.function,SorobanAuthorizedFunction::ContractFn(f) if f.contract_address==ScAddress::Contract(call.id.clone()) && f.function_name.to_utf8_string_lossy()==call.name)))
             }
@@ -470,6 +573,8 @@ impl Frame<'_> {
                 Int(n) if *op == UnaryOp::Neg => Int(-n),
                 _ => return Err("invalid unary term".into()),
             },
+            Term::Binary(BinaryOp::And, x, y) => Bool(self.boolean(x)? && self.boolean(y)?),
+            Term::Binary(BinaryOp::Or, x, y) => Bool(self.boolean(x)? || self.boolean(y)?),
             Term::Binary(op, x, y) => match (op, self.eval(x)?, self.eval(y)?) {
                 (BinaryOp::Eq, a, b) => Bool(a == b),
                 (BinaryOp::Ne, a, b) => Bool(a != b),
@@ -492,8 +597,6 @@ impl Frame<'_> {
                         _ => order.is_ge(),
                     })
                 }
-                (BinaryOp::And, Bool(a), Bool(b)) => Bool(a && b),
-                (BinaryOp::Or, Bool(a), Bool(b)) => Bool(a || b),
                 _ => return Err("invalid binary term".into()),
             },
         })
@@ -501,7 +604,7 @@ impl Frame<'_> {
 }
 pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> CheckResult<()> {
     for call in calls {
-        if !call.deployment && call.implementation.as_ref().is_none_or(|h| h.0 != e.hash) {
+        if !e.local(call) {
             e.foreign += 1;
             continue;
         }
@@ -532,15 +635,15 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
         let method = program.schema.functions.iter().find(|m| m.name == *name);
         let frame = Frame {
             call,
+            state: &call.storage,
             c: &program.schema,
             method,
         };
-        // A single successful invocation is one witness even when several
-        // observers or repeated clauses establish the same obligation.
-        let mut witnessed = std::collections::BTreeSet::new();
-        for check in program.checks.applicable(name) {
-            let id = &check.id;
-            match frame.test(&check.kind)? {
+        for (id, derived) in program.checks.applicable(name) {
+            match frame
+                .test(id, derived)
+                .map_err(|error| format!("{name}: cannot evaluate {}: {error}", id.statement()))?
+            {
                 Some(false) => {
                     e.refuted = Some(id.clone());
                     return Err(Failure::new(
@@ -548,8 +651,8 @@ pub(super) fn observe(program: &Program, calls: &[Call], e: &mut Evidence) -> Ch
                         format!("{}: violated {}", id.method, id.statement()),
                     ));
                 }
-                Some(true) if witnessed.insert(id) => e.hit(id.clone()),
-                _ => (),
+                Some(true) => e.hit(id.clone()),
+                None => (),
             }
         }
         // Reading archived entries can restore TTL even for a pure view.

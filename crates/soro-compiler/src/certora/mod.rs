@@ -7,18 +7,10 @@ pub(crate) mod support;
 mod wasm;
 pub use support::MODEL_LIMITS;
 
-pub(crate) use compile::emit_bundle;
 #[doc(hidden)]
 pub use compile::{build_bundle, presence_probe};
 pub use runner::{ProveOptions, ProveReport, assumptions, find_jar, prove_bundle, prove_harness};
 pub use wasm::{HarnessImport, HarnessRule, instrument_sunbeam};
-
-fn supports_input(ty: &crate::ir::Type) -> bool {
-    compile::param_wasm_type(ty).is_some()
-        || compile::symbolic_object_imports()
-            .iter()
-            .any(|(object, _)| object == ty)
-}
 
 /// Bound small `i128` rule inputs/reads to `[-2^48, 2^48]` so linear sums and
 /// differences stay within 56-bit `I128Small` (tag 11) and avoid Certora 8.22.0's
@@ -102,8 +94,8 @@ impl ProofStatus {
 /// Compiler-generated verification module. Its bytes, claims and expected
 /// outcomes are read-only so a caller cannot drop rules before verification.
 ///
-/// ```compile_fail
-/// fn suppress(bundle: &mut soro::certora::Bundle) {
+/// ```compile_fail,E0616
+/// fn suppress(bundle: &mut soro_compiler::certora::Bundle) {
 ///     bundle.skipped.clear();
 /// }
 /// ```
@@ -115,6 +107,7 @@ pub struct Bundle {
     pub(crate) skipped: Vec<SkippedClaim>,
     pub(crate) requirements: Vec<crate::guarantees::ReportClaim>,
     pub(crate) bounded_i128: bool,
+    compares_64: bool,
 }
 
 impl Bundle {
@@ -143,8 +136,9 @@ impl Bundle {
         &self.requirements
     }
 
-    /// Whether symbolic inputs or stored state include `i128` values covered by
-    /// the bounded `[-2^48, 2^48]` Certora domain.
+    /// Whether the whole bundle requires accepting Certora's `[-2^48, 2^48]`
+    /// domain for symbolic `i128` inputs and storage reads. Even unused type
+    /// and interface declarations can trigger this conservative classification.
     pub fn bounded_i128(&self) -> bool {
         self.bounded_i128
     }

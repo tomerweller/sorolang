@@ -362,6 +362,63 @@ fn test_literals_and_observations_are_not_helpers() {
 }
 
 #[test]
+fn scoped_authorization_checks_the_source_before_literal_folding() {
+    let scope = |arg: &str| {
+        compile(&format!(
+            "contract C {{ const LIMIT = 5i128
+            pub fn f(who: Address, n: u32) {{
+                let local = n
+                auth who for ({arg})
+            }} }}"
+        ))
+    };
+    scope("n, 1u256, -1i32, true, 'ok', \"hi\"").unwrap();
+    assert_eq!(scope("n, LIMIT").unwrap(), scope("n, 5i128").unwrap());
+    for arg in [
+        "LIMIT as i256",
+        "1u32 as i128",
+        "1u32 as u256",
+        "1u32 as u128",
+        "n + 1",
+        "local",
+    ] {
+        assert!(
+            scope(arg)
+                .unwrap_err()
+                .contains("scope requires parameters, constants or literals"),
+            "{arg}"
+        );
+    }
+}
+
+#[test]
+fn lossless_literal_casts_emit_the_destination_constant() {
+    for (value, from, to) in [
+        ("4294967295", "u32", "i128"),
+        ("4294967295", "u32", "u256"),
+        ("4294967295", "u32", "i256"),
+        ("-2147483648", "i32", "i128"),
+        ("-2147483648", "i32", "i256"),
+        ("18446744073709551615", "u64", "i128"),
+        ("-9223372036854775808", "i64", "i256"),
+        ("-170141183460469231731687303715884105728", "i128", "i256"),
+        ("340282366920938463463374607431768211455", "u128", "u256"),
+    ] {
+        let wasm = |expr: &str| {
+            compile(&format!(
+                "contract C {{ pub fn f() -> {to} {{ return {expr} }} }}"
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            wasm(&format!("({value}{from}) as {to}")),
+            wasm(&format!("{value}{to}")),
+            "{from} as {to}"
+        );
+    }
+}
+
+#[test]
 fn checked_casts_and_fold_literals_follow_their_source_types() {
     let source = r#"contract Scale {
         record Frame { old: [u128], length: i64 }
@@ -377,6 +434,14 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
             return (f.old.length as u128, f.length as u128)
         }
         pub view fn big(n: u64) -> u256 { return n as u256 }
+        pub view fn wide(n: i32) -> i128 { return n as i128 }
+        pub view fn signed256(n: i32) -> i256 { return n as i256 }
+        pub view fn unsigned256(n: u32) -> u256 { return n as u256 }
+        pub view fn positive256(n: u32) -> i256 { return n as i256 }
+        pub view fn checked256(n: i32) -> u256 { return n as u256 }
+        pub view fn direct(n: u32) -> u128 { return n as u128 }
+        pub view fn negative() -> u128 { return (-1i32) as u128 }
+        pub view fn narrow() -> u128 { return 340282366920938463463374607431768211456u256 as u128 }
         pub view fn small(n: u64) -> i32 { return n as i32 }
         pub view fn unsigned(n: i32) -> u32 { return n as u32 }
         view fn adjust(a: [u128], x: u128, i: u32) -> [u128] {
@@ -395,6 +460,14 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
         assert size([1u128], 5i64) == (1u128, 5u128)
         assert fails(size([], -1i64)) != unit
         assert big(18446744073709551615u64) == 18446744073709551615u256
+        assert wide(-2147483648i32) == -2147483648i128
+        assert signed256(-2147483648i32) == -2147483648i256
+        assert unsigned256(4294967295) == 4294967295u256
+        assert positive256(4294967295) == 4294967295i256
+        assert fails(checked256(-1i32)) != unit
+        assert direct(4294967295) == 4294967295u128
+        assert fails(negative()) != unit
+        assert fails(narrow()) != unit
         assert small(2147483647u64) == 2147483647i32
         assert fails(small(2147483648u64)) != unit
         assert unsigned(0i32) == 0
@@ -426,6 +499,31 @@ fn checked_casts_and_fold_literals_follow_their_source_types() {
             .is_err()
         );
     }
+}
+
+#[test]
+fn only_the_innermost_minus_is_part_of_a_signed_literal() {
+    let source = r#"contract Negate {
+        pub fn small() -> i32 { return -(-1i32) }
+        pub fn word() -> i64 { return --1i64 }
+        pub fn wide() -> i128 { return -(-0x1i128) }
+        pub fn huge() -> i256 { return ---1i256 }
+        pub fn inferred() -> i128 { return -(-1) }
+        pub fn min() -> i32 { return -2147483648i32 }
+        pub fn overflow() -> i32 { return -(-2147483648i32) }
+        pub fn negate(x: i32) -> i32 { return -x }
+    }
+    test "negation" {
+        assert small() == 1i32
+        assert word() == -(-1i64)
+        assert wide() == 1i128
+        assert huge() == -1i256
+        assert inferred() == 1i128
+        assert min() == -2147483648i32
+        assert env::fails(overflow()) == env::fails(negate(-2147483648i32))
+    }"#;
+    assert_eq!(run_tests(source).unwrap(), 1);
+    assert!(compile(&source.replace("-(-1i32)", "-(-1u32)")).is_err());
 }
 
 #[test]
@@ -652,8 +750,123 @@ fn cast_operands_bind_before_arithmetic_and_keep_their_width() {
 }
 
 #[test]
+fn test_record_length_is_a_field_but_map_length_counts_entries() {
+    let source = r#"contract Values {
+        struct Item { length: u32 }
+        struct Boxed { item: Item }
+        struct Pair(u32, Item)
+        union Change { Set(Item), Clear }
+        interface Feed { fn load() -> Boxed }
+        instance stored: Boxed
+        pub view fn item() -> Item { return Item(length: 99) }
+        pub view fn count(x: Item) -> u32 { return x.length }
+        pub view fn scores() -> [Symbol: u32] { return ['length': 99] }
+    }
+    test "length" {
+        let first = try item()
+        assert first.length == 99
+        assert try_call('item').length == 99
+        assert invoke_at(self, 'item').length == 99
+        let row = Item(length: 99)
+        let boxed = Boxed(item: row)
+        let items = [row]
+        let map = ['length': 99]
+        let typed: Item = map
+        let untyped: [Symbol: u32] = row
+        assert count(row) == 99
+        assert Item(length: 99).length == 99 && row.length == 99
+        assert boxed.item.length == 99 && items[0].length == 99
+        assert typed.length == 99 && untyped.length == 1
+        assert item().length == 99
+        assert map.length == 1 && map['length'] == 99
+        assert scores().length == 1 && scores()['length'] == 99
+        assert collect(2, i, Item(length: i + 3))[1].length == 4
+        assert (if true { row } else { map }).length == 99
+        let mixed = [map, row]
+        assert mixed[0].length == 1 && mixed[1].length == 99
+        assert mixed.with(0, row)[0].length == 99
+        assert (mixed ++ [row])[2].length == 99
+        let catalog = ['a': row, 'b': map]
+        assert catalog['a'].length == 99 && catalog['b'].length == 1
+        assert catalog.with('b', row)['b'].length == 99
+        assert (catalog['c'] ?? item()).length == 99
+        assert [unit, row][1].length == 99
+        assert [].append(row)[0].length == 99
+        assert unordered([row, map])[0].length == 99
+        assert unordered([row, map])[1].length == 1
+        assert [row, ['length': 5, 'x': 3]][1].length == 2
+        let optional: Item? = map
+        assert (optional ?? map).length == 99
+        let pair: (Item, [Symbol: u32]) = (map, row)
+        assert pair[0].length == 99 && pair[1].length == 1
+        assert Pair(0, row)[1].length == 99
+        assert Change.Set(row)[1].length == 99
+        let declared: [Symbol: [Boxed]] = ['a': [boxed]]
+        assert declared['a'][0].item.length == 99
+        setup stored = boxed
+        assert inspect(stored).item.length == 99
+        let user = address(3)
+        mock call Feed(user).load() => boxed
+        let result = call Feed(user).load()
+        assert result.item.length == 99
+    }
+    test "parameter" (row: Item) { assert row.length == count(row) }"#;
+    assert_eq!(run_tests(source).unwrap(), 2);
+}
+
+#[test]
+fn test_indexing_obeys_local_scope_before_storage_context() {
+    let contract = r#"contract Ledger {
+        persistent balances[k: u64]: u32 key ['balance', k]
+        instance items: [u32]
+        pub fn snapshot() -> [u32: u32] { return [:] }
+    }"#;
+    let test = |body: &str| {
+        format!(
+            r#"{contract}
+        test "lookup" {{
+            init()
+            setup balances[0] = 42
+            {body}
+        }}"#
+        )
+    };
+    run_tests(&test(
+        r#"
+        let items = [7]
+        assert items[0] == 7
+        for i in 2 {
+            let balances = [balances[0], i]
+            assert balances[0] == 42 && balances[1] == i
+        }
+        assert balances[0] == 42
+        let balances = snapshot()
+        assert balances[0] == unit
+    "#,
+    ))
+    .unwrap();
+    for index in [
+        "for balances in 1 { assert balances[0] == 42 }",
+        "assert collect(1, balances, balances[0]) == [42]",
+    ] {
+        let error = run_tests(&test(index)).unwrap_err();
+        assert!(error.contains("invalid collection index"), "{error}");
+    }
+    let property = test("assert balances[0] == 42")
+        .replace("test \"lookup\"", "test \"lookup\" (balances: u32)");
+    assert!(
+        run_tests(&property)
+            .unwrap_err()
+            .contains("invalid collection index")
+    );
+}
+
+#[test]
 fn test_expressions_index_and_measure_like_contract_code() {
-    let source = r#"contract Values { pub view fn noop() {} }
+    let source = r#"contract Values {
+        pub view fn noop() {}
+        pub view fn repeated() -> [Symbol: u32] { return ['a': 7, 'a': 11] }
+    }
     test "values" {
         noop()
         let rows = [5, 6]
@@ -665,6 +878,8 @@ fn test_expressions_index_and_measure_like_contract_code() {
         assert (scores['missing'] ?? 9) == 9
         assert (scores['b'] ?? 9) == unit
         assert ([unit][0] ?? 9) == 9
+        assert repeated() == ['a': 7, 'a': 11]
+        assert repeated()['a'] == 11
     }"#;
     assert_eq!(run_tests(source).unwrap(), 1);
     for (bad, message) in [
@@ -1073,6 +1288,12 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
         ("f()", "unused test result"),
         ("assert f() == 1u64", "cannot compare"),
         ("assert f() != 1i32", "cannot compare"),
+        ("assert f() < 6u64", "cannot compare u32 and u64"),
+        ("assert 2u64 >= f()", "cannot compare u64 and u32"),
+        (
+            "assert 1 < true",
+            "ordering requires values of the same kind",
+        ),
         ("assert !(f() == 1u64)", "cannot compare"),
         ("let x: u64 = f()", "expected u64"),
         ("let x: [u32] = [1, 1u64]", "expected [u32]"),
@@ -1091,6 +1312,512 @@ fn test_expressions_cannot_ignore_predicates_or_mix_integer_tags() {
             .unwrap_err()
             .contains("assumptions first")
     );
+}
+
+#[test]
+fn test_observations_cannot_shadow_contract_constants() {
+    for name in ["events", "auths"] {
+        let src = format!(
+            "contract C {{
+                const {name} = 7
+                pub fn f() -> u32 {{ return {name} }}
+                spec {{ f() {{ ensures result == {name} }} }}
+            }}"
+        );
+        let err = soro::compile(&src).unwrap_err();
+        assert!(
+            err.contains(&format!("invalid constant name `{name}`")),
+            "{err}"
+        );
+        let src = src.replace(name, "SEVEN");
+        soro::run_tests(&format!(
+            "{src}\ntest \"observations\" {{ assert f() == SEVEN; assert {name} == [] }}"
+        ))
+        .unwrap();
+    }
+}
+
+#[test]
+fn test_membership_and_map_lookup_check_integer_tags() {
+    let suite = |check: &str| {
+        format!(
+            r#"contract Collections {{
+                pub fn ids() -> [u64] {{ return [5u64] }}
+                pub fn scores() -> [u64: u32] {{ return [5u64: 7] }}
+                pub fn optional() -> [u64?] {{ return [some(5u64), none] }}
+            }}
+            test "lookup" {{ assert {check} }}"#
+        )
+    };
+    for check in [
+        "!(5 in ids())",
+        "!(5 in optional())",
+        "!(5 in scores())",
+        "(scores()[5] ?? 0) == 0",
+    ] {
+        let nonempty = suite(check);
+        let empty = nonempty
+            .replace("[5u64]", "[]")
+            .replace("[5u64: 7]", "[:]")
+            .replace("[some(5u64), none]", "[]");
+        for source in [nonempty, empty] {
+            let err = soro::run_tests(&source).unwrap_err();
+            assert!(err.contains("cannot compare u64 and u32"), "{err}");
+        }
+    }
+    let annotated = suite("!(5 in scores())").replace(
+        "assert !(5 in scores())",
+        "let x: [u64: u32] = [:]; assert !(5 in x)",
+    );
+    assert!(
+        soro::run_tests(&annotated)
+            .unwrap_err()
+            .contains("cannot compare u64 and u32")
+    );
+    for check in [
+        "5u64 in ids()",
+        "5u64 in optional()",
+        "none in optional()",
+        "ids()[0] == 5u64",
+        "5u64 in scores()",
+        "scores()[5u64] == 7",
+        "(scores()[6u64] ?? 0) == 0",
+        "5u64 in [5, 5u64]",
+        "!(6 in [5u64, 5])",
+        "[5: 1, 5u64: 7][5u64] == 7",
+    ] {
+        soro::run_tests(&suite(check)).unwrap();
+    }
+}
+
+#[test]
+fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
+    let suite = |check: &str| {
+        format!(
+            r#"contract Votes {{
+        struct Vote {{ id: u64 }}
+        union Choice {{ Yes(u32), No(u64) }}
+        pub fn voted() -> [(Address, u64)] {{ return [(self, 5u64)] }}
+        pub fn last() -> (Address, u64) {{ return (self, 5u64) }}
+        pub fn totals() -> [(Address, u64): u32] {{ return [(self, 5u64): 7] }}
+        pub fn pair() -> (Symbol, u64) {{ return ('a', 5u64) }}
+        pub fn choices() -> [Choice] {{ return [Choice.Yes(1)] }}
+    }}
+    test "vote" {{
+        init()
+        let missing: [(Address, u64): u32] = [:]
+        let votes: [Vote] = []
+        assert {check}
+    }}"#
+        )
+    };
+    for check in [
+        "last() != (self, 5)",
+        "voted() != [(self, 5)]",
+        "!(last() == (self, 5))",
+        "totals() != [(self, 5): 7]",
+        "['n': [5u64]] != ['n': [5]]",
+        "(5,) < (5u64,)",
+        "[6] < [5u64, 1u64]",
+        "[5u64, 1u64] > [6]",
+        "[6: 0] < [5u64: 0, 6u64: 0]",
+        "([1], 5u64) != ([1, 2], 5)",
+        "(Choice.Yes(1), 5u64) != (Choice.No(1u64), 5)",
+        "(self, Choice.Yes(1), 5u64) != (self, Choice.No(1u64), 5)",
+        "pair() != ('b', 5)",
+        "!(('b', 5) in [pair()])",
+        "['a', 5u64] != ['b', 5]",
+        "('a', 5u64) != ('b', 5)",
+        "Choice.Yes(1) != ['Yes', 1u64]",
+        "[1: 5u64, 2: 6u64] != [0: 4u64, 2: 6]",
+        "[1: 5u64, 2: 6u64] != [2: 6]",
+        "[2: 6] != [1: 5u64, 2: 6u64]",
+        "[1: 9u64, 2u64: 7] != [1u64: 9u64, 2u64: 7]",
+        "[1: 0, 'z': 0] != [true: 0, 1u64: 0]",
+        "[true: 0, 1u64: 0] != [1: 0, 'z': 0]",
+        "[1: 'a', 2u64: 'b'] != [3u64: 'b', true: 'c']",
+        "[1: 'a', 2u64: 'b'] != [3u64: 'b', 'k': 'c']",
+        "!([1] in [[1u64], []])",
+        "!([1: 5] in [[:], [1: 5u64]])",
+        "!((self, 5) in [(self, 5u64)])",
+        "!((self, 5) in [(self, 5u64), (address(2), 6u64)])",
+        "!((self, 5) in [(address(2), 6u64), (self, 5u64)])",
+        "([(self, 5u64): 7][(self, 5)] ?? 0) == 0",
+        "([(self, 5u64): 7, (address(2), 6u64): 2][(self, 5)] ?? 0) == 0",
+    ] {
+        let error = run_tests(&suite(check)).unwrap_err();
+        assert!(error.contains("cannot compare"), "{check}: {error}");
+    }
+    for check in [
+        "!((self, 5) in voted())",
+        "(totals()[(self, 5)] ?? 0) == 0",
+        "(missing[(self, 5)] ?? 0) == 0",
+        "!(['id': 5] in votes)",
+    ] {
+        let error = run_tests(&suite(check)).unwrap_err();
+        assert!(
+            error.contains("expected") && error.contains("lookup"),
+            "{check}: {error}"
+        );
+    }
+    for check in [
+        "(self, 5u64) in voted()",
+        "totals()[(self, 5u64)] == 7",
+        "last() != (self, 6u64)",
+        "Choice.Yes(1) != Choice.No(1u64)",
+        "!(Choice.No(1u64) in choices())",
+        "!(['No', 1u64] in choices())",
+        "!(Choice.No(1u64) in [Choice.Yes(1): true])",
+        "([Choice.Yes(1): true][Choice.No(1u64)] ?? false) == false",
+        "[Choice.Yes(1): true] != [Choice.No(1u64): true]",
+        "choices() != [Choice.No(1u64)]",
+        "[5u64] < [5u64, 1u64]",
+        "[5u64, 1u64] < [6u64]",
+        "[5u64: 0, 6u64: 0] < [6u64: 0]",
+        "['one': 5u64, 'two': 6] != ['two': 6]",
+        "[1: 'a', 2u64: 'b'] != [2u64: 'b']",
+        "[2u64: 'b'] != [1: 'a', 2u64: 'b']",
+        "[1: 'a', 2u64: 'b'] != [1: 'a']",
+        "[3u64: 'b'] != [1: 'a', 2u64: 'b']",
+        "[1: 'a', 2u64: 'b'] != [4u64: 'x', true: 'y', 3: 'z']",
+        "!([5] in [[5u64], [6, 7]])",
+        "!([5] in [[6, 7], [5u64]])",
+        "([[5u64]: 1, [6, 7]: 2][[5]] ?? 0) == 0",
+        "!([1: 5] in [[1: 5u64], [2: 6]])",
+        "!same_value(last(), (self, 5))",
+        "(self, 5) in [(self, 5u64), (self, 5)]",
+        "!((self, 5) in [(self, 5u64), (address(2), 6)])",
+        "!((self, 7) in [(self, 5), (self, 5u64)])",
+    ] {
+        run_tests(&suite(check)).unwrap();
+    }
+}
+
+#[test]
+fn test_observations_compare_payload_types_only_for_matching_events_and_methods() {
+    let suite = |format: &str, prefix: &str, checks: &str| {
+        format!(
+            r#"contract C {{
+            event Minted({prefix}'minted') {format} {{ topic to: Address, amount: i128 }}
+            event Summary({prefix}'minted') {format} {{ amount: u32 }}
+            event Ticket({prefix}'ticket') {format} {{ topic to: Address, amount: u32 }}
+            pub fn pay(to: Address, n: i128) {{ auth to; emit Minted(to, n) }}
+            pub fn vote(to: Address, n: u32) {{ auth to; emit Ticket(to, n) }}
+        }}
+        test "observations" {{
+            let user = address(2)
+            mock auth
+            pay(user, 5i128)
+            {checks}
+        }}"#
+        )
+    };
+    for format in ["", "single", "vec"] {
+        for prefix in ["", "'group', "] {
+            run_tests(&suite(
+                format,
+                prefix,
+                r#"
+                let expected = Ticket(user, 5)
+                let all = events
+                assert !(expected in all)
+                assert all != [expected]
+                assert all != [Summary(5)]
+                assert !(Summary(5) in all)
+                assert unordered([expected]) != unordered(events)
+                assert [events[0]] != [expected]
+                assert events == [Minted(user, 5i128)]
+                let other = user authorizes self.vote(user, 5)
+                assert auths != [other]
+                assert !(other in auths)
+                assert auths == [user authorizes self.pay(user, 5i128)]
+                assert auths != [[user, [self, 'vote', [user, 5], []]]]
+                assert all[0].with(0, self) != expected.with(0, self)
+                assert auths[0][1].with(0, self) != other[1].with(0, self)
+                assert (all[0] ++ []) != ([] ++ expected)
+                assert event(self, ['one'], 5).with(0, self) !=
+                       event(self, ['two'], 5u64).with(0, self)
+                assert env::auth(user, self, 'call', [], [[self, 'vote', [5], []]]) !=
+                       env::auth(user, self, 'call', [], [[self, 'pay', [5i128], []]])
+                let root = env::auth(user, self, 'call', [])[1]
+                assert root.with(3, [[self, 'pay', [5i128], []]]) !=
+                       root.with(3, [[self, 'vote', [5], []]])
+            "#,
+            ))
+            .unwrap();
+        }
+    }
+    for check in [
+        "events != [event(self, ['minted', user], ['amount': 5])]",
+        "!(event(self, ['minted', user], ['amount': 5]) in events)",
+        "auths != [user authorizes self.pay(user, 5)]",
+        "auths != [[user, [self, 'pay', [user, 5], []]]]",
+        "events[0].with(0, self) != Ticket(user, 5).with(1, ['minted', user])",
+        "auths[0][1].with(0, self) != env::auth(user, self, 'vote', [user, 5])[1].with(1, 'pay')",
+        "auths[0][1].with(3, [[self, 'pay', [5i128], []]]) != auths[0][1].with(3, [[self, 'pay', [5], []]])",
+        "env::auth(user, self, 'call', [], [[self, 'pay', [5i128], []]]) != env::auth(user, self, 'call', [], [[self, 'pay', [5], []]])",
+    ] {
+        let err = run_tests(&suite("", "", &format!("assert {check}"))).unwrap_err();
+        assert!(
+            err.contains("cannot compare i128 and u32"),
+            "{check}: {err}"
+        );
+    }
+    let err = run_tests(&suite("", "", "assert events == [Ticket(user, 5)]")).unwrap_err();
+    assert!(
+        err.contains("events returned") && err.contains("expected"),
+        "{err}"
+    );
+}
+
+#[test]
+fn events_and_auths_keep_union_variants_and_record_fields() {
+    let source = r#"contract C {
+        union Choice { Yes(u32), No(u64) }
+        struct Row { length: u32, choice: Choice }
+        event Picked('picked') FORMAT { topic who: Address, choice: Choice }
+        event Tagged('tagged') single { topic c: Choice, item: Row }
+        pub fn pick(who: Address, c: Choice) {
+            auth who
+            emit Picked(who, c)
+            emit Tagged(c, Row(length: 7, choice: c))
+        }
+    }
+    test "nested declarations" {
+        let user = address(1)
+        let yes = Choice.Yes(1)
+        let no = Choice.No(1u64)
+        mock auth
+        pick(user, yes)
+        let a = auths
+        let e = events
+        assert e[1][2].length == 7
+        assert e[1][2].choice != no
+        assert e[1][1][1] != no
+        assert Tagged(yes, Row(length: 7, choice: yes))[2].length == 7
+        assert !(Picked(user, no) in e)
+        assert !(user authorizes self.pick(user, no) in a)
+        assert [e[0]] != [Picked(user, no)]
+        assert a != [user authorizes self.pick(user, no)]
+        assert event(self, ['did'], yes) != event(self, ['did'], no)
+        assert env::auth(user, self, 'do', [yes]) != env::auth(user, self, 'do', [no])
+        assert env::auth(user, self, 'do', [], [[self, 'sub', [yes], []]]) !=
+               env::auth(user, self, 'do', [], [[self, 'sub', [no], []]])
+        pick(user, no)
+        assert events[0] != e[0]
+        assert events[1] != e[1]
+        assert auths != a
+    }"#;
+    for format in ["", "single", "vec"] {
+        run_tests(&source.replace("FORMAT", format)).unwrap();
+    }
+    for check in [
+        "e[0] != event(self, ['picked', user], ['choice': ['Yes', 1u64]])",
+        "!((user authorizes self.pick(user, ['Yes', 1u64])) in a)",
+    ] {
+        let err =
+            run_tests(&source.replace("FORMAT", "").replace("auths != a", check)).unwrap_err();
+        assert!(err.contains("cannot compare u32 and u64"), "{err}");
+    }
+}
+
+#[test]
+fn custom_authorization_arguments_are_independent_of_method_types() {
+    run_tests(
+        r#"contract C {
+            struct Row { length: u32 }
+            pub fn pick(who: Address, row: Row, table: [Symbol: u32]) {
+                auth who for (who, table, row)
+            }
+        }
+        test "scoped authorization" {
+            let user = address(1)
+            mock auth
+            pick(user, Row(length: 12), ['length': 77])
+            assert auths[0][1][2][1].length == 1
+            assert auths[0][1][2][1]['length'] == 77
+        }"#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn test_collection_operations_retain_declared_types() {
+    let suite = |steps: &str| {
+        format!(
+            r#"contract Collections {{
+        enum Status: u32 {{ Open = 1, Closed = 2 }}
+        struct Row {{ length: u32 }}
+        pub fn ids() -> [u64?] {{ return [none] }}
+        pub fn statuses() -> [Status] {{ return [] }}
+        pub fn fail_ids() -> [u64] {{ check false else trap; return [] }}
+    }}
+    test "typed updates" {{
+        let empty: [u64] = []
+        let scores: [u64: u32] = [1u64: 10]
+        let lookup: [Status?: u32] = [:]
+        {steps}
+    }}"#
+        )
+    };
+    for expression in [
+        "unordered(empty)",
+        "empty ++ []",
+        "[] ++ empty",
+        "ids() ++ ids()",
+        "unordered(ids())",
+        "ids().append(none)",
+        "ids().with(0, none)",
+    ] {
+        let err = run_tests(&suite(&format!("assert !(5 in ({expression}))"))).unwrap_err();
+        assert!(
+            err.contains("cannot compare u64 and u32"),
+            "{expression}: {err}"
+        );
+    }
+    for (expr, expected) in [
+        ("statuses()", "cannot compare u32 and u64"),
+        ("lookup.with(none, 3)", "cannot compare u32 and u64"),
+        ("try_call('fail_ids')", "unknown test expression in:"),
+    ] {
+        let err = run_tests(&suite(&format!("assert !(1u64 in {expr})"))).unwrap_err();
+        assert!(err.contains(expected), "{expr}: {err}");
+    }
+    for (expr, expected) in [
+        ("lookup[1u64]", "cannot compare u32 and u64"),
+        ("lookup.with(none, 3)[1u64]", "cannot compare u32 and u64"),
+        (
+            "empty ++ statuses()",
+            "cannot concatenate [u64] and [Status]",
+        ),
+    ] {
+        let err = run_tests(&suite(&format!("_ = {expr}; assert true"))).unwrap_err();
+        assert!(err.contains(expected), "{expr}: {err}");
+    }
+    for expr in [
+        "scores.with(1, 20)",
+        "scores.with(1u64, 20u64)",
+        "empty.append(1)",
+        "ids().with(0, 1)",
+        "empty ++ [1]",
+        "[1] ++ empty",
+    ] {
+        let err = run_tests(&suite(&format!("assert {expr} != unit"))).unwrap_err();
+        assert!(err.contains("expected [u64"), "{expr}: {err}");
+    }
+    run_tests(&suite(
+        r#"
+        assert scores.with(1u64, 20)[1u64] == 20
+        assert empty.append(1u64) == [1u64]
+        assert none in unordered(ids())
+        assert !(Status.Open in statuses())
+        assert lookup.with(none, 3)[none] == 3
+        let rows: [Row] = []
+        assert rows.append(['length': 42])[0].length == 42
+        let raw = [1u64: 10]
+        assert raw.with(1, 20)[1u64] == 10
+        assert 1 in [1u64].append(1)
+        assert 1 in ([1u64] ++ [1])
+    "#,
+    ))
+    .unwrap();
+}
+
+#[test]
+fn typed_updates_keep_record_tuple_and_variant_declarations() {
+    let source = r#"contract Values {
+        struct Row { length: u32, amount: u64 }
+        struct Pair(u32, Row)
+        union Choice { Yes(u32), No(u64) }
+        pub fn noop() {}
+    }
+    test "update" {
+        let row = Row(length: 5, amount: 10u64)
+        let pair: (u32, Row) = (1, row)
+        let updated = ['amount': 12u64, 'length': 8]
+        CHECK
+    }"#;
+    for (expr, expected) in [
+        ("row.with('amount', 20)", "expected Row"),
+        ("row.with('unknown', 1)", "expected Row"),
+        ("Pair(1, row).with(0, 2u64)", "expected Pair"),
+        ("pair.with(1, false)", "expected (u32"),
+        ("pair.append(row)", "expected (u32"),
+        ("Choice.No(1u64).with(1, 3)", "expected Choice"),
+        ("Choice.Yes(1).append(false)", "expected Choice"),
+    ] {
+        let err =
+            run_tests(&source.replace("CHECK", &format!("_ = {expr}; assert true"))).unwrap_err();
+        assert!(err.contains(expected), "{expr}: {err}");
+    }
+    run_tests(&source.replace(
+        "CHECK",
+        "assert row.with('amount', 20u64).length == 5
+         assert pair.with(1, updated)[1].length == 8
+         assert Pair(1, row).with(1, updated)[1].length == 8
+         assert Choice.Yes(1).with(1, 2) != Choice.No(1u64).with(1, 2u64)",
+    ))
+    .unwrap();
+}
+
+#[test]
+fn raw_maps_keep_wire_order_until_updated_and_require_canonical_keys_for_annotations() {
+    use ScVal::{U32, U64};
+    use soroban_env_common::xdr::{Limits, ScMapEntry, ScVal, WriteXdr};
+    let raw = |first: &str, x, y| {
+        let entries = [(first, x), ("a", y)].map(|(key, val)| ScMapEntry {
+            key: ScVal::Symbol(key.try_into().unwrap()),
+            val,
+        });
+        let map = ScVal::Map(Some(entries.to_vec().try_into().unwrap()));
+        hex::encode(map.to_xdr(Limits::none()).unwrap())
+    };
+    let suite = r#"contract C {
+        struct Counts { a: u32, b: u32 }
+        pub fn noop() {}
+    }
+    test "map order" {
+        let raw = env::xdr("MAP")
+        CHECK
+    }"#;
+    let source = suite.replace("MAP", &raw("b", U32(2), U32(1)));
+    for (check, expected) in [
+        ("assert raw != ['a': 1u64, 'b': 2]", "cannot compare"),
+        ("assert ['a': 1u64, 'b': 2] != raw", "cannot compare"),
+        ("let v: Counts = raw; assert true", "expected Counts"),
+        (
+            "let v: [Symbol: u32] = raw; assert true",
+            "expected [Symbol: u32]",
+        ),
+    ] {
+        let err = run_tests(&source.replace("CHECK", check)).unwrap_err();
+        assert!(err.contains(expected), "{err}");
+    }
+    let duplicate = suite.replace("MAP", &raw("a", U32(2), U32(1)));
+    let err = run_tests(&duplicate.replace("CHECK", "let v: [Symbol: u32] = raw; assert true"))
+        .unwrap_err();
+    assert!(err.contains("expected [Symbol: u32]"), "{err}");
+    // A mismatch in either occurrence must remain visible to comparison.
+    for other in [raw("a", U64(2), U32(1)), raw("a", U32(2), U64(1))] {
+        let err =
+            run_tests(&duplicate.replace("CHECK", &format!("assert raw != env::xdr(\"{other}\")")))
+                .unwrap_err();
+        assert!(err.contains("cannot compare u32 and u64"), "{err}");
+    }
+    run_tests(&duplicate.replace(
+        "CHECK",
+        "assert raw['a'] == 2; assert raw.with('b', 3) == ['a': 1, 'b': 3]",
+    ))
+    .unwrap();
+    run_tests(&source.replace(
+        "CHECK",
+        "assert !same_value(raw, ['a': 1, 'b': 2])
+         let fixed: Counts = raw.with('a', 3)
+         assert fixed == ['a': 3, 'b': 2]
+         assert raw.with('c', 4) == ['a': 1, 'b': 2, 'c': 4]
+         assert ['x': 1, 'x': 2]['x'] == 2",
+    ))
+    .unwrap();
 }
 
 #[test]
@@ -1122,8 +1849,51 @@ fn test_annotations_check_record_fields_and_union_payloads() {
     }"#;
     soro::run_tests(source).unwrap();
     assert!(
-        soro::run_tests(&source.replace("7i128", "7u64"))
-            .unwrap_err()
-            .contains("expected [Change]")
+        soro::run_tests(&source.replace(
+            "Change.Set(Row(amount: 7i128))",
+            "['Set', ['amount': 7u64]]"
+        ))
+        .unwrap_err()
+        .contains("expected [Change]")
     );
+}
+
+#[test]
+fn malformed_test_constructors_cannot_satisfy_negative_assertions() {
+    let suite = |check: &str| {
+        format!(
+            r#"contract Values {{
+        struct Row {{ amount: i128, opt: u32? }}
+        struct Pair(u64, u32)
+        union U {{ A(u64), B }}
+        pub fn row() -> Row {{ return Row(amount: 5i128, opt: none) }}
+        pub fn pair() -> Pair {{ return Pair(5u64, 1) }}
+        pub fn u() -> U {{ return U.A(5u64) }}
+        pub fn put(r: Row) -> i128 {{ return r.amount }}
+    }}
+    test "typed values" {{ assert {check} }}"#
+        )
+    };
+    for (check, expected) in [
+        ("row() != Row(amount: 5, opt: none)", "i128 for Row.amount"),
+        ("row() != Row(amount: 5i128, opt: 1u64)", "u32? for Row.opt"),
+        ("pair() != Pair(5, 1)", "u64 for Pair.0"),
+        ("u() != U.A(5)", "u64 for U.A.0"),
+        (
+            "env::fails(put(Row(amount: 5, opt: none))) != unit",
+            "i128 for Row.amount",
+        ),
+    ] {
+        let error = soro::run_tests(&suite(check)).unwrap_err();
+        assert!(error.contains(expected), "{check}: {error}");
+    }
+    for check in [
+        "row() == Row(amount: 5i128, opt: none)",
+        "pair() == Pair(5u64, 1)",
+        "u() == U.A(5u64)",
+        "u() != U.B",
+        "env::fails(put(['amount': 5, 'opt': unit])) != unit",
+    ] {
+        soro::run_tests(&suite(check)).unwrap();
+    }
 }

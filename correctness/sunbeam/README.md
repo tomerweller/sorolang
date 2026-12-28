@@ -45,7 +45,7 @@ compiler output, using symbolic inputs and Certora's Soroban host model.
 
 ## Compiler lowering notes
 
-Two standard lowering choices in `src/backend.rs` allow Certora 8.22.0 to
+Two standard [lowering choices](../../crates/soro-compiler/src/backend.rs) allow Certora 8.22.0 to
 analyze unmodified Soro release WASM without verification-only rewrites:
 
 - **Local `if` joins.** Value-returning structured `if (result ...)` blocks are
@@ -76,7 +76,8 @@ analyze unmodified Soro release WASM without verification-only rewrites:
   succeed. The rules do not check rollback, events, allowances or full 128-bit
   object arithmetic.
 - The probe records each original WASM SHA-256, requires a byte-exact round trip
-  through WAT after stripping synthesized names, adds three verification imports
+  through WAT after stripping synthesized names, adds three verification imports,
+  a host comparison import for the rule's address comparisons
   and one rule, and checks on every positive rule that all original imports,
   exports and function bodies are unchanged after accounting for import-index
   relocation. The `mint` rule encodes the declared `owner` instance key

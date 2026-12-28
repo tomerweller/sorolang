@@ -62,7 +62,7 @@ impl Proof {
             return (CHECKED, None);
         }
         if report.partial_claims.contains(&row.id) {
-            (PARTIAL, reason.or(Some("bounded i128 domain [-2^48, 2^48]; rerun with --bounded-i128 to accept this assumption")))
+            (PARTIAL, reason.or(Some("the whole bundle uses the bounded i128 domain [-2^48, 2^48]; rerun with --bounded-i128 to accept this assumption")))
         } else {
             (UNMODELED, reason)
         }
@@ -108,7 +108,7 @@ impl Proof {
         }
         json!({
             "release_sha256": bundle.release_sha256(),
-            "instrumented_sha256": hex_hash(&digest(bundle.wasm())),
+            "instrumented_sha256": hex::encode(digest(bundle.wasm())),
             "rules": rules, "entries": entries, "skipped": skipped,
         })
     }
@@ -339,7 +339,7 @@ impl Report<'_> {
             reference_history: Option<&'a str>,
         }
         let e = &self.host.evidence;
-        let compiled = hex_hash(&e.hash);
+        let compiled = hex::encode(e.hash);
         let (reference, reference_sha256) = match &self.host.reference {
             Reference::NotSupplied => ("not supplied", None),
             Reference::Incomplete => (INCOMPLETE, None),

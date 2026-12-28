@@ -73,8 +73,9 @@ Attempts are per property. The first {BOUNDARIES} sequences visit each supported
 --seed N selects the input stream (default 0). Mutation attempts are shared.
 Quick compares an existing .audit.lock. Default and deep also compare .spec.lock.
 --infer prints and --lock replaces the proof baseline; neither writes a run report.
---bounded-i128 accepts Certora proofs whose symbolic i128 inputs and stored state
-are restricted to [-2^48, 2^48]; without it those claims are reported partial.
+--bounded-i128 accepts [-2^48, 2^48] for symbolic i128 inputs and storage reads.
+Without it, all safety claims in a bundle using that domain are partial, even
+when only an unused type or interface mentions i128.
 For proofs, install Java 21, z3, cvc5 and rustfilt. Set SORO_CERTORA_JAR to
 the Certora Prover 8.22.0-soro.1 JAR or put certora-prover-8.22.0-soro.1.jar in target/.
 See soro --help model for symbolic coverage limits.
@@ -186,9 +187,15 @@ pub(super) struct Evidence {
     unsupported: BTreeMap<String, String>,
     replay: Option<String>,
     reference_history: Option<String>,
-    witnesses: Vec<(String, Vec<ScVal>)>,
+    witnesses: BTreeMap<String, Vec<ScVal>>,
 }
 impl Evidence {
+    fn local(&self, call: &trace::Call) -> bool {
+        call.implementation
+            .as_ref()
+            .is_some_and(|h| h.0 == self.hash)
+    }
+
     fn hit(&mut self, id: ClaimId) {
         *self.hits.entry(id).or_default() += 1;
     }
@@ -243,8 +250,27 @@ impl From<String> for Failure {
 fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
-fn hex_hash(hash: &[u8; 32]) -> String {
-    hash.iter().map(|b| format!("{b:02x}")).collect()
+
+fn property_replay(input: &syntax::SuiteSource, case: &syntax::TestCase, bindings: &str) -> String {
+    let mut body = input.text[case.body.clone()].to_owned();
+    // A concrete replay must check the assumptions instead of discarding inputs.
+    for step in &case.checks {
+        if !matches!(step.kind, syntax::ExprKind::Assume(_)) {
+            break;
+        }
+        let pos = step.at - case.body.start;
+        body.replace_range(pos..pos + "assume".len(), "assert");
+    }
+    let fixture = case
+        .fixture
+        .as_ref()
+        .map(|n| format!(" with {n}"))
+        .unwrap_or_default();
+    format!(
+        "test \"regression: {}\"{fixture} {{\n{bindings}    {}\n}}\n",
+        case.label(),
+        body.trim_end()
+    )
 }
 
 fn example(
@@ -254,6 +280,17 @@ fn example(
     case: &syntax::TestCase,
     e: &mut Evidence,
 ) -> Result<()> {
+    let title = &case.name;
+    for (param, ty) in &case.params {
+        if syntax::TestCase::reserved(param) || p.schema.constants.contains_key(param) {
+            return Err(format!("{title}: reserved test parameter {param}"));
+        }
+        if !ty.valid(&p.schema) {
+            return Err(format!(
+                "{title}: invalid type for test parameter {param}: {ty}"
+            ));
+        }
+    }
     let property = !case.params.is_empty();
     let count = if property {
         if e.cases == 0 { TEST_CASES } else { e.cases }
@@ -261,15 +298,13 @@ fn example(
         1
     };
     let mut passed = 0;
-    let title = &case.name;
+    let hash = digest(&p.wasm);
     let run = |args: &[ScVal], e: &mut Evidence| -> CheckResult<bool> {
         let mut t = Test::new(&p.wasm, &p.schema, root)?;
-        e.hash = digest(&p.wasm);
-        for ((param, _), value) in case.params.iter().zip(args) {
-            if reserved_var(param) || p.schema.constants.contains_key(param) {
-                return Err(format!("reserved test parameter {param}").into());
-            }
-            t.vars.insert(param.clone(), value.clone());
+        e.hash = hash;
+        for ((param, ty), value) in case.params.iter().zip(args) {
+            t.vars
+                .insert(param.clone(), Binding::typed(value.clone(), ty));
         }
         for step in &case.checks {
             let result = t.step(step);
@@ -296,23 +331,22 @@ fn example(
             });
         }
         observe(p, &t.calls, e)?;
-        for call in t
-            .calls
-            .iter()
-            .filter(|x| {
-                x.success
-                    && (x.deployment || x.implementation.as_ref().is_some_and(|h| h.0 == e.hash))
-            })
-            .take(32)
-        {
-            if e.witnesses.len() < 256 {
-                e.witnesses.push((call.name.clone(), call.args.clone()));
+        for call in t.calls {
+            if e.witnesses.len() >= 256 {
+                break;
+            }
+            if call.success && e.local(&call) {
+                e.witnesses.entry(call.name).or_insert(call.args);
             }
         }
         Ok(true)
     };
     let seed = e.seed;
-    let inputs = |row| Seed::new(seed, row, "property").args(&p.schema, &case.params);
+    let inputs = |row| {
+        Seed::new(seed, row, "property")
+            .args(&p.schema, &case.params)
+            .map_err(|error| format!("{title}: {error}"))
+    };
     for row in 0..count {
         let mut args = inputs(row)?;
         match run(&args, e) {
@@ -330,10 +364,20 @@ fn example(
                 if !property {
                     return Err(format!("{title} {}", failure.message));
                 }
+                // A different variant may contain a type the sampler cannot
+                // generate. Keep the failing row even when a shrink fails.
+                let minimal = Seed::simplest_args(&p.schema, &case.params).ok();
+                let one = if row > 1 { inputs(1).ok() } else { None };
                 for i in 0..args.len() {
-                    for simple in 0..2 {
+                    for simple in minimal.iter().chain(&one) {
+                        if simple[i] == args[i] {
+                            break;
+                        }
+                        if !values::no_larger(&simple[i], &args[i]) {
+                            continue;
+                        }
                         let mut candidate = args.clone();
-                        candidate[i] = inputs(simple)?[i].clone();
+                        candidate[i] = simple[i].clone();
                         if failure.accept(|| run(&candidate, &mut Evidence::default())) {
                             args = candidate;
                             break;
@@ -344,39 +388,9 @@ fn example(
                     .params
                     .iter()
                     .zip(&args)
-                    .map(|((n, _), a)| format!("    let {n} = {}\n", values::literal(a)))
+                    .map(|((n, ty), a)| format!("    let {n}: {ty} = {}\n", values::literal(a)))
                     .collect::<String>();
-                let start = case.checks[0].at;
-                let src = &input.text;
-                let mut depth = 1;
-                let mut assumptions = vec![];
-                for (tok, at) in syntax::lex(&src[start..]).map_err(err)? {
-                    if tok == "assume" {
-                        assumptions.push(at);
-                    }
-                    match tok {
-                        "{" => depth += 1,
-                        "}" => depth -= 1,
-                        _ => (),
-                    }
-                    if depth == 0 {
-                        let fixture = case
-                            .fixture
-                            .as_ref()
-                            .map(|n| format!(" with {n}"))
-                            .unwrap_or_default();
-                        let mut body = src[start..start + at].to_owned();
-                        for pos in assumptions.into_iter().rev() {
-                            body.replace_range(pos..pos + 6, "assert");
-                        }
-                        e.replay = Some(format!(
-                            "test \"regression: {}\"{fixture} {{\n{bindings}    {}\n}}\n",
-                            title.trim_matches('"'),
-                            body.trim()
-                        ));
-                        break;
-                    }
-                }
+                e.replay = Some(property_replay(input, case, &bindings));
                 return Err(format!(
                     "{title} seed {} case {row}: {}\n{bindings}",
                     e.seed, failure.message
@@ -485,7 +499,7 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
         DeploymentStatus::NotSupplied
     };
     Ok(Artifacts {
-        sha256: hex_hash(&hash),
+        sha256: hex::encode(hash),
         wasm: "validated",
         artifact: if o.artifact.is_some() {
             "byte-identical"
@@ -523,14 +537,8 @@ pub fn infer_lock(path: &Path, write_lock: bool, accept_bounded_i128: bool) -> R
     let path = &suite_path(path)?;
     let input = read_suite(path)?;
     let root = path.parent().unwrap_or(Path::new("."));
-    let source = Source::new(input.contract(), root);
-    let (guarantees, bundle) = source.process(|ir| {
-        let guarantees = crate::guarantees::extract(ir);
-        let wasm = crate::backend::emit(ir)?;
-        let bundle = crate::certora::build_bundle(&ir.contract, &guarantees, &wasm)
-            .map_err(|msg| (0, msg))?;
-        Ok((guarantees, bundle))
-    })?;
+    let (bundle, guarantees) =
+        Source::new(input.contract(), root).emit_certora_with_guarantees()?;
     let report = run_prover(&bundle, accept_bounded_i128)?;
     let lock_text = spec_lock(&guarantees, &report);
     if write_lock {
@@ -598,7 +606,7 @@ impl HostRun {
         }
         let reference = if let Some(file) = &o.reference {
             let wasm = read_reference(file)?;
-            self.reference = Reference::Validated(hex_hash(&digest(&wasm)));
+            self.reference = Reference::Validated(hex::encode(digest(&wasm)));
             Some(Program {
                 wasm,
                 schema: p.schema.clone(),
@@ -840,7 +848,7 @@ pub fn verify(path: &Path, o: &Options) -> Result<()> {
     // A different source may have published this name. Only replace its
     // evidence once the new contract compiles.
     output.clear()?;
-    let suite_hash = hex_hash(&digest(input.text.as_bytes()));
+    let suite_hash = hex::encode(digest(input.text.as_bytes()));
     let mut errors = vec![];
     let audit_lock = Lock::Audit.check(&path.with_extension("audit.lock"), &baseline, &mut errors);
     let mut host = HostRun::new(&suite, o);

@@ -9,8 +9,8 @@ guarantees Swap {
         ensures (amount_b - min_b_for_a) >= 0 // explicit
         ensures (min_a_for_b + (amount_a - min_a_for_b)) == amount_a // explicit
         ensures (min_b_for_a + (amount_b - min_b_for_a)) == amount_b // explicit
-        ensures (amount_b >= min_b_for_a)
-        ensures (amount_a >= min_a_for_b)
+        ensures amount_b >= min_b_for_a
+        ensures amount_a >= min_a_for_b
     }
 }
 requirements { // Evidence collected separately from proofs.
@@ -20,4 +20,4 @@ requirements { // Evidence collected separately from proofs.
     runtime swap: ensures auth_count() == 2 // inferred
     runtime swap: ensures event_count() == 0 // inferred
 }
-// obligations: sha256:63c57cf9ddc030a2422a1feaa9def1c7849435601adb840d2a8cc23c659d07ad
+// obligations: sha256:bed2727adf44294dd653fbe228a0df5ca9d63258d7c7628ba307dcbfe45c877e

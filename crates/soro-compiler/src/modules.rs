@@ -3,6 +3,10 @@
 use crate::{Result, syntax::*};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) fn source_path(name: &str) -> String {
+    name.trim_start_matches('$').replace('$', ".")
+}
+
 #[derive(Default)]
 struct Names {
     values: BTreeMap<String, String>,
@@ -83,7 +87,18 @@ fn rename(e: &mut Expr, names: &Names, imported: bool) {
     }
 }
 
-type Methods = BTreeMap<String, BTreeMap<String, String>>;
+struct ModuleMethods {
+    at: usize,
+    public: BTreeMap<String, String>,
+    // Consumed by exactly one top-level statement in the parent's constructor.
+    init: Option<String>,
+}
+
+enum CallSite {
+    ConstructorStatement,
+    Statement,
+    Expression,
+}
 
 fn visit_mut(
     body: &mut [Stmt],
@@ -145,69 +160,62 @@ fn bind_module_errors(c: &mut Contract) -> Result<()> {
     Ok(())
 }
 
-fn resolve_calls(e: &mut Expr, modules: &Methods) -> Result<()> {
-    match &mut e.kind {
-        ExprKind::Member {
-            base,
-            name,
-            args: Some(call_args),
-        } => {
-            if let ExprKind::Ident(alias) = &base.kind
-                && let Some(methods) = modules.get(alias)
-            {
-                let target = methods
+fn resolve_calls(
+    e: &mut Expr,
+    modules: &mut BTreeMap<String, ModuleMethods>,
+    site: CallSite,
+) -> Result<()> {
+    if let ExprKind::Member {
+        base,
+        name,
+        args: Some(args),
+    } = &mut e.kind
+    {
+        if let ExprKind::Ident(alias) = &base.kind
+            && let Some(module) = modules.get_mut(alias)
+        {
+            let (name, scope) = if name == "init" {
+                let (CallSite::ConstructorStatement, Some(target)) = (site, module.init.take())
+                else {
+                    return Err((e.at, "module initialization only once in init".into()));
+                };
+                (target, CallScope::Local)
+            } else {
+                let target = module
+                    .public
                     .get(name)
-                    .ok_or_else(|| (e.at, format!("private or unknown module method `{name}`")))?
-                    .clone();
-                let args = std::mem::take(call_args);
-                e.kind = ExprKind::Call {
-                    name: target,
-                    scope: CallScope::Module,
-                    args,
-                };
-            } else if call_args.is_empty() {
-                return Err((e.at, "omit parentheses for a fieldless variant".into()));
-            }
+                    .ok_or_else(|| (e.at, format!("private or unknown module method `{name}`")))?;
+                (target.clone(), CallScope::Module)
+            };
+            e.kind = ExprKind::Call {
+                name,
+                scope,
+                args: std::mem::take(args),
+            };
+        } else if !matches!(site, CallSite::Expression)
+            && let ExprKind::Ident(alias) = &base.kind
+        {
+            return Err((e.at, format!("unknown function `{alias}.{name}`")));
+        } else if args.is_empty() {
+            return Err((e.at, "omit parentheses for a fieldless variant".into()));
         }
-        ExprKind::ModuleCall {
-            module,
-            method,
-            args,
-        } => {
-            if let Some(methods) = modules.get(module) {
-                let target = methods
-                    .get(method)
-                    .ok_or_else(|| (e.at, format!("private or unknown module method `{method}`")))?
-                    .clone();
-                let args = std::mem::take(args);
-                e.kind = ExprKind::Call {
-                    name: target,
-                    scope: CallScope::Module,
-                    args,
-                };
-            }
-        }
-        _ => (),
     }
     for child in e.children_mut() {
-        resolve_calls(child, modules)?;
+        resolve_calls(child, modules, CallSite::Expression)?;
     }
     Ok(())
 }
 
 pub fn expand(mut c: Contract) -> Result<Contract> {
-    expand_scope(&mut c)?;
+    expand_scope(&mut c, false)?;
     if !c.functions.iter().any(|f| f.public) {
         return Err((0, "expected at least one public function".into()));
     }
     Ok(c)
 }
 
-fn expand_scope(c: &mut Contract) -> Result<()> {
-    if let Some(f) = c.functions.iter().find(|f| c.groups.contains_key(&f.name)) {
-        return Err((f.at, "group and function share a name".into()));
-    }
-    let mut methods = Methods::new();
+fn expand_scope(c: &mut Contract, enclosing_constructor: bool) -> Result<()> {
+    let mut methods = BTreeMap::<String, ModuleMethods>::new();
     let mut predicates = Vec::new();
     let mut overrides = BTreeMap::new();
     for export in std::mem::take(&mut c.error_docs) {
@@ -226,20 +234,16 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
     }
     let parent_count = c.functions.len();
+    let has_constructor =
+        enclosing_constructor || c.functions.iter().any(|f| f.name == "__constructor");
     for (alias, (mut m, at, existing)) in std::mem::take(&mut c.modules) {
-        if c.records.contains_key(&alias)
-            || c.enums.contains_key(&alias)
-            || c.schemas.contains_key(&alias)
-            || c.storage.contains_key(&alias)
-            || c.constants.contains_key(&alias)
-            || c.events.contains_key(&alias)
-        {
+        if existing && has_constructor {
             return Err((
                 at,
-                format!("module alias `{alias}` conflicts with declaration"),
+                "existing modules require a constructorless upgrade".into(),
             ));
         }
-        expand_scope(&mut m)?;
+        expand_scope(&mut m, has_constructor)?;
         // Check in the defining scope before merging names. Parent declarations
         // must never supply an undeclared dependency or mask a bad binding.
         crate::ir::check(m.clone())?;
@@ -310,7 +314,7 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
         for (n, mut st) in m.storage {
             let id = qualify(&n);
-            st.path = format!("{alias}.{}", st.path);
+            st.path = source_path(&id);
             // Packages implementing an existing ledger schema can retain its keys.
             if let StorageKey::ImplicitSymbol(symbol) = &mut st.key {
                 *symbol = format!("{alias}_{symbol}");
@@ -329,7 +333,9 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             {
                 continue;
             }
-            c.docs.insert(key, doc);
+            // A wire declaration can be shared. Keep the parent's published
+            // documentation, including an intentionally empty comment.
+            c.docs.entry(key).or_insert(doc);
         }
         for f in &m.functions {
             let n = &f.name;
@@ -340,46 +346,20 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
             };
             names.functions.insert(n.clone(), (id, f.params.len()));
         }
-        if existing && c.functions.iter().any(|f| f.name == "__constructor") {
-            return Err((
-                at,
-                "existing modules require a constructorless upgrade".into(),
-            ));
-        }
-        let mut initialized = existing || !m.functions.iter().any(|f| f.name == "__constructor");
-        for f in &mut c.functions[..parent_count] {
-            visit_mut(&mut f.body, false, &mut |s, nested| {
-                if let StmtKind::Do(call) = &mut s.kind
-                    && let ExprKind::ModuleCall {
-                        module,
-                        method,
-                        args,
-                    } = &mut call.kind
-                    && *module == alias
-                    && method == "init"
-                {
-                    if f.name != "__constructor" || initialized || nested {
-                        return Err((s.at, "module initialization only once in init".into()));
-                    }
-                    call.kind = ExprKind::Call {
-                        name: names.functions["__constructor"].0.clone(),
-                        scope: CallScope::Local,
-                        args: std::mem::take(args),
-                    };
-                    initialized = true;
-                }
-                Ok(())
-            })?;
-        }
-        if !initialized {
-            return Err((at, format!("missing {alias}.init in constructor")));
-        }
-        let calls = methods.entry(alias.clone()).or_default();
+        let mut calls = ModuleMethods {
+            at,
+            public: BTreeMap::new(),
+            init: names
+                .functions
+                .get("__constructor")
+                .filter(|_| !existing)
+                .map(|(n, _)| n.clone()),
+        };
         for mut f in m.functions {
             let original = f.name.clone();
             f.name.clone_from(&names.functions[&original].0);
             if f.public && original != "__constructor" {
-                calls.insert(original.clone(), f.name.clone());
+                calls.public.insert(original.clone(), f.name.clone());
             }
             visit_mut(&mut f.body, false, &mut |s, _| {
                 use StmtKind::*;
@@ -455,6 +435,20 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         if !rules.is_empty() {
             return Err((at, "policy names non-mutating or unknown method".into()));
         }
+        methods.insert(alias, calls);
+    }
+    // Every module contributes wire declarations, independent of alias order.
+    for (alias, module) in &methods {
+        if c.has_type(alias)
+            || c.storage.contains_key(alias)
+            || c.constants.contains_key(alias)
+            || c.events.contains_key(alias)
+        {
+            return Err((
+                module.at,
+                format!("module alias `{alias}` conflicts with declaration"),
+            ));
+        }
     }
     for (id, (export, found)) in overrides {
         if !found {
@@ -472,6 +466,9 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         }
     }
     for (name, group) in &c.groups {
+        if c.functions.iter().any(|f| &f.name == name) {
+            return Err((group.at, "group and function share a name".into()));
+        }
         let mut seen = BTreeSet::new();
         for member in &group.methods {
             if !seen.insert(member.as_str())
@@ -495,12 +492,27 @@ fn expand_scope(c: &mut Contract) -> Result<()> {
         ));
     }
     for f in &mut c.functions[..parent_count] {
-        visit_mut(&mut f.body, false, &mut |s, _| {
-            for arg in s.expressions_mut() {
-                resolve_calls(arg, &methods)?;
+        visit_mut(&mut f.body, false, &mut |s, nested| {
+            if let StmtKind::Do(e) = &mut s.kind {
+                let site = if f.name == "__constructor" && !nested {
+                    CallSite::ConstructorStatement
+                } else {
+                    CallSite::Statement
+                };
+                resolve_calls(e, &mut methods, site)?;
+            } else {
+                for arg in s.expressions_mut() {
+                    resolve_calls(arg, &mut methods, CallSite::Expression)?;
+                }
             }
             Ok(())
         })?;
+    }
+    for (alias, module) in methods {
+        if module.init.is_some() {
+            return Err((module.at, format!("missing {alias}.init in constructor")));
+        }
+        c.module_aliases.insert(alias);
     }
     Ok(())
 }

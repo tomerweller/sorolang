@@ -1,23 +1,52 @@
 //! Low-level WASM builder for Certora verification rules, storage reads,
 //! parameter encoding, and value decoding.
-use super::{Imports, ValSort, is_int_sort, read_cache_key, val_sort};
+use super::{
+    I64_TAGS, I128_TAGS, Imports, U64_TAGS, ValSort, input_tags, is_int_sort, read_cache_key,
+    val_sort,
+};
 use crate::{
     certora::{RULE_DATA_BASE, RULE_KEY_CAPACITY, RULE_SCRATCH, SMALL_I128_BOUND},
     ir::{Contract, Expr, Kind, Literal, Stmt, Type},
     spec::Term,
     syntax::{StmtKind, Storage, StorageKey},
 };
-use soroban_env_common::Symbol;
+use soroban_env_common::{Symbol, Tag, Val};
 use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{BlockType, Function, Instruction as I, MemArg, MemArgTarget, ValType};
 
-pub(super) type OldReadKey = (String, Vec<String>, Option<String>);
-pub(super) type OldReadSlot = (u32, Option<u32>, ValSort);
+pub(super) type ReadKey = (String, Vec<Term>, Option<Term>);
+pub(super) type ReadSlot = (u32, Option<u32>, ValSort);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReadMode {
+    /// Before the first scenario call, storage is a typed symbolic input.
+    PreState,
+    /// After a call, validate values written by the contract.
+    PostState,
+    /// Invariant proofs snapshot both arms before evaluating a predicate.
+    InvariantPre,
+    /// An explicit invariant must preserve every assumed i128 bound.
+    InvariantPost,
+}
+
+impl ReadMode {
+    pub(super) fn snapshot(self, old: bool) -> bool {
+        old || matches!(self, Self::InvariantPre | Self::InvariantPost)
+    }
+
+    pub(super) fn assume_valid(self, old: bool) -> bool {
+        old || matches!(self, Self::PreState | Self::InvariantPre)
+    }
+}
 
 fn symbol_small(s: &str) -> Option<i64> {
     let sym = Symbol::try_from_small_str(s).ok()?;
-    let val: soroban_env_common::Val = sym.into();
+    let val: Val = sym.into();
     Some(val.get_payload() as i64)
+}
+
+fn u32_const(n: u32) -> I<'static> {
+    I::I64Const(Val::from_u32(n).to_val().get_payload() as i64)
 }
 
 pub(in crate::certora) struct RuleBuilder<'a> {
@@ -31,9 +60,9 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     /// Encoded Soroban `Val` local (i64) for each named contract parameter.
     pub(super) param_vals: BTreeMap<String, (u32, Type)>,
     pub(super) call_results: BTreeSet<u32>,
-    /// Pre-state cached `old(...)` reads keyed by `(field, keys, default)`.
-    pub(super) old_reads: BTreeMap<OldReadKey, OldReadSlot>,
-    pub(super) old_presence: BTreeMap<OldReadKey, u32>,
+    /// One snapshot per state, keyed by `(field, keys, default)`.
+    pub(super) snapshots: BTreeMap<ReadKey, ReadSlot>,
+    pub(super) old_presence: BTreeMap<ReadKey, u32>,
     pub(super) old_addresses: BTreeMap<(String, String), (u32, u32)>,
     /// Pre-state cached `unchanged` probes `(has_local, val_local, key_local_opt)`.
     pub(super) old_unchanged: Vec<(String, Option<u32>, u32, u32)>,
@@ -41,9 +70,9 @@ pub(in crate::certora) struct RuleBuilder<'a> {
     /// Accumulated `i32` (0/1) flag for internal checks (post-state tag checks,
     /// bare storage presence, and integer overflow checks) folded into each
     /// top-level claim's single `CERTORA_assert_c`.
-    pub(super) checks_ok: Option<u32>,
-    pub(super) checks_dirty: bool,
-    pub(super) require_i128_closure: bool,
+    checks_ok: Option<u32>,
+    checks_dirty: bool,
+    pub(super) reads: ReadMode,
     pub(super) needs_memory: bool,
 }
 
@@ -64,14 +93,14 @@ impl<'a> RuleBuilder<'a> {
             ops: vec![],
             param_vals: BTreeMap::new(),
             call_results: BTreeSet::new(),
-            old_reads: BTreeMap::new(),
+            snapshots: BTreeMap::new(),
             old_presence: BTreeMap::new(),
             old_addresses: BTreeMap::new(),
             old_unchanged: vec![],
             result_local: None,
             checks_ok: None,
             checks_dirty: false,
-            require_i128_closure: false,
+            reads: ReadMode::PostState,
             needs_memory: false,
         }
     }
@@ -131,210 +160,139 @@ impl<'a> RuleBuilder<'a> {
         self.seq(&[I::LocalGet(ok), I::I32And, I::LocalSet(ok)]);
     }
 
-    /// Assert the `i32` claim condition on top of the stack conjoined with any
-    /// internal checks recorded during its evaluation.
-    pub(super) fn assert_claim_i32(&mut self) {
+    // A witness must reach the call with defined inputs. The safety rule
+    // proves definedness before an assumption or a call can filter that path.
+    pub(super) fn emit_checks(&mut self, witness: bool) {
+        if self.checks_dirty {
+            self.emit(I::LocalGet(self.checks_ok.expect("checks_ok initialized")));
+            if witness {
+                self.assume_i32();
+            } else {
+                self.assert_i32();
+            }
+        }
+    }
+
+    fn include_checks(&mut self) {
         if self.checks_dirty {
             let ok = self.checks_ok.expect("checks_ok initialized");
             self.seq(&[I::LocalGet(ok), I::I32And]);
             self.checks_dirty = false;
         }
+    }
+
+    pub(super) fn assert_claim_i32(&mut self) {
+        self.include_checks();
         self.assert_i32();
     }
 
-    /// Assume the `i32` precondition on top of the stack conjoined with any
-    /// internal checks recorded during its evaluation.
     pub(super) fn assume_with_checks_i32(&mut self) {
-        if self.checks_dirty {
-            let ok = self.checks_ok.expect("checks_ok initialized");
-            self.seq(&[I::LocalGet(ok), I::I32And]);
-            self.checks_dirty = false;
-        }
+        self.include_checks();
         self.assume_i32();
     }
 
     /// Encode a rule parameter into a canonical Soroban `Val` local and emit
     /// its validity assumptions.
-    pub(super) fn bind_param(&mut self, name: &str, ty: &Type, raw_param: u32) -> Option<u32> {
-        let val = self.local(ValType::I64);
-        match ty {
-            Type::U32 => {
+    pub(super) fn bind_param(&mut self, name: &str, ty: &Type, raw: u32) -> Option<u32> {
+        let val = match ty {
+            Type::U32 | Type::I32 => {
+                let val = self.local(ValType::I64);
+                let tag = if *ty == Type::U32 {
+                    Tag::U32Val
+                } else {
+                    Tag::I32Val
+                };
                 self.seq(&[
-                    I::LocalGet(raw_param),
+                    I::LocalGet(raw),
                     I::I64ExtendI32U,
                     I::I64Const(32),
                     I::I64Shl,
-                    I::I64Const(4),
+                    I::I64Const(tag as i64),
                     I::I64Or,
                     I::LocalSet(val),
                 ]);
-            }
-            Type::I32 => {
-                self.seq(&[
-                    I::LocalGet(raw_param),
-                    I::I64ExtendI32U,
-                    I::I64Const(32),
-                    I::I64Shl,
-                    I::I64Const(5),
-                    I::I64Or,
-                    I::LocalSet(val),
-                ]);
+                val
             }
             Type::Bool => {
-                self.seq(&[I::LocalGet(raw_param), I::I32Const(1), I::I32LeU]);
+                let val = self.local(ValType::I64);
+                self.seq(&[I::LocalGet(raw), I::I32Const(1), I::I32LeU]);
                 self.assume_i32();
-                self.seq(&[I::LocalGet(raw_param), I::I64ExtendI32U, I::LocalSet(val)]);
+                self.seq(&[I::LocalGet(raw), I::I64ExtendI32U, I::LocalSet(val)]);
+                val
             }
-            Type::Address | Type::MuxedAddress => {
-                self.seq(&[
-                    I::LocalGet(raw_param),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(77),
-                    I::I64Eq,
-                ]);
-                if *ty == Type::MuxedAddress {
-                    self.seq(&[
-                        I::LocalGet(raw_param),
-                        I::I64Const(255),
-                        I::I64And,
-                        I::I64Const(78),
-                        I::I64Eq,
-                        I::I32Or,
-                    ]);
-                }
-                self.assume_i32();
-                self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
+            _ => {
+                self.assume_input(ty, raw)?;
+                raw
             }
-            Type::Bytes | Type::Fixed(32) => {
-                self.seq(&[
-                    I::LocalGet(raw_param),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(72),
-                    I::I64Eq,
-                ]);
-                self.assume_i32();
-                self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
-            }
-            Type::String => {
-                self.seq(&[
-                    I::LocalGet(raw_param),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(73),
-                    I::I64Eq,
-                ]);
-                self.assume_i32();
-                self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
-            }
-            Type::Symbol => {
-                self.seq(&[
-                    I::LocalGet(raw_param),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(14),
-                    I::I64Eq,
-                    I::LocalGet(raw_param),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(74),
-                    I::I64Eq,
-                    I::I32Or,
-                ]);
-                self.assume_i32();
-                self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
-            }
-            Type::I128 => {
-                self.emit_assume_small_i128(raw_param);
-                self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
-            }
-            Type::U64 | Type::I64 => {
-                self.assume_integer_tag(ty, raw_param);
-                self.seq(&[I::LocalGet(raw_param), I::LocalSet(val)]);
-            }
-            _ => return None,
-        }
+        };
         self.param_vals.insert(name.into(), (val, ty.clone()));
         Some(val)
     }
 
-    // Both immediate and object encodings occur on the real Soroban host.
-    fn assume_integer_tag(&mut self, ty: &Type, local: u32) {
-        let (small, object) = if *ty == Type::U64 { (6, 64) } else { (7, 65) };
-        for tag in [small, object] {
-            self.seq(&[
-                I::LocalGet(local),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(tag),
-                I::I64Eq,
-            ]);
-        }
-        self.emit(I::I32Or);
-        self.assume_i32();
-    }
-
-    fn emit_assume_small_i128(&mut self, local: u32) {
+    pub(super) fn has_tag(&mut self, local: u32, tag: Tag) {
         self.seq(&[
             I::LocalGet(local),
             I::I64Const(255),
             I::I64And,
-            I::I64Const(11),
+            I::I64Const(tag as i64),
             I::I64Eq,
         ]);
-        self.assume_i32();
-        self.seq(&[
-            I::LocalGet(local),
-            I::I64Const(8),
-            I::I64ShrS,
-            I::I64Const(-SMALL_I128_BOUND),
-            I::I64GeS,
-        ]);
-        self.assume_i32();
-        self.seq(&[
-            I::LocalGet(local),
-            I::I64Const(8),
-            I::I64ShrS,
-            I::I64Const(SMALL_I128_BOUND),
-            I::I64LeS,
-        ]);
-        self.assume_i32();
     }
 
-    fn emit_assume_stored_valid(&mut self, ty: &Type, local: u32) -> bool {
+    // Test the representation without interpreting an opaque handle. A
+    // forwarded integer already has the full range of its tagged wire type.
+    pub(super) fn valid_val(&mut self, ty: &Type, local: u32) -> Option<()> {
         match ty {
-            Type::U32 => {
-                self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(4), I::I32Eq]);
-                self.assume_i32();
+            Type::U32 => self.has_word_tag(local, Tag::U32Val),
+            Type::I32 => self.has_word_tag(local, Tag::I32Val),
+            Type::Bool => self.seq(&[I::LocalGet(local), I::I64Const(1), I::I64LeU]),
+            _ => {
+                let (&first, rest) = input_tags(ty).split_first()?;
+                self.has_tag(local, first);
+                for &tag in rest {
+                    self.has_tag(local, tag);
+                    self.emit(I::I32Or);
+                }
             }
-            Type::I32 => {
-                self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(5), I::I32Eq]);
-                self.assume_i32();
-            }
-            Type::Bool => {
-                self.seq(&[I::LocalGet(local), I::I64Const(1), I::I64LeU]);
-                self.assume_i32();
-            }
-            Type::Address => {
-                self.seq(&[
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(77),
-                    I::I64Eq,
-                ]);
-                self.assume_i32();
-            }
-            Type::I128 => {
-                self.emit_assume_small_i128(local);
-            }
-            Type::U64 | Type::I64 => {
-                self.assume_integer_tag(ty, local);
-            }
-            _ => return false,
         }
-        true
+        Some(())
+    }
+
+    fn has_word_tag(&mut self, local: u32, tag: Tag) {
+        self.seq(&[
+            I::LocalGet(local),
+            I::I32WrapI64,
+            I::I32Const(tag as i32),
+            I::I32Eq,
+        ]);
+    }
+
+    fn assume_input(&mut self, ty: &Type, local: u32) -> Option<()> {
+        if *ty == Type::I128 {
+            self.small_i128(local, Self::assume_i32);
+        } else {
+            self.valid_val(ty, local)?;
+            self.assume_i32();
+        }
+        Some(())
+    }
+
+    fn small_i128(&mut self, local: u32, check: fn(&mut Self)) {
+        self.has_tag(local, Tag::I128Small);
+        check(self);
+        for (limit, cmp) in [
+            (-SMALL_I128_BOUND, I::I64GeS),
+            (SMALL_I128_BOUND, I::I64LeS),
+        ] {
+            self.seq(&[
+                I::LocalGet(local),
+                I::I64Const(8),
+                I::I64ShrS,
+                I::I64Const(limit),
+                cmp,
+            ]);
+            check(self);
+        }
     }
 
     fn emit_symbol(&mut self, text: &str) -> Option<()> {
@@ -359,8 +317,8 @@ impl<'a> RuleBuilder<'a> {
             pos
         };
         self.seq(&[
-            I::I64Const(((pos as i64) << 32) | 4),
-            I::I64Const(((text.len() as i64) << 32) | 4),
+            u32_const(pos as u32),
+            u32_const(text.len() as u32),
             I::Call(self.imp.sym_from_mem_fn),
         ]);
         Some(())
@@ -381,10 +339,7 @@ impl<'a> RuleBuilder<'a> {
                 return Some(key_val);
             }
             StorageKey::U32(value) => {
-                self.seq(&[
-                    I::I64Const((i64::from(*value) << 32) | 4),
-                    I::LocalSet(key_val),
-                ]);
+                self.seq(&[u32_const(*value), I::LocalSet(key_val)]);
                 return Some(key_val);
             }
             StorageKey::ImplicitSymbol(s) | StorageKey::Symbol(s) => {
@@ -420,12 +375,26 @@ impl<'a> RuleBuilder<'a> {
             ]);
         }
         self.seq(&[
-            I::I64Const(((RULE_SCRATCH as i64) << 32) | 4),
-            I::I64Const(((arity as i64) << 32) | 4),
+            u32_const(RULE_SCRATCH as u32),
+            u32_const(arity as u32),
             I::Call(self.imp.vec_from_mem_fn),
             I::LocalSet(key_val),
         ]);
         Some(key_val)
+    }
+
+    pub(super) fn has_data(&mut self, st: &Storage, key: u32) {
+        self.seq(&[
+            I::LocalGet(key),
+            I::I64Const(st.class as i64),
+            I::Call(self.imp.has_data_fn),
+        ]);
+    }
+
+    pub(super) fn assume_empty(&mut self, st: &Storage, key: u32) {
+        self.has_data(st, key);
+        self.emit(I::I64Eqz);
+        self.assume_i32();
     }
 
     /// Read a storage slot into `(has_local: i32, val_local: i64)`.
@@ -442,10 +411,8 @@ impl<'a> RuleBuilder<'a> {
         let key = self.emit_storage_key(st, key_locals)?;
         let has = self.local(ValType::I32);
         let val = self.local(ValType::I64);
+        self.has_data(st, key);
         self.seq(&[
-            I::LocalGet(key),
-            I::I64Const(st.class as i64),
-            I::Call(self.imp.has_data_fn),
             I::I32WrapI64,
             I::LocalTee(has),
             I::If(BlockType::Empty),
@@ -454,8 +421,11 @@ impl<'a> RuleBuilder<'a> {
             I::Call(self.imp.get_data_fn),
             I::LocalSet(val),
         ]);
-        if assume_valid && !self.emit_assume_stored_valid(&st.ty, val) {
-            return None;
+        if assume_valid {
+            self.assume_input(&st.ty, val)?;
+        }
+        if self.reads == ReadMode::InvariantPost && st.ty == Type::I128 {
+            self.small_i128(val, Self::record_check);
         }
         if let Some(def) = default_val {
             self.seq(&[I::Else, I::I64Const(def), I::LocalSet(val)]);
@@ -479,8 +449,11 @@ impl<'a> RuleBuilder<'a> {
     fn literal_word(lit: &Literal) -> Option<i64> {
         let domain = -SMALL_I128_BOUND..=SMALL_I128_BOUND;
         match *lit {
-            Literal::Bool(_) | Literal::U32(_) | Literal::I32(_) | Literal::U64(_) => (),
-            Literal::I64(n) if domain.contains(&n) => (),
+            Literal::Bool(_)
+            | Literal::U32(_)
+            | Literal::I32(_)
+            | Literal::U64(_)
+            | Literal::I64(_) => (),
             Literal::I128(n) if domain.contains(&i64::try_from(n).ok()?) => (),
             _ => return None,
         }
@@ -623,26 +596,14 @@ impl<'a> RuleBuilder<'a> {
                 })
                 .collect::<Option<Vec<_>>>()?;
             let key = self.emit_storage_key(st, &key_locals)?;
-            self.seq(&[
-                I::LocalGet(key),
-                I::I64Const(st.class as i64),
-                I::Call(self.imp.has_data_fn),
-                I::I64Eqz,
-            ]);
-            self.assume_i32();
+            self.assume_empty(st, key);
         }
         for (field, st) in &c.storage {
             if st.indices.is_empty()
                 && !slots.contains(&(field.as_str(), vec![]))
                 && let Some(key) = self.emit_storage_key(st, &[])
             {
-                self.seq(&[
-                    I::LocalGet(key),
-                    I::I64Const(st.class as i64),
-                    I::Call(self.imp.has_data_fn),
-                    I::I64Eqz,
-                ]);
-                self.assume_i32();
+                self.assume_empty(st, key);
             }
         }
         Some(())
@@ -659,25 +620,19 @@ impl<'a> RuleBuilder<'a> {
                 ..
             } => {
                 let ck = read_cache_key(name, keys, None);
-                let &(val, _, _) = self.old_reads.get(&ck)?;
+                let &(val, _, _) = self.snapshots.get(&ck)?;
                 Some(val)
             }
             _ => None,
         }
     }
 
-    /// Snapshot every `old(...)` storage read referenced inside `term` before
-    /// the contract call executes.
     pub(super) fn presence(&mut self, name: &str, keys: &[Term]) -> Option<()> {
         let st = self.contract.storage.get(name)?;
         let indices = self.storage_indices(st, keys)?;
         let key = self.emit_storage_key(st, &indices)?;
-        self.seq(&[
-            I::LocalGet(key),
-            I::I64Const(st.class as i64),
-            I::Call(self.imp.has_data_fn),
-            I::I32WrapI64,
-        ]);
+        self.has_data(st, key);
+        self.emit(I::I32WrapI64);
         Some(())
     }
 
@@ -689,15 +644,8 @@ impl<'a> RuleBuilder<'a> {
     ) -> Option<(u32, u32)> {
         let (has, map) = self.emit_read_storage(storage, &[], None, false)?;
         let address = self.local(ValType::I64);
-        self.seq(&[
-            I::LocalGet(has),
-            I::If(BlockType::Empty),
-            I::LocalGet(map),
-            I::I64Const(255),
-            I::I64And,
-            I::I64Const(76),
-            I::I64Eq,
-        ]);
+        self.seq(&[I::LocalGet(has), I::If(BlockType::Empty)]);
+        self.has_tag(map, Tag::MapObject);
         if before {
             self.assume_i32();
         } else {
@@ -707,19 +655,58 @@ impl<'a> RuleBuilder<'a> {
         self.emit_symbol(field)?;
         self.seq(&[I::Call(self.imp.map_get_fn?), I::LocalSet(address)]);
         if before {
-            self.emit_assume_stored_valid(&Type::Address, address);
-        } else {
-            self.seq(&[
-                I::LocalGet(address),
-                I::I64Const(255),
-                I::I64And,
-                I::I64Const(77),
-                I::I64Eq,
-            ]);
-            self.record_check();
+            self.assume_input(&Type::Address, address)?;
         }
         self.emit(I::End);
         Some((has, address))
+    }
+
+    // Leave the low word on the stack. For i128, also set the high word,
+    // sign-extending an immediate or reading the other half of the object.
+    fn decode_integer(
+        &mut self,
+        local: u32,
+        [small, object]: [Tag; 2],
+        shift: I<'static>,
+        decode: u32,
+        high: Option<u32>,
+    ) {
+        let out = self.local(ValType::I64);
+        self.has_tag(local, small);
+        self.seq(&[
+            I::If(BlockType::Empty),
+            I::LocalGet(local),
+            I::I64Const(8),
+            shift,
+        ]);
+        if let Some(hi) = high {
+            self.seq(&[
+                I::LocalTee(out),
+                I::I64Const(63),
+                I::I64ShrS,
+                I::LocalSet(hi),
+            ]);
+        } else {
+            self.emit(I::LocalSet(out));
+        }
+        self.emit(I::Else);
+        self.has_tag(local, object);
+        self.seq(&[
+            I::If(BlockType::Empty),
+            I::LocalGet(local),
+            I::Call(decode),
+            I::LocalSet(out),
+        ]);
+        if let Some(hi) = high {
+            self.seq(&[
+                I::LocalGet(local),
+                I::Call(self.imp.i128_hi64_fn),
+                I::LocalSet(hi),
+            ]);
+        }
+        self.seq(&[I::Else, I::I64Const(0), I::LocalSet(out), I::I32Const(0)]);
+        self.record_check();
+        self.seq(&[I::End, I::End, I::LocalGet(out)]);
     }
 
     pub(super) fn decode_val_local(&mut self, local: u32, sort: ValSort, known_small: bool) {
@@ -727,116 +714,30 @@ impl<'a> RuleBuilder<'a> {
         match sort {
             ValSort::U32 => {
                 if !known_small {
-                    self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(4), I::I32Eq]);
+                    self.has_word_tag(local, Tag::U32Val);
                     self.record_check();
                 }
                 self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrU]);
             }
             ValSort::I32 => {
                 if !known_small {
-                    self.seq(&[I::LocalGet(local), I::I32WrapI64, I::I32Const(5), I::I32Eq]);
+                    self.has_word_tag(local, Tag::I32Val);
                     self.record_check();
                 }
                 self.seq(&[I::LocalGet(local), I::I64Const(32), I::I64ShrS]);
             }
-            ValSort::U64 => {
-                let out = self.local(ValType::I64);
-                self.seq(&[
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(6),
-                    I::I64Eq,
-                    I::If(BlockType::Empty),
-                    I::LocalGet(local),
-                    I::I64Const(8),
-                    I::I64ShrU,
-                    I::LocalSet(out),
-                    I::Else,
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(64),
-                    I::I64Eq,
-                    I::If(BlockType::Empty),
-                    I::LocalGet(local),
-                    I::Call(self.imp.u64_to_val_fn),
-                    I::LocalSet(out),
-                ]);
-                self.seq(&[I::Else, I::I64Const(0), I::LocalSet(out), I::I32Const(0)]);
-                self.record_check();
-                self.seq(&[I::End, I::End, I::LocalGet(out)]);
-            }
-            ValSort::I64 => {
-                let out = self.local(ValType::I64);
-                self.seq(&[
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(7),
-                    I::I64Eq,
-                    I::If(BlockType::Empty),
-                    I::LocalGet(local),
-                    I::I64Const(8),
-                    I::I64ShrS,
-                    I::LocalSet(out),
-                    I::Else,
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(65),
-                    I::I64Eq,
-                    I::If(BlockType::Empty),
-                    I::LocalGet(local),
-                    I::Call(self.imp.i64_to_val_fn),
-                    I::LocalSet(out),
-                    I::Else,
-                    I::I64Const(0),
-                    I::LocalSet(out),
-                    I::I32Const(0),
-                ]);
-                self.record_check();
-                self.seq(&[I::End, I::End, I::LocalGet(out)]);
-            }
             ValSort::I128 if known_small => {
                 self.seq(&[I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
             }
+            ValSort::U64 => {
+                self.decode_integer(local, U64_TAGS, I::I64ShrU, self.imp.obj_to_u64_fn, None)
+            }
+            ValSort::I64 => {
+                self.decode_integer(local, I64_TAGS, I::I64ShrS, self.imp.obj_to_i64_fn, None)
+            }
             ValSort::I128 => {
-                // Support both I128Small (tag 11) and I128Object (tag 69) returned by host math.
-                let out = self.local(ValType::I64);
-                let hi = self.local(ValType::I64);
-                high = Some(hi);
-                self.seq(&[
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(11),
-                    I::I64Eq,
-                    I::If(BlockType::Empty),
-                    I::LocalGet(local),
-                    I::I64Const(8),
-                    I::I64ShrS,
-                    I::LocalTee(out),
-                    I::I64Const(63),
-                    I::I64ShrS,
-                    I::LocalSet(hi),
-                    I::Else,
-                    I::LocalGet(local),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(69),
-                    I::I64Eq,
-                    I::If(BlockType::Empty),
-                    I::LocalGet(local),
-                    I::Call(self.imp.i128_lo64_fn),
-                    I::LocalSet(out),
-                    I::LocalGet(local),
-                    I::Call(self.imp.i128_hi64_fn),
-                    I::LocalSet(hi),
-                ]);
-                self.seq(&[I::Else, I::I64Const(0), I::LocalSet(out), I::I32Const(0)]);
-                self.record_check();
-                self.seq(&[I::End, I::End, I::LocalGet(out)]);
+                high = Some(self.local(ValType::I64));
+                self.decode_integer(local, I128_TAGS, I::I64ShrS, self.imp.i128_lo64_fn, high);
             }
             ValSort::Bool => {
                 if !known_small {
@@ -847,13 +748,7 @@ impl<'a> RuleBuilder<'a> {
             }
             ValSort::Address => {
                 if !known_small {
-                    self.seq(&[
-                        I::LocalGet(local),
-                        I::I64Const(255),
-                        I::I64And,
-                        I::I64Const(77),
-                        I::I64Eq,
-                    ]);
+                    self.has_tag(local, Tag::AddressObject);
                     self.record_check();
                 }
                 self.emit(I::LocalGet(local));

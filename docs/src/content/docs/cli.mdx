@@ -33,7 +33,7 @@ Generated WASM and lock files replace regular files at the destination. Soro rej
 
 Interface calls appear as `call:Token.transfer` or `try:Token.transfer`. A dynamic `interop::invoke` appears as `invoke`.
 
-Audit locks start with `// soro-audit-lock v3`. Both `audit` and unified `verify` reject older locks, even when the remaining lines match. [Regenerate the lock from the previously reviewed sources](/testing/review/#upgrade-an-audit-lock) before comparing changes. Use regular files for `.audit.lock` and `.spec.lock`. Checking a lock fails if it is a symbolic link, including one with a missing target.
+Audit locks start with `// soro-audit-lock v3`. Both `audit` and unified `verify` reject older locks, even when the remaining lines match. [Regenerate the lock from the previously reviewed sources](/testing/review/#review-both-baselines) before comparing changes. Use regular files for `.audit.lock` and `.spec.lock`. Checking a lock fails if it is a symbolic link, including one with a missing target.
 
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
 Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-discovery) is an error.
@@ -46,7 +46,9 @@ Use `soro --help verify` for profile budgets and verdicts. `soro --help model` l
 
 `soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0-soro.1 proofs](/verification/). Set `SORO_CERTORA_JAR` to the pinned JAR or place it at `target/certora-prover-8.22.0-soro.1.jar`. `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots.
 
-`--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. Claims that depend on `i128` values are bounded to `[-2^48, 2^48]` and reported as partial unless you pass `--bounded-i128`. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
+`--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
+
+`--bounded-i128` accepts the [proof bound of `[-2^48, 2^48]`](/verification/host/#domain-bounds-and-unmodeled-host-functions) for the entire bundle. Without it, even safety claims on other types appear as `partial` when the bundle uses this bound.
 
 Pass each option once. Proof-only modes reject host
 options such as `--cases`, `--reference` and `--seed` (including `--seed 0`).

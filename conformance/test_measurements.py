@@ -6,13 +6,103 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from benchmark import (BLEND, BLEND_SIGNATURES, benchmark, blend_measurements,
-                       native_journal, stellar_cpu, stellar_measurements)
+from benchmark import BLEND, BLEND_SIGNATURES, benchmark, blend_measurements, stellar_cpu, stellar_measurements
+from check_snapshots import SNAPSHOTS
 from measurements import RESOURCE_FIELDS, soro_sources
 from paired import records
+import status
+import suites
 
 
 class JournalIsolation(unittest.TestCase):
+    def test_only_existing_evidence_is_published_on_failure(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        output = root / "outputs"
+        self.enterContext(patch("suites.ROOT", root))
+        self.enterContext(patch.dict(os.environ, GITHUB_OUTPUT=str(output)))
+        with patch("suites.subprocess.run", side_effect=subprocess.CalledProcessError(1, "cargo")), \
+                self.assertRaises(subprocess.CalledProcessError):
+            suites.native_journal()
+        with self.assertRaises(SystemExit), suites.evidence_path("pagebook"):
+            raise SystemExit(1)
+        self.assertFalse(output.exists())
+        expected = []
+        for name, filename in (("native", "costs.jsonl"), ("pagebook", "")):
+            with self.assertRaises(KeyboardInterrupt), suites.evidence_path(name, filename) as path:
+                (path if filename else path / "partial.log").write_text("partial")
+                expected.append(f"{name}={path.relative_to(root)}")
+                raise KeyboardInterrupt
+        self.assertEqual(output.read_text().splitlines(), expected)
+
+    @patch("suites.subprocess.run")
+    def test_passed_tests_exclude_captured_output_in_every_binary(self, cargo):
+        output = ("running 1 test\ntest first ... ok\n\nsuccesses:\ntest fake ... ok\n"
+                  "test result: ok. 1 passed; 0 failed;\n\nrunning 1 test\ntest second ... ok\n"
+                  "\nsuccesses:\ntest other ... ok\ntest result: ok. 1 passed; 0 failed;\n")
+        cargo.return_value = subprocess.CompletedProcess([], 0, output)
+        self.assertEqual(suites.run_tests(["first", "second"], "--", "--show-output"), ["first", "second"])
+        for wrong in (["first"], ["first", "fake"], ["first", "second", "other"]):
+            with self.assertRaisesRegex(ValueError, "expected tests"):
+                suites.run_tests(wrong, "--", "--show-output")
+
+    def test_graphs_require_both_tests_even_when_cargo_succeeds(self):
+        role = "test children::paired_child_roles ... ok\n"
+        swap = "test children::sibling::paired_sdk_sibling ... ok\n"
+        with patch.dict(os.environ, SORO_METER_CASE="governor_"), patch("suites.subprocess.run") as cargo:
+            for output in ("", role, swap, role + role, role + "\nsuccesses:\n" + swap):
+                cargo.return_value = subprocess.CompletedProcess([], 0, output)
+                with self.assertRaisesRegex(ValueError, "expected tests"):
+                    suites.check("graphs")
+            cargo.return_value = subprocess.CompletedProcess([], 0, role + swap)
+            suites.check("graphs")
+            self.assertNotIn("SORO_METER_CASE", cargo.call_args.kwargs["env"])
+            self.assertIn("--show-output", cargo.call_args.args[0])
+
+    def test_native_ignores_shell_selections(self):
+        flags = dict(SORO_METER_CASE="governor_", SORO_METER_LOCAL="local::test", SORO_METER_EVIDENCE="unrelated")
+        with TemporaryDirectory() as folder, patch("suites.ROOT", Path(folder)), \
+                patch.dict(os.environ, flags, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo:
+            cargo.return_value = subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")
+            path = suites.native_journal()
+            env = cargo.call_args.kwargs["env"]
+            self.assertEqual({k: env[k] for k in flags if k in env}, {"SORO_METER_EVIDENCE": str(path)})
+            self.assertIn("--exact", cargo.call_args.args[0])
+
+    def test_prebuilt_runner_requires_the_selected_test_in_its_own_workspace(self):
+        with patch.dict(os.environ, SORO_METER_CASE="stale"), patch("suites.subprocess.run") as run:
+            work, runner = Path("workspace"), Path("/bin/runner")
+            run.return_value = subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")
+            with self.assertRaisesRegex(ValueError, "expected tests"):
+                suites.run_meter("book", runner=runner, cwd=work, test="protocol_invocations")
+            self.assertNotIn("SORO_METER_CASE", run.call_args.kwargs["env"])
+            selection = ("token", "local::history")
+            suites.run_meter("journal", selection, runner=runner, cwd=work)
+            command, = run.call_args.args
+            self.assertEqual(command[0], runner)
+            self.assertIn("--exact", command)
+            self.assertEqual(run.call_args.kwargs["cwd"], work)
+            env = run.call_args.kwargs["env"]
+            self.assertEqual((env["SORO_METER_CASE"], env["SORO_METER_LOCAL"]), selection)
+            self.assertEqual(env["SORO_METER_EVIDENCE"], "journal")
+
+    def test_supplemental_runs_every_scenario_after_an_earlier_failure(self):
+        with TemporaryDirectory() as folder, patch("suites.ROOT", Path(folder)), \
+                patch.dict(os.environ, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo, \
+                patch("suites.read_runs", return_value=[object()]) as check, patch("suites.report"):
+            total = len(suites.SUPPLEMENTAL)
+            cargo.side_effect = [subprocess.CompletedProcess([], 0, "")] + [
+                subprocess.CompletedProcess([], 0, "test paired_invocations ... ok\n")] * (total - 1)
+            with self.assertRaises(ExceptionGroup) as failure:
+                suites.check("supplemental")
+            self.assertEqual(len(failure.exception.exceptions), 1)
+            self.assertEqual(check.call_count, total - 1)
+            self.assertEqual(cargo.call_count, total)
+            for call, (name, (case, label)) in zip(cargo.call_args_list, suites.SUPPLEMENTAL.items(), strict=True):
+                self.assertIn("--exact", call.args[0])
+                env = call.kwargs["env"]
+                self.assertEqual(Path(env["SORO_METER_EVIDENCE"]).name, f"{name}.jsonl")
+                self.assertEqual((env["SORO_METER_CASE"], env["SORO_METER_LOCAL"]), (case, label))
+
     def test_overlapping_commands_keep_their_own_evidence(self):
         for suite in ("stellar", "blend", "native"):
             with self.subTest(suite=suite), TemporaryDirectory() as folder:
@@ -22,7 +112,7 @@ class JournalIsolation(unittest.TestCase):
 
                 def invoke():
                     if suite == "native":
-                        return native_journal()
+                        return suites.native_journal()
                     return benchmark(suite, ["example"], "fixture", "--")
 
                 def cargo(cmd, *, env, **kwargs):
@@ -37,9 +127,10 @@ class JournalIsolation(unittest.TestCase):
                         # before the first caller can open its journal.
                         second = invoke()
                         self.assertEqual(list(records(second)), [{"sequence": 0}])
-                    return subprocess.CompletedProcess(cmd, 0, "test example ... ok\n")
+                    test = "paired_invocations" if suite == "native" else "example"
+                    return subprocess.CompletedProcess(cmd, 0, f"test {test} ... ok\n")
 
-                with patch("benchmark.ROOT", root), patch("benchmark.subprocess.run", cargo), \
+                with patch("suites.ROOT", root), patch("suites.subprocess.run", cargo), \
                         patch.dict(os.environ, GITHUB_OUTPUT=str(output)):
                     first = invoke()
                 with self.assertRaisesRegex(ValueError, "truncated line"):
@@ -47,7 +138,7 @@ class JournalIsolation(unittest.TestCase):
                 self.assertEqual(first, paths[0])
                 self.assertNotEqual(*paths)
                 self.assertEqual(output.read_text().splitlines(),
-                                 [f"{suite}={path.relative_to(root)}" for path in paths])
+                                 [f"{suite}={path.relative_to(root)}" for path in reversed(paths)])
 
 
 class SourceAccounting(unittest.TestCase):
@@ -60,6 +151,86 @@ class SourceAccounting(unittest.TestCase):
         self.assertEqual(soro_sources([numbered, sibling]), [numbered, helper, sibling])
         matcher = Path("examples/soroban-examples/atomic_multiswap/atomic_multiswap.soro")
         self.assertEqual(soro_sources([matcher]), [matcher])
+
+
+class ReplayArtifacts(unittest.TestCase):
+    def test_one_bad_artifact_does_not_stop_its_suite(self):
+        contracts = status.Contracts()
+        pairs = [("a", "a.soro"), ("b", "b.soro"), ("c", "c.soro")]
+        sizes = {"a": 1, "b": 2, "c": 3, "extra": 4}
+        with patch("status.replay_sizes", return_value=sizes), \
+                patch("status.ensure_source", return_value=Path("sdk")), \
+                patch("status.matched_sources", return_value=pairs), \
+                patch.object(contracts, "add", side_effect=[SystemExit("digest"), None, ValueError("length")]) as add, \
+                self.assertRaises(BaseExceptionGroup) as failure:
+            contracts.replay("run", "stellar")
+        self.assertEqual([call.args[0] for call in add.call_args_list], ["a", "b", "c"])
+        self.assertEqual([str(e) for e in failure.exception.exceptions],
+                         ["digest", "length", "Unexpected sizes: ['extra']"])
+
+
+class BenchmarkReports(unittest.TestCase):
+    def setUp(self):
+        self.artifacts = json.loads(Path("conformance/status.json").read_text())["artifacts"]
+        self.replay = self.enterContext(patch.object(status.Contracts, "replay", autospec=True))
+        self.replay.side_effect = self.measure
+        self.native = self.enterContext(patch("status.native_calls", return_value=({}, {})))
+        self.blend = self.enterContext(patch("status.blend", return_value=({}, {}, [])))
+        self.write = self.enterContext(patch.object(Path, "write_text"))
+
+    def measure(self, contracts, run, key):
+        if key == "stellar":
+            contracts.artifacts.update(self.artifacts)
+            contracts.lines["increment"] = [1, 2]
+
+    def test_stale_snapshot_still_collects_both_journals(self):
+        self.artifacts["increment"]["full"][0] += 1
+        with self.assertRaises(ExceptionGroup) as failure:
+            status.snapshots("run")
+        error, = failure.exception.exceptions
+        self.assertIn("benchmark and replay artifacts differ", str(error))
+        self.native.assert_called_once()
+        self.blend.assert_called_once()
+        self.write.assert_not_called()
+
+    def test_size_failures_keep_the_verified_pairs_for_other_comparisons(self):
+        for case, metric in [("examples/fungible-votes", "core"), ("blend/factory", "full")]:
+            row = self.artifacts[case]
+            row[metric][0] = row[metric][1] + 1
+        with self.assertRaises(ExceptionGroup) as failure:
+            status.snapshots("run")
+        error, = failure.exception.exceptions
+        self.assertIn("examples/fungible-votes core:", str(error))
+        self.assertIn("blend/factory full:", str(error))
+        self.native.assert_called_once_with(self.artifacts)
+        self.blend.assert_called_once()
+        self.write.assert_not_called()
+
+    def test_independent_failures_are_reported_together(self):
+        self.native.side_effect = subprocess.CalledProcessError(1, "cargo")
+        self.blend.side_effect = ValueError("Blend measurement")
+        with self.assertRaises(ExceptionGroup) as failure:
+            status.snapshots("run")
+        self.assertEqual(failure.exception.exceptions, (self.native.side_effect, self.blend.side_effect))
+        self.write.assert_not_called()
+
+    def test_replay_failure_does_not_block_other_checks(self):
+        self.replay.side_effect = [SystemExit("wrong WASM"), None]
+        with self.assertRaises(BaseExceptionGroup) as failure:
+            status.snapshots("run")
+        self.assertEqual(str(failure.exception.exceptions[0]), "wrong WASM")
+        self.assertEqual([call.args[2] for call in self.replay.call_args_list], list(status.REPOS))
+        self.native.assert_called_once()
+        self.blend.assert_called_once()
+        self.write.assert_not_called()
+
+    def test_all_reports_are_rendered_before_publication(self):
+        outputs = status.snapshots("run")
+        self.assertEqual(set(outputs), set(map(Path, SNAPSHOTS["matched"])))
+        with patch("status.section", side_effect=["ready", ValueError("missing section")]), \
+                self.assertRaisesRegex(ValueError, "missing section"):
+            status.snapshots("run")
+        self.write.assert_not_called()
 
 
 class StellarSnapshot(unittest.TestCase):
@@ -157,6 +328,13 @@ class CostGates(unittest.TestCase):
             rows[index] = rows[index] | dict(implementation="c"*64)
             with self.assertRaisesRegex(ValueError, "WASM digest differs"):
                 stellar_measurements(self.write(rows), ["timelock"])
+
+    def test_identical_implementations_cannot_pass_by_matching_measurements(self):
+        self.artifact.update(full=[8, 8], sha256=["a"*64]*2)
+        for row in self.stellar[1:]:
+            row.update(bytes=8, implementation="a"*64, costs=[1]*16)
+        with self.assertRaisesRegex(ValueError, "identical implementations"):
+            stellar_measurements(self.write(self.stellar), ["timelock"])
 
     @patch.dict(BLEND, {"blend::pool_setup": ("pool", [("pool", 2)])}, clear=True)
     @patch.dict(BLEND_SIGNATURES, pool="816558707023879713522c17eb549d779d981af5fd663bed8132f6ddb3994348")

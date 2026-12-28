@@ -186,10 +186,7 @@ impl Review<'_> {
                 format!("{v}{}", e.ty)
             }
             Kind::Literal(ref v) => v.to_string(),
-            Kind::Bytes(ref bytes) => format!(
-                "\"{}\"",
-                bytes.iter().map(|b| format!("{b:02x}")).collect::<String>()
-            ),
+            Kind::Bytes(ref bytes) => format!("\"{}\"", hex::encode(bytes)),
             Kind::Read { ref slot, .. } => {
                 self.count("reads", ctx);
                 let path = site(&slot.path, &args);

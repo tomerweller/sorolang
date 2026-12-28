@@ -6,56 +6,20 @@ use crate::{
     syntax::{BinaryOp, StmtKind, StorageClass, UnaryOp},
 };
 
-#[derive(Clone, PartialEq, Eq)]
-struct Location {
-    field: String,
-    keys: Vec<Term>,
-}
-
-#[derive(Clone)]
-struct Value {
-    term: Term,
-    text: String,
-    origin: Origin,
-}
-
-#[derive(Clone, Default)]
-enum Origin {
-    #[default]
-    Other,
-    Nonnegative,
-    Constant(bool),
-    ZeroDefault(Location),
-    Increment {
-        loc: Location,
-        delta: Term,
-        amount_text: String,
-        constant: Option<bool>,
-    },
-}
-
-impl Value {
-    fn new(term: Term, text: String) -> Self {
-        Self {
-            term,
-            text,
-            origin: Origin::Other,
-        }
-    }
-}
-
-type Env = Vec<Value>;
-
 #[derive(Default)]
 pub(super) struct Summary {
     pub(super) claims: Vec<Claim>,
+    // Comparisons executed by the contract, after local substitution. A
+    // mathematical comparison introduced by inference has no such operand type.
+    pub(super) comparisons: Vec<(Term, Type)>,
     auth_count: usize,
-    pub(super) write: Option<String>,
+    // Index of the single Store claim, if any.
+    write: Option<usize>,
     budget: usize,
     events: usize,
     event_topics: Vec<String>,
     external: bool,
-    stored: Option<(usize, String, Location, Term)>,
+    upgrade: Option<String>,
     pub(super) monotone: bool,
 }
 
@@ -77,97 +41,128 @@ pub(crate) fn skippable(e: &Expr) -> bool {
     ) && e.args.iter().all(skippable)
 }
 
+fn binary(op: BinaryOp, left: Term, right: Term) -> Term {
+    Term::Binary(op, Box::new(left), Box::new(right))
+}
+
+// Recognize a zero-defaulted increment after substituting helper parameters
+// and local bindings. Compare the entire location, including the index.
+fn increments(f: &Func, field: &str, keys: &[Term], value: &Term) -> Vec<Term> {
+    use BinaryOp::*;
+    let Term::Binary(Add, before, delta) = value else {
+        return vec![];
+    };
+    let zero = || Term::Literal("0".into());
+    let read = |old| Term::Read {
+        old,
+        name: field.into(),
+        getter: None,
+        keys: keys.to_vec(),
+        default: Some(Box::new(zero())),
+    };
+    if **before != read(true) {
+        return vec![];
+    }
+    let compare = |op| binary(op, read(false), read(true));
+    let mut claims = vec![compare(Ge)];
+    match delta.as_ref() {
+        Term::Literal(n) if !n.starts_with('-') => {
+            claims.push(compare(if n == "0" { Eq } else { Gt }));
+        }
+        Term::Param(name)
+            if f.params
+                .iter()
+                .any(|(p, t)| p == name && t.is_integer() && !t.is_signed()) =>
+        {
+            for op in [Gt, Eq] {
+                let condition = Term::Binary(op, delta.clone(), Box::new(zero()));
+                let unless = Term::Unary(UnaryOp::Not, Box::new(condition));
+                claims.push(binary(Or, unless, compare(op)));
+            }
+        }
+        _ => return vec![],
+    }
+    claims
+}
+
 impl Summary {
+    pub(super) fn written_field(&self) -> Option<&str> {
+        match &self.claims[self.write?].kind {
+            ClaimKind::Store { field, .. } => Some(field),
+            _ => unreachable!(),
+        }
+    }
+
     fn add(&mut self, text: String, kind: ClaimKind) {
         self.claims.push(Claim {
             text,
             origin: ClaimOrigin::Inferred,
             kind,
             facet: ClaimFacet::Whole,
+            unsupported: None,
         });
     }
 
-    fn expr(&mut self, c: &Contract, env: &Env, e: &Expr) -> Option<Value> {
+    fn predicate(&mut self, term: Term) {
+        self.claims.push(Claim::predicate(
+            term,
+            ClaimOrigin::Inferred,
+            ClaimFacet::Whole,
+        ));
+    }
+
+    fn keys(&mut self, c: &Contract, env: &[Term], keys: &[Expr]) -> Option<Vec<Term>> {
+        match keys {
+            [] => Some(vec![]),
+            [k] if k.ty == Type::Address && skippable(k) => Some(vec![self.expr(c, env, k)?]),
+            _ => None,
+        }
+    }
+
+    fn expr(&mut self, c: &Contract, env: &[Term], e: &Expr) -> Option<Term> {
         self.budget = self.budget.checked_sub(1)?;
         let args = &e.args;
-        let value = match e.kind {
-            Kind::Local(id) => env.get(id.0)?.clone(),
-            Kind::Literal(ref lit) => {
-                let origin = match lit {
-                    Literal::Bool(_) => Origin::Other,
-                    _ => match lit.sign()? {
-                        std::cmp::Ordering::Less => Origin::Other,
-                        sign => Origin::Constant(sign.is_gt()),
-                    },
-                };
-                let text = lit.to_string();
-                Value {
-                    term: Term::Literal(text.clone()),
-                    text,
-                    origin,
-                }
+        let term = match e.kind {
+            // A WASM hash can identify an upgrade target, but byte objects
+            // are outside the scalar specification language.
+            Kind::Local(id) if e.ty != Type::Fixed(32) => env.get(id.0)?.clone(),
+            Kind::Literal(ref lit) if e.ty == Type::Bool || e.ty.is_integer() => {
+                Term::Literal(lit.to_string())
             }
             Kind::Logic(Logic::Not) => {
-                let x = self.expr(c, env, &args[0])?;
-                Value::new(
-                    Term::Unary(UnaryOp::Not, Box::new(x.term)),
-                    format!("!{}", x.text),
-                )
+                Term::Unary(UnaryOp::Not, Box::new(self.expr(c, env, &args[0])?))
             }
-            Kind::Require(_) if self.write.is_none() && e.ty == Type::Address => {
+            Kind::Require(_) | Kind::Default if self.write.is_none() => {
                 let key = &args[0];
                 let (field, slot) = key.storage();
                 if slot.class == StorageClass::Temporary {
                     return None;
                 }
-                let (loc, label) = self.location(c, env, field, &key.args)?;
-                let term = Term::Read {
+                let keys = self.keys(c, env, &key.args)?;
+                let default = match e.kind {
+                    Kind::Require(_) if e.ty == Type::Address => {
+                        self.predicate(Term::Present {
+                            old: true,
+                            name: field.into(),
+                            keys: keys.clone(),
+                        });
+                        None
+                    }
+                    Kind::Default if args[1].is_atom() => {
+                        Some(Box::new(self.expr(c, env, &args[1])?))
+                    }
+                    _ => return None,
+                };
+                Term::Read {
                     old: true,
                     name: field.into(),
                     getter: None,
-                    keys: loc.keys.clone(),
-                    default: None,
-                };
-                self.add(
-                    format!("old(present({label}))"),
-                    ClaimKind::Present {
-                        field: field.into(),
-                        keys: loc.keys,
-                    },
-                );
-                Value::new(term, format!("old({label})"))
-            }
-            Kind::Default if self.write.is_none() => {
-                if !args[1].is_atom() {
-                    return None;
-                }
-                let key = &args[0];
-                let (field, slot) = key.storage();
-                if slot.class == StorageClass::Temporary {
-                    return None;
-                }
-                let (loc, label) = self.location(c, env, field, &key.args)?;
-                let d = self.expr(c, env, &args[1])?;
-                Value {
-                    term: Term::Read {
-                        old: true,
-                        name: field.into(),
-                        getter: None,
-                        keys: loc.keys.clone(),
-                        default: Some(Box::new(d.term)),
-                    },
-                    text: format!("old(read_or({label}, {}))", d.text),
-                    origin: if matches!(d.origin, Origin::Constant(false)) {
-                        Origin::ZeroDefault(loc)
-                    } else {
-                        Origin::Other
-                    },
+                    keys,
+                    default,
                 }
             }
             Kind::Checked(Arithmetic::Add | Arithmetic::Sub | Arithmetic::Mul)
             | Kind::Compare(_) => {
-                let x = self.expr(c, env, &args[0])?;
-                let y = self.expr(c, env, &args[1])?;
                 let op = match e.kind {
                     Kind::Checked(Arithmetic::Add) => BinaryOp::Add,
                     Kind::Checked(Arithmetic::Sub) => BinaryOp::Sub,
@@ -180,224 +175,105 @@ impl Summary {
                     Kind::Compare(Comparison::Ge) => BinaryOp::Ge,
                     _ => unreachable!(),
                 };
-                let text = format!("({} {} {})", x.text, op.token(), y.text);
-                let term = Term::Binary(op, Box::new(x.term), Box::new(y.term.clone()));
+                let term = binary(
+                    op,
+                    self.expr(c, env, &args[0])?,
+                    self.expr(c, env, &args[1])?,
+                );
                 if matches!(e.kind, Kind::Checked(_)) {
-                    let t = &e.ty;
                     self.add(
-                        format!("fits({t}, {text})"),
+                        format!("fits({}, {})", e.ty, requirement(&term, true)),
                         ClaimKind::Fits {
-                            ty: t.clone(),
+                            ty: e.ty.clone(),
                             expr: term.clone(),
                         },
                     );
+                } else {
+                    self.comparisons.push((term.clone(), args[0].ty.clone()));
                 }
-                let origin = match (&e.kind, x.origin, y.origin) {
-                    (
-                        Kind::Checked(Arithmetic::Add),
-                        Origin::ZeroDefault(loc),
-                        Origin::Nonnegative,
-                    ) => Origin::Increment {
-                        loc,
-                        delta: y.term,
-                        amount_text: y.text,
-                        constant: None,
-                    },
-                    (
-                        Kind::Checked(Arithmetic::Add),
-                        Origin::ZeroDefault(loc),
-                        Origin::Constant(positive),
-                    ) => Origin::Increment {
-                        loc,
-                        delta: y.term,
-                        amount_text: y.text,
-                        constant: Some(positive),
-                    },
-                    _ => Origin::Other,
-                };
-                Value { text, origin, term }
+                term
             }
             Kind::LocalCall(id) => {
-                let f = &c.functions[id.0];
-                let mut locals = Env::new();
-                for a in args {
-                    locals.push(self.expr(c, env, a)?);
-                }
-                self.body(c, f, locals)?
+                let locals = args
+                    .iter()
+                    .map(|a| self.expr(c, env, a))
+                    .collect::<Option<_>>()?;
+                self.body(c, &c.functions[id.0], locals)?
             }
             _ => return None,
         };
-        (value.text.len() < 4096).then_some(value)
+        // Substitution can double an expression at each let, even within
+        // the statement budget.
+        (requirement(&term, true).len() < 4096).then_some(term)
     }
 
-    fn location(
-        &mut self,
-        c: &Contract,
-        env: &Env,
-        field: &str,
-        keys: &[Expr],
-    ) -> Option<(Location, String)> {
-        let path = c.storage.get(field)?.path.as_str();
-        match keys {
-            [] => Some((
-                Location {
-                    field: field.into(),
-                    keys: vec![],
-                },
-                path.into(),
-            )),
-            [k] if k.ty == Type::Address && skippable(k) => {
-                let key = self.expr(c, env, k)?;
-                Some((
-                    Location {
-                        field: field.into(),
-                        keys: vec![key.term],
-                    },
-                    format!("{path}[{}]", key.text),
-                ))
-            }
-            _ => None,
-        }
-    }
-
-    fn body(&mut self, c: &Contract, f: &Func, mut env: Env) -> Option<Value> {
-        let body = crate::spec::without_renewal(f);
+    fn body(&mut self, c: &Contract, f: &Func, mut env: Vec<Term>) -> Option<Term> {
         use StmtKind::*;
-        for stmt in body.iter() {
+        for stmt in crate::spec::without_renewal(f).iter() {
             self.budget = self.budget.checked_sub(1)?;
             match &stmt.kind {
-                Let { value, .. } => {
-                    let x = self.expr(c, &env, value)?;
-                    env.push(x);
-                }
+                Let { value, .. } => env.push(self.expr(c, &env, value)?),
                 Return(value) => return self.expr(c, &env, value),
                 Check { condition, .. } => {
-                    let x = self.expr(c, &env, condition)?;
-                    self.add(x.text, ClaimKind::Predicate(x.term.clone()));
+                    let term = self.expr(c, &env, condition)?;
+                    self.predicate(term);
                 }
                 Auth { principal, scope } => {
-                    let who = self.expr(c, &env, principal)?;
-                    let mut labels = vec![];
-                    let mut terms = vec![];
-                    if let Some(args) = scope {
+                    let principal = self.expr(c, &env, principal)?;
+                    let (label, scoped) = if let Some(args) = scope {
+                        let mut terms = vec![];
                         for e in args {
-                            let x = self.expr(c, &env, e)?;
-                            labels.push(x.text);
-                            terms.push((e.ty.clone(), x.term));
+                            terms.push((e.ty.clone(), self.expr(c, &env, e)?));
                         }
-                    }
-                    let label = if scope.is_some() {
-                        format!("({})", labels.join(", "))
+                        let labels = terms
+                            .iter()
+                            .map(|(_, t)| requirement(t, false))
+                            .collect::<Vec<_>>();
+                        (format!("({})", labels.join(", ")), Some(terms))
                     } else {
-                        "invocation".into()
+                        ("invocation".into(), None)
                     };
-                    let scoped = scope.is_some().then_some(terms);
-                    let optional = matches!(&who.term, Term::Read { default: None, .. });
                     self.add(
-                        format!("authorized({}) for {label}", who.text),
+                        format!("authorized({}) for {label}", requirement(&principal, false)),
                         ClaimKind::Authorized {
-                            principal: who.term,
-                            optional,
+                            principal: principal.clone(),
                             scoped,
                         },
                     );
+                    // A full request also implies permission for the principal.
+                    // The proof model doesn't support custom argument scopes.
+                    if scope.is_none() {
+                        self.predicate(Term::Authorized(Box::new(principal)));
+                    }
                     self.auth_count += 1;
                 }
                 Write {
                     target,
                     keys,
-                    value: rhs,
+                    value,
                 } if self.write.is_none() && target.slot.class != StorageClass::Temporary => {
-                    let n = &target.name;
-                    let (loc, label) = self.location(c, &env, n, keys)?;
-                    let x = self.expr(c, &env, rhs)?;
+                    let keys = self.keys(c, &env, keys)?;
+                    let value = self.expr(c, &env, value)?;
                     if self.write.is_some() {
                         return None;
                     }
-                    let index = self.claims.len();
-                    self.add(
-                        format!("{label} == {}", x.text),
-                        ClaimKind::Store {
-                            field: n.clone(),
-                            keys: loc.keys.clone(),
-                            value: x.term.clone(),
-                        },
-                    );
-                    if let [k] = loc.keys.as_slice() {
-                        let key_text = requirement(k, false);
+                    let field = &target.name;
+                    self.write = Some(self.claims.len());
+                    self.claims
+                        .push(Claim::store(field.clone(), keys.clone(), value));
+                    if let [k] = keys.as_slice() {
                         self.add(
-                            format!("unchanged_except({}, {key_text})", c.storage[n].path),
+                            format!(
+                                "unchanged_except({}, {})",
+                                target.slot.path,
+                                requirement(k, false)
+                            ),
                             ClaimKind::Unchanged {
-                                field: n.clone(),
+                                field: field.clone(),
                                 except: Some(k.clone()),
                             },
                         );
                     }
-                    if let Origin::Increment {
-                        loc: inc_loc,
-                        delta,
-                        amount_text,
-                        constant,
-                    } = &x.origin
-                        && inc_loc == &loc
-                    {
-                        self.monotone = true;
-                        let old = format!("old(read_or({label}, 0))");
-                        self.add(
-                            format!("{label} >= {old}"),
-                            ClaimKind::Monotone {
-                                field: n.clone(),
-                                keys: loc.keys.clone(),
-                                op: BinaryOp::Ge,
-                                when: None,
-                            },
-                        );
-                        if let Some(positive) = constant {
-                            let op = if *positive {
-                                BinaryOp::Gt
-                            } else {
-                                BinaryOp::Eq
-                            };
-                            self.add(
-                                format!("{label} {} {old}", op.token()),
-                                ClaimKind::Monotone {
-                                    field: n.clone(),
-                                    keys: loc.keys.clone(),
-                                    op,
-                                    when: None,
-                                },
-                            );
-                        } else {
-                            self.add(
-                                format!("{label} > {old} when {amount_text} > 0"),
-                                ClaimKind::Monotone {
-                                    field: n.clone(),
-                                    keys: loc.keys.clone(),
-                                    op: BinaryOp::Gt,
-                                    when: Some(Term::Binary(
-                                        BinaryOp::Gt,
-                                        Box::new(delta.clone()),
-                                        Box::new(Term::Literal("0".into())),
-                                    )),
-                                },
-                            );
-                            self.add(
-                                format!("{label} == {old} when {amount_text} == 0"),
-                                ClaimKind::Monotone {
-                                    field: n.clone(),
-                                    keys: loc.keys.clone(),
-                                    op: BinaryOp::Eq,
-                                    when: Some(Term::Binary(
-                                        BinaryOp::Eq,
-                                        Box::new(delta.clone()),
-                                        Box::new(Term::Literal("0".into())),
-                                    )),
-                                },
-                            );
-                        }
-                    }
-                    self.stored = Some((index, label, loc, x.term));
-                    self.write = Some(n.clone());
                 }
                 Emit { args: a, .. } if a.iter().all(skippable) => {
                     self.events += 1;
@@ -408,6 +284,17 @@ impl Summary {
                     }
                 }
                 Extend { target: None, .. } if stmt.expressions().all(Expr::is_atom) => {}
+                Do(value) if value.kind == Kind::Builtin(B::Upgrade) => {
+                    let Kind::Local(id) = value.args[0].kind else {
+                        return None;
+                    };
+                    let Term::Param(hash) = env.get(id.0)? else {
+                        return None;
+                    };
+                    if self.upgrade.replace(hash.clone()).is_some() {
+                        return None;
+                    }
+                }
                 Do(value) | Discard(value) if matches!(value.kind, Kind::LocalCall(_)) => {
                     self.expr(c, &env, value)?;
                 }
@@ -419,62 +306,65 @@ impl Summary {
                 _ => return None,
             }
         }
-        Some(Value::new(Term::Literal("unit".into()), "unit".into()))
+        Some(Term::Literal("unit".into()))
     }
 }
 
 pub(super) fn summarize(c: &Contract, f: &Func) -> Option<Summary> {
-    let mut env = Env::new();
+    let mut env = Vec::new();
     for (p, t) in &f.params {
-        if !t.is_integer() && !matches!(t, Type::Address | Type::Bool) {
+        if !t.is_integer() && !matches!(t, Type::Address | Type::Bool | Type::Fixed(32)) {
             return None;
         }
-        env.push(Value {
-            term: Term::Param(p.clone()),
-            text: requirement(&Term::Param(p.clone()), false),
-            origin: if t.is_integer() && !t.is_signed() {
-                Origin::Nonnegative
-            } else {
-                Origin::Other
-            },
-        });
+        env.push(Term::Param(p.clone()));
     }
     let mut summary = Summary {
         budget: 128,
         ..Default::default()
     };
     let result = summary.body(c, f, env)?;
-    if f.output != Type::Void {
-        let eq = Term::Binary(
-            BinaryOp::Eq,
-            Box::new(Term::Result),
-            Box::new(result.term.clone()),
-        );
-        summary.add(
-            format!("result == {}", result.text),
-            ClaimKind::Predicate(eq),
-        );
-        if let Some((index, label, loc, value)) = summary.stored.take()
-            && value == result.term
+    if let Some(hash) = summary.upgrade.take() {
+        let index = f.params.iter().position(|(p, _)| p == &hash)?;
+        summary.add(format!("upgraded_to({hash})"), ClaimKind::Upgrade(index));
+        // The recorded request and the prover's permission check cannot
+        // establish ordering. Keep that as a separate review requirement.
+        if summary.auth_count == 1
+            && let Some(auth) = summary
+                .claims
+                .iter()
+                .find(|c| matches!(c.kind, ClaimKind::Authorized { scoped: None, .. }))
         {
-            summary.claims[index] = Claim {
-                text: format!("{label} == result"),
-                origin: ClaimOrigin::Inferred,
-                kind: ClaimKind::Store {
-                    field: loc.field.clone(),
-                    keys: loc.keys.clone(),
-                    value: Term::Result,
-                },
-                facet: ClaimFacet::Whole,
-            };
+            summary.claims.push(Claim {
+                text: format!("{} before upgrade", auth.text),
+                facet: ClaimFacet::BeforeUpgrade,
+                ..auth.clone()
+            });
         }
     }
-    for n in c.storage.keys() {
-        if summary.write.as_ref() != Some(n) {
+    if let Some(i) = summary.write {
+        let ClaimKind::Store { field, keys, value } = &summary.claims[i].kind else {
+            unreachable!()
+        };
+        let growth = increments(f, field, keys, value);
+        if f.output != Type::Void && value == &result {
+            summary.claims[i] = Claim::store(field.clone(), keys.clone(), Term::Result);
+        }
+        summary.monotone = !growth.is_empty();
+        summary.claims.extend(
+            growth
+                .into_iter()
+                .map(|term| Claim::predicate(term, ClaimOrigin::Inferred, ClaimFacet::Growth)),
+        );
+    }
+    if f.output != Type::Void {
+        summary.predicate(binary(BinaryOp::Eq, Term::Result, result));
+    }
+    for (name, storage) in &c.storage {
+        if summary.written_field() != Some(name.as_str()) {
             summary.add(
-                format!("unchanged({})", c.storage[n].path),
+                format!("unchanged({})", storage.path),
                 ClaimKind::Unchanged {
-                    field: n.clone(),
+                    field: name.clone(),
                     except: None,
                 },
             );

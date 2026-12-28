@@ -940,6 +940,32 @@ test "examples/multisig-smart-account/account::test::create_account" {
     assert init([['External', address(1), hex("34636235616266366164373966626635616262636361666363323639643835636432363531656434623838356235383639663234316165646630613562613239")], ['External', address(1), hex("33623661323762636365623661343264363261336138643032613666306437333635333231353737316465323433613633616330343861313862353964613239")]], [address(2): ['threshold': 2]]) == unit
 }
 
+test "local::expand a full rule with optional expiry" {
+    mock auth
+    assert init([['Delegated', address(1)]], [:]) == unit
+    assert get_context_rule(1) fails 3000
+
+    let signers = collect(15, i, ['Delegated', address(i + 1)])
+    let policies = collect(5, i, address(i + 20))
+    for i in 15 {
+        store('Persistent', ['SignerData', i], ['count': 1, 'signer': signers[i]])
+    }
+    for i in 5 {
+        store('Persistent', ['PolicyData', i], ['count': 1, 'policy': policies[i]])
+    }
+    let data = ['context_type': ['Default'], 'name': "full", 'policy_ids': collect(5, i, i), 'signer_ids': collect(15, i, i)]
+    let expected = data.with('id', 0).with('signers', signers).with('policies', policies)
+    store('Persistent', ['ContextRuleData', 0], data)
+    assert get_context_rule(0) == expected.with('valid_until', unit)
+    assert batch_add_signer(0, []) == unit
+    assert read('Persistent', ['ContextRuleData', 0]) == data.with('valid_until', unit)
+    store('Persistent', ['ContextRuleData', 0], data)
+    assert update_context_rule_name(0, "updated") == expected.with('name', "updated").with('valid_until', unit)
+    store('Persistent', ['ContextRuleData', 0], data)
+    assert update_context_rule_valid_until(0, 123) == expected.with('valid_until', 123)
+    assert get_context_rule(0) == expected.with('valid_until', 123)
+}
+
 fixture account {
     init() { checks.init() }
 }

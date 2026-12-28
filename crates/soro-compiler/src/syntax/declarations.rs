@@ -158,6 +158,7 @@ impl Parser<'_> {
             None
         };
         self.need("{")?;
+        let start = self.at();
         let mut asserted = false;
         self.testing = true;
         let checks = self.test_steps(&mut asserted, 0, !params.is_empty())?;
@@ -170,6 +171,7 @@ impl Parser<'_> {
             params,
             fixture,
             checks,
+            body: start..self.tokens[self.pos - 1].1,
         })
     }
 
@@ -183,17 +185,11 @@ impl Parser<'_> {
     fn proof_rule(&mut self, at: usize, id: String, spec: &mut Spec) -> Result<()> {
         let params = self.params(&mut Contract::default(), "rule")?;
         self.need("{")?;
-        let mut assumptions = vec![];
-        while self.eat("assume") {
-            assumptions.push(self.expr(0)?);
-            self.terminate()?;
-        }
         self.proof_path(
             id,
             ProofRule {
                 at,
                 params,
-                assumptions,
                 steps: vec![],
                 goal: RuleGoal::Reject,
             },
@@ -541,8 +537,11 @@ impl Parser<'_> {
 
     fn parse_const(&mut self, c: &mut Contract, at: usize) -> Result<()> {
         let name = self.ident()?;
-        if crate::ir::reserved(&name) {
-            return Err((at, "invalid constant name".into()));
+        if Spec::reserved(&name) || TestCase::reserved(&name) {
+            return Err((
+                at,
+                format!("invalid constant name `{name}`: reserved identifier"),
+            ));
         }
         self.need("=")?;
         let negative = self.eat("-");
@@ -931,6 +930,9 @@ impl Parser<'_> {
             }
             self.need("fn")?;
             let name = self.ident()?;
+            if name == "init" {
+                return Err((at, "`init` is reserved for the constructor".into()));
+            }
             if name.starts_with("__") {
                 return Err((
                     at,

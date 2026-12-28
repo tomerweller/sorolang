@@ -2,7 +2,7 @@
 //! host calls or effects survive this boundary.
 use crate::{
     Result,
-    ir::{Contract, Expr as CheckedExpr, Func, Kind, Literal, LocalId, Op, Stmt, StorageRef, Type},
+    ir::{Contract, Expr as CheckedExpr, Func, Kind, LocalId, Op, Stmt, StorageRef, Type},
     syntax::*,
 };
 use std::{borrow::Cow, collections::BTreeMap};
@@ -100,12 +100,6 @@ pub enum ClaimOrigin {
     Inferred,
     /// Standard SEP-41 / Fungible interface requirement.
     Fungible,
-    /// OpenZeppelin Ownable profile requirement.
-    Ownable,
-    /// OpenZeppelin Pausable profile requirement.
-    Pausable,
-    /// Upgradeable contract profile requirement.
-    Upgradeable,
 }
 
 impl ClaimOrigin {
@@ -115,19 +109,42 @@ impl ClaimOrigin {
             Self::Explicit => "explicit",
             Self::Inferred => "inferred",
             Self::Fungible => "Fungible",
-            Self::Ownable => "Ownable",
-            Self::Pausable => "Pausable",
-            Self::Upgradeable => "Upgradeable",
         }
     }
 }
 
 #[derive(Default)]
 pub struct Checked {
-    pub fungible: bool,
+    pub(crate) fungible: Option<Fungible>,
     pub rules: BTreeMap<String, Scenario>,
     pub invariants: Vec<(ClaimOrigin, Term)>,
     pub methods: BTreeMap<String, Vec<(ClaimOrigin, Term)>>,
+}
+
+pub(crate) struct Fungible {
+    pub supply: Box<Term>,
+    pub old_supply: Box<Term>,
+}
+
+impl Fungible {
+    /// Profile selection and individual obligations must agree on the ABI.
+    pub(crate) fn supports(f: &Func) -> bool {
+        use Type::{Address, I128, MuxedAddress, U32};
+        f.public
+            && f.output == Type::Void
+            && matches!(
+                (f.name.as_str(), f.params.as_slice()),
+                (
+                    "transfer",
+                    [(_, Address), (_, Address | MuxedAddress), (_, I128)]
+                ) | (
+                    "transfer_from",
+                    [(_, Address), (_, Address), (_, Address), (_, I128)]
+                ) | ("burn_from", [(_, Address), (_, Address), (_, I128)])
+                    | ("burn" | "mint", [(_, Address), (_, I128)])
+                    | ("approve", [(_, Address), (_, Address), (_, I128), (_, U32)])
+            )
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -166,7 +183,7 @@ pub enum RuleValue {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
 pub enum Term {
     Literal(String),
     Param(String),
@@ -189,7 +206,7 @@ pub enum Term {
         keys: Vec<Term>,
         default: Option<Box<Term>>,
     },
-    Authorized(Box<Term>, bool),
+    Authorized(Box<Term>),
     Unary(#[serde(serialize_with = "unary_token")] UnaryOp, Box<Term>),
     Binary(
         #[serde(serialize_with = "binary_token")] BinaryOp,
@@ -213,17 +230,25 @@ pub(crate) fn binary_token<S: serde::Serializer>(
     s.serialize_str(op.token())
 }
 
-pub(crate) fn uses_result(t: &Term) -> bool {
-    match t {
-        Term::Result => true,
-        Term::If(c, a, b) => uses_result(c) || uses_result(a) || uses_result(b),
-        Term::Present { keys, .. } => keys.iter().any(uses_result),
-        Term::Unary(_, t) | Term::Authorized(t, _) => uses_result(t),
-        Term::Binary(_, a, b) => uses_result(a) || uses_result(b),
-        Term::Read { keys, default, .. } => {
-            keys.iter().any(uses_result) || default.as_deref().is_some_and(uses_result)
-        }
-        _ => false,
+impl Term {
+    pub(crate) fn contains_auth(&self) -> bool {
+        self.any(&|t| matches!(t, Self::Authorized(..)))
+    }
+
+    pub(crate) fn any(&self, test: &impl Fn(&Term) -> bool) -> bool {
+        test(self)
+            || match self {
+                Self::If(c, a, b) => c.any(test) || a.any(test) || b.any(test),
+                Self::Present { keys, .. } => keys.iter().any(|k| k.any(test)),
+                Self::Unary(_, t) | Self::Authorized(t) => t.any(test),
+                Self::Binary(_, a, b) => a.any(test) || b.any(test),
+                Self::Read { keys, default, .. } => {
+                    keys.iter().chain(default.as_deref()).any(|k| k.any(test))
+                }
+                Self::Literal(_) | Self::Param(_) | Self::Result | Self::AddressField { .. } => {
+                    false
+                }
+            }
     }
 }
 
@@ -235,8 +260,115 @@ struct Context<'a> {
     pre_state: Option<&'a Func>,
 }
 
+// Observe a getter from the storage snapshot, without running its TTL renewal.
+// Authored expressions and generated claims share the same checked layout.
+struct Getter<'a> {
+    method: &'a str,
+    field: &'a str,
+    storage: &'a Storage,
+    fallback: String,
+}
+
+impl<'a> Getter<'a> {
+    fn find(c: &'a Contract, name: &str) -> Option<Self> {
+        let f = c.functions.iter().find(|f| f.public && f.name == name)?;
+        let body = without_renewal(f);
+        let result = single_return(&body)?;
+        let [target, fallback] = result.args.as_slice() else {
+            return None;
+        };
+        let (Kind::Read { name, .. }, Kind::Literal(literal)) = (&target.kind, &fallback.kind)
+        else {
+            return None;
+        };
+        if result.kind != Kind::Default
+            || target.args.len() != f.params.len()
+            || !target
+                .args
+                .iter()
+                .enumerate()
+                .all(|(i, k)| k.kind == Kind::Local(LocalId(i)) && k.args.is_empty())
+            || !(fallback.ty == Type::Bool || fallback.ty.is_integer())
+        {
+            return None;
+        }
+        let (field, storage) = c.storage.get_key_value(name)?;
+        Some(Self {
+            method: &f.name,
+            field,
+            storage,
+            fallback: literal.to_string(),
+        })
+    }
+
+    fn read(&self, old: bool, keys: Vec<Term>) -> Term {
+        Term::Read {
+            old,
+            name: self.field.into(),
+            getter: Some(self.method.into()),
+            keys,
+            default: Some(Box::new(Term::Literal(self.fallback.clone()))),
+        }
+    }
+}
+
 impl Context<'_> {
+    fn before(&self) -> Self {
+        Self {
+            method: self.pre_state.or(self.method),
+            pre_state: None,
+            ..*self
+        }
+    }
+
+    // Keep the sign and explicit type together through constant substitution.
+    // Only unsuffixed literals acquire a wire type from their use site.
+    fn integer(&self, e: &Expr, old: bool) -> Result<Option<IntLit>> {
+        let mut lit = match &e.kind {
+            ExprKind::Int(lit) => lit.clone(),
+            ExprKind::Ident(name) if let Some(lit) = self.contract.constants.get(name) => {
+                lit.clone()
+            }
+            ExprKind::Call { name, args, .. }
+                if name == "old"
+                    && !old
+                    && self.method.is_some()
+                    && let [x] = args.as_slice() =>
+            {
+                return self.integer(x, true);
+            }
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } => {
+                let Some(mut lit) = self.integer(operand, old)? else {
+                    return Ok(None);
+                };
+                if lit.digits.starts_with('-') {
+                    lit.digits.remove(0);
+                } else if lit.digits != "0" {
+                    lit.digits.insert(0, '-');
+                }
+                // The operand's spelling has already been checked. Negation
+                // is mathematical; only inference and wire uses need the
+                // result to fit the original suffix.
+                return Ok(Some(lit));
+            }
+            _ => return Ok(None),
+        };
+        if let Some(ty) = &lit.suffix {
+            lit.digits = crate::ir::integer_literal(&lit.digits, Some(ty), e.at)?
+                .0
+                .to_string();
+        }
+        Ok(Some(lit))
+    }
+
     fn inferred_type(&self, e: &Expr) -> Result<Type> {
+        if let Some(lit) = self.integer(e, false)? {
+            return crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), e.at)
+                .map(|(_, ty)| ty);
+        }
         let scope = self.method.unwrap();
         let ambiguous = || {
             (
@@ -244,21 +376,8 @@ impl Context<'_> {
                 "ambiguous rule value; annotate the binding with `: Type`".into(),
             )
         };
-        let is_unsuffixed_uint = |expr: &Expr| {
-            matches!(
-                &expr.kind,
-                ExprKind::Int(IntLit {
-                    digits,
-                    suffix: None
-                }) if !digits.starts_with('-')
-            )
-        };
         match &e.kind {
             ExprKind::Ident(name) => {
-                if let Some(lit) = self.contract.constants.get(name.as_str()) {
-                    return crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), e.at)
-                        .map(|(_, ty)| ty);
-                }
                 if let Some((_, t)) = scope.params.iter().find(|(n, _)| n == name) {
                     return Ok(t.clone());
                 }
@@ -266,9 +385,6 @@ impl Context<'_> {
                     return Ok(scope.output.clone());
                 }
                 Err(ambiguous())
-            }
-            ExprKind::Int(lit) => {
-                crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), e.at).map(|(_, ty)| ty)
             }
             ExprKind::Bool(_)
             | ExprKind::StorageExists(_)
@@ -278,7 +394,10 @@ impl Context<'_> {
             ExprKind::Unary {
                 op: UnaryOp::Neg,
                 operand,
-            } => self.inferred_type(operand),
+            } => {
+                let ty = self.inferred_type(operand)?;
+                ty.is_signed().then_some(ty).ok_or_else(ambiguous)
+            }
             ExprKind::StorageRead {
                 target,
                 mode: ReadMode::Default(_),
@@ -298,15 +417,24 @@ impl Context<'_> {
                 left: a,
                 right: b,
             } => {
-                let x = self.inferred_type(a)?;
-                let y = self.inferred_type(b)?;
-                if x == y || is_unsuffixed_uint(b) && x.is_integer() {
-                    Ok(x)
-                } else if is_unsuffixed_uint(a) && y.is_integer() {
-                    Ok(y)
-                } else {
-                    Err(ambiguous())
+                for (literal, peer) in [(a, b), (b, a)] {
+                    if let Some(IntLit {
+                        digits,
+                        suffix: None,
+                    }) = self.integer(literal, false)?
+                    {
+                        let ty = self.inferred_type(peer)?;
+                        if !ty.is_integer() {
+                            return Err(ambiguous());
+                        }
+                        return crate::ir::integer_literal(&digits, Some(&ty), literal.at)
+                            .map(|(_, ty)| ty);
+                    }
                 }
+                let ty = self.inferred_type(a)?;
+                (ty == self.inferred_type(b)?)
+                    .then_some(ty)
+                    .ok_or_else(ambiguous)
             }
             ExprKind::Binary {
                 op:
@@ -320,20 +448,29 @@ impl Context<'_> {
                     | BinaryOp::Or,
                 ..
             } => Ok(Type::Bool),
-            ExprKind::Call { name, args, .. } => {
-                if matches!(name.as_str(), "wasm_low" | "wasm_high") && args.len() == 1 {
-                    return Ok(Type::U32);
-                }
-                self.contract
-                    .functions
-                    .iter()
-                    .find(|f| f.name == *name)
-                    .map(|f| f.output.clone())
-                    .ok_or_else(ambiguous)
-            }
+            ExprKind::Call { name, args, .. } => match (name.as_str(), args.as_slice()) {
+                ("old", [x]) => self.before().inferred_type(x),
+                ("wasm_low" | "wasm_high", [_]) => Ok(Type::U32),
+                ("authorized", [_]) => Ok(Type::Bool),
+                _ => Getter::find(self.contract, name)
+                    .map(|g| g.storage.ty.clone())
+                    .ok_or_else(ambiguous),
+            },
             _ => Err(ambiguous()),
         }
     }
+
+    fn step_term(&self, e: &Expr, sort: Sort) -> Result<Term> {
+        let term = self.expect(e, false, sort)?;
+        if term.contains_auth() {
+            return Err((
+                e.at,
+                "authorized requires the final assertion of a rule with one call".into(),
+            ));
+        }
+        Ok(term)
+    }
+
     fn rule_argument(&self, arg: &Expr, ty: &Type) -> Result<RuleValue> {
         // A direct Address binding is already a valid MuxedAddress Val
         // (tag 77). Keep storage keys and local initializers exact-typed.
@@ -382,7 +519,7 @@ impl Context<'_> {
                 else_expr,
             } => {
                 return Ok(RuleValue::If(
-                    self.expect(cond, false, Sort::Bool)?,
+                    self.step_term(cond, Sort::Bool)?,
                     Box::new(self.rule_value(then_expr, ty)?),
                     Box::new(self.rule_value(else_expr, ty)?),
                 ));
@@ -407,31 +544,64 @@ impl Context<'_> {
             }
             _ => (),
         }
-        let term = self.expect(e, false, sort(ty, e.at)?)?;
-        let exact = match &term {
-            Term::Result => &scope.output == ty,
-            Term::Read { name, .. } => &self.contract.storage[name].ty == ty,
-            Term::Literal(n) if ty.is_integer() => {
-                let suffix = match &e.kind {
-                    ExprKind::Int(lit) => lit.suffix.as_ref(),
-                    ExprKind::Ident(name) => self
-                        .contract
-                        .constants
-                        .get(name.as_str())
-                        .and_then(|c| c.suffix.as_ref()),
-                    _ => None,
-                };
-                (suffix.is_none() || suffix == Some(ty))
-                    && crate::ir::integer_literal(n, Some(ty), e.at).is_ok()
-            }
-            Term::Param(n) => scope.params.iter().any(|(p, t)| p == n && t == ty),
-            Term::Authorized(..) => false,
-            _ => true,
-        };
-        if !exact {
+        let term = self.step_term(e, sort(ty, e.at)?)?;
+        if self.wire_mismatch(e, &term, ty).is_some() {
             return Err(mismatch());
         }
         Ok(RuleValue::Expr(term))
+    }
+
+    // Predicates compare mathematical integers. A direct value passed to a
+    // method or used as a ledger key also needs the declared Soroban tag.
+    fn wire_mismatch(&self, e: &Expr, term: &Term, ty: &Type) -> Option<String> {
+        // `old` changes the read state, leaving the type of its operand intact.
+        let e = match &e.kind {
+            ExprKind::Call { name, args, .. } if name == "old" => &args[0],
+            _ => e,
+        };
+        let actual = match term {
+            Term::Result => &self.method?.output,
+            Term::Param(n) => &self.method?.params.iter().find(|(p, _)| p == n)?.1,
+            Term::Read { name, default, .. } => {
+                let actual = &self.contract.storage[name].ty;
+                if actual == ty
+                    && let ExprKind::StorageRead {
+                        mode: ReadMode::Default(d),
+                        ..
+                    } = &e.kind
+                {
+                    return self.wire_mismatch(d, default.as_deref()?, ty);
+                }
+                actual
+            }
+            Term::If(_, yes, no) => {
+                let ExprKind::If {
+                    then_expr,
+                    else_expr,
+                    ..
+                } = &e.kind
+                else {
+                    unreachable!()
+                };
+                return self
+                    .wire_mismatch(then_expr, yes, ty)
+                    .or_else(|| self.wire_mismatch(else_expr, no, ty));
+            }
+            Term::Literal(n) if ty.is_integer() => {
+                if crate::ir::integer_literal(n, Some(ty), e.at).is_err() {
+                    return Some(format!("out-of-range literal {n}"));
+                }
+                let lit = self
+                    .integer(e, false)
+                    .expect("checked specification literal")?;
+                return lit
+                    .suffix
+                    .filter(|actual| actual != ty)
+                    .map(|t| t.to_string());
+            }
+            _ => return None,
+        };
+        (actual != ty).then(|| actual.to_string())
     }
 
     fn rule_storage(
@@ -496,18 +666,8 @@ impl Context<'_> {
             .zip(&field.indices)
             .map(|(k, t)| {
                 let key = self.expect(k, old, sort(t, at)?)?;
-                // Integer comparisons are mathematical, but ledger keys include
-                // the concrete Soroban tag. Never reuse a differently tagged Val.
-                if let Term::Param(name) = &key
-                    && let Some((_, actual)) = self
-                        .method
-                        .and_then(|f| f.params.iter().find(|(n, _)| n == name))
-                    && actual != t
-                {
-                    return Err((
-                        k.at,
-                        format!("storage key {name} requires {t}, found {actual}"),
-                    ));
+                if let Some(found) = self.wire_mismatch(k, &key, t) {
+                    return Err((k.at, format!("storage key requires {t}, found {found}")));
                 }
                 Ok(key)
             })
@@ -546,60 +706,22 @@ impl Context<'_> {
         ))
     }
 
-    // Recognize a getter structurally, not by its name, and never run its TTL
-    // renewal during observation.
     fn getter(&self, at: usize, args: &[Expr], old: bool, name: &str) -> Result<(Sort, Term)> {
-        let bad = || {
+        let getter = Getter::find(self.contract, name).ok_or_else(|| {
             (
                 at,
                 format!("expected a public getter with a storage fallback, found {name}"),
             )
-        };
-        let f = self
-            .contract
-            .functions
-            .iter()
-            .find(|f| f.public && f.name == name)
-            .ok_or_else(bad)?;
-        let body = without_renewal(f);
-        let result = single_return(&body).ok_or_else(bad)?;
-        let [target, fallback] = result.args.as_slice() else {
-            return Err(bad());
-        };
-        if result.kind != Kind::Default
-            || !matches!(target.kind, Kind::Read { .. })
-            || f.params.len() != args.len()
-            || target.args.len() != f.params.len()
-            || !target
-                .args
-                .iter()
-                .enumerate()
-                .all(|(i, k)| k.kind == Kind::Local(LocalId(i)) && k.args.is_empty())
-        {
-            return Err(bad());
-        }
-        let Kind::Literal(literal) = &fallback.kind else {
-            return Err(bad());
-        };
-        if !matches!(literal, Literal::Bool(_)) && literal.sign().is_none_or(|s| s.is_lt()) {
-            return Err(bad());
-        }
-        let (field, slot) = target.storage();
-        let keys = self.storage_keys(at, old, field, args)?;
-        Ok((
-            sort(&slot.ty, at)?,
-            Term::Read {
-                old,
-                name: field.into(),
-                getter: Some(name.into()),
-                keys,
-                default: Some(Box::new(Term::Literal(literal.to_string()))),
-            },
-        ))
+        })?;
+        let keys = self.storage_keys(at, old, getter.field, args)?;
+        Ok((sort(&getter.storage.ty, at)?, getter.read(old, keys)))
     }
 
     fn expr(&self, e: &Expr, old: bool) -> Result<(Sort, Term)> {
         let at = e.at;
+        if let Some(lit) = self.integer(e, old)? {
+            return Ok((Sort::Int, Term::Literal(lit.digits)));
+        }
         let invalid = || {
             (
                 at,
@@ -608,24 +730,19 @@ impl Context<'_> {
         };
         match &e.kind {
             ExprKind::Call { name, args, .. } => match (name.as_str(), args.as_slice()) {
-                ("old", [x]) if !old && self.method.is_some() => Context {
-                    aliases: self.aliases,
-                    contract: self.contract,
-                    method: self.pre_state.or(self.method),
-                    pre_state: None,
-                }
-                .expr(x, true),
+                ("old", [x]) if !old && self.method.is_some() => self.before().expr(x, true),
                 ("authorized", [who]) if !old && self.method.is_some() => {
                     let (ty, who) = self.expr(who, false)?;
                     if !matches!(ty, Sort::Address | Sort::OptionalAddress) {
                         return Err((at, "authorized expects an address".into()));
                     }
-                    Ok((
-                        Sort::Bool,
-                        Term::Authorized(Box::new(who), ty == Sort::OptionalAddress),
-                    ))
+                    Ok((Sort::Bool, Term::Authorized(Box::new(who))))
                 }
                 ("old" | "authorized", _) => Err(invalid()),
+                ("wasm_low" | "wasm_high", _) => Err((
+                    at,
+                    format!("{name} is a rule helper; use `call {name}(...)` to invoke a method"),
+                )),
                 _ => self.getter(at, args, old, name),
             },
             ExprKind::If {
@@ -664,12 +781,12 @@ impl Context<'_> {
                 name: field,
                 args: None,
             } if let ExprKind::Ident(storage) = &base.kind => {
+                if storage == "result" {
+                    return Err((at, "specifications cannot select fields of `result`".into()));
+                }
                 let slot = self.contract.storage.get(storage).ok_or_else(invalid)?;
                 if slot.class == StorageClass::Temporary
                     || !slot.indices.is_empty()
-                    || self
-                        .method
-                        .is_some_and(|m| m.params.iter().any(|(p, _)| p == storage))
                     || !self.contract.record(&slot.ty).is_some_and(|fields| {
                         fields
                             .iter()
@@ -722,19 +839,7 @@ impl Context<'_> {
                 Sort::Bool,
                 Term::Literal(if *b { "true" } else { "false" }.into()),
             )),
-            ExprKind::Int(lit) => {
-                if lit.suffix.is_some() {
-                    crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
-                }
-                Ok((Sort::Int, Term::Literal(lit.digits.clone())))
-            }
             ExprKind::Ident(name) => {
-                if let Some(lit) = self.contract.constants.get(name.as_str()) {
-                    if lit.suffix.is_some() {
-                        crate::ir::integer_literal(&lit.digits, lit.suffix.as_ref(), at)?;
-                    }
-                    return Ok((Sort::Int, Term::Literal(lit.digits.clone())));
-                }
                 if name == "result" {
                     if !old && let Some(method) = self.method {
                         return Ok((sort(&method.output, at)?, Term::Result));
@@ -766,48 +871,38 @@ fn fungible(c: &Contract, checked: &mut Checked) {
     if !c.exports_sep41 || !c.functions.iter().any(|f| f.name == "__constructor") {
         return;
     }
-    let Some(transfer) = c
-        .functions
-        .iter()
-        .find(|f| f.public && f.name == "transfer")
-    else {
-        return;
-    };
-    let [(from, ty), _, (_, amount)] = transfer.params.as_slice() else {
-        return;
-    };
-    if *ty != Type::Address
-        || *amount != Type::I128
-        || !c
-            .functions
+    let method = |name: &str| {
+        c.functions
             .iter()
-            .any(|f| f.name == "total_supply" && f.output == Type::I128)
-    {
-        return;
-    }
-    let ctx = Context {
-        aliases: None,
-        contract: c,
-        method: Some(transfer),
-        pre_state: None,
+            .find(|f| f.name == name && Fungible::supports(f))
     };
-    let getter = Expr::new(
-        transfer.at,
-        ExprKind::Call {
-            name: "total_supply".into(),
-            scope: CallScope::Local,
-            args: vec![],
-        },
-    );
-    let supply = |old| ctx.expect(&getter, old, Sort::Int).ok().map(Box::new);
-    let (Some(before), Some(after), Some(now)) = (supply(true), supply(false), supply(false))
-    else {
+    let Some(transfer) = method("transfer") else {
         return;
     };
-    checked.fungible = true;
+    let from = &transfer.params[0].0;
+    let getter = |name, indices: &[Type]| {
+        Getter::find(c, name).filter(|g| {
+            g.storage.class != StorageClass::Temporary
+                && g.storage.ty == Type::I128
+                && g.storage.indices == indices
+        })
+    };
+    let Some(supply) = getter("total_supply", &[]) else {
+        return;
+    };
+    let before = Box::new(supply.read(true, vec![]));
+    let after = Box::new(supply.read(false, vec![]));
+    checked.fungible = Some(Fungible {
+        supply: after.clone(),
+        old_supply: before.clone(),
+    });
     checked.invariants.push((
         ClaimOrigin::Fungible,
-        Term::Binary(BinaryOp::Ge, now, Box::new(Term::Literal("0".into()))),
+        Term::Binary(
+            BinaryOp::Ge,
+            after.clone(),
+            Box::new(Term::Literal("0".into())),
+        ),
     ));
     checked
         .methods
@@ -816,7 +911,7 @@ fn fungible(c: &Contract, checked: &mut Checked) {
         .extend([
             (
                 ClaimOrigin::Fungible,
-                Term::Authorized(Box::new(Term::Param(from.clone())), false),
+                Term::Authorized(Box::new(Term::Param(from.clone()))),
             ),
             (
                 ClaimOrigin::Fungible,
@@ -826,59 +921,31 @@ fn fungible(c: &Contract, checked: &mut Checked) {
 
     // Minting is an optional extension, not part of SEP-41. Select its
     // obligations by the public API, independently of what the body credits.
-    let Some(mint) = c
-        .functions
-        .iter()
-        .find(|f| f.public && f.name == "mint" && f.output == Type::Void)
-    else {
+    let (Some(mint), Some(balance)) = (method("mint"), getter("balance", &[Type::Address])) else {
         return;
     };
-    let [(to, recipient_ty), (amount, amount_ty)] = mint.params.as_slice() else {
-        return;
-    };
-    if *recipient_ty != Type::Address
-        || *amount_ty != Type::I128
-        || !c.functions.iter().any(|f| {
-            f.name == "balance"
-                && f.output == Type::I128
-                && matches!(f.params.as_slice(), [(_, t)] if *t == Type::Address)
-        })
-    {
-        return;
-    }
-    let ctx = Context {
-        aliases: None,
-        contract: c,
-        method: Some(mint),
-        pre_state: None,
-    };
-    let balance = Expr::new(
-        mint.at,
-        ExprKind::Call {
-            name: "balance".into(),
-            scope: CallScope::Local,
-            args: vec![Expr::new(mint.at, ExprKind::Ident(to.clone()))],
-        },
-    );
-    let credit = |view: &Expr| {
-        let before = ctx.expect(view, true, Sort::Int).ok()?;
-        let after = ctx.expect(view, false, Sort::Int).ok()?;
+    let (to, amount) = (&mint.params[0].0, &mint.params[1].0);
+    // Use the resolved ABI parameter even if its name is reserved in specs.
+    let credit = |view: &Getter, keys: Vec<Term>| {
         let sum = Term::Binary(
             BinaryOp::Add,
-            Box::new(before),
+            Box::new(view.read(true, keys.clone())),
             Box::new(Term::Param(amount.clone())),
         );
-        Some(Term::Binary(BinaryOp::Eq, Box::new(after), Box::new(sum)))
-    };
-    if let (Some(balance), Some(supply)) = (credit(&balance), credit(&getter)) {
-        checked.methods.insert(
-            "mint".into(),
-            vec![
-                (ClaimOrigin::Fungible, balance),
-                (ClaimOrigin::Fungible, supply),
-            ],
+        let equal = Term::Binary(
+            BinaryOp::Eq,
+            Box::new(view.read(false, keys)),
+            Box::new(sum),
         );
-    }
+        (ClaimOrigin::Fungible, equal)
+    };
+    checked.methods.insert(
+        "mint".into(),
+        vec![
+            credit(&balance, vec![Term::Param(to.clone())]),
+            credit(&supply, vec![]),
+        ],
+    );
 }
 
 pub fn check(c: &Contract) -> Result<Checked> {
@@ -893,9 +960,8 @@ pub fn check(c: &Contract) -> Result<Checked> {
         method: None,
         pre_state: None,
     };
-    let reserved = |name: &str| name == "result" || crate::ir::reserved(name);
     let conflicts = |name: &str| {
-        reserved(name) || c.constants.contains_key(name) || c.storage.contains_key(name)
+        Spec::reserved(name) || c.constants.contains_key(name) || c.storage.contains_key(name)
     };
     for (id, rule) in &spec.rules {
         let at = rule.at;
@@ -925,19 +991,8 @@ pub fn check(c: &Contract) -> Result<Checked> {
             body: vec![],
             at,
         };
-        let ctx = Context {
-            aliases: None,
-            contract: c,
-            method: Some(&before),
-            pre_state: None,
-        };
-        let assumptions: Vec<Term> = rule
-            .assumptions
-            .iter()
-            .map(|e| ctx.expect(e, true, Sort::Bool))
-            .collect::<Result<_>>()?;
         let mut scope = before.clone();
-        let mut called = false;
+        let mut calls = 0;
         let mut steps = vec![];
         for step in &rule.steps {
             let ctx = Context {
@@ -959,8 +1014,8 @@ pub fn check(c: &Contract) -> Result<Checked> {
             }
             let (name, args, binding, annotation) = match step {
                 RuleStep::Assume(e) => {
-                    let term = ctx.expect(e, false, Sort::Bool)?;
-                    steps.push(RuleStep::Assume(RuleValue::Expr(term)));
+                    let term = ctx.step_term(e, Sort::Bool)?;
+                    steps.push(RuleStep::Assume(term));
                     continue;
                 }
                 RuleStep::Symbolic { name, ty } => {
@@ -995,16 +1050,10 @@ pub fn check(c: &Contract) -> Result<Checked> {
                     annotation,
                 } => (method, args, binding, annotation),
             };
-            if name == "init" && c.functions.iter().any(|f| f.public && f.name == "init") {
-                return Err((
-                    at,
-                    "call init is reserved for deployment; rename the public init method".into(),
-                ));
-            }
             let Some(f) = c.functions.iter().find(|f| {
                 f.public
                     && if name == "init" {
-                        f.name == "__constructor" && !called
+                        f.name == "__constructor" && calls == 0
                     } else {
                         f.name == *name && name != "__constructor"
                     }
@@ -1038,7 +1087,7 @@ pub fn check(c: &Contract) -> Result<Checked> {
                 scope.params.push((variable.clone(), f.output.clone()));
             }
             scope.output.clone_from(&f.output);
-            called = true;
+            calls += 1;
         }
         let ctx = Context {
             aliases: None,
@@ -1047,8 +1096,11 @@ pub fn check(c: &Contract) -> Result<Checked> {
             pre_state: Some(&before),
         };
         let goal = match &rule.goal {
-            RuleGoal::Assert(e) => RuleGoal::Assert(ctx.expect(e, false, Sort::Bool)?),
-            RuleGoal::Satisfy(e) => RuleGoal::Satisfy(ctx.expect(e, false, Sort::Bool)?),
+            RuleGoal::Assert(e) if calls == 1 => {
+                RuleGoal::Assert(ctx.expect(e, false, Sort::Bool)?)
+            }
+            RuleGoal::Assert(e) => RuleGoal::Assert(ctx.step_term(e, Sort::Bool)?),
+            RuleGoal::Satisfy(e) => RuleGoal::Satisfy(ctx.step_term(e, Sort::Bool)?),
             RuleGoal::Reject => RuleGoal::Reject,
         };
         checked.rules.insert(
@@ -1056,7 +1108,6 @@ pub fn check(c: &Contract) -> Result<Checked> {
             ProofRule {
                 at,
                 params: rule.params.clone(),
-                assumptions,
                 steps,
                 goal,
             },

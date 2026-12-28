@@ -1,23 +1,146 @@
 """Reference cache regressions. Run with python3 -m unittest discover -s conformance."""
+from contextlib import nullcontext
 from hashlib import sha256
+from io import BytesIO
+import json
+import os
 from pathlib import Path
-from subprocess import CompletedProcess
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import amm
+import oz_upgrade as oz
 import protocols
 import replay
 from adapters import sdk30
-from upstream import artifact_stamp, cache_matches
+from upstream import ROOT, VOTES, artifact_stamp, cache_matches
+
+
+class VerifierCache(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(oz, "OUT", root / "retained"))
+        self.enterContext(patch.object(oz, "ensure_source", return_value=root))
+        self.enterContext(patch.object(oz, "run", side_effect=lambda cmd, *_: {
+            "rustc": b"rustc 1.95.0 (test)", "stellar": b"stellar 30.0.1 (test)",
+            "git": oz.TAG.encode(),
+        }[cmd]))
+        self.index = b"\n".join(json.dumps(dict(vers=v, cksum=h, yanked=y)).encode()
+                                for v, h, y in [(oz.HISTORICAL, oz.OLD, True),
+                                                (oz.CANONICAL, oz.NEW, False)])
+        self.fetch = self.enterContext(patch.object(oz, "urlopen", side_effect=lambda *_args, **_kw:
+                                                   BytesIO(self.index)))
+
+        def build(repo, version, output):
+            (output / version).mkdir()
+            (output / version / "result").write_text("new")
+            if version == oz.HISTORICAL:
+                (output / "integration").mkdir()
+            else:
+                (output / "upgrade.patch").write_text("verified")
+
+        self.build = self.enterContext(patch.object(oz, "build", side_effect=build))
+        self.adopt = self.enterContext(patch.object(oz, "adopt"))
+
+    def test_local_tools_can_precede_the_first_build(self):
+        tool = oz.OUT / "tools/prover"
+        tool.parent.mkdir(parents=True)
+        tool.write_text("installed")
+        oz.prepare()
+        oz.prepare()
+        self.assertEqual(self.build.call_count, 2)
+        self.assertEqual(tool.read_text(), "installed")
+        self.adopt.assert_called_with(oz.OUT.parent, oz.OUT)
+
+    def test_rebuild_refreshes_verified_outputs_and_registry_only(self):
+        oz.prepare()
+        tools = oz.OUT / "tools"
+        tools.mkdir()
+        for version in oz.WASM:
+            (oz.OUT / version / "result").write_text("old")
+        oz.prepare()
+        self.assertEqual(self.build.call_count, 2)
+        self.fetch.assert_called_once()
+        self.index += b"\n"
+        oz.prepare(rebuild=True)
+        self.assertEqual(self.fetch.call_count, 2)
+        self.assertEqual((oz.OUT / "registry.jsonl").read_bytes(), self.index)
+        self.assertTrue(tools.is_dir())
+        for version in oz.WASM:
+            self.assertEqual((oz.OUT / version / "result").read_text(), "new")
+
+    def test_rejected_rebuild_preserves_retained_outputs(self):
+        oz.prepare()
+        saved = oz.OUT / oz.CANONICAL / "result"
+        saved.write_text("old")
+        self.adopt.side_effect = SystemExit("bad source")
+        with self.assertRaisesRegex(SystemExit, "bad source"):
+            oz.prepare(rebuild=True)
+        self.assertEqual(saved.read_text(), "old")
+        original = self.index
+        self.index = b""
+        with self.assertRaisesRegex(SystemExit, "review registry"):
+            oz.prepare(rebuild=True)
+        self.assertEqual((oz.OUT / "registry.jsonl").read_bytes(), original)
+
+    def test_install_failure_rolls_back_previous_renames(self):
+        oz.prepare()
+        rename = Path.rename
+        for version in oz.WASM:
+            (oz.OUT / version / "result").write_text("old")
+
+        def interrupt(path, dest):
+            if dest == oz.OUT / oz.CANONICAL and path.parent.name == "next":
+                raise OSError("rename failed")
+            return rename(path, dest)
+
+        with patch.object(Path, "rename", interrupt), self.assertRaisesRegex(OSError, "rename failed"):
+            oz.prepare(rebuild=True)
+        for version in oz.WASM:
+            self.assertEqual((oz.OUT / version / "result").read_text(), "old")
 
 
 class ReferenceCache(unittest.TestCase):
+    def test_locked_release_flags_and_paths_are_independent_of_shell_flags(self):
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp) / "target"
+            for home, expected in [("", Path.home() / ".cargo"), (tmp, Path(tmp))]:
+                with patch.dict(os.environ, CARGO_HOME=home, RUSTFLAGS="ambient",
+                                CARGO_BUILD_RUSTFLAGS="ambient", CARGO_ENCODED_RUSTFLAGS="ambient"):
+                    self.assertEqual(sdk30.cargo_home(), expected.resolve())
+                    env = sdk30.release_env(target, flags=["--cap-lints=warn"],
+                                            remap=[(sdk30.cargo_home(), "/cargo"), (tmp, "/project")])
+                    self.assertEqual(env["CARGO_HOME"], str(expected.resolve()))
+                    self.assertEqual(env["CARGO_ENCODED_RUSTFLAGS"].split("\x1f"), [
+                        "--cap-lints=warn", f"--remap-path-prefix={expected.resolve()}=/cargo",
+                        f"--remap-path-prefix={tmp}=/project"])
+                    self.assertEqual(env["CARGO_BUILD_BUILD_DIR"], str(target))
+                    self.assertEqual(env["CARGO_TARGET_DIR"], str(target))
+                    self.assertNotIn("RUSTFLAGS", env)
+                    self.assertNotIn("CARGO_BUILD_RUSTFLAGS", env)
+                    self.assertNotIn("CARGO_ENCODED_RUSTFLAGS", sdk30.release_env(target))
+
+    def test_sdk_rewrite_only_changes_the_math_helpers_sdk_dependency(self):
+        text = '[package]\nversion = "22.0.1"\n[dependencies.soroban-sdk]\nversion = "22.0.1"\n'
+        self.assertEqual(sdk30.sdk_manifest(text), text.rsplit('"22.0.1"', 1)[0] + '"=30.0.0"\n')
+
+    def test_choose_the_verified_crate_across_registry_indexes(self):
+        with TemporaryDirectory() as tmp, patch.dict(os.environ, CARGO_HOME=tmp):
+            cache = Path(tmp) / "registry/cache"
+            digest = sha256(b"locked").hexdigest()
+            for index, data in [("git", b"other"), ("sparse", b"locked"), ("mirror", b"locked")]:
+                path = cache / index / "package-1.2.3.crate"
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+            self.assertEqual(sdk30.cached_crate("package", "1.2.3", digest).read_bytes(), b"locked")
+            with self.assertRaisesRegex(SystemExit, "package-1.2.3.crate"):
+                sdk30.cached_crate("package", "1.2.3", "f" * 64)
+
     def test_migration_inventory_rejects_missing_and_unexpected_cases(self):
         for bad in ("alloc", "privacy-pools/contract"):
-            original = sdk30.pins("stellar", "upstream")
-            matched = sdk30.pins("stellar", "sdk30")
+            original = sdk30.pins(ROOT / "conformance/stellar-upstream.txt")
+            matched = sdk30.pins(ROOT / "conformance/stellar-sdk30.txt")
             if bad in matched:
                 del matched[bad]
             else:
@@ -56,10 +179,19 @@ class ReferenceCache(unittest.TestCase):
                 self.assertEqual(upstream.keys(), matched.keys())
                 self.assertEqual(len(outputs), len(replay.CASES[suite]) + len(upstream))
                 self.assertTrue(all(upstream[c] != matched[c] for c in matched))
-        self.assertEqual(sdk30.pins("oz", "upstream")[replay.oz_upgrade.CASE],
+        self.assertEqual(sdk30.pins(ROOT / "conformance/oz-upstream.txt")[replay.oz_upgrade.CASE],
                          replay.oz_upgrade.WASM[replay.oz_upgrade.CANONICAL])
-        self.assertIn(sdk30.VOTES, sdk30.pins("oz", "sdk30"))
-        self.assertNotIn("alloc", sdk30.pins("stellar", "sdk30"))
+        self.assertIn(VOTES, sdk30.pins(ROOT / "conformance/oz-sdk30.txt"))
+        self.assertNotIn("alloc", sdk30.pins(ROOT / "conformance/stellar-sdk30.txt"))
+
+    def test_changed_builder_invalidates_replayed_references(self):
+        with TemporaryDirectory() as tmp, patch("upstream.subprocess.check_output", return_value="tool"):
+            builder = Path(tmp) / "replay.py"
+            with patch.object(replay, "__file__", str(builder)):
+                builder.write_text("original")
+                before = replay.reference_cache("stellar")[1]
+                builder.write_text("updated")
+                self.assertNotEqual(before, replay.reference_cache("stellar")[1])
 
     def test_matched_cache_rejects_a_restamped_role_swap(self):
         with TemporaryDirectory() as tmp:
@@ -85,7 +217,7 @@ class ReferenceCache(unittest.TestCase):
                 patch.object(amm, "ROOT", Path(tmp)), \
                 patch.object(amm, "ensure_source", return_value=Path(tmp)), \
                 patch.object(amm, "tool_stamp", return_value="current\n"), \
-                patch.object(amm.subprocess, "run", return_value=CompletedProcess([], 0)), \
+                patch.object(amm, "extract_archive"), \
                 patch.object(amm, "build_contracts") as rebuild, patch("builtins.print"):
             root = Path(tmp)
             lock = root / "Cargo.lock"
@@ -106,7 +238,7 @@ class ReferenceCache(unittest.TestCase):
                 wasm = root / "matched" / case / filename
                 wasm.parent.mkdir(parents=True, exist_ok=True)
                 wasm.write_bytes(data)
-                wasm.with_suffix(".revision").write_text(artifact_stamp(f"current\n{case}\n", [wasm]))
+                wasm.with_suffix(".revision").write_text(artifact_stamp(f"current\n{wasm.stem}\n{case}\n", [wasm]))
 
             for case in cases:
                 cache(case, case.encode())
@@ -121,10 +253,24 @@ class ReferenceCache(unittest.TestCase):
                 with self.assertRaisesRegex(SystemExit, "aquarius-sdk30"):
                     amm.build("aquarius")
                 cache(cases[0], ("sdk30-" + cases[0]).encode(), "reference.wasm")
+                rebuild.assert_not_called()
+                # A wrong build must not stamp even the correct prefix of the profile.
+                for case in cases:
+                    (root / "matched" / case / "reference.revision").unlink()
+                last = root / "matched" / cases[-1] / "reference.wasm"
+                correct = last.read_bytes()
+                last.write_bytes(b"wrong")
+                with self.assertRaisesRegex(SystemExit, "aquarius-sdk30"):
+                    amm.build("aquarius")
+                self.assertFalse(list(root.glob("matched/*/reference.revision")))
+                last.write_bytes(correct)
+                amm.build("aquarius")
+                amm.build("aquarius")
+                self.assertEqual(rebuild.call_count, 2)
                 lock.write_text(lock.read_text() + "# changed dependency graph\n")
                 with self.assertRaisesRegex(SystemExit, "Cargo.lock"):
                     amm.build("aquarius")
-            rebuild.assert_not_called()
+            self.assertEqual(rebuild.call_count, 2)
 
     def test_interrupted_suite_rebuild(self):
         with TemporaryDirectory() as tmp:
@@ -152,31 +298,39 @@ class ReferenceCache(unittest.TestCase):
                 patch.object(protocols, "ensure_source", return_value=Path(tmp)), \
                 patch.object(protocols, "tool_stamp", return_value="current\n"), \
                 patch.object(protocols.subprocess, "run") as run:
-            release = Path(tmp) / "target/wasm32v1-none/release"
-            release.mkdir(parents=True)
+            upstream = {}
             sdk = {}
 
             def compiled(_, tree):
-                # The SDK 30 build starts in an empty tree. Supply its outputs.
+                self.assertEqual(list(tree.iterdir()), [])
                 target = tree / "target/wasm32v1-none/release"
                 target.mkdir(parents=True)
-                for name, data in sdk.items():
+                for name, data in upstream.items():
                     (target / name).write_bytes(data)
 
+            def rebind(tree, _):
+                target = tree / "target/wasm32v1-none/release"
+                for name, data in sdk.items():
+                    (target / name).write_bytes(data)
+                return nullcontext()
+
             extract.side_effect = compiled
+            protocols.sdk30.test_host.side_effect = rebind
             manifest = Path(tmp) / "conformance/reflector-sdk30.txt"
             manifest.parent.mkdir()
             pins = []
             outputs = []
             for case, _, artifact in protocols.inventory("reflector"):
-                upstream = f"original {case}".encode()
-                (release / f"{artifact}.wasm").write_bytes(upstream)
-                original[case] = sha256(upstream).hexdigest()
+                data = f"original {case}".encode()
+                upstream[f"{artifact}.wasm"] = data
+                original[case] = sha256(data).hexdigest()
                 sdk[f"{artifact}.wasm"] = case.encode()
                 pins.append(f"{case}\t{sha256(case.encode()).hexdigest()}\n")
                 outputs.append(Path(tmp) / "matched" / case / "reference.wasm")
             manifest.write_text("".join(pins))
             protocols.build("reflector")
+            self.assertEqual(extract.call_count, 2)
+            self.assertFalse(any(call.args[1].exists() for call in extract.call_args_list))
             run.reset_mock()
             protocols.build("reflector")
             run.assert_not_called()
@@ -192,7 +346,7 @@ class ReferenceCache(unittest.TestCase):
                 path.write_bytes(b.read_bytes())
                 stamp = path.with_suffix(".revision")
                 stamp.write_text(artifact_stamp(f"current\n{name}\nreflector_pulse\n", [path]))
-                with self.assertRaisesRegex(SystemExit, f"unexpected {name}.wasm hashes"):
+                with self.assertRaisesRegex(SystemExit, rf"reflector: .*{name}\.wasm: digest"):
                     protocols.build("reflector")
                 stamp.unlink()
                 protocols.build("reflector")

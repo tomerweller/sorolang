@@ -12,7 +12,7 @@ pub mod test_helpers;
 use imports::Imports;
 pub use imports::STANDARD;
 mod lexer;
-pub use lexer::lex;
+pub(crate) use lexer::lex;
 use lexer::scan_at;
 
 pub type Doc = StringM<SC_SPEC_DOC_LIMIT>;
@@ -48,13 +48,13 @@ pub struct IntLit {
     pub suffix: Option<Type>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum UnaryOp {
     Neg,
     Not,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BinaryOp {
     Add,
     Sub,
@@ -185,11 +185,6 @@ pub enum ExprKind {
     NamespacedCall {
         ns: Namespace,
         name: String,
-        args: Vec<Expr>,
-    },
-    ModuleCall {
-        module: String,
-        method: String,
         args: Vec<Expr>,
     },
     InterfaceCall {
@@ -342,7 +337,6 @@ impl Expr {
             } => vec![cond, then_expr, else_expr],
             Call { args, .. }
             | NamespacedCall { args, .. }
-            | ModuleCall { args, .. }
             | AuthArgs { args, .. }
             | Tuple(args)
             | Vec { items: args, .. }
@@ -577,8 +571,8 @@ pub fn valid_symbol(s: &str) -> bool {
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
-pub enum RuleStep<V, Binding> {
-    Assume(V),
+pub enum RuleStep<T, V, Binding> {
+    Assume(T),
     Symbolic {
         name: String,
         ty: Type,
@@ -602,8 +596,7 @@ pub struct ProofRule<T, V = T, Binding = Option<Type>> {
     #[serde(skip)]
     pub at: usize,
     pub params: Vec<(String, Type)>,
-    pub assumptions: Vec<T>,
-    pub steps: Vec<RuleStep<V, Binding>>,
+    pub steps: Vec<RuleStep<T, V, Binding>>,
     pub goal: RuleGoal<T>,
 }
 
@@ -621,12 +614,36 @@ pub struct Spec {
     pub methods: BTreeMap<String, (usize, Vec<String>, Vec<Expr>)>,
 }
 
-#[derive(Default, Clone)]
+impl Spec {
+    // Constants are visible by name in every spec. Method parameters have
+    // positional aliases and storage has explicit `read` syntax.
+    pub(crate) fn reserved(name: &str) -> bool {
+        name == "result" || crate::ir::reserved(name)
+    }
+}
+
+#[derive(Clone)]
 pub struct TestCase {
     pub name: String,
     pub params: Vec<(String, Type)>,
     pub fixture: Option<String>,
     pub checks: Vec<Expr>,
+    pub body: std::ops::Range<usize>,
+}
+
+impl TestCase {
+    /// Values supplied by the test runner, visible alongside contract constants.
+    pub fn reserved(name: &str) -> bool {
+        matches!(
+            name,
+            "true" | "false" | "unit" | "self" | "events" | "auths" | "none"
+        )
+    }
+
+    /// Source spelling without the two delimiter quotes. Keep escapes intact.
+    pub fn label(&self) -> &str {
+        &self.name[1..self.name.len() - 1]
+    }
 }
 
 #[derive(Clone)]
@@ -673,6 +690,8 @@ pub struct Contract {
     pub events: BTreeMap<String, Event>,
     pub has_auth_context: bool,
     pub modules: BTreeMap<String, (Contract, usize, bool)>,
+    // Expansion consumes the modules before the checker sees local bindings.
+    pub(crate) module_aliases: std::collections::BTreeSet<String>,
     pub groups: BTreeMap<String, Group>,
     imported: std::collections::BTreeSet<std::path::PathBuf>,
     pub exports: Vec<Export>,
@@ -689,7 +708,7 @@ pub struct Contract {
 }
 
 impl Contract {
-    fn has_type(&self, name: &str) -> bool {
+    pub(crate) fn has_type(&self, name: &str) -> bool {
         self.records.contains_key(name)
             || self.enums.contains_key(name)
             || self.schemas.contains_key(name)
@@ -1076,9 +1095,7 @@ fn parse_suite(
             .and_then(|n| profiles.get(n))
             .map(|fixture| &fixture.contract)
             .unwrap_or(&base);
-        for step in &mut test.checks {
-            native::resolve_test(step, schema)
-        }
+        native::resolve_test(test, schema);
     }
     Ok((base, profiles, tests))
 }
@@ -1442,29 +1459,24 @@ impl<'a> Parser<'a> {
                 },
             )));
         }
-        if self.token() == "upgrade" && self.tokens[self.pos + 1].0 != "(" {
-            self.pos += 1;
-            return Ok(Do(Expr::new(
-                at,
-                ExprKind::Upgrade(Box::new(self.expr(0)?)),
-            )));
-        }
         if matches!(self.token(), "call" | "host" | "interop") {
             return Ok(Do(self.expr(0)?));
         }
         let op = self.ident()?;
         if self.eat(".") {
-            let method = self.ident()?;
             return Ok(Do(Expr::new(
                 at,
-                ExprKind::ModuleCall {
-                    module: op,
-                    method,
-                    args: self.args()?,
+                ExprKind::Member {
+                    base: Box::new(Expr::new(at, ExprKind::Ident(op))),
+                    name: self.ident()?,
+                    args: Some(self.args()?),
                 },
             )));
         }
         Ok(match op.as_str() {
+            "upgrade" if self.token() != "(" => {
+                Do(Expr::new(at, ExprKind::Upgrade(Box::new(self.expr(0)?))))
+            }
             "check" => {
                 let condition = self.expr(0)?;
                 self.need("else")?;

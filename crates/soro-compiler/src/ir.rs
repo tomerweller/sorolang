@@ -214,6 +214,7 @@ impl Typed {
 }
 struct Checker<'a> {
     c: &'a Contract,
+    module_aliases: &'a Set<String>,
     imported: bool,
     locals: Map<String, (LocalId, Type)>,
     effects: Set<Effect>,
@@ -294,17 +295,31 @@ impl Checker<'_> {
         }
         Ok(value)
     }
+    fn constant(&self, name: &str) -> Option<&syntax::IntLit> {
+        // Imported bodies can reference their own qualified constants only.
+        if self.imported && !name.starts_with('$') {
+            return None;
+        }
+        self.c.constants.get(name)
+    }
     fn bind(&mut self, name: &str, ty: Type, at: usize) -> Result<LocalId> {
+        if reserved(name) {
+            return Err((at, "duplicate binding".into()));
+        }
+        self.declare(name, ty, at)
+    }
+    fn declare(&mut self, name: &str, ty: Type, at: usize) -> Result<LocalId> {
+        if !self.imported && self.module_aliases.contains(name) {
+            return Err((at, format!("binding shadows module alias `{name}`")));
+        }
         let id = LocalId(self.locals.len());
-        if self.binding_conflicts(name) || self.locals.insert(name.into(), (id, ty)).is_some() {
+        if (!self.imported
+            && (self.c.constants.contains_key(name) || self.c.storage.contains_key(name)))
+            || self.locals.insert(name.into(), (id, ty)).is_some()
+        {
             return Err((at, "duplicate binding".into()));
         }
         Ok(id)
-    }
-    fn binding_conflicts(&self, n: &str) -> bool {
-        reserved(n)
-            || (!self.imported
-                && (self.c.constants.contains_key(n) || self.c.storage.contains_key(n)))
     }
     fn typed(&mut self, e: &mut syntax::Expr, want: &Type) -> Result<Expr> {
         if *want == Type::Val && matches!(&e.kind, ExprKind::Ident(name) if name == "unit") {
@@ -525,13 +540,26 @@ impl Checker<'_> {
                 let scope = if let Some(scope) = scope {
                     let mut args = Vec::with_capacity(scope.len());
                     for mut arg in scope {
-                        let arg = self.value(&mut arg)?;
-                        if !matches!(arg.kind, Kind::Literal(_))
-                            && !matches!(arg.kind, Kind::Local(id) if id.0 < f.params.len())
-                        {
-                            return Err((arg.at, "scope requires parameters or literals".into()));
+                        // A computed argument can fold to a constant. Check the
+                        // source form independently of those optimizations.
+                        let allowed = match &arg.kind {
+                            ExprKind::Int(_)
+                            | ExprKind::Bool(_)
+                            | ExprKind::Symbol(_)
+                            | ExprKind::Str(_) => true,
+                            ExprKind::Ident(name) => {
+                                self.constant(name).is_some()
+                                    || f.params.iter().any(|(p, _)| p == name)
+                            }
+                            _ => false,
+                        };
+                        if !allowed {
+                            return Err((
+                                arg.at,
+                                "scope requires parameters, constants or literals".into(),
+                            ));
                         }
-                        args.push(arg);
+                        args.push(self.value(&mut arg)?);
                     }
                     Some(args)
                 } else {
@@ -551,6 +579,7 @@ impl Checker<'_> {
 
 pub fn check(mut source: syntax::Contract) -> Result<Typed> {
     let mut boundaries = std::mem::take(&mut source.boundaries);
+    let module_aliases = std::mem::take(&mut source.module_aliases);
     let (mut c, source_bodies) = Contract::declarations(source);
     if !c.interfaces.is_empty() {
         c.enums
@@ -639,28 +668,25 @@ pub fn check(mut source: syntax::Contract) -> Result<Typed> {
                 "invalid custom account authentication signature".into(),
             ));
         }
-        // `auth` starts a statement, but is unambiguous as a parameter
-        // in an expression. Preserve that name in imported SDK interfaces.
-        if f.params.iter().any(|(n, t)| {
-            (reserved(n) && n != "auth")
-                || (!f.imported && (c.constants.contains_key(n) || c.storage.contains_key(n)))
-                || !valid(t)
-        }) || f.output != Type::Void && !valid(&f.output)
-        {
-            return Err((f.at, "invalid signature or shadowed storage".into()));
+        if f.output != Type::Void && !valid(&f.output) {
+            return Err((f.at, "invalid signature".into()));
         }
         let mut checker = Checker {
             c: &c,
+            module_aliases: &module_aliases,
             imported: f.imported,
-            locals: f
-                .params
-                .iter()
-                .enumerate()
-                .map(|(i, (n, t))| (n.clone(), (LocalId(i), t.clone())))
-                .collect(),
+            locals: Map::new(),
             effects: Set::new(),
             calls: Set::new(),
         };
+        for (name, ty) in &f.params {
+            // SDK parameters can be called `auth`, which starts a statement
+            // but is unambiguous inside an expression.
+            if (reserved(name) && name != "auth") || !valid(ty) {
+                return Err((f.at, "invalid signature".into()));
+            }
+            checker.declare(name, ty.clone(), f.at)?;
+        }
         let (body, done) = checker.block(source, f)?;
         if !done && f.output != Type::Void {
             return Err((f.at, "missing return".into()));

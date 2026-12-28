@@ -46,17 +46,10 @@ soro verify
 ```
 
 1. For a changed storage key, inspect the encoded key, storage class and index types. Test a read from existing storage before accepting the change. `soro audit --lock` replaces the static baseline.
-2. For a changed postcondition, inspect `soro verify --infer` alongside the old `.spec.lock`. Add an independent assertion if the new guarantee merely describes the implementation. Review skips and reachability before `soro verify --lock`. Both commands require the prover and skip host and audit checks. If the contract uses `i128` symbolic inputs or stored state, pass `--bounded-i128` to accept the bounded-domain assumption consistently across proof runs and locks.
+2. For a changed postcondition, inspect `soro verify --infer` alongside the old `.spec.lock`. Add an independent assertion if the new guarantee merely describes the implementation. Review skips and reachability before `soro verify --lock`. Both commands require the prover and skip host and audit checks. If you accept the [bundle-wide `i128` bound](/verification/host/#domain-bounds-and-unmodeled-host-functions), pass `--bounded-i128` consistently across proof runs and locks.
 3. Rerun `soro verify` and review both lock diffs. Archive [reports and failing inputs](/testing/#read-the-report-and-retain-failures) before another run overwrites them. A missing baseline cannot detect drift.
 
-## Upgrade an audit lock
-
-Version 3 records `env(self)` for `deployed_address` and `host::deploy`. Version 2 could miss the removal of a dependency on the current contract address. Unversioned locks could also miss changes to ledger reads. Editing the header by hand can hide these changes.
-
-1. Restore the previously reviewed contract and its imports. Change any calls to the old deployment built-in to `host::deploy`, leaving calls to declared functions unchanged. Run `soro audit` with the current compiler. It prints the review and rejects the old lock.
-2. Replace calls to removed built-ins with [collection syntax and casts](/library/collections/), such as `key in map` for `contains(map, key)` and `x as i128` for `wide(x)`. `in` evaluates the key first. A call to one of the old names now always means a function you declare. Test the intended behavior before relocking.
-3. Inspect the environment reads and dynamic calls. Run `soro audit --lock` on those reviewed sources and save the regenerated `.audit.lock` separately from the proposed code changes.
-4. Apply the proposed changes with the regenerated lock in place. Run `soro audit` and `soro verify --quick` to check for drift. If the reviewed sources are unavailable, review the full contract and its imports before establishing a new baseline.
+If Soro rejects an audit lock's format, regenerate it from the previously reviewed sources and imports. Inspect environment reads and dynamic calls before running `soro audit --lock`. Editing the header by hand can hide changes to those effects.
 
 ## What the repository checks
 

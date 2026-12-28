@@ -18,7 +18,7 @@ EXPECTED_COVERAGE = {
     "examples/soroban-examples/single_offer/single_offer.soro": ("SingleOffer", "partial", 8, 6),
     "examples/swap/swap.soro": ("Swap", "checked", 4, 7),
     "examples/tallies/tallies.soro": ("Tallies", "checked", 8, 11),
-    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "checked", 6, 4),
+    "examples/soroban-examples/upgrade/old_contract.soro": ("Old", "checked", 6, 6),
 }
 # Pin the inventory separately from the proof counts. Every contract has
 # rollback, including contracts without any other runtime requirement.
@@ -30,7 +30,7 @@ EXPECTED_CHANNELS = {
     "SingleOffer": (6, 1, 0),
     "Swap": (7, 5, 0),
     "Tallies": (11, 9, 0),
-    "Old": (4, 8, 1),
+    "Old": (6, 12, 1),
 }
 # Contract: (SUCCESS including native satisfy, FAIL for deliberate reachability violations).
 EXPECTED_OUTCOMES = {
@@ -87,7 +87,7 @@ def expected_rules(contract):
         rules["__certora_inv_0_init"] = "SUCCESS"
         rules["__certora_inv_0_sat"] = "FAIL"
         for method in INVARIANT_STEPS[contract]:
-            rules[f"__certora_inv_0_{method}"] = "SUCCESS"
+            rules[f"__certora_inv_0_step_{method}"] = "SUCCESS"
     if contract == "PausableToken":
         for name in TOKEN_RULES:
             rules[f"__certora_rule_{name}"] = "SUCCESS"
@@ -406,8 +406,8 @@ class TokenMutations(unittest.TestCase):
                          stderr)
         self.assertEqual(
             lines[-1],
-            "Arithmetic failures include definedness checks: check each intermediate magnitude "
-            "against 2^128 - 1, even in premises and disjunctions. Replay with a host test for "
+            "Arithmetic failures include definedness checks: check each evaluated intermediate magnitude "
+            "against 2^128 - 1, including in rule premises. Replay with a host test for "
             "unbounded specification arithmetic.",
             stderr,
         )

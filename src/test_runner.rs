@@ -2,8 +2,10 @@
 //! Compare XDR values, not object handles (even two equal strings can have
 //! different handles). Each test has a separate ledger and mock registry.
 mod addresses;
+mod binding;
 mod eval;
 use addresses::*;
+use binding::{Binding, Layout};
 #[cfg(feature = "meter-harness")]
 pub mod harness;
 pub mod resources;
@@ -102,21 +104,6 @@ fn read_dependency(path: &Path) -> Result<String> {
     }
     String::from_utf8(bytes).map_err(|e| e.to_string())
 }
-pub fn hex(text: &str) -> Result<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err("invalid hex".into());
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).map_err(err))
-        .collect()
-}
-fn reserved_var(name: &str) -> bool {
-    matches!(
-        name,
-        "true" | "false" | "unit" | "self" | "events" | "auths" | "none"
-    )
-}
 fn scalar_type(value: &ScVal) -> Option<Type> {
     use ScVal::*;
     Some(match value {
@@ -139,35 +126,63 @@ fn scalar_type(value: &ScVal) -> Option<Type> {
         _ => return None,
     })
 }
-fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
-    if let (Some(x), Some(y)) = (scalar_type(a), scalar_type(b))
-        && x != y
-        && x.is_integer()
-        && y.is_integer()
-    {
-        return Err(format!(
-            "cannot compare {x} and {y}; use env::same_value for exact host equality"
-        ));
+fn named_field<'a, T>(fields: &'a [(String, T)], key: &ScVal) -> Option<&'a T> {
+    let ScVal::Symbol(s) = key else { return None };
+    fields
+        .iter()
+        .find(|(name, _)| name.as_bytes() == s.0.as_slice())
+        .map(|(_, t)| t)
+}
+
+fn canonical_map(entries: &[ScMapEntry]) -> bool {
+    entries.windows(2).all(|w| w[0].key < w[1].key)
+}
+
+// Tuples start at zero. A union or enum stores its tag before the payload.
+fn sequence_fields<'a>(
+    c: &'a crate::ir::Contract,
+    ty: &'a Type,
+    items: &[ScVal],
+) -> Option<(usize, &'a [Type])> {
+    if let Type::Tuple(fields) = ty {
+        return Some((0, fields));
     }
-    Ok(a == b)
+    let name = ty.name()?;
+    match c.schemas.get(name) {
+        Some(syntax::Schema::Tuple(fields)) => Some((0, fields)),
+        Some(syntax::Schema::Union(cases)) => Some((1, named_field(cases, items.first()?)?)),
+        _ if let Some(ScVal::Symbol(tag)) = items.first()
+            && c.enums.get(name)?.contains(&tag.to_utf8_string_lossy()) =>
+        {
+            Some((1, &[]))
+        }
+        _ => None,
+    }
 }
 
 // Tests can construct raw XDR. Check the actual shape, including every
 // element, rather than trusting the name of the constructor or helper.
 fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
-    let tuple = |items: &[ScVal], fields: &[Type]| {
-        items.len() == fields.len() && items.iter().zip(fields).all(|(v, t)| matches_type(c, v, t))
-    };
     match (ty, v) {
         (Type::Fixed(n), ScVal::Bytes(b)) => b.len() == *n as usize,
         (Type::Optional(inner), _) => *v == ScVal::Void || matches_type(c, v, inner),
+        // Raw XDR can contain unsorted or duplicate keys. Only canonical
+        // maps can cross a typed map or record boundary.
+        (Type::Map(..) | Type::Named(_), ScVal::Map(Some(items))) if !canonical_map(items) => false,
         (Type::Vector(inner), ScVal::Vec(Some(items))) => {
             items.iter().all(|v| matches_type(c, v, inner))
         }
         (Type::Map(k, t), ScVal::Map(Some(items))) => items
             .iter()
             .all(|e| matches_type(c, &e.key, k) && matches_type(c, &e.val, t)),
-        (Type::Tuple(fields), ScVal::Vec(Some(items))) => tuple(items, fields),
+        (Type::Tuple(_) | Type::Named(_), ScVal::Vec(Some(items))) => sequence_fields(c, ty, items)
+            .is_some_and(|(start, fields)| {
+                items.len() == start + fields.len()
+                    && items[start..]
+                        .iter()
+                        .zip(fields)
+                        .all(|(v, t)| matches_type(c, v, t))
+            }),
         (Type::Val, _)
         | (
             Type::MuxedAddress,
@@ -190,23 +205,6 @@ fn matches_type(c: &crate::ir::Contract, v: &ScVal, ty: &Type) -> bool {
         }),
         (Type::Named(name), ScVal::U32(n)) => {
             matches!(c.schemas.get(name), Some(syntax::Schema::Numeric(cases)) if cases.iter().any(|(_,code)| code==n))
-        }
-        (Type::Named(name), ScVal::Vec(Some(items))) => {
-            let schema = c.schemas.get(name);
-            if let Some(syntax::Schema::Tuple(fields)) = schema {
-                return tuple(items, fields);
-            }
-            let Some(ScVal::Symbol(tag)) = items.first() else {
-                return false;
-            };
-            let tag = tag.to_utf8_string_lossy();
-            if let Some(syntax::Schema::Union(cases)) = schema {
-                cases
-                    .iter()
-                    .any(|(name, fields)| *name == tag && tuple(&items[1..], fields))
-            } else {
-                items.len() == 1 && c.enums.get(name).is_some_and(|cases| cases.contains(&tag))
-            }
         }
         _ => scalar_type(v).as_ref() == Some(ty),
     }
@@ -337,34 +335,66 @@ pub fn fresh() -> Result<Host> {
     h.enable_invocation_metering();
     Ok(h)
 }
-fn auths(entries: &[(ScAddress, SorobanAuthorizedInvocation)]) -> Result<ScVal> {
-    vector(
+// A custom authorization scope can have the same arity and wire shape as
+// the method arguments. Only the full invocation carries their declarations.
+struct LocalCall<'a> {
+    id: ContractId,
+    method: &'a crate::ir::Func,
+    args: Vec<ScVal>,
+}
+
+fn auths(
+    entries: &[(ScAddress, SorobanAuthorizedInvocation)],
+    local: Option<(&LocalCall, &crate::ir::Contract)>,
+) -> Result<Binding> {
+    Ok(Binding::sequence(
         entries
             .iter()
-            .map(|(a, i)| vector(vec![ScVal::Address(a.clone()), auth_tree(i)?]))
+            .map(|(a, i)| {
+                Ok(Binding::sequence(vec![
+                    ScVal::Address(a.clone()).into(),
+                    auth_tree(i, local)?,
+                ]))
+            })
             .collect::<Result<_>>()?,
-    )
+    ))
 }
-fn auth_tree(inv: &SorobanAuthorizedInvocation) -> Result<ScVal> {
+fn auth_tree(
+    inv: &SorobanAuthorizedInvocation,
+    local: Option<(&LocalCall, &crate::ir::Contract)>,
+) -> Result<Binding> {
     let SorobanAuthorizedFunction::ContractFn(call) = &inv.function else {
         return Ok(ScVal::Bytes(
             inv.to_xdr(Limits::none())
                 .map_err(err)?
                 .try_into()
                 .map_err(err)?,
-        ));
+        )
+        .into());
     };
-    vector(vec![
-        ScVal::Address(call.contract_address.clone()),
-        ScVal::Symbol(call.function_name.clone()),
-        vector(call.args.to_vec())?,
-        vector(
-            inv.sub_invocations
-                .iter()
-                .map(auth_tree)
-                .collect::<Result<_>>()?,
-        )?,
-    ])
+    let args = if let Some((executed, c)) = local
+        && call.contract_address == ScAddress::Contract(executed.id.clone())
+        && call.function_name.0.as_slice() == executed.method.name.as_bytes()
+        && call.args.as_slice() == executed.args
+    {
+        Binding::fields(ScVec(call.args.clone()), &executed.method.params, 0, c)
+    } else {
+        ScVal::Vec(Some(ScVec(call.args.clone()))).into()
+    };
+    Ok(Binding::Sequence(
+        vec![
+            ScVal::Address(call.contract_address.clone()).into(),
+            ScVal::Symbol(call.function_name.clone()).into(),
+            args,
+            Binding::sequence(
+                inv.sub_invocations
+                    .iter()
+                    .map(|i| auth_tree(i, local))
+                    .collect::<Result<_>>()?,
+            ),
+        ],
+        Some(Layout::Invocation),
+    ))
 }
 
 struct Expected {
@@ -446,6 +476,12 @@ pub enum CallMode {
     Try,
 }
 
+enum Invocation<'a> {
+    Method(&'a str),
+    Deploy,
+    Dependency(&'a [u8]),
+}
+
 #[derive(PartialEq)]
 enum ExpectationFailure {
     Assertion,
@@ -496,11 +532,13 @@ pub struct Test<'a> {
     pub wasm: &'a [u8],
     pub root_hash: Option<Hash>,
     schema: &'a crate::ir::Contract,
-    vars: BTreeMap<String, ScVal>,
+    vars: BTreeMap<String, Binding>,
     mocks: BTreeMap<ContractId, Rc<Mock>>,
     mock_failure: MockFailure,
     pub current: ContractId,
     deployed: bool,
+    // Receiver whose pre-call implementation matches the test declarations.
+    local_call: Option<LocalCall<'a>>,
     events: Vec<ScVal>,
     pub auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
     resources: Option<soroban_env_host::InvocationResources>,
@@ -554,6 +592,7 @@ impl<'a> Test<'a> {
             mocks: BTreeMap::new(),
             mock_failure: Default::default(),
             deployed: false,
+            local_call: None,
             events: vec![],
             auth: vec![],
             resources: None,
@@ -621,7 +660,7 @@ impl<'a> Test<'a> {
         id: &ContractId,
         code: Hash,
         args: &[ScVal],
-        #[cfg(feature = "meter-harness")] inputs: Option<&mut harness::Inputs>,
+        #[cfg(feature = "meter-harness")] inputs: &mut harness::Inputs,
     ) -> Result<std::result::Result<(), HostError>> {
         let h = &self.h;
         if *id == default_contract_id(h)? {
@@ -640,9 +679,7 @@ impl<'a> Test<'a> {
                 .map_err(err)?;
             #[cfg(feature = "meter-harness")]
             let pending = {
-                if let Some(inputs) = inputs {
-                    inputs.source_deployment();
-                }
+                inputs.source_deployment();
                 self.tracker.entries.take()
             };
             let upload = h.get_detailed_last_invocation_resources();
@@ -755,17 +792,7 @@ impl<'a> Test<'a> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
-        let code = self.upload(wasm)?;
-        let result = self.install(
-            id,
-            code,
-            args,
-            #[cfg(feature = "meter-harness")]
-            None,
-        )?;
-        #[cfg(feature = "meter-harness")]
-        self.check_observation_budget("deploy", result.as_ref().err())?;
-        self.finish_invocation("deploy", result.map(|_| Val::VOID.into()), mode)
+        self.execute(id, Invocation::Dependency(wasm), args, mode)
     }
     #[cfg(feature = "meter-harness")]
     pub fn check_observation_budget(
@@ -799,15 +826,53 @@ impl<'a> Test<'a> {
         args: &[ScVal],
         mode: CallMode,
     ) -> Result<ScVal> {
+        let action = method.map_or(Invocation::Deploy, Invocation::Method);
+        self.execute(id, action, args, mode)
+    }
+
+    // An unmetered fixture call or a callback probe can lack a snapshot of
+    // the receiver. Inspect the stored code without restoring expired state.
+    fn installed_code(&self, id: &ContractId) -> Result<Option<Hash>> {
+        let key = instance_key(id);
+        let entries = self.h.get_stored_entries().map_err(err)?;
+        Ok(entries.into_iter().find_map(|(k, entry)| {
+            if k != key {
+                return None;
+            }
+            match &entry?.0.data {
+                LedgerEntryData::ContractData(ContractDataEntry {
+                    val:
+                        ScVal::ContractInstance(ScContractInstance {
+                            executable: ContractExecutable::Wasm(hash),
+                            ..
+                        }),
+                    ..
+                }) => Some(hash.clone()),
+                _ => None,
+            }
+        }))
+    }
+
+    fn execute(
+        &mut self,
+        id: &ContractId,
+        action: Invocation,
+        args: &[ScVal],
+        mode: CallMode,
+    ) -> Result<ScVal> {
         // Only deployment requests install instances. A symbol supplied by
         // the test must pass the host's reserved-name checks.
-        let deployment = method.is_none();
-        let name = method.unwrap_or("__constructor");
         // Upload is setup, outside the constructor's rollback boundary.
-        let uploaded = deployment.then(|| self.upload(self.wasm)).transpose()?;
-        if let Some(hash) = &uploaded {
-            self.root_hash = Some(hash.clone());
-        }
+        let (name, deployed_code) = match action {
+            Invocation::Method(name) => (name, None),
+            Invocation::Deploy => {
+                let code = self.upload(self.wasm)?;
+                self.root_hash = Some(code.clone());
+                ("__constructor", Some(code))
+            }
+            Invocation::Dependency(wasm) => ("__constructor", Some(self.upload(wasm)?)),
+        };
+        let deployment = deployed_code.is_some();
         #[cfg(feature = "meter-harness")]
         if self.paired_children.is_some() {
             // Keep every physical code key until the full role table is known.
@@ -823,7 +888,8 @@ impl<'a> Test<'a> {
             observed
         };
         let observed = observed.clone();
-        let before = if !self.paired_meter || observed == self.current {
+        let selected = observed == self.current && !matches!(action, Invocation::Dependency(_));
+        let before = if !self.paired_meter || selected {
             Some(trace::snapshot(
                 &self.h,
                 &observed,
@@ -834,30 +900,32 @@ impl<'a> Test<'a> {
         } else {
             None
         };
+        let receiver = match (&deployed_code, &before) {
+            (Some(code), _) => Some(code.clone()),
+            (_, Some(prior)) if id == &observed => prior.implementation.clone(),
+            _ => self.installed_code(id)?,
+        };
         self.tracker.finished.set(false);
         #[cfg(feature = "meter-harness")]
         let mut inputs = harness::Inputs::capture(self, id, args);
-        let (deployed_code, result) = if let Some(code) = uploaded {
-            let res = self
-                .install(
-                    id,
-                    code.clone(),
-                    args,
-                    #[cfg(feature = "meter-harness")]
-                    Some(&mut inputs),
-                )?
-                .map(|_| Val::VOID.into());
-            (Some(code), res)
+        let result = if let Some(code) = &deployed_code {
+            self.install(
+                id,
+                code.clone(),
+                args,
+                #[cfg(feature = "meter-harness")]
+                &mut inputs,
+            )?
+            .map(|_| Val::VOID.into())
         } else {
             let h = &self.h;
             let target = object(h, id)?;
             let args = values(h, args)?;
-            let res = if name == "__check_auth" {
+            if name == "__check_auth" {
                 h.call_account_contract_check_auth(target, args)
             } else {
                 h.call(target, Symbol::try_from_val(h, &name).map_err(err)?, args)
-            };
-            (None, res)
+            }
         };
         let h = &self.h;
         if !deployment {
@@ -904,6 +972,26 @@ impl<'a> Test<'a> {
             Some(code) => normalize_deploy_auth(auth, code),
             None => auth,
         };
+        self.local_call = receiver
+            .filter(|code| match &self.root_hash {
+                Some(root) => code == root,
+                None => code.0 == <[u8; 32]>::from(Sha256::digest(self.wasm)),
+            })
+            .and_then(|_| {
+                self.schema
+                    .functions
+                    .iter()
+                    .find(|f| f.public && f.name == name)
+            })
+            .map(|method| LocalCall {
+                id: id.clone(),
+                method,
+                args: if self.auth.is_empty() {
+                    vec![]
+                } else {
+                    args.to_vec()
+                },
+            });
         if let Some(prior) = before {
             let cpu = if deployment {
                 self.resources.as_ref().map_or(0, |r| r.instructions)
@@ -917,11 +1005,6 @@ impl<'a> Test<'a> {
                 #[cfg(feature = "meter-harness")]
                 self.raw.as_mut().map(|r| &mut r.after),
             )?;
-            let initial = if deployment {
-                deployed_code.as_ref()
-            } else {
-                prior.implementation.as_ref()
-            };
             if result.is_err()
                 && (prior.storage != after.storage
                     || prior.implementation != after.implementation
@@ -929,6 +1012,7 @@ impl<'a> Test<'a> {
             {
                 return Err(format!("{name}: failed invocation changed storage"));
             }
+            let implementation = deployed_code.or(prior.implementation);
             self.calls.push(trace::Call {
                 #[cfg(feature = "meter-harness")]
                 expectation: (
@@ -966,16 +1050,12 @@ impl<'a> Test<'a> {
                 code: after.code,
                 ledger: h.get_ledger_sequence().map_err(err)?.into(),
                 memory: self.resources.as_ref().map_or(0, |r| r.mem_bytes),
-                upgrade: if result.is_ok() && initial != after.implementation.as_ref() {
+                upgrade: if result.is_ok() && implementation != after.implementation {
                     Some(after.implementation.ok_or("missing upgraded code")?)
                 } else {
                     None
                 },
-                implementation: if deployment {
-                    deployed_code
-                } else {
-                    prior.implementation
-                },
+                implementation,
                 name: name.to_owned(),
                 args: args.to_vec(),
                 events: self.events.clone(),
@@ -1034,19 +1114,19 @@ impl<'a> Test<'a> {
         }
         match &s.kind {
             ExprKind::For { index, count, body } => {
-                if reserved_var(index)
+                if syntax::TestCase::reserved(index)
                     || self.schema.constants.contains_key(index)
                     || self.vars.contains_key(index)
                 {
                     return Err(format!("duplicate or reserved binding {index}"));
                 }
-                let ScVal::U32(n @ 1..=10000) = self.eval(count, false)? else {
+                let ScVal::U32(n @ 1..=10000) = self.eval(count)? else {
                     return Err("test loop count must be 1..10000".into());
                 };
                 let outer = self.vars.clone();
                 for i in 0..n {
                     self.vars = outer.clone();
-                    self.vars.insert(index.to_owned(), ScVal::U32(i));
+                    self.vars.insert(index.to_owned(), ScVal::U32(i).into());
                     for step in body {
                         self.step(step).map_err(|e| format!("{index}={i}: {e}"))?;
                     }
@@ -1062,11 +1142,12 @@ impl<'a> Test<'a> {
             {
                 #[cfg(feature = "meter-harness")]
                 let start = self.calls.len();
-                let actual = self.eval(left, false)?;
+                let actual = self.binding(left)?;
                 #[cfg(feature = "meter-harness")]
                 let end = self.calls.len();
-                let expected = self.eval(right, false)?;
-                if !equal(&actual, &expected)? {
+                let expected = self.binding(right)?;
+                let (actual, expected) = actual.comparable(expected, self.schema)?;
+                if actual != expected {
                     return self.failed(
                         ExpectationFailure::Assertion,
                         format!(
@@ -1103,7 +1184,7 @@ impl<'a> Test<'a> {
                 }
             }
             ExprKind::Assert(e) => {
-                let v = self.eval(e, false)?;
+                let v = self.eval(e)?;
                 if v != ScVal::Bool(true) {
                     return self.failed(
                         ExpectationFailure::Assertion,
@@ -1112,33 +1193,30 @@ impl<'a> Test<'a> {
                 }
             }
             ExprKind::Assume(e) => {
-                let ScVal::Bool(ok) = self.eval(e, false)? else {
+                let ScVal::Bool(ok) = self.eval(e)? else {
                     return Err("assume expects a Boolean".into());
                 };
                 self.discarded = !ok;
             }
             ExprKind::Do(e) => {
-                if self.eval(e, false)? != ScVal::Void {
+                if self.eval(e)? != ScVal::Void {
                     return Err("unused test result; use assert, let or `_ =`".into());
                 }
             }
             ExprKind::Discard(e) => {
-                self.eval(e, false)?;
+                self.eval(e)?;
             }
             ExprKind::TestLet {
                 name,
                 annotation,
                 value,
             } => {
-                let v = self.eval(value, false)?;
-                if let Some(ty) = annotation
-                    && (!ty.valid(self.schema) || !matches_type(self.schema, &v, ty))
-                {
-                    return Err(format!("expected {ty}, found {}", format_scval(&v)));
-                }
-                if reserved_var(name)
+                let binding = self
+                    .binding(value)?
+                    .checked(self.schema, annotation.as_deref())?;
+                if syntax::TestCase::reserved(name)
                     || self.schema.constants.contains_key(name)
-                    || self.vars.insert(name.clone(), v).is_some()
+                    || self.vars.insert(name.clone(), binding).is_some()
                 {
                     return Err(format!("duplicate or reserved binding {name}"));
                 }
@@ -1237,7 +1315,7 @@ fn release(ir: crate::ir::Typed) -> crate::Result<(Program, crate::guarantees::G
     let guarantees = crate::guarantees::extract(&ir);
     let program = Program {
         wasm: crate::backend::emit(&ir)?,
-        checks: verification::observe::Checks::new(&guarantees, &ir.spec),
+        checks: verification::observe::Checks::new(&guarantees),
         schema: ir.contract,
     };
     Ok((program, guarantees))
@@ -1320,7 +1398,7 @@ fn run(input: syntax::SuiteSource, root: &Path) -> Result<Vec<String>> {
     let mut names = vec![];
     for selected in suite.cases(None) {
         let (case, program) = selected?;
-        names.push(case.name.trim_matches('"').to_owned());
+        names.push(case.label().to_owned());
         if let Err(e) = suite.run_case(case, program, &mut Default::default()) {
             errors.push(e)
         }

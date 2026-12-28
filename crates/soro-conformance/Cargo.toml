@@ -6,6 +6,7 @@ license = "MIT"
 publish = false
 
 [dev-dependencies]
+hex.workspace = true
 soro = { path = "../..", features = ["meter-harness"] }
 soro-compiler.workspace = true
 serde = { workspace = true, features = ["rc"] }

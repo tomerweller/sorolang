@@ -33,7 +33,9 @@ The parent can use an exported view as a policy predicate even if its `export` c
 
 ## Initialize
 
-Give each import an alias. If the module declares a constructor, call `alias.init(...)` exactly once inside the parent constructor. The schema-only `OzAccountTypes` needs neither initialization nor a policy. For a constructorless upgrade, `module roles = "openzeppelin/access"(existing)` reuses prior storage and still requires a policy.
+Choose an alias distinct from parameters, local bindings, storage, constants, types and events, including types and events from other imports. This keeps `items.append(x)` unambiguous when a module also defines an `append` method.
+
+If the module declares a constructor, call `alias.init(...)` exactly once inside the parent constructor. The schema-only `OzAccountTypes` needs neither initialization nor a policy. For a constructorless upgrade, `module roles = "openzeppelin/access"(existing)` reuses prior storage and still requires a policy. Every enclosing contract must also be constructorless.
 
 ## Classify operations
 
@@ -68,4 +70,4 @@ Declare `group Admin { pause, unpause }` inside the module. A parent can then us
 
 A group used in a policy must contain only public non-view methods. For example, `policy roles { always: RoleOperations }` covers the OpenZeppelin role operations, while the `AccessControl` export group also includes the view `get_admin`. Overlapping rules, uncovered mutations, duplicate exports and clashes with parent functions are errors. There is no wildcard rule.
 
-The alias prefixes default scalar storage keys. Explicit keys, including all indexed keys, keep their declared ledger representation. The compiler rejects key, schema and error collisions.
+The alias prefixes default scalar storage keys. Explicit keys, including all indexed keys, keep their declared ledger representation. The compiler rejects key, schema and error collisions. When the parent and a module declare the same wire type, the parent's documentation takes precedence in the published contract spec.

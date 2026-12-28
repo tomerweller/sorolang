@@ -36,7 +36,7 @@ class SoroswapCosts(unittest.TestCase):
                                      revision=revision("amm", case),
                                      soro=roots[case], sdk=hashes[i], full=[10, 12], core=[8, 9],
                                      companion=None)
-            rows.append(dict(kind="inventory", host="30.0.1", profile=profile, strict=True, filter="soroswap_",
+            rows.append(dict(kind="inventory", host="30.0.1", profile=profile, filter="soroswap_",
                              local=None, modules=list(modules.values())))
             traces = {}
             for key, vector in ceilings.items():
@@ -47,7 +47,7 @@ class SoroswapCosts(unittest.TestCase):
                     continue
                 name, ordinal, method = fields
                 child = dict(pair=roots[PAIR], prior=4095, instance=518400, code=518400) if key == CREATE else None
-                seen = observations()
+                seen = observations(tag == "CONSTRUCTOR")
                 if case == "soroswap_factory" and method == "create_pair":
                     for side in ("soro", "sdk"):
                         if child:
@@ -71,11 +71,20 @@ class SoroswapCosts(unittest.TestCase):
             path, trade = Path(tmp) / "costs", Path(tmp) / "trades"
 
             def validate():
-                path.write_text("".join(json.dumps(dict(version=2, sequence=j, **row)) + "\n"
+                path.write_text("".join(json.dumps(dict(version=3, sequence=j, **row)) + "\n"
                                         for j, row in enumerate(rows)))
                 trade.write_text("".join(json.dumps(row) + "\n" for row in trades))
                 return check(path, trade)
 
+            # These are synthetic costs and placeholder host results. Check
+            # that production rejects them before testing the profile checks.
+            with self.assertRaisesRegex(ValueError, "changed SDK observations") as changed:
+                validate()
+            for case in pins:
+                for profile in PROFILES:
+                    self.assertRegex(str(changed.exception),
+                                     rf"{case} \[{profile}\]: expected [0-9a-f]{{64}}, got [0-9a-f]{{64}}")
+            self.enterContext(patch("paired.check_observations"))
             self.assertEqual(len(validate()["operations"]), 181)
             with patch("generate_soroswap_limits.verify_builds", return_value=pins):
                 self.assertEqual(generate(path, None), (directory / "soroswap-limits.json").read_text())
@@ -111,8 +120,8 @@ class SoroswapCosts(unittest.TestCase):
                 (dict(outcome=encoded(addr(8)), expected=encoded(addr(8))), "pair instance"),
                 (dict(before=dict(before, storage=after["storage"])), "pre-existing pair"),
                 (dict(after=dict(after, storage=before["storage"])), "pair instance"),
-                (dict(before=dict(before, code=[[pair, 4096]])), "pair code expiry"),
-                (dict(after=dict(after, code=[[pair, 518399]])), "pair code expiry"),
+                (dict(before=dict(before, code=[[None, 4095], [pair, 4096]])), "pair code expiry"),
+                (dict(after=dict(after, code=[[None, 4095], [pair, 518399]])), "pair code expiry"),
                 (dict(after=replaced_child("f" * 64, 518400)), "pair instance"),
                 (dict(after=replaced_child(pair, 518399)), "pair instance"),
             ]:
@@ -236,12 +245,20 @@ class SoroswapReferences(unittest.TestCase):
             lock.write_text(lock.read_text() + "\n")
             with self.assertRaisesRegex(SystemExit, "Cargo.lock"):
                 soroswap.inputs(root, rows, text)
-            with patch.object(soroswap.subprocess, "run") as validate:
-                wasm = root / "first.wasm"
-                wasm.write_bytes(b"soroswap_pair:legacy")
-                with self.assertRaisesRegex(SystemExit, "expected"):
-                    soroswap.verify(wasm, pins["soroswap_pair"]["first"])
-                validate.assert_not_called()
+            with patch.object(soroswap, "REFERENCE", root), \
+                    patch.object(soroswap, "cache_matches", return_value=True), \
+                    patch.object(soroswap.subprocess, "run") as validate:
+                for profile in ("legacy", "first"):
+                    for case, _, _ in rows:
+                        wasm = soroswap.output(case, profile)
+                        wasm.parent.mkdir(parents=True, exist_ok=True)
+                        wasm.write_bytes(f"{case}:{profile}".encode())
+                wrong = soroswap.output("soroswap_pair", "first")
+                wrong.write_bytes(b"soroswap_pair:legacy")
+                with self.assertRaisesRegex(SystemExit, "first.wasm: digest"):
+                    soroswap.build_profiles(rows, pins, "test", True)
+                self.assertTrue(validate.called)
+                self.assertNotIn(wrong, [call.args[0][-1] for call in validate.call_args_list])
 
     def test_wrapper_only_changes_named_local_crate_identity(self):
         args = ["rustc", "--crate-name", "soroswap_pair", "-C", "opt-level=z",

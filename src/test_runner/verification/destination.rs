@@ -8,7 +8,7 @@ const ROOT: &str = "target/verification";
 pub(super) fn lock_source(source: &Path) -> Result<fs::File> {
     let root = Path::new(ROOT);
     ensure_dir(root)?;
-    let key = hex_hash(&digest(source.as_os_str().as_encoded_bytes()));
+    let key = hex::encode(digest(source.as_os_str().as_encoded_bytes()));
     let lock = open_lock(&root.join(format!(".source-{key}")))?;
     lock.try_lock()
         .map_err(|e| format!("cannot lock verification source {}: {e}", source.display()))?;

@@ -17,8 +17,9 @@ def wasm(*args, data=None):
 IMPORTS = """  (import "env" "CERTORA_assert_c" (func $assert (param i32)))
   (import "env" "CERTORA_assume_c" (func $assume (param i32)))
   (import "env" "CERTORA_SOROBAN_is_auth" (func $auth (param i64) (result i64)))
+  (import "x" "0" (func $compare (param i64 i64) (result i64)))
 """
-ADDED_IMPORTS = 3
+ADDED_IMPORTS = IMPORTS.count("(import ")
 
 
 def replace_once(text, old, new):
@@ -55,19 +56,32 @@ def func_body(wat, func_id):
 
 def mutate_func(wat, func_id, old, new):
     body = func_body(wat, func_id)
-    return replace_once(wat, body, replace_once(body, old, new))
+    # Match whole instructions, independent of nesting and function index width.
+    changed, count = re.subn(rf"(?m)^(\s*){re.escape(old)}$", rf"\g<1>{new}", body)
+    if count != 1:
+        raise ValueError(f"expected one {old!r} in {func_id}, found {count}")
+    return replace_once(wat, body, changed)
 
 
-def find_unique_callee(wat, caller_id, first_defined):
-    body = func_body(wat, caller_id)
-    callees = {
-        int(n)
-        for n in re.findall(r"call \$#func(\d+)\b", body)
-        if int(n) >= first_defined
-    }
-    if len(callees) != 1:
-        raise ValueError(f"expected one local callee in {caller_id}, found {callees}")
-    return f"$#func{callees.pop()}"
+def skip_host(wat, caller, host, arity):
+    # Both require_auth and put_contract_data return Void (Val 2).
+    return mutate_func(wat, caller, f"call {host}", "drop " * arity + "i64.const 2")
+
+
+def writers(wat, entry, put):
+    """Follow local calls from one export, including outlined writes."""
+    bodies = {name: body for body, name in re.findall(r"(^  \(func (\$#func\d+) .*?^  \))", wat, re.M | re.S)}
+    pending, visited, result = [entry], set(), set()
+    while pending:
+        name = pending.pop()
+        if name in visited:
+            continue
+        visited.add(name)
+        calls = set(re.findall(r"call (\$#func\d+)\b", bodies[name]))
+        if put in calls:
+            result.add(name)
+        pending.extend(calls & bodies.keys())
+    return result
 
 
 def symbol_small(text):
@@ -213,23 +227,20 @@ def run_counter_suite(jar, out, tag, source, keyed):
 """
     prove(jar, out, f"{tag}-original", wat, "check_increment", rule, "SUCCESS", True)
     prove(jar, out, f"{tag}-reachable", wat, "check_increment", reachable_rule(rule), "FAIL")
-    for name, old, new in [
-        ("subtract", "i64.add", "i64.sub"),
-        ("skip-auth", f"call {auth}\n    drop", "drop"),
-        ("skip-write", f"call {put}\n    drop", "drop drop drop"),
+    for name, mutated in [
+        ("subtract", mutate_func(wat, increment, "i64.add", "i64.sub")),
+        ("skip-auth", skip_host(wat, increment, auth, 1)),
+        ("skip-write", skip_host(wat, increment, put, 3)),
     ]:
-        mutated = mutate_func(wat, increment, old, new)
         prove(jar, out, f"{tag}-{name}", mutated, "check_increment", rule, "FAIL")
 
 
 def run_token_suite(jar, out):
     wat = compile_wat(out, "token", "examples/token/token.soro")
-    import_count = len(re.findall(r"^  \(import ", wat, re.M))
     auth = find_import(wat, "a", "0")
     put = find_import(wat, "l", "_")
     has_data = find_import(wat, "l", "0")
     get_data = find_import(wat, "l", "1")
-    obj_cmp = find_import(wat, "x", "0")
 
     supply = find_export(wat, "total_supply")
     balance = find_export(wat, "balance")
@@ -237,15 +248,20 @@ def run_token_suite(jar, out):
     burn = find_export(wat, "burn")
     mint = find_export(wat, "mint")
 
-    # Locate private helpers directly from the compiled contract.
-    destroy = find_unique_callee(wat, burn, import_count)
-    issue = find_unique_callee(wat, mint, import_count)
-    move_callees = [
-        f"$#func{n}"
-        for n in re.findall(r"call \$#func(\d+)\b", func_body(wat, transfer))
-        if int(n) >= import_count
-    ]
-    move = move_callees[0]
+    # Transfer shares the credit with mint and the debit with burn.
+    # The remaining writes in mint and burn update the instance supply.
+    moves = writers(wat, transfer, put)
+    issues = writers(wat, mint, put)
+    burns = writers(wat, burn, put)
+    credit, = moves & issues
+    debit, = moves & burns
+    if credit == debit or moves != {credit, debit}:
+        raise ValueError("expected distinct credit and debit helpers")
+    issue, = issues - moves
+    destroy, = burns - moves
+    for writer in (issue, destroy):
+        if f"i64.const {symbol_small('supply')}\n" not in func_body(wat, writer):
+            raise ValueError(f"missing supply key in {writer}")
     # Bind the instance owner key independently from the declared storage field,
     # rather than reading it back from the compiled mint body.
     token_source = Path("examples/token/token.soro").read_text()
@@ -262,9 +278,9 @@ def run_token_suite(jar, out):
     (call $assume (i64.eq (i64.and (local.get $from) (i64.const 255)) (i64.const 77)))
     (call $assume (i64.eq (i64.and (local.get $to) (i64.const 255)) (i64.const 77)))
     (call $assume (i64.eq (i64.and (local.get $other) (i64.const 255)) (i64.const 77)))
-    (call $assume (i64.ne (call {obj_cmp} (local.get $from) (local.get $to)) (i64.const 0)))
-    (call $assume (i64.ne (call {obj_cmp} (local.get $from) (local.get $other)) (i64.const 0)))
-    (call $assume (i64.ne (call {obj_cmp} (local.get $to) (local.get $other)) (i64.const 0)))
+    (call $assume (i64.ne (call $compare (local.get $from) (local.get $to)) (i64.const 0)))
+    (call $assume (i64.ne (call $compare (local.get $from) (local.get $other)) (i64.const 0)))
+    (call $assume (i64.ne (call $compare (local.get $to) (local.get $other)) (i64.const 0)))
     (local.set $a (call {balance} (local.get $from)))
     (local.set $b (call {balance} (local.get $to)))
     (local.set $c (call {balance} (local.get $other)))
@@ -289,12 +305,12 @@ def run_token_suite(jar, out):
     prove(jar, out, "token-transfer-reachable", wat, "check_transfer", reachable_rule(transfer_rule), "FAIL")
     prove(
         jar, out, "token-transfer-skip-auth",
-        mutate_func(wat, transfer, f"call {auth}\n    drop", "drop"),
+        skip_host(wat, transfer, auth, 1),
         "check_transfer", transfer_rule, "FAIL",
     )
     prove(
         jar, out, "token-transfer-skip-credit",
-        mutate_func(wat, move, f"call {put}\n    drop", "drop drop drop"),
+        skip_host(wat, credit, put, 3),
         "check_transfer", transfer_rule, "FAIL",
     )
 
@@ -324,7 +340,7 @@ def run_token_suite(jar, out):
     (local $a i64) (local $b i64) (local $s i64) (local $delta i64)
     (call $assume (i64.eq (i64.and (local.get $from) (i64.const 255)) (i64.const 77)))
     (call $assume (i64.eq (i64.and (local.get $other) (i64.const 255)) (i64.const 77)))
-    (call $assume (i64.ne (call {obj_cmp} (local.get $from) (local.get $other)) (i64.const 0)))
+    (call $assume (i64.ne (call $compare (local.get $from) (local.get $other)) (i64.const 0)))
     (local.set $a (call {balance} (local.get $from)))
     (local.set $b (call {balance} (local.get $other)))
     (local.set $s (call {supply}))
@@ -347,12 +363,12 @@ def run_token_suite(jar, out):
     prove(jar, out, "token-burn-reachable", wat, "check_burn", reachable_rule(burn_rule), "FAIL")
     prove(
         jar, out, "token-burn-skip-auth",
-        mutate_func(wat, burn, f"call {auth}\n    drop", "drop"),
+        skip_host(wat, burn, auth, 1),
         "check_burn", burn_rule, "FAIL",
     )
     prove(
         jar, out, "token-burn-skip-supply",
-        mutate_func(wat, destroy, f"call {put}\n    drop", "drop drop drop"),
+        skip_host(wat, destroy, put, 3),
         "check_burn", burn_rule, "FAIL",
     )
 
@@ -371,7 +387,7 @@ def run_token_suite(jar, out):
     (local $admin i64) (local $a i64) (local $b i64) (local $s i64) (local $delta i64){extra_locals}
     (call $assume (i64.eq (i64.and (local.get $to) (i64.const 255)) (i64.const 77)))
     (call $assume (i64.eq (i64.and (local.get $other) (i64.const 255)) (i64.const 77)))
-    (call $assume (i64.ne (call {obj_cmp} (local.get $to) (local.get $other)) (i64.const 0)))
+    (call $assume (i64.ne (call $compare (local.get $to) (local.get $other)) (i64.const 0)))
     (call $assume (i32.wrap_i64 (call {has_data} (i64.const {owner_key}) (i64.const 2))))
     (local.set $admin (call {get_data} (i64.const {owner_key}) (i64.const 2)))
     (call $assume (i64.eq (i64.and (local.get $admin) (i64.const 255)) (i64.const 77)))
@@ -395,7 +411,7 @@ def run_token_suite(jar, out):
     alt_assumes = f"""    (call $assume (i32.wrap_i64 (call {has_data} (i64.const {alt_key}) (i64.const 2))))
     (local.set $impostor (call {get_data} (i64.const {alt_key}) (i64.const 2)))
     (call $assume (i64.eq (i64.and (local.get $impostor) (i64.const 255)) (i64.const 77)))
-    (call $assume (i64.ne (call {obj_cmp} (local.get $admin) (local.get $impostor)) (i64.const 0)))
+    (call $assume (i64.ne (call $compare (local.get $admin) (local.get $impostor)) (i64.const 0)))
 """
     mint_wrong_key_rule = build_mint_rule(" (local $impostor i64)", alt_assumes, True)
     mint_wrong_key_reachable = build_mint_rule(" (local $impostor i64)", alt_assumes, False)
@@ -405,12 +421,12 @@ def run_token_suite(jar, out):
     prove(jar, out, "token-mint-reachable-no-alt", wat, "check_mint", reachable_rule(mint_no_alt), "FAIL")
     prove(
         jar, out, "token-mint-skip-auth",
-        mutate_func(wat, mint, f"call {auth}\n    drop", "drop"),
+        skip_host(wat, mint, auth, 1),
         "check_mint", mint_rule, "FAIL",
     )
     prove(
         jar, out, "token-mint-skip-supply",
-        mutate_func(wat, issue, f"i64.const 2\n    call {put}\n    drop", "drop drop"),
+        skip_host(wat, issue, put, 3),
         "check_mint", mint_rule, "FAIL",
     )
     wrong_key = mutate_func(wat, mint, f"i64.const {owner_key}", f"i64.const {alt_key}")

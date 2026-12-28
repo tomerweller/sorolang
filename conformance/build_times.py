@@ -13,10 +13,9 @@ from time import perf_counter_ns
 import tomllib
 
 from scratch import build_dirs, scratch
-from upstream import ROOT, REFERENCE, PINS, exports, matched_sources, source_tree
+from upstream import ROOT, REFERENCE, PINS, cargo_executable, exports, matched_sources, source_tree
 
-# The five source pairs on the comparison page. Account is not included:
-# its __check_auth uses different SDK and Soro argument and result types.
+# The five source pairs on the comparison page.
 CASES = dict(increment="increment", atomic_swap="swap", token="mint",
              liquidity_pool="deposit", timelock="claim")
 EDITS = 12
@@ -54,21 +53,12 @@ def build(command, cwd):
     return elapsed
 
 
-def rename_soro(text, method, name):
-    """Edit only the timed copy. The Swap proof names the export twice."""
-    def rename(source, prefix):
-        pattern = rf"^({prefix}){re.escape(method)}\("
-        edited, count = re.subn(pattern, rf"\g<1>{name}(", source, flags=re.M)
-        if count != 1:
-            raise ValueError(f"expected one {prefix}{method}(, found {count}")
-        return edited
-
-    text = rename(text, "    pub fn ")
-    body, marker, spec = text.partition("\n    spec {\n")
-    if method == "swap" and marker:
-        spec = rename(spec, "        ")
-        spec = rename(spec, "            call ")
-    return body + marker + spec
+def rename_export(text, method, name):
+    """Apply the same edit to the Rust and Soro copies."""
+    edited, count = re.subn(rf"^([ \t]*pub fn ){re.escape(method)}\(", rf"\g<1>{name}(", text, flags=re.M)
+    if count != 1:
+        raise ValueError(f"expected one export of {method}, found {count}")
+    return edited
 
 
 def measure(upstream, work, case, method, example):
@@ -80,12 +70,9 @@ def measure(upstream, work, case, method, example):
     shutil.copyfile(ROOT / "examples" / example, source)
     sources = [source, crate / "src" / ("contract.rs" if case == "token" else "lib.rs")]
     outputs = [source.with_suffix(".wasm"), work / f"target/wasm32v1-none/release/{package}.wasm"]
-    commands = [[ROOT / "target/release/soro", "build", "main.soro"],
+    commands = [[work / "soro", "build", "main.soro"],
                 ["stellar", "contract", "build", "--locked", "-q"]]
     originals = [p.read_text() for p in sources]
-    signature = f"pub fn {method}("
-    if originals[0].count(f"pub fn {method}(") != 1 or originals[1].count(signature) != 1:
-        raise ValueError(f"{case}: expected exactly one export of {method} on each side")
 
     # Warm both pipelines and require the exact artifacts used by report.py.
     for command, path, directory in zip(commands, outputs, [ROOT / "target/benchmarks", REFERENCE]):
@@ -97,8 +84,8 @@ def measure(upstream, work, case, method, example):
     samples = []
     for i in range(EDITS):
         name = f"{method}{i:02}"
-        source.write_text(rename_soro(originals[0], method, name))
-        sources[1].write_text(originals[1].replace(signature, f"pub fn {name}("))
+        for path, text in zip(sources, originals, strict=True):
+            path.write_text(rename_export(text, method, name))
         pair = [0, 0]
         for side in (i % 2, 1 - i % 2):
             pair[side] = build(commands[side], crate)
@@ -116,14 +103,45 @@ def summarize(data):
     for case, row in data["cases"].items():
         samples = row["ns"]
         if (row["method"] != CASES[case] or len(samples) != EDITS
-                or any(len(pair) != 2 or min(pair) <= 0 for pair in samples)):
+                or any(len(pair) != 2 or any(type(ns) is not int or ns <= 0 for ns in pair)
+                       for pair in samples)):
             raise ValueError(f"{case}: incomplete build timings")
         times[case] = [median(values) / 1_000_000 for values in zip(*samples)]
     speedup = median(r / s for s, r in times.values())
     return dict(ms=times, speedup=f"{speedup:.0f}×")
 
 
+def checked_timings(artifacts):
+    data = json.loads(SNAPSHOT.read_text())
+    stale = []
+    for case in CASES:
+        soro, rust = data["cases"][case]["sha256"]
+        if artifacts.get(case, {}).get("sha256") != [[soro], rust]:
+            stale.append(case)
+    if stale or data["stellarRevision"] != PINS["stellar"][1]:
+        raise ValueError(f"Stale Stellar build-time snapshot (changed binaries: {stale}). "
+                         "Run conformance/build_times.py, then rerun this report.")
+    if not re.fullmatch("[0-9a-f]{40}", data["soroRevision"]):
+        raise ValueError("Invalid timed Soro revision")
+    if any(data.get(key) != value for key, value in summarize(data).items()):
+        raise ValueError("Build-time summary does not match paired samples")
+    return data
+
+
+def source_revision():
+    # report.py can already have updated the tables and recorded measurements.
+    inputs = [".cargo", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "build.rs", "crates", "src",
+              "stdlib", "packages", "examples", "conformance/build_times.py", "conformance/stellar-tests.txt",
+              "conformance/upstream.py", "conformance/scratch.py", "conformance/pins.json"]
+    changed = subprocess.check_output(["git", "status", "--porcelain", "--", *inputs], cwd=ROOT, text=True)
+    if changed:
+        raise SystemExit(f"Commit the compiler and benchmark inputs before timing:\n{changed}")
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+
+
 def benchmark(upstream, work):
+    revision = source_revision()
+    shutil.copy2(cargo_executable("build", "--release", "--bin", "soro"), work / "soro")
     os.environ.update(CARGO_NET_OFFLINE="true", **build_dirs(work / "target"))
     paths = dict(matched_sources("stellar"))
     cpu = platform.processor()
@@ -132,7 +150,7 @@ def benchmark(upstream, work):
         cpu = next((line.split(":")[1].strip() for line in info if line.startswith("model name")), cpu)
     data = dict(
         stellarRevision=PINS["stellar"][1],
-        soroRevision=subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
+        soroRevision=revision,
         system=platform.system(), cpu=cpu,
         rustc=subprocess.check_output(["rustc", "-V"], text=True).strip(),
         stellar=subprocess.check_output(["stellar", "--version"], text=True).splitlines()[0],
@@ -143,6 +161,8 @@ def benchmark(upstream, work):
         print(f"Verified {case}", flush=True)
     data.update(summarize(data))
     print(data["ms"], data["speedup"])
+    if source_revision() != revision:
+        raise SystemExit("Checkout changed while timing builds")
     SNAPSHOT.write_text(json.dumps(data, indent=2) + "\n")
 
 

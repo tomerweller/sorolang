@@ -1,6 +1,8 @@
 use super::*;
 
 const EXACT: &str = r#"contract Exact {
+    const LIMIT = 5u32
+    const MIN = -2147483648i32
     pub fn square(x: u32) -> u32 { return x }
     pub fn unsigned(x: u64) -> u64 { return x }
     pub fn signed(x: i64) -> i64 { return x }
@@ -11,8 +13,15 @@ const EXACT: &str = r#"contract Exact {
         square(x) {
             ensures result * x + 1 > 0
             ensures -(result * x) <= 0
+            ensures result >= -LIMIT
+            ensures -old(LIMIT) == 0 - LIMIT
+            ensures -MIN == 2147483648
         }
         unsigned(x) {
+            ensures true || 340282366920938463463374607431768211455 + 1 == 0
+            ensures !(false && result + 340282366920938463463374607431768211455 == 0)
+            ensures x != 0 || result + 340282366920938463463374607431768211455 == 340282366920938463463374607431768211455
+            ensures !(x == 0 && result + 340282366920938463463374607431768211455 == 0)
             ensures result + 1 > x
             ensures -result + x == 0
             ensures x - 18446744073709551615 <= 0
@@ -98,6 +107,11 @@ fn host_integer_controls() {
         let b = soro::emit_certora(src).unwrap();
         assert!(b.skipped().iter().all(|s| !s.required), "{:?}", b.skipped());
     }
+    for wrong in ["-LIMIT == 5", "-MIN < 0"] {
+        let source = EXACT.replace("-MIN == 2147483648", wrong);
+        let err = soro::run_tests(&format!("{source}\n{BOUNDARIES}")).unwrap_err();
+        assert!(err.contains("violated ensures"), "{err}");
+    }
 }
 
 #[test]
@@ -121,7 +135,7 @@ const OVERFLOW: &str = r#"contract Outside {
     pub fn id(x: u64) -> u64 { return x }
     spec {
         id(x) {
-            ensures true || result + 340282366920938463463374607431768211455 > 0
+            ensures result + 340282366920938463463374607431768211455 > 0 || true
         }
         rule premise(x: u64) {
             assume x + 340282366920938463463374607431768211455 > 0
@@ -138,7 +152,11 @@ const OVERFLOW: &str = r#"contract Outside {
         }
         rule upper(x: u64) {
             call id(x)
-            assert true || 18446744073709551616 * 18446744073709551616 > result
+            assert false || 18446744073709551616 * 18446744073709551616 > result
+        }
+        rule conjunction(x: u64) {
+            call id(x)
+            assert !(x != 0 && result + 340282366920938463463374607431768211455 < 0)
         }
     }
 }"#;
@@ -195,6 +213,7 @@ fn overflow_is_not_a_path_filter() {
         "rule_borrow",
         "rule_product",
         "rule_upper",
+        "rule_conjunction",
     ] {
         assert!(
             err.lines()

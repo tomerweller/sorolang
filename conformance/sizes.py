@@ -6,19 +6,7 @@ import re
 import subprocess
 
 from paired import decode, digest, records, require, unique
-from upstream import PINS, ROOT
-
-
-def build_tools():
-    subprocess.run(["cargo", "build", "--locked", "--bin", "soro",
-                    "--example", "wasm_sizes"], cwd=ROOT, check=True)
-
-
-def compile_module(source, output):
-    output.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ROOT / "target/debug/soro", "build", source,
-                    "--out", output], check=True, stdout=subprocess.DEVNULL)
-    return output
+from upstream import PINS, ROOT, cargo_executable, compile_module
 
 
 @dataclass
@@ -32,6 +20,7 @@ class Artifact:
                 and 0 < self.full[0] <= self.full[1], f"invalid artifact: {case}")
         for value in self.sha256:
             digest(value)
+        require(self.sha256[0] != self.sha256[1], f"identical implementations: {case}")
 
 
 def replay_path(root, run, key):
@@ -80,26 +69,35 @@ def measure(case, sources, reference, hashes, full=None):
     paths = [*sources, reference]
     if not sources or len(set(paths)) != len(paths):
         raise SystemExit(f"{case}: missing or duplicate WASM")
-    output = subprocess.check_output([ROOT / "target/debug/examples/wasm_sizes", *paths])
+    output = subprocess.check_output([cargo_executable("build", "--example", "wasm_sizes"), *paths])
     report = decode(SizeReport, json.loads(output, object_pairs_hook=unique))
     require(report.version == 1, f"{case}: invalid size report version")
     modules = report.modules
     if len(modules) != len(paths) or [digest(r.sha256) for r in modules] != hashes:
         raise SystemExit(f"{case}: WASM digest mismatch")
+    require(hashes[-1] not in hashes[:-1], f"identical implementations: {case}")
     for module, path in zip(modules, paths, strict=True):
         require(module.full == path.stat().st_size == module.core + module.custom
-                and module.core >= 8 and module.contractspecv0 <= module.custom,
+                and module.core >= 8 and 0 <= module.contractspecv0 <= module.custom,
                 f"{case}: invalid WASM sizes for {path}")
     result = {key: [sum(getattr(r, key) for r in modules[:-1]), getattr(modules[-1], key)]
               for key in ("full", "core", "custom", "contractspecv0")}
     if full is not None and result["full"] != full:
         raise SystemExit(f"{case}: WASM length mismatch")
-    overruns = [f"{key}: Soro {s} > Rust {r} (+{s-r})"
-                for key in ("full", "core") for s, r in [result[key]] if s > r]
-    if overruns:
-        raise SystemExit(f"{case}: " + "; ".join(overruns))
     result["sha256"] = [hashes[:-1], hashes[-1]]
     return result
+
+
+def check_limits(artifacts):
+    """Report every overrun after verifying the identity of each measured pair."""
+    overruns = []
+    for case, row in artifacts.items():
+        for key in ("full", "core"):
+            s, r = row[key]
+            if s > r:
+                overruns.append(f"{case} {key}: Soro {s} > Rust {r} (+{s-r})")
+    if overruns:
+        raise ValueError("; ".join(overruns))
 
 
 def matched(case, files, reference, evidence):

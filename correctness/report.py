@@ -5,6 +5,8 @@ import subprocess
 import sys
 
 from mutate import detection, mutants, root
+from benchmark import BLEND, OPERATIONS
+from suites import run_tests
 
 
 def run(*cmd):
@@ -14,21 +16,16 @@ def run(*cmd):
     return result.stdout.splitlines()
 
 
-os.environ["SORO_DIFFERENTIAL"] = "1"
 revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
-lines = run("cargo", "test", "--locked", "--release", "--test", "conformance",
-            "--test", "correctness", "--", "--include-ignored")
-translation = "test_runner::verification::translation::translation"
-lines += run("cargo", "test", "--locked", "--release", "--lib", "--", "--exact", translation)
-passed = [line.split()[1] for line in lines if line.startswith("test ") and line.endswith(" ... ok")]
-required = {"blend::factory_parity", "blend::pool_setup", "blend::backstop_lifecycle",
+required = [*OPERATIONS, *BLEND, "blend::callable_types_require_transitive_definitions",
             "amm::interfaces", "amm::aquarius_permissions", "amm::soroswap_round_trip",
-            "amm::aquarius_round_trip", "protocol_interfaces",
-            "critical", "trace_examples", "signed_swaps", "token_model", "stateful",
-            "generated_programs", "primitives", translation}
-required.update(json.loads((root / "conformance/benchmarks.json").read_text())["lines"])
-if missing := required.difference(passed):
-    raise SystemExit(f"missing expected tests: {sorted(missing)}")
+            "amm::aquarius_round_trip", "amm::trade_comparison_preserves_dependency_expiry_and_unrelated_bytes",
+            "protocol_interfaces", "critical", "trace_examples", "signed_swaps", "token_model", "stateful",
+            "generated_programs", "primitives"]
+passed = run_tests(required, "--release", "--no-fail-fast", "--test", "conformance", "--test", "correctness",
+                   "--", "--include-ignored", env=dict(os.environ, SORO_DIFFERENTIAL="1"))
+translation = "test_runner::verification::translation::translation"
+passed += run_tests([translation], "--release", "--lib", "--", "--exact", translation)
 mutations = run(sys.executable, "correctness/mutate.py")
 detected = [line for line in mutations if line.startswith("detected ")]
 if detected != [detection(old) for _, old, *_ in mutants]:

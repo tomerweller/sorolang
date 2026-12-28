@@ -95,6 +95,22 @@ fn fixture_exports_are_scoped_and_tokenized() {
 }
 
 #[test]
+fn instance_ttl_is_a_catchable_storage_operation() {
+    let source = r#"contract Live { pub fn ping() {} }
+        test "instance" {
+            assert env::fails(env::ttl()) != unit
+            ping()
+            assert env::ttl() > 0
+        }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    let live = source.replace(
+        "assert env::ttl() > 0",
+        "assert env::fails(env::ttl()) != unit",
+    );
+    assert!(soro::run_tests(&live).unwrap_err().contains("succeeded"));
+}
+
+#[test]
 fn failed_expectations_cannot_pass_as_contract_errors() {
     let src = include_str!("../examples/soroban-examples/counter/counter.soro");
     for check in [
@@ -275,7 +291,7 @@ fn test_helpers_reject_deeply_nested_xdr() {
         nested = ScVal::Vec(Some(items.try_into().unwrap()));
     }
     let bytes = nested.to_xdr(Limits::none()).unwrap();
-    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex = hex::encode(bytes);
     let source = format!(
         "contract Main {{ init() {{}} }}\ntest \"local\" {{ assert init() == unit; _ = env::xdr(\"{hex}\") }}"
     );

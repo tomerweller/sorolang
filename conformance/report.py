@@ -6,12 +6,12 @@ from statistics import median
 import subprocess
 import sys
 
-from upstream import (ROOT as project, PINS, STELLAR_MODULES, matched_sources,
+from upstream import (ROOT as project, STELLAR_MODULES, compile_module, matched_sources,
                       source_tree, source_size, rust_sources)
-from build_times import CASES, SNAPSHOT, check_pair, summarize
+from build_times import CASES, check_pair, checked_timings
 from benchmark import benchmark, stellar_measurements
 from measurements import RESOURCE_FIELDS, soro_sources
-from sizes import TABLE, build_tools, compile_module, measure, table_row
+from sizes import TABLE, check_limits, measure, table_row
 
 src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
 os.chdir(project)
@@ -30,10 +30,6 @@ artifacts, metrics = stellar_measurements(evidence, scenarios)
 if artifacts.keys() != modules or examples.keys() != modules:
     raise SystemExit("Unexpected Stellar artifact inventory")
 data = {"modules": {}, "core": {}, "artifacts": {}, "lines": {}, "operations": {}, "examples": {}}
-snapshot = json.loads(SNAPSHOT.read_text())
-timings = summarize(snapshot)
-build_tools()
-stale = []
 for case in sorted(modules):
     path = project / "examples" / examples[case]
     output = compile_module(path, project / "target/benchmarks" / f"{case}.wasm")
@@ -43,16 +39,10 @@ for case in sorted(modules):
     data["artifacts"][case] = row
     data["modules"][case] = row["full"]
     data["core"][case] = row["core"]
-    s, r = row["full"]
-    if s > r:
-        raise SystemExit(f"{case}: {s} bytes exceeds optimized SDK reference {r}")
     if case in CASES:
         check_pair(case, output, reference)
-        if artifact.sha256 != snapshot["cases"][case]["sha256"]:
-            stale.append(case)
-if stale or snapshot["stellarRevision"] != PINS["stellar"][1]:
-    raise SystemExit(f"Stale Stellar build-time snapshot (changed binaries: {stale}). "
-                     "Run conformance/build_times.py, then rerun this report.")
+check_limits(data["artifacts"])
+timings = checked_timings(data["artifacts"])
 
 def ratio(x):
     return f"{100*x:.1f}%"
@@ -116,7 +106,7 @@ for case in sorted(scenarios):
     soro = soro_sources([project / "examples" / examples[Path(d).name] for d in upstream])
     a,b = source_size(soro),source_size(rust)
     data["lines"][case] = [a[0], b[0]]
-    if case in {"increment", "atomic_swap", "token", "liquidity_pool", "timelock"}:
+    if case in CASES:
         data["examples"][case] = {
             "soro": [str(path.relative_to(project)) for path in soro],
             "rust": {path.name: path.read_text() for path in rust},
@@ -142,7 +132,6 @@ core_reduction = ratio(median(1-a/b for a,b in cores))
 cs,cr = map(sum,zip(*cores))
 report += ["", f"Core: Soro is smaller in **{sum(a<b for a,b in cores)} of {len(cores)}** pairs. "
            f"Median reduction **{core_reduction}**. Totals: **{cs:,} vs {cr:,} bytes**."]
-Path("conformance/RESULTS.md").write_text("\n".join(report)+"\n")
 
 # The docs build is offline: include the exact Rust sources used for the five comparisons.
 data["revision"] = subprocess.check_output(["git", "-C", src, "rev-parse", "HEAD"], text=True).strip()
@@ -152,5 +141,8 @@ data["summary"] = {
     "cpu": ratio(1 - median(ratios[1])),
     "lines": ratio(median(line_delta)),
 }
-Path("conformance/benchmarks.json").write_text(json.dumps(data, indent=2) + "\n")
-Path("docs/public/soroban-examples-LICENSE.txt").write_bytes((src / "LICENSE").read_bytes())
+license_text = (src / "LICENSE").read_bytes()
+snapshot = json.dumps(data, indent=2) + "\n"
+Path("conformance/RESULTS.md").write_text("\n".join(report)+"\n")
+Path("conformance/benchmarks.json").write_text(snapshot)
+Path("docs/public/soroban-examples-LICENSE.txt").write_bytes(license_text)

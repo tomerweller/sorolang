@@ -11,9 +11,8 @@ contract LiquidityCalculator {
     }
     pub fn set_pools_plane(admin: Address, plane: Address) { authorize(admin); write registry = plane }
     pub view fn get_pools_plane() -> Address { return read registry else trap }
-    view fn standard(x: u128, fee: u128) -> u128 {
+    view fn standard(x: u128, d: u128) -> u128 {
         // Split before scaling so even u128::MAX fits the intermediate.
-        let d = 56u128*(10000u128-fee)
         let q = x/d
         return q*10000u128+(x-q*d)*10000u128/d
     }
@@ -157,17 +156,22 @@ contract LiquidityCalculator {
             (direction(pool,0,1)*pairs as u128) as u256
         } else { repeat(n*n,pool,pair).sum }
     }
-    view fn calculate(v: [u256], row: (Symbol,[u128],[u128]), i: u32) -> [u256] {
+    view fn liquidity(row: (Symbol,[u128],[u128])) -> u256 {
         let kind = row[0]
         let args = row[1]
         let r = row[2]
         let fee = args[0]
-        check kind == 'standard' || kind == 'stable' else trap
-        let m = if kind == 'stable' { fold(r,0u128,maximum) } else { 0u128 }
-        let n = if kind == 'standard' {
-            standard(r[0],fee) as u256 + standard(r[1],fee) as u256
-        } else { if m == 0u128 { 0u256 } else { stable(args,r,m,fee) } }
-        return v.append(n)
+        if kind == 'standard' {
+            let x = r[0]
+            let d = 56u128*(10000u128-fee)
+            return standard(x,d) as u256 + standard(r[1],d) as u256
+        }
+        check kind == 'stable' else trap
+        let m = fold(r,0u128,maximum)
+        return if m == 0u128 { 0u256 } else { stable(args,r,m,fee) }
+    }
+    view fn calculate(v: [u256], row: (Symbol,[u128],[u128]), i: u32) -> [u256] {
+        return v.append(liquidity(row))
     }
     pub fn get_liquidity(pools: [Address]) -> [u256] {
         let rows = call Plane(get_pools_plane()).get(pools)

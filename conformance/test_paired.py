@@ -9,14 +9,16 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from paired import (APPROVALS, DEPOSIT, LIQUIDITY, NATIVE, ROOT, STELLAR, VOTES, call_inventory,
-                    expected_calls, expected_inventory, read_runs)
-from paired_artifacts import REFLECTOR, marker_hashes, revision, soro_hashes
+import oz_checkpoints
+from paired import (APPROVALS, DEPOSIT, GOVERNOR, LIQUIDITY, NATIVE, ROOT, STELLAR, SUPPLEMENTAL, VOTES, call_inventory,
+                    expected_calls, expected_inventory, observation_group, observation_pins, read_runs)
+from paired_artifacts import REFLECTOR, marker_hashes, revision, sdk_hashes, soro_hashes
 from paired_fixtures import costs, linker as probe, observation, observations
-from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
+from paired_observations import (DIAGNOSTIC_COSTS, EXHAUSTED, POOL, PROBE_CODE, REVIEWED_COSTS, ROOT as MERKLE_ROOT,
                                  SECOND_DEPOSIT_NONCE, STOCK, TRACES, UPGRADES, VOID, addr, call_auth, check_decision,
                                  delegate_instances, deployment_auth, deposit_effects, encoded, instance_key,
-                                 liquidity_effects, opaque, sc_i128, sc_u32, score, u32, vec, xdr)
+                                 liquidity_effects, mock_instance, opaque, recording_nonce, sc_i128, sc_u32, score,
+                                 u32, vec, xdr)
 
 
 # One ledger of rent on a 104-byte entry, no write.
@@ -24,11 +26,82 @@ TTL_BUMP = [100000, 150000, 0, 2, 0, 0, 0, 0, 104, 1, 0, 0, 2614, 2544, 0, 212]
 
 
 class CallInventory(unittest.TestCase):
+    def test_governor_retries_cannot_be_dropped_from_the_call_inventory(self):
+        modules, traces = expected_inventory(("protocol",), "governor_", ROOT)
+        self.assertEqual(len(modules), 5)
+        self.assertEqual(set(traces), GOVERNOR.keys())
+        self.assertEqual(sum(len(list(expected_calls(t))) for t in traces), 70)
+        trace = "governor_admin", "clawback removes delegated voting power"
+        changed = call_inventory()[trace].copy()
+        changed.remove("clawback")
+        with patch("paired.call_inventory", return_value={trace: changed}), \
+                self.assertRaisesRegex(ValueError, "differs from required trace"):
+            list(expected_calls(trace))
+
     def test_strict_inventory_matches_source_scenarios(self):
-        _, traces = expected_inventory((*NATIVE, "amm", "protocol"), "", ROOT, True, None)
+        _, traces = expected_inventory((*NATIVE, "amm", "protocol"), "", ROOT)
         pinned = {(case, name) for case, name in call_inventory()
-                  if case != "pagebook" and not name.startswith("local::")}
+                   if case != "pagebook" and not name.startswith("local::")}
         self.assertEqual(set(traces), pinned)
+        checkpoints = [(oz_checkpoints.CASE, "local::governor_checkpoints_" + name)
+                       for history in ("minted", "sparse", "boundaries")
+                       for name, _, _ in oz_checkpoints.scenarios(history)]
+        local = [trace for trace in call_inventory() if trace[1].startswith("local::")]
+        self.assertCountEqual([*SUPPLEMENTAL.values(), *checkpoints], local)
+        self.assertEqual({observation_group(*trace) for trace in call_inventory()}, observation_pins().keys())
+
+    def test_matching_hosts_must_reproduce_the_reviewed_scenario(self):
+        case = "governor_admin"
+        scenario = "clawback removes delegated voting power"
+        directory = ROOT / "conformance"
+        soro = soro_hashes(directory)[case]
+        sdk, = sdk_hashes(directory, "governor")[case]
+        upstream, = marker_hashes(directory, "governor")[case]
+        module = dict(suite="protocol", case=case, revision=revision("protocol", case),
+                      protocol=30, sdk_protocol=30, upstream=upstream, soro=soro, sdk=sdk,
+                      full=[10, 20], core=[8, 9], linker=probe(costs()), companion=None)
+        rows = [dict(kind="inventory", host="30.0.1", profile="reference", filter=case, local=None, modules=[module])]
+        for i, method, deploy, _ in expected_calls((case, scenario)):
+            rows.append(dict(kind="call", case=case, scenario=scenario, ordinal=i, method=method,
+                             deployment=deploy, implementations=[soro, sdk], costs=costs(deploy), probe=None,
+                             child=None, disposition="EXACT", **observations(deploy)))
+        rows.append(dict(kind="summary", calls=8, constructors=1, approved=0, regressions=0))
+        path = Path(self.enterContext(TemporaryDirectory())) / "governor.jsonl"
+
+        def read():
+            path.write_text("".join(json.dumps(dict(version=3, sequence=i, **row)) + "\n"
+                                    for i, row in enumerate(rows)))
+            return read_runs(path, ("protocol",), case)
+
+        # Genuine module hashes and methods, but every call takes no arguments and returns void.
+        with self.assertRaisesRegex(ValueError, "changed SDK observations: governor_admin"):
+            read()
+        # A small independently pinned fixture with a rejection, retry and signer.
+        failed = observation(args=vec(addr(1), sc_i128(101)), outcome=u32(2) + u32(0) + u32(10), success=False)
+        args = vec(addr(1), sc_i128(10))
+        retry = observation(args=args)
+        retry["auth"] = call_auth(2, b"clawback", args)
+        rows[6].update(soro=failed, sdk=failed)
+        rows[7].update(soro=retry, sdk=retry)
+        pin = "f4727565afc53307ec8147373e629eb8694b4a606c47e3be051d5612d5fee920"
+        state = failed["before"] | dict(code=[[None, 4094]])
+        mock = encoded(vec(addr(2), opaque(15, b"balance"), vec(addr(1)), sc_i128(100)))
+        with patch.dict(observation_pins(), {case: pin}):
+            read()
+            linker = module["linker"]
+            with patch.dict(linker["soro"]["inputs"], timestamp=1), \
+                    patch.dict(linker["sdk"]["inputs"], timestamp=1), \
+                    self.assertRaisesRegex(ValueError, "changed SDK observations"):
+                read()
+            for obj, change in [(retry, dict(auth=[])), (retry["inputs"], dict(ledger=1)),
+                                (retry["inputs"], dict(mocks=[mock])), (retry["inputs"], dict(timestamp=9)),
+                                (retry["inputs"], dict(ttl_limits=[4096, 16, 6_311_999])),
+                                (retry["inputs"], dict(args=encoded(vec(addr(1), sc_i128(9))))),
+                                (rows[6], dict(soro=retry, sdk=retry)),
+                                (failed, dict(before=state, after=state))]:
+                with self.subTest(change=change), patch.dict(obj, change), \
+                        self.assertRaisesRegex(ValueError, "changed SDK observations"):
+                    read()
 
 
 class PairedEvidence(unittest.TestCase):
@@ -70,7 +143,7 @@ class PairedEvidence(unittest.TestCase):
                            revision=revision("stellar", self.case),
                            soro="a" * 64, sdk="b" * 64, full=None, core=None, companion=None, linker=None)
         self.rows = [
-            dict(kind="inventory", host="30.0.1", profile="reference", strict=True, filter=self.case,
+            dict(kind="inventory", host="30.0.1", profile="reference", filter=self.case,
                  local=None, modules=[self.module]),
             self.call(0, "__constructor"), self.call(1, "sum"), self.call(2, "sum"),
             dict(kind="summary", calls=3, constructors=1, approved=0, regressions=0),
@@ -88,20 +161,23 @@ class PairedEvidence(unittest.TestCase):
         self.module.update(suite="oz", revision=revision("oz", self.case), upstream="e"*64)
 
     def call(self, index, method):
+        deployment = method == "__constructor"
         return dict(kind="call", case=self.case, scenario="alloc::test::space # · and punctuation",
-                    ordinal=index, method=method, deployment=index == 0,
+                    ordinal=index, method=method, deployment=deployment,
                     implementations=[self.module["soro"], self.module["sdk"]],
-                    costs=costs(), probe=None, child=None, disposition="EXACT",
-                    **observations())
+                    costs=costs(deployment), probe=None, child=None, disposition="EXACT",
+                    **observations(deployment))
 
     def lines(self):
-        return [json.dumps(dict(version=2, sequence=i, **row)) + "\n"
+        return [json.dumps(dict(version=3, sequence=i, **row)) + "\n"
                 for i, row in enumerate(self.rows)]
 
     def read(self, lines=None, suites=NATIVE):
         self.path.write_text("".join(self.lines() if lines is None else lines))
-        run, = read_runs(self.path, suites, self.case, local=self.rows[0]["local"],
-                         strict=self.rows[0]["strict"], root=self.root)
+        # These unit fixtures exercise individual checks on fragments of scenarios.
+        # CallInventory exercises the full workload check with production pins.
+        with patch("paired.check_observations"):
+            run, = read_runs(self.path, suites, self.case, local=self.rows[0]["local"], root=self.root)
         return run
 
     def reject_substitutions(self, module, suites=NATIVE, keys=("soro", "sdk")):
@@ -180,7 +256,7 @@ class PairedEvidence(unittest.TestCase):
                     sdk = REFLECTOR[case]
                 else:
                     sdk, = marker_hashes(directory, case.partition("_")[0])[case]
-                    linker = probe(self.rows[1]["costs"])
+                    linker = probe(costs())
                 upstream, sdk = sdk, "b"*64
                 (directory / f"{case.partition('_')[0]}-sdk30.txt").write_text(f"{case}\t{sdk}\n")
             self.module.update(case=case, suite=suite, protocol=30, sdk_protocol=30, upstream=upstream, soro=left,
@@ -194,7 +270,8 @@ class PairedEvidence(unittest.TestCase):
             self.reject_substitutions(self.module, (suite,), ("sdk", "upstream") if case == "pagebook" else ("soro", "sdk", "upstream"))
 
     def test_missing_module_or_scenario_even_after_recounting(self):
-        self.case = self.rows[0]["filter"] = ""
+        # Select both alloc and counter, independently of whole-suite totals.
+        self.case = self.rows[0]["filter"] = "o"
         self.suite("alloc", self.rows[1]["scenario"], "alloc::second")
         with self.assertRaisesRegex(ValueError, "scenario inventory"):
             self.read()
@@ -221,30 +298,28 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "scenario inventory"):
             self.read()
 
-    def test_native_totals_and_exclusions(self):
-        self.rows[0]["strict"] = False
-        self.rows.pop(1)
-        self.rows[-1].update(calls=2, constructors=0)
-        for row in self.rows[1:-1]:
-            row["disposition"] = "CPU_ONLY"
+    def test_native_totals_and_all_entry_points(self):
         self.read()
-        with patch.dict(self.rows[1]["costs"], sdk=[200_000, 160_000, 0, 2] + [0] * 8 + [141, 0, 0, 0]):
+        with patch.dict(self.rows[1], disposition="CPU_ONLY"), self.assertRaisesRegex(ValueError, "disposition"):
+            self.read()
+        with patch.dict(self.rows[0], strict=False), self.assertRaisesRegex(ValueError, "invalid Inventory"):
+            self.read()
+        bad = self.rows[1]["costs"]["sdk"].copy()
+        bad[12] += 1
+        with patch.dict(self.rows[1]["costs"], sdk=bad):
             with self.assertRaisesRegex(ValueError, "wrong fees"):
                 self.read()
         self.case = self.rows[0]["filter"] = ""
-        with self.assertRaisesRegex(ValueError, "incomplete paired native"):
+        with self.assertRaisesRegex(ValueError, "incomplete Stellar scenario inventory"):
             self.read()
-        modules, traces = expected_inventory(NATIVE, "", ROOT, False, None)
-        self.assertEqual({case for _, case in modules} - {case for case, _ in traces},
-                         {"modular_account", "examples/upgradeable/v2"})
-        self.assertNotIn(VOTES, {case for case, _ in traces})
-        _, strict = expected_inventory(NATIVE, "", ROOT, True, None)
-        self.assertIn(VOTES, {case for case, _ in strict})
-        self.assertTrue(set(traces) < set(strict))
+        modules, traces = expected_inventory(NATIVE, "", ROOT)
+        self.assertEqual({case for _, case in modules} | {VOTES}, {case for case, _ in traces})
         snapshot = json.loads((ROOT / "conformance/status.json").read_text())
         methods = [f"{case} · {op}" for case, name in traces
-                   for _, op, _, _ in expected_calls((case, name), False)]
-        self.assertEqual((len(traces), len(methods), len(set(methods))), (528, 3652, 395))
+                   for _, op, deployment, _ in expected_calls((case, name)) if not deployment]
+        deployments = sum(call_inventory()[trace].count("@") for trace in traces)
+        self.assertEqual((len(modules), len(traces), deployments, len(methods), len(set(methods))),
+                         (89, 573, 674, 3859, 415))
         self.assertEqual(len(methods), snapshot["nativeCount"])
         self.assertEqual(set(methods), set(snapshot["nativeCpu"]))
 
@@ -273,42 +348,28 @@ class PairedEvidence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing call inventory"):
             self.read()
 
-    def test_strict_and_cpu_only_reject_substitutions_and_ordinal_gaps(self):
+    def test_resets_require_the_exact_method_and_deployment_sequence(self):
         scenario = "alloc::test::space # · and punctuation"
         call_inventory()[self.case, scenario] = ["@", "sum", "@", "read"]
-        for strict in (True, False):
-            self.rows[0]["strict"] = strict
-            self.rows[1:-1] = [
-                dict(self.call(i, op), deployment=op == "__constructor",
-                     disposition="EXACT" if strict else "CPU_ONLY")
-                for i, op in enumerate(["__constructor", "sum", "__constructor", "read"])
-                if strict or i % 2
-            ]
-            self.rows[-1].update(calls=len(self.rows) - 2, constructors=2 if strict else 0)
+        self.rows[1:-1] = [
+            self.call(i, op)
+            for i, op in enumerate(["__constructor", "sum", "__constructor", "read"])
+        ]
+        self.rows[-1].update(calls=4, constructors=2)
+        self.read()
+        with patch.dict(self.rows[4], method="bogus"), self.assertRaisesRegex(ValueError, "read.*bogus"):
             self.read()
-            original = deepcopy(self.rows)
-            self.rows[-2]["method"] = "bogus"
-            with self.assertRaisesRegex(ValueError, "read.*bogus"):
-                self.read()
-            self.rows[-2]["method"] = "sum"
-            self.rows[2 if strict else 1]["method"] = "read"
-            with self.assertRaisesRegex(ValueError, "sum.*read"):
-                self.read()
-            self.rows = original
-            if strict:
-                self.rows[-3]["deployment"] = False  # Direct call to the reserved symbol.
-                self.rows[-1]["constructors"] = 1
-            else:
-                self.rows[-2]["ordinal"] = 2
-            with self.assertRaisesRegex(ValueError, "wrong call"):
-                self.read()
+        with (patch.dict(self.rows[2], method="read"), patch.dict(self.rows[4], method="sum"),
+              self.assertRaisesRegex(ValueError, "sum.*read")):
+            self.read()
+        with patch.dict(self.rows[4], ordinal=2), self.assertRaisesRegex(ValueError, "wrong ordinal"):
+            self.read()
+        self.rows[3]["deployment"] = False  # Direct call to the reserved symbol.
+        self.rows[-1]["constructors"] = 1
+        with self.assertRaisesRegex(ValueError, "wrong call"):
+            self.read()
 
     def test_native_calls_and_inventory_bind_both_hashes(self):
-        self.rows[0]["strict"] = False
-        self.rows.pop(1)
-        self.rows[-1].update(calls=2, constructors=0)
-        for row in self.rows[1:-1]:
-            row["disposition"] = "CPU_ONLY"
         self.read()
         with patch.dict(self.module, sdk_protocol=28), self.assertRaisesRegex(ValueError, "protocol mismatch"):
             self.read()
@@ -317,7 +378,9 @@ class PairedEvidence(unittest.TestCase):
             self.rows[1]["implementations"][index] = "c" * 64
             with self.assertRaisesRegex(ValueError, "wrong implementation"):
                 self.read()
-            self.module[key] = self.rows[2]["implementations"][index] = "c" * 64
+            self.module[key] = "c" * 64
+            for row in self.rows[1:-1]:
+                row["implementations"][index] = self.module[key]
             with self.assertRaisesRegex(ValueError, "wrong native module"):
                 self.read()
             self.module[key] = original
@@ -332,7 +395,7 @@ class PairedEvidence(unittest.TestCase):
             step = UPGRADES[scenario][i]
             self.assertEqual(step.method, row["method"])
             for side, code in zip(("soro", "sdk"), new, strict=True):
-                obs = row[side] = observation(args=step.arguments(code), outcome=step.result,
+                obs = row[side] = observation(args=step.arguments(code), outcome=step.result, deployment=row["deployment"],
                                               success=not step.result.startswith(u32(2)))
                 obs["auth"] = step.authorization(step.arguments(new[0]))
                 if step.event:
@@ -343,8 +406,15 @@ class PairedEvidence(unittest.TestCase):
                 if i >= switch - 1:
                     if i == switch - 1:
                         obs["upgrade"] = new[0]
+                        # Replacing the executable rewrites the empty 104-byte instance.
+                        costs = row["costs"][side]
+                        costs[4], costs[6] = 1, 104
+                        costs[12] += 4152
                     for state in (obs["before"], obs["after"]):
                         state["code"].append([new[0], 4095])
+        install = self.rows[switch]
+        install["control"] = dict(method="upgrade", implementation=old[1], observation=deepcopy(install["soro"]),
+                                  costs=install["costs"]["sdk"].copy(), recording_nonce=None)
         self.rows[-1]["calls"] = len(methods)
 
     def reject_both(self, row, message, **change):
@@ -353,24 +423,28 @@ class PairedEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self.read()
 
-    def test_native_upgrade_requires_pinned_shared_fixture(self):
-        for case, name in [(STELLAR["stellar-upgrade"], "test"),
-                           ("examples/upgradeable/lazy-v1", "test_lazy_migration")]:
-            self.case = self.rows[0]["filter"] = self.module["case"] = case
-            scenario = case + "::test::" + name
-            if case.startswith("examples/"):
-                self.oz_suite(scenario)
-            else:
-                self.suite(case, scenario)
-            methods = ["__constructor"] + [op for _, op, _, _ in expected_calls((case, scenario), False)]
-            self.upgrade_calls(scenario, methods, ["a" * 64, "b" * 64], ["c" * 64] * 2)
-            self.rows[0]["strict"] = False
-            self.rows.pop(1)
-            self.rows[-1].update(calls=len(methods) - 1, constructors=0)
-            for row in self.rows[1:-1]:
-                row["disposition"] = "CPU_ONLY"
-            # Replace the hash everywhere, including both hosts' arguments and auth.
-            self.reject_substitutions(dict(case=case, soro="c" * 64), keys=("soro",))
+    def check_fixed_upgrade(self):
+        install = next(r for r in self.rows[1:-1] if r["control"])
+        fixed = install["control"]
+        for index in (4, 6):
+            invalid = install["costs"]["soro"].copy()
+            invalid[index] -= 1
+            with patch.dict(install["costs"], soro=invalid, sdk=invalid):
+                with self.assertRaisesRegex(ValueError, "unmetered storage writes"):
+                    self.read()
+        for obj, change in [
+            (install, dict(control=None)), (self.rows[1], dict(control=fixed)),
+            (fixed, dict(implementation=install["implementations"][0])),
+            (fixed, dict(method="version")), (fixed, dict(recording_nonce=SECOND_DEPOSIT_NONCE)),
+            (fixed["observation"], dict(inputs=install["sdk"]["inputs"])),
+            (fixed["observation"], dict(auth=[])),
+        ]:
+            with patch.dict(obj, change), self.assertRaisesRegex(ValueError, "control coverage|fixed upgrade"):
+                self.read()
+        fixed_costs = fixed["costs"].copy()
+        fixed_costs[1] = install["costs"]["soro"][1] - 1
+        with patch.dict(fixed, costs=fixed_costs), self.assertRaisesRegex(ValueError, "fixed target.*exceeds"):
+            self.read()
 
     def test_companion_starts_v2_and_switches_only_after_upgrade(self):
         self.case = "examples/upgradeable/v2"
@@ -416,17 +490,19 @@ class PairedEvidence(unittest.TestCase):
                 old, new = ["a" * 64, "b" * 64], ["c" * 64, "d" * 64]
                 if version == "v2":
                     old, new = new, old
-                methods = [op for _, op, _, _ in expected_calls((self.case, scenario), True)]
+                methods = [op for _, op, _, _ in expected_calls((self.case, scenario))]
                 self.upgrade_calls(scenario, methods, old, new)
                 if test == "test_upgrade_and_migrate":
                     burn_error = encoded(u32(2) + u32(0) + u32(104))
                     self.reject_both(self.rows[-2], "wrong migration result", expected=burn_error, outcome=burn_error)
                 self.read()
+                self.check_fixed_upgrade()
                 for row in self.rows[1:-1]:
                     obs = row["soro"]
                     if row["method"] in ("__constructor", "set_score", "grant_role", "mint", "burn"):
                         wrong = dict(obs["inputs"], args=encoded(vec()))
-                        self.reject_both(row, "wrong upgrade arguments", inputs=wrong)
+                        auth = deployment_auth(vec()) if row["deployment"] else obs["auth"]
+                        self.reject_both(row, "wrong upgrade arguments", inputs=wrong, auth=auth)
                         if row["method"] == "set_score" or not obs["success"]:
                             auth = call_auth(1, row["method"].encode(), xdr(obs["inputs"]["args"]))
                             self.reject_both(row, "authorization", auth=auth)
@@ -458,9 +534,10 @@ class PairedEvidence(unittest.TestCase):
         methods = ["__constructor", "version", "upgrade", "version", "new_v2_fn",
                    "upgrade", "handle_upgrade", "upgrade"]
         self.upgrade_calls(scenario, methods, old, new)
+        self.check_fixed_upgrade()
         self.reject_both(self.rows[1], "authorization", auth=[])
         empty = dict(self.rows[1]["soro"]["inputs"], args=encoded(vec()))
-        self.reject_both(self.rows[1], "upgrade arguments", inputs=empty)
+        self.reject_both(self.rows[1], "upgrade arguments", inputs=empty, auth=deployment_auth(vec()))
         for i, change in [(4, dict(outcome=encoded(VOID), expected=encoded(VOID))),
                           (6, dict(outcome=encoded(VOID), expected=encoded(VOID), success=True, rollback=False)),
                           (8, dict(auth=[]))]:
@@ -498,7 +575,7 @@ class PairedEvidence(unittest.TestCase):
         a, b, c, d, e = self.lines()
         for lines in ([], [a, b, c, d], [a, b, d, c, e], [a, b, c, c, d, e],
                       [a, b, c, d, e, e], [a, b, c, d, e.rstrip()],
-                      [a.replace('"version": 2', '"version": 1'), b, c, d, e],
+                      [a.replace('"version": 3', '"version": 2'), b, c, d, e],
                       [a, b, c.replace('"ordinal": 1', '"ordinal": 1, "ordinal": 1'), d, e]):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 self.read(lines)
@@ -563,11 +640,39 @@ class PairedEvidence(unittest.TestCase):
             ("Auth", obs, dict(auth=[[encoded(signer), encoded(invocation[:-4] + u32(1))]])),
             ("Event", obs, dict(events=[encoded(vec())])),
             ("Storage", obs["before"], dict(storage=obs["before"]["storage"] + [[encoded(addr(2)), encoded(VOID), 1]])),
-            ("Storage", obs["after"], dict(storage=[[obs["after"]["storage"][0][0], encoded(u32(19)), 1]])),
+            ("Storage", obs["after"], dict(storage=[[obs["after"]["storage"][0][0], encoded(u32(19) + bytes(36)), 1]])),
         ]:
             with self.subTest(field=field, change=change), patch.dict(obj, change):
                 with self.assertRaisesRegex(ValueError, f"invalid paired evidence.*{field}"):
                     self.read()
+
+    def test_matching_deployments_must_create_and_authorize_the_instance(self):
+        row = self.rows[1]
+        obs = row["soro"]
+        self.reject_both(row, "pre-existing deployment", before=obs["after"])
+        self.reject_both(row, "missing instance", after=obs["before"])
+        self.reject_both(row, "invalid auth mode", inputs=dict(obs["inputs"], auth_mode="enforcing"))
+        for auth in ([], deployment_auth(vec(VOID)), obs["auth"] * 2):
+            self.reject_both(row, "deployment authorization", auth=auth)
+        result = encoded(sc_u32(42))
+        self.reject_both(row, "deployment result", outcome=result, expected=result)
+        with patch.dict(row, costs=costs()), self.assertRaisesRegex(ValueError, "unmetered storage writes"):
+            self.read()
+
+    def test_matching_instances_must_identify_the_measured_wasm_and_code(self):
+        stellar_asset = u32(19) + u32(1) + u32(0)
+        other_wasm = u32(19) + u32(0) + b"\xff" * 32 + u32(0)
+        for row, states in [(self.rows[1], ("after",)), (self.rows[2], ("before", "after"))]:
+            for name in states:
+                state = row["soro"][name]
+                key, _, ttl = state["storage"][0]
+                for executable in (stellar_asset, other_wasm):
+                    other = dict(state, storage=[[key, encoded(executable), ttl]])
+                    self.reject_both(row, "measured WASM instance", **{name: other})
+        for row in self.rows[1:3]:
+            for name in ("before", "after"):
+                other = dict(row["soro"][name], code=[["f" * 64, 4095]])
+                self.reject_both(row, "invalid root code", **{name: other})
 
     def test_matching_xdr_must_convert_to_host_values(self):
         def pairs(*keys):
@@ -638,6 +743,10 @@ class PairedEvidence(unittest.TestCase):
         self.rows[2].update(soro=obs, sdk=obs)
         key, value, _ = obs["before"]["storage"][0]
         for obj, change in [(obs["inputs"], dict(ledger=2**32)),
+                            (obs["inputs"], dict(ttl_limits=[1, 1, 2**32])),
+                            (obs["inputs"], dict(ttl_limits=[2, 1, 1])),
+                            (obs["inputs"], dict(ttl_limits=[1, 2, 1])),
+                            (obs["inputs"], dict(ledger=2**32 - 1, ttl_limits=[1, 1, 2])),
                             (obs["before"], dict(storage=[[key, value, 2**32]])),
                             (obs["after"], dict(code=[[None, 2**32]]))]:
             with patch.dict(obj, change), self.assertRaises(ValueError):
@@ -712,6 +821,22 @@ class PairedEvidence(unittest.TestCase):
             row.update(soro=failed, sdk=failed)
             self.read()
 
+    def test_matching_hosts_cannot_shorten_ttls_or_keep_expired_temporary_data(self):
+        obs = observation()
+        self.rows[2].update(soro=obs, sdk=obs)
+        obs["inputs"]["ledger"] = 10
+        for state in ("before", "after"):
+            obs[state]["storage"].append(list(recording_nonce(1, 123, 10)))
+        self.read()  # Live through ledger 10, inclusive.
+        with patch.dict(obs["inputs"], ledger=11), self.assertRaisesRegex(ValueError, "expired temporary"):
+            self.read()
+        for field, error in [("storage", "instance"), ("code", "code")]:
+            entry = obs["after"][field][0]
+            entry[-1] -= 1
+            with self.assertRaisesRegex(ValueError, f"shortened {error} TTL"):
+                self.read()
+            entry[-1] += 1
+
     def test_missing_measurements_and_false_provenance(self):
         for side in ("soro", "sdk"):
             for counter in (0, 1, 12):
@@ -740,19 +865,21 @@ class PairedEvidence(unittest.TestCase):
 
     def test_snapshot_references_preserve_both_sides_and_check_rollback(self):
         init, failed = self.rows[1:3]
-        init["costs"] = dict(soro=TTL_BUMP, sdk=TTL_BUMP)
-        init["soro"]["after"].update(storage=[0], code=[[None, 4096]])
         init["sdk"].update(before=0, after=1)
         for side in ("soro", "sdk"):
             failed[side] = dict(observation(success=False, outcome=u32(2) + u32(0) + u32(1)),
                                 before=1, after=1)
+        failed["soro"]["after"] = dict(storage=[0], code=[[None, 4095]])
         run = self.read()
         a, b = run.calls[:2]
-        self.assertIs(a.soro.before.storage[0], a.sdk.after.storage[0])
+        self.assertIs(a.soro.after.storage[0], b.soro.after.storage[0])
         self.assertIs(a.sdk.after, b.soro.before)
         self.assertIs(b.soro.before, b.sdk.after)
-        self.assertEqual(b.sdk.after.code, [(None, 4096)])
-        init["sdk"]["after"] = 0
+        self.assertEqual(b.sdk.after.code, [(None, 4095)])
+        # Both deployments are individually possible; the new instance
+        # expires one ledger earlier on the SDK side.
+        init["sdk"]["after"] = deepcopy(init["soro"]["after"])
+        init["sdk"]["after"]["storage"][0][2] -= 1
         with self.assertRaisesRegex(ValueError, "different outcomes or effects"):
             self.read()
         init["sdk"]["after"] = 1
@@ -837,7 +964,9 @@ class PairedEvidence(unittest.TestCase):
             probe = (4 if i == 2 else 3).to_bytes(32, "big").hex()
             deploy = observation(args=vec(vec(addr(1))))
             deploy["inputs"]["target"] = target
-            deploy["before"]["storage"] = [[instance_key(probe), encoded(u32(19) + bytes(40)), 4095]]
+            deploy["before"]["storage"] = [mock_instance(int(probe, 16), PROBE_CODE, 4095)]
+            for state in (deploy["before"], deploy["after"]):
+                state["code"].append([PROBE_CODE, 4095])
             deploy["after"]["storage"] = deploy["before"]["storage"] + [
                 [instance_key(target), encoded(u32(19) + bytes(40)), 4095]]
             call = observation(args=vec(u32(18) + account), success=i == 0,
@@ -860,7 +989,7 @@ class PairedEvidence(unittest.TestCase):
                 call["auth"] = [[encoded(account), encoded(xdr(entry)[-104:])]]
                 key = u32(6) + account + u32(21) + (1).to_bytes(8, "big") + u32(0)
                 call["after"]["storage"].append([encoded(key), encoded(VOID), 100])
-            init.update(soro=deploy, sdk=deepcopy(deploy))
+            init.update(costs=costs(), soro=deploy, sdk=deepcopy(deploy))
             row.update(soro=call, sdk=deepcopy(call))
         self.rows[-1].update(calls=6, constructors=3)
         self.read()
@@ -940,6 +1069,23 @@ class PairedEvidence(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "wrong account deployment"):
                     self.read()
 
+    def test_callback_checks_the_account_and_the_outer_probe(self):
+        self.callbacks()
+        init, call = self.rows[1:3]
+        account = init["soro"]["inputs"]["target"]
+        probe = call["soro"]["inputs"]["target"]
+        for target, reason in [(account, "measured WASM instance"), (probe, "protected probe executable")]:
+            with self.subTest(target=target), patch.object(self, "rows", deepcopy(self.rows)):
+                for row in self.rows[1:3]:
+                    for side in ("soro", "sdk"):
+                        for state in ("before", "after"):
+                            entries = row[side][state]["storage"]
+                            for i, (k, _, ttl) in enumerate(entries):
+                                if k == instance_key(target):
+                                    entries[i] = mock_instance(int(target, 16), "f" * 64, ttl)
+                with self.assertRaisesRegex(ValueError, reason):
+                    self.read()
+
     def test_each_callback_and_envelope_including_both_rejections(self):
         names = self.callbacks()
         with patch.dict(self.module, protocol=28, sdk_protocol=28), self.assertRaisesRegex(ValueError, "protocol"):
@@ -1004,7 +1150,7 @@ class PairedEvidence(unittest.TestCase):
         last = self.approved_trace(DEPOSIT, deposit_effects())
         root = observation(outcome=MERKLE_ROOT)
         root.update(before=deepcopy(last["soro"]["after"]), after=deepcopy(last["soro"]["after"]))
-        last.update(disposition="APPROVED_DIFFERENCE", decision=dict(
+        last.update(disposition="APPROVED_DIFFERENCE", control=dict(
             method="get_merkle_root",
             implementation=self.module["soro"], observation=root, costs=DIAGNOSTIC_COSTS[DEPOSIT].copy(),
             recording_nonce=SECOND_DEPOSIT_NONCE))
@@ -1022,7 +1168,7 @@ class PairedEvidence(unittest.TestCase):
 
     def test_deposit_requires_rollback_auth_storage_root_and_budget(self):
         row = self.deposit()
-        d = row["decision"]
+        d = row["control"]
         for obj, field, bad in [
             (d, "recording_nonce", None), (d["observation"], "outcome", encoded(VOID)),
             (row["soro"], "expected", encoded(VOID)), (row["soro"], "auth", []),
@@ -1037,7 +1183,7 @@ class PairedEvidence(unittest.TestCase):
             obj[field] = old
 
     def test_diagnostic_cannot_reference_the_scenario_snapshots(self):
-        diagnostic = self.deposit()["decision"]["observation"]
+        diagnostic = self.deposit()["control"]["observation"]
         with patch.dict(diagnostic, before=0), self.assertRaisesRegex(ValueError, "invalid State fields"):
             self.read()
         with patch.dict(diagnostic["before"], storage=[0]), self.assertRaisesRegex(ValueError, "expected tuple"):
@@ -1088,7 +1234,7 @@ class PairedEvidence(unittest.TestCase):
 
     def test_matching_replacement_nonce_does_not_identify_the_reviewed_deposit(self):
         second = self.deposit()
-        diagnostic = second["decision"]
+        diagnostic = second["control"]
         key = u32(6) + addr(6)[4:] + u32(21) + bytes(12)
         nonce = (encoded(key), encoded(VOID), 6_311_999)
         diagnostic["recording_nonce"] = nonce
@@ -1108,14 +1254,14 @@ class PairedEvidence(unittest.TestCase):
         self.module.update(case=self.case, suite="amm", revision=revision("amm", self.case),
                            sdk=APPROVALS[LIQUIDITY], soro=soro,
                            upstream=marker_hashes(self.root / "conformance", "aquarius")[self.case][0],
-                           full=[10, 20], core=[8, 9], linker=probe(self.rows[1]["costs"]))
+                           full=[10, 20], core=[8, 9], linker=probe(costs()))
         self.rows[0]["filter"] = self.case
         methods = ["__constructor", "init_admin", "set_pools_plane", "get_liquidity", "get_pools_plane"]
         self.rows[1:-1] = [dict(self.call(i, op), scenario=scenario) for i, op in enumerate(methods)]
         row = self.approved_trace(LIQUIDITY, liquidity_effects())
         raised = deepcopy(row["soro"])
         raised["inputs"]["limits"][0] *= 4
-        row.update(disposition="APPROVED_DIFFERENCE", decision=dict(
+        row.update(disposition="APPROVED_DIFFERENCE", control=dict(
             method="get_liquidity",
             implementation=self.module["sdk"], observation=raised,
             costs=DIAGNOSTIC_COSTS[LIQUIDITY].copy(), recording_nonce=None))
@@ -1133,10 +1279,10 @@ class PairedEvidence(unittest.TestCase):
         with patch.dict(self.module["linker"]["costs"], sdk=costs()["sdk"][:12] + [141, 0, 0, 0]):
             with self.assertRaisesRegex(ValueError, "linker sdk Costs.*wrong fees"):
                 self.read(suites=("amm",))
-        with patch.dict(row["decision"], costs=row["decision"]["costs"][:12] + [1, 0, 0, 0]):
+        with patch.dict(row["control"], costs=row["control"]["costs"][:12] + [1, 0, 0, 0]):
             with self.assertRaisesRegex(ValueError, "wrong diagnostic costs"):
                 self.read(suites=("amm",))
-        raised = row["decision"]["observation"]
+        raised = row["control"]["observation"]
         raised["inputs"]["limits"][0] = STOCK[0]
         with self.assertRaisesRegex(ValueError, "limits"):
             self.read(suites=("amm",))
@@ -1206,9 +1352,9 @@ class PairedEvidence(unittest.TestCase):
                 check_observation(call.soro, call.costs.soro)
             with self.subTest(call=call.ordinal, side="sdk"):
                 check_observation(call.sdk, call.costs.sdk)
-            if call.decision:
+            if call.control:
                 with self.subTest(call=call.ordinal, side="diagnostic"):
-                    check_observation(call.decision.observation, call.decision.costs)
+                    check_observation(call.control.observation, call.control.costs)
 
     def test_deposit_review_covers_setup_effects_ttls_and_all_meters(self):
         self.deposit()
@@ -1251,12 +1397,11 @@ class PairedEvidence(unittest.TestCase):
                 self.read()
 
     def test_deployment_auth_and_rejected_enforcing_call(self):
-        deploy = observation()
+        deploy = observation(deployment=True)
         self.rows[1].update(soro=deploy, sdk=deploy)
-        deploy["auth"] = deployment_auth(vec())
         deploy["inputs"]["auth_mode"] = "recording_root"
         self.read()
-        with patch.dict(deploy["inputs"], auth_mode="enforcing"), self.assertRaisesRegex(ValueError, "EnforcedAuth"):
+        with patch.dict(deploy["inputs"], auth_mode="enforcing"), self.assertRaisesRegex(ValueError, "invalid auth mode"):
             self.read()
 
         # The host converts a legacy create to V2 with empty constructor args.

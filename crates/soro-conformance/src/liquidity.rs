@@ -55,7 +55,7 @@ fn run(
         let [arg] = call_args.as_slice() else {
             panic!("expected one pool vector");
         };
-        let pools = test.eval(arg, false).unwrap();
+        let pools = test.eval(arg).unwrap();
         test.invoke(&id, Some(METHOD), &[pools], CallMode::Try)
             .unwrap();
         let expected = if exhausted {
@@ -131,7 +131,6 @@ pub(super) fn compare(
     sdk: &[u8],
     root: &Path,
     checks: &[Expr],
-    strict: bool,
 ) -> Comparison {
     assert_eq!(
         abi::sha256(original),
@@ -139,18 +138,12 @@ pub(super) fn compare(
     );
     assert_eq!(abi::sha256(sdk), pins::sha256("aquarius_calculator_sdk30"));
     verify_decision(
-        compare_one(soro, original, root, checks, strict),
-        compare_one(soro, sdk, root, checks, strict),
+        compare_one(soro, original, root, checks),
+        compare_one(soro, sdk, root, checks),
     )
 }
 
-fn compare_one(
-    soro: &Program,
-    sdk: &[u8],
-    root: &Path,
-    checks: &[Expr],
-    strict: bool,
-) -> Comparison {
+fn compare_one(soro: &Program, sdk: &[u8], root: &Path, checks: &[Expr]) -> Comparison {
     let a = run(&soro.wasm, root, &soro.schema, checks, LIMITS[0], false);
     let b = run(sdk, root, &soro.schema, checks, LIMITS[0], true);
     let names = |calls: &[Call]| calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
@@ -215,12 +208,11 @@ fn compare_one(
         },
     );
     approved.disposition = Disposition::ApprovedDifference;
-    approved.decision = Some(evidence::Decision::new(&raised[3]));
+    approved.control = Some(evidence::Control::new(&raised[3]));
     let (mut rows, mut regressions, mut gaps) =
-        compare_trace("aquarius_calculator", TEST, &a[..3], &b[..3], strict);
+        compare_trace("aquarius_calculator", TEST, &a[..3], &b[..3]);
     rows.push(approved);
-    let (reads, bad, missing) =
-        compare_trace_at("aquarius_calculator", TEST, &a[4..], &b[4..], strict, 4);
+    let (reads, bad, missing) = compare_trace_at("aquarius_calculator", TEST, &a[4..], &b[4..], 4);
     rows.extend(reads);
     regressions.extend(bad);
     gaps.extend(missing);

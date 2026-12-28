@@ -59,18 +59,19 @@ From the repository root, with the pinned tools available:
 
 ```sh
 export RUSTUP_TOOLCHAIN=1.95.0 CARGO_BUILD_JOBS=2
-PYTHONPATH=conformance python3 -c 'import amm; amm.build("soroswap")'
-SORO_STRICT_PARITY=1 SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE=target/soroswap.jsonl \
-  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored
-SORO_TRADE_EVIDENCE=target/soroswap-trades.jsonl \
-  cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored
-python3 conformance/generate_soroswap_limits.py target/soroswap.jsonl > target/soroswap-candidate.json
-cmp conformance/soroswap-limits.json target/soroswap-candidate.json
-python3 conformance/check_soroswap.py
+PYTHONPATH=conformance python3 -c 'import amm; amm.build("soroswap")' &&
+dir=$(mktemp -d target/soroswap.XXXXXXXX) &&
+SORO_METER_CASE=soroswap_ SORO_METER_EVIDENCE="$dir/soroswap.jsonl" \
+  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored &&
+SORO_TRADE_EVIDENCE="$dir/soroswap-trades.jsonl" \
+  cargo test --locked --release --test correctness amm::soroswap_round_trip -- --exact --ignored &&
+python3 conformance/generate_soroswap_limits.py "$dir/soroswap.jsonl" > "$dir/soroswap-candidate.json" &&
+cmp conformance/soroswap-limits.json "$dir/soroswap-candidate.json" &&
+python3 conformance/check_soroswap.py "$dir"
 ```
 
 The [standalone generator](generate_soroswap_limits.py) reads matched builds
 from `target/reference/matched` by default. It requires all three summaries
 and prints a candidate without updating the checker or its pin. The reviewed
 file SHA-256 is `95abb73521a87a5306f461286e0662591397cbfc4eab7c812d6e874da0a894bb`.
-The checker writes the per-operation vectors to `target/soroswap-costs.json`.
+The checker writes the per-operation vectors to `soroswap-costs.json` alongside the journals.

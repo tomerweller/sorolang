@@ -1,28 +1,69 @@
 //! Specification term and scenario value lowering for Certora rules.
-use super::{RuleBuilder, ValSort, arithmetic, is_int_sort, read_cache_key, val_sort};
+use super::{
+    RuleBuilder, ValSort, arithmetic,
+    builder::{ReadMode, ReadSlot},
+    is_int_sort, param_wasm_type, read_cache_key, val_sort,
+};
 use crate::{
     certora::{
         SMALL_I128_BOUND,
-        support::{contains_auth, term_support},
+        support::{WIDE_ABI, key_shape_support, term_support},
     },
     ir::Type,
     spec::{RuleValue, Term},
     syntax::{BinaryOp, UnaryOp},
 };
-use std::collections::BTreeSet;
+use soroban_env_common::Tag;
 use wasm_encoder::{BlockType, Instruction as I, ValType};
 
 impl RuleBuilder<'_> {
-    pub(super) fn capture_old_reads(&mut self, term: &Term) -> Option<()> {
+    fn read_slot(
+        &mut self,
+        name: &str,
+        keys: &[Term],
+        default: Option<&Term>,
+        pre: bool,
+    ) -> Option<ReadSlot> {
+        let st = self.contract.storage.get(name)?;
+        let sort = val_sort(&st.ty)?;
+        let key_locals = self.storage_indices(st, keys)?;
+        let fallback = match default {
+            Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
+            Some(_) => return None,
+            None => None,
+        };
+        let (has, val) = self.emit_read_storage(name, &key_locals, fallback, pre)?;
+        Some((val, default.is_none().then_some(has), sort))
+    }
+
+    fn observed_slot(
+        &mut self,
+        old: bool,
+        name: &str,
+        keys: &[Term],
+        default: Option<&Term>,
+    ) -> Option<ReadSlot> {
+        if self.reads.snapshot(old) {
+            self.snapshots
+                .get(&read_cache_key(name, keys, default))
+                .copied()
+        } else {
+            self.read_slot(name, keys, default, self.reads.assume_valid(old))
+        }
+    }
+
+    /// Capture `old` reads before a call, or all reads of an invariant at
+    /// one ledger boundary. Both branches contribute to the induction domain.
+    pub(super) fn capture_reads(&mut self, term: &Term) -> Option<()> {
         match term {
             Term::If(c, a, b) => {
-                self.capture_old_reads(c)?;
-                self.capture_old_reads(a)?;
-                self.capture_old_reads(b)
+                self.capture_reads(c)?;
+                self.capture_reads(a)?;
+                self.capture_reads(b)
             }
             Term::Present { old, name, keys } => {
                 for k in keys {
-                    self.capture_old_reads(k)?;
+                    self.capture_reads(k)?;
                 }
                 let key = read_cache_key(name, keys, None);
                 if *old && !self.old_presence.contains_key(&key) {
@@ -48,45 +89,29 @@ impl RuleBuilder<'_> {
                 Some(())
             }
             Term::Read {
-                old: true,
+                old,
                 name,
                 keys,
                 default,
                 ..
             } => {
-                for k in keys {
-                    self.capture_old_reads(k)?;
+                for k in keys.iter().chain(default.as_deref()) {
+                    self.capture_reads(k)?;
                 }
-                let ck = read_cache_key(name, keys, default.as_deref());
-                if self.old_reads.contains_key(&ck) {
-                    return Some(());
-                }
-                let st = self.contract.storage.get(name)?;
-                let sort = val_sort(&st.ty)?;
-                let key_locals = self.storage_indices(st, keys)?;
-                let def_val = match default.as_deref() {
-                    Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
-                    Some(_) => return None,
-                    None => None,
-                };
-                let (has, val) = self.emit_read_storage(name, &key_locals, def_val, true)?;
-                self.old_reads
-                    .insert(ck, (val, default.is_none().then_some(has), sort));
-                Some(())
-            }
-            Term::Read { keys, default, .. } => {
-                for k in keys {
-                    self.capture_old_reads(k)?;
-                }
-                if let Some(d) = default {
-                    self.capture_old_reads(d)?;
+                if self.reads.snapshot(*old) {
+                    let key = read_cache_key(name, keys, default.as_deref());
+                    if !self.snapshots.contains_key(&key) {
+                        let pre = self.reads.assume_valid(*old);
+                        let slot = self.read_slot(name, keys, default.as_deref(), pre)?;
+                        self.snapshots.insert(key, slot);
+                    }
                 }
                 Some(())
             }
-            Term::Authorized(who, _) | Term::Unary(_, who) => self.capture_old_reads(who),
+            Term::Authorized(who) | Term::Unary(_, who) => self.capture_reads(who),
             Term::Binary(_, a, b) => {
-                self.capture_old_reads(a)?;
-                self.capture_old_reads(b)
+                self.capture_reads(a)?;
+                self.capture_reads(b)
             }
             Term::Literal(_) | Term::Param(_) | Term::Result => Some(()),
         }
@@ -114,14 +139,14 @@ impl RuleBuilder<'_> {
                 return Some(());
             }
             Term::Read {
-                old: true,
+                old,
                 name,
                 keys,
                 default,
                 ..
-            } => {
+            } if *old || self.reads == ReadMode::InvariantPre => {
                 let key = read_cache_key(name, keys, default.as_deref());
-                let &(val, None, ValSort::I128) = self.old_reads.get(&key)? else {
+                let &(val, None, ValSort::I128) = self.snapshots.get(&key)? else {
                     return None;
                 };
                 val
@@ -132,6 +157,43 @@ impl RuleBuilder<'_> {
         *budget = budget.checked_sub(1)?;
         ops.extend([I::LocalGet(local), I::I64Const(8), I::I64ShrS]);
         Some(())
+    }
+
+    // Only the selected arm contributes expression checks. Invariant snapshots
+    // still cover every referenced slot before evaluating the condition.
+    fn conditional(&mut self, cond: &Term, yes: &Term, no: &Term) -> Option<ValSort> {
+        self.eval_term(cond)?;
+        self.emit(I::If(BlockType::Empty));
+        let sort = self.eval_term(yes)?;
+        if is_int_sort(sort) {
+            let words = self.pop_integer();
+            self.emit(I::Else);
+            self.eval_term(no)?;
+            for w in words.iter().rev() {
+                self.emit(I::LocalSet(*w));
+            }
+            self.emit(I::End);
+            self.load_integer(words);
+            Some(ValSort::I128)
+        } else {
+            let out = self.local(if sort == ValSort::Bool {
+                ValType::I32
+            } else {
+                ValType::I64
+            });
+            self.seq(&[I::LocalSet(out), I::Else]);
+            self.eval_term(no)?;
+            self.seq(&[I::LocalSet(out), I::End, I::LocalGet(out)]);
+            Some(sort)
+        }
+    }
+
+    fn binding(&self, term: &Term) -> Option<&(u32, Type)> {
+        match term {
+            Term::Param(name) => self.param_vals.get(name),
+            Term::Result => self.result_local.as_ref(),
+            _ => None,
+        }
     }
 
     /// Evaluate a `Term` into a decoded value on the WASM stack:
@@ -150,32 +212,12 @@ impl RuleBuilder<'_> {
                 }
                 Some(ValSort::Bool)
             }
-            Term::If(c, a, b) => {
-                // Select lazily: checks from an unselected arm must not fire.
-                self.eval_term(c)?;
-                self.emit(I::If(BlockType::Empty));
-                let sort = self.eval_term(a)?;
-                if is_int_sort(sort) {
-                    let words = self.pop_integer();
-                    self.emit(I::Else);
-                    self.eval_term(b)?;
-                    for w in words.iter().rev() {
-                        self.emit(I::LocalSet(*w));
-                    }
-                    self.emit(I::End);
-                    self.load_integer(words);
-                    Some(ValSort::I128)
-                } else {
-                    let out = self.local(if sort == ValSort::Bool {
-                        ValType::I32
-                    } else {
-                        ValType::I64
-                    });
-                    self.seq(&[I::LocalSet(out), I::Else]);
-                    self.eval_term(b)?;
-                    self.seq(&[I::LocalSet(out), I::End, I::LocalGet(out)]);
-                    Some(sort)
-                }
+            Term::If(c, a, b) => self.conditional(c, a, b),
+            Term::Binary(BinaryOp::And, a, b) => {
+                self.conditional(a, b, &Term::Literal("false".into()))
+            }
+            Term::Binary(BinaryOp::Or, a, b) => {
+                self.conditional(a, &Term::Literal("true".into()), b)
             }
             Term::Literal(lit) => match lit.as_str() {
                 "true" => {
@@ -192,17 +234,12 @@ impl RuleBuilder<'_> {
                     Some(ValSort::I128)
                 }
             },
-            Term::Param(name) => {
-                let (local, ty) = self.param_vals.get(name)?.clone();
-                let sort = val_sort(&ty)?;
+            Term::Param(_) | Term::Result => {
+                let (local, ty) = self.binding(term)?;
+                let sort = val_sort(ty)?;
                 // A scenario binding may hold an object returned by a prior call.
-                self.decode_val_local(local, sort, !self.call_results.contains(&local));
-                Some(sort)
-            }
-            Term::Result => {
-                let (local, ty) = self.result_local.clone()?;
-                let sort = val_sort(&ty)?;
-                self.decode_val_local(local, sort, false);
+                let known = matches!(term, Term::Param(_)) && !self.call_results.contains(local);
+                self.decode_val_local(*local, sort, known);
                 Some(sort)
             }
             Term::Read {
@@ -212,71 +249,32 @@ impl RuleBuilder<'_> {
                 default,
                 ..
             } => {
-                let st = self.contract.storage.get(name)?;
-                let sort = val_sort(&st.ty)?;
-                if *old {
-                    let ck = read_cache_key(name, keys, default.as_deref());
-                    let &(val, has_opt, _) = self.old_reads.get(&ck)?;
-                    if let Some(has) = has_opt {
-                        // Optional old read: if used in equality/auth, require presence.
-                        self.emit(I::LocalGet(has));
-                        self.record_check();
-                    }
-                    self.decode_val_local(val, sort, true);
-                    Some(sort)
-                } else {
-                    let key_locals = self.storage_indices(st, keys)?;
-                    let def_val = match default.as_deref() {
-                        Some(Term::Literal(lit)) => Some(Self::encode_literal_val(lit, sort)?),
-                        Some(_) => return None,
-                        None => None,
-                    };
-                    let (has, val) = self.emit_read_storage(name, &key_locals, def_val, false)?;
-                    if default.is_none() {
-                        self.emit(I::LocalGet(has));
-                        self.record_check();
-                    }
-                    if self.require_i128_closure && sort == ValSort::I128 {
-                        self.seq(&[
-                            I::LocalGet(val),
-                            I::I64Const(255),
-                            I::I64And,
-                            I::I64Const(11),
-                            I::I64Eq,
-                        ]);
-                        self.record_check();
-                        for (limit, cmp) in [
-                            (-SMALL_I128_BOUND, I::I64GeS),
-                            (SMALL_I128_BOUND, I::I64LeS),
-                        ] {
-                            self.seq(&[
-                                I::LocalGet(val),
-                                I::I64Const(8),
-                                I::I64ShrS,
-                                I::I64Const(limit),
-                                cmp,
-                            ]);
-                            self.record_check();
-                        }
-                    }
-                    self.decode_val_local(val, sort, false);
-                    Some(sort)
+                let pre = self.reads.assume_valid(*old);
+                let (val, presence, sort) =
+                    self.observed_slot(*old, name, keys, default.as_deref())?;
+                if let Some(has) = presence {
+                    self.emit(I::LocalGet(has));
+                    self.record_check();
                 }
+                let bounded = self.reads == ReadMode::InvariantPost && sort == ValSort::I128;
+                self.decode_val_local(val, sort, pre || bounded);
+                Some(sort)
             }
-            Term::Authorized(who, optional) => {
+            Term::Authorized(who) => {
                 let snapshot = match who.as_ref() {
                     Term::Read {
-                        old: true,
+                        old,
                         name,
                         keys,
                         default: None,
                         ..
-                    } if *optional => {
-                        let ck = read_cache_key(name, keys, None);
-                        let &(val, has, ValSort::Address) = self.old_reads.get(&ck)? else {
+                    } => {
+                        let (val, Some(has), ValSort::Address) =
+                            self.observed_slot(*old, name, keys, None)?
+                        else {
                             return None;
                         };
-                        Some((has?, val))
+                        Some((has, val))
                     }
                     Term::AddressField {
                         old: true,
@@ -291,16 +289,18 @@ impl RuleBuilder<'_> {
                     _ => None,
                 };
                 if let Some((has, val)) = snapshot {
+                    // is_auth on an absent address can trap and lose the
+                    // failing path. Join through a zero-initialized local:
+                    // Sunbeam 8.22 misreads an if result here.
                     let out = self.local(ValType::I32);
+                    self.emit(I::LocalGet(has));
+                    self.has_tag(val, Tag::AddressObject);
                     self.seq(&[
-                        I::LocalGet(has),
+                        I::I32And,
                         I::If(BlockType::Empty),
                         I::LocalGet(val),
                         I::Call(self.imp.is_auth_fn),
                         I::I32WrapI64,
-                        I::LocalSet(out),
-                        I::Else,
-                        I::I32Const(0),
                         I::LocalSet(out),
                         I::End,
                         I::LocalGet(out),
@@ -341,14 +341,6 @@ impl RuleBuilder<'_> {
                 let ls = self.eval_term(lhs)?;
                 let rs = self.eval_term(rhs)?;
                 match op {
-                    BinaryOp::And if ls == ValSort::Bool && rs == ValSort::Bool => {
-                        self.emit(I::I32And);
-                        Some(ValSort::Bool)
-                    }
-                    BinaryOp::Or if ls == ValSort::Bool && rs == ValSort::Bool => {
-                        self.emit(I::I32Or);
-                        Some(ValSort::Bool)
-                    }
                     _ if ls == ValSort::Bool && rs == ValSort::Bool => {
                         self.emit(match op {
                             BinaryOp::Eq => I::I32Eq,
@@ -396,49 +388,96 @@ impl RuleBuilder<'_> {
         }
     }
 
-    pub(super) fn prepare_value(&mut self, value: &RuleValue) -> Option<()> {
+    // Check each source obligation while collecting its pre-call snapshots.
+    pub(super) fn prepare_term(&mut self, t: &Term) -> Result<(), &'static str> {
+        term_support(self.contract, t)?;
+        self.capture_reads(t)
+            .ok_or("cannot snapshot pre-state storage")
+    }
+
+    pub(super) fn prepare_value(&mut self, value: &RuleValue) -> Result<(), &'static str> {
         let t = match value {
-            RuleValue::Word { .. } => return Some(()),
+            RuleValue::Word { .. } => return Ok(()),
             RuleValue::Expr(t) => t,
             RuleValue::If(t, a, b) => {
                 self.prepare_value(a)?;
                 self.prepare_value(b)?;
                 t
             }
-            RuleValue::Storage { keys, fallback, .. } => {
+            RuleValue::Storage {
+                name,
+                keys,
+                fallback,
+            } => {
+                let st = self
+                    .contract
+                    .storage
+                    .get(name)
+                    .ok_or("unknown storage field")?;
+                key_shape_support(st)?;
+                if fallback.is_some() && param_wasm_type(&st.ty).is_none() {
+                    return Err(if st.ty.is_integer() {
+                        WIDE_ABI
+                    } else {
+                        "storage value type not supported in Certora rule"
+                    });
+                }
                 for k in keys.iter().chain(fallback.as_deref()) {
                     self.prepare_value(k)?;
                 }
-                return Some(());
+                return Ok(());
             }
         };
-        if contains_auth(t) {
-            return None;
+        self.prepare_term(t)
+    }
+
+    // A previous call may have returned a wide integer. Raw forwarding is
+    // valid, but evaluating a predicate or arithmetic requires decoding it.
+    pub(super) fn scenario_term(&mut self, t: &Term) -> Result<(), &'static str> {
+        if self.eval_term(t).is_some() {
+            return Ok(());
         }
-        term_support(self.contract, t).ok()?;
-        self.capture_old_reads(t)
+        let wide = t.any(&|term| {
+            self.binding(term)
+                .is_some_and(|(_, ty)| ty.is_integer() && val_sort(ty).is_none())
+        });
+        Err(if wide {
+            WIDE_ABI
+        } else {
+            "unsupported rule expression"
+        })
     }
 
     // Produce a tagged Val. Checks stay inside the selected branch and must
     // succeed before the next release call can trap or constrain execution.
-    fn scenario_value(&mut self, value: &RuleValue, ty: &Type) -> Option<u32> {
+    fn scenario_value(&mut self, value: &RuleValue, ty: &Type) -> Result<u32, &'static str> {
+        if let RuleValue::Expr(t) = value
+            && let Some(&(local, _)) = self.binding(t)
+        {
+            return Ok(local);
+        }
         let out = self.local(ValType::I64);
         match value {
             RuleValue::Word { binding, high } => {
-                self.emit(I::LocalGet(self.param_vals.get(binding)?.0));
+                self.emit(I::LocalGet(
+                    self.param_vals
+                        .get(binding)
+                        .ok_or("unknown rule binding")?
+                        .0,
+                ));
                 if *high {
                     self.seq(&[I::I64Const(32), I::I64ShrU]);
                 }
                 self.seq(&[
                     I::I64Const(32),
                     I::I64Shl,
-                    I::I64Const(4),
+                    I::I64Const(Tag::U32Val as i64),
                     I::I64Or,
                     I::LocalSet(out),
                 ]);
             }
             RuleValue::If(cond, a, b) => {
-                self.eval_term(cond)?;
+                self.scenario_term(cond)?;
                 self.emit(I::If(BlockType::Empty));
                 let yes = self.scenario_value(a, ty)?;
                 self.seq(&[I::LocalGet(yes), I::LocalSet(out), I::Else]);
@@ -450,60 +489,58 @@ impl RuleBuilder<'_> {
                 keys,
                 fallback,
             } => {
-                let st = self.contract.storage.get(name)?;
+                let st = self
+                    .contract
+                    .storage
+                    .get(name)
+                    .ok_or("unknown storage field")?;
                 let indices = keys
                     .iter()
                     .zip(&st.indices)
                     .map(|(k, t)| self.scenario_value(k, t))
-                    .collect::<Option<Vec<_>>>()?;
+                    .collect::<Result<Vec<_>, _>>()?;
                 if let Some(default) = fallback {
-                    let pre = self.result_local.is_none();
-                    let (has, val) = self.emit_read_storage(name, &indices, None, pre)?;
+                    let pre = self.reads == ReadMode::PreState;
+                    let (has, val) = self
+                        .emit_read_storage(name, &indices, None, pre)
+                        .ok_or("cannot read storage value")?;
                     self.seq(&[I::LocalGet(has), I::If(BlockType::Empty)]);
                     if !pre {
-                        self.decode_val_local(val, val_sort(ty)?, false);
-                        if ty.is_integer() {
-                            self.integer_fits(ty)?;
-                            self.record_check();
-                        } else {
-                            self.emit(I::Drop);
-                        }
+                        self.valid_val(ty, val)
+                            .ok_or("cannot check stored value tag")?;
+                        self.record_check();
                     }
                     self.seq(&[I::LocalGet(val), I::LocalSet(out), I::Else]);
                     let d = self.scenario_value(default, ty)?;
                     self.seq(&[I::LocalGet(d), I::LocalSet(out), I::End]);
                 } else {
-                    let key = self.emit_storage_key(st, &indices)?;
-                    self.seq(&[
-                        I::LocalGet(key),
-                        I::I64Const(st.class as i64),
-                        I::Call(self.imp.has_data_fn),
-                        I::LocalSet(out),
-                    ]);
+                    let key = self
+                        .emit_storage_key(st, &indices)
+                        .ok_or("cannot encode storage key")?;
+                    self.has_data(st, key);
+                    self.emit(I::LocalSet(out));
                 }
             }
-            RuleValue::Expr(Term::Param(n)) => return Some(self.param_vals.get(n)?.0),
-            RuleValue::Expr(Term::Result) => return Some(self.result_local.as_ref()?.0),
             RuleValue::Expr(t) => {
-                self.eval_term(t)?;
+                self.scenario_term(t)?;
                 match ty {
                     Type::Bool => self.emit(I::I64ExtendI32U),
                     Type::Address => (),
                     _ => {
                         let (min, max, shift, tag) = match ty {
-                            Type::U32 => (0, u32::MAX as i64, 32, 4),
-                            Type::I32 => (i32::MIN as i64, i32::MAX as i64, 32, 5),
-                            Type::U64 => (0, (1 << 56) - 1, 8, 6),
-                            Type::I64 => (-(1 << 55), (1 << 55) - 1, 8, 7),
-                            Type::I128 => (-SMALL_I128_BOUND, SMALL_I128_BOUND, 8, 11),
-                            _ => return None,
+                            Type::U32 => (0, u32::MAX as i64, 32, Tag::U32Val),
+                            Type::I32 => (i32::MIN as i64, i32::MAX as i64, 32, Tag::I32Val),
+                            Type::U64 => (0, (1 << 56) - 1, 8, Tag::U64Small),
+                            Type::I64 => (-(1 << 55), (1 << 55) - 1, 8, Tag::I64Small),
+                            Type::I128 => (-SMALL_I128_BOUND, SMALL_I128_BOUND, 8, Tag::I128Small),
+                            _ => return Err(WIDE_ABI),
                         };
                         // Check the full mathematical value before packing its low bits.
                         let words = self.pop_integer();
                         for (limit, op) in [(min, BinaryOp::Ge), (max, BinaryOp::Le)] {
                             self.load_integer(words);
                             self.push_integer(limit < 0, limit.unsigned_abs().into());
-                            self.integer_binary(op)?;
+                            self.integer_binary(op).ok_or("unsupported range check")?;
                             self.record_check();
                         }
                         self.seq(&[
@@ -514,7 +551,7 @@ impl RuleBuilder<'_> {
                             I::I64Or,
                             I::I64Const(shift),
                             I::I64Shl,
-                            I::I64Const(tag),
+                            I::I64Const(tag as i64),
                             I::I64Or,
                         ]);
                     }
@@ -522,7 +559,7 @@ impl RuleBuilder<'_> {
                 self.emit(I::LocalSet(out));
             }
         }
-        Some(out)
+        Ok(out)
     }
 
     pub(super) fn checked_value(
@@ -530,18 +567,11 @@ impl RuleBuilder<'_> {
         value: &RuleValue,
         ty: &Type,
         witness: bool,
-    ) -> Option<u32> {
+    ) -> Result<u32, &'static str> {
         self.begin_checks();
         let val = self.scenario_value(value, ty)?;
-        if self.checks_dirty {
-            self.emit(I::LocalGet(self.checks_ok?));
-            if witness {
-                self.assume_i32();
-            } else {
-                self.assert_i32();
-            }
-        }
-        Some(val)
+        self.emit_checks(witness);
+        Ok(val)
     }
 }
 
@@ -559,91 +589,11 @@ pub(super) fn collect_reads(term: &Term, out: &mut Vec<(String, Vec<Term>)>) {
                 collect_reads(k, out);
             }
         }
-        Term::Authorized(inner, _) | Term::Unary(_, inner) => collect_reads(inner, out),
+        Term::Authorized(inner) | Term::Unary(_, inner) => collect_reads(inner, out),
         Term::Binary(_, a, b) => {
             collect_reads(a, out);
             collect_reads(b, out);
         }
         Term::Literal(_) | Term::Param(_) | Term::Result => {}
-    }
-}
-
-pub(super) fn rename_params(term: &Term, map: &BTreeSet<(String, String)>) -> Term {
-    match term {
-        Term::If(c, a, b) => Term::If(
-            Box::new(rename_params(c, map)),
-            Box::new(rename_params(a, map)),
-            Box::new(rename_params(b, map)),
-        ),
-        Term::Present { old, name, keys } => Term::Present {
-            old: *old,
-            name: name.clone(),
-            keys: keys.iter().map(|k| rename_params(k, map)).collect(),
-        },
-        Term::Param(name) => {
-            let new_name = map
-                .iter()
-                .find(|(old, _)| old == name)
-                .map_or(name.clone(), |(_, new)| new.clone());
-            Term::Param(new_name)
-        }
-        Term::Read {
-            old,
-            name,
-            getter,
-            keys,
-            default,
-        } => Term::Read {
-            old: *old,
-            name: name.clone(),
-            getter: getter.clone(),
-            keys: keys.iter().map(|k| rename_params(k, map)).collect(),
-            default: default.as_ref().map(|d| Box::new(rename_params(d, map))),
-        },
-        Term::Authorized(who, opt) => Term::Authorized(Box::new(rename_params(who, map)), *opt),
-        Term::Unary(op, x) => Term::Unary(*op, Box::new(rename_params(x, map))),
-        Term::Binary(op, x, y) => Term::Binary(
-            *op,
-            Box::new(rename_params(x, map)),
-            Box::new(rename_params(y, map)),
-        ),
-        other => other.clone(),
-    }
-}
-
-pub(super) fn mark_old(term: &Term) -> Term {
-    match term {
-        Term::If(c, a, b) => Term::If(
-            Box::new(mark_old(c)),
-            Box::new(mark_old(a)),
-            Box::new(mark_old(b)),
-        ),
-        Term::Present { name, keys, .. } => Term::Present {
-            old: true,
-            name: name.clone(),
-            keys: keys.iter().map(mark_old).collect(),
-        },
-        Term::AddressField { storage, field, .. } => Term::AddressField {
-            old: true,
-            storage: storage.clone(),
-            field: field.clone(),
-        },
-        Term::Read {
-            name,
-            getter,
-            keys,
-            default,
-            ..
-        } => Term::Read {
-            old: true,
-            name: name.clone(),
-            getter: getter.clone(),
-            keys: keys.iter().map(mark_old).collect(),
-            default: default.as_ref().map(|d| Box::new(mark_old(d))),
-        },
-        Term::Authorized(who, opt) => Term::Authorized(Box::new(mark_old(who)), *opt),
-        Term::Unary(op, x) => Term::Unary(*op, Box::new(mark_old(x))),
-        Term::Binary(op, x, y) => Term::Binary(*op, Box::new(mark_old(x)), Box::new(mark_old(y))),
-        other => other.clone(),
     }
 }

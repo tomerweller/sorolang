@@ -1,13 +1,10 @@
-//! Strict upgrade tests must change implementations on *both* hosts. Only
+//! Upgrade tests must change implementations on *both* hosts. Only
 //! executable hashes in typed upgrade positions are paired; arbitrary bytes,
 //! including storage, event data and return values, remain exact comparisons.
 use super::*;
 
 pub(super) struct Upgrade {
-    role: &'static str,
-    dependency: Program,
-    sdk: Vec<u8>,
-    upstream: Vec<u8>,
+    dependency: Implementations,
     initial_path: Option<&'static str>,
     target_path: &'static str,
 }
@@ -30,77 +27,87 @@ impl Upgrade {
             ),
             _ => return None,
         };
-        let sdk = std::fs::read(repo_path(format!(
-            "target/reference/matched/{role}/reference.wasm"
-        )))
-        .unwrap_or_else(|e| panic!("{role}: {e}"));
-        let src = std::fs::read_to_string(root.join(initial_path.unwrap_or(target_path))).unwrap();
-        let contract = syntax::parse(&src, root).unwrap();
-        let dependency = compile_contract(contract).unwrap();
-        assert_eq!(wasm_protocol(&dependency.wasm), Ok(30));
-        let upstream = upstream_wasm(role, "reference", &sdk);
-        if let Err(e) = abi::check_references(role, &dependency, &upstream, &sdk, root, "reference")
-        {
-            gaps.push(format!("{role}: {e}"));
-        }
+        let path = root.join(initial_path.unwrap_or(target_path));
         Some(Self {
-            upstream,
-            role,
-            dependency,
-            sdk,
+            dependency: Implementations::load(role, &path, gaps),
             initial_path,
             target_path,
         })
     }
 
     pub fn companion(&self) -> evidence::Companion {
-        evidence::Companion::new(self.role, &self.dependency, &self.sdk)
+        self.dependency.companion()
     }
 
-    pub fn run(
+    pub fn compare(
         &self,
-        case: &str,
         root: &Path,
+        name: &str,
         checks: &[Expr],
-        soro: &Program,
-        rust: &[u8],
-        upstream: &[u8],
-    ) -> Result<(Vec<Call>, Vec<Call>)> {
-        let order = |primary, dependency| {
-            if self.initial_path.is_some() {
-                (dependency, primary)
-            } else {
-                (primary, dependency)
-            }
+        primary: &Implementations,
+    ) -> Result<Comparison> {
+        let case = &primary.case;
+        let (start, end) = if self.initial_path.is_some() {
+            (&self.dependency, primary)
+        } else {
+            (primary, &self.dependency)
         };
-        let (start, end) = order(soro.wasm.as_slice(), self.dependency.wasm.as_slice());
-        let (sdk_start, sdk_end) = order(rust, self.sdk.as_slice());
-        let run = |first: &[u8], last: &[u8]| {
-            let mut t = Test::new(first, &soro.schema, root)?;
+        let destination = end.hash(Side::Soro);
+        assert_ne!(destination, end.hash(Side::Sdk));
+        let run = |side, target| -> Result<Vec<Call>> {
+            let mut t = Test::new(start.bytes(side), &primary.soro.schema, root)?;
             t.paired_meter = true;
             t.paired_deployment = self.initial_path;
-            t.paired_upgrade = Some((self.target_path, last));
+            t.paired_upgrade = Some((self.target_path, end.bytes(target)));
             for check in checks {
                 t.step(check)?;
             }
             t.verify_mocks()?;
-            Ok::<_, String>(t.calls)
+            check_chain(
+                &mut t.calls,
+                start.hash(side).clone(),
+                end.hash(target),
+                destination,
+            )?;
+            Ok(t.calls)
         };
-        let mut a = run(start, end).map_err(|e| format!("Soro {case}: {e}"))?;
-        let mut b = run(sdk_start, sdk_end).map_err(|e| format!("SDK {case}: {e}"))?;
-        let digest = |w: &[u8]| Hash(Sha256::digest(w).into());
-        let destination = digest(end);
-        let sdk_destination = digest(sdk_end);
-        assert_ne!(destination, sdk_destination);
-        check_chain(&mut a, digest(start), &destination, &destination)?;
-        check_chain(&mut b, digest(sdk_start), &sdk_destination, &destination)?;
-        if upstream != rust || self.sdk != self.upstream {
-            let (first, last) = order(upstream, self.upstream.as_slice());
-            let mut original = run(first, last)?;
-            check_chain(&mut original, digest(first), &digest(last), &destination)?;
-            check_rebuild(case, "upgrade", &original, &b);
+        use Side::{Sdk, Soro, Upstream};
+        let a = run(Soro, Soro)?;
+        let b = run(Sdk, Sdk)?;
+        if start.sdk != start.upstream || end.sdk != end.upstream {
+            check_rebuild(case, "upgrade", &run(Upstream, Upstream)?, &b);
         }
-        Ok((a, b))
+        let (mut rows, mut regressions, gaps) = compare_trace(case, name, &a, &b);
+
+        // Isolate the cost of the old implementation by also giving both
+        // hosts the very same destination bytes. After installation the two
+        // hosts run identical code, so only the first upgrade is a new pair.
+        let fixed = run(Sdk, Soro)?;
+        if start.sdk != start.upstream {
+            check_rebuild(case, "fixed target", &run(Upstream, Soro)?, &fixed);
+        }
+        check_rebuild(case, "fixed target", &a, &fixed);
+        let i = a.iter().position(|call| call.upgrade.is_some()).unwrap();
+        for row in rows.iter_mut().take_while(|row| row.ordinal <= i) {
+            let call = &fixed[row.ordinal];
+            assert_eq!(call.implementation, b[row.ordinal].implementation);
+            let control = evidence::Control::new(call);
+            assert_eq!(control.observation, row.soro);
+            if row.ordinal < i {
+                assert_eq!(control.costs, row.costs.sdk);
+                continue;
+            }
+            let costs = Costs {
+                soro: row.costs.soro,
+                sdk: control.costs,
+            };
+            if costs.higher() {
+                row.disposition = Disposition::Mismatch;
+                regressions.push(format!("{case} {name} #{i} fixed target {costs:?}"));
+            }
+            row.control = Some(control);
+        }
+        Ok((rows, regressions, gaps))
     }
 }
 

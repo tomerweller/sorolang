@@ -7,7 +7,7 @@ use crate::{
     syntax::*,
 };
 use soroban_env_common::{meta, xdr::*};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use wasm_encoder::{Instruction as I, ValType::I64, *};
 
 mod builtins;
@@ -31,9 +31,7 @@ enum Op {
     LocalCall(u32),
     Host(&'static str),
     /// Raise Object/ArithDomain using an import chosen for the whole module.
-    ArithDomain {
-        unsigned: bool,
-    },
+    ArithDomain,
     Convert(Conversion),
     /// The address an aggregate argument is stored to, below its value.
     Place(Conversion, usize),
@@ -64,6 +62,15 @@ enum Conversion {
 
 const WASM_PAGE_BYTES: usize = 64 * 1024;
 
+fn word_at(offset: usize) -> MemArg {
+    MemArg {
+        offset: offset as u64,
+        align: 3,
+        target: MemArgTarget::Memory(0),
+        ordering: None,
+    }
+}
+
 /// Static linear memory: a scratch buffer at address zero, then longer-lived
 /// buffers, then literals. Low scratch addresses keep pointer constants
 /// short, and only literals occupy the module.
@@ -73,35 +80,38 @@ struct Memory {
     buffers: usize,
     /// Start of the literals for this pass.
     literals: usize,
-    /// A host call needs a valid address even without static contents.
-    required: bool,
 }
 
-#[derive(Clone, Default)]
-struct OperationCounts {
-    wide: BTreeMap<(Arithmetic, bool), usize>,
-    products: usize,
-    buffered: bool,
-    hot: bool,
+#[derive(Default)]
+struct Literals {
+    data: Vec<u8>,
+    binaries: Vec<(crate::ir::Op, std::ops::Range<usize>)>,
+}
+
+#[derive(Default)]
+struct Operations {
+    signed: Vec<Arithmetic>,
+    unsigned: Vec<Arithmetic>,
+    signed_in_loop: bool,
     narrow_unsigned: bool,
-    // A specialized helper sees only the operations it implements.
-    helper_signed: Option<bool>,
 }
 
-impl OperationCounts {
-    fn uses(&self, op: Arithmetic) -> bool {
-        self.wide
-            .contains_key(&(op, self.helper_signed.unwrap_or(true)))
-    }
-
-    fn helper(&self, signed: bool, ops: &[Arithmetic]) -> Self {
-        let mut only = self.clone();
-        only.helper_signed = Some(signed);
-        only.wide
-            .retain(|(op, sign), _| *sign == signed && ops.contains(op));
-        only
+impl Arithmetic {
+    fn wasm(self, signed: bool) -> I<'static> {
+        match (self, signed) {
+            (Self::Add, _) => I::I64Add,
+            (Self::Sub, _) => I::I64Sub,
+            (Self::Mul, _) => I::I64Mul,
+            (Self::Div, true) => I::I64DivS,
+            (Self::Div, false) => I::I64DivU,
+            (Self::Rem, true) => I::I64RemS,
+            (Self::Rem, false) => I::I64RemU,
+        }
     }
 }
+
+/// Fields initialized on every path to this point. None means no path continues.
+type Fields = Option<BTreeSet<u32>>;
 
 struct Lower<'a> {
     contract: &'a Contract,
@@ -111,18 +121,18 @@ struct Lower<'a> {
     locals: BTreeMap<LocalId, u32>,
     slots: u32,
     ops: Vec<Op>,
-    literals: &'a mut Vec<u8>,
+    literals: &'a mut Literals,
     memory: &'a mut Memory,
     records: &'a BTreeMap<String, usize>,
     record_defs: &'a [(&'a String, &'a Vec<(String, Type)>)],
-    arithmetic: &'a OperationCounts,
+    arithmetic: &'a Operations,
     /// Reachable from a loop body: prefer speed to size.
     hot: bool,
     choices: Choices,
-    // A record projection is immutable. Cache the already validated value
-    // only where its first evaluation dominates subsequent reads.
-    fields: BTreeMap<(u32, String), (u32, usize)>,
-    depth: usize,
+    // Give each immutable projection a stable slot, including across arms of
+    // an if. A slot can be read only after initialization on every live path.
+    fields: BTreeMap<(u32, String), u32>,
+    initialized: Vec<Fields>,
 }
 
 impl Lower<'_> {
@@ -176,16 +186,69 @@ impl Lower<'_> {
     }
     fn push(&mut self, i: I<'static>) {
         match i {
-            I::If(_) | I::Loop(_) | I::Block(_) => self.depth += 1,
-            I::Else | I::End => {
-                self.fields.retain(|_, (_, depth)| *depth < self.depth);
-                if matches!(i, I::End) {
-                    self.depth = self.depth.saturating_sub(1);
-                }
+            I::If(_) | I::Loop(_) | I::Block(_) => self.initialized.push(Some(BTreeSet::new())),
+            I::Else => *self.fields_here() = Some(BTreeSet::new()),
+            I::Return | I::Unreachable => *self.fields_here() = None,
+            I::End => {
+                self.initialized.pop();
             }
             _ => {}
         }
         self.ops.push(Op::Wasm(i))
+    }
+    fn fields_here(&mut self) -> &mut Fields {
+        self.initialized.last_mut().unwrap()
+    }
+    // An explicit unpack makes a missing optional field readable as void.
+    // Preserve that guarantee only where all continuing arms provide it.
+    fn join_arm(&mut self, common: &mut Fields) {
+        if let Some(fields) = self.fields_here().take() {
+            if let Some(known) = common {
+                known.retain(|slot| fields.contains(slot));
+            } else {
+                *common = Some(fields);
+            }
+        }
+    }
+    fn resume(&mut self, common: Fields, result: &Type) {
+        match (self.fields_here(), common) {
+            // Only void arms can perform an unpack. Saving ordinary projections
+            // across a value expression adds a local.tee on paths that may
+            // never use it, including hot checkpoint updates.
+            (Some(known), Some(fields)) if *result == Type::Void => known.extend(fields),
+            (Some(_), Some(_)) => (),
+            (scope, _) => *scope = None,
+        }
+    }
+    fn branch(
+        &mut self,
+        condition: &Expr,
+        result: Option<&Type>,
+        has_else: bool,
+        mut arm: impl FnMut(&mut Self, bool) -> Result<()>,
+    ) -> Result<()> {
+        use crate::ir::Kind;
+        self.expr(condition)?;
+        let ty = result.map_or(BlockType::Empty, |_| BlockType::Result(I64));
+        self.seq([I::I32WrapI64, I::If(ty)]);
+        let mut common = None;
+        arm(self, true)?;
+        if condition.kind != Kind::Literal(Literal::Bool(false)) {
+            self.join_arm(&mut common);
+        }
+        if has_else {
+            self.push(I::Else);
+            arm(self, false)?;
+            if condition.kind != Kind::Literal(Literal::Bool(true)) {
+                self.join_arm(&mut common);
+            }
+        } else if condition.kind != Kind::Literal(Literal::Bool(true)) {
+            // The implicit else continues without initializing any fields.
+            common = Some(BTreeSet::new());
+        }
+        self.push(I::End);
+        self.resume(common, result.unwrap_or(&Type::Void));
+        Ok(())
     }
     fn seq<const N: usize>(&mut self, is: [I<'static>; N]) {
         for i in is {
@@ -382,13 +445,7 @@ impl Lower<'_> {
                 }
                 let result = self.slot();
                 self.seq([
-                    match op {
-                        Arithmetic::Add => I::I64Add,
-                        Arithmetic::Sub => I::I64Sub,
-                        Arithmetic::Mul => I::I64Mul,
-                        Arithmetic::Div => I::I64DivS,
-                        Arithmetic::Rem => I::I64RemS,
-                    },
+                    op.wasm(true),
                     I::LocalTee(result),
                     I::I32WrapI64,
                     I::I64ExtendI32S,
@@ -483,38 +540,37 @@ impl Lower<'_> {
 
     /// A checked 128-bit operation. In code that a loop can reach, try the
     /// immediate case before paying for a call.
-    fn wide_op(&mut self, e: &Expr, operation: Arithmetic, signed: bool) -> Result<()> {
-        let op = operation as u8;
+    fn wide_op(&mut self, e: &Expr, op: Arithmetic, signed: bool) -> Result<()> {
         for arg in &e.args {
             self.expr(arg)?;
         }
-        // One helper per operation is faster but larger than a shared one.
-        // Without wide arithmetic in a loop, only share.
-        let shared = signed && !self.arithmetic.hot;
-        // Quotient and remainder come from the same long division.
-        let both = [Arithmetic::Div, Arithmetic::Rem]
-            .iter()
-            .all(|&op| self.arithmetic.wide.contains_key(&(op, signed)));
-        let call = |lower: &mut Self| {
-            if shared {
-                lower.push(I::I64Const(op.into()));
-                lower.ops.push(Op::Convert(Conversion::NativeSigned));
-            } else if both && matches!(op, b'/' | b'%') {
-                lower.push(I::I64Const(op.into()));
-                lower.ops.push(Op::Convert(Conversion::Divide(signed)));
-            } else {
-                lower
-                    .ops
-                    .push(Op::Convert(Conversion::Native(operation, signed)));
-            }
+        // Outside loops share the signed limb code. Even in loops, quotient
+        // and remainder come from the same long division.
+        let ops = if signed {
+            &self.arithmetic.signed
+        } else {
+            &self.arithmetic.unsigned
         };
-        if !self.hot {
-            call(self);
-            return Ok(());
-        }
+        let helper = if signed && !self.arithmetic.signed_in_loop && ops.len() > 1 {
+            Conversion::NativeSigned
+        } else if matches!(op, Arithmetic::Div | Arithmetic::Rem)
+            && ops.contains(&Arithmetic::Div)
+            && ops.contains(&Arithmetic::Rem)
+        {
+            Conversion::Divide(signed)
+        } else {
+            Conversion::Native(op, signed)
+        };
+        let call = |lower: &mut Self| {
+            if !matches!(helper, Conversion::Native(..)) {
+                lower.push(I::I64Const(op as i64));
+            }
+            lower.ops.push(Op::Convert(helper));
+        };
         // A small constant needs only one operand tested. Skip a product's
         // zero and a zero divisor, which must fail as before.
-        if let Some(Op::Wasm(I::I64Const(v))) = self.ops.last()
+        if self.hot
+            && let Some(Op::Wasm(I::I64Const(v))) = self.ops.last()
             && v & 255 == if signed { 11 } else { 10 }
             && *v >> 8 > 0
         {
@@ -548,7 +604,11 @@ impl Lower<'_> {
         ]);
     }
     fn block(&mut self, body: &[Stmt], nested: bool) -> Result<()> {
+        use crate::ir::Kind;
         use StmtKind::*;
+        // A read can leave its key for the immediately following renewal.
+        // Still lower both statements so a failing TTL ends the branch.
+        let mut renewal_key = None;
         let mut body = body.iter().peekable();
         while let Some(s) = body.next() {
             match &s.kind {
@@ -557,17 +617,19 @@ impl Lower<'_> {
                     then_body,
                     else_body,
                 } => {
-                    self.expr(condition)?;
-                    self.seq([I::I32WrapI64, I::If(BlockType::Empty)]);
-                    let locals = self.locals.clone();
-                    self.block(then_body, true)?;
-                    if let Some(otherwise) = else_body {
-                        self.locals.clone_from(&locals);
-                        self.push(I::Else);
-                        self.block(otherwise, true)?;
-                    }
-                    self.locals = locals;
-                    self.push(I::End);
+                    self.branch(condition, None, else_body.is_some(), |this, yes| {
+                        let locals = this.locals.clone();
+                        this.block(
+                            if yes {
+                                then_body
+                            } else {
+                                else_body.as_ref().unwrap()
+                            },
+                            true,
+                        )?;
+                        this.locals = locals;
+                        Ok(())
+                    })?;
                 }
                 Do(value) | Discard(value) => {
                     self.expr(value)?;
@@ -578,6 +640,9 @@ impl Lower<'_> {
                     self.seq([I::I64Eqz, I::If(BlockType::Empty)]);
                     self.fail(error)?;
                     self.push(I::End);
+                    if condition.kind == Kind::Literal(Literal::Bool(false)) {
+                        *self.fields_here() = None;
+                    }
                 }
                 Emit { args, .. } => {
                     let (payload, topics) = args.split_last().unwrap();
@@ -592,9 +657,12 @@ impl Lower<'_> {
                     self.host("del_contract_data");
                     self.push(I::Drop);
                 }
-                Extend { target, keys, ttl } => {
-                    self.extend(target.as_ref().map(|t| t.slot.as_ref()), keys, ttl, None)?
-                }
+                Extend { target, keys, ttl } => self.extend(
+                    target.as_ref().map(|t| t.slot.as_ref()),
+                    keys,
+                    ttl,
+                    renewal_key.take(),
+                )?,
                 Auth { principal, scope } => {
                     self.expr(principal)?;
                     if let Some(args) = scope {
@@ -618,40 +686,34 @@ impl Lower<'_> {
                     self.push(I::Drop);
                 }
                 Let { value, .. } => {
-                    let renewal = match body.peek().map(|next| &next.kind) {
-                        Some(Extend {
-                            target: Some(slot),
-                            keys,
-                            ttl,
-                        }) if self.extends_read(value, slot, keys) => {
-                            Some((slot, keys, ttl, self.read_data(value, true)?))
-                        }
-                        _ => {
-                            self.expr(value)?;
-                            None
-                        }
-                    };
+                    if let Some(Extend {
+                        target: Some(slot),
+                        keys,
+                        ..
+                    }) = body.peek().map(|next| &next.kind)
+                        && self.extends_read(value, slot, keys)
+                    {
+                        renewal_key = Some(self.read_data(value, true)?);
+                    } else {
+                        self.expr(value)?;
+                    }
                     let i = self.slot();
                     self.locals.insert(LocalId(self.locals.len()), i);
                     self.push(I::LocalSet(i));
                     self.cache_read(value, i);
-                    if let Some((slot, keys, ttl, key)) = renewal {
-                        self.extend(Some(&slot.slot), keys, ttl, Some(key))?;
-                        body.next();
-                    }
                 }
                 Return(value) => {
                     self.expr(value)?;
                     if nested {
                         self.push(I::Return);
                     }
+                    return Ok(());
                 }
             }
         }
         Ok(())
     }
-    fn lower(mut self, f: &Func) -> Result<(u32, Vec<Op>)> {
-        self.slots = f.params.len() as u32;
+    fn function(&mut self, f: &Func) -> Result<()> {
         for (idx, (_, t)) in f.params.iter().enumerate() {
             let i = idx as u32;
             self.locals.insert(LocalId(idx), i);
@@ -678,15 +740,23 @@ impl Lower<'_> {
                 self.push(I::I64Const(2));
             }
         }
+        Ok(())
+    }
+
+    fn finish(mut self, arity: u32) -> optimize::Body {
         self.push(I::End);
-        let ops = join_results(self.ops, &mut self.slots);
-        Ok((self.slots - f.params.len() as u32, ops))
+        optimize::Body {
+            arity,
+            ops: join_results(self.ops, &mut self.slots),
+            slots: self.slots,
+            cold: !self.hot,
+        }
     }
 }
 
 /// Functions that a loop can execute, directly or through calls. A shared
 /// helper costs 67 fuel per use, which only pays outside them.
-fn hot_functions(c: &Contract) -> std::collections::BTreeSet<FuncId> {
+fn hot_functions(c: &Contract) -> BTreeSet<FuncId> {
     fn visit(e: &Expr, looped: &mut Vec<FuncId>, called: &mut Vec<FuncId>) {
         match e.kind {
             crate::ir::Kind::Callback(id) => looped.push(id),
@@ -697,7 +767,7 @@ fn hot_functions(c: &Contract) -> std::collections::BTreeSet<FuncId> {
             visit(a, looped, called);
         }
     }
-    let mut hot = std::collections::BTreeSet::new();
+    let mut hot = BTreeSet::new();
     let mut calls = vec![];
     let mut pending = vec![];
     for f in &c.functions {
@@ -719,7 +789,7 @@ fn hot_functions(c: &Contract) -> std::collections::BTreeSet<FuncId> {
 /// the methods they guard. Each keeps a function of its own, first in the
 /// module and in this order.
 pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
-    let mut ids = std::collections::BTreeSet::new();
+    let mut ids = BTreeSet::new();
     for guard in c
         .boundaries
         .values()
@@ -731,16 +801,6 @@ pub(crate) fn pinned(c: &Contract) -> Vec<usize> {
     ids.into_iter()
         .filter(|&i| !c.functions[i].public)
         .collect()
-}
-
-/// Whether a loop can reach signed 128-bit arithmetic.
-fn hot_arithmetic(c: &Contract, hot: &std::collections::BTreeSet<FuncId>) -> bool {
-    fn wide(e: &Expr) -> bool {
-        (matches!(e.kind, crate::ir::Kind::Checked(_)) && e.ty == Type::I128)
-            || e.args.iter().any(wide)
-    }
-    let looped = hot.iter().map(|id| &c.functions[id.0]);
-    looped.flat_map(Func::expressions).any(wide)
 }
 
 /// Materialize structured if results in fresh locals before the join. This is
@@ -820,7 +880,7 @@ fn join_results(ops: Vec<Op>, slots: &mut u32) -> Vec<Op> {
 /// keep the one the host charges less to instantiate.
 pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     let declared = &ir.contract;
-    let plan = plan(declared)?;
+    let (plan, inferred) = plan(declared)?;
     let mut choices = Choices {
         narrow: false,
         bulk_records: plan.record_params && !declared.local_records.is_empty(),
@@ -828,14 +888,12 @@ pub fn emit(ir: &crate::ir::Typed) -> Result<Vec<u8>> {
     };
     let (mut best, mut cost) = settle(declared, &plan, choices, u64::MAX)?.unwrap();
     let mut contract = declared;
-    let mut inferred = declared.clone();
-    inferred.local_records = crate::ir::infer_local(declared);
-    if inferred.local_records != declared.local_records {
-        // Reading and building local records is far cheaper too, so only
-        // reject them when they bring in memory or imports.
-        if let Some((module, other)) = settle(&inferred, &plan, choices, cost)? {
-            (best, cost, contract) = (module, other, &inferred);
-        }
+    // Reading and building local records is far cheaper too, so only
+    // reject them when they bring in memory or imports.
+    if let Some(trial) = &inferred
+        && let Some((module, other)) = settle(trial, &plan, choices, cost)?
+    {
+        (best, cost, contract) = (module, other, trial);
     }
     if plan.record_params {
         choices.bulk_records ^= true;
@@ -935,16 +993,17 @@ enum Emitted {
 /// Shared by all memory layouts and local-record choices for a contract.
 struct Plan {
     specs: Vec<u8>,
-    arithmetic: OperationCounts,
-    hot: std::collections::BTreeSet<FuncId>,
+    arithmetic: Operations,
+    hot: BTreeSet<FuncId>,
     record_params: bool,
     records: BTreeMap<String, usize>,
 }
 
-fn plan(c: &Contract) -> Result<Plan> {
-    fn count_ops<'a>(
+fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
+    fn collect<'a>(
         e: &'a Expr,
-        counts: &mut OperationCounts,
+        hot: bool,
+        ops: &mut Operations,
         constructors: &mut BTreeMap<&'a str, usize>,
         records: &mut BTreeMap<String, usize>,
     ) {
@@ -953,12 +1012,18 @@ fn plan(c: &Contract) -> Result<Plan> {
             Kind::Construct if let Type::Named(name) = &e.ty => {
                 *constructors.entry(name).or_default() += 1;
             }
-            Kind::Builtin(crate::ir::Op::BufferedRange) => counts.buffered = true,
-            Kind::Builtin(crate::ir::Op::NarrowU128) => counts.narrow_unsigned = true,
+            Kind::Builtin(crate::ir::Op::NarrowU128) => ops.narrow_unsigned = true,
             Kind::Checked(op) if matches!(e.ty, Type::I128 | Type::U128) => {
-                *counts.wide.entry((op, e.ty.is_signed())).or_default() += 1;
+                let wide = if e.ty.is_signed() {
+                    ops.signed_in_loop |= hot;
+                    &mut ops.signed
+                } else {
+                    &mut ops.unsigned
+                };
+                if !wide.contains(&op) {
+                    wide.push(op);
+                }
             }
-            Kind::Builtin(crate::ir::Op::MulDiv | crate::ir::Op::MulRem) => counts.products += 1,
             Kind::Builtin(crate::ir::Op::Fold)
                 if e.args[0].ty == Type::Bytes
                     && let Type::Named(name) = &e.ty =>
@@ -968,38 +1033,68 @@ fn plan(c: &Contract) -> Result<Plan> {
             _ => {}
         }
         for arg in &e.args {
-            count_ops(arg, counts, constructors, records);
+            collect(arg, hot, ops, constructors, records);
         }
     }
-    let mut arithmetic = OperationCounts::default();
+    let mut arithmetic = Operations::default();
     let mut constructors = BTreeMap::new();
     let mut records = BTreeMap::new();
     let mut specs = spec::definitions(c)?;
     let mut record_params = false;
-    for f in &c.functions {
+    let hot = hot_functions(c);
+    for (index, f) in c.functions.iter().enumerate() {
         if f.public {
             specs.extend(spec::function(c, f)?);
             record_params |= f.params.iter().any(|(_, t)| c.record(t).is_some());
         }
+        let looped = hot.contains(&FuncId(index));
         for expr in f.expressions() {
-            count_ops(expr, &mut arithmetic, &mut constructors, &mut records);
+            collect(
+                expr,
+                looped,
+                &mut arithmetic,
+                &mut constructors,
+                &mut records,
+            );
         }
     }
-    let hot = hot_functions(c);
-    arithmetic.hot = hot_arithmetic(c, &hot);
     records.retain(|name, _| {
         c.records
             .get(name)
             .is_some_and(|fields| (4..=32).contains(&fields.len()))
             && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
     });
-    Ok(Plan {
+    let plan = Plan {
         specs,
         arithmetic,
         hot,
         record_params,
         records,
-    })
+    };
+    let inferred = crate::ir::infer_local(c, |name| constructors.contains_key(name));
+    Ok((plan, inferred))
+}
+
+#[test]
+fn local_record_alternative_requires_a_constructed_local() {
+    let inferred = |method: &str| {
+        let src = format!(
+            "contract C {{
+            struct Inner {{ n: u32 }}
+            struct Outer {{ inner: Inner }}
+            struct Unused {{ x: u32 }}
+            {method}
+        }}"
+        );
+        let source = crate::syntax::parse(&src, std::path::Path::new(".")).unwrap();
+        let ir = crate::ir::check(source).unwrap();
+        plan(&ir.contract).unwrap().1
+    };
+    assert!(inferred("pub fn noop() {}").is_none());
+    assert!(inferred("pub fn wire() -> Inner { return Inner(n: 3) }").is_none());
+    let trial = inferred("pub fn number() -> u32 { return Inner(n: 3).n }").unwrap();
+    assert!(trial.local_records.contains("Inner"));
+    assert!(trial.local_records.contains("Outer"));
 }
 
 /// Emit with the memory layout found by an earlier pass.
@@ -1012,12 +1107,7 @@ fn emit_module(
     limit: u64,
 ) -> Result<Emitted> {
     let arithmetic = &plan.arithmetic;
-    let mut module = Module::new();
-    let mut types = TypeSection::new();
-    let mut functions = FunctionSection::new();
-    let mut exports = ExportSection::new();
-    let mut code = CodeSection::new();
-    let mut literals = vec![0; layout.literals];
+    let mut literals = Literals::default();
     let mut memory = Memory {
         scratch: 0,
         buffers: layout.scratch,
@@ -1034,64 +1124,46 @@ fn emit_module(
     }
     let record_defs: Vec<(&String, &Vec<(String, Type)>)> = c.records.iter().collect();
     let mut bodies = vec![];
-    let mut imports = ImportSection::new();
-    let mut ids = BTreeMap::new();
-    let mut signatures = BTreeMap::new();
-    let mut signature = |arity| {
-        *signatures.entry(arity).or_insert_with(|| {
-            let index = types.len();
-            types.ty().function(vec![I64; arity], [I64]);
-            index
-        })
-    };
     let mut validators = Vec::new();
+    // Each body borrows the same module buffers but starts with fresh locals.
+    macro_rules! lower {
+        ($arity:expr, $hot:expr) => {
+            Lower {
+                contract: c,
+                validators: &mut validators,
+                bulk,
+                locals: BTreeMap::new(),
+                slots: $arity,
+                ops: vec![],
+                literals: &mut literals,
+                memory: &mut memory,
+                records: &records,
+                record_defs: &record_defs,
+                arithmetic,
+                hot: $hot,
+                choices,
+                fields: BTreeMap::new(),
+                initialized: vec![Some(BTreeSet::new())],
+            }
+        };
+    }
     for (index, f) in c.functions.iter().enumerate() {
-        let (slots, ops) = Lower {
-            records: &records,
-            record_defs: &record_defs,
-            fields: BTreeMap::new(),
-            depth: 0,
-            arithmetic,
-            hot: plan.hot.contains(&FuncId(index)),
-            choices,
-            contract: c,
-            validators: &mut validators,
-            bulk,
-            locals: BTreeMap::new(),
-            slots: 0,
-            ops: vec![],
-            literals: &mut literals,
-            memory: &mut memory,
-        }
-        .lower(f)?;
-        bodies.push((f.params.len(), slots, ops));
+        let arity = f.params.len() as u32;
+        let mut lower = lower!(arity, plan.hot.contains(&FuncId(index)));
+        lower.function(f)?;
+        bodies.push(lower.finish(arity));
     }
     // Each validator may enqueue further types. Emit each shape once, even
-    // when several entry points share a deeply nested record.
+    // when several entry points share a deeply nested record. Validators
+    // run on every entry and storage read, so keep their checks inline.
     while let Some(ty) = validators.get(bodies.len() - c.functions.len()).cloned() {
-        let mut lower = Lower {
-            records: &records,
-            record_defs: &record_defs,
-            fields: BTreeMap::new(),
-            depth: 0,
-            arithmetic,
-            hot: true,
-            choices,
-            contract: c,
-            validators: &mut validators,
-            bulk,
-            locals: BTreeMap::new(),
-            slots: 1,
-            ops: vec![],
-            literals: &mut literals,
-            memory: &mut memory,
-        };
+        let mut lower = lower!(1, true);
         lower.argument_body(&ty);
-        bodies.push((1, lower.slots - 1, lower.ops));
+        bodies.push(lower.finish(1));
     }
     let mut uses = BTreeMap::<Conversion, usize>::new();
     let mut ordered = vec![];
-    for op in bodies.iter().flat_map(|(_, _, ops)| ops) {
+    for op in bodies.iter().flat_map(|body| &body.ops) {
         if let Op::Convert(kind) = op {
             let count = uses.entry(*kind).or_default();
             *count += 1;
@@ -1113,14 +1185,6 @@ fn emit_module(
     let mut finish = BTreeMap::new();
     let mut helpers = BTreeMap::new();
     for kind in ordered {
-        // A helper sees only the operations it implements.
-        let visible = match kind {
-            Conversion::Native(op, signed) => Some(arithmetic.helper(signed, &[op])),
-            Conversion::Divide(signed) => {
-                Some(arithmetic.helper(signed, &[Arithmetic::Div, Arithmetic::Rem]))
-            }
-            _ => None,
-        };
         let arity = match kind {
             Conversion::Word64(..) | Conversion::SymbolCmp | Conversion::Native(..) => 2,
             Conversion::Product => 4,
@@ -1129,31 +1193,10 @@ fn emit_module(
             Conversion::Key(n) => n,
             _ => 1,
         };
-        let mut lower = Lower {
-            records: &records,
-            record_defs: &record_defs,
-            fields: BTreeMap::new(),
-            depth: 0,
-            arithmetic: visible.as_ref().unwrap_or(arithmetic),
-            hot: true,
-            choices,
-            contract: c,
-            validators: &mut validators,
-            bulk,
-            locals: BTreeMap::new(),
-            slots: arity,
-            ops: vec![],
-            literals: &mut literals,
-            memory: &mut memory,
-        };
+        let mut lower = lower!(arity, true);
         if single(kind) {
             for _ in 0..arity {
-                lower.push(I::I64Store(MemArg {
-                    offset: 0,
-                    align: 3,
-                    target: MemArgTarget::Memory(0),
-                    ordering: None,
-                }));
+                lower.push(I::I64Store(word_at(0)));
             }
             lower.aggregate_call(kind);
             debug_assert_eq!(lower.slots, arity);
@@ -1161,45 +1204,51 @@ fn emit_module(
             continue;
         }
         helpers.insert(kind, bodies.len() as u32);
-        if let Conversion::Native(op, signed) = kind {
-            lower.native_op(op as u8, signed);
-        } else if let Conversion::Divide(signed) = kind {
-            lower.native_divide(signed);
-        } else if kind == Conversion::NativeSigned {
-            lower.native_signed();
-        } else if let Conversion::Word64(op, signed) = kind {
-            lower.word64(op, signed);
-        } else if kind == Conversion::SymbolCmp {
-            lower.symbol_cmp();
-        } else if kind == Conversion::Product {
-            lower.fixed();
-        } else if let Conversion::Key(n) = kind {
-            debug_assert!(n <= 32);
-            lower.aggregate_body(kind);
-        } else if let Conversion::Record(index) = kind {
-            let (name, fields) = record_defs[index];
-            if c.local_records.contains(name) {
+        match kind {
+            Conversion::Native(op, signed) => lower.native_op(&[op], signed),
+            Conversion::Divide(signed) => {
+                lower.native_op(&[Arithmetic::Div, Arithmetic::Rem], signed)
+            }
+            Conversion::NativeSigned => lower.native_signed(&arithmetic.signed),
+            Conversion::Word64(op, signed) => lower.word64(op, signed),
+            Conversion::SymbolCmp => lower.symbol_cmp(),
+            Conversion::Product => lower.fixed(),
+            Conversion::Record(index) if !placed(kind) => {
+                let (name, fields) = record_defs[index];
                 lower.record(name, fields);
-            } else {
+            }
+            Conversion::Key(_) | Conversion::Record(_) => {
+                debug_assert!(arity <= 32);
                 lower.aggregate_body(kind);
             }
-        } else {
-            lower.push(I::LocalGet(0));
-            lower.convert(kind);
+            _ => lower.convert(kind),
         }
-        lower.push(I::End);
-        let ops = join_results(std::mem::take(&mut lower.ops), &mut lower.slots);
-        bodies.push((arity as usize, lower.slots - arity, ops));
+        bodies.push(lower.finish(arity));
     }
-    // A helper pass can add literals after every address is assigned.
-    let data = literals.split_off(layout.literals);
-    let memory_bytes = layout.literals + data.len();
     memory.buffers -= layout.scratch;
     memory.literals = memory.scratch + memory.buffers.next_multiple_of(8);
     if (memory.scratch, memory.literals) != (layout.scratch, layout.literals) {
         return Ok(Emitted::Needs(memory));
     }
+    let mut resolved = vec![];
+    for body in &mut bodies {
+        for op in body.ops.drain(..) {
+            match op {
+                Op::Place(kind, address) if finish.contains_key(&kind) => {
+                    resolved.push(Op::Wasm(I::I32Const(address as i32)));
+                }
+                Op::Place(..) => {}
+                Op::Convert(kind) => match helpers.get(&kind) {
+                    Some(&index) => resolved.push(Op::LocalCall(index)),
+                    None => resolved.extend(finish[&kind].iter().cloned()),
+                },
+                op => resolved.push(op),
+            }
+        }
+        std::mem::swap(&mut body.ops, &mut resolved);
+    }
     let mut program = optimize::Program {
+        bodies,
         literals: layout.literals,
         pinned: pinned(c),
         exports: c
@@ -1209,53 +1258,34 @@ fn emit_module(
             .filter(|(_, f)| f.public)
             .map(|(i, f)| (f.name.clone(), i))
             .collect(),
-        bodies: bodies
-            .into_iter()
-            .enumerate()
-            .map(|(i, (arity, slots, ops))| {
-                let mut body = optimize::Body {
-                    arity: arity as u32,
-                    slots: arity as u32 + slots,
-                    ops: vec![],
-                    // Validators run on entry and storage reads, so their
-                    // checks stay inline instead of paying a shared call.
-                    cold: i < c.functions.len() && !plan.hot.contains(&FuncId(i)),
-                };
-                for op in ops {
-                    match op {
-                        Op::Place(kind, address) if finish.contains_key(&kind) => {
-                            body.ops.push(Op::Wasm(I::I32Const(address as i32)));
-                        }
-                        Op::Place(..) => {}
-                        Op::Convert(kind) => match helpers.get(&kind) {
-                            Some(&index) => body.ops.push(Op::LocalCall(index)),
-                            None => body.ops.extend(finish[&kind].iter().cloned()),
-                        },
-                        op => body.ops.push(op),
-                    }
-                }
-                body
-            })
-            .collect(),
     };
-    program.simplify();
+    program.simplify(arithmetic);
     let hosts = program.hosts();
-    let has_data = !data.is_empty();
-    let arena = !c.local_records.is_empty() || arithmetic.buffered;
+    let has_data = !literals.data.is_empty();
+    let memory_bytes = layout.literals + literals.data.len();
+    // Only surviving allocations use the arena cursor. A declaration alone
+    // must not add mutable state to a contract or its proof harness.
+    let arena = program
+        .bodies
+        .iter()
+        .flat_map(|b| &b.ops)
+        .any(|op| matches!(op, Op::Wasm(I::GlobalGet(0) | I::GlobalSet(0))));
     // The host resolves the memory even for an empty range.
-    memory.required |= arena
-        || has_data
-        || memory.literals > 0
-        || hosts.iter().any(|n| n.ends_with("linear_memory"));
+    let needs_memory =
+        arena || memory_bytes > 0 || hosts.iter().any(|n| n.ends_with("linear_memory"));
     // What the host charges for every invocation, whatever it runs, and an
     // estimate of about 1,000 for each host call an average export makes.
     let linker = usize::from(c.sdk_linker);
-    let exported = program.exports.len() + linker + usize::from(memory.required);
+    let exported = program.exports.len() + linker + usize::from(needs_memory);
     let mut fixed = 6_476 * hosts.len() + 2_321 * exported;
-    if memory.required {
+    if needs_memory {
         fixed += 8_626 + 180 * usize::from(has_data);
     }
-    let cost = |calls: u64, bodies: usize| 1_000 * calls + (fixed + 59 * (bodies + linker)) as u64;
+    let cost = |calls: u64, bodies: usize| {
+        calls
+            .saturating_mul(1_000)
+            .saturating_add((fixed + 59 * (bodies + linker)) as u64)
+    };
     // Compacting takes most of the time and only adds functions.
     if cost(program.fewest_calls(), program.bodies.len()) > limit {
         return Ok(Emitted::TooCostly);
@@ -1265,24 +1295,38 @@ fn emit_module(
     if cost > limit {
         return Ok(Emitted::TooCostly);
     }
+    let mut module = Module::new();
+    let mut types = TypeSection::new();
+    let mut functions = FunctionSection::new();
+    let mut exports = ExportSection::new();
+    let mut code = CodeSection::new();
+    let mut imports = ImportSection::new();
+    let mut ids = BTreeMap::new();
+    let mut signatures = BTreeMap::new();
+    let mut signature = |arity| {
+        *signatures.entry(arity).or_insert_with(|| {
+            let index = types.len();
+            types.ty().function(vec![I64; arity], [I64]);
+            index
+        })
+    };
     for body in &program.bodies {
         for op in &body.ops {
             if let Op::Host(n) = op {
-                if !crate::abi::available(n) {
-                    return Err((
-                        0,
-                        format!(
-                            "host function {n} unavailable on protocol {}",
-                            crate::PROTOCOL
-                        ),
-                    ));
-                }
                 let index = ids.len() as u32;
-                ids.entry(*n).or_insert_with(|| {
-                    let (module, name, arity) = crate::abi::import(n);
+                if let std::collections::btree_map::Entry::Vacant(entry) = ids.entry(*n) {
+                    let (module, name, arity) = crate::abi::import(n).ok_or_else(|| {
+                        (
+                            0,
+                            format!(
+                                "host function {n} unavailable on protocol {}",
+                                crate::PROTOCOL
+                            ),
+                        )
+                    })?;
                     imports.import(module, name, EntityType::Function(signature(arity)));
-                    index
-                });
+                    entry.insert(index);
+                }
             }
         }
     }
@@ -1298,34 +1342,14 @@ fn emit_module(
         } else {
             Function::new([(slots, I64)])
         };
-        // Fold adjacent stack operations after lowering, so projection caching
-        // can still recognize local.get even immediately after a binding.
-        let mut instructions = ops
-            .into_iter()
-            .map(|op| match op {
+        for op in ops {
+            body.instruction(&match op {
                 Op::Wasm(i) => i,
                 Op::LocalCall(i) => I::Call(base + i),
                 Op::Host(n) => I::Call(ids[n]),
-                Op::ArithDomain { .. } | Op::Convert(_) | Op::Place(..) | Op::Exit(_) => {
+                Op::ArithDomain | Op::Convert(_) | Op::Place(..) | Op::Exit(_) => {
                     unreachable!("resolved by optimization")
                 }
-            })
-            .peekable();
-        while let Some(i) = instructions.next() {
-            body.instruction(&match (i, instructions.peek()) {
-                (I::LocalSet(a), Some(I::LocalGet(b))) if a == *b => {
-                    instructions.next();
-                    I::LocalTee(a)
-                }
-                (I::I64ExtendI32U, Some(I::I32WrapI64)) => {
-                    instructions.next();
-                    continue;
-                }
-                (I::I64ExtendI32U, Some(I::I64Eqz)) => {
-                    instructions.next();
-                    I::I32Eqz
-                }
-                (i, _) => i,
             });
         }
         code.function(&body);
@@ -1339,7 +1363,7 @@ fn emit_module(
         code.function(Function::new([]).instruction(&I::End));
     }
     module.section(&types).section(&imports).section(&functions);
-    if memory.required {
+    if needs_memory {
         let mut section = MemorySection::new();
         section.memory(MemoryType {
             minimum: memory_bytes.div_ceil(WASM_PAGE_BYTES).max(1) as u64,
@@ -1366,7 +1390,7 @@ fn emit_module(
     module.section(&exports).section(&code);
     if has_data {
         let start = ConstExpr::i32_const(layout.literals as i32);
-        module.section(DataSection::new().active(0, &start, data));
+        module.section(DataSection::new().active(0, &start, literals.data));
     }
     module.section(&CustomSection {
         name: meta::ENV_META_V0_SECTION_NAME.into(),

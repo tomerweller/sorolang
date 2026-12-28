@@ -193,6 +193,14 @@ fn run_java(
     }
 }
 
+const PROVER_JAR: &str = "certora-prover-8.22.0-soro.1.jar";
+
+fn installed_jar(dirs: &[PathBuf]) -> Option<PathBuf> {
+    dirs.iter()
+        .map(|dir| dir.join(PROVER_JAR))
+        .find(|p| p.is_file())
+}
+
 /// Locate the Certora Prover 8.22.0-soro.1 JAR from an explicit path, `SORO_CERTORA_JAR`,
 /// or standard local locations.
 pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String> {
@@ -214,36 +222,24 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
                 Ok(p)
             } else {
                 Err(format!(
-                    "SORO_CERTORA_JAR points to missing file {}; set it to certora-prover-8.22.0-soro.1.jar or pass --quick",
+                    "SORO_CERTORA_JAR points to missing file {}; set it to {PROVER_JAR} or pass --quick",
                     p.display()
                 ))
             };
         }
     }
-    let mut candidates = vec![
-        PathBuf::from("target/certora-prover-8.22.0-soro.1.jar"),
-        PathBuf::from("target/certora-prover.jar"),
-    ];
+    let mut dirs = vec![PathBuf::from("target")];
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
-        candidates.push(dir.join("certora-prover-8.22.0-soro.1.jar"));
-        candidates.push(dir.join("certora-prover.jar"));
+        dirs.push(dir.to_owned());
     }
     if let Ok(home) = std::env::var("HOME") {
-        let base = PathBuf::from(home).join(".local/share/soro");
-        candidates.push(base.join("certora-prover-8.22.0-soro.1.jar"));
-        candidates.push(base.join("certora-prover.jar"));
+        dirs.push(PathBuf::from(home).join(".local/share/soro"));
     }
-    for cand in candidates {
-        if cand.is_file() {
-            return Ok(cand);
-        }
-    }
-    Err(
-        "Certora Prover 8.22.0-soro.1 JAR not found; set SORO_CERTORA_JAR to certora-prover-8.22.0-soro.1.jar (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
-            .into(),
-    )
+    installed_jar(&dirs).ok_or_else(|| format!(
+        "Certora Prover 8.22.0-soro.1 JAR not found; set SORO_CERTORA_JAR to {PROVER_JAR} (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
+    ))
 }
 
 /// Render a human-readable summary of Certora verification assumptions and
@@ -383,7 +379,7 @@ pub fn prove_harness(
             expect_violation: false,
         })
         .collect::<Vec<_>>();
-    run_prover(wasm, &rules, opts)
+    run_prover(wasm, &rules, opts, "")
 }
 
 /// Run Certora Prover on a compiled [`Bundle`] and check that every safety rule
@@ -409,7 +405,12 @@ pub fn prove_bundle(
         ));
     }
 
-    let results = run_prover(&bundle.wasm, &bundle.rules, opts)?;
+    let hint = if bundle.compares_64 {
+        "\nThis contract compares i64 or u64 values. Certora 8.22.0 can disagree with the host on obj_cmp for these objects. Check the comparison with a host test or `soro verify --quick`."
+    } else {
+        ""
+    };
+    let results = run_prover(&bundle.wasm, &bundle.rules, opts, hint)?;
     Ok(coverage(
         bundle,
         results,
@@ -422,15 +423,16 @@ fn run_prover(
     wasm: &[u8],
     rules: &[Rule],
     opts: &ProveOptions,
+    hint: &str,
 ) -> std::result::Result<BTreeMap<String, String>, String> {
     let safety_count = rules
         .iter()
         .filter(|r| r.kind != RuleKind::Reachability)
         .count();
     if safety_count == 0 {
-        return Err(
-            "verification incomplete: zero Certora safety rules generated for this contract".into(),
-        );
+        return Err(format!(
+            "verification incomplete: zero Certora safety rules generated for this contract{hint}"
+        ));
     }
 
     // Resolve relative overrides before changing the Java working directory.
@@ -559,13 +561,13 @@ fn run_prover(
     }
     if !failures.is_empty() {
         let mut msg = format!(
-            "verification incomplete: Certora Prover reported rule failures:\n  {}",
+            "verification incomplete: Certora Prover reported rule failures:\n  {}{hint}",
             failures.join("\n  ")
         );
         if failures.iter().any(|f| {
             f.contains("got FAIL") && [" + ", " - ", " * "].iter().any(|op| f.contains(op))
         }) {
-            msg.push_str("\nArithmetic failures include definedness checks: check each intermediate magnitude against 2^128 - 1, even in premises and disjunctions. Replay with a host test for unbounded specification arithmetic.");
+            msg.push_str("\nArithmetic failures include definedness checks: check each evaluated intermediate magnitude against 2^128 - 1, including in rule premises. Replay with a host test for unbounded specification arithmetic.");
         }
         if failures
             .iter()
@@ -632,21 +634,18 @@ fn coverage(
 mod tests {
     use super::*;
 
-    fn one_rule_bundle(bounded_i128: bool) -> Bundle {
-        Bundle {
-            wasm: vec![],
-            release_sha256: String::new(),
-            rules: vec![Rule {
-                name: "__certora_method_f".into(),
-                kind: RuleKind::Method,
-                method: "f".into(),
-                claims: vec![ClaimId::ensures("f", "ensures result == x")],
-                expect_violation: false,
-            }],
-            skipped: vec![],
-            requirements: vec![],
-            bounded_i128,
+    #[test]
+    fn automatic_lookup_ignores_unversioned_jars() {
+        let tmp = TempDir::new("soro-jar").unwrap();
+        let dirs = [tmp.0.join("target"), tmp.0.join("bin")];
+        for dir in &dirs {
+            std::fs::create_dir(dir).unwrap();
         }
+        std::fs::write(dirs[0].join("certora-prover.jar"), b"stale").unwrap();
+        assert_eq!(installed_jar(&dirs), None);
+        let jar = dirs[1].join(PROVER_JAR);
+        std::fs::write(&jar, b"versioned").unwrap();
+        assert_eq!(installed_jar(&dirs), Some(jar));
     }
 
     #[test]
@@ -663,12 +662,11 @@ mod tests {
                 }}"
             );
             let source = crate::Source::new(&text, std::path::Path::new("."));
-            let bundle = source.emit_certora().unwrap();
+            let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
             assert!(bundle.bounded_i128());
             assert!(bundle.skipped().is_empty());
             let ordinary = crate::emit_certora(&text.replace("i128", "u64")).unwrap();
             assert!(!ordinary.bounded_i128());
-            let guarantees = source.guarantees().unwrap();
             let claim = &bundle
                 .rules
                 .iter()
@@ -706,29 +704,41 @@ mod tests {
     }
 
     #[test]
-    fn bounded_i128_claims_are_partial_without_explicit_opt_in() {
-        let id = ClaimId::ensures("f", "ensures result == x");
-        let default = coverage(
-            &one_rule_bundle(true),
-            BTreeMap::new(),
-            String::new(),
-            false,
-        );
-        assert_eq!(default.status, ProofStatus::Partial);
-        assert!(default.partial_claims.contains(&id));
-        assert!(!default.checked_claims.contains(&id));
-
-        let accepted = coverage(&one_rule_bundle(true), BTreeMap::new(), String::new(), true);
-        assert_eq!(accepted.status, ProofStatus::Checked);
-        assert!(accepted.checked_claims.contains(&id));
-        assert!(!accepted.partial_claims.contains(&id));
-
-        let plain = coverage(
-            &one_rule_bundle(false),
-            BTreeMap::new(),
-            String::new(),
-            false,
-        );
-        assert_eq!(plain.status, ProofStatus::Checked);
+    fn bounded_i128_applies_to_the_whole_bundle() {
+        for declaration in [
+            "",
+            "struct Unused { amount: i128 }",
+            "interface Other { fn amount() -> i128 }",
+            "pub fn echo(y: i128) -> i128 { return y }",
+        ] {
+            let text = format!(
+                "contract Inputs {{
+                    {declaration}
+                    pub fn f(x: u32) -> u32 {{ return x }}
+                    spec {{ f(x) {{ ensures result == x }} }}
+                }}"
+            );
+            let source = crate::Source::new(&text, std::path::Path::new("."));
+            let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+            assert_eq!(bundle.bounded_i128(), !declaration.is_empty());
+            let id = guarantees.methods["f"].claims[0].id("f");
+            assert_eq!(id.statement(), "ensures result == x");
+            for accept in [false, true] {
+                let report = coverage(&bundle, BTreeMap::new(), String::new(), accept);
+                let partial = !declaration.is_empty() && !accept;
+                assert_eq!(report.status == ProofStatus::Partial, partial);
+                assert_eq!(report.partial_claims.contains(&id), partial);
+                assert_eq!(report.checked_claims.contains(&id), !partial);
+                let lock = guarantees.render_lock_with_coverage(
+                    crate::certora::lock_metadata(),
+                    &report.checked_claims,
+                    &report.partial_claims,
+                );
+                assert_eq!(
+                    lock.contains("ensures result == x // explicit; partial\n"),
+                    partial
+                );
+            }
+        }
     }
 }

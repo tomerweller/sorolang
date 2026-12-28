@@ -157,7 +157,7 @@ pub(super) fn expr_label(e: &Expr) -> String {
     }
 }
 
-fn eval_int(lit: &IntLit) -> Result<ScVal> {
+pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
     use ScVal::*;
     match lit.suffix {
         Some(Type::I256) => Ok(signed256(lit.digits.parse().map_err(err)?)),
@@ -181,7 +181,7 @@ impl Test<'_> {
         class: StorageClass,
         key: &ScVal,
         value: Option<&ScVal>,
-        catch: bool,
+        mode: CallMode,
     ) -> Result<ScVal> {
         let h = &self.h;
         let key = Val::try_from_val(h, key).map_err(err)?;
@@ -207,31 +207,32 @@ impl Test<'_> {
                 _ => unreachable!(),
             },
         );
-        let value = match result {
-            Err(e) if catch => e.error.into(),
-            Ok(_) if catch => {
-                return self.failed(
-                    ExpectationFailure::Succeeded(format!("@env::{op}")),
-                    "storage operation succeeded",
-                );
-            }
-            Err(e) => {
-                return self.failed(
-                    ExpectationFailure::Rejected(format!("@env::{op}"), e.error),
-                    err(e),
-                );
-            }
-            Ok(v) => v,
-        };
-        ScVal::try_from_val(&self.h, &value).map_err(err)
+        self.finish_invocation(&format!("@env::{op}"), result, mode)
     }
 
-    pub fn eval(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
+    pub fn eval(&mut self, e: &Expr) -> Result<ScVal> {
+        self.binding(e)?.value()
+    }
+
+    pub(super) fn binding(&mut self, e: &Expr) -> Result<Binding> {
+        self.eval_with_mode(e, CallMode::Normal)
+    }
+
+    fn collection(&mut self, e: &Expr) -> Result<(Binding, Option<Type>)> {
+        let value = self.binding(e)?;
+        let declared = match &value {
+            Binding::Wire(_, ty) if *ty != Type::Val => Some(ty.clone()),
+            _ => None,
+        };
+        Ok((value.unpack(self.schema), declared))
+    }
+
+    fn eval_with_mode(&mut self, e: &Expr, mode: CallMode) -> Result<Binding> {
         // On failure retain the innermost expression. Successful evaluations
         // restore the caller's site, including the enclosing assertion.
         let caller = self.site;
         self.site = e.at;
-        let result = self.eval_expr(e, catch);
+        let result = self.eval_expr(e, mode);
         if result.is_ok() {
             self.site = caller;
         }
@@ -239,102 +240,130 @@ impl Test<'_> {
     }
 
     fn eval_all(&mut self, exprs: &[Expr]) -> Result<Vec<ScVal>> {
-        exprs.iter().map(|a| self.eval(a, false)).collect()
+        exprs.iter().map(|a| self.eval(a)).collect()
     }
 
-    fn eval_expr(&mut self, e: &Expr, catch: bool) -> Result<ScVal> {
+    fn eval_expr(&mut self, e: &Expr, mode: CallMode) -> Result<Binding> {
         use ScVal::*;
         match &e.kind {
-            ExprKind::Bool(b) => Ok(Bool(*b)),
-            ExprKind::Int(lit) => eval_int(lit),
-            ExprKind::Str(s) => Ok(String(ScString(s.as_str().try_into().map_err(err)?))),
-            ExprKind::Symbol(s) => symbol(s),
+            ExprKind::Bool(b) => Ok(Bool(*b).into()),
+            ExprKind::Int(lit) => eval_int(lit).map(Into::into),
+            ExprKind::Str(s) => Ok(String(ScString(s.as_str().try_into().map_err(err)?)).into()),
+            ExprKind::Symbol(s) => symbol(s).map(Into::into),
             ExprKind::Ident(name) => self.eval_ident(name),
-            ExprKind::Unary { op, operand } => self.eval_unary(*op, operand),
-            ExprKind::Binary { op, left, right } => self.eval_binary(*op, left, right),
+            ExprKind::Unary { op, operand } => self.eval_unary(*op, operand).map(Into::into),
+            ExprKind::Binary {
+                op: BinaryOp::Concat,
+                left,
+                right,
+            } => self.concat(left, right),
+            ExprKind::Binary { op, left, right } => {
+                self.eval_binary(*op, left, right).map(Into::into)
+            }
             ExprKind::If {
                 cond,
                 then_expr,
                 else_expr,
             } => {
-                let Bool(cond) = self.eval(cond, false)? else {
+                let Bool(cond) = self.eval(cond)? else {
                     return Err("expected bool".into());
                 };
-                self.eval(if cond { then_expr } else { else_expr }, false)
+                self.binding(if cond { then_expr } else { else_expr })
             }
-            ExprKind::Default { value, fallback } => match self.eval_optional(value)? {
-                Some(value) => Ok(value),
-                None => self.eval(fallback, false),
-            },
+            ExprKind::Default { value, fallback } => self
+                .eval_optional(value)?
+                .map_or_else(|| self.binding(fallback), Ok),
             ExprKind::Demand { value, error } => self
                 .eval_optional(value)?
                 .ok_or_else(|| format!("required value missing: {error}")),
-            ExprKind::Tuple(items) | ExprKind::Vec { items, .. } => vector(self.eval_all(items)?),
+            ExprKind::Tuple(items) | ExprKind::Vec { items, .. } => items
+                .iter()
+                .map(|e| self.binding(e))
+                .collect::<Result<_>>()
+                .map(Binding::sequence),
             ExprKind::Map { entries, .. } => self.eval_map(entries),
-            ExprKind::Index { base, indices } => {
-                let collection = self.eval(base, false)?;
-                Ok(self.eval_index(&collection, indices)?.unwrap_or(Void))
-            }
+            ExprKind::Index { base, indices } => Ok(self
+                .eval_index(base, indices)?
+                .unwrap_or_else(|| Void.into())),
             ExprKind::Member { base, name, args } => self.eval_member(base, name, args.as_deref()),
-            ExprKind::Call { name, args, .. } => self.eval_call(name, args, catch),
+            ExprKind::Call { name, args, .. } => self.eval_call(name, args, mode),
             ExprKind::NamespacedCall {
                 ns: Namespace::Env,
                 name,
                 args,
-            } => self.eval_env(name, args, e.at, catch),
+            } => self.eval_env(name, args, e.at, mode),
             ExprKind::Setup {
                 slot,
                 indices,
                 value,
-            } => self.eval_storage_slot(slot, indices, Some(value), catch),
+            } => self
+                .eval_storage_slot(slot, indices, Some(value))
+                .map(Into::into),
             ExprKind::Inspect { slot, indices } => {
-                self.eval_storage_slot(slot, indices, None, catch)
+                let value = self.eval_storage_slot(slot, indices, None)?;
+                Ok(Binding::typed(value, &self.schema.storage[slot].ty))
             }
             ExprKind::InterfaceCall {
                 try_call: false,
                 method,
                 target,
                 args,
-            } => self.eval_interface_call(method, target, args, None, e.at, catch),
+            } => {
+                let value = self.eval_interface_call(method, target, args, None, e.at, mode)?;
+                Ok(Binding::typed(
+                    value,
+                    &self.schema.interfaces[method].output,
+                ))
+            }
             ExprKind::MockCall {
                 method,
                 target,
                 args,
                 response,
-            } => self.eval_interface_call(method, target, args, Some(response), e.at, catch),
+            } => self
+                .eval_interface_call(method, target, args, Some(response), e.at, mode)
+                .map(Into::into),
             ExprKind::MockAuth => {
                 self.mock_auth()?;
-                Ok(Void)
+                Ok(Void.into())
             }
             ExprKind::DenyAuth => {
                 self.enforce_auth(vec![])?;
-                Ok(Void)
+                Ok(Void.into())
             }
             _ => Err(format!("unsupported in tests: {}", expr_label(e))),
         }
     }
 
-    fn eval_ident(&self, name: &str) -> Result<ScVal> {
+    fn eval_ident(&self, name: &str) -> Result<Binding> {
         match name {
-            "events" => vector(self.events.clone()),
-            "auths" => auths(&self.auth),
-            "unit" => Ok(ScVal::Void),
-            "self" => Ok(address(&self.current)),
-            _ => {
-                if let Some(lit) = self.schema.constants.get(name) {
-                    return eval_int(lit);
-                }
-                self.vars
-                    .get(name)
+            "events" => Ok(Binding::sequence(
+                self.events
+                    .iter()
                     .cloned()
-                    .ok_or_else(|| format!("unknown test expression {name}"))
-            }
+                    .map(|v| {
+                        Binding::event(v, self.local_call.as_ref().map(|l| &l.id), self.schema)
+                    })
+                    .collect(),
+            )),
+            "auths" => auths(
+                &self.auth,
+                self.local_call.as_ref().map(|l| (l, self.schema)),
+            ),
+            "unit" => Ok(ScVal::Void.into()),
+            "self" => Ok(address(&self.current).into()),
+            _ if let Some(lit) = self.schema.constants.get(name) => eval_int(lit).map(Into::into),
+            _ => self
+                .vars
+                .get(name)
+                .cloned()
+                .ok_or_else(|| format!("unknown test expression {name}")),
         }
     }
 
     fn eval_unary(&mut self, op: UnaryOp, operand: &Expr) -> Result<ScVal> {
         use ScVal::*;
-        let value = self.eval(operand, false)?;
+        let value = self.eval(operand)?;
         match (op, value) {
             (UnaryOp::Not, Bool(b)) => Ok(Bool(!b)),
             (UnaryOp::Neg, I32(x)) => Ok(I32(x.checked_neg().ok_or("overflow")?)),
@@ -353,34 +382,44 @@ impl Test<'_> {
     fn eval_binary(&mut self, op: BinaryOp, left: &Expr, right: &Expr) -> Result<ScVal> {
         use ScVal::*;
         if matches!(op, BinaryOp::And | BinaryOp::Or) {
-            let Bool(lhs) = self.eval(left, false)? else {
+            let Bool(lhs) = self.eval(left)? else {
                 return Err("expected bool".into());
             };
             if lhs == (op == BinaryOp::Or) {
                 return Ok(Bool(lhs));
             }
-            let Bool(rhs) = self.eval(right, false)? else {
+            let Bool(rhs) = self.eval(right)? else {
                 return Err("expected bool".into());
             };
             return Ok(Bool(rhs));
         }
-        let a = self.eval(left, false)?;
-        let b = self.eval(right, false)?;
+        let a = self.binding(left)?;
+        let b = self.binding(right)?;
         match op {
-            BinaryOp::Eq => Ok(Bool(equal(&a, &b)?)),
-            BinaryOp::Ne => Ok(Bool(!equal(&a, &b)?)),
-            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
-                if a.discriminant() == b.discriminant() =>
-            {
+            BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Le
+            | BinaryOp::Gt
+            | BinaryOp::Ge => {
+                let (a, b) = a.comparable(b, self.schema)?;
+                if !matches!(op, BinaryOp::Eq | BinaryOp::Ne)
+                    && a.discriminant() != b.discriminant()
+                {
+                    return Err("ordering requires values of the same kind".into());
+                }
+                let order = a.cmp(&b);
                 Ok(Bool(match op {
-                    BinaryOp::Gt => a > b,
-                    BinaryOp::Lt => a < b,
-                    BinaryOp::Ge => a >= b,
-                    _ => a <= b,
+                    BinaryOp::Eq => order.is_eq(),
+                    BinaryOp::Ne => !order.is_eq(),
+                    BinaryOp::Gt => order.is_gt(),
+                    BinaryOp::Lt => order.is_lt(),
+                    BinaryOp::Ge => order.is_ge(),
+                    _ => order.is_le(),
                 }))
             }
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
-                match (&a, &b) {
+                match (&a.value()?, &b.value()?) {
                     (U32(x), U32(y)) => Ok(U32(calc!(op, *x, *y)?)),
                     (I32(x), I32(y)) => Ok(I32(calc!(op, *x, *y)?)),
                     (I64(x), I64(y)) => Ok(I64(calc!(op, *x, *y)?)),
@@ -394,187 +433,232 @@ impl Test<'_> {
                     _ => Err("expected matching arithmetic types".into()),
                 }
             }
-            BinaryOp::In => match (&a, &b) {
-                (item, Vec(Some(items))) => Ok(Bool(items.iter().any(|x| x == item))),
-                (key, Map(Some(items))) => Ok(Bool(items.iter().any(|row| row.key == *key))),
-                _ => Err("unknown test expression in:".into()),
-            },
-            BinaryOp::Concat => match (&a, &b) {
-                (Vec(Some(x)), Vec(Some(y))) => vector(x.iter().chain(y.iter()).cloned().collect()),
-                (Bytes(x), Bytes(y)) => Ok(Bytes(ScBytes(
-                    [x.as_slice(), y.as_slice()]
-                        .concat()
-                        .try_into()
-                        .map_err(err)?,
-                ))),
-                _ => Err("unknown test expression ++".into()),
-            },
+            BinaryOp::In => Ok(Bool(b.contains(a, self.schema)?)),
             _ => Err(format!("unknown test expression {}", op.token())),
         }
     }
 
-    /// Only a missing map key returns `None`.
-    fn eval_index(&mut self, collection: &ScVal, indices: &[Expr]) -> Result<Option<ScVal>> {
-        use ScVal::*;
+    fn concat(&mut self, left: &Expr, right: &Expr) -> Result<Binding> {
+        use Binding::*;
+        let (left, a) = self.collection(left)?;
+        let (right, b) = self.collection(right)?;
+        match (left, right) {
+            (Sequence(mut x, left), Sequence(y, right)) => {
+                if let (Some(a), Some(b)) = (&a, &b)
+                    && a != b
+                {
+                    return Err(format!("cannot concatenate {a} and {b}"));
+                }
+                let layout = if x.is_empty() {
+                    right
+                } else if y.is_empty() {
+                    left
+                } else {
+                    None
+                };
+                x.extend(y);
+                Sequence(x, layout).checked(self.schema, a.or(b).as_ref())
+            }
+            (Wire(ScVal::Bytes(x), _), Wire(ScVal::Bytes(y), _)) => Ok(ScVal::Bytes(ScBytes(
+                [x.as_slice(), y.as_slice()]
+                    .concat()
+                    .try_into()
+                    .map_err(err)?,
+            ))
+            .into()),
+            _ => Err("unknown test expression ++".into()),
+        }
+    }
+
+    fn eval_index(&mut self, base: &Expr, indices: &[Expr]) -> Result<Option<Binding>> {
+        let collection = self.binding(base)?;
         let [index] = indices else {
             return Err("expected one index".into());
         };
-        Ok(match (collection, self.eval(index, false)?) {
-            (Map(Some(m)), key) => m
-                .iter()
-                .find(|row| row.key == key)
-                .map(|row| row.val.clone()),
-            (Vec(Some(v)), U32(i)) => Some(v.get(i as usize).ok_or("index out of range")?.clone()),
-            (Bytes(v), U32(i)) => {
-                let byte = v.get(i as usize).ok_or("byte index out of bounds")?;
-                Some(U32(*byte as u32))
-            }
-            _ => return Err("invalid collection index".into()),
-        })
+        collection.index(self.binding(index)?, self.schema)
     }
 
-    fn eval_optional(&mut self, source: &Expr) -> Result<Option<ScVal>> {
-        use ScVal::*;
+    fn eval_optional(&mut self, source: &Expr) -> Result<Option<Binding>> {
         if let ExprKind::Index { base, indices } = &source.kind {
-            let collection = self.eval(base, false)?;
-            // A map can hold a void value. Its presence comes from the key.
-            let map = matches!(collection, Map(_));
-            let value = self.eval_index(&collection, indices)?;
-            Ok(value.filter(|v| map || *v != Void))
+            self.eval_index(base, indices)
         } else {
-            let value = self.eval(source, false)?;
-            Ok((value != Void).then_some(value))
+            Ok(self.binding(source)?.present())
         }
     }
 
-    fn eval_map(&mut self, pairs: &[(Expr, Expr)]) -> Result<ScVal> {
-        let mut entries = std::vec::Vec::with_capacity(pairs.len());
+    fn eval_map(&mut self, pairs: &[(Expr, Expr)]) -> Result<Binding> {
+        let mut rows = Vec::with_capacity(pairs.len());
         for (k, v) in pairs {
-            entries.push(ScMapEntry {
-                key: self.eval(k, false)?,
-                val: self.eval(v, false)?,
-            });
+            rows.push((self.binding(k)?, self.binding(v)?));
         }
-        entries.sort_by(|a, b| a.key.cmp(&b.key));
-        if entries.windows(2).any(|w| w[0].key == w[1].key) {
-            return Err("duplicate map key".into());
-        }
-        Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
+        Binding::map(rows)
     }
 
-    fn eval_member(&mut self, base: &Expr, name: &str, args: Option<&[Expr]>) -> Result<ScVal> {
-        use ScVal::*;
-        if let ExprKind::Ident(ty) = &base.kind {
+    fn eval_member(&mut self, base: &Expr, name: &str, args: Option<&[Expr]>) -> Result<Binding> {
+        use Binding::*;
+        use ScVal::{Bytes, U32};
+        if let ExprKind::Ident(ty) = &base.kind
+            && !self.vars.contains_key(ty)
+        {
             let payload = args.unwrap_or(&[]);
             if let Some(syntax::Schema::Numeric(variants)) = self.schema.schemas.get(ty)
                 && payload.is_empty()
                 && let Some((_, n)) = variants.iter().find(|(tag, _)| tag == name)
             {
-                return Ok(U32(*n));
+                return Ok(U32(*n).into());
             }
-            let arity = match self.schema.schemas.get(ty) {
+            let fields = match self.schema.schemas.get(ty) {
                 Some(syntax::Schema::Union(cases)) => cases
                     .iter()
                     .find(|(tag, _)| tag == name)
-                    .map(|(_, ts)| ts.len()),
+                    .map(|(_, ts)| ts.as_slice()),
                 _ => self
                     .schema
                     .enums
                     .get(ty)
                     .filter(|tags| tags.iter().any(|tag| tag == name))
-                    .map(|_| 0),
+                    .map(|_| &[][..]),
             };
-            if let Some(n) = arity {
-                if n != payload.len() {
-                    return Err(format!("wrong payload for {name}"));
-                }
-                let mut values = vec![symbol(name)?];
-                for value in payload {
-                    values.push(self.eval(value, false)?);
-                }
-                return vector(values);
+            if let Some(fields) = fields {
+                let mut values =
+                    self.eval_positional(format_args!("{ty}.{name}"), fields, payload)?;
+                values.insert(0, symbol(name)?);
+                return Ok(Binding::typed(vector(values)?, &Type::Named(ty.clone())));
             }
         }
-        let target = self.eval(base, false)?;
-        if let Some(call_args) = args {
-            let evaluated = self.eval_all(call_args)?;
-            return match (name, target, evaluated.as_slice()) {
-                ("append", Vec(Some(v)), [item]) => {
-                    let mut items = v.to_vec();
-                    items.push(item.clone());
-                    vector(items)
-                }
-                ("with", Vec(Some(v)), [U32(i), item]) => {
-                    let mut items = v.to_vec();
-                    *items
-                        .get_mut(*i as usize)
-                        .ok_or("vector index out of bounds")? = item.clone();
-                    vector(items)
-                }
-                ("with", Bytes(v), [U32(i), U32(item)]) => {
-                    let mut items = v.to_vec();
-                    *items
-                        .get_mut(*i as usize)
-                        .ok_or("byte index out of bounds")? = u8::try_from(*item).map_err(err)?;
-                    Ok(Bytes(ScBytes(items.try_into().map_err(err)?)))
-                }
-                ("with", Map(Some(v)), [key, item]) => {
-                    let mut entries = v.to_vec();
-                    match entries.binary_search_by(|row| row.key.cmp(key)) {
-                        Ok(i) => entries[i].val = item.clone(),
-                        Err(i) => entries.insert(
-                            i,
-                            ScMapEntry {
-                                key: key.clone(),
-                                val: item.clone(),
-                            },
-                        ),
+        let (mut target, ty) = self.collection(base)?;
+        match (name, &mut target, args) {
+            ("append", Sequence(items, layout), Some([item])) => {
+                items.push(self.binding(item)?);
+                *layout = None;
+            }
+            ("with", collection, Some([key, item])) => {
+                let key = self.binding(key)?;
+                let item = self.binding(item)?;
+                match (collection, key) {
+                    (Sequence(items, layout), Wire(U32(i), _)) => {
+                        *items
+                            .get_mut(i as usize)
+                            .ok_or("vector index out of bounds")? = match (layout, i) {
+                            (Some(Layout::Invocation), 3) => item.children(self.schema),
+                            _ => item,
+                        }
                     }
-                    Ok(Map(Some(entries.try_into().map_err(err)?)))
+                    (Wire(Bytes(bytes), _), Wire(U32(i), _)) => {
+                        let U32(n) = item.value()? else {
+                            return Err("expected byte".into());
+                        };
+                        let mut items = bytes.to_vec();
+                        *items
+                            .get_mut(i as usize)
+                            .ok_or("byte index out of bounds")? = u8::try_from(n).map_err(err)?;
+                        *bytes = ScBytes(items.try_into().map_err(err)?);
+                    }
+                    (Map { entries, .. }, key) => {
+                        entries.push((key, item));
+                        target = Binding::map(std::mem::take(entries))?;
+                    }
+                    _ => return Err("invalid collection index".into()),
                 }
-                _ => Err(format!("unknown test expression .{name}()")),
-            };
-        }
-        match (name, &target) {
-            ("length", Vec(Some(v))) => Ok(U32(v.len() as u32)),
-            ("length", Map(Some(v))) => Ok(U32(v.len() as u32)),
-            ("length", Bytes(v)) => Ok(U32(v.len() as u32)),
-            (_, Map(Some(m))) => {
-                let k = symbol(name)?;
-                m.iter()
-                    .find(|x| x.key == k)
-                    .map(|x| x.val.clone())
-                    .ok_or_else(|| format!("missing field .{name}"))
             }
-            _ => Err(format!("unknown test expression .{name}")),
+            (_, _, Some(_)) => return Err(format!("unknown test expression .{name}()")),
+            ("length", Sequence(items, _), _) => return Ok(U32(items.len() as u32).into()),
+            (
+                "length",
+                Map {
+                    record: false,
+                    entries,
+                },
+                _,
+            ) => return Ok(U32(entries.len() as u32).into()),
+            ("length", Wire(Bytes(v), _), _) => return Ok(U32(v.len() as u32).into()),
+            (_, Map { entries, .. }, _) => {
+                let k = symbol(name)?;
+                let i = entries
+                    .iter()
+                    .position(|(key, _)| matches!(key, Wire(value, _) if *value == k))
+                    .ok_or_else(|| format!("missing field .{name}"))?;
+                return Ok(entries.swap_remove(i).1);
+            }
+            _ => return Err(format!("unknown test expression .{name}")),
         }
+        target.checked(self.schema, ty.as_ref())
     }
 
-    fn eval_call(&mut self, name: &str, raw_args: &[Expr], catch: bool) -> Result<ScVal> {
+    fn eval_call(&mut self, name: &str, raw_args: &[Expr], mode: CallMode) -> Result<Binding> {
         if let Some(event) = self.schema.events.get(name) {
             return self.eval_event(name, event, raw_args);
         }
         if let Some(fields) = self.schema.records.get(name) {
-            return self.eval_record(name, fields, raw_args);
+            let value = self.eval_record(name, fields, raw_args)?;
+            return Ok(Binding::typed(value, &Type::Named(name.into())));
         }
         if let Some(syntax::Schema::Tuple(fields)) = self.schema.schemas.get(name) {
-            if fields.len() != raw_args.len() {
-                return Err(format!("wrong field count for {name}"));
-            }
-            return vector(self.eval_all(raw_args)?);
+            let values = self.eval_positional(name, fields, raw_args)?;
+            return Ok(Binding::typed(vector(values)?, &Type::Named(name.into())));
         }
         let args = self.eval_all(raw_args)?;
-        let mode = if catch {
-            CallMode::ExpectFail
-        } else {
-            CallMode::Normal
-        };
+        self.call_current(name, &args, mode)
+    }
+
+    fn call_current(&mut self, name: &str, args: &[ScVal], mode: CallMode) -> Result<Binding> {
         let id = self.current.clone();
         if !self.deployed {
             self.invoke(&id, None, &[], CallMode::Normal)?;
             self.deployed = true;
         }
-        self.invoke(&id, Some(name), &args, mode)
+        self.call_at(&id, name, args, mode)
+    }
+
+    fn call_at(
+        &mut self,
+        id: &ContractId,
+        name: &str,
+        args: &[ScVal],
+        mode: CallMode,
+    ) -> Result<Binding> {
+        let value = self.invoke(id, Some(name), args, mode)?;
+        if let Some(local) = &self.local_call
+            && !matches!(value, ScVal::Error(_))
+        {
+            Ok(Binding::typed(value, &local.method.output))
+        } else {
+            Ok(value.into())
+        }
+    }
+
+    fn eval_field(
+        &mut self,
+        field: impl std::fmt::Display,
+        ty: &Type,
+        arg: &Expr,
+    ) -> Result<ScVal> {
+        let value = self.eval(arg)?;
+        if !matches_type(self.schema, &value, ty) {
+            self.site = arg.at;
+            return Err(format!(
+                "expected {ty} for {field}, found {}",
+                format_scval(&value)
+            ));
+        }
+        Ok(value)
+    }
+
+    fn eval_positional(
+        &mut self,
+        name: impl std::fmt::Display,
+        fields: &[Type],
+        args: &[Expr],
+    ) -> Result<Vec<ScVal>> {
+        if fields.len() != args.len() {
+            return Err(format!("wrong field count for {name}"));
+        }
+        fields
+            .iter()
+            .zip(args)
+            .enumerate()
+            .map(|(i, (ty, arg))| self.eval_field(format_args!("{name}.{i}"), ty, arg))
+            .collect()
     }
 
     fn eval_event(
@@ -582,21 +666,21 @@ impl Test<'_> {
         name: &str,
         event: &syntax::Event,
         raw_args: &[Expr],
-    ) -> Result<ScVal> {
+    ) -> Result<Binding> {
         if event.fields.len() != raw_args.len() {
             return Err(format!("wrong field count for event {name}"));
         }
         let mut topics = event
             .prefix
             .iter()
-            .map(|p| symbol(p))
+            .map(|p| symbol(p).map(Binding::from))
             .collect::<Result<std::vec::Vec<_>>>()?;
         let mut data = std::vec::Vec::new();
         for (i, ((field, ty), arg)) in event.fields.iter().zip(raw_args).enumerate() {
-            let value = self.eval(arg, false)?;
-            if !matches_type(self.schema, &value, ty) {
-                return Err(format!("expected {ty} for {name}.{field}"));
-            }
+            let value = Binding::typed(
+                self.eval_field(format_args!("{name}.{field}"), ty, arg)?,
+                ty,
+            );
             if i < event.topics {
                 topics.push(value);
             } else {
@@ -604,23 +688,26 @@ impl Test<'_> {
             }
         }
         let data = match event.format {
-            syntax::EventFormat::Single => data.pop().unwrap_or(ScVal::Void),
-            syntax::EventFormat::Vec => vector(data)?,
+            syntax::EventFormat::Single => data.pop().unwrap_or_else(|| ScVal::Void.into()),
+            syntax::EventFormat::Vec => Binding::sequence(data),
             syntax::EventFormat::Map => {
                 let mut entries = std::vec::Vec::new();
                 for ((key, _), val) in event.fields[event.topics..].iter().zip(data) {
-                    if val != ScVal::Void {
-                        entries.push(ScMapEntry {
-                            key: symbol(key)?,
-                            val,
-                        });
+                    if let Some(value) = val.present() {
+                        entries.push((symbol(key)?.into(), value));
                     }
                 }
-                entries.sort_by(|x, y| x.key.cmp(&y.key));
-                ScVal::Map(Some(entries.try_into().map_err(err)?))
+                Binding::map(entries)?
             }
         };
-        vector(vec![address(&self.current), vector(topics)?, data])
+        Ok(Binding::Sequence(
+            vec![
+                address(&self.current).into(),
+                Binding::sequence(topics),
+                data,
+            ],
+            Some(Layout::Event),
+        ))
     }
 
     fn eval_record(
@@ -633,7 +720,7 @@ impl Test<'_> {
             return Err(format!("wrong field count for {name}"));
         }
         let mut entries = std::vec::Vec::new();
-        for ((field, _), arg) in fields.iter().zip(raw_args) {
+        for ((field, ty), arg) in fields.iter().zip(raw_args) {
             let ExprKind::FieldArg {
                 name: arg_name,
                 value,
@@ -646,7 +733,7 @@ impl Test<'_> {
             }
             entries.push(ScMapEntry {
                 key: symbol(field)?,
-                val: self.eval(value, false)?,
+                val: self.eval_field(format_args!("{name}.{field}"), ty, value)?,
             });
         }
         entries.sort_by(|a, b| a.key.cmp(&b.key));
@@ -658,7 +745,6 @@ impl Test<'_> {
         slot_name: &str,
         raw_indices: &[Expr],
         raw_value: Option<&Expr>,
-        catch: bool,
     ) -> Result<ScVal> {
         let slot = self
             .schema
@@ -666,7 +752,7 @@ impl Test<'_> {
             .get(slot_name)
             .ok_or_else(|| format!("unknown storage {slot_name}"))?;
         let indices = self.eval_all(raw_indices)?;
-        let value = raw_value.map(|v| self.eval(v, false)).transpose()?;
+        let value = raw_value.map(|v| self.eval(v)).transpose()?;
         if indices.len() != slot.indices.len()
             || indices
                 .iter()
@@ -680,9 +766,15 @@ impl Test<'_> {
             if !matches_type(self.schema, &value, &slot.ty) {
                 return Err(format!("expected {} for {slot_name}", slot.ty));
             }
-            return self.storage_op(helper::store, slot.class, &key, Some(&value), catch);
+            return self.storage_op(
+                helper::store,
+                slot.class,
+                &key,
+                Some(&value),
+                CallMode::Normal,
+            );
         }
-        self.storage_op(helper::read, slot.class, &key, None, catch)
+        self.storage_op(helper::read, slot.class, &key, None, CallMode::Normal)
     }
 
     fn eval_interface_call(
@@ -692,16 +784,16 @@ impl Test<'_> {
         raw_args: &[Expr],
         raw_response: Option<&Expr>,
         at: usize,
-        catch: bool,
+        mode: CallMode,
     ) -> Result<ScVal> {
         let f = self
             .schema
             .interfaces
             .get(method)
             .ok_or_else(|| format!("unknown interface method {method}"))?;
-        let id = self.eval(target, false)?;
+        let id = self.eval(target)?;
         let args = self.eval_all(raw_args)?;
-        let response = raw_response.map(|v| self.eval(v, false)).transpose()?;
+        let response = raw_response.map(|v| self.eval(v)).transpose()?;
         if args.len() != f.params.len()
             || args
                 .iter()
@@ -725,41 +817,51 @@ impl Test<'_> {
             Ok(ScVal::Void)
         } else {
             let id = contract_address("call", &id)?;
-            let mode = if catch {
-                CallMode::ExpectFail
-            } else {
-                CallMode::Normal
-            };
             let v = self.invoke(id, Some(&f.name), &args, mode)?;
-            if !catch && !matches_type(self.schema, &v, ty) {
+            if mode == CallMode::Normal && !matches_type(self.schema, &v, ty) {
                 return Err(format!("expected {ty} from interface call"));
             }
             Ok(v)
         }
     }
 
-    fn eval_env(&mut self, name: &str, raw_args: &[Expr], at: usize, catch: bool) -> Result<ScVal> {
+    fn eval_env(
+        &mut self,
+        name: &str,
+        raw_args: &[Expr],
+        at: usize,
+        mode: CallMode,
+    ) -> Result<Binding> {
         use ScVal::*;
         match name {
-            helper::error => return self.eval_env_error(raw_args),
-            helper::fails => return self.eval_env_fails(raw_args),
+            helper::error => return self.eval_env_error(raw_args).map(Into::into),
+            helper::fails => return self.eval_env_fails(raw_args).map(Into::into),
             helper::collect => return self.eval_env_collect(raw_args),
+            helper::auth | helper::event => {
+                let args = raw_args
+                    .iter()
+                    .map(|arg| self.binding(arg))
+                    .collect::<Result<_>>()?;
+                return Binding::observation(name, args, self.schema);
+            }
+            helper::unordered if let [arg] = raw_args => {
+                let (Binding::Sequence(items, _), ty) = self.collection(arg)? else {
+                    return Err("expected vector for unordered".into());
+                };
+                let mut keyed = items
+                    .into_iter()
+                    .map(|v| Ok((v.clone().value()?, v)))
+                    .collect::<Result<std::vec::Vec<_>>>()?;
+                keyed.sort_by(|a, b| a.0.cmp(&b.0));
+                return Binding::sequence(keyed.into_iter().map(|(_, v)| v).collect())
+                    .checked(self.schema, ty.as_ref());
+            }
             _ => (),
         }
         let args = self.eval_all(raw_args)?;
         let h = &self.h;
-        let mode = if catch {
-            CallMode::ExpectFail
-        } else {
-            CallMode::Normal
-        };
         match (name, args.as_slice()) {
             (helper::same_value, [a, b]) => Ok(Bool(a == b)),
-            (helper::unordered, [Vec(Some(v))]) => {
-                let mut items = v.to_vec();
-                items.sort();
-                vector(items)
-            }
             (helper::sample_i128, [U32(seed), U32(index)]) => {
                 let mut bytes = [0; 32];
                 let input = ((*seed as u64) << 32) | *index as u64;
@@ -786,48 +888,20 @@ impl Test<'_> {
                 Ok(U32(entry.to_xdr(XDR_LIMITS).map_err(err)?.len() as u32))
             }
             (helper::try_call, [Symbol(method), rest @ ..]) => {
-                let id = self.current.clone();
-                if !self.deployed {
-                    self.invoke(&id, None, &[], CallMode::Normal)?;
-                    self.deployed = true;
-                }
-                self.invoke(
-                    &id,
-                    Some(&method.to_utf8_string_lossy()),
-                    rest,
-                    CallMode::Try,
-                )
-            }
-            (helper::event, [Address(_), Vec(Some(_)), _]) => vector(args),
-            (
-                helper::auth,
-                [
-                    who @ Address(_),
-                    id @ Address(_),
-                    method @ Symbol(_),
-                    values @ Vec(Some(_)),
-                    children @ ..,
-                ],
-            ) if matches!(children, [] | [Vec(Some(_))]) => {
-                let sub = match children.first() {
-                    Some(v) => v.clone(),
-                    None => vector(vec![])?,
-                };
-                vector(vec![
-                    who.clone(),
-                    vector(vec![id.clone(), method.clone(), values.clone(), sub])?,
-                ])
+                return self.call_current(&method.to_utf8_string_lossy(), rest, CallMode::Try);
             }
             (helper::address, [U32(n)]) => Ok(address(&fixture_contract(*n))),
             (helper::address, [String(s)]) => parse_address_strkey(s, false),
             (helper::account, [U32(n)]) => Ok(ScVal::Address(fixture_account(*n))),
             (helper::muxed_address, [String(s)]) => parse_address_strkey(s, true),
             (helper::muxed_address, [Address(base), U64(id)]) => make_muxed_address(base, *id),
-            (helper::hex, [String(s)]) => Ok(Bytes(
-                hex(&s.to_utf8_string_lossy())?.try_into().map_err(err)?,
-            )),
-            (helper::xdr, [String(s)]) => {
-                ScVal::from_xdr(hex(&s.to_utf8_string_lossy())?, XDR_LIMITS).map_err(err)
+            (helper::hex | helper::xdr, [String(s)]) => {
+                let bytes = hex::decode(s.0.as_slice()).map_err(|_| "invalid hex")?;
+                if name == helper::hex {
+                    Ok(Bytes(bytes.try_into().map_err(err)?))
+                } else {
+                    ScVal::from_xdr(bytes, XDR_LIMITS).map_err(err)
+                }
             }
             (helper::to_xdr, [v]) => Ok(Bytes(
                 v.to_xdr(XDR_LIMITS).map_err(err)?.try_into().map_err(err)?,
@@ -868,12 +942,12 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::ttl, []) => {
-                let live = h
+                let result = h
                     .get_contract_instance_live_until_ledger(object(h, &self.current)?)
-                    .map_err(err)?;
-                Ok(U32(live.saturating_sub(
-                    h.get_ledger_sequence().map_err(err)?.into(),
-                )))
+                    .and_then(|live| {
+                        Ok(live.saturating_sub(h.get_ledger_sequence()?.into()).into())
+                    });
+                self.finish_invocation("@env::ttl", result, mode)
             }
             (helper::observed, [Symbol(field)]) => self.calls[self.calls_at_reset..]
                 .last()
@@ -919,10 +993,10 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::store, [Symbol(kind), key, value]) => {
-                self.storage_op(name, storage_class(kind)?, key, Some(value), catch)
+                self.storage_op(name, storage_class(kind)?, key, Some(value), mode)
             }
             (helper::erase | helper::read | helper::has | helper::ttl, [Symbol(kind), key]) => {
-                self.storage_op(name, storage_class(kind)?, key, None, catch)
+                self.storage_op(name, storage_class(kind)?, key, None, mode)
             }
             (helper::target, [id]) => {
                 let id = contract_address("env::target", id)?;
@@ -950,22 +1024,22 @@ impl Test<'_> {
             }
             (helper::deploy, [id, String(path), rest @ ..]) => {
                 let id = contract_address("env::deploy", id)?;
-                self.eval_env_deploy(id, path, rest, mode, catch)
+                self.eval_env_deploy(id, path, rest, mode)
             }
             (helper::init_at, [id, rest @ ..]) => {
                 let id = contract_address("env::init_at", id)?;
                 self.current = id.clone();
                 let val = self.invoke(id, None, rest, mode)?;
-                self.deployed = if catch { self.has_instance(id)? } else { true };
+                self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
                 Ok(val)
             }
             (helper::invoke_at, [id, Symbol(method), rest @ ..]) => {
                 let id = contract_address("env::invoke_at", id)?;
-                self.invoke(id, Some(&method.to_utf8_string_lossy()), rest, mode)
+                return self.call_at(id, &method.to_utf8_string_lossy(), rest, mode);
             }
             (helper::init, _) => {
                 let v = self.invoke(&self.current.clone(), None, &args, mode)?;
-                if !catch {
+                if mode == CallMode::Normal {
                     self.deployed = true;
                 }
                 Ok(v)
@@ -974,6 +1048,7 @@ impl Test<'_> {
                 "unknown helper or invalid arguments for @env::{name}"
             )),
         }
+        .map(Into::into)
     }
 
     fn eval_env_error(&mut self, raw_args: &[Expr]) -> Result<ScVal> {
@@ -1044,7 +1119,7 @@ impl Test<'_> {
         if !catchable {
             return Err("fails expects a contract or storage invocation".into());
         }
-        let result = self.eval(call, true)?;
+        let result = self.eval_with_mode(call, CallMode::ExpectFail)?.value()?;
         if !matches!(result, ScVal::Error(_)) {
             return self.failed(
                 ExpectationFailure::Succeeded(expr_label(call)),
@@ -1054,7 +1129,7 @@ impl Test<'_> {
         Ok(result)
     }
 
-    fn eval_env_collect(&mut self, raw_args: &[Expr]) -> Result<ScVal> {
+    fn eval_env_collect(&mut self, raw_args: &[Expr]) -> Result<Binding> {
         let [count, index, body] = raw_args else {
             return Err(format!(
                 "unknown helper or invalid arguments for @env::{}",
@@ -1064,22 +1139,22 @@ impl Test<'_> {
         let ExprKind::Ident(index_name) = &index.kind else {
             return Err("duplicate or invalid index".into());
         };
-        if reserved_var(index_name)
+        if syntax::TestCase::reserved(index_name)
             || self.schema.constants.contains_key(index_name)
             || self.vars.contains_key(index_name)
         {
             return Err("duplicate or invalid index".into());
         }
-        let ScVal::U32(n @ 0..=10000) = self.eval(count, false)? else {
+        let ScVal::U32(n @ 0..=10000) = self.eval(count)? else {
             return Err("invalid collection size".into());
         };
         let mut items = std::vec::Vec::new();
         for i in 0..n {
-            self.vars.insert(index_name.clone(), ScVal::U32(i));
-            items.push(self.eval(body, false)?);
+            self.vars.insert(index_name.clone(), ScVal::U32(i).into());
+            items.push(self.binding(body)?);
         }
         self.vars.remove(index_name);
-        vector(items)
+        Ok(Binding::sequence(items))
     }
 
     fn reset_host(&mut self) -> Result<ScVal> {
@@ -1089,6 +1164,7 @@ impl Test<'_> {
         self.root_hash = None;
         self.current = default_contract_id(&self.h)?;
         self.deployed = false;
+        self.local_call = None;
         self.events.clear();
         self.auth.clear();
         self.calls_at_reset = self.calls.len();
@@ -1194,46 +1270,28 @@ impl Test<'_> {
         path: &ScString,
         rest: &[ScVal],
         mode: CallMode,
-        catch: bool,
     ) -> Result<ScVal> {
+        let source = path.to_utf8_string_lossy();
         #[cfg(feature = "meter-harness")]
-        if let Some(children) = self.paired_children {
-            let source = path.to_utf8_string_lossy();
-            let primary = self.wasm;
-            if source != "self" {
-                self.wasm = children
-                    .get(source.as_str())
-                    .copied()
-                    .ok_or_else(|| format!("unbound deployment {source}"))?;
-            }
-            let result = self.invoke(id, None, rest, mode);
-            self.wasm = primary;
-            if id == &self.current {
-                self.deployed = self.has_instance(id)?;
-            }
-            return result;
-        }
-        #[cfg(feature = "meter-harness")]
-        if self.paired_deployment == Some(path.to_utf8_string_lossy().as_str()) {
+        if self.paired_deployment == Some(source.as_str()) {
             if id != &self.current {
                 return Err("package deployment is not the selected target".into());
             }
             let result = self.invoke(id, None, rest, mode)?;
-            self.deployed = !catch;
+            self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
             return Ok(result);
         }
-        let wasm = if path.to_utf8_string_lossy() == "self" {
-            self.wasm.to_vec()
-        } else {
-            self.dependency(&path.to_utf8_string_lossy())?
-        };
+        let dependency = (source != "self")
+            .then(|| self.dependency(&source))
+            .transpose()?;
+        let wasm = dependency.as_deref().unwrap_or(self.wasm);
         let result = if !self.paired_meter && wasm == self.wasm {
             self.invoke(id, None, rest, mode)?
         } else {
-            self.deploy_dependency(id, &wasm, rest, mode)?
+            self.deploy_dependency(id, wasm, rest, mode)?
         };
-        if *id == self.current && !catch {
-            self.deployed = true;
+        if *id == self.current {
+            self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
         }
         Ok(result)
     }

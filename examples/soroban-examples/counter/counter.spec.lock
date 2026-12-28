@@ -7,8 +7,8 @@ guarantees Counter {
     increment() -> u32 {
         ensures fits(u32, (old(read_or(count, 0)) + 1))
         ensures count == result
-        ensures count >= old(read_or(count, 0))
-        ensures count > old(read_or(count, 0))
+        ensures read_or(count, 0) >= old(read_or(count, 0))
+        ensures read_or(count, 0) > old(read_or(count, 0))
         ensures result == (old(read_or(count, 0)) + 1)
     }
 }
@@ -18,4 +18,4 @@ requirements { // Evidence collected separately from proofs.
     runtime increment: ensures event_count() == 0 // inferred
     runtime increment: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:eac62176b833a962511c10840bdf9d3bd3f9e63a66ee1cab853c10270b3a60af
+// obligations: sha256:75a8f5103329bd29b536c368bb386043c981e98054f53de254cc430b23b625c0

@@ -14,6 +14,7 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
         Kind::Construct
             | Kind::LocalCall(_)
             | Kind::Callback(_)
+            | Kind::Match
             | Kind::Arm { .. }
             | Kind::Field(_)
             | Kind::Branch
@@ -34,7 +35,8 @@ fn expression(c: &Contract, e: &Expr, allowed: bool) -> Result<()> {
             | Kind::Field(_)
             | Kind::Builtin(Op::Bind(_)) => true,
             Kind::Construct => local,
-            Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange) => i > 0,
+            Kind::Match
+            | Kind::Builtin(Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange) => i > 0,
             _ => false,
         };
         expression(c, a, internal)?;
@@ -109,20 +111,30 @@ pub(super) fn check(c: &Contract) -> Result<()> {
 /// exactly the rules for `local struct`, so an ordinary struct used only as
 /// an intermediate value needs no annotation. Adding a container can admit
 /// the records inside it, so repeat until nothing changes.
-pub(crate) fn infer(c: &Contract) -> Set<String> {
+pub(crate) fn infer(c: &Contract, constructed: impl Fn(&str) -> bool) -> Option<Contract> {
+    let candidates = c
+        .records
+        .keys()
+        .filter(|name| !name.starts_with('$') && !c.local_records.contains(*name));
+    // Only a constructed record can change the emitted code. Still consider
+    // enclosing declarations: an unused outer struct can constrain an inner one.
+    if !candidates.clone().any(|name| constructed(name)) {
+        return None;
+    }
     let mut trial = c.clone();
     loop {
         let before = trial.local_records.len();
-        for name in c.records.keys() {
-            if !name.starts_with('$')
-                && trial.local_records.insert(name.clone())
-                && check(&trial).is_err()
-            {
+        for name in candidates.clone() {
+            if trial.local_records.insert(name.clone()) && check(&trial).is_err() {
                 trial.local_records.remove(name);
             }
         }
         if trial.local_records.len() == before {
-            return trial.local_records;
+            return trial
+                .local_records
+                .difference(&c.local_records)
+                .any(|name| constructed(name))
+                .then_some(trial);
         }
     }
 }

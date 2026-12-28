@@ -37,9 +37,8 @@ impl Lower<'_> {
         }
     }
 
+    // Consume the length on the stack. A variant's first element is its tag.
     fn check_fields(&mut self, offset: usize, fields: &[Type]) {
-        self.push(I::LocalGet(0));
-        self.host("vec_len");
         self.seq([val(offset + fields.len()), I::I64Ne]);
         self.trap_if();
         for (i, field) in fields.iter().enumerate() {
@@ -56,10 +55,11 @@ impl Lower<'_> {
         self.validate(ty);
         if self.contract.record(ty).is_some() {
             self.unpack(ty, data::Unpack::Validator);
-            self.push(I::End);
-            return;
         } else if let Some(fields) = ty.tuple_fields(self.contract) {
+            self.push(I::LocalGet(0));
+            self.host("vec_len");
             self.check_fields(0, fields);
+            self.push(I::LocalGet(0));
         } else {
             let variants = self.contract.variants(ty).unwrap();
             let len = self.slot();
@@ -79,18 +79,11 @@ impl Lower<'_> {
                     Label::Union(_, fields) => fields,
                     _ => &[],
                 };
-                self.seq([I::LocalGet(len), val(1 + fields.len()), I::I64Ne]);
-                self.trap_if();
-                for (i, field) in fields.iter().enumerate() {
-                    self.seq([I::LocalGet(0), val(1 + i)]);
-                    self.host("vec_get");
-                    self.validate_argument(field);
-                }
+                self.push(I::LocalGet(len));
+                self.check_fields(1, fields);
                 self.seq([I::LocalGet(0), I::Return, I::End]);
             }
-            self.seq([I::Unreachable, I::End]);
-            return;
+            self.push(I::Unreachable);
         }
-        self.seq([I::LocalGet(0), I::End]);
     }
 }

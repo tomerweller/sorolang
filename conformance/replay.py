@@ -5,6 +5,7 @@ imports; check the one WASM-specific TTL assertion against both implementations.
 """
 import argparse
 from contextlib import nullcontext
+from dataclasses import asdict
 from functools import partial
 from hashlib import sha256
 import json
@@ -22,12 +23,12 @@ from adapters.timelock import timelock_tests
 from adapters.rwa import rwa_tests
 from adapters.accounts import account_storage_tests
 from adapters.confidential import confidential_tests
+import oz_replay
 import oz_upgrade
-from oz_replay import replay_registry
 from scratch import build_dirs, scratch
-from sizes import replay_header, replay_path
-from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, artifact_stamp,
-                      cache_matches, exports, extract_archive, tool_stamp)
+from sizes import Artifact, replay_header, replay_path
+from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, VOTES, artifact_stamp,
+                      cache_matches, compile_module, exports, extract_archive, soro_cli, tool_stamp)
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
 # Empty registration strings denote contracts exercised by a downstream client.
@@ -163,6 +164,14 @@ def ed25519_tests(tree, binary):
     return package / "Cargo.toml", ["--test", "soro_ed25519"]
 
 
+def fixture_source(tree, src):
+    """Expose package members to private tests without editing a shared example."""
+    def inline(match):
+        library = tree / "soro/packages" / (match[1] + ".soro")
+        return library.read_text().replace('= "./', '= "openzeppelin/')
+    return re.sub(r'^    use "(openzeppelin/[a-z_]+)"$', inline, src.read_text(), flags=re.M)
+
+
 def policy_tests(tree, crate, binary, policy, client):
     # Use the example's Rust client inside the original mock contract frames.
     # Each test needs one deployment shared across all of its frames.
@@ -177,14 +186,14 @@ def policy_tests(tree, crate, binary, policy, client):
         # The package also tests a non-exported helper. Add it only for
         # those tests, leaving the measured production ABI untouched.
         helper = crate / "helper.soro"
-        contract = binary.with_suffix(".soro").read_text()
+        contract = fixture_source(tree, binary.with_suffix(".soro"))
         if contract.count("    pub fn enforce(") != 1:
             raise SystemExit("weighted_threshold: cannot add the test helper")
         helper.write_text(contract.replace("    pub fn enforce(", """    pub fn calculate_weight(signers: [Signer], context_rule: ContextRule, smart_account: Address) -> u32 {
         return total_weight(signers, get_signer_weights(context_rule, smart_account))
     }
     pub fn enforce("""))
-        run(ROOT / "target/debug/soro", "build", helper)
+        compile_module(helper)
         source = source.replace("policies::weighted_threshold::*", "policies::weighted_threshold::WeightedThresholdAccountParams")
     elif policy == "spending_limit":
         source = source.replace("policies::spending_limit::*",
@@ -223,8 +232,8 @@ def account_auth_tests(tree, src):
     tests.mkdir(exist_ok=True)
     helper = tests / "account.soro"
     helper.write_text(re.sub(r"    init\(signers:.*?\n    }", "    init() { checks.init() }",
-                             src.read_text(), count=1, flags=re.S))
-    run(ROOT / "target/debug/soro", "build", helper)
+                             fixture_source(tree, src), count=1, flags=re.S))
+    compile_module(helper)
     source = (package / "src/smart_account/test/auth_entries.rs").read_text()
     source = source.replace("use crate::{", "use stellar_accounts::{")
     source = source.replace("e.register(SmartAccountContract, ())",
@@ -232,15 +241,15 @@ def account_auth_tests(tree, src):
     (tests / "soro_auth_entries.rs").write_text(source)
     signed = run("cargo", "test", "--locked", "--manifest-path", package / "Cargo.toml",
                "--test", "soro_auth_entries", "--", "--include-ignored", stdout=subprocess.PIPE).stdout
-    return signed + account_storage_tests(package, helper, run, ROOT)
+    return signed + account_storage_tests(package, helper, run)
 
 
 def webauthn_tests(tree, crate, src):
     # Internal flag and challenge validators have standalone package tests.
     # Export them only from a disposable build.
     helper = crate / "validators.soro"
-    helper.write_text(src.read_text().replace("    view fn validate_", "    pub view fn validate_"))
-    run(ROOT / "target/debug/soro", "build", helper)
+    helper.write_text(fixture_source(tree, src).replace("    view fn validate_", "    pub view fn validate_"))
+    compile_module(helper)
     source = (tree / "packages/accounts/src/verifiers/test/webauthn.rs").read_text()
     source = source.replace("use crate::verifiers::{", """
 use soroban_sdk::xdr::ToXdr;
@@ -267,8 +276,7 @@ def votes_tests(tree, crate):
     # Deploy the module directly to test the package's internal unit-moving
     # API without exposing it in the production voting tokens.
     module = tree / "soro/packages/openzeppelin/votes.soro"
-    run(ROOT / "target/debug/soro", "build", module)
-    shutil.copyfile(module.with_suffix(".wasm"), crate / "votes.wasm")
+    compile_module(module, crate / "votes.wasm")
     source = (tree / "packages/governance/src/votes/test.rs").read_text()
     source = re.sub(r"use crate::votes::\{[^}]+\};",
         'mod votes { soroban_sdk::contractimport!(file = "votes.wasm"); }', source)
@@ -328,22 +336,14 @@ def sdk_graph(tree, case):
     return nullcontext()
 
 
-def isolated_build(key, case):
-    # The patched v1 libraries and the v2 workspace both produce unversioned
-    # stellar_tokens.rlib, etc. Cargo may place intermediates outside target/.
-    target = OUT / "replay-isolated" / key / case
-    return dict(os.environ, **build_dirs(target))
-
-
-def production_pair(tree, case, name, symbol, cached_reference, build_env, *, sizes, pins):
+def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
     artifact = package + ".wasm"
     registry = oz_upgrade.select_registry(case, name, symbol, artifact, PINS["oz"][1])
     src = tree / f"soro/examples/{name}.soro"
-    run(ROOT / "target/debug/soro", "build", src)
-    binary = src.with_suffix(".wasm")
+    binary = compile_module(src)
     bindings = {symbol: binary} if symbol else {}
     # Both governance workspaces keep their integration tests in the token crate.
     if case == "examples/fungible-governor/token":
@@ -360,14 +360,20 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env, *, si
     retained = OUT / "matched" / case / "reference.wasm"
     if registry is not None:
         sdk30.verify(registry, oz_upgrade.WASM[oz_upgrade.CANONICAL])
-    if cached_reference:
+    if cached:
         shutil.copyfile(retained, reference)
     else:
+        # Separate workspaces can produce identically named WASMs or rlibs.
+        # Isolate those release builds inside the disposable source tree.
+        target = None
+        if package in packages or case == "examples/upgradeable/v1":
+            target = tree / "isolated" / case
+        packages.add(package)
         with sdk_graph(tree, case):
-            sdk30.build_wasm(manifest, reference.parent, build_env)
+            sdk30.build_wasm(manifest, reference.parent, target)
     if case in pins:
         sdk30.verify(reference, pins[case])
-    if not cached_reference:
+    if not cached:
         retained.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(reference, retained)
     run("wasm-tools", "validate", reference)
@@ -377,49 +383,33 @@ def production_pair(tree, case, name, symbol, cached_reference, build_env, *, si
     expected = exports(reference)
     if not expected or actual != expected:
         raise SystemExit(f"{case}: review mismatched exports: {actual ^ expected}")
-    a = binary.stat().st_size
-    b = reference.stat().st_size
-    if a > b:
-        raise SystemExit(f"{case}: Soro {a} > Rust {b}")
-    digests = [sha256(p.read_bytes()).hexdigest() for p in (binary, reference)]
+    pair = (binary, reference)
+    row = Artifact(case, [p.stat().st_size for p in pair], [sha256(p.read_bytes()).hexdigest() for p in pair])
+    row.check(case)
     if registry is not None:
         from oz_stock import SORO
-        oz_upgrade.check(digests == [SORO, pins[case]],
+        oz_upgrade.check(row.sha256 == [SORO, pins[case]],
                          "registry pair changed; review the pinned parity decisions")
-    print(f"SIZE {case} {a} {b}", *digests, flush=True)
-    sizes.append(dict(version=1, sequence=len(sizes), case=case, full=[a, b], sha256=digests))
+    print("SIZE", case, *row.full, *row.sha256, flush=True)
+    sizes.append(dict(version=1, sequence=len(sizes), **asdict(row)))
     return src, bindings, reference
 
 
-def replay(tree, case, name, symbol, pair, cached_reference=False, build_env=None):
-    artifacts = pair(tree, case, name, symbol, cached_reference, build_env)
-    with sdk_graph(tree, case):
-        return replay_tests(tree, case, name, symbol, *artifacts)
-
-
-def replay_tests(tree, case, name, symbol, src, bindings, reference):
+def replay_tests(tree, case, symbol, src, bindings, reference):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     artifact = reference.name
     binary = src.with_suffix(".wasm")
-    # Private package tests expose individual helpers by name. Expand only
-    # the disposable fixture source, after measuring the production binary.
     if case == "token":
         # Mirror the SDK's #[cfg(test)] accessor only for the upstream test client.
-        src.write_text(src.read_text().rstrip().removesuffix("}") + """
+        helper = crate / "token_test.soro"
+        helper.write_text(src.read_text().rstrip().removesuffix("}") + """
     pub view fn get_allowance(from: Address, spender: Address) -> AllowanceValue? {
         return read approvals[AllowanceDataKey(from: from, spender: spender)]
     }
 }
 """)
-        run(ROOT / "target/debug/soro", "build", src)
-    if name.startswith("openzeppelin/"):
-        def inline(match):
-            # Preserve sibling references when moving members to the fixture.
-            library = tree / "soro/packages" / (match[1] + ".soro")
-            return library.read_text().replace('= "./', '= "openzeppelin/')
-        src.write_text(re.sub(r'^    use "(openzeppelin/[a-z_]+)"$', inline,
-                              src.read_text(), flags=re.M))
+        bindings[symbol] = compile_module(helper)
     dest = crate / "target/wasm32v1-none/release" / artifact
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(reference, dest)
@@ -467,7 +457,7 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
     if case == "examples/multisig-smart-account/webauthn-verifier":
         webauthn_tests(tree, crate, src)
     if case == "examples/rwa/token":
-        rwa_tests(tree, crate, src, run, ROOT)
+        rwa_tests(tree, crate, fixture_source(tree, src))
     if case == "examples/timelock-controller":
         timelock_tests(tree, crate)
     if case == "examples/fungible-votes":
@@ -526,7 +516,7 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
     if not tests:
         raise SystemExit(f"{case}: no tests ran")
     if case == "examples/confidential/compliant-token":
-        output = confidential_tests(tree, src, ROOT, run)
+        output = confidential_tests(tree, fixture_source(tree, src), run)
         package_tests = re.findall(r"^test (.+?) \.\.\. ok$", output, re.M)
         if not package_tests:
             raise SystemExit("no confidential package tests ran")
@@ -544,9 +534,9 @@ def replay_tests(tree, case, name, symbol, src, bindings, reference):
 def reference_cache(key):
     cases = CASES[key]
     migrated = {case for case, _, _ in cases if sdk_workspace(case)}
-    original = sdk30.pins(key, "upstream")
-    matched = sdk30.pins(key, "sdk30")
-    extra = {sdk30.VOTES} if key == "oz" else set()
+    original = sdk30.pins(ROOT / f"conformance/{key}-upstream.txt")
+    matched = sdk30.pins(ROOT / f"conformance/{key}-sdk30.txt")
+    extra = {VOTES} if key == "oz" else set()
     if migrated != original.keys() or migrated | extra != matched.keys():
         raise SystemExit(f"{key}: wrong SDK 30 migration inventory")
     matched = {case: matched[case] for case in original}
@@ -554,7 +544,9 @@ def reference_cache(key):
     stamp_path = root / f".stamp-{key}"
     locks = sorted({sdk_workspace(case) for case in migrated})
     inputs = [Path(sdk30.__file__), *(sdk30.LOCKS / f"{name}.lock" for name in locks)]
-    stamp = artifact_stamp(tool_stamp(PINS[key][1], cases, original, matched), inputs)
+    if key == "oz":
+        inputs.extend([Path(oz_replay.__file__), Path(oz_upgrade.__file__)])
+    stamp = tool_stamp(__file__, PINS[key][1], cases, original, matched, inputs=inputs)
     references = [root / case / "reference.wasm" for case, _, _ in cases]
     outputs = references + [root / case / "upstream.wasm" for case in original]
     return stamp_path, stamp, outputs, original, matched
@@ -573,9 +565,6 @@ def replay_suite(tree, key, rebuild_reference=False):
     cache = reference_cache(key)
     stamp_path, stamp, outputs, original, matched = cache
     cached = not rebuild_reference and references_cached(*cache)
-    # Independent workspaces can reuse a package name and version (for
-    # example, deep_contract_auth and deployer/deployer). Isolate only the
-    # release WASM build so cargo test still reuses compiled host dependencies.
     saved = {k: os.environ.get(k) for k in (
         "CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR", "CARGO_PROFILE_DEV_DEBUG",
         "CARGO_PROFILE_TEST_DEBUG", "CARGO_INCREMENTAL",
@@ -584,10 +573,9 @@ def replay_suite(tree, key, rebuild_reference=False):
     os.environ.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
     os.environ.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
     os.environ.setdefault("CARGO_INCREMENTAL", "0")
-    packages = set()
     results = {}
     sizes = []
-    pair = partial(production_pair, sizes=sizes, pins=matched)
+    pair = partial(production_pair, cached=cached, packages=set(), sizes=sizes, pins=matched)
     try:
         if not cached:
             original_references(tree, key, original)
@@ -606,16 +594,12 @@ def replay_suite(tree, key, rebuild_reference=False):
                         with sdk_graph(isolated, case):
                             return run(*args, **kwargs)
 
-                    tests = replay_registry(isolated, pair, registry_test)
-                results[case] = (name, tests)
-                continue
-            package = tomllib.loads((tree / case / "Cargo.toml").read_text())["package"]
-            artifact = package["name"].replace("-", "_")
-            build_env = None
-            if artifact in packages or case == "examples/upgradeable/v1":
-                build_env = isolated_build(key, case)
-            packages.add(artifact)
-            results[case] = (name, replay(tree, case, name, symbol, pair, cached_reference=cached, build_env=build_env))
+                    tests = oz_replay.replay_registry(isolated, pair, registry_test)
+            else:
+                artifacts = pair(tree, case, name, symbol)
+                with sdk_graph(tree, case):
+                    tests = replay_tests(tree, case, symbol, *artifacts)
+            results[case] = (name, tests)
         stamp_path.parent.mkdir(parents=True, exist_ok=True)
         stamp_path.write_text(artifact_stamp(stamp, outputs))
     finally:
@@ -676,7 +660,8 @@ def main(args):
         evidence.parent.mkdir(parents=True)
     print(f"Replay run: {options.run}", flush=True)
     OUT.mkdir(parents=True, exist_ok=True)
-    run("cargo", "build", "--locked")
+    # Resolve the CLI before replay_suite redirects Cargo to the SDK workspace.
+    soro_cli()
     for key, evidence in outputs.items():
         if key == "oz":
             oz_upgrade.prepare(rebuild_reference)

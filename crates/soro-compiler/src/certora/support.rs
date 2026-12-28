@@ -1,10 +1,10 @@
 //! Decide which source obligations the symbolic model can represent.
-use super::compile::{RuleBuilder, literal, param_wasm_type, val_sort};
+use super::compile::{RuleBuilder, literal, val_sort};
 use crate::{
-    guarantees::{Claim, ClaimKind},
-    ir::{Contract, Type},
-    spec::{RuleValue, Scenario, Term, uses_result},
-    syntax::{BinaryOp, RuleGoal, RuleStep, Storage, StorageClass, StorageKey, UnaryOp},
+    guarantees::{Claim, ClaimFacet, ClaimKind, ClaimOrigin},
+    ir::{Contract, Func, Type},
+    spec::Term,
+    syntax::{BinaryOp, Storage, StorageClass, StorageKey, UnaryOp},
 };
 
 // The CLI and the reference inventory use the same limitations as the
@@ -19,7 +19,7 @@ macro_rules! limits {
 }
 
 limits! {
-    ORDERING: "obj_cmp" => "I128Object equality only; i128 inputs and snapshots in [-2^48, 2^48]",
+    ORDERING: "obj_cmp" => "i64 and u64 object comparisons can disagree with decoded values; I128Object equality only; i128 inputs and snapshots in [-2^48, 2^48]",
     VECTOR_SEARCH: "vec_first_index_of" => "verification incomplete: Sunbeam bounds vec_first_index_of to one element; cannot verify contains/index_of without a length proof",
     PERMISSION: "require_auth" => "is_auth proves the principal only, not invocation arguments or ordering",
     AUTH_COUNT: "auth_count()" => "auth_count() is not exposed by Certora 8.22.0",
@@ -46,104 +46,52 @@ fn unsupported_integer(ty: &Type) -> bool {
     ty.is_integer() && val_sort(ty).is_none()
 }
 
-pub(super) fn scenario_support(
-    c: &Contract,
-    scenario: &Scenario,
-) -> std::result::Result<(), String> {
-    for (_, ty) in &scenario.params {
-        if unsupported_integer(ty) {
-            return Err(WIDE_ABI.into());
-        }
-        if param_wasm_type(ty).is_none() {
-            return Err(format!("unsupported rule parameter type {ty}; {WIDE_ABI}"));
-        }
-    }
-    for t in &scenario.assumptions {
-        term_support(c, t)?;
-    }
-    for step in &scenario.steps {
-        match step {
-            RuleStep::Symbolic { ty, .. } => {
-                if !super::supports_input(ty) {
-                    return Err(format!(
-                        "unsupported symbolic input type {ty}; use a host test"
-                    ));
-                }
-            }
-            RuleStep::Assume(value) => rule_value_support(c, value)?,
-            RuleStep::Let { ty, value, .. } => {
-                if unsupported_integer(ty) {
-                    return Err(WIDE_ABI.into());
-                }
-                rule_value_support(c, value)?;
-            }
-            RuleStep::Call { args, .. } => {
-                for arg in args {
-                    rule_value_support(c, arg)?;
-                }
-            }
-        }
-    }
-    if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &scenario.goal {
-        term_support(c, t)?;
-    }
-    Ok(())
-}
-
-fn rule_value_support(c: &Contract, value: &RuleValue) -> std::result::Result<(), &'static str> {
-    match value {
-        RuleValue::Word { .. } => Ok(()),
-        RuleValue::Expr(t) => term_support(c, t),
-        RuleValue::If(cond, a, b) => {
-            term_support(c, cond)?;
-            rule_value_support(c, a)?;
-            rule_value_support(c, b)
-        }
-        RuleValue::Storage {
-            name,
-            keys,
-            fallback,
-        } => {
-            let st = c.storage.get(name).ok_or("unknown storage field")?;
-            key_shape_support(st)?;
-            if fallback.is_some() && unsupported_integer(&st.ty) {
-                return Err(WIDE_ABI);
-            }
-            for k in keys.iter().chain(fallback.as_deref()) {
-                rule_value_support(c, k)?;
-            }
-            Ok(())
-        }
-    }
-}
-
 pub(crate) fn method_support(
     c: &Contract,
-    params: &[(String, Type)],
-    output: &Type,
+    f: &Func,
     claim: &Claim,
+    comparisons: &[(Term, Type)],
 ) -> std::result::Result<(), &'static str> {
-    if params.iter().any(|(_, ty)| unsupported_integer(ty))
-        || (unsupported_integer(output)
-            && matches!(&claim.kind, ClaimKind::Predicate(t) if uses_result(t)))
-    {
+    if f.params.iter().any(|(_, ty)| unsupported_integer(ty)) {
         return Err(WIDE_ABI);
     }
+    let check = |term: &Term| {
+        if unsupported_integer(&f.output) && term.any(&|t| matches!(t, Term::Result)) {
+            return Err(WIDE_ABI);
+        }
+        // Only an inferred restatement of a host comparison needs this
+        // fallback. Keep explicit goals and arithmetic growth rules formal.
+        if claim.origin == ClaimOrigin::Inferred && claim.facet == ClaimFacet::Whole {
+            for (expr, ty) in comparisons {
+                let reason = match (ty, expr) {
+                    (Type::I64 | Type::U64, _) => {
+                        "i64 and u64 object comparisons require host tests"
+                    }
+                    (Type::Address, Term::Binary(BinaryOp::Eq | BinaryOp::Ne, ..)) => continue,
+                    (Type::Address, _) => "Address ordering requires host tests",
+                    _ => continue,
+                };
+                if term.any(&|t| t == expr) {
+                    return Err(reason);
+                }
+            }
+        }
+        term_support(c, term)
+    };
     match &claim.kind {
-        ClaimKind::Predicate(t) => term_support(c, t),
+        ClaimKind::Predicate(t) => check(t),
         ClaimKind::Fits { ty, expr } => {
             if !ty.is_integer() || val_sort(ty).is_none() {
                 return Err(WIDE_ABI);
             }
-            term_support(c, expr)
+            check(expr)
         }
         ClaimKind::Store { field, keys, value } => {
             storage_key_support(c, field, keys)?;
             let st = c.storage.get(field).ok_or("unknown storage field")?;
             val_sort(&st.ty).ok_or("storage value type not supported in Certora rule")?;
-            term_support(c, value)
+            check(value)
         }
-        ClaimKind::Present { field, keys } => storage_key_support(c, field, keys),
         ClaimKind::Authorized { scoped: None, .. } => Err(PERMISSION.1),
         ClaimKind::Authorized {
             scoped: Some(_), ..
@@ -155,16 +103,7 @@ pub(crate) fn method_support(
                 return Err("only unindexed or Address-indexed unchanged checks supported");
             }
             if let Some(ex) = except {
-                term_support(c, ex)?;
-            }
-            Ok(())
-        }
-        ClaimKind::Monotone {
-            field, keys, when, ..
-        } => {
-            storage_key_support(c, field, keys)?;
-            if let Some(cond) = when {
-                term_support(c, cond)?;
+                check(ex)?;
             }
             Ok(())
         }
@@ -173,12 +112,12 @@ pub(crate) fn method_support(
         | ClaimKind::SingleEventTopics(_)
         | ClaimKind::TokenEvent { .. } => Err(EVENT.1),
         ClaimKind::ExternalCallsZero => Err(EXTERNAL.1),
-        ClaimKind::Upgrade { .. } => Err(UPGRADE.1),
-        ClaimKind::Allowance { .. } => Err(ALLOWANCE.1),
+        ClaimKind::Upgrade(_) => Err(UPGRADE.1),
+        ClaimKind::Allowance(_) => Err(ALLOWANCE.1),
     }
 }
 
-fn key_shape_support(st: &Storage) -> std::result::Result<(), &'static str> {
+pub(super) fn key_shape_support(st: &Storage) -> std::result::Result<(), &'static str> {
     if matches!(st.key, StorageKey::String(_)) || !st.key.valid() {
         return Err("storage key shape not supported in Certora rule");
     }
@@ -227,22 +166,12 @@ fn storage_key_support(
 // Sunbeam exposes a permission bit, not a log of auth requests. A positive
 // implication on successful return is meaningful; an unused permission is
 // not evidence that the contract requested it.
-pub(super) fn contains_auth(t: &Term) -> bool {
-    match t {
-        Term::Authorized(..) => true,
-        Term::If(c, a, b) => contains_auth(c) || contains_auth(a) || contains_auth(b),
-        Term::Present { keys, .. } => keys.iter().any(contains_auth),
-        Term::Unary(_, x) => contains_auth(x),
-        Term::Binary(_, x, y) => contains_auth(x) || contains_auth(y),
-        Term::Read { keys, default, .. } => {
-            keys.iter().any(contains_auth) || default.as_deref().is_some_and(contains_auth)
-        }
-        _ => false,
-    }
-}
-
-pub(super) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
-    if !matches!(term, Term::Authorized(..)) && contains_auth(term) {
+pub(crate) fn term_support(c: &Contract, term: &Term) -> std::result::Result<(), &'static str> {
+    let inner = match term {
+        Term::Authorized(who) => who.as_ref(),
+        _ => term,
+    };
+    if inner.contains_auth() {
         return Err(
             "authorized must be a standalone positive implication; Sunbeam models permission, not requests",
         );
@@ -293,25 +222,7 @@ fn term_support_inner(
             }
             Ok(())
         }
-        Term::Authorized(who, optional) => {
-            if *optional
-                && let Term::Read {
-                    old: true,
-                    name,
-                    keys,
-                    default: None,
-                    ..
-                } = who.as_ref()
-            {
-                storage_key_support(c, name, keys)?;
-                let st = c.storage.get(name).ok_or("unknown storage field")?;
-                if st.ty != Type::Address {
-                    return Err("authorized principal storage field must be Address");
-                }
-                return Ok(());
-            }
-            term_support_inner(c, who, in_branch)
-        }
+        Term::Authorized(who) => term_support_inner(c, who, in_branch),
         Term::Unary(op, inner) => term_support_inner(c, inner, in_branch || *op == UnaryOp::Not),
         Term::Binary(op, a, b) => {
             let branch = in_branch || *op == BinaryOp::Or;

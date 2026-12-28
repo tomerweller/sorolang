@@ -16,13 +16,7 @@ pub(super) const SORO_TRANSFER: [i64; 16] = [
 ];
 
 fn xdr(value: &impl WriteXdr) -> String {
-    use std::fmt::Write;
-    let encoded = value.to_xdr(Limits::none()).unwrap();
-    let mut result = String::with_capacity(encoded.len() * 2);
-    for byte in encoded {
-        write!(result, "{byte:02x}").unwrap();
-    }
-    result
+    hex::encode(value.to_xdr(Limits::none()).unwrap())
 }
 
 // Only the authenticated verifier module can vary. This projection is used
@@ -227,7 +221,7 @@ impl Journal {
                     "depth": f.depth, "target": xdr(&f.identity.0), "method": method,
                     "caller": f.caller.as_ref().map(xdr), "input": xdr(&f.data),
                     "verify": (method == VERIFY).then(|| verification(&f.data)),
-                    "failed": f.failed, "costs": f.counters,
+                    "failed": f.rolled_back, "costs": f.counters,
                 })
             })
             .collect::<Vec<_>>();
@@ -313,7 +307,8 @@ impl Journal {
                 assert_eq!(c.name, "clawback");
                 assert_eq!(c.nested.len(), 3);
                 let child = &c.nested[2];
-                assert!(c.success && !child.failed && child.depth == 1);
+                assert!(c.success && !child.rolled_back && child.depth == 1);
+                assert_eq!(child.outcome, ScVal::Void);
                 assert_eq!(child.identity.1.to_utf8_string_lossy(), "transfer");
                 assert_eq!(
                     xdr(&child.identity.0),

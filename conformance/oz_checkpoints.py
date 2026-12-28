@@ -1,15 +1,14 @@
 """Run supplemental governor token histories against the pinned SDK WASM."""
 
 import argparse
-import os
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 
-from paired import NATIVE, cargo_executable, read_runs, report
+from paired import NATIVE, read_runs, report
 from replay import reference_cache, references_cached
-from upstream import REFERENCE, ROOT
+from suites import attempt, evidence_path, run_meter
+from upstream import REFERENCE, ROOT, cargo_executable
 
 CASE = "examples/fungible-governor/token"
 ACCOUNT = "address(6)"
@@ -151,7 +150,8 @@ def main():
         raise SystemExit("Run the pinned OpenZeppelin replay first")
     runner = (args.runner.resolve() if args.runner
               else cargo_executable("test", "-p", "soro-conformance", "--lib", "--no-run"))
-    with tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
+    failures = []
+    with evidence_path("checkpoints") as evidence, tempfile.TemporaryDirectory(dir=ROOT / "target") as directory:
         work = Path(directory)
         (work / "target").mkdir()
         (work / "target/reference").symlink_to(REFERENCE)
@@ -162,17 +162,15 @@ def main():
         tests = work / examples / "governance/governance_token.test.soro"
         original = tests.read_text()
         for name, checks, methods in scenarios(args.history):
-            label = "local::governor_checkpoints_" + name
-            body = "\n".join("    " + check for check in checks)
-            tests.write_text(original + f'\ntest "{label}" {{\n{body}\n}}\n')
-            path = ROOT / "target" / f"oz-checkpoints-{name}.jsonl"
-            path.unlink(missing_ok=True)
-            subprocess.run(
-                [runner, "paired_invocations", "--ignored", "--nocapture", "--test-threads=1"],
-                cwd=work, check=True,
-                env=dict(os.environ, SORO_STRICT_PARITY="1", SORO_METER_CASE=CASE,
-                         SORO_METER_LOCAL=label, RUST_TEST_THREADS="1", SORO_METER_EVIDENCE=str(path)))
-            check_inventory(path, label, methods, work)
+            with attempt(failures, name):
+                label = "local::governor_checkpoints_" + name
+                body = "\n".join("    " + check for check in checks)
+                tests.write_text(original + f'\ntest "{label}" {{\n{body}\n}}\n')
+                path = evidence / f"{name}.jsonl"
+                run_meter(path, (CASE, label), runner=runner, cwd=work)
+                check_inventory(path, label, methods, work)
+    if failures:
+        raise BaseExceptionGroup("failed checkpoint histories", failures)
 
 
 if __name__ == "__main__":

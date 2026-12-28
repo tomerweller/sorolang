@@ -8,4 +8,7 @@ contract Old {
         auth admin
         upgrade new_wasm_hash
     }
+    spec {
+        upgrade(new_wasm_hash) { ensures authorized(old(owner)) }
+    }
 }

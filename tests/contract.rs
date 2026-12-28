@@ -444,6 +444,95 @@ fn unpack_caches_fresh_and_reused_projections_in_their_own_scope() {
 }
 
 #[test]
+fn unpack_survives_every_continuing_arm_of_a_branch() {
+    let src = r#"contract Join {
+        errors { Bad = 1 }
+        persistent rows[id: u32]: u32 key ['Row', id]
+        struct Row { n: u32, note: u32? }
+        struct Wrapper { row: Row }
+        pub fn both(x: Row, take: bool) -> u32 {
+            if take { unpack(x) } else { unpack(x) }
+            return x.note ?? 7
+        }
+        pub fn expression(x: Row, take: bool) -> u32 {
+            _ = if take { unpack(x) } else { unpack(x) }
+            return x.note ?? 7
+        }
+        pub fn arms(x: Row, tag: u32?, take: bool) -> u32 {
+            _ = match tag {
+                Some(n) => if take { unpack(x) } else { fail Bad },
+                None => unpack(x),
+            }
+            return x.note ?? 16
+        }
+        pub fn nested(x: Wrapper, take: bool) -> u32 {
+            if take { unpack(x.row) } else { unpack(x.row) }
+            return x.row.note ?? 8
+        }
+        pub fn early(x: Row, take: bool) -> u32 {
+            if take { return 2 } else { unpack(x) }
+            return x.note ?? 9
+        }
+        pub fn other(x: Row, take: bool) -> u32 {
+            if take { unpack(x) } else { if x.n == 0 { return 3 } else { return 4 } }
+            return x.note ?? 10
+        }
+        pub fn partial(x: Row, take: bool) -> u32 {
+            if take { unpack(x) }
+            return x.note ?? 11
+        }
+        pub fn rejected(x: Row, take: bool) -> u32 {
+            if take { unpack(x) } else { check false else Bad }
+            return x.note ?? 12
+        }
+        pub fn failed(x: Row, take: bool) -> u32 {
+            if take { let stop: u32 = fail Bad } else { unpack(x) }
+            return x.note ?? 13
+        }
+        pub fn constant(x: Row) -> u32 {
+            if true { unpack(x) }
+            return x.note ?? 14
+        }
+        pub fn renew(x: Row, take: bool, id: u32) -> u32 {
+            if take { unpack(x) } else {
+                write rows[id] = 100
+                let ttl = read rows[id] else trap
+                extend rows[id] to ttl threshold fail Bad
+            }
+            return x.note ?? 15
+        }
+    }
+    test "control flow" {
+        let x = ['n': 1]
+        let y = ['row': x]
+        assert both(x, true) == 7
+        assert both(x, false) == 7
+        assert both(['n': 1, 'note': 5], true) == 5
+        assert both(['n': 1, 'note': 6], false) == 6
+        assert expression(x, true) == 7
+        assert expression(x, false) == 7
+        assert arms(x, none, false) == 16
+        assert arms(x, 1, true) == 16
+        assert arms(x, 1, false) fails 1
+        assert nested(y, true) == 8
+        assert nested(y, false) == 8
+        assert early(x, true) == 2
+        assert early(x, false) == 9
+        assert other(x, true) == 10
+        assert other(x, false) == 4
+        assert env::fails(partial(x, false)) == env::xdr("000000020000000400000003")
+        assert rejected(x, true) == 12
+        assert rejected(x, false) fails 1
+        assert failed(x, false) == 13
+        assert failed(x, true) fails 1
+        assert constant(x) == 14
+        assert renew(x, true, 1) == 15
+        assert renew(x, false, 1) fails 1
+    }"#;
+    assert_eq!(soro::run_tests(src).unwrap(), 1);
+}
+
+#[test]
 fn unpack_projection_is_independent_of_outer_record_representation() {
     use soroban_env_host::{
         EnvBase,
@@ -864,6 +953,32 @@ fn local_records_survive_nested_calls_and_memory_growth() {
         assert run(0) == 14
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn match_can_select_local_records() {
+    let source = r#"
+    contract C {
+        enum Side { Left, Right }
+        local struct Pair { x: u32, y: u32 }
+        view fn choose(side: Side) -> Pair {
+            return match side {
+                Left => Pair(x: 1, y: 2),
+                Right => Pair(x: 3, y: 4)
+            }
+        }
+        pub view fn read(side: Side) -> u32 { return choose(side).x }
+    }
+    test "match" {
+        assert read(Side.Left) == 1
+        assert read(Side.Right) == 3
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    assert_eq!(
+        soro::run_tests(&source.replace("local struct", "struct")).unwrap(),
+        1
+    );
+    assert!(soro::compile(&source.replace("view fn choose", "pub view fn choose")).is_err());
 }
 
 #[test]
@@ -1384,6 +1499,42 @@ fn packing_unsigned_words_preserves_all_bits_and_evaluation_order() {
         assert pair(18446744073709551615u64, 18446744073709551615u64) == 340282366920938463463374607431768211455u128
     }"#;
     assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
+fn packing_folded_casts_uses_only_word_and_object_imports() {
+    let source = r#"contract Pack {
+        pub fn low(hi: u64) -> u128 {
+            return (hi as u128) * 18446744073709551616u128 + (1u64 as u128)
+        }
+        pub fn high(lo: u64) -> u128 {
+            return (18446744073709551615u64 as u128) * 18446744073709551616u128 + (lo as u128)
+        }
+    }
+    test "constant limbs" {
+        assert low(1u64) == 18446744073709551617u128
+        assert high(18446744073709551615u64) == 340282366920938463463374607431768211455u128
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+    let wasm = soro::compile(source).unwrap();
+    let imports = Parser::new(0)
+        .parse_all(&wasm)
+        .find_map(|section| match section.unwrap() {
+            Payload::ImportSection(s) => Some(s.count()),
+            _ => None,
+        });
+    assert_eq!(imports, Some(2)); // obj_to_u64 and obj_from_u128_pieces
+    let wide = source
+        .replace("(1u64 as u128)", "18446744073709551616u128")
+        .replace("18446744073709551617u128", "36893488147419103232u128");
+    assert_eq!(soro::run_tests(&wide).unwrap(), 1);
+    let negative = source
+        .replace("(1u64 as u128)", "((-1i128) as u128)")
+        .replace(
+            "low(1u64) == 18446744073709551617u128",
+            "fails(low(1u64)) != unit",
+        );
+    assert_eq!(soro::run_tests(&negative).unwrap(), 1);
 }
 
 #[test]

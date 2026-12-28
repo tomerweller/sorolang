@@ -38,19 +38,6 @@ impl Lower<'_> {
     pub(super) fn scratch(&mut self, words: usize) {
         self.memory.scratch = self.memory.scratch.max(words * 8);
     }
-    fn word(&mut self, address: usize, store: bool) {
-        let place = MemArg {
-            offset: address as u64,
-            align: 3,
-            target: MemArgTarget::Memory(0),
-            ordering: None,
-        };
-        self.push(if store {
-            I::I64Store(place)
-        } else {
-            I::I64Load(place)
-        });
-    }
     /// Where the host reads each argument of an aggregate, in source order.
     /// Records need sorted keys; vectors keep their order.
     fn places(&self, kind: Conversion) -> Vec<usize> {
@@ -89,7 +76,7 @@ impl Lower<'_> {
     pub(super) fn aggregate_body(&mut self, kind: Conversion) {
         for (i, address) in self.places(kind).into_iter().enumerate() {
             self.seq([I::I32Const(address as i32), I::LocalGet(i as u32)]);
-            self.word(0, true);
+            self.push(I::I64Store(word_at(0)));
         }
         self.aggregate_call(kind);
     }
@@ -107,30 +94,42 @@ impl Lower<'_> {
             _ => unreachable!("non-aggregate conversion: {kind:?}"),
         }
     }
-    // Static bytes, shared with any earlier literal that contains them.
-    pub(super) fn intern(&mut self, data: &[u8]) -> usize {
+    // Pack short names and keys into any earlier substring. For potentially
+    // large binary values and lookup tables, compare only complete objects.
+    pub(super) fn intern(&mut self, data: &[u8], format: Option<crate::ir::Op>) -> usize {
         if data.is_empty() {
             return 0;
         }
-        let start = self.memory.literals;
-        self.literals[start..]
-            .windows(data.len())
-            .position(|v| v == data)
-            .map(|i| start + i)
-            .unwrap_or_else(|| {
-                self.literals.extend_from_slice(data);
-                self.literals.len() - data.len()
+        let Literals {
+            data: pool,
+            binaries,
+        } = self.literals;
+        let found = if let Some(op) = format {
+            binaries.iter().find_map(|(kind, range)| {
+                (*kind == op && &pool[range.clone()] == data).then_some(range.start)
             })
+        } else {
+            pool.windows(data.len()).position(|v| v == data)
+        };
+        let offset = found.unwrap_or_else(|| {
+            let offset = pool.len();
+            pool.extend_from_slice(data);
+            if let Some(op) = format {
+                binaries.push((op, offset..pool.len()));
+            }
+            offset
+        });
+        self.memory.literals + offset
     }
     // The host reads map keys as (address, length) pairs in symbol order.
     fn key_table(&mut self, sorted: &[&(String, Type)]) -> I<'static> {
         let mut table = Vec::new();
         for (name, _) in sorted {
-            let offset = self.intern(name.as_bytes());
+            let offset = self.intern(name.as_bytes(), None);
             table.extend_from_slice(&(offset as u32).to_le_bytes());
             table.extend_from_slice(&(name.len() as u32).to_le_bytes());
         }
-        builtins::val(self.intern(&table))
+        builtins::val(self.intern(&table, None))
     }
     /// Build a host vector from values pushed by `item`, evaluated in order.
     pub(super) fn vector(
@@ -167,13 +166,34 @@ impl Lower<'_> {
         let Op::Wasm(I::LocalGet(slot) | I::LocalTee(slot)) = self.ops.last()? else {
             return None;
         };
-        (self.locals.values().any(|i| i == slot) || self.fields.values().any(|(i, _)| i == slot))
-            .then_some(*slot)
+        (self.locals.values().any(|i| i == slot) || self.field_available(*slot)).then_some(*slot)
+    }
+    fn field_available(&self, slot: u32) -> bool {
+        self.initialized
+            .iter()
+            .rev()
+            .flatten()
+            .any(|s| s.contains(&slot))
+    }
+    fn cached_field(&self, key: &(u32, String)) -> Option<u32> {
+        self.fields
+            .get(key)
+            .copied()
+            .filter(|&s| self.field_available(s))
     }
     fn cache_field(&mut self, key: (u32, String)) {
-        let slot = self.slot();
+        let slot = match self.fields.get(&key) {
+            Some(&slot) => slot,
+            None => {
+                let slot = self.slot();
+                self.fields.insert(key, slot);
+                slot
+            }
+        };
         self.push(I::LocalTee(slot));
-        self.fields.insert(key, (slot, self.depth));
+        if let Some(known) = self.fields_here() {
+            known.insert(slot);
+        }
     }
     fn flat_required(&self, fields: &[(String, Type)]) -> bool {
         fields
@@ -226,7 +246,7 @@ impl Lower<'_> {
             source
         };
         if let Some(slot) = lookup
-            && let Some(&(cached, _)) = self.fields.get(&(slot, field.to_owned()))
+            && let Some(cached) = self.cached_field(&(slot, field.to_owned()))
         {
             // Avoid interrupting a pure key expression with a discarded load.
             // An unwrap, on the other hand, must still run its check.
@@ -240,7 +260,7 @@ impl Lower<'_> {
         }
         if self.contract.local_records.contains(record) {
             self.push(I::I32WrapI64);
-            self.word(index * 8, false);
+            self.push(I::I64Load(word_at(index * 8)));
             // Only unpack(x.inner) needs a stable slot for each local
             // projection along the path. Ordinary reads can load directly.
             if !for_unpack {
@@ -252,13 +272,13 @@ impl Lower<'_> {
                 let map = self.slot();
                 let index = fields.iter().filter(|(f, _)| f.as_str() < field).count();
                 self.seq([I::LocalTee(map), I::I32Const(pos as i32)]);
-                self.word(0, false);
+                self.push(I::I64Load(word_at(0)));
                 self.seq([
                     I::I64Eq,
                     I::If(BlockType::Result(I64)),
                     I::I32Const((pos + 8 * (index + 1)) as i32),
                 ]);
-                self.word(0, false);
+                self.push(I::I64Load(word_at(0)));
                 self.seq([I::Else, I::LocalGet(map)]);
             }
             self.symbol(field);
@@ -332,7 +352,7 @@ impl Lower<'_> {
                 _ => None,
             };
             if let Some(key) = cache.map(|source| (source, field.clone()))
-                && !self.fields.contains_key(&key)
+                && self.cached_field(&key).is_none()
             {
                 self.cache_field(key);
             }
@@ -341,7 +361,7 @@ impl Lower<'_> {
     }
     pub(super) fn scratch_field(&mut self, i: usize) {
         self.push(I::I32Const(0));
-        self.word(i * 8, false);
+        self.push(I::I64Load(word_at(i * 8)));
     }
     // Build large records in one host call instead of copying a growing
     // immutable map for every field.
@@ -380,12 +400,7 @@ impl Lower<'_> {
                     I::I32Const(size),
                     I::I32Sub,
                     I::LocalGet(i as u32),
-                    I::I64Store(MemArg {
-                        offset: (i * 8) as u64,
-                        align: 3,
-                        target: MemArgTarget::Memory(0),
-                        ordering: None,
-                    }),
+                    I::I64Store(word_at(i * 8)),
                 ]);
             }
             return;
@@ -425,12 +440,7 @@ impl Lower<'_> {
                 I::LocalSet(map),
                 I::I32Const(pos as i32),
                 I::LocalGet(map),
-                I::I64Store(MemArg {
-                    offset: 0,
-                    align: 3,
-                    target: MemArgTarget::Memory(0),
-                    ordering: None,
-                }),
+                I::I64Store(word_at(0)),
                 I::LocalGet(map),
             ]);
         }
@@ -645,27 +655,27 @@ impl Lower<'_> {
             self.scratch(1);
             self.push(I::I32Const(0));
             self.expr(arg)?;
-            self.word(0, true);
-            self.literal_args(text);
-            self.seq([builtins::val(0), builtins::val(1)]);
-        } else {
-            self.literal_args(text);
-            self.seq([I::I64Const(4), I::I64Const(4)]);
+            self.push(I::I64Store(word_at(0)));
         }
+        self.literal_args(text.as_bytes(), None);
+        self.seq([
+            builtins::val(0),
+            builtins::val(usize::from(value.is_some())),
+        ]);
         self.host("log_from_linear_memory");
         Ok(())
     }
     pub(super) fn literal(&mut self, text: &str, host: &'static str) {
-        self.literal_args(text);
+        self.literal_args(text.as_bytes(), None);
         self.host(host)
     }
-    fn literal_args(&mut self, text: &str) {
-        // Even an empty buffer needs an address inside linear memory.
-        self.memory.required |= text.is_empty();
-        let offset = self.intern(text.as_bytes());
-        for n in [offset, text.len()] {
-            self.push(I::I64Const(((n as i64) << 32) | 4))
-        }
+    pub(super) fn byte_literal(&mut self, op: crate::ir::Op, data: &[u8]) {
+        self.literal_args(data, Some(op));
+        self.host("bytes_new_from_linear_memory");
+    }
+    fn literal_args(&mut self, data: &[u8], format: Option<crate::ir::Op>) {
+        let offset = self.intern(data, format);
+        self.seq([builtins::val(offset), builtins::val(data.len())]);
     }
     /// Leave nonzero unless a Val's tag is `a` or `b`. Every valid tag is
     /// below 79. A type's immediate and object tags differ by d, and
@@ -761,24 +771,15 @@ impl Lower<'_> {
                 });
             }
             Kind::Branch | Kind::Logic(_) => {
-                self.expr(&a[0])?;
-                self.seq([I::I32WrapI64, I::If(BlockType::Result(I64))]);
-                if e.kind == Kind::Logic(Logic::Or) {
-                    self.push(I::I64Const(1));
-                } else {
-                    self.expr(&a[1])?
-                };
-                self.push(I::Else);
-                if e.kind == Kind::Logic(Logic::And) {
-                    self.push(I::I64Const(0))
-                } else {
-                    let Some(otherwise) = a.last() else {
-                        return Err((0, "missing branch operand".into()));
-                    };
-                    self.expr(otherwise)?
-                }
-                self.push(I::End);
-                return Ok(());
+                return self.branch(&a[0], Some(&e.ty), true, |this, yes| {
+                    match (&e.kind, yes) {
+                        (Kind::Logic(Logic::Or), true) => this.push(I::I64Const(1)),
+                        (Kind::Logic(Logic::And), false) => this.push(I::I64Const(0)),
+                        (Kind::Branch, false) => this.expr(&a[2])?,
+                        _ => this.expr(&a[1])?,
+                    }
+                    Ok(())
+                });
             }
             Kind::Compare(op) => {
                 self.expr(&a[0])?;
@@ -811,6 +812,7 @@ impl Lower<'_> {
                     self.host("vec_get");
                 }
                 self.push(I::LocalSet(tag));
+                let mut common = None;
                 for arm in &a[1..] {
                     self.push(I::LocalGet(tag));
                     let Kind::Arm { label, bindings } = &arm.kind else {
@@ -854,6 +856,7 @@ impl Lower<'_> {
                         }
                     }
                     self.expr(&arm.args[0])?;
+                    self.join_arm(&mut common);
                     for id in bindings {
                         self.locals.remove(id);
                     }
@@ -863,6 +866,7 @@ impl Lower<'_> {
                 for _ in &a[1..] {
                     self.push(I::End)
                 }
+                self.resume(common, &e.ty);
                 return Ok(());
             }
             Kind::Variant(Label::Numeric(_, value)) => {

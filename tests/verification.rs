@@ -231,6 +231,243 @@ fn quick_verification_detects_a_change_of_ledger_read() {
 }
 
 #[test]
+fn quick_mode_observes_wide_increments_and_deduplicates_checks() {
+    let project = Project::new(
+        "inferred-checks",
+        "contract Example {
+            instance total: u128
+            pub fn bump(x: u32) {
+                check x > 0 else trap
+                write total = (read total ?? 0u128) + 1u128
+            }
+            spec { bump(x) { ensures x > 0 } }
+        }",
+    );
+    let report = project.check(&[], true);
+    let rows = report["claims"].as_array().unwrap();
+    let contains = |s: &str| {
+        rows.iter()
+            .filter(|r| r["claim"].as_str().unwrap().contains(s))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(contains("x > 0").len(), 1, "{rows:?}");
+    let increases = contains("> old(");
+    assert_eq!(increases.len(), 1, "{rows:?}");
+    assert_eq!(increases[0]["channel"], "runtime");
+    assert_eq!(increases[0]["host"], "tested");
+    let invariants = contains("invariant ");
+    assert_eq!(invariants.len(), 1);
+    let inv = invariants[0];
+    assert_eq!(inv["channel"], "runtime");
+    assert_eq!(inv["proof"], "not applicable");
+    assert_eq!(inv["host"], "tested");
+    // Each sequence starts with a fresh deployment, even without an init method.
+    let deployments = report["runs"]["sequences"].as_u64().unwrap();
+    let bumps = report["coverage"]["bump"]["success"].as_u64().unwrap();
+    assert_eq!(inv["observations"], deployments + bumps);
+}
+
+#[test]
+fn inferred_invariants_count_valid_transitions_without_claiming_universal_coverage() {
+    let src = r#"contract Example {
+        instance total: i32 key "total"
+        persistent n: u32
+        persistent counts[a: Address]: u256 key a
+        pub fn bump() { write total = (read total ?? 0) + 1 }
+        pub fn inc() { write n = (read n ?? 0) + 1 }
+        pub fn add(a: Address) { write counts[a] = (read counts[a] ?? 0u256) + 1u256 }
+        pub fn ping() -> bool { return true }
+    }"#;
+    let report = Project::new("invariant-witnesses", src).check(&["--cases", "4"], true);
+    let successes: u64 = report["coverage"]
+        .as_object()
+        .unwrap()
+        .values()
+        .map(|method| method["success"].as_u64().unwrap())
+        .sum();
+    let snapshots = successes + report["runs"]["sequences"].as_u64().unwrap();
+    let rows = report["claims"].as_array().unwrap();
+    for (predicate, channel, count) in [
+        ("read_or(total, 0)", "runtime", snapshots),
+        ("read_or(n, 0)", "formal", snapshots),
+        ("forall account", "runtime", 0),
+    ] {
+        let row = rows
+            .iter()
+            .find(|row| {
+                row["scope"] == "invariant" && row["claim"].as_str().unwrap().contains(predicate)
+            })
+            .unwrap();
+        assert_eq!(row["channel"], channel, "{row}");
+        assert_eq!(row["observations"], count, "{row}");
+    }
+    assert!(successes > 0);
+}
+
+#[test]
+fn inferred_invariants_require_a_valid_starting_state() {
+    let src = "contract Example {
+        persistent total: i32 key 'total'
+        pub fn bump() { write total = (read total ?? 0) + 1 }
+    }";
+    let p = Project::new("seeded-negative", src);
+    fs::write(
+        p.0.join("old.soro"),
+        "contract Old {
+            persistent total: i32 key 'total'
+            pub fn debit() { write total = -5 }
+            pub fn migrate(hash: Bytes32) { upgrade hash }
+        }",
+    )
+    .unwrap();
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "seeded" {
+            init()
+            setup total = -5
+            bump()
+            assert inspect(total) == -4i32
+            setup total = 0i32
+            bump()
+            assert inspect(total) == 1i32
+        }
+        test "migrated" {
+            deploy(self, "old.soro")
+            debit()
+            migrate(wasm_hash("main.soro"))
+            bump()
+            assert inspect(total) == -4i32
+        }"#,
+    )
+    .unwrap();
+    let main = p.0.join("main.soro");
+    assert_eq!(soro::run_test_file(&main).unwrap(), 2);
+    let report = p.check(&["--cases", "1"], true);
+    let invariant = report["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["scope"] == "invariant")
+        .unwrap();
+    // A fresh deployment and bump in both the seeded test and exploration.
+    // Neither negative pre-state supplies an observation.
+    assert_eq!(report["coverage"]["bump"]["success"], 4);
+    assert_eq!(invariant["observations"], 4);
+
+    let explicit = src.replace("pub fn", "spec { invariant read total ?? 0 >= 0 } pub fn");
+    fs::write(&main, explicit).unwrap();
+    let err = soro::run_test_file(&main).unwrap_err();
+    assert!(
+        err.contains("violated invariant read_or(total, 0) >= 0"),
+        "{err}"
+    );
+}
+
+#[test]
+fn migrated_storage_must_have_the_declared_type_to_witness_preservation() {
+    let src = "contract Example {
+        persistent total: i32 key 'total'
+        pub fn bump() { write total = (read total ?? 0) + 1 }
+        pub fn ping() -> bool { return true }
+    }";
+    let p = Project::new("migrated-type", src);
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "migrated" {
+            deploy(self, "old.soro")
+            migrate(wasm_hash("main.soro"))
+            assert ping()
+        }"#,
+    )
+    .unwrap();
+    for (ty, value, observations) in [("i32", "5", 4), ("u32", "5", 3), ("Symbol", "'old'", 3)] {
+        fs::write(
+            p.0.join("old.soro"),
+            format!(
+                "contract Old {{
+                persistent total: {ty} key 'total'
+                init() {{ write total = {value} }}
+                pub fn migrate(hash: Bytes32) {{ upgrade hash }}
+            }}"
+            ),
+        )
+        .unwrap();
+        let report = p.check(&["--cases", "1"], true);
+        let invariant = report["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["scope"] == "invariant")
+            .unwrap();
+        // Exploration covers deployment, bump and ping. The migrated ping
+        // supplies another observation only when the old value was an i32.
+        assert_eq!(report["coverage"]["ping"]["success"], 2);
+        assert_eq!(invariant["observations"], observations, "{ty}");
+    }
+    let main = p.0.join("main.soro");
+    let explicit = src.replacen(
+        "pub fn",
+        "spec { invariant read total ?? 0 >= 0 } pub fn",
+        1,
+    );
+    fs::write(&main, explicit).unwrap();
+    let err = soro::run_test_file(&main).unwrap_err();
+    assert!(err.contains("expected i32 in total"), "{err}");
+}
+
+#[test]
+fn a_getter_cannot_supply_evidence_for_a_host_counter() {
+    let p = Project::new(
+        "counter-getter",
+        r#"contract Example {
+            instance n: u32
+            pub view fn auth_count() -> u32 { return read n ?? 0 }
+            pub fn ping() {}
+            spec { ping() { ensures auth_count() == 0 } }
+        }
+        test "ping" { assert ping() == unit }"#,
+    );
+    let report = p.check(&["--cases", "1"], true);
+    let claims = report["claims"].as_array().unwrap();
+    let matching: Vec<_> = claims
+        .iter()
+        .filter(|r| r["method"] == "ping" && r["claim"] == "ensures auth_count() == 0")
+        .collect();
+    assert_eq!(matching.len(), 2);
+    for row in matching {
+        match row["channel"].as_str().unwrap() {
+            "formal" => {
+                assert_eq!(row["host"], "tested");
+                assert!(row["observations"].as_u64().unwrap() > 0);
+            }
+            "runtime" => {
+                assert_eq!(row["host"], "not observed");
+                assert_eq!(row["observations"], 0);
+            }
+            _ => panic!("{row}"),
+        }
+    }
+}
+
+#[test]
+fn a_refuted_return_value_does_not_refute_a_successful_write() {
+    let p = Project::new(
+        "storage-result",
+        r#"contract Example {
+            instance result: u32
+            pub fn ping() -> u32 { write result = 0; return 1 }
+            spec { ping() { ensures result == 0 } }
+        }
+        test "ping" { assert ping() == 1 }"#,
+    );
+    let report = p.check(&["--cases", "1"], false);
+    let claims = report["claims"].as_array().unwrap();
+    let status = |claim| claims.iter().find(|r| r["claim"] == claim).unwrap()["host"].clone();
+    assert_eq!(status("ensures result == 0"), "refuted");
+    assert_eq!(status("ensures storage.result == 0"), "tested");
+}
+
+#[test]
 fn quick_mode_separates_runtime_evidence_from_proof_status() {
     let project = Project::new("channels", ID);
     let report = project.check(&[], true);
@@ -978,11 +1215,13 @@ fn inferred_ordering_is_observable_even_when_symbolic_support_is_partial() {
             "contract Example {{
             pub fn flags(a: bool, b: bool) -> bool {{ return a {op} b }}
             pub fn accounts(a: Address, b: Address) -> bool {{ return a {op} b }}
+            pub fn signed(a: i64, b: i64) -> bool {{ return a {op} b }}
+            pub fn unsigned(a: u64, b: u64) -> bool {{ return a {op} b }}
         }}"
         );
         let report = Project::new("ordering", &src).check(&[], true);
         let claim = format!("ensures result == (a {op} b)");
-        for method in ["flags", "accounts"] {
+        for method in ["flags", "accounts", "signed", "unsigned"] {
             let successes = report["coverage"][method]["success"].as_u64().unwrap();
             assert!(successes > 0);
             assert!(
@@ -1003,9 +1242,53 @@ fn inferred_ordering_is_observable_even_when_symbolic_support_is_partial() {
                 .iter()
                 .any(|r| r.name == "__certora_method_flags")
         );
-        assert!(bundle.skipped().iter().any(|s| s.id.method == "accounts"
-            && s.id.statement() == claim
-            && s.reason.contains("not supported")));
+        for method in ["accounts", "signed", "unsigned"] {
+            let reason = if method == "accounts" {
+                "Address ordering requires host tests"
+            } else {
+                "i64 and u64 object comparisons require host tests"
+            };
+            assert!(bundle.requirements().iter().any(|r| r.id.method == method
+                && r.id.statement() == claim
+                && r.channel.label() == "runtime"
+                && r.reason == Some(reason)));
+            assert!(!bundle.rules().iter().any(|r| r.method == method));
+        }
+    }
+}
+
+#[test]
+fn wide_calls_observe_indexed_storage_frames_across_key_layouts() {
+    let src = "contract Example {
+        persistent bare[a: Address]: u256 key a
+        persistent wrapped[a: Address]: u256 key [a]
+        instance tagged[a: Address]: u256 key ['K', a]
+        instance raw[a: Address]: u256 key a
+        temporary untouched[a: Address]: u256 key a
+        persistent numbers[i: u64]: u32 key i
+        pub fn first(a: Address, n: u256) { write bare[a] = n }
+        pub fn second(a: Address, n: u256) { write wrapped[a] = n }
+        pub fn third(a: Address, n: u256) { write tagged[a] = n }
+        pub fn fourth(a: Address, n: u256) { write raw[a] = n }
+    }";
+    let report = Project::new("indexed-frames", src).check(&["--cases", "4"], true);
+    let frames: Vec<_> = report["claims"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| {
+            row["claim"]
+                .as_str()
+                .unwrap()
+                .starts_with("ensures unchanged")
+        })
+        .collect();
+    assert_eq!(frames.len(), 4 * 6);
+    for row in frames {
+        let name = row["method"].as_str().unwrap();
+        assert_eq!(row["channel"], "runtime");
+        assert_eq!(row["host"], "tested", "{row}");
+        assert_eq!(row["observations"], report["coverage"][name]["success"]);
     }
 }
 
@@ -1162,6 +1445,96 @@ fn explicit_calls_check_other_instances_of_the_same_code() {
 }
 
 #[test]
+fn call_results_use_the_executed_implementation_for_record_fields() {
+    let source = "contract Example {
+        struct Item { length: u32 }
+        event Value('value') single { item: Item }
+        pub fn value() -> Item { return Item(length: 12) }
+        pub fn log(user: Address, item: Item) { auth user; emit Value(item) }
+        pub fn install(hash: Bytes32) -> Item {
+            upgrade hash
+            emit Value(Item(length: 21))
+            return Item(length: 21)
+        }
+    }";
+    let p = Project::new("call-result-schema", source);
+    fs::write(
+        p.0.join("other.soro"),
+        "contract Other {
+            event Value('value') single { table: [Symbol: u32] }
+            pub fn value() -> [Symbol: u32] { return ['length': 99] }
+            pub fn log(user: Address, table: [Symbol: u32]) { auth user; emit Value(table) }
+        }",
+    )
+    .unwrap();
+    let test = r#"test "address and implementation" {
+        let root = self
+        let other = address(2)
+        let peer = address(3)
+        init()
+        deploy(peer, "self")
+        deploy(other, "other.soro")
+        assert invoke_at(peer, 'value').length == 12
+        mock auth
+        invoke_at(peer, 'log', address(1), ['length': 12])
+        assert events[0][2].length == 12
+        assert auths[0][1][2][1].length == 12
+        invoke_at(other, 'log', address(1), ['length': 99])
+        assert events[0][2].length == 1
+        assert auths[0][1][2][1].length == 1
+        target(other)
+        assert value().length == 1
+        assert try_call('value')['length'] == 99
+        assert invoke_at(root, 'value').length == 12
+        target(root)
+        assert install(wasm_hash("other.soro")).length == 21
+        assert events[0][2].length == 21
+        assert value().length == 1
+        log(address(1), ['length': 99])
+        assert events[0][2].length == 1
+        assert auths[0][1][2][1].length == 1
+    }"#;
+    fs::write(p.0.join("main.test.soro"), test).unwrap();
+    assert_eq!(soro::run_test_file(&p.0.join("main.soro")).unwrap(), 1);
+}
+
+#[test]
+fn guarded_storage_observations_only_evaluate_live_keys() {
+    let src = "contract Example {
+        persistent n[id: u32]: u32 key ['n', id]
+        pub fn put(x: u32) { if x > 0 { write n[x - 1] = 1 } }
+        spec { put(x) {
+            ensures x == 0 || exists n[x - 1]
+            ensures (x > 0 && exists n[x - 1]) == (x > 0)
+        } }
+    }";
+    let tests = r#"test "guarded" { assert put(0) == unit; assert put(1) == unit }"#;
+    assert_eq!(soro::run_tests(&format!("{src}\n{tests}")).unwrap(), 1);
+    let p = Project::new("guarded-keys", src);
+    assert_eq!(p.check(&[], true)["coverage"]["put"]["success"], 6);
+    for (change, expected) in [
+        (src.replace("|| exists", "|| !exists"), "violated ensures"),
+        (src.replace("&& exists", "&& !exists"), "violated ensures"),
+        (
+            src.replace("x == 0 || ", ""),
+            "key outside wire range for u32: -1",
+        ),
+    ] {
+        let error = soro::run_tests(&format!("{change}\n{tests}")).unwrap_err();
+        assert!(
+            error.contains(expected) && error.contains("put:"),
+            "{error}"
+        );
+        fs::write(p.0.join("main.soro"), &change).unwrap();
+        let error = p.verify_error();
+        assert!(
+            error.contains(expected) && error.contains("put:"),
+            "{error}"
+        );
+    }
+}
+
+#[test]
 fn shrink_a_stateful_failure_without_losing_its_setup() {
     let source = "contract Example {
         instance enabled: bool
@@ -1207,6 +1580,23 @@ fn replay_companions_reproduce_property_and_native_claim_failures() {
 }
 
 #[test]
+fn replay_preserves_record_fields_named_length() {
+    let source = "contract Example {
+        struct Item { length: u32 }
+        pub fn value(row: Item) -> u32 { return row.length }
+    }";
+    let p = Project::new("replay-record", source);
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "zero length" (row: Item) { assert row.length != 0 }"#,
+    )
+    .unwrap();
+    p.check(&[], false);
+    let error = p.replay(source);
+    assert!(error.contains("assertion failed"), "{error}");
+}
+
+#[test]
 fn quick_checks_only_the_static_baseline() {
     let p = Project::new("audit", ID);
     fs::write(p.0.join("main.spec.lock"), "not a valid proof").unwrap();
@@ -1215,6 +1605,153 @@ fn quick_checks_only_the_static_baseline() {
     fs::write(p.0.join("main.audit.lock"), "out of date").unwrap();
     let report = p.check(&[], false);
     assert_eq!(report["audit_lock"], "changed");
+}
+
+#[test]
+fn property_types_are_checked_before_sampling_against_the_selected_fixture() {
+    let p = Project::new("property-types", ID);
+    let companion = p.0.join("main.test.soro");
+    for ty in ["Unit?", "Any?", "[Missing]"] {
+        let property = format!(r#"test "bad" (x: {ty}) {{ assert x == x }}"#);
+        fs::write(&companion, &property).unwrap();
+        let error = soro::run_tests(&format!("{ID}\n{property}")).unwrap_err();
+        assert!(
+            error.contains("invalid type for test parameter x"),
+            "{error}"
+        );
+        let report = p.check(&["--cases", "1"], false);
+        assert_eq!(report["errors"][0], error);
+        assert!(report["counterexample"].is_null());
+    }
+    let property = r#"fixture extra { struct Item { amount: u32 } }
+        test "fixture" (x: Item) with extra { assert x.amount == x.amount }"#;
+    fs::write(companion, property).unwrap();
+    assert_eq!(soro::run_tests(&format!("{ID}\n{property}")).unwrap(), 1);
+    assert_eq!(
+        p.check(&["--cases", "1"], true)["runs"]["property_cases"],
+        1
+    );
+}
+
+#[test]
+fn recursive_values_work_in_properties_and_automatic_exploration() {
+    let source = "contract Example {
+        struct Node { next: Node? }
+        struct Row { nodes: [Row], by_id: [u32: Row] }
+        union Tree { Pair(Tree, Tree), Leaf(u32) }
+        init(n: Node) {}
+        pub fn echo(x: Row) -> Row { return x }
+        pub fn tree(t: Tree) -> Tree { return t }
+    }";
+    let p = Project::new("recursive-values", source);
+    let report = p.check(&[], true);
+    assert_eq!(report["unsupported"], serde_json::json!({}));
+    for name in ["echo", "tree"] {
+        assert_eq!(report["coverage"][name]["success"], 6);
+    }
+    let companion = p.0.join("main.test.soro");
+    let property = r#"test "recursive" (n: Node, x: Row, t: Tree) {
+        init(n)
+        assert echo(x) == x
+        assert tree(t) == t
+    }"#;
+    fs::write(&companion, property).unwrap();
+    let options = ["--seed", "42", "--cases", "32"];
+    assert_eq!(p.check(&options, true)["runs"]["property_cases"], 32);
+    fs::write(
+        &companion,
+        property.replace("tree(t) == t", "n.next == unit"),
+    )
+    .unwrap();
+    let report = p.check(&options, false);
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("seed 42 case 1")
+    );
+    assert_eq!(report["errors"], p.check(&options, false)["errors"]);
+    assert!(
+        report["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("let t: Tree = ['Leaf', 0]")
+    );
+    assert!(p.replay(source).contains("expected Void"));
+}
+
+#[test]
+fn shrinking_a_sequence_uses_the_smallest_recursive_variant() {
+    let source = "contract Example {
+        union Tree { Pair(Tree, Tree), Leaf(u32) }
+        init(tree: Tree) {}
+        pub fn check(t: Tree, n: u32) -> bool { return n != 1 }
+        spec { check(t, n) { ensures result } }
+    }";
+    let p = Project::new("shrink-tree", source);
+    let report = p.check(&[], false);
+    let test = fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+    assert!(test.contains("env::init(['Leaf', 0])"), "{test}");
+    assert!(test.contains("'check', ['Leaf', 0], 1"), "{test}");
+    assert!(p.replay(source).contains("check: violated ensures result"));
+}
+
+#[test]
+fn unsupported_shrink_candidates_keep_the_failing_property_input() {
+    let source = "contract Example {
+        union Choice { Both(u32, u32), Pair(u32, u32), Small(Bytes65537) }
+        pub fn ping() {}
+    }";
+    let p = Project::new("shrink-unsupported", source);
+    for (ty, original) in [("Choice", "['Both', 0, 0]"), ("Bytes65537?", "unit")] {
+        fs::write(
+            p.0.join("main.test.soro"),
+            format!(r#"test "fail" (arg: {ty}) {{ assert false }}"#),
+        )
+        .unwrap();
+        let report = p.check(&["--cases", "1"], false);
+        let message = report["errors"][0].as_str().unwrap();
+        assert!(
+            message.contains(&format!("let arg: {ty} = {original}")),
+            "{message}"
+        );
+        assert!(p.replay(source).contains("assertion failed"));
+    }
+}
+
+#[test]
+fn generator_reserves_later_fields_and_reports_impossible_inputs() {
+    let source = "contract Example {
+        struct Block {
+            a: [[[u32]]], b: [[[u32]]], c: [[[u32]]], d: [[[u32]]],
+            e: [[[u32]]], f: [[[u32]]], g: [[[u32]]], h: [[[u32]]]
+        }
+        struct Loop { next: Loop }
+        pub fn identity(x: [Block], y: Block) -> Block { return y }
+        pub fn impossible(x: Loop) {}
+    }";
+    let p = Project::new("generator-budget", source);
+    let path = p.0.join("main.test.soro");
+    fs::write(
+        &path,
+        r#"test "wide" (x: [Block], y: Block) { assert identity(x, y) == y }"#,
+    )
+    .unwrap();
+    let report = p.check(&["--cases", "64"], true);
+    assert_eq!(report["runs"]["property_cases"], 64);
+    assert_eq!(report["coverage"]["identity"]["success"], 70);
+    let reason = report["unsupported"]["impossible"].as_str().unwrap();
+    assert!(
+        reason.contains("cannot generate x: Loop") && reason.contains("512 nodes"),
+        "{reason}"
+    );
+    let bad = r#"test "no base case" (x: Loop) { assert x == x }"#;
+    fs::write(&path, bad).unwrap();
+    let error = soro::run_tests(&format!("{source}\n{bad}")).unwrap_err();
+    assert_eq!(error, format!("\"no base case\": {reason}"));
+    let report = p.check(&[], false);
+    assert_eq!(report["errors"][0], error);
+    assert!(report["counterexample"].is_null());
 }
 
 #[test]
@@ -1306,6 +1843,41 @@ fn generated_cases_are_replayable_and_require_a_witness() {
 }
 
 #[test]
+fn property_replay_only_rewrites_assumption_statements() {
+    let p = Project::new("assumption-replay", ID);
+    let path = p.0.join("main.test.soro");
+    fs::write(
+        &path,
+        r#"test "a quoted \"name\"" (assume: u32) {
+            assume assume > 0
+            assume assume < 10
+            for i in 1 { assert value(assume) == 0 }
+        }
+        test "unrelated" { assert true }"#,
+    )
+    .unwrap();
+    let report = p.check(&[], false);
+    let replay = fs::read_to_string(p.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+    assert!(
+        replay.contains(r#"test "regression: a quoted \"name\"""#),
+        "{replay}"
+    );
+    assert_eq!(replay.matches("assert assume").count(), 2, "{replay}");
+    assert!(!replay.contains("unrelated"));
+    let error = p.replay(ID);
+    assert!(
+        error.contains("@value returned U32(1), expected U32(0)"),
+        "{error}"
+    );
+
+    fs::write(path, replay.replace("== 0", "== 1")).unwrap();
+    assert_eq!(
+        soro::run_named_tests(&p.0.join("main.soro")).unwrap(),
+        [r#"regression: a quoted \"name\""#]
+    );
+}
+
+#[test]
 fn shrinking_preserves_the_failing_assertion_on_one_line_and_in_loops() {
     let p = Project::new("assertion-site", ID);
     for body in [
@@ -1319,8 +1891,8 @@ fn shrinking_preserves_the_failing_assertion_on_one_line_and_in_loops() {
         .unwrap();
         let report = p.check(&[], false);
         let msg = report["errors"][0].as_str().unwrap();
-        assert!(msg.contains("let a = 4294967295"), "{msg}");
-        assert!(msg.contains("let b = 4294967295"), "{msg}");
+        assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
+        assert!(msg.contains("let b: u32 = 4294967295"), "{msg}");
         let replay = p.replay(ID);
         for error in [msg, &replay] {
             assert!(error.contains("assertion failed: Bool(false)"), "{error}");
@@ -1347,8 +1919,8 @@ fn shrinking_preserves_assertions_over_call_errors_and_updates_the_message() {
     .unwrap();
     let report = p.check(&[], false);
     let msg = report["errors"][0].as_str().unwrap();
-    assert!(msg.contains("let a = 4294967295"), "{msg}");
-    assert!(msg.contains("let b = 0"), "{msg}");
+    assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
+    assert!(msg.contains("let b: u32 = 0"), "{msg}");
     let replay = p.replay(source);
     for error in [msg, &replay] {
         assert!(
@@ -1373,7 +1945,7 @@ fn shrinking_cannot_move_a_rejection_to_another_call_in_the_assertion() {
     let report = p.check(&[], false);
     let msg = report["errors"][0].as_str().unwrap();
     assert!(
-        msg.contains("let a = 4294967295") && msg.contains("let b = 0"),
+        msg.contains("let a: u32 = 4294967295") && msg.contains("let b: u32 = 0"),
         "{msg}"
     );
     assert!(p.replay(source).contains("value: Error(Contract"));
@@ -1410,6 +1982,56 @@ fn dependencies_reject_fixtures_in_the_contract_file() {
     fs::write(&child, contract).unwrap();
     fs::write(child.with_extension("test.soro"), fixture).unwrap();
     assert_eq!(soro::run_test_file(&main).unwrap(), 2);
+}
+
+#[test]
+fn foreign_deployments_replace_observations_without_claiming_root_coverage() {
+    let project = Project::new(
+        "dependency-observations",
+        r#"contract Example {
+            event Started('start') { who: Address }
+            pub fn start(who: Address) { auth who; emit Started(who) }
+        }
+        test "child constructors" {
+            let who = account(1)
+            let hash = wasm_hash("child.soro")
+            mock auth
+            start(who)
+            assert auths == [who authorizes self.start(who)]
+            assert events == [Started(who)]
+            deploy(address(2), "child.soro", 0)
+            assert events == []
+            assert auths == []
+            assert observed('deployment') && observed('success')
+            let code = observed('code')
+            assert code[0][0] == unit && code[1][0] == hash
+            deploy(address(3), "child.soro", 7)
+            assert events == [[address(3), ['child'], ['n': 7]]]
+            // The host wraps constructor rejection as Context/InvalidAction.
+            assert fails(deploy(address(4), "child.soro", 8)) == xdr("000000020000000200000006")
+            assert observed('deployment') && !observed('success')
+            assert observed('before') == observed('storage')
+            assert events == [] && auths == []
+        }"#,
+    );
+    fs::write(
+        project.0.join("child.soro"),
+        "contract Child {
+            errors { Denied = 1 }
+            event Created('child') { n: u32 }
+            init(n: u32) {
+                if n > 0 { emit Created(n) }
+                check n < 8 else Denied
+            }
+        }",
+    )
+    .unwrap();
+    assert_eq!(
+        soro::run_test_file(&project.0.join("main.soro")).unwrap(),
+        1
+    );
+    let report = project.check(&["--cases", "1"], true);
+    assert_eq!(report["runs"]["foreign_calls_skipped"], 3);
 }
 
 #[test]
@@ -1500,7 +2122,7 @@ fn shrinking_preserves_mock_declarations_and_methods_at_reset_and_completion() {
             let report = p.check(&[], false);
             let msg = report["errors"][0].as_str().unwrap();
             assert!(
-                msg.contains(reason) && msg.contains("let a = 4294967295"),
+                msg.contains(reason) && msg.contains("let a: u32 = 4294967295"),
                 "{test}\n{msg}"
             );
             let replay = p.replay(ID);
@@ -1526,7 +2148,7 @@ fn property_shrinking_preserves_the_claim_on_the_same_method() {
     .unwrap();
     let report = p.check(&[], false);
     let msg = report["errors"][0].as_str().unwrap();
-    assert!(msg.contains("let a = 4294967295"), "{msg}");
+    assert!(msg.contains("let a: u32 = 4294967295"), "{msg}");
     let replay = p.replay(source);
     for error in [msg, &replay] {
         assert!(
@@ -1831,6 +2453,43 @@ fn differential_replay_checks_the_reference_ledger_without_the_reference_wasm() 
 }
 
 #[test]
+fn nested_tag_differences_replay_as_exact_observations() {
+    for (body, field) in [
+        ("pub fn f() -> [u32] { return [7u32] }", "outcome"),
+        (
+            "pub fn f() { emit(topics: ['set'], data: [7u32]) }",
+            "events",
+        ),
+        ("pub fn f(who: Address) { auth who for (7u32) }", "auth"),
+        ("persistent n: u32 pub fn f() { write n = 7u32 }", "storage"),
+    ] {
+        let source = format!("contract Example {{ {body} }}");
+        let reference = source.replace("u32", "u64");
+        let project = Project::new("nested-tag-replay", &source);
+        let wasm = project.0.join("reference.wasm");
+        fs::write(&wasm, soro::compile(&reference).unwrap()).unwrap();
+        let report = project.check(&["--reference", "reference.wasm"], false);
+        assert!(
+            report["errors"][0]
+                .as_str()
+                .unwrap()
+                .contains(&format!("f at step 1: {field}")),
+            "{report}"
+        );
+        let test =
+            fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+        assert!(test.contains("env::same_value"), "{test}");
+        fs::remove_file(wasm).unwrap();
+        assert!(
+            project
+                .replay(&source)
+                .contains("assertion failed: Bool(false)")
+        );
+        soro::run_tests(&format!("{reference}\n{test}")).unwrap();
+    }
+}
+
+#[test]
 fn incompatible_outcome_types_replay_with_exact_host_equality() {
     let source = "contract Example {
         pub fn unrelated() {}
@@ -1914,11 +2573,44 @@ fn unavailable_import_during_replay_validation_keeps_a_reproducible_reference_hi
 }
 
 #[test]
+fn upgrade_authority_follows_the_request_even_with_an_unrelated_owner() {
+    let src = r#"contract Example {
+        instance owner: Address
+        instance governor: Address
+        init(a: Address, b: Address) { write owner = a; write governor = b }
+        pub fn upgrade(hash: Bytes32) {
+            auth (read governor else trap)
+            upgrade hash
+        }
+    }
+    test "governor upgrades" {
+        init(address(1), address(2))
+        mock auth
+        let hash = env::wasm_hash("next.soro")
+        assert upgrade(hash) == unit
+        assert env::observed('upgrade') == hash
+    }"#;
+    let project = Project::new("governor-upgrade", src);
+    fs::write(project.0.join("next.soro"), ID).unwrap();
+    assert_eq!(
+        soro::run_test_file(&project.0.join("main.soro")).unwrap(),
+        1
+    );
+    let lock = soro::Source::new(src, &project.0)
+        .guarantees()
+        .unwrap()
+        .render_lock();
+    assert!(lock.contains("ensures authorized(old(governor))"), "{lock}");
+    assert!(lock.contains("ensures upgraded_to(hash)"), "{lock}");
+    assert!(!lock.contains("authorized(old(owner))"), "{lock}");
+}
+
+#[test]
 fn observations_include_the_upgrade_target_and_both_ledger_boundaries() {
     let project = Project::new(
         "observed-upgrade",
         r#"contract Example {
-        pub fn replace(hash: Bytes32) { upgrade hash }
+        pub fn replace(version: u32, hash: Bytes32) { upgrade hash }
     }
     test "upgrade" {
         let hash = env::wasm_hash("next.soro")
@@ -1926,7 +2618,7 @@ fn observations_include_the_upgrade_target_and_both_ledger_boundaries() {
         assert env::observed('upgrade') == unit
         let storage = env::observed('storage')
         let code = env::observed('code')
-        assert replace(hash) == unit
+        assert replace(2, hash) == unit
         assert env::observed('before') == storage
         assert env::observed('before_code') == code
         assert env::observed('upgrade') == hash

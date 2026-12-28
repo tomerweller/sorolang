@@ -24,6 +24,9 @@ impl Lower<'_> {
     pub(super) fn pack_unsigned(&mut self, e: &Expr) -> Result<bool> {
         use crate::ir::{Kind, Op as B};
         fn word(arg: &Expr) -> Option<&Expr> {
+            if let Kind::Literal(Literal::U128(n)) = arg.kind {
+                return u64::try_from(n).is_ok().then_some(arg);
+            }
             if arg.kind == Kind::Builtin(B::AsU128) && arg.args[0].kind == Kind::Builtin(B::Wide) {
                 let value = &arg.args[0].args[0];
                 return matches!(value.ty, Type::U32 | Type::U64).then_some(value);
@@ -41,6 +44,10 @@ impl Lower<'_> {
             return Ok(false);
         };
         for limb in [high, low] {
+            if let Kind::Literal(Literal::U128(n)) = limb.kind {
+                self.push(I::I64Const(n as i64));
+                continue;
+            }
             self.expr(limb)?;
             if limb.ty == Type::U32 {
                 self.seq([I::I64Const(32), I::I64ShrU]);
@@ -200,15 +207,7 @@ impl Lower<'_> {
             self.push(I::LocalSet(i));
         }
         self.seq([I::LocalGet(0), I::LocalGet(1)]);
-        self.push(match (op, signed) {
-            (Arithmetic::Add, _) => I::I64Add,
-            (Arithmetic::Sub, _) => I::I64Sub,
-            (Arithmetic::Mul, _) => I::I64Mul,
-            (Arithmetic::Div, true) => I::I64DivS,
-            (Arithmetic::Div, false) => I::I64DivU,
-            (Arithmetic::Rem, true) => I::I64RemS,
-            (Arithmetic::Rem, false) => I::I64RemU,
-        });
+        self.push(op.wasm(signed));
         let r = self.slot();
         self.push(I::LocalSet(r));
         match op {

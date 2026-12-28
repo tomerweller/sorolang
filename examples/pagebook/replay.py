@@ -14,54 +14,46 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(HERE), str(ROOT / "conformance")]
-from adapters.sdk30 import require_test_host
+from adapters.sdk30 import release_env, require_test_host
 from compare import RUST_SHA256, SDK30_SHA256
-from paired import decode, digest as sha256_digest, records, require
+from measurements import RESOURCE_FIELDS
+from paired import check_costs, decode, digest as sha256_digest, records, require
+from scratch import build_dirs, scratch
+from suites import evidence_path
+from upstream import compile_module, ensure_source
 
 TARGET = ROOT / "target"
 SOURCE = TARGET / "pagebook-rust"
-WORK = TARGET / "pagebook-replay"
-REV = "557bdd1e2fb4ba24f40bae23e083f2c5acf53da0"
-WASM = TARGET / "pagebook-wasm/wasm32v1-none/release/pagebook.wasm"
-SDK30 = TARGET / "pagebook-sdk30"
-REFERENCE = SDK30 / "target/wasm32v1-none/release/pagebook.wasm"
 
 
 def run(*args, cwd=ROOT, **kwargs):
     return subprocess.run(args, cwd=cwd, check=True, text=True, **kwargs)
 
 
-def prepare():
+def prepare(tree):
     require(run("rustc", "--version", capture_output=True).stdout.split()[1] == "1.95.0",
             "PageBook requires Rust 1.95.0")
-    if not SOURCE.exists():
-        run("git", "clone", "https://github.com/tomerweller/pagebook", SOURCE)
-        run("git", "checkout", "--detach", REV, cwd=SOURCE)
-    if run("git", "rev-parse", "HEAD", cwd=SOURCE, capture_output=True).stdout.strip() != REV:
-        raise RuntimeError(f"expected {REV} in {SOURCE}")
-    if run("git", "status", "--porcelain", cwd=SOURCE, capture_output=True).stdout:
-        raise RuntimeError("dirty upstream checkout")
-    release(SOURCE, WASM, "27.0.6", RUST_SHA256)
+    ensure_source("pagebook", SOURCE)
+    rust = release(SOURCE, tree / "rust", "27.0.6", RUST_SHA256)
     # Keep the observer and its patched host out of both release workspaces.
-    SDK30.mkdir(exist_ok=True)
+    sdk30 = tree / "sdk30"
+    copy_workspace(sdk30)
+    shutil.copy(HERE / "sdk30.lock", sdk30 / "Cargo.lock")
+    reference = release(sdk30, sdk30 / "target", "30.0.0", SDK30_SHA256)
+    run("cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib",
+        env=dict(os.environ, **build_dirs(tree / "rust")))
+    soro = compile_module(HERE / "pagebook.soro", tree / "pagebook.wasm")
+    return rust, reference, soro
+
+
+def copy_workspace(work):
     for name in ("contracts", "crates"):
-        if (SDK30 / name).exists():
-            shutil.rmtree(SDK30 / name)
-        shutil.copytree(SOURCE / name, SDK30 / name)
-    (SDK30 / "Cargo.toml").write_text(sdk30_manifest())
-    shutil.copy(HERE / "sdk30.lock", SDK30 / "Cargo.lock")
-    release(SDK30, REFERENCE, "30.0.0", SDK30_SHA256)
-    run("cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib")
-    run("cargo", "run", "--locked", "--", "build", HERE / "pagebook.soro",
-        "--out", TARGET / "pagebook.wasm")
-    return hashlib.sha256((TARGET / "pagebook.wasm").read_bytes()).hexdigest()
+        shutil.copytree(SOURCE / name, work / name)
+    manifest = (SOURCE / "Cargo.toml").read_text().replace('soroban-sdk = "27.0.6"', 'soroban-sdk = "=30.0.0"')
+    (work / "Cargo.toml").write_text(manifest)
 
 
-def sdk30_manifest():
-    return (SOURCE / "Cargo.toml").read_text().replace('soroban-sdk = "27.0.6"', 'soroban-sdk = "=30.0.0"')
-
-
-def release(source, wasm, version, expected):
+def release(source, output, version, expected):
     target = "wasm32v1-none"
     manifest = ["--manifest-path", source / "Cargo.toml"]
     # Rust embeds the SDK's env.rs panic location in the release data
@@ -74,8 +66,7 @@ def release(source, wasm, version, expected):
     require(package["version"] == version, f"expected SDK {version}")
     sdk = Path(package["manifest_path"]).parent
     original = f"/home/weller/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/soroban-sdk-{version}"
-    flags = f"--remap-path-prefix={sdk}={original}"
-    env = dict(os.environ, CARGO_ENCODED_RUSTFLAGS=flags, CARGO_TARGET_DIR=str(wasm.parents[2]))
+    env = release_env(output, remap=[(sdk, original)])
     if version == "30.0.0":
         # SDK 30 requires the CLI's spec processing. Keep Cargo's release
         # profile without adding a separate wasm-opt pass.
@@ -86,8 +77,10 @@ def release(source, wasm, version, expected):
     else:
         run("cargo", "build", "--locked", *manifest, "-p", "pagebook", "--release",
             "--target", target, env=env)
+    wasm = output / target / "release/pagebook.wasm"
     digest = hashlib.sha256(wasm.read_bytes()).hexdigest()
     require(digest == expected, f"unexpected SDK {version} release WASM {digest}")
+    return wasm
 
 
 def client(lib):
@@ -116,22 +109,17 @@ impl Client<'_> {{
     return code
 
 
-def harness():
+def harness(work):
     # Neither release build nor the native suite uses this test workspace.
-    WORK.mkdir(exist_ok=True)
+    copy_workspace(work)
     meta = json.loads(run("cargo", "metadata", "--locked", "--format-version=1",
                           capture_output=True).stdout)
     host, = [Path(p["manifest_path"]).parent for p in meta["packages"]
              if p["name"] == "soroban-env-host"]
-    for name, src in (("contracts", SOURCE / "contracts"), ("crates", SOURCE / "crates"),
-                      ("host", host)):
-        dst = WORK / name
-        if dst.exists():
-            shutil.rmtree(dst)
-        shutil.copytree(src, dst)
+    shutil.copytree(host, work / "host")
     # The native store::trace is compiled out in release builds. Expose the
     # host's real recorded keys read-only, after the meter has finished.
-    with (WORK / "host/src/host/data_helper.rs").open("a") as f:
+    with (work / "host/src/host/data_helper.rs").open("a") as f:
         f.write("""
 impl Host {
     pub fn recorded_keys(&self) -> Result<Vec<Rc<LedgerKey>>, HostError> {
@@ -140,9 +128,9 @@ impl Host {
     }
 }
 """)
-    manifest = sdk30_manifest()
-    (WORK / "Cargo.toml").write_text(manifest + '\n[patch.crates-io]\nsoroban-env-host = { path = "host" }\n')
-    pkg = WORK / "contracts/pagebook"
+    with (work / "Cargo.toml").open("a") as f:
+        f.write('\n[patch.crates-io]\nsoroban-env-host = { path = "host" }\n')
+    pkg = work / "contracts/pagebook"
     manifest = pkg / "Cargo.toml"
     manifest.write_text(manifest.read_text().replace('proptest = "1"', 'proptest = "=1.11.0"'))
     with (pkg / "Cargo.toml").open("a") as f:
@@ -161,16 +149,12 @@ impl Host {
         path.write_text(text)
     lock = HERE / "replay.lock"
     require_test_host(lock)
-    shutil.copy(lock, WORK / "Cargo.lock")
+    shutil.copy(lock, work / "Cargo.lock")
     result = run("cargo", "test", "--locked", "-p", "pagebook", "--lib",
-                 "--no-run", "--message-format=json-render-diagnostics", cwd=WORK, stdout=subprocess.PIPE)
+                 "--no-run", "--message-format=json-render-diagnostics", cwd=work, stdout=subprocess.PIPE,
+                 env=dict(os.environ, **build_dirs(work / "target")))
     exe, = [v["executable"] for v in map(json.loads, result.stdout.splitlines()) if v.get("executable")]
     return exe
-
-
-METRICS = ("cpu memory disk_reads memory_reads writes disk_bytes write_bytes events_bytes "
-           "persistent_ledger_bytes persistent_bumps temporary_ledger_bytes temporary_bumps "
-           "fee persistent_rent temporary_rent rent_floor").split()
 
 
 @dataclass
@@ -192,7 +176,7 @@ def traces(path, side, expected_sha256):
         require(call.wasm_sha256 == expected_sha256, f"{path}: unexpected {side} WASM {call.wasm_sha256}")
         require(call.case and call.method and call.ordinal == len(rows[call.case]),
                 f"{path}: unexpected {call.case} #{call.ordinal} {call.method}")
-        require(len(call.metrics) == len(METRICS), f"{path}: incomplete resource vector")
+        check_costs(call.metrics, f"{path}: {call.case} #{call.ordinal} {call.method}")
         rows[call.case].append((call.method, sha256_digest(call.digest), call.metrics))
     require(rows, f"{path}: missing calls")
     return rows
@@ -212,25 +196,25 @@ def mismatches(actual, upstream, reference):
     method, digest, costs = actual
     bad = []
     for side, (ref, expected, limits) in (("rust", upstream), ("sdk30", reference)):
-        bad.extend(f"{side}:{m}" for m, x, y in zip(METRICS, costs, limits, strict=True) if x > y)
+        bad.extend(f"{side}:{m}" for m, x, y in zip(RESOURCE_FIELDS, costs, limits, strict=True) if x > y)
         if (method, digest) != (ref, expected):
             bad.append(f"{side}:trace")
     return bad
 
 
-def compare(soro_sha256):
+def compare(evidence, soro_sha256):
     require(len({soro_sha256, RUST_SHA256, SDK30_SHA256}) == 3, "identical PageBook executables")
-    rust = traces(TARGET / "pagebook-rust.jsonl", "rust", RUST_SHA256)
-    sdk30 = traces(TARGET / "pagebook-sdk30.jsonl", "sdk30", SDK30_SHA256)
-    soro = traces(TARGET / "pagebook-soro.jsonl", "soro", soro_sha256)
+    rust = traces(evidence / "pagebook-rust.jsonl", "rust", RUST_SHA256)
+    sdk30 = traces(evidence / "pagebook-sdk30.jsonl", "sdk30", SDK30_SHA256)
+    soro = traces(evidence / "pagebook-soro.jsonl", "soro", soro_sha256)
     for side, rows in [("rust", rust), ("sdk30", sdk30), ("soro", soro)]:
         require(inventory(rows) == INVENTORY, f"{side}: upstream method inventory changed")
     failures = 0
     total = 0
-    with (TARGET / "pagebook.csv").open("w") as f:
+    with (evidence / "pagebook.csv").open("x") as f:
         out = csv.writer(f)
         out.writerow(["test", "index", "method", "mismatch"] +
-                     [f"{m}_{side}" for side in ("soro", "rust", "sdk30") for m in METRICS])
+                     [f"{m}_{side}" for side in ("soro", "rust", "sdk30") for m in RESOURCE_FIELDS])
         for case in sorted(rust):
             for i, (actual, upstream, reference) in enumerate(zip(soro[case], rust[case], sdk30[case], strict=True)):
                 bad = mismatches(actual, upstream, reference)
@@ -246,26 +230,29 @@ def compare(soro_sha256):
     return total == 10611 and len(methods) == 17 and failures == 0
 
 
-def replay(exe, soro_sha256):
+def replay(work, evidence, rust, reference, soro, soro_sha256):
+    exe = harness(work)
     passed = True
-    for side, wasm in (("rust", WASM), ("sdk30", REFERENCE), ("soro", TARGET / "pagebook.wasm")):
-        log = TARGET / f"pagebook-{side}.log"
+    for side, wasm in (("rust", rust), ("sdk30", reference), ("soro", soro)):
+        log = evidence / f"pagebook-{side}.log"
         calls = log.with_suffix(".jsonl")
-        calls.unlink(missing_ok=True)
-        with log.open("w") as f:
-            result = subprocess.run([exe, "--nocapture"], cwd=WORK, stdout=f, stderr=subprocess.STDOUT,
+        with log.open("x") as f:
+            result = subprocess.run([exe, "--nocapture"], cwd=work, stdout=f, stderr=subprocess.STDOUT,
                                     env={**os.environ, "PAGEBOOK": str(wasm), "PAGEBOOK_CALLS": str(calls),
                                          "PAGEBOOK_SIDE": side, "PROPTEST_RNG_SEED": "557"})
         print(side, log, result.returncode)
         passed &= result.returncode == 0
         passed &= bool(re.search(r"^test result: ok\. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;",
                                  log.read_text(), re.M))
-    return compare(soro_sha256) and passed
+    return compare(evidence, soro_sha256) and passed
 
 
 if __name__ == "__main__":
-    soro_sha256 = prepare()
-    with (TARGET / "pagebook-local.log").open("w") as log:
-        paired = subprocess.run(["python3", HERE / "compare.py", WASM, REFERENCE], stdout=log)
-    if not replay(harness(), soro_sha256) or paired.returncode:
-        raise SystemExit(1)
+    with evidence_path("pagebook") as evidence, scratch("build-pagebook", TARGET) as tree:
+        rust, reference, soro = prepare(tree)
+        soro_sha256 = hashlib.sha256(soro.read_bytes()).hexdigest()
+        with (evidence / "pagebook-local.log").open("x") as log:
+            paired = subprocess.run([sys.executable, HERE / "compare.py", rust, reference,
+                                     soro_sha256, evidence / "pagebook-local.jsonl"], stdout=log)
+        if not replay(tree / "observer", evidence, rust, reference, soro, soro_sha256) or paired.returncode:
+            raise SystemExit(1)

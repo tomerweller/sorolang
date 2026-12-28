@@ -33,6 +33,115 @@ impl Drop for Project {
 }
 
 #[test]
+fn scoped_authorization_resolves_constants_in_the_declaring_module() {
+    let root = Project::new();
+    let parent = r#"contract Parent {
+        const LIMIT = 9
+        module child = "./child"()
+        policy child { always: sign }
+        export sign from child
+    }"#;
+    let compile = |decl: &str, value: &str| {
+        std::fs::write(
+            root.join("child.soro"),
+            format!(
+                "contract Child {{
+                {decl}
+                pub fn sign(who: Address) {{ auth who for ({value}) }}
+            }}"
+            ),
+        )
+        .unwrap();
+        soro::Source::new(parent, &root).compile()
+    };
+    assert_eq!(
+        compile("const LIMIT = 5", "LIMIT").unwrap(),
+        compile("", "5").unwrap()
+    );
+    assert!(compile("", "LIMIT").is_err());
+}
+
+#[test]
+fn fungible_profile_requires_the_complete_transfer_signature() {
+    let root = Project::new();
+    let parent = r#"contract Parent {
+        module token = "./token"()
+        policy token { always: transfer }
+        export SEP41 from token
+        instance supply: i128
+        init() {}
+        pub view fn total_supply() -> i128 { return read supply ?? 0 }
+    }"#;
+    for (recipient, body, compatible) in [
+        ("bool", "{}", false),
+        ("Address", "-> bool { return true }", false),
+        ("Address", "{}", true),
+        ("MuxedAddress", "{}", true),
+    ] {
+        std::fs::write(
+            root.join("token.soro"),
+            format!(
+                "contract Token {{
+                group SEP41 {{ transfer }}
+                pub fn transfer(from: Address, to: {recipient}, amount: i128) {body}
+            }}"
+            ),
+        )
+        .unwrap();
+        let guarantees = soro::Source::new(parent, &root).guarantees().unwrap();
+        assert_eq!(guarantees.fungible, compatible, "{recipient} {body}");
+        assert_eq!(
+            guarantees
+                .render_lock()
+                .contains("ensures authorized(from)"),
+            compatible
+        );
+    }
+}
+
+#[test]
+fn imported_parameter_names_are_local_to_their_method() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub fn pay(current: Address) { auth current } }",
+    )
+    .unwrap();
+    let source = r#"contract Parent {
+        struct Row { owner: Address }
+        instance current: Row
+        module child = "./child"()
+        policy child { always: pay }
+        export pay from child
+        spec { pay(who) {
+            ensures authorized(who)
+            ensures authorized(old(current.owner))
+        } }
+    }"#;
+    let lock = soro::Source::new(source, &root)
+        .guarantees()
+        .unwrap()
+        .render_lock();
+    assert!(lock.contains("authorized(old(current.owner))"), "{lock}");
+    let invalid = source.replace("who", "current");
+    assert!(soro::Source::new(&invalid, &root).compile().is_err());
+}
+
+#[test]
+fn module_claims_use_source_paths() {
+    let lock = soro::Source::new(HARBOR, std::path::Path::new("examples/harbor"))
+        .guarantees()
+        .unwrap()
+        .render_lock();
+    assert!(!lock.contains('$'), "{lock}");
+    assert!(
+        lock.lines()
+            .any(|line| line.trim() == "ensures authorized(old(control.admin))"),
+        "{lock}"
+    );
+}
+
+#[test]
 fn underscores_in_module_names_do_not_alias_members() {
     let root = Project::new();
     let source = r#"contract Parent {
@@ -73,6 +182,116 @@ fn underscores_in_module_names_do_not_alias_members() {
     }
     let error = soro::Source::new(source, &root).compile().unwrap_err();
     assert!(error.contains("aliased or oversized module key"), "{error}");
+}
+
+#[test]
+fn local_bindings_cannot_turn_collection_updates_into_module_calls() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub view fn append(x: u32) -> [u32] { return [99] } }",
+    )
+    .unwrap();
+    for function in [
+        "fn f(items: [u32]) -> [u32] { return items.append(2) }",
+        "fn f() -> [u32] { let items = [1]; return items.append(2) }",
+        "fn f() -> [u32] { return (let items = [1]; items.append(2)) }",
+        "fn f(xs: [u32]?) -> [u32] { return match xs { Some(items) => items.append(2), None => [2] } }",
+    ] {
+        let source =
+            format!(r#"contract Parent {{ module items = "./child"() pub view {function} }}"#);
+        let error = soro::Source::new(&source, &root).compile().unwrap_err();
+        assert!(
+            error.contains("module alias `items`"),
+            "{function}: {error}"
+        );
+    }
+}
+
+#[test]
+fn module_aliases_cannot_hide_a_type_from_any_import() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("methods.soro"),
+        "contract Methods { pub view fn V(n: u32) -> u32 { return n } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("types.soro"),
+        "contract Types { union m { V(u32) } }",
+    )
+    .unwrap();
+    for alias in ["a", "m", "z"] {
+        let source = if alias == "m" {
+            r#"contract C { module m = "./types"() pub fn get() {} }"#.to_owned()
+        } else {
+            format!(
+                r#"contract C {{
+                    module m = "./methods"()
+                    module {alias} = "./types"()
+                    pub view fn get() -> u32 {{ return m.V(3) }}
+                }}"#
+            )
+        };
+        let result = soro::Source::new(&source, &root).compile();
+        assert!(
+            result.is_err_and(|e| e.contains("module alias `m` conflicts with declaration")),
+            "type imported as {alias}"
+        );
+    }
+}
+
+#[test]
+fn parent_docs_win_when_a_module_shares_a_type() {
+    let root = Project::new();
+    let source = r#"contract Parent {
+        module child = "./child"()
+        /// Public record.
+        struct Row {
+            /// Public field.
+            value: u32
+        }
+        pub view fn echo(row: Row) -> Row { return row }
+    }"#;
+    std::fs::write(
+        root.join("child.soro"),
+        r#"contract Child {
+            /// Imported record.
+            struct Row {
+                /// Imported field.
+                value: u32
+            }
+        }"#,
+    )
+    .unwrap();
+    let compile = |s: &str| soro::Source::new(s, &root).compile().unwrap();
+    assert_eq!(
+        compile(source),
+        compile(&source.replace(r#"module child = "./child"()"#, ""))
+    );
+}
+
+#[test]
+fn groups_cannot_shadow_reexported_methods() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub view fn read() -> u32 { return 1 } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("middle.soro"),
+        r#"contract Middle {
+            module child = "./child"()
+            export read from child
+            pub view fn other() -> u32 { return 2 }
+            group read { other }
+        }"#,
+    )
+    .unwrap();
+    let source = r#"contract App { module m = "./middle"() export read from m }"#;
+    let error = soro::Source::new(source, &root).compile().unwrap_err();
+    assert!(error.contains("group and function share a name"), "{error}");
 }
 
 #[test]
@@ -310,6 +529,81 @@ fn reject_incomplete_policies_and_hidden_access() {
 }
 
 #[test]
+fn qualified_calls_resolve_nested_arguments_and_check_each_initializer_once() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child {
+            init(n: u32) {}
+            fn hidden() {}
+            pub view fn value() -> u32 { return 1 }
+            pub fn set(n: u32) {}
+        }",
+    )
+    .unwrap();
+    let src = r#"contract Parent {
+        module a = "./child"()
+        module b = "./child"()
+        policy a { always: set }
+        policy b { always: set }
+        init() { b.init(0); a.init(b.value()) }
+        pub fn change() { a.set(b.value()) }
+    }"#;
+    let compile = |text: &str| soro::Source::new(text, &root).compile();
+    compile(src).unwrap();
+    compile(
+        r#"contract Parent {
+        module upgrade = "./child"()
+        policy upgrade { always: set }
+        init() { upgrade.init(0) }
+        pub fn change() { upgrade.set(upgrade.value()) }
+    }"#,
+    )
+    .unwrap();
+    for (from, to, expected) in [
+        ("a.init(b.value())", "", "missing a.init in constructor"),
+        ("b.init(0)", "b.init(0); b.init(1)", "only once in init"),
+        ("a.set(b.value())", "a.init(0)", "only once in init"),
+        ("a.set(b.value())", "a.set(b.init(0))", "only once in init"),
+        (
+            "a.set(b.value())",
+            "a.hidden()",
+            "private or unknown module method `hidden`",
+        ),
+        (
+            "b.value()",
+            "b.hidden()",
+            "private or unknown module method `hidden`",
+        ),
+        (
+            "a.set(b.value())",
+            "other.set()",
+            "unknown function `other.set`",
+        ),
+    ] {
+        let error = compile(&src.replace(from, to)).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn init_names_only_the_constructor_in_a_module() {
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child { pub fn init() {} }",
+    )
+    .unwrap();
+    let src = r#"contract Parent {
+        module child = "./child"()
+        policy child { always: init }
+        pub fn change() { child.init() }
+    }"#;
+    let err = soro::Source::new(src, &root).compile().unwrap_err();
+    assert!(err.contains("`init` is reserved"), "{err}");
+}
+
+#[test]
 fn module_initialization_must_be_unconditional_even_in_nested_else() {
     let src = HARBOR.replace(
         "control.init(admin)",
@@ -327,6 +621,26 @@ fn existing_modules_require_constructorless_contracts() {
     let upgrade = include_str!("../examples/openzeppelin/upgradeable/lazy_v2.soro");
     assert!(soro::compile(&upgrade.replace("(existing)", "()")).is_err());
     assert!(soro::compile(&upgrade.replace("struct Score", "init() {} struct Score")).is_err());
+    let root = Project::new();
+    std::fs::write(
+        root.join("child.soro"),
+        "contract Child {
+            instance n: u32
+            init() { write n = 42 }
+            pub view fn get() -> u32 { return read n else trap }
+        }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("wrapper.soro"),
+        r#"contract Wrapper { module child = "./child"(existing) export get from child }"#,
+    )
+    .unwrap();
+    let src = r#"contract Parent { module w = "./wrapper"() export get from w }"#;
+    soro::Source::new(src, &root).compile().unwrap();
+    let parent = src.replace("export", "init() {} export");
+    let err = soro::Source::new(&parent, &root).compile().unwrap_err();
+    assert!(err.contains("constructorless upgrade"), "{err}");
 }
 
 #[test]
@@ -981,7 +1295,10 @@ fn imported_file_diagnostics_preserve_exact_locations() {
     // 3. Type, effect, and contract-wide errors inside `module m = "./child"()`.
     let mod_root = "contract Parent {\n    module m = \"./child\"()\n    export run from m\n}\n";
     for (declaration, message) in [
-        ("const self = 3", "invalid constant name"),
+        (
+            "const self = 3",
+            "invalid constant name `self`: reserved identifier",
+        ),
         ("struct Bad { value: Missing }", "unknown record field type"),
         (
             "union Bad { Case(Missing) }",

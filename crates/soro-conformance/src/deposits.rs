@@ -36,23 +36,16 @@ pub(super) fn compare(
     sdk: &[u8],
     root: &Path,
     checks: &[Expr],
-    strict: bool,
 ) -> Comparison {
     assert_eq!(abi::sha256(original), pins::sha256("privacy_pools_sdk"));
     assert_eq!(abi::sha256(sdk), pins::sha256("privacy_pools_sdk30"));
     verify_decision(
-        compare_one(soro, original, root, checks, strict),
-        compare_one(soro, sdk, root, checks, strict),
+        compare_one(soro, original, root, checks),
+        compare_one(soro, sdk, root, checks),
     )
 }
 
-fn compare_one(
-    soro: &Program,
-    sdk: &[u8],
-    root: &Path,
-    checks: &[Expr],
-    strict: bool,
-) -> Comparison {
+fn compare_one(soro: &Program, sdk: &[u8], root: &Path, checks: &[Expr]) -> Comparison {
     let deposits = checks
         .iter()
         .enumerate()
@@ -80,7 +73,7 @@ fn compare_one(
     let names = |t: &Test| t.calls.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&a), ["__constructor", METHOD]);
     assert_eq!(names(&a), names(&b));
-    let mut rows = compare_trace("privacy-pools/contract", TEST, &a.calls, &b.calls, strict);
+    let mut rows = compare_trace("privacy-pools/contract", TEST, &a.calls, &b.calls);
 
     for step in &checks[second..] {
         a.step(step).unwrap();
@@ -175,7 +168,7 @@ fn compare_one(
     assert_eq!(x.inputs, inputs);
     b.verify_mocks().unwrap();
     let mut after = snapshot(&h, &id, hash.as_ref(), None).unwrap();
-    let mut decision = evidence::Decision::new(root);
+    let mut decision = evidence::Control::new(root);
     after.storage.retain(|key, (value, ttl)| {
         let new = !before.storage.contains_key(key)
             && matches!(key, LedgerKey::ContractData(d)
@@ -244,7 +237,7 @@ fn compare_one(
         },
     );
     approved.disposition = Disposition::ApprovedDifference;
-    approved.decision = Some(decision);
+    approved.control = Some(decision);
     rows.0.push(approved);
     rows
 }

@@ -1,12 +1,14 @@
 //! Run production entry points on isolated hosts with the same native
 //! test setup. Fixture profiles have no corresponding upstream artifact.
 #[cfg(test)]
+use hex::decode as hex;
+#[cfg(test)]
 use sha2::{Digest, Sha256};
 #[cfg(test)]
 use soro::harness::{
     Call, CallMode, Code, Entries, Entry, Inputs, Nested, Program, RawLedger, Storage, Stored,
     Test, XDR_LIMITS, address, callback_resources, compile_contract, contract, default_contract_id,
-    default_deployer, default_preimage, err, format_scval, format_scvals, frame_identity, hex,
+    default_deployer, default_preimage, err, format_scval, format_scvals, frame_identity,
     instance_key, invocation_costs as costs, nested, nested_observed, object, read_suite, snapshot,
     symbol, values, vector, xdr,
 };
@@ -76,6 +78,8 @@ mod liquidity;
 mod pins;
 #[cfg(test)]
 mod roles;
+#[cfg(test)]
+use roles::{Implementations, Side};
 #[cfg(test)]
 mod stock;
 #[cfg(test)]
@@ -166,6 +170,38 @@ fn only_direct_calls_inherit_the_asserted_value() {
 }
 
 #[test]
+fn fixture_calls_keep_the_executing_schema_outside_the_meter() {
+    let root = Path::new(".");
+    let suite = syntax::SuiteSource::inline(
+        r#"
+        contract List {
+            struct Row { length: u32 }
+            pub fn row() -> Row { return Row(length: 99) }
+            pub fn ids() -> [u64] { return [] }
+        }
+        test "record" {
+            init()
+            deploy(address(2), "self")
+            assert invoke_at(address(2), 'row').length == 99
+        }
+        test "vector" {
+            deploy(address(2), "self")
+            assert !(1 in invoke_at(address(2), 'ids'))
+        }"#
+        .into(),
+    )
+    .parse(root)
+    .unwrap();
+    let p = compile_contract(suite.contract).unwrap();
+    let run = |i: usize| measure(&p.wasm, root, "list", &p.schema, &suite.tests[i].checks);
+    let calls = run(0).unwrap();
+    assert_eq!(calls.len(), 1);
+    assert!(calls[0].deployment);
+    let error = run(1).err().unwrap();
+    assert!(error.contains("cannot compare u64 and u32"), "{error}");
+}
+
+#[test]
 fn suite_parsing_checks_the_root_before_metering() {
     let root = Path::new(".");
     let contract = "contract Example { pub fn ping() {}";
@@ -240,16 +276,19 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     // the Soro root, snapshot reports both the normalized root role (None) and the
     // dependency role (Some(root_hash)) with matching TTLs.
     let mut t_shared = Test::new(&p.wasm, &p.schema, &dir).unwrap();
+    t_shared.paired_meter = true;
     let child_id = contract([5; 32]);
     let child = t_shared.dependency("child.soro").unwrap();
     t_shared
         .deploy_dependency(&child_id, &child, &[], CallMode::Normal)
         .unwrap();
+    assert!(t_shared.calls.is_empty());
     let shared_id = t_shared.current.clone();
     t_shared
         .invoke(&shared_id, None, &[], CallMode::Normal)
         .unwrap();
     let root_hash = Hash(Sha256::digest(&p.wasm).into());
+    assert!(t_shared.calls[0].code.contains_key(&None));
     assert_eq!(
         t_shared.calls[0].code.get(&None),
         t_shared.calls[0].code.get(&Some(root_hash.clone()))
@@ -291,7 +330,7 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     );
     assert!(
         std::panic::catch_unwind(|| {
-            compare_trace("expiry", "ttl-diff", &t.calls, &t_alt.calls, true);
+            compare_trace("expiry", "ttl-diff", &t.calls, &t_alt.calls);
         })
         .is_err()
     );
@@ -314,7 +353,6 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
                 "code-ttl-only",
                 &ttl_only_a.calls,
                 &ttl_only_b.calls,
-                true,
             );
         })
         .is_err()
@@ -333,7 +371,6 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
                 "missing-post-code",
                 &missing_code.calls,
                 &ttl_only_b.calls,
-                true,
             );
         })
         .is_err()
@@ -355,7 +392,6 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
                 "missing-pre-code",
                 &missing_pre_code.calls,
                 &ttl_only_b.calls,
-                true,
             );
         })
         .is_err()
@@ -645,12 +681,21 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     let a_light = measure(&light.wasm, root, "pair", &light.schema, checks).unwrap();
     let b_heavy = measure(&heavy.wasm, root, "pair", &light.schema, checks).unwrap();
     // Lighter Soro vs heavier reference passes strict deployment and method gates.
-    let (rows, regressions, missing) = compare_trace("pair", "t", &a_light, &b_heavy, true);
+    let (rows, regressions, missing) = compare_trace("pair", "t", &a_light, &b_heavy);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(regressions.is_empty(), "{regressions:?}");
     assert!(rows.iter().any(|row| row.deployment));
+    // A CPU saving must not obscure a memory regression.
+    let mut more_memory = measure(&light.wasm, root, "pair", &light.schema, checks).unwrap();
+    more_memory[1].resources.as_mut().unwrap().mem_bytes =
+        b_heavy[1].resources.as_ref().unwrap().mem_bytes + 1;
+    let (rows, bad, missing) = compare_trace("pair", "t", &more_memory, &b_heavy);
+    assert!(missing.is_empty());
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].contains("#1 ping"));
+    assert_eq!(rows.last().unwrap().disposition, Disposition::Mismatch);
     // Reversed (heavier Soro vs lighter reference) must flag a strict deployment regression.
-    let (_, bad, missing) = compare_trace("pair", "t", &b_heavy, &a_light, true);
+    let (_, bad, missing) = compare_trace("pair", "t", &b_heavy, &a_light);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(
         bad.iter().any(|row| row.contains(" #0 __constructor ")),
@@ -658,11 +703,11 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     );
     // A segment following an approved call must retain its original ordinals
     // in both the journal and any failure diagnostics.
-    let (rows, bad, _) = compare_trace_at("pair", "t", &b_heavy, &a_light, true, 4);
+    let (rows, bad, _) = compare_trace_at("pair", "t", &b_heavy, &a_light, 4);
     assert_eq!(rows[0].ordinal, 4);
     assert!(bad.iter().any(|row| row.contains(" #4 __constructor ")));
-    // Identical WASMs must be rejected even on __constructor in strict mode.
-    let (_, _, same) = compare_trace("pair", "t", &a_light, &a_light, true);
+    // Identical WASMs must be rejected even on __constructor.
+    let (_, _, same) = compare_trace("pair", "t", &a_light, &a_light);
     assert!(
         same.iter()
             .any(|msg| msg.contains("__constructor expected distinct WASMs")),
@@ -689,7 +734,7 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
         custom_checks,
     )
     .unwrap();
-    let (_, _, unmetered) = compare_trace("pair", "t", &a_custom, &b_custom, true);
+    let (_, _, unmetered) = compare_trace("pair", "t", &a_custom, &b_custom);
     assert!(
         unmetered
             .iter()
@@ -728,7 +773,7 @@ fn strict_deployment_gates_reject_regressions_duplicates_and_unmetered_custom_id
     assert_ne!(calls_auth[0].auth, calls_no_auth[0].auth);
     assert!(
         std::panic::catch_unwind(|| {
-            compare_trace("auth", "t", &calls_auth, &calls_no_auth, true);
+            compare_trace("auth", "t", &calls_auth, &calls_no_auth);
         })
         .is_err()
     );
@@ -840,7 +885,7 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
 
     // In paired comparison, only the real deployment counts as a constructor row;
     // direct '__constructor' calls are metered as regular paired calls.
-    let (rows, regressions, missing) = compare_trace("reserved", "t", &a, &b, true);
+    let (rows, regressions, missing) = compare_trace("reserved", "t", &a, &b);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(regressions.is_empty(), "{regressions:?}");
     assert_eq!(rows.len(), 4);
@@ -852,39 +897,31 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     mismatched[1].deployment = true;
     assert!(
         std::panic::catch_unwind(|| {
-            compare_trace("reserved", "deployment-flag", &mismatched, &b, true);
+            compare_trace("reserved", "deployment-flag", &mismatched, &b);
         })
         .is_err()
     );
 }
 
+#[cfg(test)]
+const NATIVE: &[&str] = &["oz", "stellar"];
+
 #[test]
-#[ignore = "requires optimized WASMs from conformance/replay.py"]
+#[ignore = "requires optimized WASMs from conformance/replay.py and conformance/votes.py"]
 fn paired_invocations() {
-    compare(&["oz", "stellar"], true);
+    compare(NATIVE);
 }
 
 #[test]
 #[ignore = "requires pinned AMM WASMs from conformance/amm.py"]
 fn amm_invocations() {
-    compare(&["amm"], false);
+    compare(&["amm"]);
 }
 
 #[test]
 #[ignore = "requires conformance/protocols.py"]
 fn protocol_invocations() {
-    compare(&["protocol"], false);
-}
-
-// Build the expected PageBook module independently of the test suite.
-#[test]
-#[ignore = "requires the examples/pagebook/compare.py workspace"]
-fn pagebook_replay_wasm() {
-    let dir = repo_path("examples/pagebook");
-    let src = std::fs::read_to_string(dir.join("pagebook.soro")).unwrap();
-    let contract = syntax::parse(&src, &dir).unwrap();
-    let program = compile_contract(contract).unwrap();
-    std::fs::write(repo_path("target/pagebook-30.wasm"), program.wasm).unwrap();
+    compare(&["protocol"]);
 }
 
 #[cfg(test)]
@@ -1031,6 +1068,12 @@ fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
         "{case} {name} #{i}"
     );
     assert_eq!(x.deployment, y.deployment, "{case} {name} #{i}");
+    assert_eq!(x.inputs.timestamp, y.inputs.timestamp, "{case} {name} #{i}");
+    assert_eq!(
+        x.inputs.ttl_limits, y.inputs.ttl_limits,
+        "{case} {name} #{i}"
+    );
+    assert_eq!(x.inputs.mocks, y.inputs.mocks, "{case} {name} #{i}");
     assert!(
         x.id == y.id,
         "{case} {name} #{i} target {} vs {}",
@@ -1095,49 +1138,27 @@ fn verify_decision(original: Comparison, mut rebuilt: Comparison) -> Comparison 
 }
 
 #[cfg(test)]
-fn compare_trace(case: &str, name: &str, a: &[Call], b: &[Call], strict: bool) -> Comparison {
-    compare_trace_at(case, name, a, b, strict, 0)
+fn compare_trace(case: &str, name: &str, a: &[Call], b: &[Call]) -> Comparison {
+    compare_trace_at(case, name, a, b, 0)
 }
 
 #[cfg(test)]
-fn compare_trace_at(
-    case: &str,
-    name: &str,
-    a: &[Call],
-    b: &[Call],
-    strict: bool,
-    start: usize,
-) -> Comparison {
+fn compare_trace_at(case: &str, name: &str, a: &[Call], b: &[Call], start: usize) -> Comparison {
     assert_eq!(a.len(), b.len());
     let mut rows = vec![];
     let mut regressions = vec![];
     let mut missing = vec![];
     for (i, (x, y)) in (start..).zip(a.iter().zip(b)) {
         assert_effects(case, name, i, x, y);
-        // After an upgrade both sides can be running the same
-        // fixture. That is not a Rust/Soro comparison.
-        if x.deployment {
-            if !strict {
-                continue;
-            }
-            if x.resources.is_none() || y.resources.is_none() {
-                missing.push(format!("{case} {name} #{i} unmetered constructor"));
-                continue;
-            }
-            if x.implementation == y.implementation {
-                missing.push(format!(
-                    "{case} {name} #{i} {} expected distinct WASMs",
-                    x.name
-                ));
-                continue;
-            }
-        } else if x.implementation == y.implementation {
-            if strict {
-                missing.push(format!(
-                    "{case} {name} #{i} {} expected distinct WASMs",
-                    x.name
-                ));
-            }
+        if x.deployment && (x.resources.is_none() || y.resources.is_none()) {
+            missing.push(format!("{case} {name} #{i} unmetered constructor"));
+            continue;
+        }
+        if x.implementation == y.implementation {
+            missing.push(format!(
+                "{case} {name} #{i} {} expected distinct WASMs",
+                x.name
+            ));
             continue;
         }
         let measured = Costs {
@@ -1158,15 +1179,12 @@ fn compare_trace_at(
                 sdk: evidence::measured(right),
             };
         }
-        if !strict {
-            row.disposition = Disposition::CpuOnly;
-        }
-        if row.costs.higher(strict || row.probe.is_some()) {
+        if row.costs.higher() {
             row.disposition = Disposition::Mismatch;
             regressions.push(format!("{case} {name} #{i} {} {:?}", row.method, row.costs));
         }
         if let Some(probe) = &row.probe
-            && probe.higher(true)
+            && probe.higher()
         {
             row.disposition = Disposition::Mismatch;
             regressions.push(format!("{case} {name} #{i} protected {probe:?}"));
@@ -1177,29 +1195,110 @@ fn compare_trace_at(
 }
 
 #[cfg(test)]
-fn compare(inventories: &[&str], enforce_cost: bool) {
+fn compare(inventories: &[&str]) {
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
-    let strict = std::env::var_os("SORO_STRICT_PARITY").is_some();
     let mut journal = Journal::open();
-    let profiles: &[&str] = if strict && inventories == ["amm"] && filter == "soroswap_" {
+    let profiles: &[&str] = if inventories == ["amm"] && filter == "soroswap_" {
         &["reference", "first", "second"]
     } else {
         &["reference"]
     };
     let mut failures = vec![];
     for profile in profiles {
-        let gaps = compare_inventory(
-            inventories,
-            enforce_cost,
-            &filter,
-            strict,
-            profile,
-            &mut journal,
-        );
-        failures.extend(gaps.into_iter().map(|gap| format!("[{profile}] {gap}")));
+        independently(profile, &mut failures, |gaps| {
+            compare_inventory(inventories, &filter, profile, &mut journal, gaps);
+        });
     }
     journal.flush();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+// Every comparison creates fresh hosts. Keep any diagnostics already written
+// on a panic, fail the suite, and let independent profiles and scenarios run.
+#[cfg(test)]
+fn independently(label: &str, failures: &mut Vec<String>, check: impl FnOnce(&mut Vec<String>)) {
+    let mut gaps = vec![];
+    if let Err(payload) =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check(&mut gaps)))
+    {
+        gaps.push(panic_message(payload));
+    }
+    failures.extend(gaps.into_iter().map(|gap| format!("[{label}] {gap}")));
+}
+
+// An invalid companion or a missing WASM affects just one root. Keep all
+// earlier diagnostics and prepare the remaining roots in inventory order.
+#[cfg(test)]
+fn each_case(
+    inventory: &str,
+    filter: &str,
+    gaps: &mut Vec<String>,
+    mut prepare: impl FnMut(&str, &Path, &mut Vec<String>),
+) {
+    let path = repo_path(format!("conformance/{inventory}-tests.txt"));
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(error) => {
+            gaps.push(format!("{}: {error}", path.display()));
+            return;
+        }
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for line in text.lines().filter(|l| !l.starts_with(' ')) {
+        let fields = line.split('\t').collect::<Vec<_>>();
+        let &[case, file, kind] = fields.as_slice() else {
+            gaps.push(format!("{inventory}: invalid inventory row {line:?}"));
+            continue;
+        };
+        if !seen.insert(case) {
+            gaps.push(format!("{inventory}: duplicate {case}"));
+        } else if kind != "dependency" && case.contains(filter) {
+            independently(case, gaps, |gaps| {
+                prepare(case, &repo_path("examples").join(file), gaps);
+            });
+        }
+    }
+}
+
+#[test]
+fn preparation_failures_keep_earlier_errors_and_later_cases() {
+    let mut failures = vec![];
+    let mut ready = vec![];
+    each_case(
+        "amm",
+        "soroswap_",
+        &mut failures,
+        |case, _, gaps| match case {
+            "soroswap_library" => gaps.push("missing observation".into()),
+            "soroswap_token" => {
+                gaps.push("invalid ABI".into());
+                panic!("invalid companion");
+            }
+            _ => ready.push(case.to_owned()),
+        },
+    );
+    assert_eq!(
+        failures,
+        [
+            "[soroswap_library] missing observation",
+            "[soroswap_token] invalid ABI",
+            "[soroswap_token] invalid companion",
+        ]
+    );
+    assert_eq!(
+        ready,
+        ["soroswap_pair", "soroswap_factory", "soroswap_router"]
+    );
+}
+
+#[cfg(test)]
+fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
+    payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied())
+        .unwrap_or("comparison panicked")
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -1207,7 +1306,7 @@ fn ordered<T: Send>(
     count: usize,
     workers: usize,
     run: impl Fn(usize) -> T + Sync + std::panic::RefUnwindSafe,
-    mut emit: impl FnMut(T),
+    mut emit: impl FnMut(usize, Result<T>),
 ) {
     // One rendezvous per worker bounds outstanding scenarios even when an
     // early one is slow. Drain successful siblings before failing the run.
@@ -1225,15 +1324,11 @@ fn ordered<T: Send>(
                 }
             });
         }
-        let mut failure = None;
         for i in 0..count {
-            match queues[i % workers].recv().unwrap() {
-                Ok(result) => emit(result),
-                Err(payload) => failure = Some(payload),
-            }
-        }
-        if let Some(payload) = failure {
-            std::panic::resume_unwind(payload);
+            emit(
+                i,
+                queues[i % workers].recv().unwrap().map_err(panic_message),
+            );
         }
     });
 }
@@ -1241,182 +1336,105 @@ fn ordered<T: Send>(
 #[test]
 fn failed_scenarios_preserve_ordered_siblings_and_prevent_completion() {
     let mut written = vec![];
-    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        ordered(
-            7,
-            2,
-            |i| {
-                assert!(i != 1 && i != 4);
-                i
-            },
-            |i| written.push(i),
-        );
-        written.push(7); // completion record
-    }));
-    assert!(failed.is_err());
-    assert_eq!(written, [0, 2, 3, 5, 6]);
+    let mut failures = vec![];
+    for profile in ["reference", "first", "second"] {
+        independently(profile, &mut failures, |gaps| {
+            if profile == "first" {
+                gaps.push("cost regression".into());
+                panic!("unexpected result");
+            }
+            ordered(
+                7,
+                2,
+                |i| {
+                    assert!(profile != "reference" || (i != 1 && i != 4), "failed #{i}");
+                    i
+                },
+                |_, result| match result {
+                    Ok(i) => written.push((profile, i)),
+                    Err(message) => gaps.push(message),
+                },
+            );
+            if gaps.is_empty() {
+                written.push((profile, 7)); // completion record
+            }
+        });
+    }
+    assert_eq!(
+        failures,
+        [
+            "[reference] failed #1",
+            "[reference] failed #4",
+            "[first] cost regression",
+            "[first] unexpected result"
+        ]
+    );
+    assert_eq!(
+        written,
+        [0, 2, 3, 5, 6]
+            .map(|i| ("reference", i))
+            .into_iter()
+            .chain((0..=7).map(|i| ("second", i)))
+            .collect::<Vec<_>>()
+    );
 }
 
 #[cfg(test)]
 fn compare_inventory(
     inventories: &[&str],
-    enforce_cost: bool,
     filter: &str,
-    strict: bool,
     profile: &str,
     journal: &mut Journal,
-) -> Vec<String> {
+    gaps: &mut Vec<String>,
+) {
+    let native = inventories == NATIVE;
     let extra = std::env::var("SORO_METER_LOCAL").ok();
     if let Some(label) = &extra {
         assert!(
-            strict && enforce_cost && !filter.is_empty() && label.starts_with("local::"),
-            "local comparisons require strict Stellar/OZ mode and an exact case"
+            native && !filter.is_empty() && label.starts_with("local::"),
+            "local comparisons require an exact Stellar or OpenZeppelin case"
         );
     }
     let mut included_extra = false;
     let mut prepared = vec![];
     let mut modules = vec![];
     let mut work = vec![];
-    let mut gaps = vec![];
     for inventory in inventories {
-        let text = std::fs::read_to_string(repo_path(format!("conformance/{inventory}-tests.txt")))
-            .unwrap();
-        for line in text.lines().filter(|l| !l.starts_with(' ')) {
-            let fields = line.split('\t').collect::<Vec<_>>();
-            let [case, file, count] = fields.as_slice() else {
-                continue;
-            };
-            if *count == "dependency" || !case.contains(filter) {
-                continue;
-            }
-            let path = repo_path("examples").join(file);
-            let root = path.parent().unwrap();
-            let input = read_suite(&path).unwrap();
-            let syntax::SuiteAst {
-                contract, tests, ..
-            } = input.parse(root).unwrap();
-            let rust = std::fs::read(repo_path(format!(
-                "target/reference/matched/{case}/{profile}.wasm"
-            )))
-            .unwrap_or_else(|e| panic!("{case}: missing reference WASM: {e}"));
-            let upstream = upstream_wasm(case, profile, &rust);
-            let soro = match compile_contract(contract) {
-                Ok(soro) => soro,
-                Err(error) => {
-                    let compile_err = input.diagnostic(error);
-                    gaps.push(format!(
-                        "{case}: cannot compile for protocol 30: {compile_err}"
-                    ));
-                    continue;
-                }
-            };
-            let protocol = wasm_protocol(&soro.wasm)
-                .unwrap_or_else(|e| panic!("{case}: invalid Soro protocol: {e}"));
-            if protocol != 30 {
-                gaps.push(format!("{case}: expected Soro protocol 30, got {protocol}"));
-                continue;
-            }
+        each_case(inventory, filter, gaps, |case, path, gaps| {
+            let (program, module, tests) =
+                roles::Prepared::load(inventory, case, path, profile, gaps);
             let case_idx = prepared.len();
-            let hash = abi::sha256(&rust);
-            let original = abi::sha256(&upstream);
-            children::oz_upgrade::check_pair(case, &original, &soro.wasm);
-            let mut module = evidence::Module {
-                suite: (*inventory).into(),
-                case: (*case).into(),
-                revision: evidence::revision(inventory, case),
-                protocol,
-                sdk_protocol: 30,
-                upstream: original,
-                soro: abi::sha256(&soro.wasm),
-                sdk: hash.clone(),
-                full: None,
-                core: None,
-                linker: None,
-                companion: None,
-            };
-            // Measure the actual invocation bytes.
-            if matches!(*inventory, "amm" | "protocol") {
-                let a = wasm_bytes::measure(&soro.wasm).unwrap();
-                let b = wasm_bytes::measure(&rust).unwrap();
-                let pair = format!(
-                    "{case}/{profile} full={}/{} core={}/{} sha256={}/{}",
-                    a.full, b.full, a.core, b.core, a.sha256, b.sha256
-                );
-                module.full = Some([a.full, b.full]);
-                module.core = Some([a.core, b.core]);
-                if a.full > b.full || a.core > b.core {
-                    gaps.push(format!("Soro exceeds SDK: {pair}"));
-                }
-            }
-            if strict {
-                match abi::check_references(case, &soro, &upstream, &rust, root, profile) {
-                    Ok(linker) => module.linker = linker,
-                    Err(message) => gaps.push(format!("{case}: {message}")),
-                }
-            }
-            let prefix = format!("{case}::");
-            let package = if strict {
-                roles::Package::load(case, root, &mut gaps)
-            } else {
-                None
-            };
-            let upgrade = if strict {
-                upgrades::Upgrade::load(case, root, &mut gaps)
-            } else {
-                None
-            };
-            if let Some(p) = &package {
-                module.companion = Some(evidence::Companion::new(roles::VOTES, &p.soro, &p.sdk));
-            }
-            if let Some(u) = &upgrade {
-                module.companion = Some(u.companion());
-            }
             modules.push(module);
-            prepared.push((
-                (*case).to_string(),
-                root.to_path_buf(),
-                soro,
-                rust,
-                upstream,
-                package,
-                upgrade,
-            ));
+            prepared.push(program);
+            let prefix = format!("{case}::");
             let start = work.len();
-            for syntax::TestCase {
-                name,
-                fixture,
-                checks,
-                params,
-            } in tests
-            {
-                let label = name.trim_matches('"');
-                if fixture.is_some() || !params.is_empty() {
+            for test in tests {
+                let label = test.label();
+                if test.fixture.is_some() || !test.params.is_empty() {
                     continue;
                 }
                 if label.starts_with("local::") {
-                    if *case != filter || extra.as_deref() != Some(label) {
+                    if case != filter || extra.as_deref() != Some(label) {
                         continue;
                     }
                     assert!(!included_extra, "ambiguous local comparison");
                     included_extra = true;
-                } else if enforce_cost && !label.starts_with(&prefix) {
+                } else if native && !label.starts_with(&prefix) {
                     continue;
                 }
-                work.push((case_idx, name, checks));
+                work.push((case_idx, test));
             }
-            if work.len() == start && (strict || !enforce_cost) {
-                gaps.push(format!("{case}: no paired tests"));
+            if work.len() == start {
+                gaps.push("no paired tests".into());
             }
-        }
+        });
     }
-    assert!(
-        extra.is_none() || included_extra,
-        "no matching local comparison"
-    );
+    if extra.is_some() && !included_extra {
+        gaps.push("no matching local comparison".into());
+    }
     journal.write(Record::Inventory {
         host: soroban_env_host::VERSION.pkg,
         profile,
-        strict,
         filter,
         local: extra.as_deref(),
         modules: &modules,
@@ -1432,101 +1450,63 @@ fn compare_inventory(
         )
         .min(work.len().max(1));
     let run = |idx: usize| {
-        let (case_idx, name, checks) = &work[idx];
-        let (case, root, soro, rust, upstream, package, upgrade) = &prepared[*case_idx];
-        let package = package.as_ref().filter(|p| p.applies(name));
-        let (case, soro, rust, upstream) = match package {
-            Some(p) => (roles::VOTES, &p.soro, &p.sdk, &p.upstream),
-            None => (case.as_str(), soro, rust, upstream),
-        };
-        if liquidity::applies(case, name) {
-            return liquidity::compare(soro, upstream, rust, root, checks, strict);
-        }
-        if deposits::applies(case, name) {
-            return deposits::compare(soro, upstream, rust, root, checks, strict);
-        }
-        let run = |wasm: &[u8]| {
-            if strict && case == "modular_account" {
-                callback::measure_account(wasm, root, &soro.schema, checks)
-            } else {
-                measure(wasm, root, case, &soro.schema, checks)
-            }
-        };
-        let (a, b) = if case == "deep_contract_auth" {
-            children::deep_auth(root, checks, &soro.wasm, rust)
-                .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
-        } else if let Some(upgrade) = upgrade {
-            upgrade
-                .run(case, root, checks, soro, rust, upstream)
-                .unwrap_or_else(|e| panic!("{case} {name}: {e}"))
-        } else {
-            let a = run(&soro.wasm).unwrap_or_else(|e| panic!("{case} {name}: {e}"));
-            let b = run(rust).unwrap_or_else(|e| panic!("SDK {case} {name}: {e}"));
-            if rust != upstream {
-                let original =
-                    run(upstream).unwrap_or_else(|e| panic!("upstream {case} {name}: {e}"));
-                check_rebuild(case, name, &original, &b);
-            }
-            (a, b)
-        };
-        if let Some(p) = package {
-            p.check(&a, &b);
-        }
-        let mut comparison = compare_trace(case, name, &a, &b, strict);
-        if strict && case == "soroswap_factory" {
-            factory::check(root, name, &a, &b, &mut comparison.0);
-        }
-        comparison
+        let (case_idx, test) = &work[idx];
+        prepared[*case_idx].run(test)
     };
-    let mut regressions = vec![];
+    let mut failures = 0;
     let mut total = 0;
     let mut constructors = 0;
     let mut approved = 0;
-    ordered(work.len(), workers, run, |(rows, bad, missing)| {
+    ordered(work.len(), workers, run, |i, result| {
+        let (rows, bad, missing) = match result {
+            Ok(comparison) => comparison,
+            Err(message) => {
+                gaps.push(format!("{}: {message}", work[i].1.label()));
+                return;
+            }
+        };
         gaps.extend(missing);
         total += rows.len();
         for row in &rows {
             constructors += usize::from(row.deployment);
             approved += usize::from(row.disposition == Disposition::ApprovedDifference);
         }
+        failures += bad.len();
+        gaps.extend(bad);
         journal.scenario(rows);
-        regressions.extend(bad);
     });
-    let failures = regressions.len();
     println!(
         "{filter} [{profile}]: {constructors} deployments, {} methods, {approved} approved differences, {failures} regressions",
         total - constructors
     );
     let coverage = match filter {
-        "aquarius_" => Some((10, 34, 260)),
+        // One additional method has a separately checked budget decision.
+        "aquarius_" => Some((10, 38, 282)),
         "soroswap_" => Some((5, 18, 158)),
         _ => None,
     };
-    if strict
-        && inventories == ["amm"]
+    if inventories == ["amm"]
         && let Some((count, deployments, methods)) = coverage
     {
-        let cases = prepared
+        let cases = modules
             .iter()
-            .map(|p| &p.0)
+            .map(|m| &m.case)
             .collect::<std::collections::BTreeSet<_>>();
-        assert_eq!(
-            (prepared.len(), cases.len()),
-            (count, count),
-            "{filter} probe coverage"
-        );
-        assert!(
-            constructors >= deployments && total - constructors - approved >= methods,
-            "{filter} call coverage"
-        );
+        if (prepared.len(), cases.len()) != (count, count) {
+            gaps.push(format!(
+                "{filter} probe coverage: expected {count} distinct cases, found {cases:?}"
+            ));
+        }
+        if constructors < deployments || total - constructors < methods + approved {
+            gaps.push(format!("{filter} call coverage: expected {deployments} deployments and {methods} exact methods"));
+        }
     }
-    assert!(total > constructors + approved, "no matching method calls");
-    if enforce_cost || strict {
-        gaps.extend(regressions);
+    if total <= constructors + approved {
+        gaps.push("no matching method calls".into());
     }
     // Keep failed journals incomplete, but still measure subsequent profiles.
     if !gaps.is_empty() {
-        return gaps;
+        return;
     }
     journal.write(Record::Summary {
         calls: total,
@@ -1534,5 +1514,4 @@ fn compare_inventory(
         approved,
         regressions: failures,
     });
-    gaps
 }

@@ -81,16 +81,20 @@ impl serde::Serialize for Literal {
 }
 
 impl Literal {
-    pub fn sign(&self) -> Option<std::cmp::Ordering> {
-        Some(match self {
-            Self::U32(v) => v.cmp(&0),
-            Self::I32(v) => v.cmp(&0),
-            Self::U64(v) => v.cmp(&0),
-            Self::I64(v) => v.cmp(&0),
-            Self::U128(v) => v.cmp(&0),
-            Self::I128(v) => v.cmp(&0),
-            Self::U256(v) => v.cmp(&U256::ZERO),
-            Self::I256(v) => v.cmp(&I256::ZERO),
+    /// Fold only exact conversions. Leave failing casts for the checked path.
+    pub(super) fn cast(&self, to: &Type) -> Option<Self> {
+        use Literal::*;
+        Some(match (self, to) {
+            (U32(n), Type::I128) => I128((*n).into()),
+            (I32(n), Type::I128) => I128((*n).into()),
+            (U64(n), Type::I128) => I128((*n).into()),
+            (I64(n), Type::I128) => I128((*n).into()),
+            (I128(n), Type::U128) => U128((*n).try_into().ok()?),
+            (U32(n), Type::U256) => U256((*n).into()),
+            (U32(n), Type::I256) => I256((*n).into()),
+            (I32(n), Type::I256) => I256((*n).into()),
+            (U128(n), Type::U256) => U256((*n).into()),
+            (I128(n), Type::I256) => I256((*n).into()),
             _ => return None,
         })
     }

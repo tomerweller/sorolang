@@ -57,7 +57,12 @@ impl PartialEq for Difference {
 }
 
 impl Sequence {
-    fn replay(&self, expected: &[trace::Call], difference: Option<&Difference>) -> Result<String> {
+    fn replay(
+        &self,
+        c: &crate::ir::Contract,
+        expected: &[trace::Call],
+        difference: Option<&Difference>,
+    ) -> Result<String> {
         let at = |step| difference.filter(|d| d.step == step);
         let list = |args: &[ScVal]| {
             args.iter()
@@ -77,12 +82,12 @@ impl Sequence {
                 "    assert env::fails({init}) == {}\n",
                 values::literal(&reference.outcome)
             );
-            replay_effects(&mut text, reference, at(0))?;
+            replay_observations(c, &mut text, None, reference, at(0))?;
             return Ok(text + "}\n");
         }
         text += &format!("    assert {init} == unit\n");
         if let Some(reference) = expected.first() {
-            replay_effects(&mut text, reference, at(0))?;
+            replay_observations(c, &mut text, None, reference, at(0))?;
         }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
@@ -103,16 +108,7 @@ impl Sequence {
                 args
             );
             if let Some(reference) = expected.get(i + 1) {
-                let value = values::literal(&reference.outcome);
-                let difference = at(i + 1);
-                if difference
-                    .is_some_and(|d| equal(&d.candidate.outcome, &reference.outcome).is_err())
-                {
-                    text += &format!("    assert env::same_value({call}, {value})\n");
-                } else {
-                    text += &format!("    assert {call} == {value}\n");
-                }
-                replay_effects(&mut text, reference, difference)?;
+                replay_observations(c, &mut text, Some(&call), reference, at(i + 1))?;
             } else {
                 text += &format!("    _ = {call}\n")
             }
@@ -126,7 +122,7 @@ impl Sequence {
         difference: &Difference,
     ) -> Result<String> {
         let trace = self.execute(s, reference)?;
-        let test = self.replay(&trace, Some(difference))?;
+        let test = self.replay(&s.program.schema, &trace, Some(difference))?;
         // Validate the assertions alone. The reference WASM doesn't inherit
         // the candidate's view declarations or other native requirements.
         let input = syntax::SuiteSource::new(s.input.contract().into(), Some(&test));
@@ -258,20 +254,26 @@ impl Sequence {
         if same(&simplified) {
             best = simplified;
         }
-        for i in 0..best.steps.len() {
-            let f = s
-                .program
-                .schema
-                .functions
-                .iter()
-                .find(|f| f.name == best.steps[i].name)
-                .unwrap();
-            if let Ok(simple) = Seed::new(0, 0, "shrink").args(&s.program.schema, &f.params) {
-                for (j, x) in simple.into_iter().enumerate() {
-                    let mut candidate = best.clone();
-                    candidate.steps[i].args[j] = x;
+        let schema = &s.program.schema;
+        // Simplify the deployment last, after removing unnecessary calls.
+        for i in 0..=best.steps.len() {
+            let name = best.steps.get(i).map_or("__constructor", |step| &step.name);
+            let Some(f) = schema.functions.iter().find(|f| f.name == name) else {
+                continue;
+            };
+            let Ok(simple) = Seed::simplest_args(schema, &f.params) else {
+                continue;
+            };
+            for (j, x) in simple.into_iter().enumerate() {
+                let mut candidate = best.clone();
+                let args = candidate
+                    .steps
+                    .get_mut(i)
+                    .map_or(&mut candidate.init, |s| &mut s.args);
+                if x != args[j] && values::no_larger(&x, &args[j]) {
+                    args[j] = x;
                     if same(&candidate) {
-                        best = candidate
+                        best = candidate;
                     }
                 }
             }
@@ -280,27 +282,48 @@ impl Sequence {
     }
 }
 
-fn replay_effects(
+fn replay_observations(
+    schema: &crate::ir::Contract,
     text: &mut String,
+    call: Option<&str>,
     reference: &trace::Call,
     difference: Option<&Difference>,
 ) -> Result<()> {
+    let mut assertion = |expr: &str, field: &str| -> Result<()> {
+        let project = |c: &trace::Call| match field {
+            "outcome" => Ok(c.outcome.clone()),
+            "auth" => auths(&c.auth, None)?.value(),
+            "events" => vector(c.events.clone()),
+            _ => c.observed(field),
+        };
+        let expected = project(reference)?;
+        let value = values::literal(&expected);
+        // A change of integer tags must fail the assertion, even inside
+        // an event, authorization tree or ledger entry.
+        if let Some(d) = difference
+            && d.field == field
+            && Binding::from(project(&d.candidate)?)
+                .compatible_tags(expected.into(), schema)
+                .is_err()
+        {
+            *text += &format!("    assert env::same_value({expr}, {value})\n");
+        } else {
+            *text += &format!("    assert {expr} == {value}\n");
+        }
+        Ok(())
+    };
+    if let Some(expr) = call {
+        assertion(expr, "outcome")?;
+    }
     // Keep the original mismatch ahead of any later differences. Only include
     // a ledger snapshot when that field is needed to reproduce the failure.
     if let Some(&Difference { field, .. }) = difference
         && !matches!(field, "outcome" | "auth" | "events")
     {
-        *text += &format!(
-            "    assert env::observed('{field}') == {}\n",
-            values::literal(&reference.observed(field)?)
-        );
+        assertion(&format!("env::observed('{field}')"), field)?;
     }
-    *text += &format!(
-        "    assert auths == {}\n    assert events == {}\n",
-        values::literal(&auths(&reference.auth)?),
-        values::literal(&vector(reference.events.clone())?)
-    );
-    Ok(())
+    assertion("auths", "auth")?;
+    assertion("events", "events")
 }
 
 pub(super) fn run(
@@ -319,21 +342,21 @@ pub(super) fn run(
         .map_or(&[][..], |f| &f.params);
     let seed = e.seed;
     let ctor = |row| Seed::new(seed, row, "constructor").args(c, params);
-    let Some(initial) = e
-        .witnesses
-        .iter()
-        .find(|(n, _)| n == "__constructor")
-        .map(|(_, a)| a.clone())
-        .or_else(|| ctor(1).ok())
-    else {
-        e.unsupported.insert(
-            "__constructor".into(),
-            "cannot generate deployment inputs".into(),
-        );
-        if reference.is_some() {
-            return Err("cannot compare reference without deployment inputs".into());
+    let mut witnesses = std::mem::take(&mut e.witnesses);
+    let initial = match witnesses
+        .remove("__constructor")
+        .map_or_else(|| ctor(1), Ok)
+    {
+        Ok(args) => args,
+        Err(msg) if reference.is_some() => {
+            return Err(format!(
+                "cannot compare reference without deployment inputs: {msg}"
+            ));
         }
-        return Ok(corpus);
+        Err(msg) => {
+            e.unsupported.insert("__constructor".into(), msg);
+            return Ok(corpus);
+        }
     };
     let mut methods = vec![];
     for f in c
@@ -386,10 +409,9 @@ pub(super) fn run(
             } else {
                 methods[u16::from_be_bytes([random[0], random[5]]) as usize % methods.len()]
             };
-            let witness = e.witnesses.iter().find(|(n, _)| n == &f.name);
             let args = if !boundary
                 && random[1].is_multiple_of(4)
-                && let Some((_, args)) = witness
+                && let Some(args) = witnesses.get(&f.name)
             {
                 args.clone()
             } else {
@@ -461,12 +483,12 @@ pub(super) fn run(
                     minimal.differential_replay(s, p, difference)
                 }
                 (Some(FailureId::TraceLength), _) => Err("no matching reference step".into()),
-                _ => minimal.replay(&[], None),
+                _ => minimal.replay(c, &[], None),
             };
             match replay {
                 Ok(test) => e.replay = Some(test),
                 Err(reason) => {
-                    let history = minimal.replay(&[], None)?;
+                    let history = minimal.replay(c, &[], None)?;
                     e.reference_history = Some(format!(
                         "// Input history only; requires --reference.\n{history}"
                     ));
@@ -476,10 +498,15 @@ pub(super) fn run(
             }
             return Err(failure.message);
         }
-        if outcomes(e) > prior && !seq.steps.is_empty() {
+        // Only deep mode replays the full corpus on mutations. Other histories
+        // are useful only as prefixes for later randomized sequences.
+        let feedback = mode != Mode::Quick && !seq.steps.is_empty() && outcomes(e) > prior;
+        if feedback {
             interesting.push(corpus.len());
         }
-        corpus.push(seq);
+        if feedback || mode == Mode::Deep {
+            corpus.push(seq);
+        }
     }
     if reference.is_some() && e.generated == 0 {
         return Err("no differential method calls executed".into());
@@ -493,6 +520,55 @@ pub(super) fn replay(s: &Suite, p: &Program, corpus: &[Sequence], e: &mut Eviden
             .map_err(|failure| failure.message)?
     }
     Ok(())
+}
+
+#[test]
+fn examples_retain_the_first_success_per_method() {
+    let root = Path::new(".");
+    let input = syntax::SuiteSource::inline(
+        r#"contract Example {
+            pub fn first(n: u32) -> u32 { return n }
+            pub fn last(n: u32) -> u32 { return n }
+        }
+        fixture extra { pub fn helper() {} }
+        test "fixture" with extra { assert helper() == unit }
+        test "repeated" {
+            for i in 33 { assert first(i) == i }
+            assert last(42) == 42
+        }"#
+        .into(),
+    );
+    let ast = input.parse(root).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ()).unwrap();
+    let mut e = Evidence::default();
+    suite.examples(&mut e, None).unwrap();
+    assert_eq!(e.witnesses.len(), 3);
+    assert!(e.witnesses["__constructor"].is_empty());
+    assert_eq!(e.witnesses["first"], [ScVal::U32(0)]);
+    assert_eq!(e.witnesses["last"], [ScVal::U32(42)]);
+}
+
+#[test]
+fn only_mutations_retain_every_history() {
+    let root = Path::new(".");
+    let input = syntax::SuiteSource::inline("contract Example { pub fn ping() {} }".into());
+    let ast = input.parse(root).unwrap();
+    let (suite, _, ()) = Suite::compile(root, &input, ast, false, |_, _| ()).unwrap();
+    for (mode, retained, feedback) in [
+        (Mode::Quick, 0, 0),
+        (Mode::Default, 1, 2),
+        (Mode::Deep, 10, 2),
+    ] {
+        let mut e = Evidence {
+            hash: digest(&suite.program.wasm),
+            cases: 10,
+            ..Default::default()
+        };
+        let corpus = run(&suite, mode, None, &mut e).unwrap();
+        assert_eq!(e.generated, BOUNDARIES + 4 * mode.random_steps());
+        assert_eq!(e.feedback_rows, feedback);
+        assert_eq!(corpus.len(), retained);
+    }
 }
 
 #[test]
@@ -511,7 +587,7 @@ fn seeded_history_reuses_a_prefix_and_replays_the_minimized_failure() {
     let generate = || {
         let mut evidence = Evidence {
             hash: digest(&suite.program.wasm),
-            seed: 42,
+            seed: 50502,
             cases: 8,
             ..Default::default()
         };

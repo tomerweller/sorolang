@@ -2,10 +2,18 @@
 from base64 import b64decode, b64encode
 from dataclasses import dataclass, replace
 
+from measurements import RESOURCE_FIELDS
+
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def check_costs(values, label):
+    """Every metered invocation consumes CPU and memory and incurs a fee."""
+    require(len(values) == len(RESOURCE_FIELDS), f"incomplete costs: {label}")
+    require(values[0] > 0 and values[1] > 0 and values[12] > 0, f"{label}: missing CPU, memory or fee")
 
 
 def digest(value):
@@ -52,6 +60,7 @@ def instance_key(target):
 
 
 STOCK = [100_000_000, 40 * 1024**2]
+DEFAULT_TTLS = (4096, 16, 6_312_000)
 VOID = u32(1)
 EXHAUSTED = u32(2) + u32(7) + u32(5)
 LINKER_ERROR = u32(2) + u32(1) + u32(9)
@@ -71,6 +80,7 @@ class Inputs:
     mocks: list[str]
     auth_mode: str
     auth_entries: list[str]
+    ttl_limits: tuple[int, int, int] = DEFAULT_TTLS
 
 
 Entry = tuple[str, str, int | None]
@@ -81,17 +91,23 @@ class State:
     storage: list[Entry]
     code: list[tuple[str | None, int | None]]
 
-    def check(self, label, instance):
+    def check(self, label, instance, root_code, ledger):
         keys = set()
         for key, value, ttl in self.storage:
             require(key not in keys and ttl is not None and ttl < 2**32, f"invalid storage: {label}")
             keys.add(key)
-            xdr(key)
+            # trace::snapshot drops expired temporary data. Archived
+            # persistent entries remain visible until the host restores them.
+            if xdr(key)[-4:] == u32(0):
+                require(ttl >= ledger, f"expired temporary entry: {label}")
             data = xdr(value)
             if key == instance:
-                require(data.startswith(u32(19)), f"wrong instance: {label}")
+                # trace::snapshot masks the measured WASM hash, leaving the
+                # executable discriminant and instance storage intact.
+                require(data.startswith(u32(19) + bytes(36)), f"wrong measured WASM instance: {label}")
         require(instance is None or instance in keys, f"missing instance: {label}")
-        require(self.code and len({h for h, _ in self.code}) == len(self.code), f"invalid code: {label}")
+        code = dict(self.code)
+        require(root_code in code and len(code) == len(self.code), f"invalid root code: {label}")
         for code, ttl in self.code:
             if code is not None:
                 digest(code)
@@ -112,18 +128,22 @@ class Observation:
     after: State
     rollback: bool
 
-    def check(self, label, costs, limits, deployment=False):
+    def check(self, label, costs, limits, deployment=False, *, root_code=None, account=None):
         i = self.inputs
         digest(i.target)
         require(i.ledger < 2**32, f"invalid ledger: {label}")
+        persistent, temporary, maximum = i.ttl_limits
+        require(0 < persistent <= maximum < 2**32 and 0 < temporary <= maximum and i.ledger + maximum <= 2**32,
+                f"invalid TTL limits: {label}")
         require(i.protocol == 30 and i.limits == limits, f"wrong host limits or protocol: {label}")
-        require(len(costs) == 16 and costs[0] and costs[1] and costs[12], f"missing costs: {label}")
+        check_costs(costs, label)
         args = xdr(i.args)
         require(len(args) >= 12 and args.startswith(vec()[:8]), f"missing argument vector: {label}")
         for mock in i.mocks:
             xdr(mock)
-        require(i.auth_mode in ("enforcing", "recording") or deployment and i.auth_mode == "recording_root",
-                f"invalid auth mode: {label}")
+        create = deployment and i.target == TARGET
+        modes = ("recording", "recording_root") if create else ("enforcing", "recording")
+        require(i.auth_mode in modes, f"invalid auth mode: {label}")
         require(i.auth_mode == "enforcing" or not i.auth_entries, f"entries in recording mode: {label}")
         for entry in i.auth_entries:
             xdr(entry)
@@ -147,14 +167,19 @@ class Observation:
             digest(self.upgrade)
             require(all(self.upgrade in dict(state.code) for state in (self.before, self.after)),
                     f"missing upgrade code: {label}")
-        instance = instance_key(i.target)
-        self.before.check(label, None if deployment else instance)
-        self.after.check(label, instance if self.success else None)
+        instance = instance_key(account or i.target)
+        self.before.check(label, None if deployment else instance, root_code, i.ledger)
+        self.after.check(label, instance if self.success else None, root_code, i.ledger)
+        if deployment and self.success:
+            require(result == VOID, f"wrong deployment result: {label}")
+            if create:
+                require(all(k != instance for k, _, _ in self.before.storage), f"pre-existing deployment: {label}")
+                require(self.auth == deployment_auth(args), f"wrong deployment authorization: {label}")
         if not self.success:
             require(self.before == self.after and not self.events and self.upgrade is None,
                     f"failed rollback: {label}")
-        elif self.before != self.after:
-            self.check_storage_costs(label, costs, instance, deployment)
+        elif self.upgrade is not None or self.before != self.after:
+            self.check_storage_costs(label, costs, instance_key(i.target), deployment)
 
     def check_storage_costs(self, label, costs, instance, deployment):
         """Lower bounds only: the footprint can include unchanged and rolled-back writes."""
@@ -169,7 +194,12 @@ class Observation:
                 # Test::install preinstalls an empty custom-ID instance outside
                 # the meter. Only growth is certain; its initial TTL isn't recorded.
                 old, until = encoded(u32(19) + bytes(40)), ttl
-            if (value, ttl) == (old, until):
+            if key == instance and not deployment:
+                require(ttl >= until, f"shortened instance TTL: {label}")
+            # The snapshot masks the executable hash on both sides, even
+            # when switching implementations is the only committed change.
+            written = value != old or (key == instance and self.upgrade is not None)
+            if not written and ttl == until:
                 continue
             reads += key != instance
             raw = xdr(key)
@@ -177,7 +207,7 @@ class Observation:
             # to the ContractData ledger key and value.
             size = len(raw) + len(xdr(value)) + 12
             previous = len(raw) + len(xdr(old)) + 12 if old else 0
-            if value != old:  # A TTL extension alone needs only read access.
+            if written:  # A TTL extension alone needs only read access.
                 writes += 1
                 write_bytes += size
             # Charge growth for the remaining lifetime and the full new
@@ -198,6 +228,7 @@ class Observation:
         # cannot alias each other. Each code entry has at least 52 XDR bytes
         # before the WASM and any extra charges for module memory.
         code = dict(self.before.code)
+        require(all(ttl >= code.get(k, 0) for k, ttl in self.after.code), f"shortened code TTL: {label}")
         extensions = {k: ttl - max(ledger, code[k]) for k, ttl in self.after.code
                       if k in code and ttl > max(ledger, code[k])}
         root = extensions.pop(None, 0)
@@ -211,7 +242,7 @@ class Observation:
 
 
 @dataclass
-class Decision:
+class Control:
     method: str
     implementation: str
     observation: Observation
@@ -232,8 +263,12 @@ def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False, p
             require(child[0] < outer[0] and child[1] < outer[1]
                     and all(c <= p for c, p in zip(child[2:], outer[2:], strict=True)),
                     f"callback outside probe: {label}")
-    a.check(label, costs.soro, limits, deployment)
-    b.check(label, costs.sdk, limits, deployment)
+    # Graph normalization keys code by the Soro role on both sides. For
+    # callbacks the measured account is distinct from the outer probe.
+    root_code = pair.implementations[0] if label[0] == "deep_contract_auth" else None
+    account = CALLBACKS[pair.scenario][0] if probe else None
+    a.check(label, costs.soro, limits, deployment, root_code=root_code, account=account)
+    b.check(label, costs.sdk, limits, deployment, root_code=root_code, account=account)
     if upgrade:
         # check_chain paired only the first Bytes32 argument in this position.
         def rest(side, digest):
@@ -250,6 +285,7 @@ def check_pair(pair, label, *, deployment=False, upgrade=None, approved=False, p
 
 # Deployed account, protected probe and authorized delegate in each reviewed test.
 ACCOUNT = "628003fbab90a7e70ce9b6b33cbb69845bae3b45b5a628984803b805cc9d2711"
+PROBE_CODE = "28ef52d5db0041f3b77be8c5868fa80773d32bb446b460a5ed880bc312fa731b"
 CALLBACKS = {
     "modular_account::test::test": (ACCOUNT, 3, 1),
     "modular_account::test::test_empty_delegates_is_rejected": (ACCOUNT, 3, None),
@@ -285,6 +321,9 @@ def check_callback(deployment, callback):
     require(call.inputs == replace(init.inputs, target=addr(probe)[8:].hex(), args=encoded(args),
                                    auth_mode="enforcing", auth_entries=[encoded(entry)]),
             f"wrong protected inputs or credentials: {label}")
+    require(all(mock_instance(probe, PROBE_CODE, 4095) in state.storage
+                and (PROBE_CODE, 4095) in state.code for state in (call.before, call.after)),
+            f"wrong protected probe executable: {label}")
     auth = [(encoded(account[4:]), encoded(invocation))] if delegate == 1 else []
     result = VOID if delegate == 1 else u32(2) + u32(9) + u32(6)
     require(call.auth == auth and call.outcome == call.expected == encoded(result)
@@ -351,11 +390,11 @@ REVIEWED_COSTS = {
     LIQUIDITY: [
         ([655862, 359338, 0, 2, 1, 0, 104, 0, 425880, 1, 0, 0, 11262, 6650, 0, 554],
          [941944, 2463528, 0, 2, 1, 0, 104, 0, 425880, 1, 0, 0, 11462, 6650, 0, 554]),
-        ([337225, 179899, 0, 2, 1, 0, 176, 0, 1367296354080, 2, 0, 0, 13187667271, 13187662820, 0, 1098971901],
+        ([337225, 179899, 0, 2, 1, 0, 176, 0, 1357927738200, 2, 0, 0, 13097306392, 13097301941, 0, 1091441828],
          [528526, 1232922, 0, 2, 1, 0, 176, 0, 1373760574785, 2, 0, 0, 13250015211, 13250010627, 0, 1104167552]),
         ([362590, 183233, 0, 4, 2, 0, 316, 0, 211507200, 1, 454463928, 1, 4245402, 2042542, 2194209, 170211],
          [526183, 1236005, 0, 4, 2, 0, 316, 0, 211507200, 1, 454463928, 1, 4245517, 2042542, 2194209, 170211]),
-        ([97870188, 1083701, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 68510, 0, 0, 0],
+        ([97859704, 1083701, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 68502, 0, 0, 0],
          [99998890, 1238062, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 70000, 0, 0, 0]),
         ([330510, 179531, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 232, 0, 0, 0],
          [478239, 1231626, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 335, 0, 0, 0]),
@@ -465,12 +504,7 @@ UPGRADES = upgrade_traces()
 
 
 def check_upgrade(calls, destination):
-    # Native CPU traces stop at the shared fixture pinned by check_artifacts.
-    # Strict traces use the normalized Soro role after checking both binaries.
     first = next(c for c in calls if c.method == "upgrade")
-    if destination is None:
-        destination = first.soro.upgrade
-        require(destination is not None, f"missing native upgrade {first.identity}")
     steps = UPGRADES[first.scenario]
     for call in calls:
         obs = call.soro
@@ -484,6 +518,11 @@ def check_upgrade(calls, destination):
             require(all(destination in dict(s.code) for s in (obs.before, obs.after)), f"missing upgrade code {label}")
         require(obs.expected == obs.outcome == encoded(step.result), f"wrong migration result {label}")
         require(obs.events == ([encoded(step.event)] if step.event else []), f"wrong upgrade events {label}")
+    fixed = first.control
+    require(fixed.implementation == first.implementations[1] and fixed.method == "upgrade"
+            and fixed.observation == first.soro and fixed.recording_nonce is None,
+            f"wrong fixed upgrade target or effects: {first.identity}")
+    fixed.observation.check(first.identity, fixed.costs, STOCK)
 
 
 def instance(ttl, *fields, target=TARGET, code="00" * 32):
@@ -552,7 +591,7 @@ def liquidity_effects():
 
 
 def check_deposit(call):
-    a, b, d = call.soro, call.sdk, call.decision
+    a, b, d = call.soro, call.sdk, call.control
     # The exhausted SDK leaves exactly the same temporary recording nonce
     # as the successful transfer. It is reported separately from contract data.
     require(b.exceeded[0] and d.recording_nonce == SECOND_DEPOSIT_NONCE,
@@ -566,7 +605,7 @@ def check_deposit(call):
 
 
 def check_liquidity(call):
-    a, b, d = call.soro, call.sdk, call.decision
+    a, b, d = call.soro, call.sdk, call.control
     require(not b.exceeded[0], "wrong calculator budget")
     raised = [400_000_000, STOCK[1]]
     d.observation.check(call.identity, d.costs, raised)
@@ -599,7 +638,7 @@ def check_decision(key, trace):
         require((call.costs.soro, call.costs.sdk) == REVIEWED_COSTS[key][i],
                 f"wrong approved costs: {call.identity}")
     call = trace[key[2]]
-    require(call.decision.costs == DIAGNOSTIC_COSTS[key], f"wrong diagnostic costs: {key}")
+    require(call.control.costs == DIAGNOSTIC_COSTS[key], f"wrong diagnostic costs: {key}")
     if key == DEPOSIT:
         check_deposit(call)
     else:

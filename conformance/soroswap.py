@@ -1,6 +1,5 @@
 """Build every characterized Soroswap release inventory from locked sources."""
 from hashlib import sha256
-import os
 from pathlib import Path
 import re
 import shutil
@@ -8,7 +7,8 @@ import subprocess
 import tarfile
 import tomllib
 
-from scratch import build_dirs, scratch
+from adapters import sdk30 as sdk
+from scratch import scratch
 from upstream import PINS, REFERENCE, ROOT, artifact_stamp, cache_matches, ensure_source, extract_archive, tool_stamp
 
 PROFILES = ("legacy", "first", "second")
@@ -20,26 +20,21 @@ LOCK = MANIFEST.with_name("soroswap-sdk30.lock")
 
 def inputs(source, rows, manifest):
     revision = PINS["soroswap"][1]
-    pins = {}
-    for line in manifest.splitlines():
-        if line.startswith("#"):
-            continue
-        case, rev, sdk, lock, *digests = line.split("\t")
-        if case in pins or rev != revision or len(digests) != len(PROFILES):
-            raise SystemExit(f"Invalid Soroswap pin: {case}")
-        pins[case] = sdk, lock, dict(zip(PROFILES, digests, strict=True))
+    pins = sdk.pin_rows(manifest, MANIFEST, metadata=2, digests=1 + len(PROFILES))
     if len(rows) != 5 or len(pins) != 5 or set(pins) != {case for case, _, _ in rows}:
         raise SystemExit("Expected exactly five matching Soroswap cases")
     for case, path, _ in rows:
-        sdk, lock, _ = pins[case]
+        rev, version, lock, *_ = pins[case]
+        if rev != revision:
+            raise SystemExit(f"Invalid Soroswap revision: {case}")
         data = (source / "contracts" / Path(path).stem / "Cargo.lock").read_bytes()
         packages = tomllib.loads(data.decode())["package"]
         versions = [p["version"] for p in packages if p["name"] == "soroban-sdk"]
         expected = "22.0.3" if case == "soroswap_library" else "20.2.0"
-        if sha256(data).hexdigest() != lock or versions != [sdk] or sdk != expected:
+        if sha256(data).hexdigest() != lock or versions != [version] or version != expected:
             raise SystemExit(f"{case}: unexpected Cargo.lock or SDK")
-        print(f"{case}: {revision} SDK {sdk} Cargo.lock {lock}")
-    return {case: digests for case, (_, _, digests) in pins.items()}
+        print(f"{case}: {revision} SDK {version} Cargo.lock {lock}")
+    return {case: dict(zip(PROFILES, values[3:], strict=True)) for case, values in pins.items()}
 
 
 def output(case, profile, sdk30=True):
@@ -48,14 +43,6 @@ def output(case, profile, sdk30=True):
     else:
         name = "upstream" if profile == "legacy" else f"upstream-{profile}"
     return REFERENCE / "matched" / case / f"{name}.wasm"
-
-
-def verify(path, expected):
-    digest = sha256(path.read_bytes()).hexdigest()
-    print(f"{path.parent.name}/{path.name}: SHA-256 {digest}", flush=True)
-    if digest != expected:
-        raise SystemExit(f"{path}: expected {expected}")
-    subprocess.run(["wasm-tools", "validate", path], check=True)
 
 
 def build(rows):
@@ -68,19 +55,13 @@ def build(rows):
     manifest = MANIFEST.read_text()
     pins = inputs(ensure_source("soroswap"), rows, manifest)
     sdk_manifest = SDK30.read_text()
-    sdk_pins = {}
-    for line in sdk_manifest.splitlines():
-        case, *digests = line.split("\t")
-        if (case in sdk_pins or len(digests) != len(PROFILES)
-                or not all(re.fullmatch("[0-9a-f]{64}", d) for d in digests)):
-            raise SystemExit(f"Invalid Soroswap SDK 30 pin: {case}")
-        sdk_pins[case] = dict(zip(PROFILES, digests, strict=True))
+    profiles = sdk.pin_rows(sdk_manifest, SDK30, digests=len(PROFILES))
+    sdk_pins = {case: dict(zip(PROFILES, values, strict=True)) for case, values in profiles.items()}
     if sdk_pins.keys() != pins.keys():
         raise SystemExit("Expected matching Soroswap SDK 30 cases")
-    stamp = tool_stamp(PINS["soroswap"][1], rows, manifest, sha256(WRAPPER.read_bytes()).hexdigest(),
-                       sha256(Path(__file__).read_bytes()).hexdigest())
+    stamp = tool_stamp(__file__, PINS["soroswap"][1], rows, manifest, inputs=[Path(sdk.__file__), WRAPPER])
     build_profiles(rows, pins, stamp, False)
-    build_profiles(rows, sdk_pins, stamp + sdk_manifest + sha256(LOCK.read_bytes()).hexdigest(), True)
+    build_profiles(rows, sdk_pins, artifact_stamp(stamp + sdk_manifest, [LOCK]), True)
 
 
 def build_profiles(rows, pins, stamp, sdk30):
@@ -96,34 +77,23 @@ def build_profiles(rows, pins, stamp, sdk30):
                 compile_contracts(source, tmp / "target", rows, profile, sdk30)
             for path in paths:
                 case = path.parent.name
-                verify(path, pins[case][profile])
+                sdk.verify(path, pins[case][profile])
+                print(f"{case}/{path.name}: SHA-256 {pins[case][profile]}", flush=True)
+                subprocess.run(["wasm-tools", "validate", path], check=True)
                 path.with_suffix(".revision").write_text(artifact_stamp(key + case + "\n", [path]))
 
 
-def locked_crate(home, crate, name):
+def locked_crate(crate, name):
     packages = tomllib.loads((crate / "Cargo.lock").read_text())["package"]
     package, = [p for p in packages if p["name"] == name]
-    archive = f"{name}-{package['version']}.crate"
-
-    def cached():
-        return next((p for p in home.glob(f"registry/cache/*/{archive}")
-                     if sha256(p.read_bytes()).hexdigest() == package["checksum"]), None)
-
-    path = cached()
-    if path is None:
-        subprocess.run(["cargo", "fetch", "--locked", "--target", "wasm32v1-none"],
-                       cwd=crate, check=True)
-        path = cached()
-    if path is None:
-        raise SystemExit(f"Missing or corrupt pinned {archive}")
-    return path
+    return sdk.cached_crate(name, package["version"], package["checksum"], tree=crate)
 
 
-def prepare_sdk30(source, home):
+def prepare_sdk30(source):
     crates = source / "contracts"
     # The router depends on the published 0.3.0, not the checkout's 2.0.0.
     router = crates / "router"
-    path = locked_crate(home, router, "soroswap-library")
+    path = locked_crate(router, "soroswap-library")
     with tarfile.open(path) as tar:
         tar.extractall(crates, filter="data")
     (crates / path.stem).rename(crates / "router-library")
@@ -132,7 +102,7 @@ def prepare_sdk30(source, home):
     # helpers against SDK 30 to retain the topics and payloads of both tokens.
     for file in ("token/src/contract.rs", "pair/src/soroswap_pair_token/contract.rs"):
         path = crates / file
-        archive = locked_crate(home, crates / Path(file).parts[0], "soroban-token-sdk")
+        archive = locked_crate(crates / Path(file).parts[0], "soroban-token-sdk")
         with tarfile.open(archive) as tar:
             events = tar.extractfile(f"{archive.stem}/src/event.rs").read()
         path.with_name("token_events.rs").write_bytes(events)
@@ -168,16 +138,14 @@ trait Token {
 
 
 def compile_contracts(source, target, rows, profile, sdk30=False):
-    env = {**os.environ, **build_dirs(target), "RUSTFLAGS": "--cap-lints=warn", "RUSTC_WRAPPER": str(WRAPPER),
+    env = {**sdk.release_env(target), "RUSTFLAGS": "--cap-lints=warn", "RUSTC_WRAPPER": str(WRAPPER),
            "SORO_SWAP_INVENTORY": profile}
-    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
     # Only SDK 22.0.3 embeds the Cargo registry path in this suite. Reproduce
     # the panic location in all three original library artifacts on CI too.
-    home = Path(env.get("CARGO_HOME") or Path.home() / ".cargo").resolve()
-    remap = f"--remap-path-prefix={home}=/home/weller/.cargo"
+    remap = f"--remap-path-prefix={sdk.cargo_home()}=/home/weller/.cargo"
     library_env = {**env, "CARGO_ENCODED_RUSTFLAGS": f"--cap-lints=warn\x1f{remap}"}
     if sdk30:
-        prepare_sdk30(source, home)
+        prepare_sdk30(source)
         del env["RUSTFLAGS"]
         env["CARGO_BUILD_RUSTFLAGS"] = "--cap-lints=warn"
         # The router's 0.3.0 dependency also emits soroswap_library.wasm.

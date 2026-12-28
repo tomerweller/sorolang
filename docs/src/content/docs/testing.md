@@ -43,7 +43,9 @@ In quick mode, increasing `--cases` can add property attempts, but automatic exp
 
 Boundary cases deliberately repeat values across arguments. For example, the first five `u32` attempts use zero, one, the maximum, zero again and the maximum minus one. Later attempts mix small and full-width values. The first six attempts cycle through enum and union variants in declaration order. Later attempts sample with replacement, so a run can miss variants beyond the sixth. To vary tags, symbols and optional presence independently in quick mode, increase the property budget, for example with `--cases 32`.
 
-The `soro-v2` generator uses the seed, case number and position of each value to sample it. A record field in the first argument and the second argument have separate paths, as do a map entry's key and value. Samples can still coincide. Use the same Soro version when reproducing a run from its seed: earlier versions used a different stream.
+The `soro-v3` generator uses the seed, case number and position of each value to sample it. A record field in the first argument and the second argument have separate paths, as do a map entry's key and value. After the boundary cases, the generator chooses between small and full-width integers independently of the sampled bits. Use the same Soro version when reproducing a run from its seed: earlier versions used a different stream.
+
+Each argument list shares a budget of 512 values, with at most eight levels below an argument. The generator reserves space for required fields and later arguments. To fit a recursive type, it can shorten a collection, leave an optional field empty or choose a smaller union variant. For example, a chain of `Node` values with a `next: Node?` field ends with an absent `next`. If no value fits, a property fails with the test and parameter names. Automatic exploration lists the affected entry in `unsupported`.
 
 ## Start with an example
 
@@ -109,17 +111,17 @@ test "positive additions accumulate" (a: u32, b: u32) {
 
 The register's [native `spec` block](/language/syntax/#native-specifications) applies to both tests. Try changing `+ n` in the **specification** to `+ n + 1`. The contract still builds and the explicit assertions still match, but `soro test` fails on the first successful addition. Restore the condition before continuing.
 
-After a test completes without being discarded, `soro test` checks recorded calls against storage snapshots, results and authorization requests. It checks applicable `ensures` clauses and invariants on successes, including invariants after successful construction. It also checks supported standard and inferred observations. A call running a different implementation after an upgrade doesn't count as evidence for the original method. Fixture tests use their own program.
+After a test completes without being discarded, `soro test` checks recorded calls against storage snapshots, results and authorization requests. It checks applicable `ensures` clauses and invariants on successes, including invariants after successful construction. It also checks supported standard and inferred observations. Deploying a dependency updates `events`, `auths` and `env::observed`. Only invocations of the program under test count toward its coverage, including after an upgrade. Fixture tests use their own program.
 
 `soro verify` adds generated transactions and, outside quick mode, Certora Prover proofs directly on the compiled WASM. A successful-call condition says nothing about whether a call can succeed. Keep a successful example, check `no_success_observed` in the report and rely on the paired Certora reachability witnesses. Generated calls that reject are recorded by outcome; the runner checks rollback of contract data and installed code. A rejection alone is not a bug. Write assertions for calls that must succeed or return a particular error.
 
-`soro verify` reports Certora proofs whose symbolic `i128` inputs or stored state use the `[-2^48, 2^48]` domain as `partial` unless you explicitly pass `--bounded-i128`. Host observations use recording authorization and prove requested principals and argument shapes, not signature or credential rejection.
+When the [bounded `i128` domain](/verification/host/#domain-bounds-and-unmodeled-host-functions) applies, `soro verify` reports otherwise checked safety claims throughout the bundle as `partial` unless you pass `--bounded-i128`. Host observations record requested principals and argument shapes. Use separate tests for signature and credential rejection.
 
 Try `soro verify examples/tallies/tallies.soro --infer` from the repository root. Soro derives straight-line results, writes, authorization and other facts even without a `spec` block. Independent standards add requirements such as token accounting. Inference can faithfully describe a bug: compare it with examples and intended behavior. `--infer` and `--lock` run just the proof workflow. After review, `--lock` writes `NAME.spec.lock`; commit it to detect drift. See [formal verification](/verification/) for assumptions, unmodeled host calls and partial coverage.
 
 ## Explore sequences and adversarial calls
 
-The first six sequences visit supported entries in declaration order with boundary inputs such as zero, one and integer extremes, including a round without credentials. Later sequences choose methods, vary argument and address relationships, sometimes reuse successful example arguments, switch authorization and advance the ledger. They try five transactions each, or twelve in deep mode. The runner uses a successful example initialization when available. A rejected constructor ends that sequence. Supply a realistic deployment example if calls never get past initialization.
+The first six sequences visit supported entries in declaration order with boundary inputs such as zero, one and integer extremes, including a round without credentials. Later sequences choose methods, vary argument and address relationships, switch authorization and advance the ledger. They try five transactions each, or twelve in deep mode. For each method they can reuse arguments from its first successful example call. The runner also uses a successful example initialization when available. A rejected constructor ends that sequence. Supply a realistic deployment example if calls never get past initialization.
 
 The stateful fuzzer keeps sequences that expose a new method success or error. Later attempts can reuse a prefix, change authorization and try a fresh suffix. `exploration` in the report counts reused prefixes and sequences that installed alternative contracts.
 
@@ -132,8 +134,6 @@ Open `target/verification/CONTRACT/report.html` from the working directory. `rep
 The resolved source path must be valid UTF-8. Keep the physical source and output directories in place and leave the contract, imports, companion and baselines unchanged until verification finishes. The locks coordinate report writers; they do not freeze the filesystem.
 
 Soro locks the source through publication. It reads the contract and companion before clearing earlier reports and replays for that source, even if the contract changed names or the read failed. A broken companion symlink fails the run. If another source used the same contract name, its report stays in place until the new suite compiles. Check the command status first: invalid options, a busy lock or an unreadable report can leave earlier files in place.
-
-When upgrading from reports with relative `source` paths, archive any evidence you need and clear `target/verification/` once while no verifier is running. Soro cannot identify the owner of those older reports.
 
 `suite_sha256` identifies the combined source and test companion text. It does not include imported files. Check `protocol` and `compiled_sha256` separately for the target and compiled WASM.
 

@@ -3,31 +3,27 @@
 use super::{expressions::is_word, *};
 
 pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
-    if want.is_integer() && *want != Type::U32 {
-        match &mut e.kind {
-            ExprKind::Unary {
-                op: UnaryOp::Neg,
-                operand,
-            } if want.is_signed()
-                && let ExprKind::Int(IntLit {
-                    digits,
-                    suffix: None,
-                }) = &operand.kind =>
+    match &mut e.kind {
+        ExprKind::Int(lit) if lit.suffix.is_none() && want.is_integer() && *want != Type::U32 => {
+            lit.suffix = Some(want.clone());
+        }
+        ExprKind::Unary {
+            op: UnaryOp::Neg,
+            operand,
+        } if want.is_signed() => {
+            if let ExprKind::Int(IntLit {
+                digits,
+                suffix: None,
+            }) = &operand.kind
             {
                 e.kind = ExprKind::Int(IntLit {
                     digits: format!("-{digits}"),
                     suffix: Some(want.clone()),
                 });
-                return;
+            } else {
+                context(operand, want, some_is_method);
             }
-            ExprKind::Int(lit) if lit.suffix.is_none() => {
-                lit.suffix = Some(want.clone());
-                return;
-            }
-            _ => (),
         }
-    }
-    match &mut e.kind {
         ExprKind::None(annotation) if matches!(want, Type::Optional(_)) => {
             *annotation = Some(Box::new(want.clone()));
         }
@@ -310,6 +306,14 @@ impl Checker<'_> {
             return self.typed(expr, ty);
         }
         let mut operand = self.value(expr)?;
+        // Every 32-bit word fits the immediate form of a larger signed
+        // integer. Unsigned words fit the unsigned form too.
+        if matches!(
+            (&operand.ty, ty),
+            (Type::U32 | Type::I32, Type::I256) | (Type::U32, Type::U256)
+        ) {
+            return Ok(self.convert(at, Op::Wide, ty.clone(), operand));
+        }
         // Reuse the checked i128 conversions. Widening first is exact
         // even for u64::MAX, and keeps the operand single-evaluation.
         if is_word(&operand.ty) && ty.is_integer() && operand.ty != *ty && *ty != Type::I128 {
@@ -342,6 +346,11 @@ impl Checker<'_> {
 
     /// Apply one conversion and record why it can trap.
     fn convert(&mut self, at: usize, op: Op, ty: Type, operand: Expr) -> Expr {
+        if let Kind::Literal(value) = &operand.kind
+            && let Some(literal) = value.cast(&ty)
+        {
+            return Expr::new(at, Kind::Literal(literal), ty, vec![]);
+        }
         if matches!(op, Op::Fixed | Op::Decode) {
             self.effects.insert(Effect::Trap(Trap::Decode));
         } else if let Some((_, _, Some(effect))) = signatures::signature(op) {

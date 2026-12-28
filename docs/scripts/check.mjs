@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { deepStrictEqual } from 'node:assert';
+import { deepStrictEqual, match } from 'node:assert';
 import { globSync, mkdtempSync, readFileSync, symlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -50,6 +50,12 @@ function checkVerification() {
 
 try {
   checkVerification();
+  match(expand({meta: 'api=openzeppelin/access_control'}), /^policy roles \{ always: RoleOperations \}$/m);
+  const math = expand({meta: 'api=aquarius/stable_math'});
+  match(math, /^const ALL = 4294967295u32$/m);
+  for (const type of ['Product', 'Invariant', 'Root']) {
+    match(math, new RegExp(`^local struct ${type} \\{[^}]+\\}`, 'm'));
+  }
   symlinkSync(resolve('../packages'), join(dir, 'packages'), 'dir');
   for (const path of ['../README.md', '../conformance/README.md', ...globSync('src/content/docs/**/*.md{,x}')]) {
     const text = readFileSync(path, 'utf8');

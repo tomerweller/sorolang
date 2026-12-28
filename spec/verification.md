@@ -31,19 +31,21 @@ predicates on recorded calls, while named `rule` scenarios run only in the
 symbolic model. A successful host call is a witness for that input, not a
 substitute for a prover reachability check.
 
-1. **Guarantee extraction (`src/guarantees.rs`):** extracts a backend-independent
-   guarantee set from the type-checked contract IR:
-   - Explicit `spec { ... }` invariants, method `ensures` clauses and named rules (`src/spec.rs`).
+1. **[Guarantee extraction](../crates/soro-compiler/src/guarantees/)** derives a
+   backend-independent guarantee set from the type-checked contract IR:
+   - Explicit [`spec { ... }` invariants, method `ensures` clauses and named rules](../crates/soro-compiler/src/spec.rs).
    - Module-boundary `policy` guards (`when pred() else Error`).
-   - Standard interface profiles (`Fungible`, `Ownable`, `Pausable`, `Upgradeable`).
+   - The `Fungible` profile for contracts that export the `SEP41` group,
+     declare a constructor and expose a compatible transfer and supply getter.
    - Bounded straight-line symbolic inference (storage updates, monotonicity,
      framing `unchanged`/`unchanged_except`, arithmetic bounds, single-principal
      authorization and inferred nonnegativity invariants).
    - Canonical `.spec.lock` rendering with a semantic SHA-256 obligations digest.
-2. **WASM rule compilation (`src/certora/compile.rs`, `src/certora/support.rs`, `src/certora/wasm.rs`):** parses the unmodified release
-   WASM module, adds verifier imports, relocates function references and
-   appends exported Certora rules. It compares decoded sections and original
-   instructions modulo relocation, not byte-for-byte module identity:
+2. **[WASM rule compilation](../crates/soro-compiler/src/certora/compile/)** checks
+   [model coverage](../crates/soro-compiler/src/certora/support.rs) and appends
+   exported Certora rules to the release module. The [linker](../crates/soro-compiler/src/certora/wasm.rs)
+   adds verifier imports, relocates function references and checks that the
+   decoded sections and original instructions agree after relocation:
    - `__certora_policy_<idx>_<fn>`: assumes the policy predicate fails, invokes
      the guarded function and asserts `0` (proving the call traps or returns an error).
      For a policy that names an error (`else EnforcedPause`), this proves only
@@ -64,21 +66,28 @@ substitute for a prover reachability check.
      key, but a key derived from its loop index leaves initialization uncovered.
    - `__certora_reach_<fn>`: companion reachability witness (`assert(0)` after a
      successful return) that must report `FAIL`, preventing vacuous method rules.
-   - `__certora_inv_<idx>_<fn>`: preservation step for a supported entry point.
+   - `__certora_inv_<idx>_step_<fn>`: preservation step for a supported entry point.
+     The `step` segment keeps methods named `sat` or `init_reach` distinct
+     from the invariant's witnesses.
      Missing entries or an unproved domain-closure condition limit coverage.
-3. **Prover execution and lock comparison (`src/certora/runner.rs`, `src/test_runner/verification.rs`):**
-   marks claims whose symbolic inputs or stored state include `i128` as partial under the bounded `[-2^48, 2^48]` domain unless `--bounded-i128` explicitly accepts that assumption. It
+3. **[Prover execution](../crates/soro-compiler/src/certora/runner.rs) and
+   [lock comparison](../src/test_runner/verification.rs).** The runner applies
+   the [bounded `i128` domain](../docs/src/content/docs/verification/host.md#domain-bounds-and-unmodeled-host-functions)
+   to the entire bundle. By default this makes every otherwise checked safety
+   claim partial. `--bounded-i128` accepts that assumption. The runner
    runs `java -Dcvt.soroban.wholeQuery=true -jar certora-prover-8.22.0-soro.1.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
    in an isolated temporary directory, rejects duplicate `rules` fields and
    repeated rule names in `Reports/output.json`, and checks
-   that every safety rule and native `satisfy` witness returns `SUCCESS`. Legacy
-   deliberate `assert(0)` witnesses must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
+   that every safety rule and native `satisfy` witness returns `SUCCESS`.
+   Method, policy and invariant reachability witnesses use a deliberate
+   `assert(0)` and must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
    guarantees against an adjacent `.spec.lock` file.
 
 Identical typed predicates within one method or invariant scope count once,
 even when both authored and inferred. The explicit origin takes precedence.
-If distinct obligations share a report key, proof generation stops rather
-than crediting both with the same verdict.
+Proof and host evidence follow the checked expression, including its storage
+keys and quantifiers. A getter called `auth_count()` can share the spelling
+of a runtime counter without sharing its observations or proof status.
 
 The prover unrolls loops four times to cover the four 32-bit digits of
 checked `i128` arithmetic. It still checks that no further iteration is
@@ -101,19 +110,30 @@ the other two:
   parameters, `result`, `old(...)` pre-state reads, `read location ?? fallback`, `authorized(...)`,
   storage getters, `exists ...`, contract constants, `if` expressions,
   arithmetic (`+`, `-`, `*`) and Boolean logic (`!`, `&&`, `||`).
+  Bare `result` refers to the return value. A constant cannot use that name.
+  Access storage named `result` with `read result` or `exists result`.
+  A specification cannot select a field such as `result.seller`.
   Bind parameters by position. A spec may use different names from the
   method, for example `id(x) { ensures result == x }` for `id(result: u32)`.
-  Both evaluators select only one arm of `if`. Explicit integer suffixes
-  constrain the literal's range; predicates compare mathematical values.
-  `authorized(old(current.seller))` checks permission for an `Address` field
+  Both evaluators select only one arm of `if` and short-circuit `&&` and `||`
+  from left to right. An explicit integer suffix constrains the literal's
+  range. Predicates use mathematical arithmetic, so for `const LIMIT = 5u32`,
+  `-LIMIT` equals `-5`. As a `u32` argument or storage key, `-LIMIT` is out
+  of range.
+  `authorized(owner)` requires a stored address at return and checks its
+  permission. Deleting `owner` makes this predicate false, even when the
+  previous owner authorized the call. Use `authorized(old(owner))` to check
+  that previous owner. `authorized(old(current.seller))` checks an `Address` field
   of an unindexed instance or persistent record. The rule snapshots the
   named field before calling the entry point, assuming typed storage when
   present. `authorized(current.seller)` instead uses the field at return.
   Absence makes the predicate false. This checks permission only,
   not the invocation arguments, order or number of requests.
-  Storage index literals use the field's declared Soroban tag. Computed
-   indices and literals outside the supported encoding produce a compilation
-   diagnostic. Use a named rule with a typed storage observer for computed keys.
+  Storage indices use the field's declared Soroban tag. Direct parameters,
+  results, storage reads and explicitly suffixed integers must match the
+  index type. Unsuffixed literals must fit it. Certora rejects computed
+  indices and literals outside its supported encoding. Use a named rule
+  with a typed storage observer for computed keys.
 - Temporary storage reads are rejected in `spec` blocks because expiry depends on
   ledger sequence advancement.
 
@@ -146,6 +166,8 @@ rule overflow(x: u32) {
 - Parameters are independent symbolic values. Include unused call arguments as
   observer keys to quantify over unrelated addresses. An `assume` restricts
   only its own rule, never an ordinary postcondition or another rule.
+  In named rules, use `authorized(...)` only as the final assertion of a
+  single call. Assumptions, bindings and arguments cannot depend on it.
 - Calls take typed expressions. A direct binding of type `Address`
   also fits a `MuxedAddress` argument without conversion (tag 77 only);
   the reverse is invalid. Calls share one module and
@@ -153,10 +175,10 @@ rule overflow(x: u32) {
   one harness, not a sequence of network transactions. `old` reads before the
   first call, so it cannot reference call results. `result` is the last return.
   Parameters and bindings cannot shadow reserved names (including `true`,
-  `false` and `result`), constants or storage. A public method named `init`
-  makes `call init` ambiguous and must be renamed to use a deployment rule.
-  `call init(...)` may appear first
-  for a constructor with an enumerable, unindexed storage layout. Otherwise
+  `false` and `result`), constants or storage. The name `init` is reserved
+  for the constructor. `call init(...)` may appear first
+  for a constructor with an enumerable, unindexed storage layout and no
+  string keys. Otherwise
   the initial ledger is symbolic, not necessarily reachable from deployment.
 - Finish with exactly one goal. `assert` holds on all returning paths and
   requires a successful witness. `satisfy` requires one returning execution
@@ -189,7 +211,12 @@ rule frame(x: u32, probe: u32) {
 ```
 
 `let name = expression` infers a type from parameters, constants, storage,
-operators and earlier calls. Use `let name: Type = expression` to specify
+operators and earlier calls. `old(...)` retains its operand's type. An
+unsuffixed integer literal or constant can take its type from the other
+arithmetic operand or conditional arm. For example, if `x` is an `i64`,
+`let y = if x < 0 { -1 } else { x }` also binds an `i64`. A minus sign
+preserves the explicit suffix and the signed value must fit the type.
+Use `let name: Type = expression` to specify
 the destination type of a computed value. `let name = call method(...)`
 binds the declared return type.
 
@@ -202,6 +229,12 @@ sum over all keys. Use separate `satisfy` rules to demand both branch outcomes;
 the ordinary witness covers one execution.
 
 Direct parameters and prior returns keep their tagged representation.
+A rule can forward a `u128`, `u256` or `i256` return to another call of
+the same argument type. Use host tests to compute or compare those values.
+Storage observers can forward `Bytes`, `Bytes32`, `String`, `Symbol` and
+`MuxedAddress` using a fallback of the same type. They check the Soroban
+tag, including both plain and multiplexed addresses for `MuxedAddress`.
+An object tag alone cannot establish the contents or length of the object.
 Computed integers must fit the destination type and the harness encoding
 (56-bit immediate for `u64`/`i64`, the documented small bound for `i128`).
 Range and evaluation failures are proof failures even for `rejects`, whose
@@ -210,7 +243,11 @@ witness must reach the final call with defined arguments.
 ### Conditional paths and fresh inputs
 
 After any step, `assume` restricts the remaining execution using the current
-state. `let n = symbolic<u32>()` introduces an independent input at that
+state. Before the first call, storage reads use the declared types and
+pre-state bounds, including in branch conditions and after local bindings.
+After a call, the proof checks the representation of each value it reads.
+
+`let n = symbolic<u32>()` introduces an independent input at that
 point. It has the same domain as a rule parameter and cannot be referenced
 before the binding or inside `old`. The harness allocates an independent
 WASM parameter and binds its tagged value at the declaration for scalar
@@ -245,6 +282,9 @@ Here `echo` returns its input and `positive` rejects zero. `wasm_low` and
 `wasm_high` extract the low and high 32-bit words of a rule binding's tagged
 Soroban value as `u32`. For a u32 the low word is 4. For an object the words
 describe its handle, which cannot establish equality of the underlying data.
+These names are reserved for helpers in specification expressions. Bind the
+word before using it in arithmetic. Use `call wasm_low(x)` to invoke a public
+method of that name.
 
 ### Low-level Sunbeam access
 
@@ -266,6 +306,13 @@ interface adds missing host semantics or proves linked-contract settlement.
 
 Inference describes the implementation, including mistakes. Review `soro verify FILE --infer`,
 then commit `FILE.spec.lock` via `--lock` to lock reviewed behavior against drift.
+Method and storage names alone impose no ownership, pause or upgrade policy.
+For example, the [pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.soro)
+states both pause transitions in `spec`. The [upgrade example](../examples/soroban-examples/upgrade/old_contract.soro)
+requires permission from its previous owner. For a straight-line upgrade
+using a hash parameter, the host checks the resulting executable. Review
+the order of authorization and upgrade separately with `soro audit`.
+
 The digest includes storage names, key encodings, durability, index types and value
 types, so changing a physical key invalidates the lock even if a getter keeps its name.
 Implicit and explicit symbols with the same key after module expansion are equivalent.
@@ -292,9 +339,28 @@ changed or you're upgrading from an older digest format.
 The `guarantees` block records formal claims and coverage gaps. The
 `requirements` block records runtime and static obligations separately. The
 digest binds both blocks. Only a run report records observed host evidence.
-When Soro infers a comparison from a method body, the host can check both
-Boolean and address ordering. Certora checks Boolean ordering (`false` before
-`true`); address ordering remains an unsupported symbolic obligation.
+Certora checks Boolean ordering (`false` before `true`). Inferred claims that
+repeat address ordering or an `i64` or `u64` comparison from the method body
+use host observations because of the `obj_cmp` model. Mathematical comparisons
+introduced by the specification or by growth inference remain formal goals.
+
+The host checks an inferred invariant without quantifiers on successful
+local calls whose starting state satisfies it. For example, if `setup` or an
+older contract left `total` negative, the next increment supplies no evidence
+for preserving `read_or(total, 0) >= 0`. The starting value must also have
+the declared storage type, even if the old and new types are both integers.
+Explicit and standard invariants still apply after every successful local call.
+A snapshot does not establish an invariant over every
+possible address. Such a `forall` claim receives no host observations.
+Inferred invariants outside the model, including those over `u128`, `u256`,
+`i256` or string keys, appear under runtime requirements. An unsupported
+explicit invariant still blocks proof.
+
+For `unchanged` and `unchanged_except`, the host compares the keys and
+values for the declared field before and after the call. It checks indexed
+instance, persistent and temporary storage, including bare indices and
+single-address vectors. The exception covers only the specified key.
+Extending a lease alone leaves the value unchanged.
 
 CI checks these locked baselines (`tests/verify_ci.py`):
 
@@ -332,7 +398,10 @@ for supported calls, arithmetic domains, partial invariants and host-only eviden
 ### Integer lowering
 
 Rules normally use four 32-bit digits and a sign word, checking carries, borrows
-and discarded product digits even inside disjunctions and rule premises.
+and discarded product digits in every evaluated expression, including rule
+premises. For example, `p || true` checks arithmetic in `p`, and `true || p`
+skips it. An invariant still has to preserve the bounds on every storage slot
+it mentions, even when the current state short-circuits a read.
 Sums and differences of up to 128 known immediate `i128` values use signed
 `i64` arithmetic before sign extension. Each payload has magnitude at most
 `2^55`, so every intermediate has magnitude at most `2^62`. A conditional

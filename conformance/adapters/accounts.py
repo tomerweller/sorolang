@@ -2,8 +2,10 @@
 import re
 import subprocess
 
+from upstream import compile_module
 
-def account_storage_tests(package, helper, run, root):
+
+def account_storage_tests(package, helper, run):
     # These suites call storage functions directly, without the trait's self
     # authorization. Keep production auth in the separate signed-entry suite.
     code = helper.read_text().replace("        auth self\n", "")
@@ -29,7 +31,7 @@ def account_storage_tests(package, helper, run, root):
 """
     storage = helper.with_name("storage.soro")
     storage.write_text(code)
-    run(root / "target/debug/soro", "build", storage)
+    compile_module(storage)
     folder = package / "src/smart_account/test"
     api = (folder.parent / "storage.rs").read_text()
     # Generate forwarding functions from the pinned signatures. The surrounding

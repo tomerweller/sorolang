@@ -25,7 +25,7 @@ fn types(op: &Op) -> Option<StackTypes> {
     match op {
         Op::Host(n) => {
             const ALL: [bool; 8] = [true; 8];
-            Some((&ALL[..crate::abi::import(n).2], Some(true)))
+            Some((&ALL[..crate::abi::arity(n)], Some(true)))
         }
         Op::Wasm(i) => optimize::stack_types(i),
         _ => None,
@@ -38,7 +38,7 @@ fn constant_arguments(before: &[Op], host: &str) -> bool {
     let object = ["unpack", "copy", "index_in"]
         .iter()
         .any(|n| host.contains(n));
-    let numbers = crate::abi::import(host).2 - usize::from(object);
+    let numbers = crate::abi::arity(host) - usize::from(object);
     before.len() >= numbers
         && before[before.len() - numbers..]
             .iter()

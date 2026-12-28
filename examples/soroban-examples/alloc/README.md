@@ -51,8 +51,8 @@ To include page growth, overflow and rollback in the comparison, run:
 
 ```sh
 python3 conformance/allocation.py
-SORO_STRICT_PARITY=1 SORO_METER_CASE=alloc SORO_METER_LOCAL=local::allocation_boundaries \
+SORO_METER_CASE=alloc SORO_METER_LOCAL=local::allocation_boundaries \
   cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
-SORO_STRICT_PARITY=1 SORO_METER_CASE=alloc SORO_METER_LOCAL=local::capacity_growth \
+SORO_METER_CASE=alloc SORO_METER_LOCAL=local::capacity_growth \
   cargo test --locked -p soro-conformance --lib paired_invocations -- --ignored --nocapture
 ```

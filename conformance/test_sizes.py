@@ -10,8 +10,8 @@ import unittest
 from unittest.mock import patch
 
 import replay
-from sizes import build_tools, compile_module, measure, replay_path, replay_sizes
-from upstream import ROOT, REPOS, STELLAR_MODULES
+from sizes import check_limits, measure, replay_path, replay_sizes
+from upstream import ROOT, REPOS, STELLAR_MODULES, cargo_executable, compile_module
 
 
 class ReplayJournals(unittest.TestCase):
@@ -19,12 +19,42 @@ class ReplayJournals(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.object(replay, "ROOT", self.root))
         self.enterContext(patch.object(replay, "OUT", self.root / "target/reference"))
-        self.build = self.enterContext(patch.object(replay, "run"))
+        self.build = self.enterContext(patch.object(replay, "soro_cli"))
         (self.root / "conformance").mkdir()
         for key in REPOS:
             (self.root / f"conformance/{key}-tests.txt").write_text("coverage\n")
         self.record = dict(version=1, sequence=0, case="increment", full=[81, 82],
                            sha256=["a"*64, "b"*64])
+
+    def test_private_helpers_leave_production_sources_and_binaries_unchanged(self):
+        tree = self.root
+        (tree / "soro/examples").mkdir(parents=True)
+        (tree / "soro/packages").symlink_to(ROOT / "packages")
+        sdk = tree / "reference.wasm"
+        sdk.write_bytes(b"sdk")
+        shared = "openzeppelin/governance/governance_token"
+        for case, name, symbol in [("token", replay.STELLAR_PORTS["token"], "Token"),
+                                   *(row for row in replay.CASES["oz"] if row[1] == shared)]:
+            src = tree / f"soro/examples/{name}.soro"
+            original = (ROOT / f"examples/{name}.soro").read_bytes()
+            src.parent.mkdir(parents=True, exist_ok=True)
+            src.write_bytes(original)
+            binary = src.with_suffix(".wasm")
+            binary.write_bytes(b"production")
+            client = tree / case / "src/test.rs"
+            client.parent.mkdir(parents=True)
+            client.write_text(f"env.register({symbol}, ());")
+            with patch.object(replay, "subprocess") as cargo:
+                cargo.run.return_value = subprocess.CompletedProcess([], 0, "test example ... ok\n")
+                self.assertEqual(replay.replay_tests(tree, case, symbol, src, {symbol: binary}, sdk), ["example"])
+            if case == "token":
+                self.assertIn("token_test.wasm", client.read_text())
+                self.assertIn("get_allowance", (tree / "token/token_test.soro").read_text())
+            else:
+                self.assertIn(str(binary), client.read_text())
+                self.assertNotIn('use "openzeppelin/voting_token"', replay.fixture_source(tree, src))
+            self.assertEqual(src.read_bytes(), original)
+            self.assertEqual(binary.read_bytes(), b"production")
 
     def test_replay_reserves_selected_suites_before_build(self):
         for key in REPOS:
@@ -103,6 +133,7 @@ class ReplayJournals(unittest.TestCase):
                     line[:-1], "SIZE increment 81 82\n", line + " extra\n",
                     line.replace('"version": 1', '"version": 2'),
                     line.replace('"version": 1', '"version": 1, "version": 1'),
+                    line.replace("a"*64, "b"*64),
                     line.replace("a"*64, "a"*63)):
             path.write_text(header + log)
             with self.assertRaises(ValueError):
@@ -110,22 +141,39 @@ class ReplayJournals(unittest.TestCase):
 
 
 class Sizes(unittest.TestCase):
+    def test_replay_reuses_cargos_cli_path_for_disposable_modules(self):
+        cargo_executable.cache_clear()
+        self.addCleanup(cargo_executable.cache_clear)
+        directory = Path(self.enterContext(TemporaryDirectory()))
+        executable = directory / "custom target/debug/soro"
+        output = json.dumps({"executable": str(executable)}) + '\n{"reason":"build-finished"}\n'
+        with patch("upstream.subprocess.check_output", return_value=output) as build, \
+                patch("upstream.subprocess.run") as run:
+            self.assertEqual(replay.soro_cli(), executable)
+            src = directory / "fixture.soro"
+            self.assertEqual(compile_module(src), src.with_suffix(".wasm"))
+            self.assertEqual(run.call_args.args[0][0], executable)
+            build.assert_called_once()
+            self.assertIn("--locked", build.call_args.args[0])
+
+    @patch("sizes.cargo_executable", return_value="wasm_sizes")
     @patch("sizes.subprocess.check_output")
-    def test_size_helper_schema(self, output):
+    def test_size_helper_schema(self, output, executable):
         module = dict(full=8, core=8, custom=0, contractspecv0=0, sha256="a"*64)
         with TemporaryDirectory() as folder:
             a, b = (Path(folder) / name for name in ("a.wasm", "b.wasm"))
             for path in (a, b):
                 path.write_bytes(b"\0asm\x01\0\0\0")
+            reference = module | dict(sha256="b"*64)
             for version, change in ((2, {}), (True, {}), (1, dict(core=True)), (1, dict(custom=1)),
-                                    (1, dict(contractspecv0=1)), (1, dict(extra=1))):
-                output.return_value = json.dumps(dict(version=version, modules=[module | change, module]))
-                with self.assertRaises(ValueError):
-                    measure("fixture", [a], b, ["a"*64]*2)
+                                    (1, dict(contractspecv0=1)), (1, dict(contractspecv0=-1)),
+                                    (1, dict(custom=-1, core=9, contractspecv0=-1)), (1, dict(extra=1))):
+                output.return_value = json.dumps(dict(version=version, modules=[module | change, reference]))
+                with self.subTest(change=change), self.assertRaises(ValueError):
+                    measure("fixture", [a], b, ["a"*64, "b"*64])
 
     def test_real_artifact_and_same_length_drift(self):
-        build_tools()
-        with TemporaryDirectory(dir=ROOT / "target") as folder:
+        with TemporaryDirectory() as folder:
             soro = compile_module(ROOT / "examples/soroban-examples/counter/counter.soro", Path(folder) / "s.wasm")
             reference = Path(folder) / "r.wasm"
             original = soro.read_bytes()
@@ -142,10 +190,12 @@ class Sizes(unittest.TestCase):
             reference.write_bytes(original + b"\0\2\1y")
             with self.assertRaisesRegex(SystemExit, "digest mismatch"):
                 measure("counter", [soro], reference, hashes, full)
+            reference.write_bytes(original)
+            with self.assertRaisesRegex(ValueError, "identical implementations"):
+                measure("counter", [soro], reference, [hashes[0]] * 2)
 
     def test_independent_size_ceilings(self):
-        build_tools()
-        with TemporaryDirectory(dir=ROOT / "target") as folder:
+        with TemporaryDirectory() as folder:
             a, b = (Path(folder) / name for name in ("a.wasm", "b.wasm"))
             header = b"\0asm\x01\0\0\0"
             memory = b"\x05\x03\x01\0\x01"
@@ -158,8 +208,10 @@ class Sizes(unittest.TestCase):
                 a.write_bytes(header + left)
                 b.write_bytes(header + right)
                 hashes = [sha256(p.read_bytes()).hexdigest() for p in (a, b)]
-                with self.assertRaisesRegex(SystemExit, error):
-                    measure("fixture", [a], b, hashes)
+                row = measure("fixture", [a], b, hashes)
+                self.assertEqual(row["sha256"], [[hashes[0]], hashes[1]])
+                with self.assertRaisesRegex(ValueError, error):
+                    check_limits({"fixture": row})
 
     def test_published_inventories(self):
         root = ROOT / "conformance"

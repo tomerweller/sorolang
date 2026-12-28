@@ -1,19 +1,65 @@
 //! Certora rule builders for scenarios, policies, methods, and invariants.
 use super::{
-    BundleContext, ValSort, is_int_sort, param_wasm_type, read_cache_key, sanitize_id,
-    terms::{collect_reads, mark_old, rename_params},
+    BundleContext, RuleBuilder, ValSort, builder::ReadMode, is_int_sort, param_wasm_type,
+    sanitize_id, terms::collect_reads,
 };
 use crate::{
-    certora::{Rule, RuleKind, support::contains_auth},
+    certora::{
+        Rule, RuleKind,
+        support::{WIDE_ABI, key_shape_support},
+    },
     guarantees::{
         Claim, ClaimId, ClaimKind, ClaimOrigin, Invariant, MethodGuarantees, PolicyGuarantee,
     },
     ir::Type,
-    spec::{RuleValue, Scenario, Term},
-    syntax::{BinaryOp, RuleGoal, RuleStep, UnaryOp},
+    spec::{Scenario, Term},
+    syntax::{BinaryOp, RuleGoal, RuleStep},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use soroban_env_common::Tag;
+use std::collections::BTreeMap;
 use wasm_encoder::{Function, Instruction as I, ValType};
+
+impl RuleBuilder<'_> {
+    fn invariant_inputs(
+        &mut self,
+        inv: &Invariant,
+        method: Option<&MethodGuarantees>,
+    ) -> Option<Vec<u32>> {
+        // The call uses positional locals. Only the invariant looks up names,
+        // so its binders can shadow method parameters without rewriting terms.
+        let params = method.map_or(&[][..], |m| m.params.as_slice());
+        let inputs = params.iter().chain(&inv.binders);
+        let raw = inputs
+            .clone()
+            .map(|(_, ty)| Some(self.add_param(param_wasm_type(ty)?)))
+            .collect::<Option<Vec<_>>>()?;
+        let mut args = inputs
+            .zip(raw)
+            .map(|((name, ty), index)| self.bind_param(name, ty, index))
+            .collect::<Option<Vec<_>>>()?;
+        args.truncate(params.len());
+        Some(args)
+    }
+
+    fn invariant(&mut self, term: &Term, mode: ReadMode) -> Option<()> {
+        self.begin_checks();
+        self.reads = mode;
+        self.snapshots.clear();
+        self.capture_reads(term)?;
+        (self.eval_term(term)? == ValSort::Bool).then_some(())
+    }
+
+    fn assert_invariant(&mut self, term: &Term, origin: ClaimOrigin) -> Option<()> {
+        let mode = if origin == ClaimOrigin::Explicit {
+            ReadMode::InvariantPost
+        } else {
+            ReadMode::PostState
+        };
+        self.invariant(term, mode)?;
+        self.assert_claim_i32();
+        Some(())
+    }
+}
 
 impl BundleContext<'_> {
     /// Emit separate assertion and satisfiability exports, as required by Sunbeam.
@@ -22,64 +68,55 @@ impl BundleContext<'_> {
         &mut self,
         rule: &Scenario,
         witness: bool,
-    ) -> Option<(Vec<ValType>, Function, bool)> {
+    ) -> Result<(Vec<ValType>, Function, bool), String> {
         let indices = self.fn_index;
         let mut rb = self.builder();
-        let raw = rule
-            .params
-            .iter()
-            .map(|(_, ty)| Some(rb.add_param(param_wasm_type(ty)?)))
-            .collect::<Option<Vec<_>>>()?;
+        let satisfy = rb.imp.satisfy_fn.ok_or("missing satisfy import")?;
+        let mut raw = vec![];
+        for (_, ty) in &rule.params {
+            raw.push(rb.add_param(param_wasm_type(ty).ok_or(WIDE_ABI)?));
+        }
         // Independent WASM inputs are symbolic. Allocate all parameters before
         // locals, but expose each fresh binding only at its declaration.
-        let objects = &rb.imp.symbolic_objects;
-        let fresh = rule
+        let mut fresh = BTreeMap::new();
+        for step in &rule.steps {
+            if let RuleStep::Symbolic { name, ty } = step
+                && !rb.imp.symbolic_objects.contains_key(ty)
+            {
+                let wasm = param_wasm_type(ty).ok_or_else(|| {
+                    format!("unsupported symbolic input type {ty}; use a host test")
+                })?;
+                fresh.insert(name, rb.add_param(wasm));
+            }
+        }
+        for ((name, ty), arg) in rule.params.iter().zip(raw) {
+            rb.bind_param(name, ty, arg)
+                .ok_or("unsupported rule parameter")?;
+        }
+        if rule
             .steps
             .iter()
-            .filter_map(|step| match step {
-                RuleStep::Symbolic { name, ty } if !objects.contains_key(ty) => Some((name, ty)),
-                _ => None,
-            })
-            .map(|(name, ty)| Some((name, rb.add_param(param_wasm_type(ty)?))))
-            .collect::<Option<BTreeMap<_, _>>>()?;
-        for ((name, ty), arg) in rule.params.iter().zip(raw) {
-            rb.bind_param(name, ty, arg)?;
-        }
-        let mut calls = rule.steps.iter().filter_map(|step| match step {
-            RuleStep::Call { method, .. } => Some(method),
-            _ => None,
-        });
-        if calls.next()? == "init" {
+            .any(|s| matches!(s, RuleStep::Call { method, .. } if method == "init"))
+        {
             // A fresh deployment has empty storage. Only accept layouts for which
             // the entire key set is enumerable, including the constructor's reads.
-            for st in rb.contract.storage.values() {
+            for (name, st) in &rb.contract.storage {
                 if !st.indices.is_empty() {
-                    return None;
+                    return Err(format!(
+                        "call init requires unindexed storage; `{name}` has indices"
+                    ));
                 }
-                let key = rb.emit_storage_key(st, &[])?;
-                rb.seq(&[
-                    I::LocalGet(key),
-                    I::I64Const(st.class as i64),
-                    I::Call(rb.imp.has_data_fn),
-                    I::I64Eqz,
-                ]);
-                rb.assume_i32();
+                key_shape_support(st).map_err(|why| format!("call init: `{name}`: {why}"))?;
+                let key = rb
+                    .emit_storage_key(st, &[])
+                    .ok_or("cannot encode initial storage key")?;
+                rb.assume_empty(st, key);
             }
-        }
-        for t in &rule.assumptions {
-            rb.capture_old_reads(t)?;
-            rb.begin_checks();
-            rb.eval_term(t)?;
-            if !witness && rb.checks_dirty {
-                rb.emit(I::LocalGet(rb.checks_ok?));
-                rb.assert_i32();
-            }
-            rb.assume_with_checks_i32();
         }
         for step in &rule.steps {
             match step {
                 RuleStep::Symbolic { .. } => (),
-                RuleStep::Assume(value) => rb.prepare_value(value)?,
+                RuleStep::Assume(t) => rb.prepare_term(t)?,
                 RuleStep::Let { value, .. } => rb.prepare_value(value)?,
                 RuleStep::Call { args, .. } => {
                     for v in args {
@@ -89,13 +126,9 @@ impl BundleContext<'_> {
             }
         }
         if let RuleGoal::Assert(t) | RuleGoal::Satisfy(t) = &rule.goal {
-            if contains_auth(t)
-                && (calls.next().is_some() || matches!(rule.goal, RuleGoal::Satisfy(_)))
-            {
-                return None;
-            }
-            rb.capture_old_reads(t)?;
+            rb.prepare_term(t)?;
         }
+        rb.reads = ReadMode::PreState;
         for (idx, step) in rule.steps.iter().enumerate() {
             let (method, args, binding) = match step {
                 RuleStep::Symbolic { name, ty } => {
@@ -104,25 +137,24 @@ impl BundleContext<'_> {
                         rb.seq(&[I::Call(import), I::LocalSet(local)]);
                         rb.param_vals.insert(name.clone(), (local, ty.clone()));
                     } else {
-                        rb.bind_param(name, ty, fresh[name])?;
+                        rb.bind_param(name, ty, fresh[name])
+                            .ok_or("unsupported symbolic input")?;
                     }
                     continue;
                 }
-                RuleStep::Assume(value) => {
-                    let RuleValue::Expr(term) = value else {
-                        return None;
-                    };
+                RuleStep::Assume(term) => {
                     rb.begin_checks();
-                    rb.eval_term(term)?;
-                    if !witness && rb.checks_dirty {
-                        rb.emit(I::LocalGet(rb.checks_ok?));
-                        rb.assert_i32();
+                    rb.scenario_term(term)?;
+                    if !witness {
+                        rb.emit_checks(false);
                     }
                     rb.assume_with_checks_i32();
                     continue;
                 }
                 RuleStep::Let { name, ty, value } => {
-                    let local = rb.checked_value(value, ty, witness)?;
+                    let local = rb
+                        .checked_value(value, ty, witness)
+                        .map_err(|why| format!("let {name}: {why}"))?;
                     if *ty != Type::I128 || !rb.immediate_i128(value) {
                         rb.call_results.insert(local);
                     }
@@ -141,12 +173,20 @@ impl BundleContext<'_> {
             } else {
                 method
             };
-            let f = rb.contract.functions.iter().find(|f| f.name == method)?;
+            let f = rb
+                .contract
+                .functions
+                .iter()
+                .find(|f| f.name == method)
+                .ok_or("missing rule method")?;
             let inputs = args
                 .iter()
                 .zip(&f.params)
-                .map(|(arg, (_, ty))| rb.checked_value(arg, ty, witness))
-                .collect::<Option<Vec<_>>>()?;
+                .map(|(arg, (name, ty))| {
+                    rb.checked_value(arg, ty, witness)
+                        .map_err(|why| format!("argument `{name}` of {method}: {why}"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
             // For rejection, prove the prefix succeeds and reaches the attempted call.
             if witness && matches!(rule.goal, RuleGoal::Reject) && idx + 1 == rule.steps.len() {
                 break;
@@ -156,7 +196,11 @@ impl BundleContext<'_> {
             }
             let output = f.output.clone();
             let result = rb.local(ValType::I64);
-            rb.seq(&[I::Call(*indices.get(method)?), I::LocalSet(result)]);
+            rb.seq(&[
+                I::Call(*indices.get(method).ok_or("missing rule export")?),
+                I::LocalSet(result),
+            ]);
+            rb.reads = ReadMode::PostState;
             if let Some(name) = binding {
                 rb.call_results.insert(result);
                 rb.param_vals.insert(name.clone(), (result, output.clone()));
@@ -166,15 +210,15 @@ impl BundleContext<'_> {
         match (&rule.goal, witness) {
             (RuleGoal::Assert(t), false) => {
                 rb.begin_checks();
-                rb.eval_term(t)?;
+                rb.scenario_term(t)?;
                 rb.assert_claim_i32();
             }
             (RuleGoal::Satisfy(t), _) => {
                 rb.begin_checks();
-                rb.eval_term(t)?;
+                rb.scenario_term(t)?;
                 if witness {
                     rb.assume_with_checks_i32();
-                    rb.seq(&[I::I32Const(1), I::Call(rb.imp.satisfy_fn?)]);
+                    rb.seq(&[I::I32Const(1), I::Call(satisfy)]);
                 } else {
                     // Universal definedness check complements existential feasibility.
                     rb.emit(I::Drop);
@@ -182,7 +226,7 @@ impl BundleContext<'_> {
                     rb.assert_claim_i32();
                 }
             }
-            (_, true) => rb.seq(&[I::I32Const(1), I::Call(rb.imp.satisfy_fn?)]),
+            (_, true) => rb.seq(&[I::I32Const(1), I::Call(satisfy)]),
             (RuleGoal::Reject, false) => {
                 rb.emit(I::I32Const(0));
                 rb.assert_i32();
@@ -190,7 +234,7 @@ impl BundleContext<'_> {
         }
         let mem = rb.needs_memory;
         let (params, body) = rb.finish();
-        Some((params, body, mem))
+        Ok((params, body, mem))
     }
 
     pub(super) fn build_policy_rule(
@@ -287,7 +331,7 @@ impl BundleContext<'_> {
         &mut self,
         method_name: &str,
         method: &MethodGuarantees,
-        claims: &[Claim],
+        claims: &[&Claim],
         reachability: bool,
     ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
         let target_idx = *self.fn_index.get(method_name)?;
@@ -324,42 +368,16 @@ impl BundleContext<'_> {
         // 3. Snapshot all `old(...)` storage reads before the call.
         for claim in claims {
             match &claim.kind {
-                ClaimKind::Predicate(t) => rb.capture_old_reads(t)?,
-                ClaimKind::Fits { expr, .. } => rb.capture_old_reads(expr)?,
+                ClaimKind::Predicate(t) | ClaimKind::Fits { expr: t, .. } => rb.capture_reads(t)?,
                 ClaimKind::Store { keys, value, .. } => {
                     for k in keys {
-                        rb.capture_old_reads(k)?;
+                        rb.capture_reads(k)?;
                     }
-                    rb.capture_old_reads(value)?;
-                }
-                ClaimKind::Present { field, keys } => {
-                    let term = Term::Read {
-                        old: true,
-                        name: field.clone(),
-                        getter: None,
-                        keys: keys.clone(),
-                        default: None,
-                    };
-                    rb.capture_old_reads(&term)?;
-                }
-                ClaimKind::Monotone {
-                    field, keys, when, ..
-                } => {
-                    let old_read = Term::Read {
-                        old: true,
-                        name: field.clone(),
-                        getter: None,
-                        keys: keys.clone(),
-                        default: Some(Box::new(Term::Literal("0".into()))),
-                    };
-                    rb.capture_old_reads(&old_read)?;
-                    if let Some(cond) = when {
-                        rb.capture_old_reads(cond)?;
-                    }
+                    rb.capture_reads(value)?;
                 }
                 ClaimKind::Unchanged { except, .. } => {
                     if let Some(ex) = except {
-                        rb.capture_old_reads(ex)?;
+                        rb.capture_reads(ex)?;
                     }
                 }
                 _ => return None,
@@ -369,13 +387,7 @@ impl BundleContext<'_> {
         // 4. Snapshot all `unchanged` / `unchanged_except` slots before the call.
         for (field, except, probe_opt) in unchanged_probes {
             let key_locals = if let Some(probe) = probe_opt {
-                rb.seq(&[
-                    I::LocalGet(probe),
-                    I::I64Const(255),
-                    I::I64And,
-                    I::I64Const(77),
-                    I::I64Eq,
-                ]);
+                rb.has_tag(probe, Tag::AddressObject);
                 rb.assume_i32();
                 if let Some(ex) = except {
                     let ex_val = rb.eval_key_val(&ex)?;
@@ -450,52 +462,6 @@ impl BundleContext<'_> {
                         }
                         rb.assert_claim_i32();
                     }
-                    ClaimKind::Present { field, keys } => {
-                        let ck = read_cache_key(field, keys, None);
-                        let &(_, Some(has), _) = rb.old_reads.get(&ck)? else {
-                            return None;
-                        };
-                        rb.emit(I::LocalGet(has));
-                        rb.assert_i32();
-                    }
-                    ClaimKind::Monotone {
-                        field,
-                        keys,
-                        op,
-                        when,
-                    } => {
-                        rb.begin_checks();
-                        let lhs = Term::Read {
-                            old: false,
-                            name: field.clone(),
-                            getter: None,
-                            keys: keys.clone(),
-                            default: Some(Box::new(Term::Literal("0".into()))),
-                        };
-                        let rhs = Term::Read {
-                            old: true,
-                            name: field.clone(),
-                            getter: None,
-                            keys: keys.clone(),
-                            default: Some(Box::new(Term::Literal("0".into()))),
-                        };
-                        let cmp = Term::Binary(*op, Box::new(lhs), Box::new(rhs));
-                        let full = if let Some(cond) = when {
-                            // cond => cmp  <=>  !cond || cmp
-                            Term::Binary(
-                                BinaryOp::Or,
-                                Box::new(Term::Unary(UnaryOp::Not, Box::new(cond.clone()))),
-                                Box::new(cmp),
-                            )
-                        } else {
-                            cmp
-                        };
-                        let sort = rb.eval_term(&full)?;
-                        if sort != ValSort::Bool {
-                            return None;
-                        }
-                        rb.assert_claim_i32();
-                    }
                     ClaimKind::Unchanged { .. } => {}
                     _ => return None,
                 }
@@ -538,10 +504,7 @@ impl BundleContext<'_> {
                 RuleKind::Method
             },
             method: method_name.into(),
-            claims: claims
-                .iter()
-                .map(|cl| ClaimId::ensures(method_name, &cl.text))
-                .collect(),
+            claims: claims.iter().map(|cl| cl.id(method_name)).collect(),
             expect_violation: reachability,
         };
         Some((rule, params, func, mem))
@@ -560,47 +523,15 @@ impl BundleContext<'_> {
     ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
         let fn_index = self.fn_index;
         let mut rb = self.builder();
-        let mut ctor_raw = vec![];
-        if let Some(m) = ctor {
-            for (name, ty) in &m.params {
-                ctor_raw.push((name.clone(), ty.clone(), rb.add_param(param_wasm_type(ty)?)));
-            }
-        }
-        let mut binder_names = BTreeSet::new();
-        let mut raw_binders = vec![];
-        for (bname, bty) in &inv.binders {
-            let unique = if ctor.is_some_and(|m| m.params.iter().any(|(p, _)| p == bname)) {
-                format!("$inv_{bname}")
-            } else {
-                bname.clone()
-            };
-            binder_names.insert((bname.clone(), unique.clone()));
-            raw_binders.push((unique, bty.clone(), rb.add_param(param_wasm_type(bty)?)));
-        }
-        let mut call_args = vec![];
-        for (name, ty, raw) in ctor_raw {
-            let val = rb.bind_param(&name, &ty, raw)?;
-            call_args.push(val);
-        }
-        for (name, ty, raw) in raw_binders {
-            rb.bind_param(&name, &ty, raw)?;
-        }
-
-        let renamed = rename_params(&inv.term, &binder_names);
+        let call_args = rb.invariant_inputs(inv, ctor)?;
         // Assume fresh empty storage for every slot read by the invariant.
         let mut reads = vec![];
-        collect_reads(&renamed, &mut reads);
+        collect_reads(&inv.term, &mut reads);
         for (field, keys) in reads {
             let st = rb.contract.storage.get(&field)?;
             let key_locals = rb.storage_indices(st, &keys)?;
             let key_val = rb.emit_storage_key(st, &key_locals)?;
-            rb.seq(&[
-                I::LocalGet(key_val),
-                I::I64Const(st.class as i64),
-                I::Call(rb.imp.has_data_fn),
-                I::I64Eqz,
-            ]);
-            rb.assume_i32();
+            rb.assume_empty(st, key_val);
         }
         if ctor.is_some() {
             rb.fresh_constructor(&call_args)?;
@@ -615,13 +546,7 @@ impl BundleContext<'_> {
             rb.emit(I::I32Const(0));
             rb.assert_i32();
         } else {
-            rb.begin_checks();
-            rb.require_i128_closure = inv.origin == ClaimOrigin::Explicit;
-            let post_sort = rb.eval_term(&renamed)?;
-            if post_sort != ValSort::Bool {
-                return None;
-            }
-            rb.assert_claim_i32();
+            rb.assert_invariant(&inv.term, inv.origin)?;
         }
 
         let mem = rb.needs_memory;
@@ -643,7 +568,7 @@ impl BundleContext<'_> {
             } else {
                 "*".into()
             },
-            claims: vec![ClaimId::invariant(&inv.display)],
+            claims: vec![inv.id()],
             expect_violation: reachability,
         };
         Some((rule, params, func, mem))
@@ -657,24 +582,8 @@ impl BundleContext<'_> {
         inv: &Invariant,
     ) -> Option<(Rule, Vec<ValType>, Function, bool)> {
         let mut rb = self.builder();
-        let mut raw_binders = vec![];
-        for (bname, bty) in &inv.binders {
-            raw_binders.push((
-                bname.clone(),
-                bty.clone(),
-                rb.add_param(param_wasm_type(bty)?),
-            ));
-        }
-        for (name, ty, raw) in raw_binders {
-            rb.bind_param(&name, &ty, raw)?;
-        }
-        let pre_term = mark_old(&inv.term);
-        rb.capture_old_reads(&pre_term)?;
-        rb.begin_checks();
-        let pre_sort = rb.eval_term(&pre_term)?;
-        if pre_sort != ValSort::Bool {
-            return None;
-        }
+        rb.invariant_inputs(inv, None)?;
+        rb.invariant(&inv.term, ReadMode::InvariantPre)?;
         rb.assume_with_checks_i32();
         rb.emit(I::I32Const(0));
         rb.assert_i32();
@@ -685,7 +594,7 @@ impl BundleContext<'_> {
             name: format!("__certora_inv_{inv_idx}_sat"),
             kind: RuleKind::Reachability,
             method: "*".into(),
-            claims: vec![ClaimId::invariant(&inv.display)],
+            claims: vec![inv.id()],
             expect_violation: true,
         };
         Some((rule, params, func, mem))
@@ -701,44 +610,10 @@ impl BundleContext<'_> {
         let target_idx = *self.fn_index.get(method_name)?;
         let mut rb = self.builder();
 
-        // Avoid name collisions between method params and invariant binders.
-        let mut binder_names = BTreeSet::new();
-        let mut raw_params = vec![];
-        for (name, ty) in &method.params {
-            raw_params.push((name.clone(), ty.clone(), rb.add_param(param_wasm_type(ty)?)));
-        }
-        let mut raw_binders = vec![];
-        for (bname, bty) in &inv.binders {
-            let unique = if method.params.iter().any(|(p, _)| p == bname) {
-                format!("$inv_{bname}")
-            } else {
-                bname.clone()
-            };
-            binder_names.insert((bname.clone(), unique.clone()));
-            raw_binders.push((unique, bty.clone(), rb.add_param(param_wasm_type(bty)?)));
-        }
-
-        let mut call_args = vec![];
-        for (name, ty, raw) in raw_params {
-            call_args.push(rb.bind_param(&name, &ty, raw)?);
-        }
-        for (name, ty, raw) in raw_binders {
-            rb.bind_param(&name, &ty, raw)?;
-        }
-
-        let renamed = rename_params(&inv.term, &binder_names);
-        let pre_term = mark_old(&renamed);
-        rb.capture_old_reads(&pre_term)?;
-        rb.begin_checks();
-        let pre_sort = rb.eval_term(&pre_term)?;
-        if pre_sort != ValSort::Bool {
-            return None;
-        }
+        let call_args = rb.invariant_inputs(inv, Some(method))?;
+        rb.invariant(&inv.term, ReadMode::InvariantPre)?;
         // Arithmetic overflow in the premise must not shrink the induction domain.
-        if rb.checks_dirty {
-            rb.emit(I::LocalGet(rb.checks_ok?));
-            rb.assert_i32();
-        }
+        rb.emit_checks(false);
         rb.assume_i32();
 
         for arg in call_args {
@@ -746,21 +621,15 @@ impl BundleContext<'_> {
         }
         rb.seq(&[I::Call(target_idx), I::Drop]);
 
-        rb.begin_checks();
-        rb.require_i128_closure = inv.origin == ClaimOrigin::Explicit;
-        let post_sort = rb.eval_term(&renamed)?;
-        if post_sort != ValSort::Bool {
-            return None;
-        }
-        rb.assert_claim_i32();
+        rb.assert_invariant(&inv.term, inv.origin)?;
 
         let mem = rb.needs_memory;
         let (params, func) = rb.finish();
         let rule = Rule {
-            name: format!("__certora_inv_{inv_idx}_{}", sanitize_id(method_name)),
+            name: format!("__certora_inv_{inv_idx}_step_{}", sanitize_id(method_name)),
             kind: RuleKind::Invariant,
             method: method_name.into(),
-            claims: vec![ClaimId::invariant(&inv.display)],
+            claims: vec![inv.id()],
             expect_violation: false,
         };
         Some((rule, params, func, mem))

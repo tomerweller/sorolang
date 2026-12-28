@@ -35,7 +35,7 @@ Call test helpers directly. If the contract exports a method with the same name,
 | `5`, `0x5u32`, `5u64`, `-5i32`, `5i64`, `5i128`, `5u128`, `5u256`, `-5i256` | Integer literals; use the exact argument type |
 | `'topic'`, `"text"`, `helper:hex` | Symbol, string and raw bytes |
 | `helper:xdr`, `helper:to_xdr` | Decode a hex-encoded Soroban value or serialize a test value to bytes. In contract code use `interop::from_xdr` and `interop::to_xdr`. |
-| `[a, b]`, `(a, b)`, `['key': value]` | Vector, tuple and map literals. Test map keys must be unique. |
+| `[a, b]`, `(a, b)`, `['key': value]` | Vector, tuple and map literals. In a map the last value for a repeated key wins. |
 | `helper:same_value` | Compare exact host representations, including integer tags. `same_value(1, 1u64)` is false. |
 | `items[i]`, `items.length` | Index or count a collection, as in contract code. In tests a missing map key gives `unit`. |
 | `helper:unordered` | Sort a vector for order-insensitive comparison |
@@ -44,7 +44,38 @@ Call test helpers directly. If the contract exports a method with the same name,
 
 Use `let` for a local binding and `assert` for a Boolean condition. Tests can reference contract integer constants. Optional types check host values, including collection elements: `let ids: [u32] = [1, 2]`. Only calls returning unit can stand alone. Use `_ = count()` to deliberately discard a result. A bare comparison is an error.
 
-Compare values with `==` or `!=`. Numeric operands must have the same width and signedness. Ordering requires comparable values of the same kind. The test evaluator also supports `!`, short-circuit `&&` and `||`, `if` expressions, map field access and checked arithmetic on matching integer types at all four widths.
+For a record with a field named `length`, `row.length` reads that field. For a map, `row.length` counts entries and `row['length']` reads the key. Give a record a type when it comes from raw XDR or `invoke_at` on another contract, for example `let row: Item = ['length': 99]`.
+
+Named record, tuple and union constructors check each field before the
+contract runs. For an `i128` field, write `Row(amount: 5i128)`. To test
+how a contract rejects malformed input, pass a raw map such as
+`['amount': 5]` or a raw vector for a tuple or union.
+
+Compare values with `==` or `!=`. Numeric operands must have the same width
+and signedness. This check applies to shared positions in tuples and vectors,
+compared map keys and values under the same key. For example,
+`('a', 5u64) != ('b', 5)` reports a type mismatch. Different union variants,
+events with different emitters, topic counts or prefixes, and authorizations for
+different contracts or methods can have unrelated payloads. Use `same_value`
+to test for an exact host representation. Ordering requires comparable values
+of the same kind. The test evaluator also supports `!`, short-circuit `&&`
+and `||`, `if` expressions, map field access and checked arithmetic on
+matching integer types at all four widths.
+
+Use the same integer suffix for vector membership, map membership and map
+lookup. For example, `5u64 in [5u64]` succeeds; `5 in [5u64]` reports a
+type mismatch because `5` defaults to `u32`. A declared element or key
+type applies to the entire lookup, including tuple and record fields,
+even for empty collections and optional values. Numeric enums
+use the `u32` tag. `unordered`, `++`, `.with` and `.append` preserve declared
+collection types and check new entries. An update to a record, tuple or union
+must still match its declaration. Two typed vectors must have the
+same element type for `++`. For a mixed fixture, use an untyped literal;
+the runner looks for an exact match among entries with the requested tag.
+
+Raw XDR preserves the encoded order, even for a malformed map. A typed map
+or record requires unique keys in ascending order. Map literals and `.with`
+sort the keys and keep the last value supplied for a repeated key.
 
 For example, run this companion against [Tallies](/tallies/). The first call sets up state; the second checks the total. The last assertion checks that the host returned a different integer tag from `5u64`.
 
@@ -103,9 +134,16 @@ Use `mock auth` to record requests or `deny auth` to require credentials with an
 
 Inspect authorization and event results immediately after the call of interest. See [signed delegation](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/modular_account/modular_account.test.soro) and [diagnostic logs](https://github.com/tomerweller/sorolang/blob/main/examples/soroban-examples/logging/logging.test.soro).
 
+Saved observations keep nested record and union types for the contract
+under test. The runner uses the implementation that executed the call,
+including during an upgrade. It recognizes a declared event by its emitter,
+topic prefix and topic count, and a full authorization by its target, method
+and arguments. Ambiguous events, custom argument lists and observations
+from other implementations retain their wire values.
+
 ## Storage and ledger
 
-Use a declared storage name to avoid encoding keys by hand. After deployment, `setup count = 4` and `setup totals[alice] = 7` seed storage without calling the contract. The runner checks index and value types. Use `helper:inspect` for a singleton and `totals[alice]` for indexed storage. If the contract exports `inspect`, read the singleton with `env::inspect(count)`. For example:
+Use a declared storage name to avoid encoding keys by hand. After deployment, `setup count = 4` and `setup totals[alice] = 7` seed storage without calling the contract. The runner checks index and value types. Use `helper:inspect` for a singleton and `totals[alice]` for indexed storage. A test parameter or local binding named `totals` takes precedence in `totals[alice]` while it is in scope. If the contract exports `inspect`, read the singleton with `env::inspect(count)`. For example:
 
 ```soro companion=tallies/tallies.soro
 test "increment an existing tally" {

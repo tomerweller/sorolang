@@ -1,7 +1,6 @@
 """Keep the Blend v2.0.0 releases and build the same contracts with SDK 30."""
 from hashlib import sha256
 from io import BytesIO
-import os
 from pathlib import Path
 import re
 import shutil
@@ -10,8 +9,8 @@ import tarfile
 import tomllib
 from urllib.request import urlopen
 
-from adapters.sdk30 import require_test_host
-from scratch import build_dirs, scratch
+from adapters import sdk30
+from scratch import scratch
 from upstream import PINS, REFERENCE as out, extract_archive
 
 MODULES = {"factory": "pool-factory", "backstop": "backstop", "pool": "pool"}
@@ -19,19 +18,10 @@ HERE = Path(__file__).parent
 
 
 def manifest(file, sdk):
-    pins = {}
-    for row in (HERE / file).read_text().splitlines():
-        if row.startswith("#"):
-            continue
-        case, revision, version, digest = row.split("\t")
-        module = case.removeprefix("blend/")
-        if (case != f"blend/{module}" or module in pins or revision != PINS["blend"][1]
-                or version != sdk or not re.fullmatch("[0-9a-f]{64}", digest)):
-            raise SystemExit(f"invalid Blend pin: {case}")
-        pins[module] = digest
-    if pins.keys() != MODULES.keys():
+    pins = sdk30.pins(HERE / file, PINS["blend"][1], sdk)
+    if pins.keys() != {f"blend/{module}" for module in MODULES}:
         raise SystemExit("unexpected Blend inventory")
-    return pins
+    return {module: pins[f"blend/{module}"] for module in MODULES}
 
 
 def matches(path, digest):
@@ -99,7 +89,7 @@ def build(tree, pins):
     for module, name in MODULES.items():
         subprocess.run(["stellar", "contract", "build", "--locked", "--package", name,
                         "--optimize=false"], cwd=tree, check=True,
-                       env=dict(os.environ, **build_dirs(tree / "target")))
+                       env=sdk30.release_env(tree / "target"))
         raw = tree / "target/wasm32v1-none/release" / (name.replace("-", "_") + ".wasm")
         wasm = tree / f"blend_{module}.wasm"
         subprocess.run(["stellar", "contract", "optimize", "--wasm", raw, "--wasm-out", wasm],
@@ -112,7 +102,7 @@ def build(tree, pins):
 
 
 def main():
-    require_test_host(HERE / "blend-sdk30.lock")
+    sdk30.require_test_host(HERE / "blend-sdk30.lock")
     out.mkdir(parents=True, exist_ok=True)
     base = f"https://github.com/{PINS['blend'][0]}/releases/download"
     for module, digest in manifest("blend-release.txt", "22.0.7").items():

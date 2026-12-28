@@ -5,14 +5,14 @@ guarantees Tallies {
     invariant forall account: Address => read_or(totals[account], 0) >= 0
 
     increment(user: Address, value: u32) -> u32 {
+        ensures authorized(user)
         ensures fits(u32, (old(read_or(totals[user], 0)) + value))
         ensures totals[user] == result
         ensures unchanged_except(totals, user)
-        ensures totals[user] >= old(read_or(totals[user], 0))
-        ensures totals[user] > old(read_or(totals[user], 0)) when value > 0
-        ensures totals[user] == old(read_or(totals[user], 0)) when value == 0
+        ensures read_or(totals[user], 0) >= old(read_or(totals[user], 0))
+        ensures !(value > 0) || (read_or(totals[user], 0) > old(read_or(totals[user], 0)))
+        ensures !(value == 0) || (read_or(totals[user], 0) == old(read_or(totals[user], 0)))
         ensures result == (old(read_or(totals[user], 0)) + value)
-        ensures authorized(user)
     }
 
     total(user: Address) -> u32 {
@@ -31,4 +31,4 @@ requirements { // Evidence collected separately from proofs.
     runtime total: ensures event_count() == 0 // inferred
     runtime total: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:c9367a9d1327884cd3b02a073e804ba73ff29e11bab91fd84e46d915467614d2
+// obligations: sha256:c14c1e2ced7f08247c1be0552d27a2a23197ba45e042e1c118ef51bd18a252d9
