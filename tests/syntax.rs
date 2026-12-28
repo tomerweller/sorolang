@@ -1385,6 +1385,67 @@ fn test_membership_and_map_lookup_check_integer_tags() {
 }
 
 #[test]
+fn nested_integer_tags_cannot_turn_a_match_into_a_negative_assertion() {
+    let suite = |check: &str| {
+        format!(
+            r#"contract Votes {{
+        struct Vote {{ id: u64 }}
+        union Choice {{ Yes(u32), No(u64) }}
+        pub fn voted() -> [(Address, u64)] {{ return [(self, 5u64)] }}
+        pub fn last() -> (Address, u64) {{ return (self, 5u64) }}
+        pub fn totals() -> [(Address, u64): u32] {{ return [(self, 5u64): 7] }}
+    }}
+    test "vote" {{
+        init()
+        let missing: [(Address, u64): u32] = [:]
+        let votes: [Vote] = []
+        assert {check}
+    }}"#
+        )
+    };
+    for check in [
+        "last() != (self, 5)",
+        "voted() != [(self, 5)]",
+        "!(last() == (self, 5))",
+        "totals() != [(self, 5): 7]",
+        "['n': [5u64]] != ['n': [5]]",
+        "(5,) < (5u64,)",
+        "!((self, 5) in [(self, 5u64)])",
+        "!((self, 5) in [(self, 5u64), (address(2), 6u64)])",
+        "!((self, 5) in [(address(2), 6u64), (self, 5u64)])",
+        "([(self, 5u64): 7][(self, 5)] ?? 0) == 0",
+        "([(self, 5u64): 7, (address(2), 6u64): 2][(self, 5)] ?? 0) == 0",
+    ] {
+        let error = run_tests(&suite(check)).unwrap_err();
+        assert!(error.contains("cannot compare"), "{check}: {error}");
+    }
+    for check in [
+        "!((self, 5) in voted())",
+        "(totals()[(self, 5)] ?? 0) == 0",
+        "(missing[(self, 5)] ?? 0) == 0",
+        "!(['id': 5] in votes)",
+    ] {
+        let error = run_tests(&suite(check)).unwrap_err();
+        assert!(
+            error.contains("expected") && error.contains("lookup"),
+            "{check}: {error}"
+        );
+    }
+    for check in [
+        "(self, 5u64) in voted()",
+        "totals()[(self, 5u64)] == 7",
+        "last() != (self, 6u64)",
+        "Choice.Yes(1) != Choice.No(1u64)",
+        "!same_value(last(), (self, 5))",
+        "(self, 5) in [(self, 5u64), (self, 5)]",
+        "!((self, 5) in [(self, 5u64), (address(2), 6)])",
+        "!((self, 7) in [(self, 5), (self, 5u64)])",
+    ] {
+        run_tests(&suite(check)).unwrap();
+    }
+}
+
+#[test]
 fn test_collection_operations_retain_declared_types() {
     let suite = |steps: &str| {
         format!(

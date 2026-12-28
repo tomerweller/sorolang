@@ -22,6 +22,7 @@ use soroban_env_host::{
 };
 use std::{
     cell::{Cell, RefCell},
+    cmp::Ordering,
     collections::{BTreeMap, VecDeque},
     path::Path,
     rc::Rc,
@@ -125,11 +126,50 @@ fn scalar_type(value: &ScVal) -> Option<Type> {
         _ => return None,
     })
 }
-fn equal(a: &ScVal, b: &ScVal) -> Result<bool> {
-    if let Some(x) = scalar_type(a) {
-        check_integer_tag(&x, b)?;
+// Distinct union tags and record fields can introduce unrelated payloads.
+// Otherwise check all corresponding integer tags: a different address in
+// (Address, u64) doesn't make (Address, u32) a compatible lookup.
+fn compatible_tags(a: &ScVal, b: &ScVal) -> Result<bool> {
+    if a.discriminant() != b.discriminant() {
+        if let Some(x) = scalar_type(a) {
+            check_integer_tag(&x, b)?;
+        }
+        return Ok(false);
     }
-    Ok(a == b)
+    match (a, b) {
+        (ScVal::Vec(Some(x)), ScVal::Vec(Some(y))) => {
+            if x.len() != y.len()
+                || matches!((x.first(), y.first()),
+                (Some(ScVal::Symbol(l)), Some(ScVal::Symbol(r))) if l != r)
+            {
+                return Ok(false);
+            }
+            for (l, r) in x.iter().zip(y.iter()) {
+                if !compatible_tags(l, r)? {
+                    return Ok(false);
+                }
+            }
+        }
+        (ScVal::Map(Some(x)), ScVal::Map(Some(y))) => {
+            if x.len() != y.len() {
+                return Ok(false);
+            }
+            for (l, r) in x.iter().zip(y.iter()) {
+                if !compatible_tags(&l.key, &r.key)?
+                    || l.key != r.key
+                    || !compatible_tags(&l.val, &r.val)?
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        _ => (),
+    }
+    Ok(true)
+}
+fn compare(a: &ScVal, b: &ScVal) -> Result<Ordering> {
+    compatible_tags(a, b)?;
+    Ok(a.cmp(b))
 }
 fn check_integer_tag(x: &Type, value: &ScVal) -> Result<()> {
     if x.is_integer()
@@ -1074,7 +1114,7 @@ impl<'a> Test<'a> {
                 #[cfg(feature = "meter-harness")]
                 let end = self.calls.len();
                 let expected = self.eval(right)?;
-                if !equal(&actual, &expected)? {
+                if !compare(&actual, &expected)?.is_eq() {
                     return self.failed(
                         ExpectationFailure::Assertion,
                         format!(

@@ -2242,6 +2242,43 @@ fn differential_replay_checks_the_reference_ledger_without_the_reference_wasm() 
 }
 
 #[test]
+fn nested_tag_differences_replay_as_exact_observations() {
+    for (body, field) in [
+        ("pub fn f() -> [u32] { return [7u32] }", "outcome"),
+        (
+            "pub fn f() { emit(topics: ['set'], data: [7u32]) }",
+            "events",
+        ),
+        ("pub fn f(who: Address) { auth who for (7u32) }", "auth"),
+        ("persistent n: u32 pub fn f() { write n = 7u32 }", "storage"),
+    ] {
+        let source = format!("contract Example {{ {body} }}");
+        let reference = source.replace("u32", "u64");
+        let project = Project::new("nested-tag-replay", &source);
+        let wasm = project.0.join("reference.wasm");
+        fs::write(&wasm, soro::compile(&reference).unwrap()).unwrap();
+        let report = project.check(&["--reference", "reference.wasm"], false);
+        assert!(
+            report["errors"][0]
+                .as_str()
+                .unwrap()
+                .contains(&format!("f at step 1: {field}")),
+            "{report}"
+        );
+        let test =
+            fs::read_to_string(project.0.join(report["counterexample"].as_str().unwrap())).unwrap();
+        assert!(test.contains("env::same_value"), "{test}");
+        fs::remove_file(wasm).unwrap();
+        assert!(
+            project
+                .replay(&source)
+                .contains("assertion failed: Bool(false)")
+        );
+        soro::run_tests(&format!("{reference}\n{test}")).unwrap();
+    }
+}
+
+#[test]
 fn incompatible_outcome_types_replay_with_exact_host_equality() {
     let source = "contract Example {
         pub fn unrelated() {}

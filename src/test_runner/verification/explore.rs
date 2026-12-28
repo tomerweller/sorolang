@@ -77,12 +77,12 @@ impl Sequence {
                 "    assert env::fails({init}) == {}\n",
                 values::literal(&reference.outcome)
             );
-            replay_effects(&mut text, reference, at(0))?;
+            replay_observations(&mut text, None, reference, at(0))?;
             return Ok(text + "}\n");
         }
         text += &format!("    assert {init} == unit\n");
         if let Some(reference) = expected.first() {
-            replay_effects(&mut text, reference, at(0))?;
+            replay_observations(&mut text, None, reference, at(0))?;
         }
         for (i, a) in self.steps.iter().enumerate() {
             text += if a.auth {
@@ -103,16 +103,7 @@ impl Sequence {
                 args
             );
             if let Some(reference) = expected.get(i + 1) {
-                let value = values::literal(&reference.outcome);
-                let difference = at(i + 1);
-                if difference
-                    .is_some_and(|d| equal(&d.candidate.outcome, &reference.outcome).is_err())
-                {
-                    text += &format!("    assert env::same_value({call}, {value})\n");
-                } else {
-                    text += &format!("    assert {call} == {value}\n");
-                }
-                replay_effects(&mut text, reference, difference)?;
+                replay_observations(&mut text, Some(&call), reference, at(i + 1))?;
             } else {
                 text += &format!("    _ = {call}\n")
             }
@@ -286,27 +277,45 @@ impl Sequence {
     }
 }
 
-fn replay_effects(
+fn replay_observations(
     text: &mut String,
+    call: Option<&str>,
     reference: &trace::Call,
     difference: Option<&Difference>,
 ) -> Result<()> {
+    let mut assertion = |expr: &str, field: &str| -> Result<()> {
+        let project = |c: &trace::Call| match field {
+            "outcome" => Ok(c.outcome.clone()),
+            "auth" => auths(&c.auth),
+            "events" => vector(c.events.clone()),
+            _ => c.observed(field),
+        };
+        let expected = project(reference)?;
+        let value = values::literal(&expected);
+        // A change of integer tags must fail the assertion, even inside
+        // an event, authorization tree or ledger entry.
+        if let Some(d) = difference
+            && d.field == field
+            && compatible_tags(&project(&d.candidate)?, &expected).is_err()
+        {
+            *text += &format!("    assert env::same_value({expr}, {value})\n");
+        } else {
+            *text += &format!("    assert {expr} == {value}\n");
+        }
+        Ok(())
+    };
+    if let Some(expr) = call {
+        assertion(expr, "outcome")?;
+    }
     // Keep the original mismatch ahead of any later differences. Only include
     // a ledger snapshot when that field is needed to reproduce the failure.
     if let Some(&Difference { field, .. }) = difference
         && !matches!(field, "outcome" | "auth" | "events")
     {
-        *text += &format!(
-            "    assert env::observed('{field}') == {}\n",
-            values::literal(&reference.observed(field)?)
-        );
+        assertion(&format!("env::observed('{field}')"), field)?;
     }
-    *text += &format!(
-        "    assert auths == {}\n    assert events == {}\n",
-        values::literal(&auths(&reference.auth)?),
-        values::literal(&vector(reference.events.clone())?)
-    );
-    Ok(())
+    assertion("auths", "auth")?;
+    assertion("events", "events")
 }
 
 pub(super) fn run(

@@ -177,17 +177,21 @@ pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
 // Test fixtures can mix integer tags. An exact tag anywhere in the collection
 // makes a lookup meaningful, regardless of the order of its entries.
 fn position<'a>(key: &ScVal, items: impl Iterator<Item = &'a ScVal>) -> Result<Option<usize>> {
-    let mut tag = None;
+    let mut compatible = false;
+    let mut mismatch = None;
     for (i, item) in items.enumerate() {
         if item == key {
             return Ok(Some(i));
         }
-        if tag.is_none() || item.discriminant() == key.discriminant() {
-            tag = scalar_type(item).filter(Type::is_integer);
+        if !compatible {
+            match compatible_tags(item, key) {
+                Ok(found) => compatible = found,
+                Err(error) => mismatch = Some(error),
+            }
         }
     }
-    if let Some(tag) = tag {
-        check_integer_tag(&tag, key)?;
+    if !compatible && let Some(error) = mismatch {
+        return Err(error);
     }
     Ok(None)
 }
@@ -223,12 +227,19 @@ impl Binding {
     // A declared key or element type applies even to an empty collection.
     fn check_member(&self, c: &crate::ir::Contract, value: &ScVal) -> Result<()> {
         if let Self::Wire(_, Type::Map(key, _) | Type::Vector(key)) = self {
-            let key = Self::wire_type(key);
-            let tag = match key.name().and_then(|n| c.schemas.get(n)) {
+            if matches_type(c, value, key) {
+                return Ok(());
+            }
+            let tag = Self::wire_type(key);
+            let tag = match tag.name().and_then(|n| c.schemas.get(n)) {
                 Some(syntax::Schema::Numeric(_)) => &Type::U32,
-                _ => key,
+                _ => tag,
             };
             check_integer_tag(tag, value)?;
+            return Err(format!(
+                "expected {key} for collection lookup, found {}",
+                format_scval(value)
+            ));
         }
         Ok(())
     }
@@ -530,16 +541,17 @@ impl Test<'_> {
         }
         let b = b.value()?;
         match op {
-            BinaryOp::Eq => Ok(Bool(equal(&a, &b)?)),
-            BinaryOp::Ne => Ok(Bool(!equal(&a, &b)?)),
+            BinaryOp::Eq => Ok(Bool(compare(&a, &b)?.is_eq())),
+            BinaryOp::Ne => Ok(Bool(!compare(&a, &b)?.is_eq())),
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
                 if a.discriminant() == b.discriminant() =>
             {
+                let order = compare(&a, &b)?;
                 Ok(Bool(match op {
-                    BinaryOp::Gt => a > b,
-                    BinaryOp::Lt => a < b,
-                    BinaryOp::Ge => a >= b,
-                    _ => a <= b,
+                    BinaryOp::Gt => order.is_gt(),
+                    BinaryOp::Lt => order.is_lt(),
+                    BinaryOp::Ge => order.is_ge(),
+                    _ => order.is_le(),
                 }))
             }
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Rem => {
