@@ -311,13 +311,13 @@ impl Frame<'_> {
     fn test(&self, id: &ClaimId, derived: bool) -> Result<Option<bool>> {
         let call = self.call;
         if let Some(term) = id.unquantified() {
-            // Inference establishes preservation from a valid pre-state. A
-            // fixture or an older implementation may have seeded other values.
+            // Inference only establishes preservation from a pre-state where
+            // the predicate holds. An upgrade can even change a key's type.
             let prior = Frame {
                 state: &call.before,
                 ..*self
             };
-            if derived && !prior.boolean(term)? {
+            if derived && !matches!(prior.boolean(term), Ok(true)) {
                 return Ok(None);
             }
             return self.boolean(term).map(Some);
@@ -548,6 +548,13 @@ impl Frame<'_> {
                     keys,
                 )? {
                     value if matches!(t, Term::Present { .. }) => Bool(value.is_some()),
+                    Some(v) if !matches_type(self.c, v, &s.ty) => {
+                        return Err(format!(
+                            "expected {} in {name}, found {}",
+                            s.ty,
+                            format_scval(v)
+                        ));
+                    }
                     Some(v) => Value::from(v)?,
                     None => match t {
                         Term::Read {

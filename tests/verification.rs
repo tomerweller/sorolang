@@ -364,6 +364,58 @@ fn inferred_invariants_require_a_valid_starting_state() {
 }
 
 #[test]
+fn migrated_storage_must_have_the_declared_type_to_witness_preservation() {
+    let src = "contract Example {
+        persistent total: i32 key 'total'
+        pub fn bump() { write total = (read total ?? 0) + 1 }
+        pub fn ping() -> bool { return true }
+    }";
+    let p = Project::new("migrated-type", src);
+    fs::write(
+        p.0.join("main.test.soro"),
+        r#"test "migrated" {
+            deploy(self, "old.soro")
+            migrate(wasm_hash("main.soro"))
+            assert ping()
+        }"#,
+    )
+    .unwrap();
+    for (ty, value, observations) in [("i32", "5", 4), ("u32", "5", 3), ("Symbol", "'old'", 3)] {
+        fs::write(
+            p.0.join("old.soro"),
+            format!(
+                "contract Old {{
+                persistent total: {ty} key 'total'
+                init() {{ write total = {value} }}
+                pub fn migrate(hash: Bytes32) {{ upgrade hash }}
+            }}"
+            ),
+        )
+        .unwrap();
+        let report = p.check(&["--cases", "1"], true);
+        let invariant = report["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["scope"] == "invariant")
+            .unwrap();
+        // Exploration covers deployment, bump and ping. The migrated ping
+        // supplies another observation only when the old value was an i32.
+        assert_eq!(report["coverage"]["ping"]["success"], 2);
+        assert_eq!(invariant["observations"], observations, "{ty}");
+    }
+    let main = p.0.join("main.soro");
+    let explicit = src.replacen(
+        "pub fn",
+        "spec { invariant read total ?? 0 >= 0 } pub fn",
+        1,
+    );
+    fs::write(&main, explicit).unwrap();
+    let err = soro::run_test_file(&main).unwrap_err();
+    assert!(err.contains("expected i32 in total"), "{err}");
+}
+
+#[test]
 fn a_getter_cannot_supply_evidence_for_a_host_counter() {
     let p = Project::new(
         "counter-getter",
