@@ -447,6 +447,7 @@ fn unpack_caches_fresh_and_reused_projections_in_their_own_scope() {
 fn unpack_survives_every_continuing_arm_of_a_branch() {
     let src = r#"contract Join {
         errors { Bad = 1 }
+        persistent rows[id: u32]: u32 key ['Row', id]
         struct Row { n: u32, note: u32? }
         struct Wrapper { row: Row }
         pub fn both(x: Row, take: bool) -> u32 {
@@ -481,6 +482,14 @@ fn unpack_survives_every_continuing_arm_of_a_branch() {
             if true { unpack(x) }
             return x.note ?? 14
         }
+        pub fn renew(x: Row, take: bool, id: u32) -> u32 {
+            if take { unpack(x) } else {
+                write rows[id] = 100
+                let ttl = read rows[id] else trap
+                extend rows[id] to ttl threshold fail Bad
+            }
+            return x.note ?? 15
+        }
     }
     test "control flow" {
         let x = ['n': 1]
@@ -501,6 +510,8 @@ fn unpack_survives_every_continuing_arm_of_a_branch() {
         assert failed(x, false) == 13
         assert failed(x, true) fails 1
         assert constant(x) == 14
+        assert renew(x, true, 1) == 15
+        assert renew(x, false, 1) fails 1
     }"#;
     assert_eq!(soro::run_tests(src).unwrap(), 1);
 }

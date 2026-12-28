@@ -551,6 +551,9 @@ impl Lower<'_> {
         use crate::ir::Kind;
         use StmtKind::*;
         let mut continues = true;
+        // A read can leave its key for the immediately following renewal.
+        // Still lower both statements so a failing TTL ends the branch.
+        let mut renewal_key = None;
         let mut body = body.iter().peekable();
         while let Some(s) = body.next() {
             if s.expressions().any(|e| matches!(e.kind, Kind::Fail(_))) {
@@ -612,9 +615,12 @@ impl Lower<'_> {
                     self.host("del_contract_data");
                     self.push(I::Drop);
                 }
-                Extend { target, keys, ttl } => {
-                    self.extend(target.as_ref().map(|t| t.slot.as_ref()), keys, ttl, None)?
-                }
+                Extend { target, keys, ttl } => self.extend(
+                    target.as_ref().map(|t| t.slot.as_ref()),
+                    keys,
+                    ttl,
+                    renewal_key.take(),
+                )?,
                 Auth { principal, scope } => {
                     self.expr(principal)?;
                     if let Some(args) = scope {
@@ -638,27 +644,21 @@ impl Lower<'_> {
                     self.push(I::Drop);
                 }
                 Let { value, .. } => {
-                    let renewal = match body.peek().map(|next| &next.kind) {
-                        Some(Extend {
-                            target: Some(slot),
-                            keys,
-                            ttl,
-                        }) if self.extends_read(value, slot, keys) => {
-                            Some((slot, keys, ttl, self.read_data(value, true)?))
-                        }
-                        _ => {
-                            self.expr(value)?;
-                            None
-                        }
-                    };
+                    if let Some(Extend {
+                        target: Some(slot),
+                        keys,
+                        ..
+                    }) = body.peek().map(|next| &next.kind)
+                        && self.extends_read(value, slot, keys)
+                    {
+                        renewal_key = Some(self.read_data(value, true)?);
+                    } else {
+                        self.expr(value)?;
+                    }
                     let i = self.slot();
                     self.locals.insert(LocalId(self.locals.len()), i);
                     self.push(I::LocalSet(i));
                     self.cache_read(value, i);
-                    if let Some((slot, keys, ttl, key)) = renewal {
-                        self.extend(Some(&slot.slot), keys, ttl, Some(key))?;
-                        body.next();
-                    }
                 }
                 Return(value) => {
                     self.expr(value)?;
