@@ -406,8 +406,8 @@ class TokenMutations(unittest.TestCase):
                          stderr)
         self.assertEqual(
             lines[-1],
-            "Arithmetic failures include definedness checks: check each intermediate magnitude "
-            "against 2^128 - 1, even in premises and disjunctions. Replay with a host test for "
+            "Arithmetic failures include definedness checks: check each evaluated intermediate magnitude "
+            "against 2^128 - 1, including in rule premises. Replay with a host test for "
             "unbounded specification arithmetic.",
             stderr,
         )
