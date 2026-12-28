@@ -1,16 +1,22 @@
-// Certora: 7/7 formal claims proven; 0 unresolved; 3 methods without proven postconditions.
+// Certora: 17/17 formal claims proven; 0 unresolved; 3 methods without proven postconditions.
 guarantees MintLock {
-    // Soroban 30; Certora 8.22.0-soro.1; bitvectors; i128 inputs and snapshots in [-2^48, 2^48]
+    // Soroban 30; Certora 8.22.0-soro.3; bitvectors; full i128 inputs and snapshots
     standard Core_v1
 
     init(admin: Address) {
         ensures owner == admin
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 
     admin() -> Address {
         ensures old(present(owner))
         ensures result == old(owner)
         ensures unchanged(owner)
+        ensures auth_count() == 0
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 
     mint(contract: Address, minter: Address, to: Address, amount: i128) -> Unit {
@@ -23,8 +29,12 @@ guarantees MintLock {
 
     set_admin(new_admin: Address) {
         ensures old(present(owner))
+        ensures authorized(old(owner)) for invocation
         ensures authorized(old(owner))
         ensures owner == new_admin
+        ensures auth_count() == 1
+        ensures event_count() == 0
+        ensures external_calls() == 0
     }
 
     set_minter(contract: Address, minter: Address, config: MinterConfig) {
@@ -35,19 +45,9 @@ requirements { // Evidence collected separately from proofs.
     runtime *: on_failure rollback // Core_v1
     runtime __constructor: ensures unchanged(quotas) // inferred
     runtime __constructor: ensures unchanged(usage) // inferred
-    runtime __constructor: ensures auth_count() == 0 // inferred
-    runtime __constructor: ensures event_count() == 0 // inferred
-    runtime __constructor: ensures external_calls() == 0 // inferred
     runtime admin: ensures unchanged(quotas) // inferred
     runtime admin: ensures unchanged(usage) // inferred
-    runtime admin: ensures auth_count() == 0 // inferred
-    runtime admin: ensures event_count() == 0 // inferred
-    runtime admin: ensures external_calls() == 0 // inferred
-    runtime set_admin: ensures authorized(old(owner)) for invocation // inferred
     runtime set_admin: ensures unchanged(quotas) // inferred
     runtime set_admin: ensures unchanged(usage) // inferred
-    runtime set_admin: ensures auth_count() == 1 // inferred
-    runtime set_admin: ensures event_count() == 0 // inferred
-    runtime set_admin: ensures external_calls() == 0 // inferred
 }
-// obligations: sha256:29cbc6f66b41cd2597f2468be56ae24f9df8f02220e4274098641feeecf05f13
+// obligations: sha256:566be4be3a52373e49a3a3894cb612e40112670d3c628b1d79c1789a43bdd83d

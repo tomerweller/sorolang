@@ -13,6 +13,15 @@ test "atomic_swap::test::test_atomic_swap" {
     assert invoke_at(token_2, 'mint', address(2), 5000i128) == unit
     assert events == [[token_2, ['mint', address(2), "aaa:GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAL7NV"], 5000i128]]
     assert init() == unit
+    // The first leg can settle, but the second seller is one unit short.
+    // Check both assets, including the settlement contract's balances.
+    _ = fails(swap(address(1), address(2), token_1, token_2, 1000i128, 4500i128, 5001i128, 950i128))
+    assert invoke_at(token_1, 'balance', address(1)) == 1000i128
+    assert invoke_at(token_1, 'balance', address(2)) == 0i128
+    assert invoke_at(token_1, 'balance', self) == 0i128
+    assert invoke_at(token_2, 'balance', address(1)) == 0i128
+    assert invoke_at(token_2, 'balance', address(2)) == 5000i128
+    assert invoke_at(token_2, 'balance', self) == 0i128
     assert swap(address(1), address(2), token_1, token_2, 1000i128, 4500i128, 5000i128, 950i128) == unit
     let a = [token_1, 'transfer', [address(1), self, 1000i128], []]
     let b = [token_2, 'transfer', [address(2), self, 5000i128], []]

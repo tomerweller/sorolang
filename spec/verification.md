@@ -1,18 +1,18 @@
 # Formal verification with Certora Prover
 
-Soro verifies compiled Soroban WebAssembly directly using Certora Prover 8.22.0-soro.1
+Soro verifies compiled Soroban WebAssembly directly using Certora Prover 8.22.0-soro.3
 (Sunbeam Soroban backend, `-smt_useBV`). Ordinary `soro build`, `soro test` and
 `soro verify --quick` runs require no proof tools.
 
 ## Quick workflow
 
 From the repository root, with Java 21, `z3`, `cvc5` on `PATH` and
-`SORO_CERTORA_JAR` pointing to `certora-prover-8.22.0-soro.1.jar`:
+`SORO_CERTORA_JAR` pointing to `certora-prover-8.22.0-soro.3.jar`:
 
 ```sh
 cargo build --locked
 export PATH="$PWD/target/debug:$PATH"
-export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.1.jar"
+export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.3.jar"
 soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 soro verify examples/tallies/tallies.soro --lock
@@ -38,8 +38,8 @@ substitute for a prover reachability check.
    - The `Fungible` profile for contracts that export the `SEP41` group,
      declare a constructor and expose a compatible transfer and supply getter.
    - Bounded straight-line symbolic inference (storage updates, monotonicity,
-     framing `unchanged`/`unchanged_except`, arithmetic bounds, single-principal
-     authorization and inferred nonnegativity invariants).
+     framing `unchanged`/`unchanged_except`, arithmetic bounds, ordered
+     authorization requests, event counts and inferred nonnegativity invariants).
    - Canonical `.spec.lock` rendering with a semantic SHA-256 obligations digest.
 2. **[WASM rule compilation](../crates/soro-compiler/src/certora/compile/)** checks
    [model coverage](../crates/soro-compiler/src/certora/support.rs) and appends
@@ -48,12 +48,10 @@ substitute for a prover reachability check.
    decoded sections and original instructions agree after relocation:
    - `__certora_policy_<idx>_<fn>`: assumes the policy predicate fails, invokes
      the guarded function and asserts `0` (proving the call traps or returns an error).
-     For a policy that names an error (`else EnforcedPause`), this proves only
-     non-return. The identity of the error is a separate claim that Certora
-     never proves, because it models `fail_with_error` as an untyped trap. Locks
-     record error identities under `requirements`, reports
-     list the two claims as separate rows, and only the non-return row counts
-     as proven. Error identity rests on static policy lowering and host tests.
+     For the first guard with a named error the rule sets `expect_error`
+     before the call. A different code, ordinary trap or normal return fails
+     the rule. Earlier guards can supersede a later guard, so later rules
+     prove non-return and keep the named error under runtime requirements.
      `else trap` and quoted diagnostic messages have only a non-return claim.
    - `__certora_method_<fn>`: constrains input encodings (object tags alone
      do not guarantee live handles or fixed-length byte contents), snapshots
@@ -71,14 +69,31 @@ substitute for a prover reachability check.
      from the invariant's witnesses.
      Missing entries or an unproved domain-closure condition limit coverage.
 3. **[Prover execution](../crates/soro-compiler/src/certora/runner.rs) and
-   [lock comparison](../src/test_runner/verification.rs).** The runner applies
-   the [bounded `i128` domain](../docs/src/content/docs/verification/host.md#domain-bounds-and-unmodeled-host-functions)
-   to the entire bundle. By default this makes every otherwise checked safety
-   claim partial. `--bounded-i128` accepts that assumption. The runner
-   runs `java -Dcvt.soroban.wholeQuery=true -jar certora-prover-8.22.0-soro.1.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
-   in an isolated temporary directory, rejects duplicate `rules` fields and
+   [lock comparison](../src/test_runner/verification.rs).** Full-width `i128` is the default.
+   `--bounded-i128` selects the smaller input and snapshot domain recorded
+   in the lock. Only that mode can use the immediate-only sum optimization.
+   The runner launches `java -Dcvt.soroban.wholeQuery=true -jar certora-prover-8.22.0-soro.3.jar <bundle.wasm> -smt_useBV -multiAssertCheck -loopIter 4 -t 45 -rule <rules>`
+   in an isolated temporary directory. For bundles with full-width `i128` and invariant rules,
+   the CLI enables `-Dcvt.soroban.scalarDefs=true` and replaces `-t 45`
+   with `-t 150 -lowTimeout 150 -smt_BVSolvers z3:def -smt_overrideSolvers true`.
+   One Z3 configuration avoids repeated sequential retries. The fork
+   exposes single-definition scalar equations for substitution.
+   For full-width scenarios with two or more `i128` let bindings, an
+   `i128` input, snapshot and final read, Soro partitions the assertion
+   by the small-tag test on each of those three values. All eight branches
+   check the same result, including presence, tag and arithmetic checks.
+   The complement includes invalid tags; no assumption discards them.
+   Both transfer rules passed in isolation with the longest subquery taking
+   42 seconds, while the unsplit delegated query timed out at 230 seconds.
+   Exchange
+   contracts without invariants keep the shorter schedule so that variable
+   division can split early.
+   The runner rejects duplicate `rules` fields and
    repeated rule names in `Reports/output.json`, and checks
    that every safety rule and native `satisfy` witness returns `SUCCESS`.
+   The two token jobs also try a small-ledger search. Only a satisfying
+   assignment from that search counts; proving safety always requires the
+   unrestricted query.
    Method, policy and invariant reachability witnesses use a deliberate
    `assert(0)` and must return `FAIL`. Only after all rules pass does `soro verify` compare the regenerated
    guarantees against an adjacent `.spec.lock` file.
@@ -91,7 +106,7 @@ of a runtime counter without sharing its observations or proof status.
 
 The prover unrolls loops four times to cover the four 32-bit digits of
 checked `i128` arithmetic. It still checks that no further iteration is
-needed. The prover has a 45-second limit per solver query and a separate one-hour
+needed. The prover defaults to 45 seconds per query and a separate one-hour
 wall-clock limit per invocation. Set `SORO_CERTORA_WALL_SECS` to a positive
 number of seconds to change the latter. A timeout leaves the lock unchecked.
 Set `SORO_KEEP_CERTORA=1` to retain each run's WASM, log and any generated
@@ -121,14 +136,14 @@ the other two:
   `-LIMIT` equals `-5`. As a `u32` argument or storage key, `-LIMIT` is out
   of range.
   `authorized(owner)` requires a stored address at return and checks its
-  permission. Deleting `owner` makes this predicate false, even when the
+  request. Deleting `owner` makes this predicate false, even when the
   previous owner authorized the call. Use `authorized(old(owner))` to check
   that previous owner. `authorized(old(current.seller))` checks an `Address` field
   of an unindexed instance or persistent record. The rule snapshots the
   named field before calling the entry point, assuming typed storage when
   present. `authorized(current.seller)` instead uses the field at return.
-  Absence makes the predicate false. This checks permission only,
-  not the invocation arguments, order or number of requests.
+  Absence makes the predicate false. `authorized` checks for a successful
+  request. Separate inferred conditions check scope, order and count.
   Storage indices use the field's declared Soroban tag. Direct parameters,
   results, storage reads and explicitly suffixed integers must match the
   index type. Unsuffixed literals must fit it. Certora rejects computed
@@ -185,7 +200,7 @@ rule overflow(x: u32) {
   meeting the condition, plus a check that evaluation is defined. `rejects`
   requires the prefix to reach the last call and that call never to return;
   it cannot identify a specific error. A witness shows possibility in the
-  model, not a transaction replay. Permissions are not authorization traces.
+  model, not a transaction replay. The trace covers requests in the current rule.
 - Each goal produces `__certora_rule_NAME` and `__certora_witness_NAME`.
   Sunbeam forbids mixing assertions and satisfiability in one export. Both
   must succeed. Missing results, contradictory assumptions, unsupported ABI
@@ -236,7 +251,7 @@ Storage observers can forward `Bytes`, `Bytes32`, `String`, `Symbol` and
 tag, including both plain and multiplexed addresses for `MuxedAddress`.
 An object tag alone cannot establish the contents or length of the object.
 Computed integers must fit the destination type and the harness encoding
-(56-bit immediate for `u64`/`i64`, the documented small bound for `i128`).
+(56-bit immediate for `u64`/`i64`, full-width `i128` unless `--bounded-i128` is set).
 Range and evaluation failures are proof failures even for `rejects`, whose
 witness must reach the final call with defined arguments.
 
@@ -309,8 +324,9 @@ then commit `FILE.spec.lock` via `--lock` to lock reviewed behavior against drif
 Method and storage names alone impose no ownership, pause or upgrade policy.
 For example, the [pausable token](../examples/openzeppelin/fungible_pausable/fungible_pausable.soro)
 states both pause transitions in `spec`. The [upgrade example](../examples/soroban-examples/upgrade/old_contract.soro)
-requires permission from its previous owner. For a straight-line upgrade
-using a hash parameter, the host checks the resulting executable. Review
+requires an authorization request for its previous owner. For a straight-line
+upgrade using a hash parameter, the proof checks the requested hash and the
+host checks the resulting executable. Review
 the order of authorization and upgrade separately with `soro audit`.
 
 The digest includes storage names, key encodings, durability, index types and value
@@ -339,10 +355,10 @@ changed or you're upgrading from an older digest format.
 The `guarantees` block records formal claims and coverage gaps. The
 `requirements` block records runtime and static obligations separately. The
 digest binds both blocks. Only a run report records observed host evidence.
-Certora checks Boolean ordering (`false` before `true`). Inferred claims that
-repeat address ordering or an `i64` or `u64` comparison from the method body
-use host observations because of the `obj_cmp` model. Mathematical comparisons
-introduced by the specification or by growth inference remain formal goals.
+Certora checks Boolean ordering (`false` before `true`) and signed and unsigned
+64-bit comparisons across immediate and object encodings. Inferred address
+ordering uses host observations because the model allows either sign for
+unequal addresses.
 
 The host checks an inferred invariant without quantifiers on successful
 local calls whose starting state satisfies it. For example, if `setup` or an
@@ -402,10 +418,36 @@ and discarded product digits in every evaluated expression, including rule
 premises. For example, `p || true` checks arithmetic in `p`, and `true || p`
 skips it. An invariant still has to preserve the bounds on every storage slot
 it mentions, even when the current state short-circuits a read.
-Sums and differences of up to 128 known immediate `i128` values use signed
+In bounded mode, sums and differences of up to 128 known immediate `i128` values use signed
 `i64` arithmetic before sign extension. Each payload has magnitude at most
 `2^55`, so every intermediate has magnitude at most `2^62`. A conditional
 binding qualifies only if both branches are known immediates.
+
+## Swap settlement and rollback
+
+The ordinary Swap lock covers the caller's price checks, refund arithmetic
+and ordered authorization requests. Two additional controls exercise the
+contract boundary. They share a transfer sequence and run separately so
+each harness preserves the release instructions of its subject.
+
+* `swap_transfer_journal` reads the targets and arguments of all six calls
+  from compiled Swap. For each asset it checks collection of the offer,
+  payment of the minimum and return of the difference, including a zero
+  refund. The fork checks the method name, call kind and argument types.
+  The journal checks all six balances after success and after the second
+  seller comes up one unit short. A wrong-recipient mutant must fail.
+* `settlement::compiled_token_leg` exercises that three-call sequence on
+  compiled PausableToken with the token unpaused and the senders authorized.
+  It checks the final balances on return and the `InsufficientBalance`
+  error on a short collection. Separate witnesses check that the sequence
+  can finish and that the failure preconditions can hold.
+
+The controls use distinct parties, escrow and assets, positive `u32` offers
+and minimums encoded as `i128`, and initially empty buyer and escrow
+balances. They assume independent assets. The journal models atomicity;
+the [host test](../examples/swap/swap.test.soro) checks rollback with two
+real asset contracts. These rules cannot bind a deployed address to code
+or establish the behavior of arbitrary callbacks or custom token contracts.
 
 ## Retired handwritten Lean proofs vs. Certora replacements and gaps
 
@@ -416,11 +458,11 @@ what currently replaces it, and where formal proof coverage has an open gap:
 
 | Retired file & theorems | What replaces it today | Open formal gap (Certora 8.22.0) |
 | --- | --- | --- |
-| `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: per-method functional specs (`mint`, `transfer`, `transfer_from`, `burn`, `burn_from`, `approve`, `pause`, `unpause`, `balance`, `total_supply`, `paused`, constructor), pause policies, `total_supply() >= 0` (`prove_initial` + `prove_keep_*`) | Certora Prover directly verifies the unmodified compiled WASM for all 9 module pause policies (plus precondition satisfiability), method postconditions & reachability witnesses, and bounded steps for `total_supply() >= 0` (partial: the pre-state bound is not closed under minting). | Token event payload checks (`contract_event` no-op), live allowance storage checks (`map_put` digest omitted), named error code identity (`fail_with_error` untyped trap), and `i128` values outside `[-2^48, 2^48]` (`obj_cmp` unordered on `I128Object`) remain host-tested. |
-| `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: `Backed` / `Sound` (`deployment_sound`, `preserves_supply`: sum of all map balances equals `total_supply`) and `OzFungible.Linked.conforms` (linked cross-contract storage specification) | Separate successful-call rules check pointwise conservation: mint credits, burns debit and transfers move the same amount between distinct accounts. Self-transfers preserve every balance. An arbitrary `who` observes unchanged balances elsewhere, including a distinct spender. Includes delegated calls; direct transfers use plain `Address` recipients only. Supply deltas and transfer supply framing remain separate method checks. | Each rule bounds its own old i128 observations and inputs to ±2^48. These are symbolic one-step checks, not a deployment proof, map sum, allowance proof or linked conformance. Certora 8.22.0 lacks Soroban `get_address_from_muxed_address` and `get_id_from_muxed_address` models for tag 78. Stateful host fuzzing (`tests/correctness.rs` `token_model`) samples multi-step conservation. |
-| `examples/swap/swap.spec.lean`: `fair_exchange` | On successful return, each offer covers the opposite party's minimum, each difference is nonnegative, and minimum plus difference equals offer. `positive_refunds` witnesses a return with both minima and both differences positive in the model. | These are bounded input relations. Neither minimum is checked for nonnegativity by Swap. `require_auth_for_args` is unmodeled, as are the arguments and effects of all six token transfers. `tests/correctness.rs` (`signed_swaps`) exercises scoped credentials and replay on the host. |
-| `Swap.openzeppelin`, `network_exchange` | `tests/calls.rs` exercises two-token settlement on the host. | No linkage of either token to verified code, deployment binding, routing or universal balance deltas. |
-| `Swap.atomic` | `tests/calls.rs` checks rollback of both legs. | No failed-step state relation in the proof. |
+| `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: per-method functional specs (`mint`, `transfer`, `transfer_from`, `burn`, `burn_from`, `approve`, `pause`, `unpause`, `balance`, `total_supply`, `paused`, constructor), pause policies, `total_supply() >= 0` (`prove_initial` + `prove_keep_*`) | Rules check the nine pause policy error codes, method postconditions, events, reachability and `total_supply() >= 0` across full-width inputs and snapshots. | Allowance expiry and ledger-wide supply accounting need separate evidence. |
+| `examples/openzeppelin/fungible_pausable/fungible_pausable.spec.lean`: `Backed` / `Sound` (`deployment_sound`, `preserves_supply`: sum of all map balances equals `total_supply`) and `OzFungible.Linked.conforms` (linked cross-contract storage specification) | Separate successful-call rules check pointwise conservation: mint credits, burns debit and transfers move the same amount between distinct accounts. Self-transfers preserve every balance. An arbitrary `who` observes unchanged balances elsewhere, including a distinct spender. Includes delegated calls; direct transfers use plain `Address` recipients only. Supply deltas and transfer supply framing remain separate method checks. | The one-step checks leave deployment, map sums, allowance expiry and linked conformance open. Muxed-address projections are symbolic. Stateful host fuzzing (`tests/correctness.rs` `token_model`) samples multi-step conservation. |
+| `examples/swap/swap.spec.lean`: `fair_exchange` | Price bounds, refunds and both scoped authorizations. `swap_transfer_journal` separately checks six transfers and rollback with positive u32 amounts and distinct parties and assets. | Arbitrary callees, callbacks and general transaction rollback require host tests. |
+| `Swap.openzeppelin`, `network_exchange` | The caller trace and compiled token leg share the transfer sequence above. | Deployment binding, arbitrary routing and general balance deltas remain open. |
+| `Swap.atomic` | The journal checks rollback after a short second collection. The asset-contract test checks the host's behavior. | Transaction atomicity is an assumption of the journal. |
 | `Swap.preserves_ready`, `repeat_ready` | No corresponding proof. | Neither deployment stability nor preservation of transfer laws across one or repeated swaps is modeled. |
 | `single_offer.spec.lean`: `withdraw` | Successful withdrawal requires permission for the pre-state `current.seller`. The [SingleOffer lock](../examples/soroban-examples/single_offer/single_offer.spec.lock) also checks that permission on price updates, seller permission on creation, buyer permission on trade and positive input prices on creation and update. | `withdraw` has no local sign check. The retired nonnegative amount and balance delta relied on a token law. Certora does not model `Token.transfer`; `single_offer.test.soro` checks one invocation and both resulting balances on the host. |
 | `correctness/Primitives.lean`: `roundtrip`, `canonical`, `checkedAdd`, `checkedSub`, `immediate` | Replaced directly by 5 Certora bitvector (`-smt_useBV`) rules in `tests/certora.rs` (`certora_proves_soroban_tag_primitives`). | Mathematical-integer `halves` (`(x / 2^64) * 2^64 + x % 2^64 = x`) is an algebraic identity rather than a WASM instruction check; `i128` limb reconstruction is differentially tested across 1,000,000 ABI calls (`tests/correctness.rs` `primitives`). |

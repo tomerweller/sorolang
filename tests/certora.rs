@@ -6,6 +6,8 @@ use std::path::Path;
 use std::process::Command;
 #[path = "certora/arithmetic.rs"]
 mod arithmetic;
+#[path = "certora/settlement.rs"]
+mod settlement;
 use wasm_encoder::{
     CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
     Instruction as I, Module, TypeSection, ValType,
@@ -211,17 +213,9 @@ fn audit_unsupported_paths_and_storage_identity() {
     }
     spec { hit(x) { ensures !result } }
 }"#;
-    assert!(
-        soro::emit_certora(vector)
-            .unwrap_err()
-            .contains("vec_first_index_of")
-    );
+    assert!(soro::emit_certora(vector).is_ok());
     let membership = vector.replace("2u32 in [1u32,2u32]", "2 in [1u32,2u32]");
-    assert!(
-        soro::emit_certora(&membership)
-            .unwrap_err()
-            .contains("vec_first_index_of")
-    );
+    assert!(soro::emit_certora(&membership).is_ok());
     let late = r#"contract Late {
     instance owner: Address key ['Admin']
     init(admin: Address) { write owner = admin }
@@ -259,7 +253,32 @@ fn audit_unsupported_paths_and_storage_identity() {
 #[ignore = "requires Certora Prover"]
 fn audit_domain_counterexamples() {
     let opts = ProveOptions::default();
+    let vector = r#"contract Search {
+        pub fn hit(x: bool) -> bool {
+            if x { return 2u32 in [1u32,2u32] }
+            return false
+        }
+        spec { hit(x) { ensures result == x } }
+    }"#;
+    prove_bundle(&soro::emit_certora(vector).unwrap(), &opts).unwrap();
+    for src in [
+        vector.replace("result == x", "!result"),
+        vector.replace("[1u32,2u32]", "[1u32,1u32,1u32,1u32,2u32]"),
+    ] {
+        let error = prove_bundle(&soro::emit_certora(&src).unwrap(), &opts).unwrap_err();
+        assert!(
+            error.contains("__certora_method_hit") && error.contains("got FAIL"),
+            "{error}"
+        );
+    }
     for (src, rule) in [
+        (
+            r#"contract Large {
+    pub fn id(x: i128) -> i128 { return x }
+    spec { id(x) { ensures result < 170141183460469231731687303715884105727 } }
+}"#,
+            "__certora_method_id",
+        ),
         (
             r#"contract Step {
     instance n: i128 key 'N'
@@ -296,6 +315,16 @@ fn audit_domain_counterexamples() {
         );
     }
     for src in [
+        r#"contract Large {
+    pub fn id(x: i128) -> i128 { return x }
+    spec {
+        id(x) { ensures result == x }
+        rule wide() {
+            call id(170141183460469231731687303715884105726 + 1)
+            assert result == 170141183460469231731687303715884105727
+        }
+    }
+}"#,
         r#"contract Neg {
     pub fn same(x: i32) -> i32 { return x }
     spec { same(x) { ensures result + (-x) == 0 } }
@@ -305,6 +334,70 @@ fn audit_domain_counterexamples() {
     ] {
         prove_bundle(&soro::emit_certora(src).unwrap(), &opts).unwrap();
     }
+}
+
+#[test]
+fn transfer_balance_partitions_check_the_same_predicate_in_every_leaf() {
+    use wasmparser::{Operator, Parser, Payload, TypeRef};
+    let bundle = bundle_for("examples/openzeppelin/fungible_pausable/fungible_pausable.soro");
+    let mut index = 0;
+    let mut assertion = None;
+    let mut exports = Vec::new();
+    let mut checked = 0;
+    for payload in Parser::new(0).parse_all(bundle.wasm()) {
+        match payload.unwrap() {
+            Payload::ImportSection(section) => {
+                for import in section.into_imports() {
+                    let import = import.unwrap();
+                    if matches!(import.ty, TypeRef::Func(_)) {
+                        if import.name == "CERTORA_assert_c" {
+                            assertion = Some(index);
+                        }
+                        index += 1;
+                    }
+                }
+            }
+            Payload::ExportSection(section) => {
+                for export in section {
+                    let export = export.unwrap();
+                    if matches!(
+                        export.name,
+                        "__certora_rule_plain_transfer_balance"
+                            | "__certora_rule_delegated_transfer_balance"
+                    ) {
+                        exports.push(export.index);
+                    }
+                }
+            }
+            Payload::CodeSectionEntry(body) => {
+                if exports.contains(&index) {
+                    let ops = body
+                        .get_operators_reader()
+                        .unwrap()
+                        .into_iter()
+                        .collect::<Result<Vec<_>, _>>()
+                        .unwrap();
+                    let leaves = ops
+                        .windows(2)
+                        .filter_map(|pair| match pair {
+                            [
+                                Operator::LocalGet { local_index },
+                                Operator::Call { function_index },
+                            ] if Some(*function_index) == assertion => Some(*local_index),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>();
+                    // Two let-definedness checks precede the eight leaves.
+                    assert_eq!(leaves.len(), 10);
+                    assert!(leaves[2..].iter().all(|&local| local == leaves[2]));
+                    checked += 1;
+                }
+                index += 1;
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(checked, 2);
 }
 
 #[test]
@@ -441,7 +534,10 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
 
 #[test]
 fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
-    let zero_bundle = soro::emit_certora("contract Empty { pub fn noop() {} }").unwrap();
+    let zero_bundle = soro::emit_certora(
+        "contract Empty { pub fn noop(x: bool) -> bool { if x { return true }; return false } }",
+    )
+    .unwrap();
     assert!(zero_bundle.rules().is_empty());
     let err = prove_bundle(
         &zero_bundle,
@@ -569,12 +665,15 @@ const WORD_COMPARISONS: &str = r#"contract Words {
 }"#;
 
 #[test]
-fn only_inferred_contract_comparisons_of_words_use_the_host() {
+fn inferred_word_comparisons_are_formal() {
     let bundle = soro::emit_certora(WORD_COMPARISONS).unwrap();
     for method in ["cap", "eq", "ordered", "bump"] {
-        assert!(bundle.requirements().iter().any(|r| r.id.method == method
-            && r.channel.label() == "runtime"
-            && r.reason.is_some_and(|s| s.contains("object comparisons"))));
+        assert!(
+            bundle
+                .rules()
+                .iter()
+                .any(|r| r.method == method && r.kind == RuleKind::Method)
+        );
     }
     let formal = |method: &str, text: &str| {
         bundle.rules().iter().any(|r| {
@@ -586,14 +685,15 @@ fn only_inferred_contract_comparisons_of_words_use_the_host() {
     assert!(formal("cap", "x >= 0"));
     assert!(formal("increment", ">= old("));
     assert!(formal("bump", "!(x > 0) ||"));
-    assert!(!formal("bump", "result == (x > 0)"));
+    assert!(formal("bump", "result == (x > 0)"));
 
     let only =
         soro::emit_certora("contract C { pub fn f(x: u64) { check x <= 10 else trap } }").unwrap();
-    let err = prove_bundle(&only, &ProveOptions::default()).unwrap_err();
     assert!(
-        err.contains("zero Certora safety rules") && err.contains("obj_cmp"),
-        "{err}"
+        only.rules()
+            .iter()
+            .flat_map(|r| &r.claims)
+            .any(|id| id.statement().contains("x <= 10"))
     );
 }
 
@@ -606,9 +706,10 @@ fn word_comparison_limits_preserve_independent_proofs_and_authored_goals() {
     for method in ["cap", "increment", "bump"] {
         assert!(report.checked_claims.iter().any(|c| c.method == method));
     }
-    let err = prove(&WORD_COMPARISONS.replace("ensures x >= 0", "ensures x <= 10")).unwrap_err();
+    prove(&WORD_COMPARISONS.replace("ensures x >= 0", "ensures x <= 10")).unwrap();
+    let err = prove(&WORD_COMPARISONS.replace("ensures x >= 0", "ensures x < 10")).unwrap_err();
     assert!(
-        err.contains("__certora_method_cap") && err.contains("obj_cmp"),
+        err.contains("__certora_method_cap") && err.contains("got FAIL"),
         "{err}"
     );
 }
@@ -737,14 +838,14 @@ fn getter_and_host_counter_keep_separate_proof_coverage() {
     };
     assert_ne!(getter.id, counter.id);
     assert_eq!(getter.origin, "explicit");
-    assert!(bundle.requirements().iter().any(|r| r.id == counter.id));
+    assert_eq!(counter.channel.label(), "formal");
     let method = bundle
         .rules()
         .iter()
         .find(|r| r.name == "__certora_method_ping")
         .unwrap();
     assert!(method.claims.contains(&getter.id));
-    assert!(!method.claims.contains(&counter.id));
+    assert!(method.claims.contains(&counter.id));
 }
 
 #[test]
@@ -787,7 +888,13 @@ fn repeated_predicates_have_one_obligation_and_keep_explicit_origin() {
             .iter()
             .map(|id| id.statement())
             .collect::<Vec<_>>(),
-        ["ensures result == x", "ensures result >= 0"]
+        [
+            "ensures result == x",
+            "ensures result >= 0",
+            "ensures auth_count() == 0",
+            "ensures event_count() == 0",
+            "ensures external_calls() == 0"
+        ]
     );
 }
 
@@ -1256,15 +1363,16 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
         .iter()
         .filter(|s| s.id.statement() == NAMED_POLICY)
         .collect();
-    assert_eq!(runtime.len(), 1);
-    assert_eq!(runtime[0].channel.label(), "runtime");
+    assert!(runtime.is_empty());
     assert!(
         !bundle
             .skipped()
             .iter()
             .any(|s| s.id.statement() == NAMED_POLICY)
     );
-    assert!(soro::certora::assumptions(&bundle).contains(NAMED_POLICY));
+    assert!(
+        soro::certora::assumptions(&bundle).contains("first guard checks the named contract error")
+    );
 
     // Credit exactly what a passing policy rule proves.
     let non_return = g.policies[0].id().non_return().unwrap();
@@ -1274,18 +1382,18 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
         .iter()
         .find(|r| r.kind == RuleKind::Policy)
         .unwrap();
-    assert_eq!(policy.claims.as_slice(), std::slice::from_ref(&non_return));
-    let checked = [non_return].into_iter().collect();
+    assert_eq!(policy.claims, [g.policies[0].id()]);
+    let checked = [g.policies[0].id()].into_iter().collect();
     let lock = g.render_lock_with_coverage(
         soro::certora::lock_metadata(),
         &checked,
         &Default::default(),
     );
     assert!(
-        lock.contains(&format!("runtime *: {NAMED_POLICY} // policy")),
+        lock.contains(NAMED_POLICY) && !lock.contains(&format!("runtime *: {NAMED_POLICY}")),
         "{lock}"
     );
-    assert!(lock.contains(NAMED_POLICY_NON_RETURN), "{lock}");
+    assert!(!lock.contains(NAMED_POLICY_NON_RETURN), "{lock}");
 
     assert!(lock.contains("// Soroban 30; Certora "), "{lock}");
     for changed in [
@@ -1302,17 +1410,14 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
             )
         );
     }
-    // The wrong-error mutant has the same prover-visible claim but a different lock.
+    // The wrong-error mutant changes the proof obligation and the lock.
     let mutant = Source::new(&wrong, &root);
     let mutant_lock = mutant.guarantees().unwrap().render_lock_with_coverage(
         soro::certora::lock_metadata(),
         &checked,
         &Default::default(),
     );
-    assert!(
-        mutant_lock.contains("else Other // policy"),
-        "{mutant_lock}"
-    );
+    assert!(mutant_lock.contains("else Other"), "{mutant_lock}");
     assert_ne!(lock, mutant_lock);
 
     // An `else trap` policy is a single non-return claim.
@@ -1339,11 +1444,11 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// Certora cannot distinguish a policy that fails with the wrong named error,
-/// so neither the original nor the mutant may count error identity as proven.
+/// Each first guard proves its declared code. Changing that declaration must
+/// invalidate the previous lock even when the new implementation proves it.
 #[test]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
-fn wrong_policy_error_mutation_is_never_credited_to_certora() {
+fn named_policy_errors_are_proved_and_locked() {
     let (root, good, wrong) = named_policy_sources("prover");
     let opts = ProveOptions::default();
     let mut locks = vec![];
@@ -1356,17 +1461,8 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
             report
                 .checked_claims
                 .iter()
-                .any(|id| id.statement() == NAMED_POLICY_NON_RETURN),
+                .any(|id| id.statement() == NAMED_POLICY.replace("Disabled", label)),
             "{label}: {:?}",
-            report.checked_claims
-        );
-        assert!(
-            !report
-                .checked_claims
-                .iter()
-                .chain(&report.partial_claims)
-                .any(|id| id.statement().contains(" else ")),
-            "{label}: error identity credited: {:?}",
             report.checked_claims
         );
         let lock = guarantees.render_lock_with_coverage(
@@ -1374,10 +1470,10 @@ fn wrong_policy_error_mutation_is_never_credited_to_certora() {
             &report.checked_claims,
             &report.partial_claims,
         );
-        assert!(lock.contains(&format!("else {label} // policy")), "{lock}");
+        assert!(lock.contains(&format!("else {label}")), "{lock}");
         locks.push(lock);
     }
-    // The mutation is caught by the lock (and host tests), not by the prover.
+    // Each source declares its own code. The baseline distinguishes them.
     assert_ne!(locks[0], locks[1]);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -1500,6 +1596,220 @@ fn exchange_specs_preserve_release_bytes() {
         assert_eq!(
             soro::compile(src).unwrap(),
             soro::compile(&format!("{body}}}")).unwrap()
+        );
+    }
+}
+
+// Link the release call sequence to the fork's transfer journal. Amounts
+// are arbitrary positive u32s encoded as canonical i128 Vals. Funding the
+// second seller one unit short forces failure after the first leg settled.
+#[test]
+#[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
+fn swap_transfer_journal() {
+    use wasm_encoder::{
+        Function, Instruction as I,
+        ValType::{I32, I64},
+    };
+    let src = include_str!("../examples/swap/swap.soro");
+    let import = |name: &str, n| {
+        (
+            "env".into(),
+            format!("CERTORA_SOROBAN_{name}"),
+            vec![I64; n],
+            vec![I64],
+        )
+    };
+    let imports = [
+        ("env".into(), "CERTORA_assume_c".into(), vec![I32], vec![]),
+        ("env".into(), "CERTORA_assert_c".into(), vec![I32], vec![]),
+        import("digest_cmp", 2),
+        ("x".into(), "7".into(), vec![], vec![I64]),
+        import("token_fund", 3),
+        import("token_step", 0),
+        import("token_failed", 0),
+        import("token_balance", 2),
+        import("call_target", 1),
+        import("call_args", 1),
+        ("v".into(), "1".into(), vec![I64, I64], vec![I64]),
+    ];
+    let run = |source: &str, witness: bool| {
+        let wasm = Source::new(source, Path::new("examples/swap"))
+            .compile()
+            .unwrap();
+        let wasm = soro::certora::instrument_sunbeam(&wasm, &imports, |entries, ids| {
+            let [
+                assume,
+                assert,
+                cmp,
+                me,
+                fund,
+                step,
+                failed,
+                balance,
+                target,
+                args,
+                get,
+            ] = *<&[u32; 11]>::try_from(ids).unwrap();
+            [("settled", false), ("rolled_back", true)]
+                .into_iter()
+                .map(|(name, short)| {
+                    let mut f = Function::new([(5, I64)]);
+                    let mut emit = |ops: &[I]| {
+                        for op in ops {
+                            f.instruction(op);
+                        }
+                    };
+                    emit(&[I::Call(me), I::LocalSet(8)]);
+                    for i in 0..4 {
+                        emit(&[
+                            I::LocalGet(i),
+                            I::I64Const(255),
+                            I::I64And,
+                            I::I64Const(77),
+                            I::I64Eq,
+                            I::Call(assume),
+                        ]);
+                        for j in (0..i).chain([8]) {
+                            emit(&[
+                                I::LocalGet(i),
+                                I::LocalGet(j),
+                                I::Call(cmp),
+                                I::I64Eqz,
+                                I::I32Eqz,
+                                I::Call(assume),
+                            ]);
+                        }
+                    }
+                    for i in 4..8 {
+                        emit(&[
+                            I::LocalGet(i),
+                            I::I32Const(0),
+                            I::I32GtU,
+                            I::Call(assume),
+                            I::LocalGet(i),
+                            I::I64ExtendI32U,
+                            I::I64Const(8),
+                            I::I64Shl,
+                            I::I64Const(11),
+                            I::I64Or,
+                            I::LocalSet(i + 5),
+                        ]);
+                    }
+                    for (asset, seller, offer, due) in [(2, 0, 9, 12), (3, 1, 11, 10)] {
+                        emit(&[
+                            I::LocalGet(offer),
+                            I::LocalGet(due),
+                            I::I64GeU,
+                            I::Call(assume),
+                            I::LocalGet(asset),
+                            I::LocalGet(seller),
+                            I::LocalGet(offer),
+                        ]);
+                        if short && asset == 3 {
+                            emit(&[I::I64Const(256), I::I64Sub]);
+                        }
+                        emit(&[I::Call(fund), I::Drop]);
+                    }
+                    for i in [0, 1, 2, 3, 9, 10, 11, 12] {
+                        emit(&[I::LocalGet(i)]);
+                    }
+                    emit(&[I::Call(entries["swap"]), I::Drop]);
+                    // Check the exact sequence accepted by the compiled token
+                    // leg, including a zero refund. Totals alone admit reordered calls.
+                    for (asset, seller, buyer, offer, due) in [(2, 0, 1, 9, 12), (3, 1, 0, 11, 10)]
+                    {
+                        for (n, (from, to)) in [(seller, 8), (8, buyer), (8, seller)]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            let slot = I::I64Const((asset as i64 - 2) * 3 + n as i64);
+                            emit(&[
+                                slot.clone(),
+                                I::Call(target),
+                                I::LocalGet(asset),
+                                I::I64Eq,
+                                I::Call(assert),
+                            ]);
+                            for (k, arg) in [from, to, if n == 1 { due } else { offer }]
+                                .into_iter()
+                                .enumerate()
+                            {
+                                emit(&[
+                                    slot.clone(),
+                                    I::Call(args),
+                                    I::I64Const(((k as i64) << 32) | 4),
+                                    I::Call(get),
+                                    I::LocalGet(arg),
+                                ]);
+                                if n == 2 && k == 2 {
+                                    emit(&[
+                                        I::LocalGet(due),
+                                        I::I64Sub,
+                                        I::I64Const(11),
+                                        I::I64Add,
+                                    ]);
+                                }
+                                emit(&[I::I64Eq, I::Call(assert)]);
+                            }
+                            emit(&[I::Call(step), I::Drop]);
+                        }
+                    }
+                    emit(&[I::Call(failed), I::I64Const(short as i64), I::I64Eq]);
+                    if witness {
+                        emit(&[I::Call(assume), I::I32Const(0)]);
+                    }
+                    emit(&[I::Call(assert)]);
+                    for (asset, seller, offer, due) in [(2, 0, 9, 12), (3, 1, 11, 10)] {
+                        for account in [0, 1, 8] {
+                            emit(&[I::LocalGet(asset), I::LocalGet(account), I::Call(balance)]);
+                            if account == seller {
+                                emit(&[I::LocalGet(offer)]);
+                                if !short {
+                                    emit(&[
+                                        I::LocalGet(due),
+                                        I::I64Sub,
+                                        I::I64Const(11),
+                                        I::I64Add,
+                                    ]);
+                                } else if asset == 3 {
+                                    emit(&[I::I64Const(256), I::I64Sub]);
+                                }
+                            } else if account == 8 || short {
+                                emit(&[I::I64Const(11)]);
+                            } else {
+                                emit(&[I::LocalGet(due)]);
+                            }
+                            emit(&[I::I64Eq, I::Call(assert)]);
+                        }
+                    }
+                    emit(&[I::End]);
+                    (name.into(), vec![I64, I64, I64, I64, I32, I32, I32, I32], f)
+                })
+                .collect()
+        })
+        .unwrap();
+        prove_harness(&wasm, &["settled", "rolled_back"], &ProveOptions::default())
+    };
+    run(src, false).unwrap();
+    let reach = run(src, true).unwrap_err();
+    for rule in ["settled", "rolled_back"] {
+        assert!(
+            reach.contains(&format!(
+                "{rule} ({rule}) failed: expected SUCCESS, got FAIL"
+            )),
+            "{reach}"
+        );
+    }
+    let mutant = src.replace("settle(token_b, b, a,", "settle(token_b, b, b,");
+    let error = run(&mutant, false).unwrap_err();
+    // Even when rollback masks the balance difference, the request trace
+    // must expose the changed recipient in the attempted batch.
+    for rule in ["settled", "rolled_back"] {
+        assert!(
+            error.contains(&format!(
+                "{rule} ({rule}) failed: expected SUCCESS, got FAIL"
+            )),
+            "{error}"
         );
     }
 }
@@ -1769,7 +2079,7 @@ fn exchange_negative_controls() {
         (
             swap.replace(
                 "ensures amount_a - min_a_for_b >= 0",
-                "ensures authorized(a)",
+                "ensures authorized(token_a)",
             ),
             "swap",
         ),
@@ -2788,12 +3098,12 @@ fn deployment_rules_and_raw_sunbeam_harnesses() {
 fn unused_permission_is_not_an_auth_request() {
     let src = "contract NoAuth { pub fn f(a: Address) -> bool { return true } spec { f(a) { ensures !authorized(a) } } }";
     soro::compile(src).unwrap();
-    let error = soro::emit_certora(src).unwrap_err();
-    assert!(error.contains("permission"), "{error}");
+    let b = soro::emit_certora(src).unwrap();
+    assert!(b.rules().iter().any(|r| r.kind == RuleKind::Method));
 }
 
 #[test]
-fn principal_selection_cannot_depend_on_another_permission() {
+fn principal_selection_can_depend_on_another_request() {
     let permission = "authorized(if authorized(b) { a } else { b })";
     for claim in [
         format!("f(a, b) {{ ensures {permission} }}"),
@@ -2806,8 +3116,7 @@ fn principal_selection_cannot_depend_on_another_permission() {
             }}"
         );
         soro::compile(&source).unwrap();
-        let error = soro::emit_certora(&source).unwrap_err();
-        assert!(error.contains("standalone positive implication"), "{error}");
+        soro::emit_certora(&source).unwrap();
     }
 }
 
@@ -2835,7 +3144,9 @@ fn invariant_bounds_apply_even_while_a_field_is_hidden() {
             }}"
         );
         let check = |src: &str| {
-            let bundle = soro::emit_certora(src).unwrap();
+            let (bundle, _) = Source::new(src, Path::new("."))
+                .certora_domain(true)
+                .unwrap();
             prove_bundle(&bundle, &ProveOptions::default())
         };
         let disjunction = source
@@ -3088,7 +3399,7 @@ fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
         .unwrap();
     assert!(out.status.success(), "{out:?}");
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("1/1 formal claims proven"), "{stdout}");
+    assert!(stdout.contains("4/4 formal claims proven"), "{stdout}");
     let report: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(root.join("target/verification/Example/report.json")).unwrap(),
     )
@@ -3106,7 +3417,7 @@ fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
     assert_eq!(matching[0]["host"], "tested");
     assert_eq!(matching[0]["observations"].as_u64().unwrap(), successes);
     let checked_count = claims.iter().filter(|r| r["proof"] == "checked").count();
-    assert_eq!(checked_count, 1, "{claims:?}");
+    assert_eq!(checked_count, 4, "{claims:?}");
     let rollback = claims
         .iter()
         .find(|r| r["claim"] == "on_failure rollback")
@@ -3158,8 +3469,11 @@ fn certora_tracks_whether_i128_is_bounded() {
         }"#,
     )
     .unwrap();
-    assert!(i128.bounded_i128());
+    assert!(!i128.bounded_i128());
+    assert!(i128.full_width_i128());
+    assert!(i128.lock_metadata().assumptions.contains("full i128"));
     let u32 = soro::emit_certora("contract Wide { pub fn f(x: u32) -> u32 { return x } }").unwrap();
     assert!(!u32.bounded_i128());
+    assert!(!u32.full_width_i128());
     assert!(soro::verification::help().contains("--bounded-i128"));
 }

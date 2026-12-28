@@ -58,9 +58,8 @@ jobs:
       matrix:
         suite: [pausable, mutations, other, controls]
     runs-on: *runner
-    # Both full 72-rule bundles hit the 3600s process watchdog in run 49779929995.
     # Allow 15 minutes beyond the token JVM for setup and failure artifacts.
-    timeout-minutes: &proof-limit ${{ (matrix.suite == 'pausable' || matrix.suite == 'mutations') && 195 || 25 }}
+    timeout-minutes: &proof-limit ${{ (matrix.suite == 'pausable' || matrix.suite == 'mutations') && 40 || matrix.suite == 'controls' && 60 || 25 }}
     # Matrix outputs are combined by key, regardless of completion order.
     outputs:
       pausable: ${{ steps.check.outputs.pausable }}
@@ -87,17 +86,17 @@ jobs:
         id: certora-cache
         with:
           path: &tool-path certora-tools
-          key: certora-8.22.0-soro.1-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-${{ runner.environment }}-${{ runner.os }}
+          key: certora-8.22.0-soro.3-z3-4.13.4-cvc5-1.5.0-rustfilt-0.2.1-${{ runner.environment }}-${{ runner.os }}
       - if: steps.certora-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p certora-tools/bin
-          curl -fsSL https://github.com/tomerweller/CertoraProver/releases/download/8.22.0-soro.1/certora-prover-8.22.0-soro.1.jar -o certora-tools/certora-prover-8.22.0-soro.1.jar
+          curl -fsSL https://github.com/tomerweller/CertoraProver/releases/download/8.22.0-soro.3/certora-prover-8.22.0-soro.3.jar -o certora-tools/certora-prover-8.22.0-soro.3.jar
           curl -fsSL https://github.com/Z3Prover/z3/releases/download/z3-4.13.4/z3-4.13.4-x64-glibc-2.35.zip -o certora-tools/z3.zip
           curl -fsSL https://github.com/cvc5/cvc5/releases/download/cvc5-1.5.0/cvc5-Linux-x86_64-static.zip -o certora-tools/cvc5.zip
           cargo install --locked rustfilt@0.2.1 --root certora-tools
       - name: Validate prover and solver archives on every run
         run: |
-          echo '1cb37e94b3e04347b9bf3612a77b46b704c09366c99b3437c16d406355a47653  certora-tools/certora-prover-8.22.0-soro.1.jar' | sha256sum -c
+          echo '2e1b48a010798d99f11dce939fec36764588e08b7ba31dadadbc4ee8de71cfe1  certora-tools/certora-prover-8.22.0-soro.3.jar' | sha256sum -c
           echo '93f91f9c6f4a00a041c19fc7a74adc1f441c8244ce70d486e19abcd89c6a014b  certora-tools/z3.zip' | sha256sum -c
           unzip -qo -j certora-tools/z3.zip '*/bin/z3' -d certora-tools/bin
           echo '1627d6a1debbb64d1f7ae3659233d8e14e1ac53db22c1f4e5663da8972ddd6a6  certora-tools/cvc5.zip' | sha256sum -c
@@ -126,18 +125,25 @@ jobs:
         id: check
         run: |
           export PATH="$PWD/certora-tools/bin:$PATH"
-          export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.1.jar"
+          export SORO_CERTORA_JAR="$PWD/certora-tools/certora-prover-8.22.0-soro.3.jar"
           cargo build --locked
           if [[ '${{ matrix.suite }}' == pausable || '${{ matrix.suite }}' == mutations ]]; then
-            export JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3
-            export SORO_CERTORA_WALL_SECS=10800 SORO_KEEP_CERTORA=1
+            export JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=4
+            # TokenMutations enables the same search for its own subprocess.
+            if [[ '${{ matrix.suite }}' == pausable ]]; then
+              export JAVA_TOOL_OPTIONS="$JAVA_TOOL_OPTIONS -Dcvt.soroban.smallWitness=true"
+            fi
+            export SORO_CERTORA_WALL_SECS=1500 SORO_KEEP_CERTORA=1
             export TMPDIR="$PWD/target/token-${{ matrix.suite }}"
             mkdir -p "$TMPDIR"
             java -version
             z3 -version
             cvc5 --version
-            echo "Certora 8.22.0-soro.1 P30: -Dcvt.soroban.wholeQuery=true -smt_useBV -multiAssertCheck -loopIter 4 -t 45; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
+            echo "Certora 8.22.0-soro.3 P30: -Dcvt.soroban.wholeQuery=true -Dcvt.soroban.scalarDefs=true -smt_useBV -multiAssertCheck -loopIter 4 -t 150 -lowTimeout 150 -smt_BVSolvers z3:def -smt_overrideSolvers true; JVM wall ${SORO_CERTORA_WALL_SECS}s; $JAVA_TOOL_OPTIONS"
             sha256sum target/debug/soro tests/verify_ci.py
+          elif [[ '${{ matrix.suite }}' == controls ]]; then
+            # Limit concurrent JVMs during settlement proofs in a 9 GiB slot.
+            export RUST_TEST_THREADS=1 JAVA_TOOL_OPTIONS=-XX:ActiveProcessorCount=3
           fi
           if [[ '${{ matrix.suite }}' == mutations ]]; then
             python3 tests/verify_ci.py TokenMutations

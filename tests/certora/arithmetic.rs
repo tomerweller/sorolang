@@ -41,7 +41,7 @@ const EXACT: &str = r#"contract Exact {
             let debit: i128 = if pick { y } else { 0 }
             let credit: i128 = if pick { 0 } else { y }
             call refund(x, y)
-            assert x - debit + credit == result + credit * 2
+            assert x - debit == result + credit
         }
         rule mixed_sum(x: i128, pick: bool) {
             let wide = call high()
@@ -120,6 +120,17 @@ fn prove_integer_controls() {
     let prove =
         |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     prove(EXACT).unwrap();
+    // At y = i128::MIN the mathematical product is -2^128, one
+    // beyond the supported magnitude. Full-width inputs must expose it.
+    let overflow = EXACT.replace(
+        "x - debit == result + credit",
+        "x - debit + credit == result + credit * 2",
+    );
+    let err = prove(&overflow).unwrap_err();
+    assert!(
+        err.contains("__certora_rule_conditional_sum") && err.contains("got FAIL"),
+        "{err}"
+    );
     let err = prove(&false_claims()).unwrap_err();
     for method in ["unsigned", "signed", "high", "low"] {
         assert!(

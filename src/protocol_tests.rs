@@ -632,11 +632,7 @@ fn stored_record_fields_survive_scratch_reuse_and_optional_reads() {
     let names = imports(&compile(&search).unwrap());
     assert!(names.contains(&"vec_first_index_of"));
     assert!(!names.contains(&"map_get"));
-    assert!(
-        crate::emit_certora(&search)
-            .unwrap_err()
-            .contains("vec_first_index_of")
-    );
+    assert!(crate::emit_certora(&search).is_ok());
     let test = r#"
     test "stored projections" {
         let invalid = env::xdr("000000020000000100000006")

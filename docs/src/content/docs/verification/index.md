@@ -5,9 +5,9 @@ sidebar:
 description: Verify compiled Soro WebAssembly contracts with Certora Prover and lock reviewed guarantees.
 ---
 
-When `increment` succeeds, does it require permission for `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) records both properties under the host model. Two related requirements need host tests: authorization for the exact invocation and rejection when the root allowlist denies the user and no credentials are supplied.
+When `increment` succeeds, does it request authorization from `user` and update only that address’s tally? The [Tallies baseline](https://github.com/tomerweller/sorolang/blob/main/examples/tallies/tallies.spec.lock) records both properties under the host model. The proof checks the full invocation request. Host tests check rejection when the root allowlist denies the user and no credentials are supplied.
 
-Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, the Fungible profile and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0-soro.1 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
+Soro extracts guarantees from explicit [`spec` blocks](/language/syntax/#native-specifications), module `policy` guards, the Fungible profile and straight-line inference. It builds a verification copy of the release WASM with extra imports, rules and witnesses, checks the original instructions after function-index relocation, then runs Certora Prover 8.22.0-soro.3 (`-smt_useBV`). See [verification status](/verification/status/) for checked contracts and [host assumptions](/verification/host/) for model scope.
 
 ## 1. Choose the property
 
@@ -23,24 +23,24 @@ The companion test checks specific calls and inspects the recorded authorization
 
 ## 2. Prove the inferred guarantees
 
-Soro pins a [fork of Certora Prover](https://github.com/tomerweller/CertoraProver/tree/7c549f318ecf78325329bd39c2014f6413847a74)
+Soro pins a [fork of Certora Prover](https://github.com/tomerweller/CertoraProver/tree/8.22.0-soro.3)
 and checks the JAR's SHA-256 before starting Java. The fork gives Z3 more
 time to solve eligible queries before splitting them.
 
-From the repository root, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0-soro.1 JAR](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.1), then point `SORO_CERTORA_JAR` at it:
+From the repository root, install Java 21, `z3`, `cvc5`, `rustfilt` and the [Certora Prover 8.22.0-soro.3 JAR](https://github.com/tomerweller/CertoraProver/releases/tag/8.22.0-soro.3), then point `SORO_CERTORA_JAR` at it:
 
 ```sh
 cargo build --release --locked
-gh release download 8.22.0-soro.1 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.1.jar -D target
+gh release download 8.22.0-soro.3 -R tomerweller/CertoraProver -p certora-prover-8.22.0-soro.3.jar -D target
 export PATH="$PWD/target/release:$PATH"
-export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.1.jar"
+export SORO_CERTORA_JAR="$PWD/target/certora-prover-8.22.0-soro.3.jar"
 soro verify examples/tallies/tallies.soro
 soro verify examples/tallies/tallies.soro --infer
 ```
 
-If the bundle uses Certora's [bounded `i128` domain](/verification/host/#domain-bounds-and-unmodeled-host-functions), all otherwise checked safety claims remain `partial` until you accept the `[-2^48, 2^48]` bound with `--bounded-i128`. Even an unused record or a fresh symbolic binding can trigger this classification.
+Soro uses full-width `i128` inputs and snapshots by default. `--bounded-i128` selects the [smaller domain](/verification/host/#domain-bounds-and-unmodeled-host-functions) `[-2^48, 2^48]`. Locks record which domain was used.
 
-The second command prints the proof baseline. `guarantees Tallies` contains `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. The separate `requirements` block includes `ensures authorized(user) for invocation` and `on_failure rollback`. Permission for a principal does not establish the arguments of an authorization request. Replacing a lock checks no runtime behavior.
+The second command prints the proof baseline. `guarantees Tallies` contains `ensures authorized(user)` and `ensures unchanged_except(totals, user)`. The proof also checks `ensures authorized(user) for invocation`. The separate `requirements` block includes `on_failure rollback`. Replacing a lock checks no runtime behavior.
 
 The `obligations` checksum covers both blocks, the storage schema and the checked policy predicates, including helpers and callbacks. If only the checksum changes, review field layouts, casts and error codes too. For example, a predicate can still read `flags.a` after a record edit changes which value occupies that field.
 
@@ -121,10 +121,10 @@ To choose the next call from an earlier result, end the rule with `if … { … 
 
 ## A larger example: pausable tokens
 
-`PausableToken` composes `OzFungible` with pause and mint policies. Exporting the `SEP41` group with a constructor, a compatible transfer method and an observable `total_supply()` getter activates the Fungible profile. The contract states its pause and unpause transitions explicitly. To reproduce its checked-in lock, use the same `i128` bounds as CI:
+`PausableToken` composes `OzFungible` with pause and mint policies. Exporting the `SEP41` group with a constructor, a compatible transfer method and an observable `total_supply()` getter activates the Fungible profile. The contract states its pause and unpause transitions explicitly. To reproduce its checked-in lock, run:
 
 ```sh
-soro verify examples/openzeppelin/fungible_pausable/fungible_pausable.soro --bounded-i128
+soro verify examples/openzeppelin/fungible_pausable/fungible_pausable.soro
 ```
 
-This checks non-return for all nine pause policies, supported method specifications, and reachability on the compiled WASM. The identity of `EnforcedPause` remains unmodeled. `total_supply() >= 0` is partial: minting can move supply outside the range assumed for the next proof step. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.
+This checks the `EnforcedPause` error for all nine pause policies, supported method specifications, the supply invariant and reachability on the compiled WASM. Read the [host assumptions](/verification/host/) and [verification specification](https://github.com/tomerweller/sorolang/blob/main/spec/verification.md) alongside the implementation.

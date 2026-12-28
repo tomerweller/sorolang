@@ -73,11 +73,10 @@ Attempts are per property. The first {BOUNDARIES} sequences visit each supported
 --seed N selects the input stream (default 0). Mutation attempts are shared.
 Quick compares an existing .audit.lock. Default and deep also compare .spec.lock.
 --infer prints and --lock replaces the proof baseline; neither writes a run report.
---bounded-i128 accepts [-2^48, 2^48] for symbolic i128 inputs and storage reads.
-Without it, all safety claims in a bundle using that domain are partial, even
-when only an unused type or interface mentions i128.
+Proofs use full-width i128 by default. --bounded-i128 limits symbolic inputs
+and storage reads to [-2^48, 2^48]. The selected domain is recorded in locks.
 For proofs, install Java 21, z3, cvc5 and rustfilt. Set SORO_CERTORA_JAR to
-the Certora Prover 8.22.0-soro.1 JAR or put certora-prover-8.22.0-soro.1.jar in target/.
+the Certora Prover 8.22.0-soro.3 JAR or put certora-prover-8.22.0-soro.3.jar in target/.
 See soro --help model for symbolic coverage limits.
 
 Host verdicts: {}, {}, {}
@@ -512,10 +511,21 @@ fn validate_artifacts(p: &Program, o: &Options, hash: [u8; 32]) -> Result<Artifa
 }
 
 fn run_prover(bundle: &certora::Bundle, accept_bounded_i128: bool) -> Result<certora::ProveReport> {
+    // Long root queries help inductive token proofs, but delay the useful
+    // early splits on exchange rules that include variable division.
+    let inductive = bundle
+        .rules()
+        .iter()
+        .any(|rule| matches!(rule.kind, certora::RuleKind::Invariant));
     certora::prove_bundle(
         bundle,
         &certora::ProveOptions {
             accept_bounded_i128,
+            timeout_secs: if inductive && bundle.full_width_i128() {
+                150
+            } else {
+                45
+            },
             ..Default::default()
         },
     )
@@ -523,7 +533,7 @@ fn run_prover(bundle: &certora::Bundle, accept_bounded_i128: bool) -> Result<cer
 
 fn spec_lock(guarantees: &Guarantees, report: &certora::ProveReport) -> String {
     guarantees.render_lock_with_coverage(
-        certora::lock_metadata(),
+        report.bundle.lock_metadata(),
         &report.checked_claims,
         &report.partial_claims,
     )
@@ -538,7 +548,7 @@ pub fn infer_lock(path: &Path, write_lock: bool, accept_bounded_i128: bool) -> R
     let input = read_suite(path)?;
     let root = path.parent().unwrap_or(Path::new("."));
     let (bundle, guarantees) =
-        Source::new(input.contract(), root).emit_certora_with_guarantees()?;
+        Source::new(input.contract(), root).certora_domain(accept_bounded_i128)?;
     let report = run_prover(&bundle, accept_bounded_i128)?;
     let lock_text = spec_lock(&guarantees, &report);
     if write_lock {
@@ -652,7 +662,7 @@ fn prove(
         return Proof::NotRun;
     }
     let p = &suite.program;
-    let bundle = certora::build_bundle(&p.schema, guarantees, &p.wasm)
+    let bundle = certora::build_bundle(&p.schema, guarantees, &p.wasm, o.accept_bounded_i128)
         .map_err(|msg| crate::format_error(text, 0, msg));
     let bundle = match bundle {
         Ok(bundle) => bundle,

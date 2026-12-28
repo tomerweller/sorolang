@@ -74,7 +74,7 @@ fn ambiguous_verdicts_are_not_proof() {
 /// Configuration for running Certora Prover on a compiled [`Bundle`].
 #[derive(Clone, Debug)]
 pub struct ProveOptions {
-    /// Explicit path to `certora-prover-8.22.0-soro.1.jar`; overrides `SORO_CERTORA_JAR` and defaults.
+    /// Explicit path to `certora-prover-8.22.0-soro.3.jar`; overrides `SORO_CERTORA_JAR` and defaults.
     pub jar: Option<PathBuf>,
     /// Per-problem SMT solver timeout in seconds (passed as `-t`).
     pub timeout_secs: u64,
@@ -170,7 +170,7 @@ fn run_java(
         .stderr(log.try_clone().map_err(|e| e.to_string())?)
         .stdout(log)
         .spawn().map_err(|e| format!(
-            "cannot run java for Certora Prover 8.22.0-soro.1 ({e}); install Java 21, z3, cvc5 and rustfilt on PATH or pass --quick"
+            "cannot run java for Certora Prover 8.22.0-soro.3 ({e}); install Java 21, z3, cvc5 and rustfilt on PATH or pass --quick"
         ))?;
     let start = Instant::now();
     loop {
@@ -193,7 +193,7 @@ fn run_java(
     }
 }
 
-const PROVER_JAR: &str = "certora-prover-8.22.0-soro.1.jar";
+const PROVER_JAR: &str = "certora-prover-8.22.0-soro.3.jar";
 
 fn installed_jar(dirs: &[PathBuf]) -> Option<PathBuf> {
     dirs.iter()
@@ -201,7 +201,7 @@ fn installed_jar(dirs: &[PathBuf]) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Locate the Certora Prover 8.22.0-soro.1 JAR from an explicit path, `SORO_CERTORA_JAR`,
+/// Locate the Certora Prover 8.22.0-soro.3 JAR from an explicit path, `SORO_CERTORA_JAR`,
 /// or standard local locations.
 pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String> {
     if let Some(p) = explicit {
@@ -209,7 +209,7 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
             Ok(p.to_path_buf())
         } else {
             Err(format!(
-                "Certora Prover 8.22.0-soro.1 JAR not found at {}; pass --quick to run host checks without proofs",
+                "Certora Prover 8.22.0-soro.3 JAR not found at {}; pass --quick to run host checks without proofs",
                 p.display()
             ))
         };
@@ -238,7 +238,7 @@ pub fn find_jar(explicit: Option<&Path>) -> std::result::Result<PathBuf, String>
         dirs.push(PathBuf::from(home).join(".local/share/soro"));
     }
     installed_jar(&dirs).ok_or_else(|| format!(
-        "Certora Prover 8.22.0-soro.1 JAR not found; set SORO_CERTORA_JAR to {PROVER_JAR} (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
+        "Certora Prover 8.22.0-soro.3 JAR not found; set SORO_CERTORA_JAR to {PROVER_JAR} (with Java 21, z3, cvc5 and rustfilt on PATH) or pass --quick to run host checks without proofs"
     ))
 }
 
@@ -258,7 +258,7 @@ pub fn assumptions(bundle: &Bundle) -> String {
         .count();
     writeln!(
         out,
-        "engine: Certora Prover 8.22.0-soro.1 (Sunbeam Soroban WASM backend, -smt_useBV)"
+        "engine: Certora Prover 8.22.0-soro.3 (Sunbeam Soroban WASM backend, -smt_useBV)"
     )
     .unwrap();
     writeln!(out, "release_wasm_sha256: {}", bundle.release_sha256).unwrap();
@@ -284,7 +284,7 @@ pub fn assumptions(bundle: &Bundle) -> String {
     }
     writeln!(
         out,
-        "auth: successful-return permission only; no request count, ordering or invocation trace"
+        "auth: successful host requests in this invocation; scoped arguments and order checked where specified. External authorization trees require host evidence."
     )
     .unwrap();
     writeln!(
@@ -322,12 +322,12 @@ pub fn assumptions(bundle: &Bundle) -> String {
     .unwrap();
     writeln!(
         out,
-        "i128_domain: rule parameters and pre-state i128 storage reads bounded to [-2^48, 2^48] (I128Small tag 11) because Certora 8.22.0 obj_cmp models equality only on I128Object; spec arithmetic asserts magnitude <= 2^128 - 1 at every operation and validates post-state Val tags"
+        "i128_domain: {}; spec arithmetic asserts magnitude <= 2^128 - 1 at every operation and validates post-state Val tags", bundle.lock_metadata().assumptions
     )
     .unwrap();
     writeln!(
         out,
-        "policy_errors: policy rules verify violating-precondition reachability and non-return on guard failure; Certora 8.22.0 models fail_with_error as an untyped trap, so named error identity is never counted as proven and relies on static policy lowering and host tests"
+        "policy_errors: the first guard checks the named contract error when specified. Later guards check non-return because earlier guards can reject first."
     )
     .unwrap();
     writeln!(out, "separate_requirements:").unwrap();
@@ -379,7 +379,7 @@ pub fn prove_harness(
             expect_violation: false,
         })
         .collect::<Vec<_>>();
-    run_prover(wasm, &rules, opts, "")
+    run_prover(wasm, &rules, opts)
 }
 
 /// Run Certora Prover on a compiled [`Bundle`] and check that every safety rule
@@ -405,12 +405,7 @@ pub fn prove_bundle(
         ));
     }
 
-    let hint = if bundle.compares_64 {
-        "\nThis contract compares i64 or u64 values. Certora 8.22.0 can disagree with the host on obj_cmp for these objects. Check the comparison with a host test or `soro verify --quick`."
-    } else {
-        ""
-    };
-    let results = run_prover(&bundle.wasm, &bundle.rules, opts, hint)?;
+    let results = run_prover(&bundle.wasm, &bundle.rules, opts)?;
     Ok(coverage(
         bundle,
         results,
@@ -423,16 +418,15 @@ fn run_prover(
     wasm: &[u8],
     rules: &[Rule],
     opts: &ProveOptions,
-    hint: &str,
 ) -> std::result::Result<BTreeMap<String, String>, String> {
     let safety_count = rules
         .iter()
         .filter(|r| r.kind != RuleKind::Reachability)
         .count();
     if safety_count == 0 {
-        return Err(format!(
-            "verification incomplete: zero Certora safety rules generated for this contract{hint}"
-        ));
+        return Err(
+            "verification incomplete: zero Certora safety rules generated for this contract".into(),
+        );
     }
 
     // Resolve relative overrides before changing the Java working directory.
@@ -443,10 +437,10 @@ fn run_prover(
     let mut file = std::fs::File::open(&jar).map_err(|e| e.to_string())?;
     std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
     if format!("{:x}", hash.finalize())
-        != "1cb37e94b3e04347b9bf3612a77b46b704c09366c99b3437c16d406355a47653"
+        != "2e1b48a010798d99f11dce939fec36764588e08b7ba31dadadbc4ee8de71cfe1"
     {
         return Err(
-            "verification incomplete: Certora Prover JAR SHA-256 does not match version 8.22.0-soro.1"
+            "verification incomplete: Certora Prover JAR SHA-256 does not match version 8.22.0-soro.3"
                 .into(),
         );
     }
@@ -459,28 +453,45 @@ fn run_prover(
         .collect::<Vec<_>>()
         .join(",");
     let timeout = opts.timeout_secs.to_string();
+    // The fork caps its whole-query heuristic at 45 seconds. Honor a
+    // longer initial budget explicitly before falling back to splitting.
+    let initial: &[&str] = if opts.timeout_secs > 45 {
+        &[
+            "-lowTimeout",
+            &timeout,
+            "-smt_BVSolvers",
+            "z3:def",
+            "-smt_overrideSolvers",
+            "true",
+        ]
+    } else {
+        &[]
+    };
+    let mut java = Command::new("java");
+    if opts.timeout_secs > 45 {
+        java.arg("-Dcvt.soroban.scalarDefs=true");
+    }
     let (status, combined) = run_java(
-        Command::new("java")
-            .args([
-                "-Dcvt.soroban.wholeQuery=true",
-                "-jar",
-                jar.to_str().ok_or("non-UTF-8 Certora JAR path")?,
-                wasm_path.to_str().ok_or("non-UTF-8 temp WASM path")?,
-                "-smt_useBV",
-                "-multiAssertCheck",
-                // Checked i128 multiplication and division process four
-                // radix-2^32 digits. Keep unwinding assertions enabled.
-                "-loopIter",
-                "4",
-                "-t",
-                &timeout,
-                "-rule",
-                &rule_names,
-            ])
-            .env_remove("NO_PROXY")
-            .env_remove("no_proxy")
-            .env("TMPDIR", &dir.0)
-            .current_dir(&dir.0),
+        java.args([
+            "-Dcvt.soroban.wholeQuery=true",
+            "-jar",
+            jar.to_str().ok_or("non-UTF-8 Certora JAR path")?,
+            wasm_path.to_str().ok_or("non-UTF-8 temp WASM path")?,
+            "-smt_useBV",
+            "-multiAssertCheck",
+            // Checked i128 multiplication and division process four
+            // radix-2^32 digits. Keep unwinding assertions enabled.
+            "-loopIter",
+            "4",
+            "-t",
+            &timeout,
+        ])
+        .args(initial)
+        .args(["-rule", &rule_names])
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env("TMPDIR", &dir.0)
+        .current_dir(&dir.0),
         &dir.0,
     )?;
     let expected_code = if rules.iter().any(|r| r.expect_violation) {
@@ -561,7 +572,7 @@ fn run_prover(
     }
     if !failures.is_empty() {
         let mut msg = format!(
-            "verification incomplete: Certora Prover reported rule failures:\n  {}{hint}",
+            "verification incomplete: Certora Prover reported rule failures:\n  {}",
             failures.join("\n  ")
         );
         if failures.iter().any(|f| {
@@ -662,7 +673,7 @@ mod tests {
                 }}"
             );
             let source = crate::Source::new(&text, std::path::Path::new("."));
-            let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+            let (bundle, guarantees) = source.certora_domain(true).unwrap();
             assert!(bundle.bounded_i128());
             assert!(bundle.skipped().is_empty());
             let ordinary = crate::emit_certora(&text.replace("i128", "u64")).unwrap();
@@ -719,7 +730,7 @@ mod tests {
                 }}"
             );
             let source = crate::Source::new(&text, std::path::Path::new("."));
-            let (bundle, guarantees) = source.emit_certora_with_guarantees().unwrap();
+            let (bundle, guarantees) = source.certora_domain(true).unwrap();
             assert_eq!(bundle.bounded_i128(), !declaration.is_empty());
             let id = guarantees.methods["f"].claims[0].id("f");
             assert_eq!(id.statement(), "ensures result == x");

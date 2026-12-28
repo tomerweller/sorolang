@@ -313,11 +313,6 @@ impl<'a> Linker<'a> {
         self.resolve(module, name, &vec![ValType::I64; arity], &[ValType::I64])
     }
 
-    pub(super) fn has_host(&self, host: &str) -> bool {
-        crate::abi::import(host)
-            .is_some_and(|(module, name, _)| self.indices.contains_key(&(module, name)))
-    }
-
     pub(super) fn defined(&self, ordinal: u32) -> u32 {
         self.indices.len() as u32 + ordinal
     }

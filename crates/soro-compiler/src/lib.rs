@@ -96,10 +96,18 @@ impl<'a> Source<'a> {
     pub fn emit_certora_with_guarantees(
         &self,
     ) -> std::result::Result<(certora::Bundle, guarantees::Guarantees), String> {
+        self.certora_domain(false)
+    }
+
+    /// Select the small-input arithmetic mode only when explicitly requested.
+    pub fn certora_domain(
+        &self,
+        bounded_i128: bool,
+    ) -> std::result::Result<(certora::Bundle, guarantees::Guarantees), String> {
         self.process(|ir, _| {
             let release = backend::emit(ir)?;
             let guarantees = guarantees::extract(ir);
-            let bundle = certora::build_bundle(&ir.contract, &guarantees, &release)
+            let bundle = certora::build_bundle(&ir.contract, &guarantees, &release, bounded_i128)
                 .map_err(|msg| (0, msg))?;
             Ok((bundle, guarantees))
         })

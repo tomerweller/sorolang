@@ -53,7 +53,7 @@ gh api "$api/runners" --jq '.runners[] | [.name,.status,.busy,[.labels[].name]]'
 Expect `self-hosted`, `linux`, `x64`, `soro-local`. The image pins Actions
 Runner 2.339.1 by SHA-256, Python 3.12.16 and Rust 1.95.0 with `wasm32v1-none`, clippy and
 rustfmt. Workflows provision Node 24, Java 21, Stellar CLI 30.0.1, wasm-tools
-1.264.0, Certora 8.22.0-soro.1, Z3 4.13.4, cvc5 1.5.0 and rustfilt 0.2.1 as needed.
+1.264.0, Certora 8.22.0-soro.3, Z3 4.13.4, cvc5 1.5.0 and rustfilt 0.2.1 as needed.
 Update the runner version, digest and image tags together before GitHub's
 runner update deadline. Rerun the hook tests and restart idle units.
 
@@ -63,9 +63,10 @@ Six slots each allow five logical CPUs and 9 GiB on a 16-core, 32-thread host.
 These are ceilings, not reservations. Check available memory and swap activity
 before expanding a pool: six simultaneous peaks could use 54 GiB. The launcher
 sets five Cargo build jobs. Rust tests and Rayon default to three threads.
-The two long token proofs use three JVM processors each. Allow
-tens of minutes for a full run, potentially over three hours with queues
-and cold caches. Proof jobs retain their 25/195-minute limits.
+The two token proofs use four JVM processors each. Each token job has
+40 minutes, including a 25-minute prover watchdog. The controls
+run serially within a 60-minute job to limit concurrent JVM memory during
+the settlement checks. The remaining locked contracts have 25 minutes.
 PRs restore caches from `main` and skip uploads because a PR cache is
 visible only to reruns on its merge ref. A cold rerun may rebuild dependencies.
 The test job on `main` populates the debug Cargo cache shared by all proof

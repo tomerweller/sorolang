@@ -236,12 +236,12 @@ impl Summary {
                     self.add(
                         format!("authorized({}) for {label}", requirement(&principal, false)),
                         ClaimKind::Authorized {
+                            index: self.auth_count,
                             principal: principal.clone(),
                             scoped,
                         },
                     );
                     // A full request also implies permission for the principal.
-                    // The proof model doesn't support custom argument scopes.
                     if scope.is_none() {
                         self.predicate(Term::Authorized(Box::new(principal)));
                     }
