@@ -4,6 +4,8 @@ import re
 import subprocess
 
 import oz_upgrade as oz
+from adapters import sdk30
+from suites import attempt, passed_tests
 
 EXAMPLE = "examples/confidential/verifier"
 PACKAGE = "packages/confidential"
@@ -50,34 +52,38 @@ def execute(tree, role, run, wasm=None):
     package = tree / PACKAGE / "src/verifier/test.rs"
     sdk = read_tests(example, EXAMPLE_TEST)
     helpers = read_tests(package, PACKAGE_TEST)
-    if wasm:
-        target = "e.register(ConfidentialVerifierContract, (admin, manager))"
-        oz.check(sdk.count(target) == 1, "missing SDK registration")
-        example.write_text(sdk.replace(
-            target, f'e.register(include_bytes!(r"{wasm}").as_slice(), (admin, manager))'))
-        package.write_text(package_adapter(helpers, wasm))
     inventory = []
+    failures = []
     try:
+        if wasm:
+            target = "e.register(ConfidentialVerifierContract, (admin, manager))"
+            oz.check(sdk.count(target) == 1, "missing SDK registration")
+            example.write_text(sdk.replace(
+                target, f'e.register(include_bytes!(r"{wasm}").as_slice(), (admin, manager))'))
+            package.write_text(package_adapter(helpers, wasm))
         for crate, text, prefix, count in [
             (EXAMPLE, sdk, "test::", 5),
             (PACKAGE, helpers, "verifier::test::", 10),
         ]:
-            result = run("cargo", "test", "--locked", "--manifest-path", tree / crate / "Cargo.toml",
-                         "--lib", "--", prefix, "--include-ignored", "--test-threads=1",
-                         stdout=subprocess.PIPE)
-            names = sorted(re.findall(r"^test (.+?) \.\.\. ok$", result.stdout, re.M))
-            oz.check(len(names) == count and names == expectations(text, prefix),
-                     f"{role} {crate}: missing or changed tests: {names}")
-            print(f"REGISTRY {role} {crate} {len(names)}: {', '.join(names)}", flush=True)
-            inventory.extend(("package::" if crate == PACKAGE else "") + name for name in names)
+            with attempt(failures, crate):
+                result = run("cargo", "test", "--locked", "--manifest-path", tree / crate / "Cargo.toml",
+                             "--lib", "--", prefix, "--include-ignored", "--test-threads=1",
+                             stdout=subprocess.PIPE)
+                names = sorted(passed_tests(result.stdout, filtered=True))
+                oz.check(len(names) == count and names == expectations(text, prefix),
+                         f"{role} {crate}: missing or changed tests: {names}")
+                print(f"REGISTRY {role} {crate} {len(names)}: {', '.join(names)}", flush=True)
+                inventory.extend(("package::" if crate == PACKAGE else "") + name for name in names)
     finally:
         if wasm:
             example.write_text(sdk)
             package.write_text(helpers)
+    if failures:
+        raise ExceptionGroup(f"incomplete {role} registry tests", failures)
     return sorted(inventory)
 
 
-def replay_registry(tree, production_pair, run):
+def prepare_registry(tree):
     # This copy must be fresh. In particular the compliant-token fixture
     # adapter changes the package tests in the shared SDK replay workspace.
     original = (tree / "Cargo.lock").read_bytes()
@@ -85,11 +91,23 @@ def replay_registry(tree, production_pair, run):
     lock, _ = oz.upgraded(original)
     (tree / "Cargo.lock").write_bytes(lock)
     oz.verify_lock(tree / "Cargo.lock", oz.CANONICAL)
-    src, _, reference = production_pair(tree, *oz.REGISTRY[:3])
-    native = execute(tree, "native", run)
-    for role, wasm in [(oz.CANONICAL, oz.canonical_reference()),
-                       ("sdk30", reference), ("soro", src.with_suffix(".wasm"))]:
-        oz.check(execute(tree, role, run, wasm) == native, f"{role} test inventory mismatch")
-    oz.check((tree / "Cargo.lock").read_bytes() == lock, "lock drift")
+
+
+def replay_registry(tree, src, reference, run):
+    oz.verify_lock(tree / "Cargo.lock", oz.CANONICAL)
+    failures = []
+    native = None
+    with sdk30.test_host(tree, "oz"):
+        with attempt(failures, "native"):
+            native = execute(tree, "native", run)
+        for role, wasm in [(oz.CANONICAL, oz.canonical_reference()),
+                           ("sdk30", reference), ("soro", src.with_suffix(".wasm"))]:
+            with attempt(failures, role):
+                inventory = execute(tree, role, run, wasm)
+                if native is not None:
+                    oz.check(inventory == native, f"{role} test inventory mismatch")
+    oz.verify_lock(tree / "Cargo.lock", oz.CANONICAL)
+    if failures:
+        raise ExceptionGroup("failed registry replays", failures)
     print(f"PASS {EXAMPLE} {len(native)}: {', '.join(native)}", flush=True)
     return native

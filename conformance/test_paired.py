@@ -43,9 +43,12 @@ class CallInventory(unittest.TestCase):
         pinned = {(case, name) for case, name in call_inventory()
                    if case != "pagebook" and not name.startswith("local::")}
         self.assertEqual(set(traces), pinned)
-        checkpoints = [(oz_checkpoints.CASE, "local::governor_checkpoints_" + name)
-                       for history in ("minted", "sparse", "boundaries")
-                       for name, _, _ in oz_checkpoints.scenarios(history)]
+        checkpoints = []
+        for name, _, methods in oz_checkpoints.scenarios():
+            trace = oz_checkpoints.CASE, "local::governor_checkpoints_" + name
+            self.assertEqual(methods, [op for _, op, _, _ in expected_calls(trace)])
+            checkpoints.append(trace)
+        self.assertEqual(len(checkpoints), 12)
         local = [trace for trace in call_inventory() if trace[1].startswith("local::")]
         self.assertCountEqual([*SUPPLEMENTAL.values(), *checkpoints], local)
         self.assertEqual({observation_group(*trace) for trace in call_inventory()}, observation_pins().keys())

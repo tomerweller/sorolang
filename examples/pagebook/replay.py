@@ -19,7 +19,7 @@ from compare import RUST_SHA256, SDK30_SHA256
 from measurements import RESOURCE_FIELDS
 from paired import check_costs, decode, digest as sha256_digest, records, require
 from scratch import build_dirs, scratch
-from suites import evidence_path
+from suites import attempt, evidence_path, passed_tests
 from upstream import compile_module, ensure_source
 
 TARGET = ROOT / "target"
@@ -40,8 +40,6 @@ def prepare(tree):
     copy_workspace(sdk30)
     shutil.copy(HERE / "sdk30.lock", sdk30 / "Cargo.lock")
     reference = release(sdk30, sdk30 / "target", "30.0.0", SDK30_SHA256)
-    run("cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib",
-        env=dict(os.environ, **build_dirs(tree / "rust")))
     soro = compile_module(HERE / "pagebook.soro", tree / "pagebook.wasm")
     return rust, reference, soro
 
@@ -87,7 +85,7 @@ def client(lib):
     # Forward to the actual SDK client; intercept only outside the invocation.
     code = (HERE / "observer.rs").read_text()
     methods = re.findall(r"pub fn (\w+)\(\s*env: Env,?(.*?)\)\s*(?:-> ([^{]+))?\{", lib, re.S)
-    assert len(methods) == 17
+    require(len(methods) == 17, "unexpected PageBook method inventory")
     for name, params, result in methods:
         if name == "__constructor":
             continue
@@ -204,11 +202,15 @@ def mismatches(actual, upstream, reference):
 
 def compare(evidence, soro_sha256):
     require(len({soro_sha256, RUST_SHA256, SDK30_SHA256}) == 3, "identical PageBook executables")
-    rust = traces(evidence / "pagebook-rust.jsonl", "rust", RUST_SHA256)
-    sdk30 = traces(evidence / "pagebook-sdk30.jsonl", "sdk30", SDK30_SHA256)
-    soro = traces(evidence / "pagebook-soro.jsonl", "soro", soro_sha256)
-    for side, rows in [("rust", rust), ("sdk30", sdk30), ("soro", soro)]:
-        require(inventory(rows) == INVENTORY, f"{side}: upstream method inventory changed")
+    journals, errors = [], []
+    for side, digest in (("rust", RUST_SHA256), ("sdk30", SDK30_SHA256), ("soro", soro_sha256)):
+        with attempt(errors, f"{side} journal"):
+            rows = traces(evidence / f"pagebook-{side}.jsonl", side, digest)
+            require(inventory(rows) == INVENTORY, f"{side}: upstream method inventory changed")
+            journals.append(rows)
+    if errors:
+        raise ExceptionGroup("invalid PageBook journals", errors)
+    rust, sdk30, soro = journals
     failures = 0
     total = 0
     with (evidence / "pagebook.csv").open("x") as f:
@@ -230,29 +232,50 @@ def compare(evidence, soro_sha256):
     return total == 10611 and len(methods) == 17 and failures == 0
 
 
-def replay(work, evidence, rust, reference, soro, soro_sha256):
-    exe = harness(work)
-    passed = True
-    for side, wasm in (("rust", rust), ("sdk30", reference), ("soro", soro)):
-        log = evidence / f"pagebook-{side}.log"
-        calls = log.with_suffix(".jsonl")
-        with log.open("x") as f:
-            result = subprocess.run([exe, "--nocapture"], cwd=work, stdout=f, stderr=subprocess.STDOUT,
-                                    env={**os.environ, "PAGEBOOK": str(wasm), "PAGEBOOK_CALLS": str(calls),
-                                         "PAGEBOOK_SIDE": side, "PROPTEST_RNG_SEED": "557"})
-        print(side, log, result.returncode)
-        passed &= result.returncode == 0
-        passed &= bool(re.search(r"^test result: ok\. 137 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;",
-                                 log.read_text(), re.M))
-    return compare(evidence, soro_sha256) and passed
+def test_names(command, cwd, env, log):
+    # Keep Cargo diagnostics in the log and parse only the libtest stream.
+    with log.open("x") as out:
+        result = subprocess.run(command, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, stderr=out)
+        out.write(result.stdout)
+    result.check_returncode()
+    names = set(passed_tests(result.stdout))
+    print(f"{log}: {len(names)} tests passed", flush=True)
+    require(len(names) == 137, f"{log}: expected 137 tests")
+    return names
+
+
+def replay(tree, evidence, rust, reference, soro, soro_sha256):
+    failures = []
+    with attempt(failures, "local PageBook comparison"):
+        with (evidence / "pagebook-local.log").open("x") as log:
+            subprocess.run([sys.executable, HERE / "compare.py", rust, reference,
+                            soro_sha256, evidence / "pagebook-local.jsonl"], stdout=log, check=True)
+    # The method journal covers 124 tests. Compare all 137, including those
+    # that exercise only native helpers, against the pinned unmodified crate.
+    native = None
+    with attempt(failures, "native PageBook tests"):
+        native = test_names(
+            ["cargo", "test", "--locked", "--manifest-path", SOURCE / "Cargo.toml", "-p", "pagebook", "--lib"],
+            ROOT, dict(os.environ, **build_dirs(tree / "rust")), evidence / "pagebook-native.log")
+    work = tree / "observer"
+    with attempt(failures, "PageBook observer"):
+        exe = harness(work)
+        for side, wasm in (("rust", rust), ("sdk30", reference), ("soro", soro)):
+            log = evidence / f"pagebook-{side}.log"
+            with attempt(failures, str(log)):
+                env = dict(os.environ, PAGEBOOK=str(wasm), PAGEBOOK_CALLS=str(log.with_suffix(".jsonl")),
+                           PAGEBOOK_SIDE=side, PROPTEST_RNG_SEED="557")
+                names = test_names([exe, "--show-output"], work, env, log)
+                if native is not None:
+                    require(names == native, f"{side}: changed upstream tests: {sorted(names ^ native)}")
+    with attempt(failures, "PageBook calls"):
+        require(compare(evidence, soro_sha256), "incomplete or mismatched PageBook calls")
+    if failures:
+        raise ExceptionGroup("PageBook replay failed", failures)
 
 
 if __name__ == "__main__":
     with evidence_path("pagebook") as evidence, scratch("build-pagebook", TARGET) as tree:
         rust, reference, soro = prepare(tree)
         soro_sha256 = hashlib.sha256(soro.read_bytes()).hexdigest()
-        with (evidence / "pagebook-local.log").open("x") as log:
-            paired = subprocess.run([sys.executable, HERE / "compare.py", rust, reference,
-                                     soro_sha256, evidence / "pagebook-local.jsonl"], stdout=log)
-        if not replay(tree / "observer", evidence, rust, reference, soro, soro_sha256) or paired.returncode:
-            raise SystemExit(1)
+        replay(tree, evidence, rust, reference, soro, soro_sha256)

@@ -73,7 +73,7 @@ def controls():
     with attempt(failures, "Certora controls"):
         rust = run_tests(CONTROLS["certora"], "--test", "certora", "--", "--ignored")
     if failures:
-        raise BaseExceptionGroup("failed proof controls", failures)
+        raise ExceptionGroup("failed proof controls", failures)
     return {"host": sorted(passed), "certora": sorted(rust)}
 
 

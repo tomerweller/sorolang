@@ -13,8 +13,46 @@ import amm
 import oz_upgrade as oz
 import protocols
 import replay
+import votes
 from adapters import sdk30
 from upstream import ROOT, VOTES, artifact_stamp, cache_matches
+
+
+class VotesCache(unittest.TestCase):
+    def test_only_publish_both_verified_builds(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.object(votes, "REFERENCE", root))
+        dest = root / "matched" / VOTES
+        dest.mkdir(parents=True)
+        upstream, reference = dest / "upstream.wasm", dest / "reference.wasm"
+
+        def extract(_, tree):
+            (tree / "examples/fungible-votes/src").mkdir(parents=True)
+
+        def build(_, tree, target):
+            self.assertFalse(upstream.exists() or reference.exists())
+            wasm = tree / "token.wasm"
+            wasm.write_bytes(next(outputs))
+            return wasm
+
+        self.enterContext(patch.object(votes, "extract_archive", side_effect=extract))
+        self.enterContext(patch.object(sdk30, "build_wasm", side_effect=build))
+        self.enterContext(patch.object(sdk30, "test_host", return_value=nullcontext()))
+        self.enterContext(patch.object(sdk30, "pins", return_value={VOTES: sha256(b"sdk").hexdigest()}))
+        wrapper = root / "votes.rs"
+        wrapper.touch()
+        wrapper.with_suffix(".sha256").write_text(sha256(b"original").hexdigest())
+        self.enterContext(patch.object(votes, "__file__", str(root / "votes.py")))
+        for pair in [(b"bad",), (b"original", b"bad")]:
+            upstream.write_bytes(b"stale")
+            reference.write_bytes(b"stale")
+            outputs = iter(pair)
+            with self.assertRaisesRegex(SystemExit, "digest"):
+                votes.build()
+            self.assertFalse(upstream.exists() or reference.exists())
+        outputs = iter([b"original", b"sdk"])
+        votes.build()
+        self.assertEqual((upstream.read_bytes(), reference.read_bytes()), (b"original", b"sdk"))
 
 
 class VerifierCache(unittest.TestCase):

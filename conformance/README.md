@@ -563,6 +563,14 @@ python3 conformance/suites.py differential
 
 The matched gate covers 42 Stellar and 55 OpenZeppelin rows (including
 four dependency-only rows each), plus the pinned Votes package facade.
+It runs these three checks independently and requires all three to pass.
+Each replay builds its SDK dependencies before adapting clients. If a build
+or test fails, it still runs the remaining cases with available references.
+Only a complete replay publishes its size journal. CI keeps the replay log
+and can use a complete set of verified references for separate checks even
+when an upstream test fails.
+The Votes builder removes cached outputs first and publishes the upstream
+and SDK 30 builds together after checking both digests.
 The strict invocation jobs cover 10 Aquarius, 5 Soroswap, 5 Governor
 (including the subcall fixture) and 2 Reflector contracts. Soroswap uses
 three builds per contract: **120 cases, 130 reference WASMs** in all.
@@ -592,7 +600,7 @@ Missing or mismatched markers, unrecognized builds and spec differences fail.
 The [SDK 30 rebuilds](blend-markers.txt) use a global for `_`. Only the
 original releases have a callable linker probe.
 
-The matched test also uses the split A/B/C modules and numbered Swap as
+The Stellar test also uses the split A/B/C modules and numbered Swap as
 negative controls. It checks each split method against its SDK entry and
 requires each partial module to fail the full comparison. Numbered Swap has
 matching raw exports but must expose its extra numbered errors. These
@@ -860,6 +868,16 @@ exercise private logic such as mask boundaries, fixed-point division,
 checkpoint pruning, voting thresholds and emissions. Fixture exports are
 excluded from paired CPU measurements.
 
+`protocol_replay.py` compiles each suite's Soro contracts in a fresh
+directory and checks their WASM hashes against [the paired inputs](paired-soro.txt)
+before adapting the SDK workspace. It runs every Cargo test binary and
+compares passing names, including expected panics, by target source path
+against the [Reflector](reflector-replay.txt) and [Governor](governor-replay.txt)
+inventories. Missing, extra, duplicate, ignored or filtered tests fail the
+replay. When changing a pin, review each inventory against the original
+upstream test definitions, including expanded `test_case` names in Reflector.
+Keep the revision and per-target counts alongside those names.
+
 ## Native Soro tests
 
 Run `soro test examples/soroban-examples/ttl/ttl.soro` to execute the tests in
@@ -896,7 +914,8 @@ tree with fresh copies of the Soro sources. Existing WASMs beside examples
 are neither used nor overwritten.
 `deep_contract_auth` compares one module per side and registers each three times.
 For TTL restoration, a real WASM adds one code entry to the native test's
-write count. The runner checks that expectation against both WASMs.
+write count. The runner checks that expectation against both WASMs and
+requires the same three passing tests on each.
 The pinned `other_custom_types` crate omits `mod test;`; the runner includes
 its orphaned `src/test.rs` so Cargo actually runs the upstream test.
 
@@ -999,6 +1018,8 @@ observations to ensure these decisions cannot cover unrelated changes.
 
 Each registry gate run writes a fresh directory under `target/oz-runs`. `costs.jsonl`
 lists canonical, SDK 30 and Soro vectors in [meter order](../src/test_runner/resources.rs).
+Each row identifies the root call or child frame and reports its SDK 30
+disposition separately. A behavioral or cost mismatch fails the gate.
 The [SDK 30 review](verifier-sdk30.md) records the exact child memory
 difference and the four stock outcomes. Each `sdk30.jsonl` has a separate
 seal; the stock and token-auditor journals also have independent digest pins.
@@ -1014,19 +1035,23 @@ with `gh run download RUN_ID -n oz-registry-journals`, extract it in an empty
 directory with `tar --zstd -xf oz-registry-journals.tar.zst`. The archive
 preserves the run and suite directories, including each journal and its seal.
 The separate `oz-registry-costs` artifact contains the summaries and seals.
+If a suite fails, the gate still runs the remaining suites and CI retains
+each suite's log in `oz-registry-logs`. A partial journal or cost report
+can help diagnose the failure. Only a complete run can pass.
 
 ### Supplemental governor token histories
 
-After the OpenZeppelin replay, run each supplemental history:
+After the OpenZeppelin replay, CI runs all 12 supplemental histories and
+uploads their journals as `oz-checkpoints`, including partial results on
+failure. Run the same checks locally with:
 
 ```sh
-python3 conformance/oz_checkpoints.py minted
-python3 conformance/oz_checkpoints.py sparse
-python3 conformance/oz_checkpoints.py boundaries
+python3 conformance/oz_checkpoints.py
 ```
 
-Each run prints its own directory under `target/benchmarks/checkpoints-*`,
-with a journal per history. All boundary queries run even if one fails.
+Pass `minted`, `sparse` or `boundaries` to run a single group. Each run
+prints its own directory under `target/benchmarks/checkpoints-*`, with a
+journal per history. A failure in one history leaves the others running.
 `minted` creates 1,025 checkpoints by minting on distinct ledgers. It
 queries both sides of the history, gaps and exact matches. `sparse`
 constructs the live storage footprint of a 32-step search at the test

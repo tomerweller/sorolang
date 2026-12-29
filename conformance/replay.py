@@ -4,9 +4,8 @@ Keep upstream clients, fixtures and expected errors. Replace registrations and
 imports; check the one WASM-specific TTL assertion against both implementations.
 """
 import argparse
-from contextlib import nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import asdict
-from functools import partial
 from hashlib import sha256
 import json
 import os
@@ -27,7 +26,8 @@ import oz_replay
 import oz_upgrade
 from scratch import build_dirs, scratch
 from sizes import Artifact, replay_header, replay_path
-from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, STELLAR_PREFIX, VOTES, artifact_stamp,
+from suites import attempt, passed_tests
+from upstream import (ROOT, REFERENCE as OUT, PINS, REPOS, SHA256, STELLAR_PREFIX, VOTES, artifact_stamp,
                       cache_matches, compile_module, exports, extract_archive, soro_cli, tool_stamp)
 
 # Dependency order matters: contractimport! reads the neighboring crate's WASM.
@@ -241,7 +241,11 @@ def account_auth_tests(tree, src):
     (tests / "soro_auth_entries.rs").write_text(source)
     signed = run("cargo", "test", "--locked", "--manifest-path", package / "Cargo.toml",
                "--test", "soro_auth_entries", "--", "--include-ignored", stdout=subprocess.PIPE).stdout
-    return signed + account_storage_tests(package, helper, run)
+    entries = passed_tests(signed)
+    storage = passed_tests(account_storage_tests(package, helper, run), filtered=True)
+    if not entries or not storage or set(entries).intersection(storage):
+        raise ValueError("missing or duplicate account package tests")
+    return entries + storage
 
 
 def webauthn_tests(tree, crate, src):
@@ -298,22 +302,27 @@ def votes_tests(tree, crate):
         lib.write("\n#[cfg(test)] mod package_votes;\n")
 
 
-def original_references(tree, key, pins):
+def original_references(tree, key, pins, failures):
     """Build in dependency order before installing SDK 30 or adapting tests."""
     for case, _, _ in CASES[key]:
         if case not in pins or case == oz_upgrade.CASE:
             # The registry selector independently builds both original releases.
             continue
-        wasm = sdk30.build_wasm(tree / case / "Cargo.toml", tree / "original")
-        sdk30.verify(wasm, pins[case])
-        dest = OUT / "matched" / case
-        dest.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(wasm, dest / "upstream.wasm")
-        if case == "groth16_verifier/contracts/bls12_381_verifier":
-            # privacy-pools imports the verifier from the workspace target.
-            shared = tree / "groth16_verifier/target/wasm32v1-none/release"
-            shared.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(wasm, shared / wasm.name)
+        with attempt(failures, f"{case}: original release"):
+            wasm = sdk30.build_wasm(tree / case / "Cargo.toml", tree / "original")
+            sdk30.verify(wasm, pins[case])
+            dest = OUT / "matched" / case
+            dest.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(wasm, dest / "upstream.wasm")
+            install_verifier(tree, case, wasm)
+
+
+def install_verifier(tree, case, wasm):
+    # privacy-pools imports the verifier from the workspace target.
+    if case == "groth16_verifier/contracts/bls12_381_verifier":
+        shared = tree / "groth16_verifier/target/wasm32v1-none/release"
+        shared.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(wasm, shared / wasm.name)
 
 
 def sdk_workspace(case):
@@ -336,12 +345,40 @@ def sdk_graph(tree, case):
     return nullcontext()
 
 
-def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
+def sdk_reference(tree, case, name, symbol, *, cached, packages, pins):
     crate = tree / case
     manifest = crate / "Cargo.toml"
     package = tomllib.loads(manifest.read_text())["package"]["name"].replace("-", "_")
     artifact = package + ".wasm"
     registry = oz_upgrade.select_registry(case, name, symbol, artifact, PINS["oz"][1])
+    if registry is not None:
+        sdk30.verify(registry, oz_upgrade.WASM[oz_upgrade.CANONICAL])
+    # Keep identically named artifacts in their own crates. Downstream
+    # contractimport! clients expect to find the Rust dependency at this path.
+    reference = crate / "target/wasm32v1-none/release" / artifact
+    reference.parent.mkdir(parents=True, exist_ok=True)
+    retained = OUT / "matched" / case / "reference.wasm"
+    if cached:
+        shutil.copyfile(retained, reference)
+    else:
+        # Separate workspaces can produce identically named WASMs or rlibs.
+        target = None
+        if package in packages or case == "examples/upgradeable/v1":
+            target = tree / "isolated" / case
+        packages.add(package)
+        with sdk_graph(tree, case):
+            sdk30.build_wasm(manifest, reference.parent, target)
+    if case in pins:
+        sdk30.verify(reference, pins[case])
+    run("wasm-tools", "validate", reference)
+    if not cached:
+        retained.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(reference, retained)
+    install_verifier(tree, case, reference)
+    return reference
+
+
+def production_pair(tree, case, name, symbol, reference, sizes):
     src = tree / f"soro/examples/{name}.soro"
     binary = compile_module(src)
     bindings = {symbol: binary} if symbol else {}
@@ -355,28 +392,6 @@ def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
         bindings["ContractA"] = src.with_name("contract_a.wasm")
     if case == "deep_contract_auth":
         bindings.update(ContractB=binary, ContractC=binary)
-    reference = tree / "soro/reference" / artifact
-    reference.parent.mkdir(exist_ok=True)
-    retained = OUT / "matched" / case / "reference.wasm"
-    if registry is not None:
-        sdk30.verify(registry, oz_upgrade.WASM[oz_upgrade.CANONICAL])
-    if cached:
-        shutil.copyfile(retained, reference)
-    else:
-        # Separate workspaces can produce identically named WASMs or rlibs.
-        # Isolate those release builds inside the disposable source tree.
-        target = None
-        if package in packages or case == "examples/upgradeable/v1":
-            target = tree / "isolated" / case
-        packages.add(package)
-        with sdk_graph(tree, case):
-            sdk30.build_wasm(manifest, reference.parent, target)
-    if case in pins:
-        sdk30.verify(reference, pins[case])
-    if not cached:
-        retained.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(reference, retained)
-    run("wasm-tools", "validate", reference)
     for wasm in {binary, *bindings.values()}:
         run("wasm-tools", "validate", wasm)
     actual = exports(binary)
@@ -386,19 +401,31 @@ def production_pair(tree, case, name, symbol, *, cached, packages, sizes, pins):
     pair = (binary, reference)
     row = Artifact(case, [p.stat().st_size for p in pair], [sha256(p.read_bytes()).hexdigest() for p in pair])
     row.check(case)
-    if registry is not None:
-        from oz_stock import SORO
-        oz_upgrade.check(row.sha256 == [SORO, pins[case]],
+    if case == oz_upgrade.CASE:
+        oz_upgrade.check(row.sha256 == [SHA256["oz_verifier_soro"], SHA256["oz_verifier_sdk30"]],
                          "registry pair changed; review the pinned parity decisions")
     print("SIZE", case, *row.full, *row.sha256, flush=True)
     sizes.append(dict(version=1, sequence=len(sizes), **asdict(row)))
-    return src, bindings, reference
+    return src, bindings
 
 
 def replay_tests(tree, case, symbol, src, bindings, reference):
+    # Test imports temporarily replace SDK dependencies, even when the test
+    # adapter or Cargo fails. Later cases must see the original Rust artifacts.
+    imports = {}
+    try:
+        return run_client(tree, case, symbol, src, bindings, reference, imports)
+    finally:
+        for dependency, original in imports.items():
+            if original is None:
+                dependency.unlink(missing_ok=True)
+            else:
+                dependency.write_bytes(original)
+
+
+def run_client(tree, case, symbol, src, bindings, reference, imports):
     crate = tree / case
     manifest = crate / "Cargo.toml"
-    artifact = reference.name
     binary = src.with_suffix(".wasm")
     if case == "token":
         # Mirror the SDK's #[cfg(test)] accessor only for the upstream test client.
@@ -410,18 +437,8 @@ def replay_tests(tree, case, symbol, src, bindings, reference):
 }
 """)
         bindings[symbol] = compile_module(helper)
-    dest = crate / "target/wasm32v1-none/release" / artifact
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(reference, dest)
-    if case == "groth16_verifier/contracts/bls12_381_verifier":
-        shared = tree / "groth16_verifier/target/wasm32v1-none/release" / artifact
-        shared.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(reference, shared)
     if symbol == "":
         return []
-    # Build the reference against Rust dependencies first. Only switch the
-    # imported artifacts for test compilation, then restore the Rust copies.
-    imports = {}
     for path in (crate / "src").rglob("*.rs"):
         for prefix, relative in re.findall(r'(file\s*=|include_bytes!\()\s*"([^"]+\.wasm)"', path.read_text()):
             dependency = ((path.parent if prefix.startswith("include") else crate) / relative).resolve()
@@ -499,34 +516,36 @@ def replay_tests(tree, case, symbol, src, bindings, reference):
     if case == "ttl":
         test = crate / "src/test.rs"
         soro = test.read_text()
+        if str(binary) not in soro:
+            raise ValueError("ttl: missing WASM registration")
         test.write_text(soro.replace(str(binary), str(reference)))
-        run("cargo", "test", "--locked", "--manifest-path", manifest, "--lib")
-        test.write_text(soro)
+        try:
+            sdk = run("cargo", "test", "--locked", "--manifest-path", manifest, "--lib",
+                      stdout=subprocess.PIPE)
+            print(sdk.stdout, flush=True)
+        finally:
+            test.write_text(soro)
     result = subprocess.run(["cargo", "test", "--locked", "--manifest-path", manifest,
                  *test_args, "--", "--include-ignored"], text=True, stdout=subprocess.PIPE)
-    for dependency, original in imports.items():
-        if original is None:
-            dependency.unlink()
-        else:
-            dependency.write_bytes(original)
     if result.returncode:
         print(result.stdout)
         result.check_returncode()
-    tests = re.findall(r"^test (.+?) \.\.\. ok$", result.stdout, re.M)
+    # Both verifier crates run an empty library plus integration test binaries.
+    targets = {"groth16_verifier/contracts/bls12_381_verifier": 5,
+               "groth16_verifier/contracts/bn254_verifier": 3}
+    tests = passed_tests(result.stdout, targets=targets.get(case, 1))
     if not tests:
         raise SystemExit(f"{case}: no tests ran")
+    if case == "ttl" and sorted(passed_tests(sdk.stdout)) != sorted(tests):
+        raise ValueError("ttl: SDK and Soro test inventories differ")
     if case == "examples/confidential/compliant-token":
         output = confidential_tests(tree, fixture_source(tree, src), run)
-        package_tests = re.findall(r"^test (.+?) \.\.\. ok$", output, re.M)
+        package_tests = passed_tests(output, filtered=True)
         if not package_tests:
             raise SystemExit("no confidential package tests ran")
         tests.extend("package::" + test for test in package_tests)
     if case == "examples/multisig-smart-account/account":
-        auth = account_auth_tests(tree, src)
-        entries = re.findall(r"^test (.+?) \.\.\. ok$", auth, re.M)
-        if not entries:
-            raise SystemExit("no signed account tests ran")
-        tests.extend("auth_entries::" + test for test in entries)
+        tests.extend("auth_entries::" + test for test in account_auth_tests(tree, src))
     print(f"PASS {case} {len(tests)}: {', '.join(tests)}", flush=True)
     return sorted(tests)
 
@@ -561,10 +580,8 @@ def references_cached(path, stamp, outputs, original, matched):
     return True
 
 
-def replay_suite(tree, key, rebuild_reference=False):
-    cache = reference_cache(key)
-    stamp_path, stamp, outputs, original, matched = cache
-    cached = not rebuild_reference and references_cached(*cache)
+@contextmanager
+def build_environment(key):
     saved = {k: os.environ.get(k) for k in (
         "CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR", "CARGO_PROFILE_DEV_DEBUG",
         "CARGO_PROFILE_TEST_DEBUG", "CARGO_INCREMENTAL",
@@ -573,41 +590,76 @@ def replay_suite(tree, key, rebuild_reference=False):
     os.environ.setdefault("CARGO_PROFILE_DEV_DEBUG", "0")
     os.environ.setdefault("CARGO_PROFILE_TEST_DEBUG", "0")
     os.environ.setdefault("CARGO_INCREMENTAL", "0")
-    results = {}
-    sizes = []
-    pair = partial(production_pair, cached=cached, packages=set(), sizes=sizes, pins=matched)
     try:
-        if not cached:
-            original_references(tree, key, original)
-        for case, name, symbol in CASES[key]:
-            if case == oz_upgrade.CASE:
-                # The token adapter changes the package tests. Use a clean
-                # archive for the registry, with its own Cargo.lock only.
-                with scratch("replay-registry", OUT) as isolated:
-                    extract_archive("oz", isolated)
-                    shutil.copytree(tree / "soro", isolated / "soro",
-                                    copy_function=shutil.copyfile)
-
-                    def registry_test(*args, **kwargs):
-                        # The registry adapter verifies the release lock before
-                        # and after running its native, Rust and Soro tests.
-                        with sdk_graph(isolated, case):
-                            return run(*args, **kwargs)
-
-                    tests = oz_replay.replay_registry(isolated, pair, registry_test)
-            else:
-                artifacts = pair(tree, case, name, symbol)
-                with sdk_graph(tree, case):
-                    tests = replay_tests(tree, case, symbol, *artifacts)
-            results[case] = (name, tests)
-        stamp_path.parent.mkdir(parents=True, exist_ok=True)
-        stamp_path.write_text(artifact_stamp(stamp, outputs))
+        yield
     finally:
         for k, v in saved.items():
             if v is None:
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+def ready(name):
+    if output := os.environ.get("GITHUB_OUTPUT"):
+        with open(output, "a") as file:
+            print(f"{name}=true", file=file)
+
+
+def prepare_references(tree, key, rebuild, stack, failures):
+    """Finish SDK dependency builds before any client adapter edits the tree."""
+    cache = reference_cache(key)
+    stamp_path, stamp, outputs, original, matched = cache
+    cached = not rebuild and references_cached(*cache)
+    if not cached:
+        stamp_path.unlink(missing_ok=True)
+        original_references(tree, key, original, failures)
+    packages = set()
+    prepared = {}
+    for case, name, symbol in CASES[key]:
+        with attempt(failures, f"{case}: SDK reference"):
+            workspace = tree
+            if case == oz_upgrade.CASE:
+                # The token adapter changes the package tests. Give the
+                # registry its own pristine archive and lock-only upgrade.
+                oz_upgrade.prepare(rebuild)
+                ready("selector")
+                workspace = stack.enter_context(scratch("replay-registry", OUT))
+                extract_archive("oz", workspace)
+                shutil.copytree(tree / "soro", workspace / "soro", copy_function=shutil.copyfile)
+                oz_replay.prepare_registry(workspace)
+            reference = sdk_reference(workspace, case, name, symbol, cached=cached,
+                                      packages=packages, pins=matched)
+            prepared[case] = workspace, reference
+            if case == oz_upgrade.CASE:
+                ready("registry")
+    if not failures:
+        stamp_path.parent.mkdir(parents=True, exist_ok=True)
+        stamp_path.write_text(artifact_stamp(stamp, outputs))
+        ready("references")
+    return prepared
+
+
+def replay_suite(tree, key, rebuild_reference=False):
+    results = {}
+    sizes = []
+    failures = []
+    with build_environment(key), ExitStack() as stack:
+        prepared = prepare_references(tree, key, rebuild_reference, stack, failures)
+        for case, name, symbol in CASES[key]:
+            if case not in prepared:
+                continue  # The reference failure already blocks publication.
+            workspace, reference = prepared[case]
+            with attempt(failures, f"{case}: replay"):
+                src, bindings = production_pair(workspace, case, name, symbol, reference, sizes)
+                if case == oz_upgrade.CASE:
+                    tests = oz_replay.replay_registry(workspace, src, reference, run)
+                else:
+                    with sdk_graph(workspace, case):
+                        tests = replay_tests(workspace, case, symbol, src, bindings, reference)
+                results[case] = (name, tests)
+    if failures:
+        raise ExceptionGroup(f"incomplete {key} replay", failures)
     return results, sizes
 
 
@@ -662,10 +714,9 @@ def main(args):
     OUT.mkdir(parents=True, exist_ok=True)
     # Resolve the CLI before replay_suite redirects Cargo to the SDK workspace.
     soro_cli()
+    failures = []
     for key, evidence in outputs.items():
-        if key == "oz":
-            oz_upgrade.prepare(rebuild_reference)
-        with scratch(f"replay-{key}", OUT) as tree:
+        with attempt(failures, key), scratch(f"replay-{key}", OUT) as tree:
             extract_archive(key, tree)
             # Never read stale local WASMs or overwrite a developer's build.
             for folder in ("examples", "packages"):
@@ -683,6 +734,8 @@ def main(args):
             elif report != path.read_text():
                 raise SystemExit(f"{key}: upstream coverage changed; review before --update")
             publish(evidence, options.run, key, report, sizes)
+    if failures:
+        raise ExceptionGroup("failed replay suites", failures)
 
 
 if __name__ == "__main__":

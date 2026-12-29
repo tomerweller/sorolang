@@ -19,9 +19,10 @@ def sparse():
     # Exact histories from the additional #96 run. The maker alternates
     # between selling and buying, with orders in price priority order.
     histories = json.loads(Path(__file__).with_name("sparse.json").read_text())
-    assert len(histories) == 24
+    require(len(histories) == 24, "expected 24 sparse histories")
     for i, (orders, cancellations, takes) in enumerate(histories):
-        assert (len(orders), len(cancellations), len(takes)) == (20, 4, 10)
+        require((len(orders), len(cancellations), len(takes)) == (20, 4, 10),
+                f"unexpected order history {i}")
         maker = str(bool(i % 2)).lower()
         taker = str(not i % 2).lower()
         yield f'test "pagebook::random{i}" {{'

@@ -1,6 +1,8 @@
 """Regression checks for paired artifact identity and size inventories."""
+from contextlib import nullcontext
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -10,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import replay
+import oz_replay
 from sizes import check_limits, measure, replay_path, replay_sizes
 from upstream import ROOT, REPOS, STELLAR_MODULES, cargo_executable, compile_module
 
@@ -45,7 +48,9 @@ class ReplayJournals(unittest.TestCase):
             client.parent.mkdir(parents=True)
             client.write_text(f"env.register({symbol}, ());")
             with patch.object(replay, "subprocess") as cargo:
-                cargo.run.return_value = subprocess.CompletedProcess([], 0, "test example ... ok\n")
+                cargo.run.return_value = subprocess.CompletedProcess([], 0,
+                    "running 1 test\ntest example ... ok\n\ntest result: ok. 1 passed; "
+                    "0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n")
                 self.assertEqual(replay.replay_tests(tree, case, symbol, src, {symbol: binary}, sdk), ["example"])
             if case == "token":
                 self.assertIn("token_test.wasm", client.read_text())
@@ -55,6 +60,34 @@ class ReplayJournals(unittest.TestCase):
                 self.assertNotIn('use "openzeppelin/voting_token"', replay.fixture_source(tree, src))
             self.assertEqual(src.read_bytes(), original)
             self.assertEqual(binary.read_bytes(), b"production")
+
+    def test_ttl_reference_must_run_the_same_tests(self):
+        client = self.root / "ttl/src/test.rs"
+        client.parent.mkdir(parents=True)
+        sdk = self.root / "sdk.wasm"
+        sdk.write_bytes(b"sdk")
+        binary = self.root / "ttl.wasm"
+        summary = "0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n"
+        passed = "running 1 test\ntest restore ... ok\n\ntest result: ok. 1 passed; " + summary
+        empty = "running 0 tests\n\ntest result: ok. 0 passed; " + summary
+
+        def replay_with(reference):
+            client.write_text("env.register(TtlContract, ());\nassert_eq!(resources.write_entries, 2);")
+
+            def cargo(cmd, **kwargs):
+                rust = "--lib" in cmd
+                self.assertIn(str(sdk if rust else binary), client.read_text())
+                return subprocess.CompletedProcess(cmd, 0, reference if rust else passed)
+
+            with patch.object(replay.subprocess, "run", cargo):
+                return replay.replay_tests(self.root, "ttl", "TtlContract", binary.with_suffix(".soro"),
+                                           {"TtlContract": binary}, sdk)
+
+        self.assertEqual(replay_with(passed), ["restore"])
+        for bad in (empty, passed.replace("restore", "other"), passed.replace("0 filtered", "1 filtered")):
+            with self.assertRaises(ValueError):
+                replay_with(bad)
+            self.assertIn(str(binary), client.read_text())
 
     def test_replay_reserves_selected_suites_before_build(self):
         for key in REPOS:
@@ -72,6 +105,98 @@ class ReplayJournals(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     replay_sizes(self.root, run, key)
                 self.assertIn("increment", replay_sizes(self.root, "previous", key))
+
+    def test_failed_suite_never_publishes_but_runs_the_next_suite(self):
+        for tree in ("examples", "packages"):
+            (self.root / tree).mkdir()
+        failures = []
+        with replay.attempt(failures, "SDK reference"):
+            raise SystemExit("wrong digest")
+        broken = ExceptionGroup("incomplete stellar replay", failures)
+        with patch.object(replay, "extract_archive", side_effect=lambda key, tree: (tree / "packages").mkdir()), \
+                patch.object(replay, "inventory", return_value="coverage\n") as inventory, \
+                patch.object(replay, "replay_suite", side_effect=[broken, ({}, [self.record])]), \
+                self.assertRaises(ExceptionGroup) as error:
+            replay.main(["--run", "partial", "--update"])
+        self.assertEqual(error.exception.exceptions, (broken,))
+        self.assertEqual(str(broken.exceptions[0]), "wrong digest")
+        self.assertEqual(broken.exceptions[0].__notes__, ["SDK reference"])
+        self.assertIsInstance(broken.exceptions[0].__cause__, SystemExit)
+        self.assertEqual(inventory.call_count, 1)
+        self.assertEqual(inventory.call_args.args[1], "oz")
+        self.assertFalse(replay_path(self.root, "partial", "stellar").exists())
+        self.assertIn("increment", replay_sizes(self.root, "partial", "oz"))
+
+    def test_references_precede_clients_and_only_complete_builds_are_stamped(self):
+        cases = [("a", "one", ""), ("b", "two", "B"), ("c", "three", "C")]
+        stamp = self.root / ".stamp"
+        output = self.root / "github"
+        for broken in (False, True):
+            calls = []
+            stamp.write_text("obsolete")
+            output.write_text("")
+
+            def reference(tree, case, *args, **kwargs):
+                calls.append(f"build {case}")
+                if broken and case == "a":
+                    raise SystemExit("failed build")
+                return tree / f"{case}.wasm"
+
+            def client(tree, case, symbol, src, bindings, wasm):
+                calls.append(f"test {case}")
+                self.assertEqual(wasm, tree / f"{case}.wasm")
+                if case == "b":
+                    raise ValueError("failed test")
+                return ["ok"]
+
+            with patch.dict(os.environ, GITHUB_OUTPUT=str(output), CARGO_TARGET_DIR="saved"), \
+                    patch.dict(replay.CASES, stellar=cases), \
+                    patch.object(replay, "reference_cache", return_value=(stamp, "stamp", [], {}, {})), \
+                    patch.object(replay, "sdk_reference", reference), \
+                    patch.object(replay, "sdk_graph", return_value=nullcontext()), \
+                    patch.object(replay, "production_pair", return_value=("src", {})), \
+                    patch.object(replay, "replay_tests", client):
+                with self.assertRaises(ExceptionGroup) as error:
+                    replay.replay_suite(self.root, "stellar")
+                self.assertEqual(os.environ["CARGO_TARGET_DIR"], "saved")
+            self.assertEqual(calls, ["build a", "build b", "build c"] +
+                             ([] if broken else ["test a"]) + ["test b", "test c"])
+            self.assertEqual([str(e) for e in error.exception.exceptions],
+                             (["failed build"] if broken else []) + ["failed test"])
+            self.assertEqual(stamp.exists(), not broken)
+            self.assertEqual(output.read_text(), "" if broken else "references=true\n")
+
+    def test_failed_client_restores_every_temporary_import(self):
+        tree = self.root
+        crate = tree / "increment_with_pause"
+        (crate / "src").mkdir(parents=True)
+        (crate / "src/lib.rs").write_text('file = "old.wasm"; file = "absent.wasm";')
+        child = tree / f"soro/examples/{replay.STELLAR_PORTS['pause']}.wasm"
+        child.parent.mkdir(parents=True)
+        child.write_bytes(b"soro")
+        old, absent = crate / "old.wasm", crate / "absent.wasm"
+        old.write_bytes(b"original")
+
+        def fail(*args, **kwargs):
+            self.assertEqual([p.read_bytes() for p in (old, absent)], [b"soro"] * 2)
+            raise ValueError("failed client")
+
+        with patch.object(replay.subprocess, "run", fail), self.assertRaisesRegex(ValueError, "failed client"):
+            replay.replay_tests(tree, crate.name, "Counter", tree / "c.soro", {}, tree / "sdk.wasm")
+        self.assertEqual(old.read_bytes(), b"original")
+        self.assertFalse(absent.exists())
+
+    def test_registry_failures_preserve_other_roles_and_check_the_release_lock(self):
+        with patch.object(oz_replay.oz, "verify_lock") as verify, \
+                patch.object(oz_replay.oz, "canonical_reference", return_value="canonical"), \
+                patch.object(oz_replay.sdk30, "test_host", return_value=nullcontext()), \
+                patch.object(oz_replay, "execute", side_effect=[["one"], SystemExit("failed"), [], ["one"]]) as run, \
+                self.assertRaises(ExceptionGroup) as error:
+            oz_replay.replay_registry(self.root, self.root / "v.soro", "sdk", None)
+        self.assertEqual([c.args[1] for c in run.call_args_list],
+                         ["native", oz_replay.oz.CANONICAL, "sdk30", "soro"])
+        self.assertEqual([str(e) for e in error.exception.exceptions], ["failed", "sdk30 test inventory mismatch"])
+        self.assertEqual(verify.call_count, 2)
 
     def test_overlapping_replay_cannot_replace_a_suite(self):
         def build(*cmd):

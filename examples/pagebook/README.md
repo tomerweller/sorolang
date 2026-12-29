@@ -79,7 +79,9 @@ reference and Soro WASM all run on host 30.0.1 at protocol 30.
   Each history stores maker tick/quantity pairs, cancellation nonces and
   taker tick/quantity/start triples. Even histories rest asks, odd ones bids.
 - The upstream test bodies run three times in a disposable SDK 30 workspace with
-  the same property seed. The [observer](observer.rs) records SDK calls
+  the same property seed. Each run must pass the same 137 tests by name as the
+  unmodified upstream crate, including the 13 that make no contract calls.
+  The [observer](observer.rs) records SDK calls
   including deployment, results and errors, ordered events, authorization
   trees and ledger snapshots with TTLs. Failed calls must roll back. The
   deployment hash identifies different programs, so the comparison checks
@@ -89,6 +91,9 @@ reference and Soro WASM all run on host 30.0.1 at protocol 30.
   four 128-slot partial fills and the fee and rent gates.
 
 Each run prints a fresh evidence directory under `target/benchmarks/`.
+The local comparison, native suite, observer runs and journal checks report
+failures together. An incomplete run cannot pass. `pagebook-native.log`
+records the upstream test names used to check the three observer logs.
 `pagebook-rust.jsonl`, `pagebook-sdk30.jsonl` and `pagebook-soro.jsonl` record each
 upstream invocation's side, WASM SHA-256, test name, ordinal, method, trace
 digest and 16 costs. The observer hashes the bytes registered with the SDK.

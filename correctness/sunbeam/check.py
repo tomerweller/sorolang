@@ -7,7 +7,11 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "conformance"))
+from upstream import compile_module
 
 
 def wasm(*args, data=None):
@@ -193,8 +197,7 @@ def reachable_rule(rule):
 
 
 def compile_wat(out, tag, source):
-    release = out / f"{tag}.wasm"
-    subprocess.run(["target/debug/soro", "build", source, "--out", release], check=True)
+    release = compile_module(source, out / f"{tag}.wasm")
     raw = release.read_bytes()
     print(f"{tag} SHA-256: {hashlib.sha256(raw).hexdigest()}", flush=True)
     wat = wasm("print", "--name-unnamed", release).decode()

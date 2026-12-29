@@ -10,7 +10,7 @@ from build_times import checked_timings
 from measurements import soro_sources
 from paired import NATIVE, read_runs, unique
 from sizes import TABLE, check_limits, matched, replay_sizes, table_row
-from suites import attempt, native_journal
+from suites import attempt, missing_builds, native_journal
 from upstream import REPOS, ROOT, STELLAR_MODULES, ensure_source, matched_sources, source_size, rust_sources
 
 
@@ -38,7 +38,7 @@ class Contracts:
         if sizes:
             failures.append(ValueError(f"Unexpected sizes: {list(sizes)}"))
         if failures:
-            raise BaseExceptionGroup(f"failed {key} artifacts", failures)
+            raise ExceptionGroup(f"failed {key} artifacts", failures)
 
 
 def blend(contracts):
@@ -113,11 +113,13 @@ def snapshots(run):
     with attempt(failures, "native calls"):
         native, worst = native_calls(artifacts)
     with attempt(failures, "Blend"):
+        if missing_builds(["blend"]):
+            raise ValueError("missing Blend reference build")
         cpu, memory, records = blend(contracts)
     with attempt(failures, "deployable and core WASM limits"):
         check_limits(artifacts)
     if failures:
-        raise BaseExceptionGroup("failed benchmark checks", failures)
+        raise ExceptionGroup("failed benchmark checks", failures)
 
     modules = {case: row["full"] for case, row in artifacts.items()}
     core = {case: row["core"] for case, row in artifacts.items()}

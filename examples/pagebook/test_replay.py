@@ -1,6 +1,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -17,6 +18,58 @@ def write(path, rows):
     path.write_text("".join(json.dumps(row) + "\n" for row in rows))
 
 
+class ReplayInventory(unittest.TestCase):
+    @staticmethod
+    def output(count=137):
+        tests = "".join(f"test case{i} ... ok\n" for i in range(count))
+        return (f"running {count} tests\n{tests}\ntest result: ok. {count} passed; 0 failed; "
+                "0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n")
+
+    @patch("replay.subprocess.run")
+    def test_an_incomplete_native_run_cannot_define_the_expected_tests(self, run):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        run.return_value = subprocess.CompletedProcess([], 0, self.output(136))
+        with self.assertRaisesRegex(ValueError, "expected 137 tests"):
+            replay.test_names([], root, {}, root / "native.log")
+
+    @patch("replay.compare", return_value=True)
+    @patch("replay.harness", return_value="observer")
+    @patch("replay.subprocess.run")
+    def test_a_substituted_test_fails_without_suppressing_the_other_sides(self, run, harness, compare):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        native = self.output()
+        changed = native.replace("case136", "different")
+        run.side_effect = [subprocess.CompletedProcess([], 0, text)
+                           for text in ("", native, changed, native, native)]
+        with self.assertRaises(ExceptionGroup) as caught:
+            replay.replay(root, root, "upstream", "reference", "soro", SORO)
+        error, = caught.exception.exceptions
+        self.assertIn("rust: changed upstream tests: ['case136', 'different']", str(error))
+        self.assertEqual(run.call_count, 5)
+        compare.assert_called_once_with(root, SORO)
+
+    @patch("replay.compare", return_value=False)
+    @patch("replay.harness", return_value="observer")
+    @patch("replay.subprocess.run")
+    def test_local_native_observer_and_journal_failures_are_all_reported(self, run, harness, compare):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ok = subprocess.CompletedProcess([], 0, self.output())
+        run.side_effect = [subprocess.CalledProcessError(1, "local"),
+                           subprocess.CompletedProcess([], 0, self.output(136)),
+                           subprocess.CompletedProcess("rust", 101, ""), ok, ok]
+        with self.assertRaises(ExceptionGroup) as caught:
+            replay.replay(root, root, "upstream", "reference", "soro", SORO)
+        local, native, observer, journals = caught.exception.exceptions
+        self.assertTrue(run.call_args_list[0].kwargs["check"])
+        self.assertEqual(local.cmd, "local")
+        self.assertIn("expected 137 tests", str(native))
+        self.assertEqual(observer.cmd, "rust")
+        self.assertIn("mismatched PageBook calls", str(journals))
+        self.assertEqual([c.kwargs["env"]["PAGEBOOK_SIDE"] for c in run.call_args_list[2:]],
+                         ["rust", "sdk30", "soro"])
+        compare.assert_called_once_with(root, SORO)
+
+
 class UpstreamObservations(unittest.TestCase):
     def setUp(self):
         target = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -28,37 +81,40 @@ class UpstreamObservations(unittest.TestCase):
                         metrics=[1] * 16, side="rust", wasm_sha256=RUST_SHA256)
         self.calls = [dict(self.row, ordinal=i, method=m) for i, m in enumerate(["bid", "fill", "bid"])]
         self.write_pair()
+        self.expected = replay.inventory(replay.traces(self.rust, "rust", RUST_SHA256))
 
     def write_pair(self):
         write(self.rust, self.calls)
         write(self.sdk30, [dict(c, side="sdk30", wasm_sha256=SDK30_SHA256) for c in self.calls])
         write(self.soro, [dict(c, side="soro", wasm_sha256=SORO) for c in self.calls])
 
+    def check_journal_errors(self, *messages):
+        with patch.object(replay, "INVENTORY", self.expected), self.assertRaises(ExceptionGroup) as caught:
+            replay.compare(self.target, SORO)
+        for message, error in zip(messages, caught.exception.exceptions, strict=True):
+            self.assertIsInstance(error, ValueError)
+            self.assertIn(message, str(error))
+
     def test_copied_and_swapped_journals_are_rejected(self):
         rust, soro = self.rust.read_bytes(), self.soro.read_bytes()
         self.soro.write_bytes(rust)
-        with self.assertRaisesRegex(ValueError, "expected soro side"):
-            replay.compare(self.target, SORO)
+        self.check_journal_errors("expected soro side")
         self.rust.write_bytes(soro)
-        with self.assertRaisesRegex(ValueError, "expected rust side"):
-            replay.compare(self.target, SORO)
+        self.check_journal_errors("expected rust side", "expected soro side")
 
     def test_relabeling_or_replacing_a_single_executable_is_rejected(self):
         write(self.soro, [dict(c, side="soro") for c in self.calls])
-        with self.assertRaisesRegex(ValueError, "unexpected soro WASM"):
-            replay.compare(self.target, SORO)
+        self.check_journal_errors("unexpected soro WASM")
         self.write_pair()
         self.calls[-1]["wasm_sha256"] = "b" * 64
         write(self.rust, self.calls)
-        with self.assertRaisesRegex(ValueError, "unexpected rust WASM"):
-            replay.compare(self.target, SORO)
+        self.check_journal_errors("unexpected rust WASM")
         with self.assertRaisesRegex(ValueError, "identical PageBook executables"):
             replay.compare(self.target, RUST_SHA256)
 
     def test_sdk30_substitution_is_rejected(self):
         write(self.sdk30, [dict(c, side="sdk30") for c in self.calls])
-        with self.assertRaisesRegex(ValueError, "unexpected sdk30 WASM"):
-            replay.compare(self.target, SORO)
+        self.check_journal_errors("unexpected sdk30 WASM")
         with self.assertRaisesRegex(ValueError, "identical PageBook executables"):
             replay.compare(self.target, SDK30_SHA256)
 
@@ -86,11 +142,9 @@ class UpstreamObservations(unittest.TestCase):
                 self.assertEqual(replay.mismatches(actual, *refs), [f"{side}:{metric}"])
 
     def test_identical_method_substitution_on_all_sides_is_rejected(self):
-        expected = replay.inventory(replay.traces(self.rust, "rust", RUST_SHA256))
         self.calls[-1]["method"] = "fill"
         self.write_pair()
-        with patch.object(replay, "INVENTORY", expected), self.assertRaisesRegex(ValueError, "inventory changed"):
-            replay.compare(self.target, SORO)
+        self.check_journal_errors(*(f"{side}: upstream method inventory changed" for side in ("rust", "sdk30", "soro")))
 
     def test_parallel_tests_keep_separate_call_order(self):
         def read(*calls):

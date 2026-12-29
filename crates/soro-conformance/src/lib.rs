@@ -1056,23 +1056,6 @@ fn check_rebuild(case: &str, name: &str, original: &[Call], rebuilt: &[Call]) {
     }
 }
 
-#[test]
-#[ignore = "emits WASMs for upstream protocol SDK tests"]
-fn protocol_replay_wasms() {
-    let dir = repo_path("target/protocol-replay");
-    std::fs::create_dir_all(&dir).unwrap();
-    for line in include_str!("../../../conformance/protocol-tests.txt").lines() {
-        let mut fields = line.split('\t');
-        let case = fields.next().unwrap();
-        let path = repo_path("examples").join(fields.next().unwrap());
-        let src = std::fs::read_to_string(&path).unwrap();
-        let contract = syntax::parse(&src, path.parent().unwrap()).unwrap();
-        let program = compile_contract(contract)
-            .unwrap_or_else(|(at, msg)| panic!("{case}: {}", format_error(&src, at, msg)));
-        std::fs::write(dir.join(format!("{case}.wasm")), program.wasm).unwrap();
-    }
-}
-
 #[cfg(test)]
 fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     assert_call_state(case, name, i, x, y);
