@@ -81,7 +81,11 @@ class UpstreamObservations(unittest.TestCase):
                         metrics=[1] * 16, side="rust", wasm_sha256=RUST_SHA256)
         self.calls = [dict(self.row, ordinal=i, method=m) for i, m in enumerate(["bid", "fill", "bid"])]
         self.write_pair()
-        self.expected = replay.inventory(replay.traces(self.rust, "rust", RUST_SHA256))
+        rows = replay.traces(self.rust, "rust", RUST_SHA256)
+        self.expected = replay.inventory(rows)
+        self.enterContext(patch.object(replay, "TRACE", replay.observations(rows)))
+        refs = dict.fromkeys(("rust", "sdk30"), replay.fingerprint(rows))
+        self.enterContext(patch.object(replay, "REFERENCE_TRACES", refs))
 
     def write_pair(self):
         write(self.rust, self.calls)
@@ -145,6 +149,19 @@ class UpstreamObservations(unittest.TestCase):
         self.calls[-1]["method"] = "fill"
         self.write_pair()
         self.check_journal_errors(*(f"{side}: upstream method inventory changed" for side in ("rust", "sdk30", "soro")))
+
+    def test_identical_trace_substitution_on_all_sides_is_rejected(self):
+        self.calls[-1]["digest"] = "2" * 64
+        self.write_pair()
+        self.check_journal_errors("rust: upstream observations", "rust: reference trace",
+                                  "sdk30: upstream observations", "sdk30: reference trace",
+                                  "soro: upstream observations")
+        self.assertEqual(len((self.target / "pagebook.csv").read_text().splitlines()), 4)
+
+    def test_both_reference_cost_histories_are_pinned(self):
+        self.calls[-1]["metrics"] = [2] * 16
+        self.write_pair()
+        self.check_journal_errors("rust: reference trace or costs", "sdk30: reference trace or costs")
 
     def test_parallel_tests_keep_separate_call_order(self):
         def read(*calls):

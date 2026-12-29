@@ -183,11 +183,24 @@ def traces(path, side, expected_sha256):
 # Per-test method order from the pinned upstream replay at Soro 3f957aeb,
 # before the observer switched to JSONL. Thread scheduling can interleave tests.
 INVENTORY = "3f821b49af0f01974d2ca8cc5542d8066e16b21d6dece1be38ecffe1b81aeca2"
+# Both Rust releases replayed independently with the observer at 91738993.
+TRACE = "ebd3d272feb6ed3d49ae673c80c7c7cd57f2bb209e435090aeef83a8a3233a95"
+REFERENCE_TRACES = {
+    "rust": "994c6fed71f88190805688376ad4aa1b5948c9a6753d4e0ad7e0820b5aefc020",
+    "sdk30": "b3f6d3e2e2845c3f8409bf64efb21f554b87d6485a668d89572875c238cdf84c",
+}
+
+
+def fingerprint(rows):
+    return hashlib.sha256(json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def inventory(rows):
-    methods = {case: [method for method, _, _ in calls] for case, calls in rows.items()}
-    return hashlib.sha256(json.dumps(methods, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return fingerprint({case: [method for method, _, _ in calls] for case, calls in rows.items()})
+
+
+def observations(rows):
+    return fingerprint({case: [(method, digest) for method, digest, _ in calls] for case, calls in rows.items()})
 
 
 def mismatches(actual, upstream, reference):
@@ -202,15 +215,15 @@ def mismatches(actual, upstream, reference):
 
 def compare(evidence, soro_sha256):
     require(len({soro_sha256, RUST_SHA256, SDK30_SHA256}) == 3, "identical PageBook executables")
-    journals, errors = [], []
+    journals, errors = {}, []
     for side, digest in (("rust", RUST_SHA256), ("sdk30", SDK30_SHA256), ("soro", soro_sha256)):
         with attempt(errors, f"{side} journal"):
             rows = traces(evidence / f"pagebook-{side}.jsonl", side, digest)
             require(inventory(rows) == INVENTORY, f"{side}: upstream method inventory changed")
-            journals.append(rows)
+            journals[side] = rows
     if errors:
         raise ExceptionGroup("invalid PageBook journals", errors)
-    rust, sdk30, soro = journals
+    rust, sdk30, soro = journals["rust"], journals["sdk30"], journals["soro"]
     failures = 0
     total = 0
     with (evidence / "pagebook.csv").open("x") as f:
@@ -227,6 +240,16 @@ def compare(evidence, soro_sha256):
                 if bad:
                     failures += 1
                     print(case, i, method, *bad, costs)
+    # Preserve the per-operation comparison even if all three runs drift
+    # together, or the live Rust costs no longer reproduce the ceilings.
+    for side, rows in journals.items():
+        with attempt(errors, f"{side} trace"):
+            require(observations(rows) == TRACE, f"{side}: upstream observations changed")
+        if side in REFERENCE_TRACES:
+            with attempt(errors, f"{side} reference"):
+                require(fingerprint(rows) == REFERENCE_TRACES[side], f"{side}: reference trace or costs changed")
+    if errors:
+        raise ExceptionGroup("changed PageBook observations", errors)
     print(f"{total} three-way upstream calls, {failures} mismatches")
     methods = {method for calls in rust.values() for method, _, _ in calls}
     return total == 10611 and len(methods) == 17 and failures == 0

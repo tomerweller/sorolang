@@ -101,9 +101,12 @@ The runner checks each row against its Rust release pin or the SHA-256 of
 the freshly built protocol 30 Soro module.
 `pagebook.csv` compares the three measurements by test and ordinal.
 Soro must match both traces and stay within each Rust build's costs for
-every metric. All journals must match the pinned order of method calls within each
-test. The inventory digest covers a compact, key-sorted JSON object mapping
-each of the 124 tests that call the contract to its list of method names.
+every metric. Each journal must match the pinned order of methods and trace
+digests, even if all three builds agree. Both Rust cost histories must also
+reproduce the independent replay at Soro `91738993`. The SHA-256 inputs
+are compact, key-sorted JSON objects mapping each of the 124 tests that
+call the contract to its ordered list of method names, `[method, digest]`
+pairs or `[method, digest, metrics]` triples, respectively.
 
 `pagebook-local.jsonl` retains every companion and sparse-history
 deployment and method call in the [paired meter format](../../conformance/README.md).
