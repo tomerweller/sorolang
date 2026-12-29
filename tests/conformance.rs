@@ -14,6 +14,9 @@ use std::string::String;
 
 #[path = "support/benchmark.rs"]
 mod benchmark;
+#[path = "support/spec.rs"]
+mod spec;
+use spec::spec_entries;
 
 fn auth_log(e: &Env) -> String {
     use soroban_sdk::testutils::{AuthorizedFunction, AuthorizedInvocation};
@@ -59,23 +62,11 @@ fn wasm(case: &str, rust: bool) -> std::vec::Vec<u8> {
         benchmark::artifact(case, &bytes, &reference);
         let limit = reference.len();
         if matches!(case, "events" | "token") {
+            use soroban_env_host::xdr::ScSpecEntry;
             let spec = |module: &[u8]| {
-                use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
-                let mut entries = std::vec::Vec::new();
-                for section in wasmparser::Parser::new(0).parse_all(module) {
-                    if let wasmparser::Payload::CustomSection(s) = section.unwrap()
-                        && s.name() == "contractspecv0"
-                    {
-                        let mut data = s.data();
-                        while !data.is_empty() {
-                            let entry =
-                                ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
-                                    .unwrap();
-                            if case == "events" || matches!(entry, ScSpecEntry::EventV0(_)) {
-                                entries.push(entry);
-                            }
-                        }
-                    }
+                let mut entries = spec_entries(module);
+                if case == "token" {
+                    entries.retain(|entry| matches!(entry, ScSpecEntry::EventV0(_)));
                 }
                 entries.sort();
                 entries

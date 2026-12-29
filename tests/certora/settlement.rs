@@ -228,26 +228,8 @@ fn linked_swap() {
         assert_eq!(format!("{:x}", h.finalize()), digest, "{}", jar.display());
         report["tools"][jar.file_name().unwrap().to_str().unwrap()] = digest.into();
     }
-    struct Scratch(std::path::PathBuf);
-    impl Drop for Scratch {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    let scratch = Scratch(
-        (0..)
-            .find_map(|n| {
-                let path =
-                    std::env::temp_dir().join(format!("soro-linked-{}-{n}", std::process::id()));
-                match fs::create_dir(&path) {
-                    Ok(()) => Some(path),
-                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => None,
-                    Err(e) => panic!("{e}"),
-                }
-            })
-            .unwrap(),
-    );
-    let root = scratch.0.as_path();
+    let scratch = Scratch::new("linked");
+    let root = &*scratch;
     let swap = include_str!("../../examples/swap/swap.soro");
     let token =
         include_str!("../../examples/openzeppelin/fungible_pausable/fungible_pausable.soro");

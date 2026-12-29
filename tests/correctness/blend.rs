@@ -82,66 +82,55 @@ pub(super) fn api(
     BTreeMap<String, xdr::ScSpecFunctionV0>,
     BTreeMap<String, xdr::ScSpecEntry>,
 ) {
-    use xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
+    use xdr::ScSpecEntry;
     let mut functions = BTreeMap::new();
     let mut declarations = BTreeMap::new();
-    for section in wasmparser::Parser::new(0).parse_all(wasm) {
-        let wasmparser::Payload::CustomSection(s) = section.unwrap() else {
-            continue;
+    for mut entry in spec_entries(wasm) {
+        let name = match &mut entry {
+            ScSpecEntry::FunctionV0(f) => {
+                f.doc = Default::default();
+                for input in f.inputs.iter_mut() {
+                    input.doc = Default::default();
+                }
+                assert!(functions.insert(f.name.to_string(), f.clone()).is_none());
+                continue;
+            }
+            ScSpecEntry::UdtStructV0(s) => {
+                s.doc = Default::default();
+                for field in s.fields.iter_mut() {
+                    field.doc = Default::default();
+                }
+                s.name.to_string()
+            }
+            ScSpecEntry::UdtEnumV0(s) => {
+                s.doc = Default::default();
+                for case in s.cases.iter_mut() {
+                    case.doc = Default::default();
+                }
+                s.name.to_string()
+            }
+            ScSpecEntry::UdtUnionV0(s) => {
+                use xdr::ScSpecUdtUnionCaseV0::*;
+                s.doc = Default::default();
+                for case in s.cases.iter_mut() {
+                    match case {
+                        VoidV0(c) => c.doc = Default::default(),
+                        TupleV0(c) => c.doc = Default::default(),
+                    }
+                }
+                s.name.to_string()
+            }
+            ScSpecEntry::EventV0(s) => {
+                s.doc = Default::default();
+                for param in s.params.iter_mut() {
+                    param.doc = Default::default();
+                }
+                format!("event {}", s.name)
+            }
+            // Soro groups contract errors separately from SDK Result types.
+            ScSpecEntry::UdtErrorEnumV0(_) => continue,
         };
-        if s.name() != "contractspecv0" {
-            continue;
-        }
-        let mut bytes = s.data();
-        while !bytes.is_empty() {
-            let mut entry =
-                ScSpecEntry::read_xdr(&mut Limited::new(&mut bytes, Limits::none())).unwrap();
-            let name = match &mut entry {
-                ScSpecEntry::FunctionV0(f) => {
-                    f.doc = Default::default();
-                    for input in f.inputs.iter_mut() {
-                        input.doc = Default::default();
-                    }
-                    assert!(functions.insert(f.name.to_string(), f.clone()).is_none());
-                    continue;
-                }
-                ScSpecEntry::UdtStructV0(s) => {
-                    s.doc = Default::default();
-                    for field in s.fields.iter_mut() {
-                        field.doc = Default::default();
-                    }
-                    s.name.to_string()
-                }
-                ScSpecEntry::UdtEnumV0(s) => {
-                    s.doc = Default::default();
-                    for case in s.cases.iter_mut() {
-                        case.doc = Default::default();
-                    }
-                    s.name.to_string()
-                }
-                ScSpecEntry::UdtUnionV0(s) => {
-                    use xdr::ScSpecUdtUnionCaseV0::*;
-                    s.doc = Default::default();
-                    for case in s.cases.iter_mut() {
-                        match case {
-                            VoidV0(c) => c.doc = Default::default(),
-                            TupleV0(c) => c.doc = Default::default(),
-                        }
-                    }
-                    s.name.to_string()
-                }
-                ScSpecEntry::EventV0(s) => {
-                    s.doc = Default::default();
-                    for param in s.params.iter_mut() {
-                        param.doc = Default::default();
-                    }
-                    format!("event {}", s.name)
-                }
-                // Soro groups contract errors separately from SDK Result types.
-                ScSpecEntry::UdtErrorEnumV0(_) => continue,
-            };
-            assert!(declarations.insert(name, entry).is_none());
-        }
+        assert!(declarations.insert(name, entry).is_none());
     }
     assert!(!functions.is_empty());
     check_callable_types(&functions, &declarations).unwrap();

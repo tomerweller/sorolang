@@ -182,7 +182,8 @@ class DifferentialSelection(unittest.TestCase):
             "src/test_runner.rs", "crates/soro-compiler/src/backend.rs",
             "crates/soro-conformance/src/lib.rs", "stdlib/stellar/token.soro", "examples/aquarius/soro.build.json",
             "packages/exchange/settle.soro", "tests/fixtures/probe.soro", "tests/calls.rs",
-            "tests/support/benchmark.rs", "tests/correctness/amm.rs", "correctness/report.py",
+            "tests/support/benchmark.rs", "tests/support/scratch.rs", "tests/support/spec.rs",
+            "tests/correctness/amm.rs", "correctness/report.py",
         ]:
             self.assertTrue(needs_differential(path), path)
         for path in ["conformance/PARITY.md", "conformance/oz-fixtures/README.md",

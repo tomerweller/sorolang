@@ -20,7 +20,8 @@ def shared_input(path):
 def needs_proofs(path):
     if shared_input(path) or path.startswith("tests/certora/"):
         return True
-    if path in {"tests/certora.rs", "tests/verify_ci.py", "tests/proof_ci.py", "tests/test_proof_ci.py"}:
+    if path in {"tests/certora.rs", "tests/support/scratch.rs", "tests/verify_ci.py", "tests/proof_ci.py",
+                "tests/test_proof_ci.py"}:
         return True
     p = PurePosixPath(path)
     if p.parts[0] not in {"examples", "packages"}:
@@ -67,9 +68,9 @@ def needs_differential(path):
         return p.suffix == ".soro" or p.name == "soro.build.json"
     if p.parts[0] == "tests":
         return path in {
-            "tests/conformance.rs", "tests/support/benchmark.rs", "tests/correctness.rs",
+            "tests/conformance.rs", "tests/correctness.rs",
             "tests/verification.rs", "tests/language.rs", "tests/calls.rs",
-        } or path.startswith(("tests/correctness/", "tests/fixtures/"))
+        } or path.startswith(("tests/correctness/", "tests/fixtures/", "tests/support/"))
     return p.parts[0] == "correctness" and p.suffix == ".py"
 
 

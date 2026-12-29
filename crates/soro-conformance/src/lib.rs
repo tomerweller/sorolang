@@ -62,7 +62,10 @@ use evidence::{Comparison, Costs, Disposition, Journal, Record, Row, higher};
 mod liquidity;
 mod pins;
 mod roles;
+#[path = "../../../tests/support/scratch.rs"]
+mod scratch;
 use roles::{Implementations, Side};
+use scratch::Scratch;
 mod stock;
 mod ultrahonk;
 mod upgrades;
@@ -221,9 +224,7 @@ fn suite_parsing_checks_the_root_before_metering() {
 
 #[test]
 fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
-    let dir = std::env::temp_dir().join(format!("soro-code-ttl-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("code-ttl");
     let src = "contract Expiry {
         errors { Denied = 1 }
         pub fn renew(ok: bool) {
@@ -395,8 +396,6 @@ fn code_expiry_is_observed_across_rollback_renewal_and_negative_controls() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].disposition, Disposition::Mismatch);
     assert!(!bad.is_empty());
-
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -443,9 +442,7 @@ fn failed_comparisons_keep_earlier_and_later_journal_rows() {
             Disposition::Exact
         ]
     );
-    let dir = std::env::temp_dir().join(format!("soro-journal-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("journal");
     let path = dir.join("journal.jsonl");
     let mut journal = Journal::recording(&path);
     journal.scenario(rows);
@@ -477,7 +474,6 @@ fn failed_comparisons_keep_earlier_and_later_journal_rows() {
             .collect::<Vec<_>>(),
         ["EXACT", "MISMATCH", "EXACT"]
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 // Model an older SDK reference without building any Soro code for an old

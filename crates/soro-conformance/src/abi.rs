@@ -653,9 +653,7 @@ fn manifest_bijection_rejects_missing_extra_duplicate_and_mismatched_rows() {
 
 #[test]
 fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_checks() {
-    let dir = std::env::temp_dir().join(format!("soro-abi-probe-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("abi-probe");
     std::fs::write(
         dir.join("dep.soro"),
         "contract Dep { pub fn id() -> u32 { return 7 } }",
@@ -801,6 +799,4 @@ fn probe_pair_supports_typed_constructor_args_and_dependencies_and_enforces_chec
         )
         .is_err()
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
 }

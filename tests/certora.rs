@@ -6,8 +6,11 @@ use std::path::Path;
 use std::process::Command;
 #[path = "certora/arithmetic.rs"]
 mod arithmetic;
+#[path = "support/scratch.rs"]
+mod scratch;
 #[path = "certora/settlement.rs"]
 mod settlement;
+use scratch::Scratch;
 use wasm_encoder::{
     CodeSection, EntityType, ExportKind, ExportSection, Function, FunctionSection, ImportSection,
     Instruction as I, Module, TypeSection, ValType,
@@ -834,8 +837,7 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
         emit_err.contains("cannot isolate Certora rule memory"),
         "{emit_err}"
     );
-    let root = std::env::temp_dir().join(format!("soro-arena-quick-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = Scratch::new("arena-quick");
     std::fs::write(root.join("main.soro"), arena_src).unwrap();
     let quick = Command::new(env!("CARGO_BIN_EXE_soro"))
         .current_dir(&root)
@@ -862,7 +864,6 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
     .unwrap();
     assert_eq!(f_report["host"], "completed");
     assert_eq!(f_report["proof"], "incomplete");
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1221,9 +1222,8 @@ fn invariant_steps_cannot_shadow_initialization_or_witnesses() {
 }
 
 /// Sources for a named-error policy contract and its wrong-error mutant.
-fn named_policy_sources(tag: &str) -> (std::path::PathBuf, String, String) {
-    let root = std::env::temp_dir().join(format!("soro-policy-id-{tag}-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+fn named_policy_sources(tag: &str) -> (Scratch, String, String) {
+    let root = Scratch::new(&format!("policy-id-{tag}"));
     std::fs::write(
         root.join("inner.soro"),
         "contract Inner { instance active: bool pub fn enable() { write active = true } }",
@@ -1250,9 +1250,7 @@ const NAMED_POLICY_NON_RETURN: &str =
 
 #[test]
 fn policy_guard_index_ignores_unguarded_outer_rules() {
-    let root = std::env::temp_dir().join(format!("soro-policy-index-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let root = Scratch::new("policy-index");
     std::fs::write(
         root.join("inner.soro"),
         "contract Inner {
@@ -1290,7 +1288,6 @@ fn policy_guard_index_ignores_unguarded_outer_rules() {
                 && claim.channel == soro::guarantees::Channel::Formal),
         "{claims:?}"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1319,7 +1316,6 @@ fn policy_rule_names_preserve_module_boundaries() {
         .collect();
     assert_eq!(names.len(), 2);
     assert_ne!(names[0], names[1]);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1342,7 +1338,6 @@ fn unreachable_guard_does_not_pin_a_live_predicate() {
         guarded.compile().unwrap(),
         Source::new(&always, &root).compile().unwrap()
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1377,7 +1372,6 @@ fn policy_lock_tracks_private_target_argument_types_and_layouts() {
         )
     };
     assert_ne!(nested("u32"), nested("u64"));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1402,7 +1396,6 @@ fn policy_lock_compares_expanded_storage_symbols() {
     ] {
         assert_ne!(original, lock(key), "{key}");
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1451,7 +1444,6 @@ fn policy_lock_tracks_record_layout_and_field_selection() {
         original,
         lock(&first.replace("struct Flags", "struct Extra { x: u32 } struct Flags"))
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1510,7 +1502,6 @@ fn policy_lock_tracks_checked_types_branches_reads_and_failures() {
             "{body}"
         );
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1532,7 +1523,6 @@ fn policy_lock_binds_call_sites_independently_of_function_table_order() {
     assert_eq!(original, lock(&format!("{b}\n{a}"), "a() && !b()"));
     assert_ne!(original, lock(&helpers, "b() && !a()"));
     assert_ne!(original, lock(&helpers, "a() || !b()"));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1614,7 +1604,6 @@ fn policy_lock_tracks_numeric_variant_values() {
         lock(&stored),
         lock(&stored.replace("A => false, B => true", "B => true, A => false"))
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -1650,7 +1639,6 @@ fn policy_lock_tracks_iteration_callback_bodies() {
         );
         assert_eq!(original, lock(&unused), "{call}");
     }
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Named-error identity is a separate, never-proven claim: the bundle lists it
@@ -1743,7 +1731,6 @@ fn named_policy_error_identity_is_reported_separately_from_non_return() {
         "{:?}",
         trap_bundle.skipped()
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Each first guard proves its declared code. Changing that declaration must
@@ -1777,7 +1764,6 @@ fn named_policy_errors_are_proved_and_locked() {
     }
     // Each source declares its own code. The baseline distinguishes them.
     assert_ne!(locks[0], locks[1]);
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 /// Run the local Certora Prover JAR on negative controls: each deliberately
@@ -1808,8 +1794,7 @@ fn certora_prover_discharges_generated_rules() {
     assert_refuted(&err, &["__certora_inv_0_init"], &["__certora_inv_0_sat"]);
 
     // Negative control 5: a vacuous policy guard (`blocked()` always false) MUST fail.
-    let dead_root = std::env::temp_dir().join(format!("soro-dead-policy-{}", std::process::id()));
-    std::fs::create_dir_all(&dead_root).unwrap();
+    let dead_root = Scratch::new("dead-policy");
     std::fs::write(
         dead_root.join("inner.soro"),
         "contract Inner { instance active: bool pub fn enable() { write active = true } }",
@@ -1826,7 +1811,6 @@ fn certora_prover_discharges_generated_rules() {
     let dead_bundle = Source::new(dead_policy, &dead_root).emit_certora().unwrap();
     let err = prove_bundle(&dead_bundle, &opts).unwrap_err();
     assert_refuted(&err, &[], &["__certora_policy_sat_blocked_neg"]);
-    std::fs::remove_dir_all(dead_root).unwrap();
 
     // Negative control 1: a deliberately false explicit spec MUST fail verification.
     let broken = r#"
@@ -2597,8 +2581,7 @@ fn certora_proves_soroban_tag_primitives() {
 #[test]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
 fn guards_and_upgrade_authority_are_checked_independently() {
-    let root = std::env::temp_dir().join(format!("soro-policy-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
+    let root = Scratch::new("policy");
     let verify = |src: &str| {
         std::fs::write(root.join("main.soro"), src).unwrap();
         Command::new(env!("CARGO_BIN_EXE_soro"))
@@ -2658,14 +2641,13 @@ fn guards_and_upgrade_authority_are_checked_independently() {
             && failure.contains("ensures authorized(old(owner))"),
         "{stderr}"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
 #[cfg(unix)]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
 fn symlink_uses_the_compilers_adjacent_baseline() {
-    let root = std::env::temp_dir().join(format!("soro-link-{}", std::process::id()));
+    let root = Scratch::new("link");
     std::fs::create_dir_all(root.join("other")).unwrap();
     std::fs::write(
         root.join("other/source.soro"),
@@ -2679,7 +2661,6 @@ fn symlink_uses_the_compilers_adjacent_baseline() {
         .arg("verify")
         .output()
         .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
     assert!(
         !out.status.success()
             && String::from_utf8_lossy(&out.stderr).contains("inferred guarantees changed"),
@@ -2690,8 +2671,7 @@ fn symlink_uses_the_compilers_adjacent_baseline() {
 #[test]
 #[ignore = "requires SORO_CERTORA_JAR and Certora solver tools on PATH"]
 fn native_verification_rejects_mutations_and_stale_locks() {
-    let root = std::env::temp_dir().join(format!("soro-native-{}", std::process::id()));
-    std::fs::create_dir(&root).unwrap();
+    let root = Scratch::new("native");
     let verify = |text: &str, mode: &[&str], expected: bool| {
         std::fs::write(root.join("main.soro"), text).unwrap();
         let output = Command::new(env!("CARGO_BIN_EXE_soro"))
@@ -2746,7 +2726,6 @@ fn native_verification_rejects_mutations_and_stale_locks() {
             && lines.next().is_none(),
         "{stderr}"
     );
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 const SCENARIO: &str = r#"contract Scenario {
@@ -3717,9 +3696,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
 #[test]
 #[ignore = "requires Certora Prover"]
 fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
-    let root = std::env::temp_dir().join(format!("soro-report-proof-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(&root).unwrap();
+    let root = Scratch::new("report-proof");
 
     let repeated = "contract Example {
         spec { value(n) { ensures result == n; ensures result == n } }
@@ -3790,8 +3767,6 @@ fn structured_report_deduplicates_proof_counts_and_gates_rollback_credit() {
     assert_eq!(rollback["host"], "tested", "{rollback}");
     assert_eq!(rollback["proof"], "not applicable", "{rollback}");
     assert_eq!(rollback["channel"], "runtime");
-
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]

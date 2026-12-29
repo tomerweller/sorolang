@@ -1,3 +1,6 @@
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 #[test]
 fn verify_rejects_conflicting_inputs_before_opening_the_contract() {
     for options in [
@@ -593,8 +596,7 @@ fn dependency_paths_stay_within_the_project() {
     use sha2::{Digest, Sha256};
     use std::fs;
 
-    let root = std::env::temp_dir().join(format!("soro-dependency-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&root);
+    let root = Scratch::new("dependency");
     let project = root.join("project");
     fs::create_dir_all(&project).unwrap();
     fs::write(root.join("outside.soro"), "contract Outside { init() {} }").unwrap();
@@ -668,7 +670,6 @@ fn dependency_paths_stay_within_the_project() {
         let err = soro::run_test_file(&main).unwrap_err();
         assert!(err.contains("symlink"), "{err}");
     }
-    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
