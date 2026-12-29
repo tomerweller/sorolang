@@ -187,7 +187,7 @@ struct Builds {
     release: Vec<u8>,
     rust: Vec<u8>,
     soro: Vec<u8>,
-    overruns: Vec<String>,
+    failures: Vec<String>,
 }
 
 impl Builds {
@@ -200,7 +200,7 @@ impl Builds {
             release,
             rust,
             soro,
-            overruns: vec![],
+            failures: vec![],
         }
     }
 
@@ -208,30 +208,23 @@ impl Builds {
         check_pair(&self.release, &self.soro);
         assert!(self.soro.len() <= self.rust.len());
         assert_eq!(api(&self.release).0, api(&self.rust).0, "SDK migration");
-        assert!(self.overruns.is_empty(), "{}", self.overruns.join("\n"));
+        assert!(self.failures.is_empty(), "{}", self.failures.join("\n"));
     }
 
-    fn replay(&mut self, case: &str, expected: usize, run: impl Fn(Build) -> Vec<Step>) {
-        use sha2::{Digest, Sha256};
-        let release = run(Build {
-            wasm: &self.release,
-            release: Some(xdr::Hash(Sha256::digest(&self.release).into())),
-        });
-        let rust = run(Build {
-            wasm: &self.rust,
-            release: None,
-        });
-        let soro = run(Build {
-            wasm: &self.soro,
-            release: None,
-        });
-        compare(case, expected, release, rust, soro, &mut self.overruns);
+    fn replay(&mut self, case: &str, run: impl Fn(&[u8]) -> Vec<Step>) {
+        let release = run(&self.release);
+        let rust = run(&self.rust);
+        let soro = run(&self.soro);
+        if std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
+            record_benchmark(case, &rust, &soro);
+        }
+        integration::compare(
+            &format!("blend/{case}"),
+            "reference",
+            [soro, rust, release],
+            &mut self.failures,
+        );
     }
-}
-
-struct Build<'a> {
-    wasm: &'a [u8],
-    release: Option<xdr::Hash>,
 }
 
 #[contracttype]
@@ -242,20 +235,7 @@ struct PoolInitMeta {
     blnd_id: Address,
 }
 
-impl Build<'_> {
-    fn invoke_step(
-        &self,
-        e: &Env,
-        id: &Address,
-        method: &'static str,
-        args: soroban_sdk::Vec<Val>,
-    ) -> Step {
-        Step::invoke(e, id, method, args, self.release.as_ref())
-    }
-}
-
-fn factory(build: Build, pool: &[u8]) -> Vec<Step> {
-    let wasm = build.wasm;
+fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
     let e = env();
     e.host().enable_debug().unwrap();
     let meta = PoolInitMeta {
@@ -263,13 +243,12 @@ fn factory(build: Build, pool: &[u8]) -> Vec<Step> {
         backstop: Address::generate(&e),
         blnd_id: Address::generate(&e),
     };
-    let before = e.to_snapshot().auth.0.len();
-    let id = e.register(wasm, (meta,));
-    let mut log = vec![Step::deployed(&e, wasm, &id, before)];
+    let mut log = vec![];
+    let id = Step::register(&e, &mut log, wasm, (meta,));
     let admin = Address::generate(&e);
     let oracle = Address::generate(&e);
     let deploy = |rate: u32, positions: u32, min: i128, salt: u8| {
-        build.invoke_step(
+        Step::invoke(
             &e,
             &id,
             "deploy",
@@ -285,7 +264,7 @@ fn factory(build: Build, pool: &[u8]) -> Vec<Step> {
                 .into_val(&e),
         )
     };
-    let unknown = build.invoke_step(&e, &id, "is_pool", (&oracle,).into_val(&e));
+    let unknown = Step::invoke(&e, &id, "is_pool", (&oracle,).into_val(&e));
     assert_eq!(unknown.trace.result, Ok(ScVal::Bool(false)));
     log.push(unknown);
     e.set_auths(&[]);
@@ -302,7 +281,7 @@ fn factory(build: Build, pool: &[u8]) -> Vec<Step> {
         let t = deploy(r, n, m, s);
         let child = Address::try_from_val(&e, t.trace.result.as_ref().unwrap()).unwrap();
         log.push(t);
-        let found = build.invoke_step(&e, &id, "is_pool", (&child,).into_val(&e));
+        let found = Step::invoke(&e, &id, "is_pool", (&child,).into_val(&e));
         assert_eq!(found.trace.result, Ok(ScVal::Bool(true)));
         log.push(found);
         let duplicate = deploy(r, n, m, s);
@@ -317,44 +296,25 @@ fn factory_parity() {
     // Keep the original constructor input (including the pool hash) on all sides.
     let pool = reference("pool", true);
     let mut builds = Builds::new("factory");
-    builds.replay("factory", 13, |build| factory(build, &pool));
+    builds.replay("factory", |wasm| factory(wasm, &pool));
     builds.finish();
 }
-fn compare(
-    case: &str,
-    expected: usize,
-    release: Vec<Step>,
-    rust: Vec<Step>,
-    soro: Vec<Step>,
-    overruns: &mut Vec<String>,
-) {
-    assert_eq!([release.len(), rust.len(), soro.len()], [expected; 3]);
-    for (i, (r, s)) in rust.iter().zip(&soro).enumerate() {
-        let label = format!("{case} #{i} {}", r.input.method);
-        let original = &release[i];
-        assert_eq!(original.input, r.input, "{label} SDK migration");
-        assert_eq!(original.trace, r.trace, "{label} SDK migration");
-        assert_eq!(r.input, s.input, "{label}");
-        assert_eq!(r.trace, s.trace, "{label}");
-        if std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
-            use sha2::{Digest, Sha256};
-            use xdr::{Limits, WriteXdr};
-            let digest =
-                |val: &ScVal| format!("{:x}", Sha256::digest(val.to_xdr(Limits::none()).unwrap()));
-            let outcome = match &s.trace.result {
-                Ok(val) => format!("ok:{}", digest(val)),
-                Err(err) => format!("error:{err:?}"),
-            };
-            benchmark::record(
-                "call",
-                serde_json::json!({
-                    "scenario":case, "ordinal":i, "method":s.input.method, "input":digest(&s.input.args),
-                    "outcome":outcome, "soro":s.costs, "sdk":r.costs,
-                }),
-            );
-        }
-        s.compare_costs(r, &label, "SDK 30", overruns);
-        s.compare_costs(original, &label, "release", overruns);
+fn record_benchmark(case: &str, rust: &[Step], soro: &[Step]) {
+    use sha2::{Digest, Sha256};
+    use xdr::{Limits, WriteXdr};
+    let digest = |val: &ScVal| format!("{:x}", Sha256::digest(val.to_xdr(Limits::none()).unwrap()));
+    for (i, (r, s)) in rust.iter().zip(soro).enumerate() {
+        let outcome = match &s.trace.result {
+            Ok(val) => format!("ok:{}", digest(val)),
+            Err(err) => format!("error:{err:?}"),
+        };
+        benchmark::record(
+            "call",
+            serde_json::json!({
+                "scenario":case, "ordinal":i, "method":s.input.method, "input":digest(&s.input.args),
+                "outcome":outcome, "soro":s.costs, "sdk":r.costs,
+            }),
+        );
     }
 }
 #[contracttype]
@@ -498,8 +458,7 @@ impl Market {
         })
     }
 }
-fn pool(build: Build, test_caps: bool) -> Vec<Step> {
-    let wasm = build.wasm;
+fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
     let e = env();
     e.mock_all_auths_allowing_non_root_auth();
     e.host().enable_debug().unwrap();
@@ -513,8 +472,10 @@ fn pool(build: Build, test_caps: bool) -> Vec<Step> {
         .register_stellar_asset_contract_v2(admin.clone())
         .address();
     StellarAssetClient::new(&e, &asset).mint(&admin, &2_000_000_000);
-    let before = e.to_snapshot().auth.0.len();
-    let id = e.register(
+    let mut log = vec![];
+    let id = Step::register(
+        &e,
+        &mut log,
         wasm,
         (
             &admin,
@@ -527,9 +488,8 @@ fn pool(build: Build, test_caps: bool) -> Vec<Step> {
             &blnd,
         ),
     );
-    let mut log = vec![Step::deployed(&e, wasm, &id, before)];
     let mut call = |name, args, err: Option<u32>| {
-        let t = build.invoke_step(&e, &id, name, args);
+        let t = Step::invoke(&e, &id, name, args);
         assert_eq!(
             t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
@@ -853,16 +813,17 @@ fn pool(build: Build, test_caps: bool) -> Vec<Step> {
     log
 }
 
-fn rewards(build: Build) -> Vec<Step> {
-    let wasm = build.wasm;
+fn rewards(wasm: &[u8]) -> Vec<Step> {
     let e = env();
     e.mock_all_auths();
     e.host().enable_debug().unwrap();
     let [user, pool, usdc] = std::array::from_fn(|_| Address::generate(&e));
     let token = e.register(Market, ());
     let blnd = e.register_stellar_asset_contract_v2(user.clone()).address();
-    let before = e.to_snapshot().auth.0.len();
-    let id = e.register(
+    let mut log = vec![];
+    let id = Step::register(
+        &e,
+        &mut log,
         wasm,
         (
             &token,
@@ -873,9 +834,8 @@ fn rewards(build: Build) -> Vec<Step> {
             soroban_sdk::Vec::<(Address, i128)>::new(&e),
         ),
     );
-    let mut log = vec![Step::deployed(&e, wasm, &id, before)];
     let mut call = |name, args, err: Option<u32>| {
-        let t = build.invoke_step(&e, &id, name, args);
+        let t = Step::invoke(&e, &id, name, args);
         assert_eq!(
             t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
@@ -921,8 +881,7 @@ fn rewards(build: Build) -> Vec<Step> {
     call("user_balance", (&pool, &user).into_val(&e), None);
     log
 }
-fn backstop(build: Build) -> Vec<Step> {
-    let wasm = build.wasm;
+fn backstop(wasm: &[u8]) -> Vec<Step> {
     let e = env();
     e.mock_all_auths();
     e.host().enable_debug().unwrap();
@@ -947,7 +906,7 @@ fn backstop(build: Build) -> Vec<Step> {
     );
     let list = soroban_sdk::vec![&e, (user.clone(), 55i128)];
     let hash = e.deployer().upload_contract_wasm(wasm);
-    let before = e.to_snapshot().auth.0.len();
+    let before = e.to_snapshot();
     assert_eq!(
         id,
         deployer.deploy_contract(
@@ -971,7 +930,7 @@ fn backstop(build: Build) -> Vec<Step> {
             .into_val(&e),
     );
     let mut call = |name, args, err: Option<u32>| {
-        let t = build.invoke_step(&e, &id, name, args);
+        let t = Step::invoke(&e, &id, name, args);
         assert_eq!(
             t.trace.result.as_ref().err(),
             err.map(xdr::ScError::Contract).as_ref(),
@@ -1007,15 +966,15 @@ fn backstop(build: Build) -> Vec<Step> {
 #[ignore = "requires python3 conformance/blend.py"]
 fn pool_setup() {
     let mut builds = Builds::new("pool");
-    builds.replay("pool", 107, |build| pool(build, false));
-    builds.replay("pool_caps", 46, |build| pool(build, true));
+    builds.replay("pool", |wasm| pool(wasm, false));
+    builds.replay("pool_caps", |wasm| pool(wasm, true));
     builds.finish();
 }
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
 fn backstop_lifecycle() {
     let mut builds = Builds::new("backstop");
-    builds.replay("backstop", 20, backstop);
-    builds.replay("rewards", 22, rewards);
+    builds.replay("backstop", backstop);
+    builds.replay("rewards", rewards);
     builds.finish();
 }

@@ -1,5 +1,6 @@
 """Read and check version 3 of the paired meter's ordered JSONL journal."""
 import argparse
+from contextlib import contextmanager
 from dataclasses import dataclass, fields, is_dataclass
 from functools import cache
 from hashlib import sha256
@@ -507,7 +508,8 @@ def check_run(run, expected, scenarios):
             f"incomplete meter run: {run.summary}")
 
 
-def host_checks(runs):
+@contextmanager
+def host_batch():
     """Send each distinct typed field from the decoded observations to the pinned host once."""
     seen = set()
 
@@ -517,6 +519,16 @@ def host_checks(runs):
             seen.add(key)
             batch.write(json.dumps([f"{label} {kind}", {kind: value}]) + "\n")
 
+    # Some journals are hundreds of MB. Never reopen the caller's journal by name.
+    with TemporaryFile(mode="w+", encoding="ascii") as batch:
+        yield add
+        batch.seek(0)
+        result = subprocess.run([cargo_executable("build", "--example", "paired_evidence")],
+                                cwd=ROOT, stdin=batch, stderr=subprocess.PIPE, text=True)
+        require(result.returncode == 0, f"invalid paired evidence: {result.stderr.strip()}")
+
+
+def host_checks(runs):
     def observation(label, obs, costs):
         add(label, "Costs", tuple(costs))
         add(label, "Args", obs.inputs.args)
@@ -544,9 +556,7 @@ def host_checks(runs):
         observation(f"{label} soro", row.soro, row.costs.soro)
         observation(f"{label} sdk", row.sdk, row.costs.sdk)
 
-    # Some journals are hundreds of MB. Stream the deduplicated batch to a
-    # private file descriptor; never reopen the caller's journal by name.
-    with TemporaryFile(mode="w+", encoding="ascii") as batch:
+    with host_batch() as add:
         for run in runs:
             for module in run.inventory.modules:
                 if module.linker:
@@ -562,10 +572,6 @@ def host_checks(runs):
                     observation(f"{label} control", d.observation, d.costs)
                     if d.recording_nonce:
                         add(label, "Storage", d.recording_nonce[:2])
-        batch.seek(0)
-        result = subprocess.run([cargo_executable("build", "--example", "paired_evidence")],
-                                cwd=ROOT, stdin=batch, stderr=subprocess.PIPE, text=True)
-        require(result.returncode == 0, f"invalid paired evidence: {result.stderr.strip()}")
 
 
 def read_runs(path, suites, selection, *, profiles=("reference",), local=None, root=ROOT,

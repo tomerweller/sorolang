@@ -745,12 +745,10 @@ routers on separate deployments, comparing results, authorization, contract
 events and ledger entries including instance and code expiry. For known
 dependency binaries, the trade tests pair executable hashes and stored
 deployment hashes by contract, excluding the code bytes and derived cost inputs.
-The trade and permission tests pin the ordered ledger numbers, timestamps, targets, methods,
-arguments and outcomes from the original Rust scenarios at `91738993`.
-They compare all 16 resource and fee counters for each call: 32 calls per
-Aquarius trade run, 40 per Soroswap trade run and 324 across the eight
-Aquarius permission scenarios, including deployments. A cost regression fails
-the test after all inventories run and the Soroswap child journal is written.
+The trade and permission tests measure setup through the final reads,
+including deployments, initialization, minting and child hash setters.
+A cost regression fails the test after all inventories run and the Soroswap
+child journal is written. See [SDK integration evidence](#sdk-integration-evidence).
 The Aquarius multi-pool trade uses the stock transaction limits. Recording the two-pool authorization
 tree needs a larger diagnostic budget on both hosts (800 million CPU units
 and 128 MiB). Exhausting that separate budget fails the test.
@@ -778,6 +776,58 @@ Both sides then read the pool registry again.
 These are selected ports of upstream scenarios. Every paired call must match
 the Rust contract-data snapshot, including expiry. The integration trades
 use different dependency binaries and compare observable behavior separately.
+
+## SDK integration evidence
+
+The [correctness report](../correctness/report.py) runs each scenario on
+three isolated SDK hosts: Soro, the SDK 30 rebuild and the published Rust
+release. CI uploads `integration-observations` even after a comparison fails.
+Each of the 741 JSONL records covers one operation on all three builds:
+
+| Scenario | Operations |
+| --- | ---: |
+| Soroswap trades | 54 × 3 profiles |
+| Aquarius trades | 47 |
+| Aquarius permissions | 324 across eight contracts |
+| Blend factory, pool, pool caps, backstop and rewards | 208 |
+
+To reproduce just these checks after `amm.py` and `blend.py`:
+
+```sh
+dir=$(mktemp -d target/integration.XXXXXXXX) &&
+SORO_INTEGRATION_EVIDENCE="$dir/integration.jsonl" \
+  cargo test --locked --release --test correctness -- --ignored amm:: blend:: &&
+python3 conformance/integration.py "$dir/integration.jsonl"
+```
+
+The [reader](integration.py) checks each test's sequence independently
+because libtest can interleave tests. It verifies the physical instance
+hashes, module protocols, revisions, host and mainnet limits, then compares
+each of the 16 counters with the [SDK 30 performance reference](PARITY.md#decision-of-27-december-2026-sdk-30-performance-references).
+The original releases supply an additional ceiling on calls they dispatch.
+The host skips constructor dispatch for Soroswap's protocol-20 modules.
+On each of the five deployments per profile Soro uses more CPU and pays
+a higher fee than that older release. The reader reports those counters
+separately. All five deployments must meet every SDK 30 ceiling.
+
+The [fixture](integration.json) comes from independently instrumenting the
+Rust scenarios at `91738993`. It records each module, method, success flag
+and expected result or error as base64 XDR. The SHA-256 inputs are:
+
+- `histories`: ledger (u32), timestamp (u64), target XDR, byte length (u32)
+  and method, physical argument vector XDR, success byte and result or
+  error XDR, in order. Soro uses the `reference` history unless setup passes
+  a different pinned implementation hash.
+- `effects`: one compact JSON array per line containing the ledgers before
+  and after, authorization frames, ordered events with failed-call flags
+  and the rollback flag. Ledger entries retain the XDR key, entry and expiry.
+  A zero hash identifies the measured executable. Trade dependencies use
+  their Soro hashes. The trade comparisons exclude host diagnostics.
+- `costs`: the original and rebuilt Rust counter sequences, each as u64.
+  All integer encodings above are big-endian.
+
+Both Rust runs must reproduce their pinned costs. All three executions
+must match the pinned effects, including when both references agree.
 
 ## Reflector and Soroban Governor
 

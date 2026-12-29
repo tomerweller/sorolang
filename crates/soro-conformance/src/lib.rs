@@ -16,7 +16,7 @@ use soro::harness::{
 use soro_compiler::{
     format_error, ir,
     syntax::{self, Expr, test_helpers::helper},
-    wasm_bytes,
+    wasm_bytes::{self, protocol as wasm_protocol},
 };
 #[cfg(test)]
 use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val, xdr::*};
@@ -954,30 +954,6 @@ fn protocol_invocations() {
 mod abi;
 #[cfg(test)]
 mod factory;
-
-#[cfg(test)]
-fn wasm_protocol(wasm: &[u8]) -> Result<u32> {
-    let mut protocol = None;
-    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
-        if let wasmparser::Payload::CustomSection(section) = payload.map_err(err)?
-            && section.name() == "contractenvmetav0"
-        {
-            let mut data = section.data();
-            while !data.is_empty() {
-                let ScEnvMetaEntry::ScEnvMetaKindInterfaceVersion(v) =
-                    ScEnvMetaEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
-                        .map_err(err)?;
-                if v.pre_release != 0 {
-                    return Err(format!("unsupported prerelease interface {v:?}"));
-                }
-                if protocol.replace(v.protocol).is_some() {
-                    return Err("duplicate contractenvmetav0 interface version".into());
-                }
-            }
-        }
-    }
-    protocol.ok_or_else(|| "missing contractenvmetav0".into())
-}
 
 // This is the interface of the pinned reference, never a compiler or ledger
 // setting. In particular the host dispatches constructors using this metadata.

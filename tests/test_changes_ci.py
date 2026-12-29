@@ -72,9 +72,11 @@ class DifferentialSelection(unittest.TestCase):
         self.assertEqual([str(e) for e in failure.exception.exceptions], ["critical failed"] + ["survived"] * 3)
         self.assertEqual((work / source).read_text(), "abcdef")
 
+    @patch("correctness.report.integration.check")
     @patch("correctness.mutate.check")
     @patch("correctness.report.run_tests")
-    def test_failed_build_runs_independent_cases_once_without_publishing(self, cargo, mutants):
+    def test_failed_build_runs_independent_cases_once_without_publishing(self, cargo, mutants, integrations):
+        self.enterContext(patch("suites.ROOT", Path(self.enterContext(TemporaryDirectory()))))
         mutants.side_effect = lambda sites: [mutate.detection(site[1]) for site in sites]
         cargo.side_effect = lambda tests, *args, **env: tests
         for missing in (*report.BY_BUILD, None):
@@ -90,6 +92,9 @@ class DifferentialSelection(unittest.TestCase):
                     self.assertEqual((len(passed), len(detected)), (36, 12))
                 cargo.assert_called_once()
                 mutants.assert_called_once()
+                evidence = Path(cargo.call_args.kwargs["env"]["SORO_INTEGRATION_EVIDENCE"])
+                integrations.assert_called_once_with(evidence, {"blend", "soroswap", "aquarius"} - {missing})
+                integrations.reset_mock()
                 tests, *args = cargo.call_args.args
                 self.assertEqual(len(set(tests)), len(tests))
                 self.assertIn("translation::checked_u32_arithmetic", tests)
@@ -104,12 +109,15 @@ class DifferentialSelection(unittest.TestCase):
                 cargo.reset_mock()
                 mutants.reset_mock()
 
+    @patch("correctness.report.integration.check", side_effect=ValueError("missing evidence"))
     @patch("correctness.mutate.check", return_value=[])
     @patch("correctness.report.run_tests", side_effect=ValueError("test failure"))
-    def test_failed_tests_still_run_mutations_and_reject_partial_detections(self, cargo, mutants):
+    def test_failed_tests_still_run_mutations_and_reject_partial_detections(self, cargo, mutants, integrations):
+        self.enterContext(patch("suites.ROOT", Path(self.enterContext(TemporaryDirectory()))))
         with patch.dict(os.environ, SORO_BUILDS=" ".join(report.BY_BUILD)), self.assertRaises(ExceptionGroup) as failure:
             report.check()
-        self.assertEqual(len(failure.exception.exceptions), 2)
+        self.assertEqual(len(failure.exception.exceptions), 3)
+        integrations.assert_called_once()
         mutants.assert_called_once_with(mutate.mutants)
 
     def test_failed_blend_build_does_not_suppress_unrelated_metadata(self):

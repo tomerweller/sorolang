@@ -1,4 +1,4 @@
-//! Stellar and Blend benchmark evidence, separate from libtest diagnostics.
+//! Exclusive, ordered JSONL journals, separate from libtest diagnostics.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs::File;
@@ -6,11 +6,16 @@ use std::io::Write;
 use std::sync::{Mutex, OnceLock};
 
 pub fn record(kind: &str, mut row: Value) {
-    static OUTPUT: OnceLock<Mutex<(File, usize)>> = OnceLock::new();
-    let Some(path) = std::env::var_os("SORO_BENCHMARK_EVIDENCE") else {
+    static BENCHMARK: OnceLock<Mutex<(File, usize)>> = OnceLock::new();
+    static INTEGRATION: OnceLock<Mutex<(File, usize)>> = OnceLock::new();
+    let (variable, output) = match kind {
+        "integration" => ("SORO_INTEGRATION_EVIDENCE", &INTEGRATION),
+        _ => ("SORO_BENCHMARK_EVIDENCE", &BENCHMARK),
+    };
+    let Some(path) = std::env::var_os(variable) else {
         return;
     };
-    let output = OUTPUT.get_or_init(|| Mutex::new((File::create_new(path).unwrap(), 0)));
+    let output = output.get_or_init(|| Mutex::new((File::create_new(path).unwrap(), 0)));
     let mut output = output.lock().unwrap();
     row["version"] = json!(1);
     row["sequence"] = json!(output.1);

@@ -347,6 +347,12 @@ jobs:
             ${{ steps.reflector.outcome == 'success' && 'reflector' || '' }}
             ${{ steps.governor.outcome == 'success' && 'governor' || '' }}
             ${{ steps.generated.outcome == 'success' && 'generated' || '' }}
+      - uses: *upload
+        if: ${{ !cancelled() && steps.correctness.outputs.integration != '' }}
+        with:
+          name: integration-observations
+          path: ${{ steps.correctness.outputs.integration }}
+          if-no-files-found: error
       - name: Check conformance builders and evidence readers
         if: *tools-ready
         run: python3 -m unittest discover -s conformance

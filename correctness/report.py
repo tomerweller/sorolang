@@ -8,7 +8,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from correctness import mutate
 from benchmark import BLEND, OPERATIONS
-from suites import attempt, missing_builds, run_tests
+import integration
+from suites import attempt, evidence_path, missing_builds, run_tests
 from upstream import ROOT
 
 
@@ -39,9 +40,14 @@ def check():
     # build, and never consult cached WASMs from its previous successful run.
     filters = ["--exact", *expected] if missing else []
     stellar = [] if "stellar" in missing else ["--test", "conformance"]
-    with attempt(failures, "release tests"):
-        passed = run_tests(expected, "--release", "--no-fail-fast", *stellar, "--test", "correctness",
-                           "--", "--include-ignored", *filters, env=dict(os.environ, SORO_DIFFERENTIAL="1"))
+    with evidence_path("integration", "integration.jsonl") as path:
+        env = dict(os.environ, SORO_DIFFERENTIAL="1", SORO_INTEGRATION_EVIDENCE=str(path))
+        with attempt(failures, "release tests"):
+            passed = run_tests(expected, "--release", "--no-fail-fast", *stellar, "--test", "correctness",
+                               "--", "--include-ignored", *filters, env=env)
+        if suites := integration.SUITES - missing:
+            with attempt(failures, "SDK integration evidence"):
+                integration.check(path, suites)
     with attempt(failures, "compiler mutations"):
         sites = [site for site in mutate.mutants if site[3] not in unavailable]
         detected = mutate.check(sites)
