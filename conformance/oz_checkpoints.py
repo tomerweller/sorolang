@@ -174,7 +174,7 @@ def main():
                 body = "\n".join("    " + check for check in checks)
                 tests.write_text(original + f'\ntest "{label}" {{\n{body}\n}}\n')
                 path = evidence / f"{name}.jsonl"
-                run_meter(path, (CASE, label), runner=runner, cwd=work)
+                run_meter(path, CASE, label, runner=runner, cwd=work)
                 check_inventory(path, label, methods, work)
     if failures:
         raise ExceptionGroup("failed checkpoint histories", failures)

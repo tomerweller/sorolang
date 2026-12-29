@@ -120,7 +120,7 @@ class JournalIsolation(unittest.TestCase):
                 suites.run_meter("book", runner=runner, cwd=work, test="protocol_invocations")
             self.assertNotIn("SORO_METER_CASE", run.call_args.kwargs["env"])
             selection = ("token", "local::history")
-            suites.run_meter("journal", selection, runner=runner, cwd=work)
+            suites.run_meter("journal", *selection, runner=runner, cwd=work)
             command, = run.call_args.args
             self.assertEqual(command[0], runner)
             self.assertIn("--exact", command)
@@ -132,7 +132,7 @@ class JournalIsolation(unittest.TestCase):
     def test_supplemental_runs_every_scenario_after_an_earlier_failure(self):
         with TemporaryDirectory() as folder, patch("suites.ROOT", Path(folder)), \
                 patch.dict(os.environ, GITHUB_OUTPUT=""), patch("suites.subprocess.run") as cargo, \
-                patch("suites.read_runs", return_value=[object()]) as check, patch("suites.report"):
+                patch("suites.check_supplemental") as check:
             total = len(suites.SUPPLEMENTAL)
             cargo.side_effect = [subprocess.CompletedProcess([], 0, "")] + [
                 subprocess.CompletedProcess([], 0, libtest("paired_invocations"))] * (total - 1)
@@ -146,6 +146,39 @@ class JournalIsolation(unittest.TestCase):
                 env = call.kwargs["env"]
                 self.assertEqual(Path(env["SORO_METER_EVIDENCE"]).name, f"{name}.jsonl")
                 self.assertEqual((env["SORO_METER_CASE"], env["SORO_METER_LOCAL"]), (case, label))
+
+    def test_measured_suites_check_the_journal_they_recorded(self):
+        expected = {
+            "aquarius": ("amm_invocations", "aquarius_", True),
+            "governor": ("protocol_invocations", "governor_", True),
+            "reflector": ("protocol_invocations", "reflector", True),
+            "oz": ("paired_invocations", "examples/", False),
+        }
+        flags = dict(SORO_METER_CASE="stale", SORO_METER_LOCAL="local::stale")
+        for suite, (test, case, release) in expected.items():
+            with self.subTest(suite=suite), TemporaryDirectory() as folder, \
+                    patch("suites.ROOT", Path(folder)), patch.dict(os.environ, flags, GITHUB_OUTPUT=""), \
+                    patch("suites.subprocess.run") as cargo:
+                cargo.return_value = subprocess.CompletedProcess([], 0, libtest())
+                with patch("suites.check_suite") as check, self.assertRaisesRegex(ValueError, "expected tests"):
+                    suites.check(suite)
+                check.assert_not_called()
+
+                def record(command, *, env, **kwargs):
+                    Path(env["SORO_METER_EVIDENCE"]).write_text("{}\n")
+                    return subprocess.CompletedProcess(command, 0, libtest(test))
+
+                cargo.side_effect = record
+                # A passing test must not hide a journal the checker rejects.
+                with self.assertRaises(ValueError):
+                    suites.check(suite)
+                command, = cargo.call_args.args
+                env = cargo.call_args.kwargs["env"]
+                self.assertEqual("--release" in command, release)
+                self.assertIn("--exact", command)
+                self.assertEqual(command[-1], test)
+                self.assertEqual(env["SORO_METER_CASE"], case)
+                self.assertNotIn("SORO_METER_LOCAL", env)
 
     def test_overlapping_commands_keep_their_own_evidence(self):
         for suite in ("stellar", "blend", "native"):

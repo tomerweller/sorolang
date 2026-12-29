@@ -167,6 +167,6 @@ def benchmark(upstream, work):
 
 
 if __name__ == "__main__":
-    repo = source_tree("stellar", Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None)
+    repo = source_tree("stellar")
     with scratch("build-times", ROOT / "target") as work:
         benchmark(repo, work)

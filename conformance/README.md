@@ -163,14 +163,10 @@ is absent from both production artifacts. The Arkworks fixture lifts
 resource limits for both sides, as the Rust contract exceeds them.
 
 The [site data](status.json) retains each entry point's highest Soro/Rust CPU
-ratio. To see individual calls after replay and `votes.py`, run:
-
-```sh
-dir=$(mktemp -d target/native.XXXXXXXX) &&
-SORO_METER_EVIDENCE="$dir/native-costs.jsonl" \
-  cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
-  python3 conformance/paired.py native "$dir/native-costs.jsonl" --details
-```
+ratio. To see individual calls after replay and `votes.py`, run
+`python3 conformance/suites.py native`. Each measurement by `suites.py` prints
+its journal path. `python3 conformance/paired.py SUITE JOURNAL` checks an
+existing journal again.
 
 `SORO_METER_EVIDENCE` selects a fresh output file per test command. The
 [paired meter](../crates/soro-conformance/src/evidence.rs) writes version 3 JSONL
@@ -410,15 +406,8 @@ CI retains these observations in `native-costs`, including partial output
 on failure. To reproduce just the account and upgrade cases after Stellar replay:
 
 ```sh
-dir=$(mktemp -d target/stellar.XXXXXXXX) &&
-SORO_METER_CASE=modular_account \
-  SORO_METER_EVIDENCE="$dir/modular-account.jsonl" \
-  cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
-  python3 conformance/paired.py modular-account "$dir/modular-account.jsonl" --details &&
-SORO_METER_CASE=upgradeable_contract/old_contract \
-  SORO_METER_EVIDENCE="$dir/stellar-upgrade.jsonl" \
-  cargo test --locked -p soro-conformance --lib paired_invocations -- --exact --ignored &&
-  python3 conformance/paired.py stellar-upgrade "$dir/stellar-upgrade.jsonl" --details
+python3 conformance/suites.py modular-account &&
+python3 conformance/suites.py stellar-upgrade
 ```
 
 The [account tests](../examples/soroban-examples/modular_account/modular_account.test.soro)
@@ -755,14 +744,8 @@ and 128 MiB). Exhausting that separate budget fails the test.
 The `amm_invocations` command runs adjacent tests against the reference
 profile. Deployed fixtures in these cases use the same Soro code on both
 hosts. Set `SORO_METER_CASE=aquarius_pool` to run one contract. To record
-and check the full Aquarius journal as CI does:
-
-```sh
-dir=$(mktemp -d target/aquarius.XXXXXXXX) &&
-SORO_METER_CASE=aquarius_ SORO_METER_EVIDENCE="$dir/aquarius.jsonl" \
-  cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored &&
-python3 conformance/paired.py aquarius "$dir/aquarius.jsonl"
-```
+and check the full Aquarius journal as CI does, run
+`python3 conformance/suites.py aquarius`.
 
 The comparison checks all ten pinned binaries, compares raw function
 signatures and complete specs, and meters each deployment and method
@@ -883,10 +866,7 @@ To reproduce the Governor check against
 
 ```sh
 python3 conformance/protocols.py governor &&
-dir=$(mktemp -d target/governor.XXXXXXXX) &&
-SORO_METER_CASE=governor_ SORO_METER_EVIDENCE="$dir/governor.jsonl" \
-  cargo test --locked -p soro-conformance --lib protocol_invocations -- --exact --ignored &&
-python3 conformance/paired.py governor "$dir/governor.jsonl" &&
+python3 conformance/suites.py governor &&
 python3 conformance/protocol_replay.py governor
 ```
 
@@ -906,14 +886,8 @@ by 12. Each component must be no higher than its SDK counterpart.
 | Governor and Votes, including subcall | 63 | 0 | −26.2% |
 
 The Reflector comparison uses the optimized Pulse and Beam
-WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`:
-
-```sh
-dir=$(mktemp -d target/reflector.XXXXXXXX) &&
-SORO_METER_CASE=reflector SORO_METER_EVIDENCE="$dir/reflector-costs.jsonl" \
-  cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored &&
-python3 conformance/paired.py reflector "$dir/reflector-costs.jsonl"
-```
+WASMs at `b006d297ac1a11dbf97de5f74b9e45dac1acb14a`. Run it with
+`python3 conformance/suites.py reflector`.
 
 The `reflector-costs` CI artifact includes 53 constructors and
 288 method calls. Each row compares Soro and Rust in this order: CPU,
@@ -1075,10 +1049,7 @@ python3 conformance/replay.py oz &&
 python3 conformance/oz_selector_checks.py &&
 python3 conformance/oz_gate.py &&
 python3 conformance/votes.py &&
-dir=$(mktemp -d target/oz.XXXXXXXX) &&
-SORO_METER_CASE=examples/ SORO_METER_EVIDENCE="$dir/oz-paired.jsonl" RUST_TEST_THREADS=1 \
-  cargo test --locked -j2 -p soro-conformance --lib paired_invocations -- --exact --ignored --nocapture --test-threads=1 &&
-python3 conformance/paired.py oz "$dir/oz-paired.jsonl"
+python3 conformance/suites.py oz
 ```
 
 Replay runs five example tests and ten package tests on the native SDK,

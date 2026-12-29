@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 from statistics import median
 import subprocess
-import sys
 
 from upstream import (ROOT as project, STELLAR_MODULES, compile_module, matched_sources,
                       source_tree, source_size, rust_sources)
@@ -13,7 +12,7 @@ from benchmark import benchmark, stellar_measurements
 from measurements import RESOURCE_FIELDS, soro_sources
 from sizes import TABLE, check_limits, measure, table_row
 
-src = source_tree("stellar", Path(sys.argv[1]) if len(sys.argv) > 1 else None)
+src = source_tree("stellar")
 os.chdir(project)
 modules = {Path(path).name for path in STELLAR_MODULES}
 if len(modules) != len(STELLAR_MODULES):
