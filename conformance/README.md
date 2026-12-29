@@ -570,11 +570,7 @@ artifacts, 100 generated WASM batches and the primitives module, plus the
 three Blend releases.
 
 **Every `UNRESOLVED` difference fails CI.** Both metadata commands require
-zero discrepancies. The historical
-[Stellar](stellar-metadata.txt) and [Blend](blend-metadata.txt) diagnostic
-snapshots record the complete differing entries, raw export signatures,
-source paths, protocols and SDK SHA-256 digests at `fc7cdfb`. The tests
-never read them. Independent CI steps keep snapshot, stock and verifier
+zero discrepancies. Independent CI steps keep snapshot, stock and verifier
 checks running even when an interface comparison fails.
 
 Blend uses the same strict linker probes as the pinned AMM and Governor

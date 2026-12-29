@@ -61,6 +61,6 @@ If Soro rejects an audit lock's format, regenerate it from the previously review
 | Differential runs, SDK replay and resource comparisons | Selected compiler, contract, inventory and comparison inputs | Yes | [Conformance setup](https://github.com/tomerweller/sorolang/tree/main/conformance) |
 | PageBook SDK replay | Every PR | Yes | `python3 examples/pagebook/replay.py` |
 
-The [workflow filters](https://github.com/tomerweller/sorolang/blob/main/.github/workflows/ci.yml) select jobs, not proof coverage for every contract. A passing imported-name inventory does not establish that all upstream assertions ran. The [local Sunbeam probe](https://github.com/tomerweller/sorolang/tree/main/correctness/sunbeam) is separate from CI.
+The [workflow filters](https://github.com/tomerweller/sorolang/blob/main/.github/workflows/ci.yml) select jobs, not proof coverage for every contract. A passing imported-name inventory does not establish that all upstream assertions ran.
 
 **Mutation** has three meanings here. Deep verification edits a contract to assess its tests. The proof suite deliberately changes obligations and checks the expected verdict changes. Compiler mutation tests edit the compiler and require targeted regressions to fail. See [verification status](/verification/status/) and the [contributor test guide](https://github.com/tomerweller/sorolang/blob/main/tests/README.md) for evidence and commands.
