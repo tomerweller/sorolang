@@ -1,14 +1,21 @@
 //! Test expressions run on the host, never in the deployed contract.
 //! Compare XDR values, not object handles (even two equal strings can have
 //! different handles). Each test has a separate ledger and mock registry.
+//
+// Most `pub` items here are reachable only through the hidden `harness`. The
+// documented API below opts back in to the missing-docs check.
+#![allow(missing_docs)]
+
 mod addresses;
 mod binding;
 mod eval;
 use addresses::*;
 use binding::{Binding, Layout};
 pub mod harness;
+#[deny(missing_docs)]
 pub mod resources;
 mod trace;
+#[deny(missing_docs)]
 pub mod verification;
 use crate::{
     Source,
@@ -1412,12 +1419,14 @@ impl<'a> Test<'a> {
 /// on fresh local hosts using protocol 30.
 /// Dependency paths are relative to the working directory. Returns the number
 /// of tests on success, or an error if none were supplied or any failed.
+#[deny(missing_docs)]
 pub fn run_tests(src: &str) -> Result<usize> {
     run(syntax::SuiteSource::inline(src.to_owned()), Path::new(".")).map(|tests| tests.len())
 }
 /// Run a contract's tests as `soro test` does and return the passing count.
 /// Pass the contract path, not its optional `.test.soro` companion. See
 /// [`run_named_tests`] for file discovery.
+#[deny(missing_docs)]
 pub fn run_test_file(path: &Path) -> Result<usize> {
     run_named_tests(path).map(|tests| tests.len())
 }
@@ -1427,6 +1436,7 @@ pub fn run_test_file(path: &Path) -> Result<usize> {
 /// Dependencies resolve relative to the contract file. Returns test names
 /// in execution order on success.
 /// Missing tests, compilation errors and failed cases return an error.
+#[deny(missing_docs)]
 pub fn run_named_tests(path: &Path) -> Result<Vec<String>> {
     let path = &suite_path(path)?;
     run(read_suite(path)?, path.parent().unwrap_or(Path::new(".")))

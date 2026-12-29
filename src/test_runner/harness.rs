@@ -1,5 +1,4 @@
 //! Host instrumentation for the paired comparisons in `soro-conformance`.
-#![allow(missing_docs)]
 
 use super::*;
 use serde::Serialize;
