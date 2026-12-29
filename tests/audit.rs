@@ -259,6 +259,100 @@ fn membership_tracks_authorization_in_source_order() {
 }
 
 #[test]
+fn expression_authority_follows_unconditional_operands() {
+    for (expression, always) in [
+        ("!allowed(user)", true),
+        ("allowed(user) && flag", true),
+        ("allowed(user) || flag", true),
+        ("if allowed(user) { flag } else { false }", true),
+        (
+            "match some(allowed(user)) { Some(b) => b, None => false }",
+            true,
+        ),
+        ("flag && allowed(user)", false),
+        ("flag || allowed(user)", false),
+        ("if flag { allowed(user) } else { false }", false),
+        (
+            "match some(flag) { Some(b) => allowed(user), None => false }",
+            false,
+        ),
+    ] {
+        let report = audit(&format!(
+            "contract Conditional {{
+            instance x: bool
+            fn allowed(user: Address) -> bool {{ auth user; return true }}
+            pub fn update(user: Address, flag: bool) {{
+                write x = {expression}
+            }}
+        }}"
+        ));
+        assert!(
+            report.contains("auth user for invocation"),
+            "{expression}: {report}"
+        );
+        assert_eq!(
+            report.contains("write x after user for invocation"),
+            always,
+            "{expression}: {report}"
+        );
+        assert_eq!(
+            report.contains("public-mutation"),
+            !always,
+            "{expression}: {report}"
+        );
+    }
+}
+
+#[test]
+fn helper_authority_stops_at_the_first_possible_return() {
+    for (body, authorized) in [
+        ("auth user; if flag { _ = 1 }; return true", true),
+        ("if flag { _ = 1 }; auth user; return true", true),
+        ("auth user; if flag { return false }; return true", true),
+        ("if flag { auth user }; return true", false),
+        ("if flag { return false }; auth user; return true", false),
+        (
+            "if flag { if flag { return false } }; auth user; return true",
+            false,
+        ),
+    ] {
+        let report = audit(&format!(
+            "contract C {{
+                instance x: bool
+                fn allowed(user: Address, flag: bool) -> bool {{ {body} }}
+                pub fn update(user: Address, flag: bool) {{ write x = allowed(user, flag) }}
+            }}"
+        ));
+        assert_eq!(
+            report.contains("write x after user for invocation"),
+            authorized,
+            "{body}: {report}"
+        );
+        assert_eq!(
+            report.contains("public-mutation"),
+            !authorized,
+            "{body}: {report}"
+        );
+    }
+}
+
+#[test]
+fn audit_preserves_hex_and_cast_labels() {
+    let source = r#"contract Labels {
+        pub fn update(data: Bytes, raw: Any) {
+            emit(topics: [hex("aB00"), data as Bytes2], data: raw as u32)
+        }
+    }"#;
+    let report = audit(source);
+    assert!(
+        report.contains(r#"hex("ab00"), fixed(data), decode(raw)"#),
+        "{report}"
+    );
+    let long = audit(&source.replace("aB00", &"ab".repeat(90)));
+    assert!(long.contains("hex(?), fixed(data), decode(raw)"), "{long}");
+}
+
+#[test]
 fn lazy_default_cannot_authorize_a_later_write() {
     let report = audit(
         "contract Lazy {
@@ -320,6 +414,88 @@ fn distinguish_handover_from_self_appointment() {
     assert!(audit(&src.replace("auth read owner else trap", "")).contains("admin-authority"));
     let reset = src.replace("set_owner", "initialize");
     assert!(audit(&reset).contains("public-initialization"));
+}
+
+#[test]
+fn handover_distinguishes_snapshots_from_reads_after_possible_writes() {
+    let source = "contract C {
+        instance pending: Address
+        instance admin: Address
+        fn change(next: Address) -> bool { write pending = next; return true }
+        fn step(next: Address, i: u32) -> Address { write pending = next; return next }
+        pub fn set(next: Address, flag: bool) {
+            auth read admin else trap
+            let saved = read pending else trap
+            auth saved
+            CHANGE
+            write admin = read pending else trap
+        }
+    }";
+    for change in [
+        "write pending = next",
+        "delete pending; write pending = next",
+        "if flag { delete pending }",
+        "if flag { write pending = next }",
+        "_ = change(next)",
+        "_ = flag && change(next)",
+        "_ = repeat(2, next, step)",
+    ] {
+        let changed = source.replace("CHANGE", change);
+        let report = audit(&changed);
+        assert!(report.contains("admin-acceptance"), "{change}: {report}");
+        assert!(!report.contains("admin-authority"), "{change}: {report}");
+        let saved = audit(&changed.replace(
+            "write admin = read pending else trap",
+            "write admin = saved",
+        ));
+        assert!(!saved.contains("admin-acceptance"), "{change}: {saved}");
+    }
+    let fresh = audit(&source.replace(
+        "CHANGE",
+        "write pending = next; auth read pending else trap",
+    ));
+    assert!(!fresh.contains("admin-acceptance"), "{fresh}");
+}
+
+#[test]
+fn handover_invalidates_outgoing_authority_across_aliasing_indices() {
+    let source = "contract C {
+        persistent owner[id: Address]: Address key id
+        pub fn set(a: Address, b: Address, next: Address) {
+            auth read owner[a] else trap
+            auth read owner[b] else trap
+            auth next
+            write owner[a] = next
+            write owner[b] = next
+        }
+    }";
+    let report = audit(source);
+    assert!(report.contains("admin-authority: owner[b]"), "{report}");
+    assert!(!report.contains("admin-authority: owner[a]"), "{report}");
+    let fresh = audit(&source.replace(
+        "write owner[b]",
+        "auth read owner[b] else trap; write owner[b]",
+    ));
+    assert!(!fresh.contains("admin-authority"), "{fresh}");
+}
+
+#[test]
+fn handover_in_a_callback_accounts_for_prior_iterations() {
+    let source = "contract C {
+        instance owner: Address
+        fn step(next: Address, i: u32) -> Address {
+            write owner = next
+            return next
+        }
+        pub fn set(next: Address) {
+            auth read owner else trap
+            _ = repeat(2, next, step)
+        }
+    }";
+    let report = audit(source);
+    assert!(report.contains("admin-authority: owner"), "{report}");
+    let fresh = audit(&source.replace("write owner", "auth read owner else trap; write owner"));
+    assert!(!fresh.contains("admin-authority"), "{fresh}");
 }
 
 #[test]

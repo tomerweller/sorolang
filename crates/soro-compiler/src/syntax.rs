@@ -925,7 +925,7 @@ pub fn parse(src: &str, dir: &std::path::Path) -> Result<Contract> {
         .map_err(|(_, err)| err)
 }
 
-/// Keep the contract boundary for companion diagnostics and translation checks.
+/// Keep the contract boundary for companion diagnostics and proof inputs.
 pub struct SuiteSource {
     pub text: String,
     // Only file-based suites have a separately buildable contract.
@@ -1166,9 +1166,13 @@ impl<'a> Parser<'a> {
         self.pos += 1;
         true
     }
+    fn newline_before(&self, index: usize) -> bool {
+        let (prev, pos) = self.tokens[index - 1];
+        self.between(pos + prev.len(), self.tokens[index].1)
+            .contains(['\r', '\n'])
+    }
     fn newline(&self) -> bool {
-        let (prev, pos) = self.tokens[self.pos - 1];
-        self.between(pos + prev.len(), self.at()).contains('\n')
+        self.newline_before(self.pos)
     }
     fn terminate(&mut self) -> Result<()> {
         if !self.eat(";") && self.token() != "}" && !self.newline() {

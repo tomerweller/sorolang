@@ -48,6 +48,8 @@ test "present and absent" {
 
 Return types, parameters and typed bindings supply context for `[]`, `[:]` and `none`. In other positions use `[] as [Address]`, `[:] as [Symbol: u32]` or `none as u32?`.
 
+Where the expected type is `Any`, `unit` supplies a raw void value. This also works inside a collection, tuple or branch. For example, `let values: [Any] = [unit]` creates a vector with one raw void value. Without that annotation, `[unit]` has type `[Unit]`.
+
 `('USD', 5i128)` constructs a `(Symbol, i128)`. Tuples take 1–12 elements; `(x,)` is a one-element tuple. Use a literal index for access: `(7, true)[1]` returns `true`. At dynamic call boundaries, `interop::values(...)` builds a heterogeneous `[Any]`.
 
 ## Iteration
@@ -56,7 +58,7 @@ Use `fold` when the input is a collection, `repeat` for a known count and `repea
 
 `fold(vector, initial, step)` calls `step(accumulator, item, index)` in order. `repeat(count, initial, step)` calls `step(accumulator, index)` with `u32` indices from zero up to but excluding `count`. Pass the function name without parentheses. The result type must match the accumulator. Zero iterations return the initial value.
 
-`fold` uses the step's first parameter to type the initial value and its second parameter to type vector items. That makes `[]` and `[:]` unambiguous even when the input is empty. Without a type from context, write a type annotation or a cast such as `[] as [u128]`.
+`fold`, `repeat`, `repeat_while` and `buffered_range` use the step's first parameter to type the initial value. For example, `repeat(n, 0, step)` starts with `0i128` when `step` takes an `i128` accumulator. An explicit suffix still fixes the literal's type. `fold` also uses the step's second parameter to type vector items. That makes `[]` and `[:]` unambiguous even when the input is empty.
 
 ```soro
 contract Positions {

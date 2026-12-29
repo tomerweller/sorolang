@@ -252,7 +252,12 @@ fn resolve(e: &mut Expr, c: &Contract, slots: &mut BTreeSet<&str>) {
     }
     // Apply the outer type while `some` still identifies the optional layer.
     // The test host receives just the wrapped value (or Void for `none`).
-    let context = |arg: &mut Expr, ty: &Type| crate::ir::context(arg, ty, public_method("some"));
+    let context = |arg: &mut Expr, ty: &Type| {
+        let mode = crate::ir::LiteralContext::Test {
+            some_is_method: public_method("some"),
+        };
+        crate::ir::context(arg, ty, mode);
+    };
     match &mut e.kind {
         ExprKind::TestLet {
             annotation: Some(ty),

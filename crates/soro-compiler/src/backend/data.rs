@@ -681,8 +681,8 @@ impl Lower<'_> {
         let offset = self.intern(data, format);
         self.seq([builtins::val(offset), builtins::val(data.len())]);
     }
-    /// Leave nonzero unless a Val's tag is `a` or `b`. Every valid tag is
-    /// below 79. A type's immediate and object tags differ by d, and
+    /// Leave nonzero unless a Val's tag is `a` or `b`. Within the host tag
+    /// range a type's immediate and object tags differ by d, and
     /// `(tag - a) % d` is zero at exactly those two.
     pub(super) fn tags(&mut self, a: i64, b: i64) {
         self.seq([I::I64Const(255), I::I64And, I::I64Const(a)]);
@@ -691,7 +691,7 @@ impl Lower<'_> {
             1 => self.seq([I::I64Sub, I::I64Const(1), I::I64GtU]),
             d => {
                 debug_assert!(
-                    (0..79)
+                    (0..soroban_env_common::Tag::ObjectCodeUpperBound as i64)
                         .all(|t: i64| ((t - a) as u64).is_multiple_of(d as u64)
                             == (t == a || t == b))
                 );

@@ -399,7 +399,8 @@ impl Lower<'_> {
                 self.ops.push(Op::LocalCall(id.0 as u32));
                 return Ok(());
             }
-            Kind::Callback(_) | Kind::Arm { .. } | Kind::Bytes(_) | Kind::Read { .. } => {
+            Kind::Bytes(ref bytes) => self.byte_literal(crate::ir::Op::Hex, bytes),
+            Kind::Callback(_) | Kind::Arm { .. } | Kind::Read { .. } => {
                 unreachable!("non-value operand")
             }
             Kind::Checked(op) if matches!(e.ty, Type::U64 | Type::I64) => {

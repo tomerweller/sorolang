@@ -134,12 +134,6 @@ impl Lower<'_> {
                 self.expr(&a[0])?;
                 self.base64url32();
             }
-            B::Hex => {
-                let Kind::Bytes(bytes) = &a[0].kind else {
-                    unreachable!()
-                };
-                self.byte_literal(op, bytes);
-            }
             _ => return Ok(false),
         }
         Ok(true)

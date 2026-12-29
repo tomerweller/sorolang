@@ -2,8 +2,26 @@
 //! lowering so the backend sees the same operations as for named built-ins.
 use super::{expressions::is_word, *};
 
-pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
+#[derive(Clone, Copy)]
+pub(crate) enum LiteralContext {
+    Contract,
+    Test { some_is_method: bool },
+}
+
+pub(crate) fn context(e: &mut syntax::Expr, want: &Type, mode: LiteralContext) {
+    let apply = |expr: &mut syntax::Expr, ty: &Type| context(expr, ty, mode);
     match &mut e.kind {
+        // Tests pass unit directly to the host. Contract expressions need
+        // the Any-typed operation even inside a collection or branch.
+        ExprKind::Ident(name)
+            if name == "unit" && *want == Type::Val && matches!(mode, LiteralContext::Contract) =>
+        {
+            e.kind = ExprKind::NamespacedCall {
+                ns: Namespace::Interop,
+                name: "void_val".into(),
+                args: vec![],
+            };
+        }
         ExprKind::Int(lit) if lit.suffix.is_none() && want.is_integer() && *want != Type::U32 => {
             lit.suffix = Some(want.clone());
         }
@@ -21,7 +39,7 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
                     suffix: Some(want.clone()),
                 });
             } else {
-                context(operand, want, some_is_method);
+                apply(operand, want);
             }
         }
         ExprKind::None(annotation) if matches!(want, Type::Optional(_)) => {
@@ -34,7 +52,7 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
                 }
             } else if let Some(t) = want.item() {
                 for item in items {
-                    context(item, t, some_is_method);
+                    apply(item, t);
                 }
             }
         }
@@ -44,46 +62,50 @@ pub(crate) fn context(e: &mut syntax::Expr, want: &Type, some_is_method: bool) {
         } if let Some((key, value)) = want.entries() => {
             *annotation = Some(Box::new(want.clone()));
             for (k, v) in entries {
-                context(k, key, some_is_method);
-                context(v, value, some_is_method);
+                apply(k, key);
+                apply(v, value);
             }
         }
         ExprKind::Tuple(items) if let Type::Tuple(fields) = want => {
             for (item, ty) in items.iter_mut().zip(fields) {
-                context(item, ty, some_is_method);
+                apply(item, ty);
             }
         }
         ExprKind::Call {
             name,
             scope: CallScope::Local | CallScope::Builtin,
             args,
-        } if !some_is_method
-            && name == "some"
+        } if !matches!(
+            mode,
+            LiteralContext::Test {
+                some_is_method: true
+            }
+        ) && name == "some"
             && args.len() == 1
             && let Type::Optional(t) = want =>
         {
-            context(&mut args[0], t, some_is_method);
+            apply(&mut args[0], t);
         }
         ExprKind::If {
             then_expr,
             else_expr,
             ..
         } => {
-            context(then_expr, want, some_is_method);
-            context(else_expr, want, some_is_method);
+            apply(then_expr, want);
+            apply(else_expr, want);
         }
         ExprKind::Match { arms, .. } => {
             for arm in arms {
-                context(&mut arm.body, want, some_is_method);
+                apply(&mut arm.body, want);
             }
         }
-        ExprKind::Bind { body, .. } => context(body, want, some_is_method),
+        ExprKind::Bind { body, .. } => apply(body, want),
         ExprKind::Demand { value, .. } => {
-            context(value, &want.clone().optional(), some_is_method);
+            apply(value, &want.clone().optional());
         }
         ExprKind::Default { value, fallback } => {
-            context(value, &want.clone().optional(), some_is_method);
-            context(fallback, want, some_is_method);
+            apply(value, &want.clone().optional());
+            apply(fallback, want);
         }
         _ => (),
     }

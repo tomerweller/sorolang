@@ -2,6 +2,11 @@ use super::*;
 
 const MAX_DEPTH: usize = 64;
 
+// Operators and delimiters can follow a local named `read` or `exists`.
+pub(super) fn follows_storage_verb(name: &str) -> bool {
+    !matches!(name, "else" | "as" | "in" | "threshold")
+}
+
 // A chain of binary operators or projections grows the tree without
 // recursing in the parser. Check the composed tree before handing it to
 // recursive consumers (including Clone and Drop).
@@ -482,12 +487,15 @@ impl Parser<'_> {
         if self.testing || !matches!(self.token(), "read" | "exists") {
             return false;
         }
-        let (next, pos) = self.tokens[self.pos + 1];
-        next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-            && !matches!(next, "else" | "as" | "in")
-            && !self
-                .between(self.at() + self.token().len(), pos)
-                .contains('\n')
+        let next = self.tokens[self.pos + 1].0;
+        if !next.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+            || !follows_storage_verb(next)
+            || self.newline_before(self.pos + 1)
+        {
+            return false;
+        }
+        // `auth read for (...)` ends a local expression.
+        next != "for" || self.tokens[self.pos + 2].0 != "("
     }
 
     fn if_expr(&mut self, at: usize) -> Result<Expr> {

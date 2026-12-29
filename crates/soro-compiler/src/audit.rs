@@ -16,6 +16,8 @@ struct Facts {
     unknown: bool,
 }
 type Value = (String, Facts);
+const MAX_LABEL: usize = 180;
+
 fn unknown() -> Value {
     (
         "?".into(),
@@ -91,9 +93,19 @@ struct Review<'a> {
     findings: BTreeSet<String>,
     budget: usize,
     counts: BTreeMap<&'static str, BTreeMap<String, usize>>,
+    // Unlike permissions, possible writes survive cloned branches and helpers.
+    // Invalidate the entire field: different index expressions may alias.
+    revisions: BTreeMap<String, usize>,
 }
 
 impl Review<'_> {
+    fn stored(&self, field: &str, path: &str) -> String {
+        match self.revisions.get(field) {
+            Some(version) => format!("stored({path})@{version}"),
+            None => format!("stored({path})"),
+        }
+    }
+
     fn count(&mut self, kind: &'static str, ctx: &Context) {
         let factor = ctx.loops.join(" * ");
         *self
@@ -153,6 +165,16 @@ impl Review<'_> {
                     format!("check work per iteration and nesting: {bound}"),
                 );
             }
+            // Even the first callback we inspect can follow a previous
+            // iteration's write. Keep immutable values bound outside the loop.
+            for cb in &e.args[2..] {
+                let f = &self.ir.contract.functions[cb.callback().0];
+                for effect in &self.ir.effects[&f.name] {
+                    if let Effect::Write(field) | Effect::Delete(field) = effect {
+                        *self.revisions.entry(field.clone()).or_default() += 1;
+                    }
+                }
+            }
             for cb in &e.args[2..] {
                 let mut inner = ctx.clone();
                 inner.loops.push(bound.clone());
@@ -160,18 +182,18 @@ impl Review<'_> {
             }
             return unknown();
         }
-        let conditional = matches!(e.kind, Kind::Branch | Kind::Logic(_) | Kind::Match);
         let mut args = vec![];
         let mut facts = vec![];
         for (index, arg) in e.args.iter().enumerate() {
-            // A fallback runs only on a miss. Visit its sites without
-            // crediting its permissions or checks to the continuation.
-            let (label, info) = if conditional
-                || matches!(
-                    (&e.kind, index),
-                    (Kind::Default | Kind::Builtin(Op::OrElse), 1)
-                        | (Kind::Builtin(Op::LookupOr), 2)
-                ) {
+            // Conditions, scrutinees and left operands always run. Visit
+            // conditional sites without carrying their checks past the choice.
+            let conditional = match e.kind {
+                Kind::Branch | Kind::Logic(_) | Kind::Match => index > 0,
+                Kind::Default | Kind::Builtin(Op::OrElse) => index == 1,
+                Kind::Builtin(Op::LookupOr) => index == 2,
+                _ => false,
+            };
+            let (label, info) = if conditional {
                 self.expr(arg, &mut ctx.clone())
             } else {
                 self.expr(arg, ctx)
@@ -186,12 +208,22 @@ impl Review<'_> {
                 format!("{v}{}", e.ty)
             }
             Kind::Literal(ref v) => v.to_string(),
-            Kind::Bytes(ref bytes) => format!("\"{}\"", hex::encode(bytes)),
-            Kind::Read { ref slot, .. } => {
+            // Bound the quoted argument before allocating its hex encoding.
+            Kind::Bytes(ref bytes) if bytes.len() > (MAX_LABEL - 2) / 2 => {
+                return (
+                    "hex(?)".into(),
+                    Facts {
+                        unknown: true,
+                        number: None,
+                    },
+                );
+            }
+            Kind::Bytes(ref bytes) => format!("hex(\"{}\")", hex::encode(bytes)),
+            Kind::Read { ref name, ref slot } => {
                 self.count("reads", ctx);
                 let path = site(&slot.path, &args);
                 self.note(format!("read {path}"));
-                format!("stored({path})")
+                self.stored(name, &path)
             }
             Kind::Project(index) => format!("get({joined}, {index})"),
             Kind::Field(index) => format!(
@@ -224,9 +256,7 @@ impl Review<'_> {
                     .collect();
                 let value = self.walk(f, &mut local);
                 // A loop callback may run zero times.
-                if matches!(e.kind, Kind::LocalCall(_))
-                    && !f.body.iter().any(|s| matches!(s.kind, StmtKind::If { .. }))
-                {
+                if matches!(e.kind, Kind::LocalCall(_)) {
                     ctx.auth = local.auth;
                     ctx.invocation = local.invocation;
                     ctx.checks = local.checks;
@@ -322,7 +352,7 @@ impl Review<'_> {
             Kind::Default => format!("read-default:({joined})"),
             Kind::Arm { .. } => unreachable!(),
         };
-        if result.len() > 180 {
+        if result.len() > MAX_LABEL {
             unknown()
         } else {
             (
@@ -350,7 +380,7 @@ impl Review<'_> {
     fn block(&mut self, body: &[Stmt], ctx: &mut Context) -> Option<Value> {
         use StmtKind::*;
         let mut result = None;
-        let mut branch_return = false;
+        let mut before_return = None;
         for s in body {
             if self.budget == 0 {
                 return Some(unknown());
@@ -363,9 +393,14 @@ impl Review<'_> {
                     else_body,
                     ..
                 } => {
-                    branch_return |= self.block(then_body, &mut ctx.clone()).is_some();
+                    let mut returns = self.block(then_body, &mut ctx.clone()).is_some();
                     if let Some(otherwise) = else_body {
-                        branch_return |= self.block(otherwise, &mut ctx.clone()).is_some();
+                        returns |= self.block(otherwise, &mut ctx.clone()).is_some();
+                    }
+                    // Later checks apply to sites on the continuing path,
+                    // but a caller can only rely on the common prefix.
+                    if returns && before_return.is_none() {
+                        before_return = Some(ctx.clone());
                     }
                 }
                 Let { .. } => {
@@ -461,7 +496,7 @@ impl Review<'_> {
                         )
                     {
                         if facts[..keys.len()].iter().any(|f| f.unknown)
-                            || !ctx.invocation.contains(&format!("stored({path})"))
+                            || !ctx.invocation.contains(&self.stored(&target.name, &path))
                         {
                             self.review(
                                 "admin-authority",
@@ -482,6 +517,7 @@ impl Review<'_> {
                             );
                         }
                     }
+                    *self.revisions.entry(target.name.clone()).or_default() += 1;
                 }
                 Extend { target, keys, .. } => {
                     let n = target.as_ref().map_or("instance", |t| t.slot.path.as_str());
@@ -510,7 +546,8 @@ impl Review<'_> {
                 Do(_) | Discard(_) => (),
             }
         }
-        if branch_return {
+        if let Some(prefix) = before_return {
+            *ctx = prefix;
             Some(unknown())
         } else {
             result
@@ -526,6 +563,7 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
         findings: BTreeSet::new(),
         budget: 32768,
         counts: BTreeMap::new(),
+        revisions: BTreeMap::new(),
     };
     let mut ctx = Context {
         vars: f

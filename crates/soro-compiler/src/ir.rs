@@ -11,7 +11,7 @@ use effects::{Environment, Scope, Trap};
 mod expressions;
 mod native;
 pub(crate) use expressions::integer_literal;
-pub(crate) use native::context;
+pub(crate) use native::{LiteralContext, context};
 mod signatures;
 pub use signatures::Builtin as Op;
 
@@ -28,11 +28,6 @@ pub fn builtin_signatures() -> impl Iterator<Item = String> {
                     .map(|(arg, result, _)| format!("{name}({arg}) → {result}"))
                     .collect::<Vec<_>>();
             }
-            let name = match op {
-                Op::Decode => "value as T",
-                Op::Fixed => "data as Bytes32",
-                _ => name,
-            };
             vec![match signatures::signature(op) {
                 Some((args, result, _)) => {
                     let args = args.iter().map(Type::to_string).collect::<Vec<_>>();
@@ -322,15 +317,7 @@ impl Checker<'_> {
         Ok(id)
     }
     fn typed(&mut self, e: &mut syntax::Expr, want: &Type) -> Result<Expr> {
-        if *want == Type::Val && matches!(&e.kind, ExprKind::Ident(name) if name == "unit") {
-            return Ok(Expr::new(
-                e.at,
-                Kind::Builtin(Op::VoidVal),
-                Type::Val,
-                vec![],
-            ));
-        }
-        native::context(e, want, false);
+        context(e, want, LiteralContext::Contract);
         if let ExprKind::Fail(error) = &e.kind {
             return Ok(Expr::new(
                 e.at,

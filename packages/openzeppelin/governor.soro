@@ -139,7 +139,7 @@ contract OzGovernor {
     instance release: String key ['Version']
     instance delay: u32 key ['VotingDelay']
     instance period: u32 key ['VotingPeriod']
-    instance threshold: u128 key ['ProposalThreshold']
+    instance proposal_min: u128 key ['ProposalThreshold']
     instance token: Address key ['TokenContract']
     instance lock: Address key ['Timelock']
     instance checkpoints: u32 key ['NumQuorumCheckpoints']
@@ -155,7 +155,7 @@ contract OzGovernor {
         write delay = wait
         check duration > 0 else InvalidVotingPeriod
         write period = duration
-        write threshold = minimum
+        write proposal_min = minimum
         write required[0] = QuorumCheckpoint(ledger: ledger_sequence, quorum: participation)
         write checkpoints = 1
         emit QuorumChanged(0u128, participation)
@@ -219,7 +219,7 @@ contract OzGovernor {
     ///
     /// * [`GovernorError::ProposalThresholdNotSet`] - Occurs if the proposal
     /// threshold has not been set.
-    pub view fn proposal_threshold() -> u128 { return read threshold else ProposalThresholdNotSet }
+    pub view fn proposal_threshold() -> u128 { return read proposal_min else ProposalThresholdNotSet }
     /// Returns the address of the token contract that implements the Votes
     /// trait.
     ///
