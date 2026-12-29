@@ -4,6 +4,7 @@ use crate::{
     ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Type, Typed},
     syntax::{Schema, StmtKind, StorageClass},
 };
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt::Write,
@@ -111,6 +112,7 @@ struct Review<'a> {
     findings: BTreeSet<String>,
     budget: usize,
     counts: BTreeMap<&'static str, BTreeMap<String, usize>>,
+    sites: BTreeMap<String, usize>,
 }
 
 impl Review<'_> {
@@ -325,7 +327,17 @@ impl Review<'_> {
                         "check caller control of the debited address and spender allowance",
                     );
                 }
-                "external_result".into()
+                let call = format!("{mode} {op} {target} ({})", args[1..].join(", "));
+                let digest = Sha256::digest(call.as_bytes());
+                let hash = u64::from_be_bytes(digest[..8].try_into().unwrap());
+                let seen = self.sites.entry(call).or_default();
+                *seen += 1;
+                let occurrence = *seen;
+                if occurrence == 1 {
+                    format!("external_result#{hash:016x}")
+                } else {
+                    format!("external_result#{hash:016x}:{occurrence}")
+                }
             }
             Kind::Builtin(Op::Upgrade) => {
                 self.note(format!("upgrade {joined} after {}", ctx.authority()));
@@ -612,6 +624,7 @@ fn inspect<'a>(ir: &'a Typed, f: &'a Func) -> Review<'a> {
         findings: BTreeSet::new(),
         budget: 32768,
         counts: BTreeMap::new(),
+        sites: BTreeMap::new(),
     };
     let mut ctx = Context {
         vars: f

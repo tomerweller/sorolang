@@ -147,6 +147,52 @@ fn audit_maps_event_values_to_their_wire_keys() {
 }
 
 #[test]
+fn map_lookups_record_decode_traps_only_when_validating_values() {
+    let typed = audit(
+        "contract C {
+        pub view fn get(m: [u32: u32], id: u32) -> u32 { return m[id] ?? 0 }
+    }",
+    );
+    assert!(typed.contains("may { trap(decode) }"), "{typed}");
+    let dynamic = audit(
+        "contract C {
+        pub view fn get(m: [u32: Any], id: u32) -> Any { return m[id] ?? unit }
+    }",
+    );
+    assert!(!dynamic.contains("trap(decode)"), "{dynamic}");
+}
+
+#[test]
+fn external_call_results_have_distinct_call_site_labels() {
+    let src = "contract C {
+        event Changed('changed') { old_value: u32, new_value: u32 }
+        interface Market { fn price() -> u32 }
+        pub fn update(a: Address, b: Address) {
+            let first = call Market(a).price()
+            let second = call Market(b).price()
+            emit Changed(first, second)
+        }
+    }";
+    let inspect = |text: &str| {
+        Source::new(text, Path::new("."))
+            .audit_with_baseline()
+            .unwrap_or_else(|error| panic!("{error}\n---\n{text}"))
+    };
+    let (report, before) = inspect(src);
+    assert!(report.contains("Changed(old_value: external_result#"));
+    let swapped = src.replace("Changed(first, second)", "Changed(second, first)");
+    let (_, after) = inspect(&swapped);
+    assert_ne!(before, after);
+    assert!(report.contains("review external-dependency"));
+    let repeated_source = src.replace("Market(b)", "Market(a)");
+    let (_, repeated) = inspect(&repeated_source);
+    let repeated_swapped =
+        repeated_source.replace("Changed(first, second)", "Changed(second, first)");
+    let (_, repeated_after) = inspect(&repeated_swapped);
+    assert_ne!(repeated, repeated_after);
+}
+
+#[test]
 fn audit_tracks_ttl_literals_through_helpers_and_bindings() {
     let report = audit(
         r#"contract Renewal {

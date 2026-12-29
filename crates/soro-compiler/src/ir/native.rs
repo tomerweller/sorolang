@@ -426,6 +426,11 @@ impl Checker<'_> {
             let map = self.value(map)?;
             if let Some((k, v)) = map.ty.entries() {
                 let key = self.typed(key, k)?;
+                // The lowered lookup validates the selected value unless Any
+                // accepts every host tag.
+                if *v != Type::Val {
+                    self.effects.insert(Effect::Trap(Trap::Decode));
+                }
                 Ok((Op::LookupOr, v.clone(), vec![map, key]))
             } else {
                 let key = self.typed(key, &Type::U32)?;
