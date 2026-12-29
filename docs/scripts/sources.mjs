@@ -8,7 +8,17 @@ const root = resolve('..');
 export function source(path) {
   return readFileSync(resolve(root, path), 'utf8');
 }
-export const cli = process.env.SORO ?? resolve(root, 'target/debug/soro');
+
+function buildCli() {
+  const output = execFileSync('cargo', [
+    'build', '--locked', '--bin', 'soro', '--quiet', '--message-format=json-render-diagnostics',
+  ], { cwd: root, encoding: 'utf8' });
+  const binaries = output.trim().split('\n').map(line => JSON.parse(line)).filter(m => m.executable);
+  if (binaries.length !== 1) throw Error('Expected one soro executable from Cargo');
+  return binaries[0].executable;
+}
+
+export const cli = process.env.SORO ?? buildCli();
 export function help(...topic) {
   return execFileSync(cli, ['--help', ...topic], { encoding: 'utf8' }).trim().split('\n');
 }

@@ -36,7 +36,7 @@ Start with `cargo test --locked --workspace`. Add the relevant rows below from t
 | Rust | `cargo fmt --check` and `cargo clippy --locked --workspace --all-targets -- -D warnings` |
 | Rust API documentation | `RUSTDOCFLAGS="-D missing_docs -D rustdoc::broken_intra_doc_links" cargo doc --no-deps --locked` |
 | Unified verification or `.spec.lock` changes | After the [prover preflight](#check-the-local-prover-environment), run `cargo build --locked` then `python3 tests/verify_ci.py` |
-| Syntax, diagnostics, built-ins, test helpers or reference examples | `cargo build --locked` then `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
+| Syntax, diagnostics, built-ins, test helpers or reference examples | `npm --prefix docs run check` ([Node setup](../docs/README.md)) |
 | Reference pages, links or layout | After the example checks, `npm --prefix docs run build` |
 | Checked IR, guarantees or Certora rule emission | After the [prover preflight](#check-the-local-prover-environment), run `cargo test --locked --test certora -- --ignored` |
 | WASM lowering, host behavior or benchmark inputs | [Differential and mutation checks](../correctness/README.md#reproduce) and [benchmark refresh](../conformance/README.md#refresh-the-comparison) |
