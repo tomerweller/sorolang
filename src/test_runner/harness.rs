@@ -24,7 +24,6 @@ pub struct RawInvocation {
     pub after: RawLedger,
     pub auth: Vec<(ScAddress, SorobanAuthorizedInvocation)>,
     pub exceeded: Option<[bool; 4]>,
-    pub diagnostics: Vec<(ContractEvent, bool)>,
 }
 
 impl Call {
@@ -104,7 +103,7 @@ impl Inputs {
             } else {
                 "enforcing"
             },
-            auth_entries: test.tracker.entries.borrow().clone(),
+            auth_entries: test.tracker.entries.borrow().iter().map(xdr).collect(),
         }
     }
 
@@ -242,18 +241,18 @@ impl Nested {
     // Host 30.0.1 emits fn_return after a normal return. For a rejection
     // it reports the error at the call boundary in the caller instead.
     // Ignore internal diagnostics, e.g. a trap while evaluating the callee.
-    fn finish(&mut self, event: ContractEvent, rolled_back: bool) -> Result<bool> {
-        let ContractEventBody::V0(body) = event.body;
+    fn finish(&mut self, event: &ContractEvent, rolled_back: bool) -> Result<bool> {
+        let ContractEventBody::V0(body) = &event.body;
         let [ScVal::Symbol(tag), detail] = body.topics.as_slice() else {
             return Ok(false);
         };
         let (target, method) = &self.identity;
-        let outcome = match (tag.0.as_slice(), detail, body.data) {
+        let outcome = match (tag.0.as_slice(), detail, &body.data) {
             (b"fn_return", ScVal::Symbol(name), value) => {
                 if event.contract_id.as_ref() != Some(target) || name != method {
                     return Err("fn_return disagrees with nested call".into());
                 }
-                value
+                value.clone()
             }
             (b"error", ScVal::Error(error), ScVal::Vec(Some(data))) => {
                 let error = match data.as_slice() {
@@ -311,14 +310,7 @@ pub fn frame_identity(topics: &[ScVal]) -> Result<(ContractId, ScSymbol)> {
     Ok((ContractId(Hash(hash)), method.clone()))
 }
 
-pub fn nested(host: &Host) -> Result<Vec<Nested>> {
-    nested_observed(host, |_, _| {})
-}
-
-pub fn nested_observed(
-    host: &Host,
-    mut observe: impl FnMut(&ContractEvent, bool),
-) -> Result<Vec<Nested>> {
+pub fn nested(host: &Host, diagnostics: &[HostEvent]) -> Result<Vec<Nested>> {
     let tree = host
         .get_detailed_last_invocation_resources()
         .ok_or("missing graph meter")?;
@@ -346,12 +338,11 @@ pub fn nested_observed(
     let mut active: Vec<usize> = vec![];
     let mut root = None;
     let tag = symbol("fn_call")?;
-    for e in host.get_diagnostic_events().map_err(err)?.0 {
-        observe(&e.event, e.failed_call);
+    for e in diagnostics {
         let ContractEventBody::V0(body) = &e.event.body;
         if body.topics.first() != Some(&tag) {
             if let Some(&index) = active.last()
-                && result[index].finish(e.event, e.failed_call)?
+                && result[index].finish(&e.event, e.failed_call)?
             {
                 active.pop();
             }
@@ -374,8 +365,7 @@ pub fn nested_observed(
         );
         let r = &node.resources;
         let index = result.len();
-        let caller = e.event.contract_id;
-        let ContractEventBody::V0(body) = e.event.body;
+        let caller = e.event.contract_id.clone();
         let target = || format!("{}:{}", identity.0, identity.1.to_utf8_string_lossy());
         if r.instructions <= 0 {
             return Err(format!("incomplete nested meter #{index}: {}", target()));
@@ -414,7 +404,7 @@ pub fn nested_observed(
             depth,
             identity,
             caller,
-            data: body.data,
+            data: body.data.clone(),
             outcome: ScVal::Void, // Replaced by finish before the frame can be popped.
             rolled_back: e.failed_call,
             counters,

@@ -1,6 +1,7 @@
 //! Lower supported guarantees to rule bodies and reachability witnesses.
 mod arithmetic;
 mod builder;
+mod initial;
 mod rules;
 mod terms;
 
@@ -161,15 +162,11 @@ impl<'a> BundleContext<'a> {
     }
 }
 
-/// Build a Certora verification WASM bundle from checked IR, extracted
-/// guarantees, and the unmodified release WASM.
-#[doc(hidden)]
-pub fn build_bundle(
-    c: &Contract,
-    guarantees: &Guarantees,
-    release_wasm: &[u8],
-    bounded_i128: bool,
-) -> std::result::Result<Bundle, String> {
+pub(super) fn build_bundle(release: &super::Release) -> Result<Bundle, String> {
+    let c = &release.ir.contract;
+    let guarantees = &release.guarantees;
+    let release_wasm = &release.wasm;
+    let bounded_i128 = release.bounded_i128;
     let parsed = parse_module(release_wasm)?;
     let inventory = guarantees.report_claims();
     let mut identities = BTreeSet::new();
@@ -500,10 +497,10 @@ fn uses_i128(c: &Contract, guarantees: &Guarantees) -> bool {
     // and symbolic values that occur only in a rule.
     guarantees.rules.values().any(|rule| {
         rule.params.iter().any(|(_, ty)| type_uses_i128(ty))
-            || rule
-                .steps
-                .iter()
-                .any(|step| matches!(step, RuleStep::Symbolic { ty, .. } if type_uses_i128(ty)))
+            || rule.steps.iter().any(|step| match step {
+                RuleStep::Symbolic { ty, .. } | RuleStep::Let { ty, .. } => type_uses_i128(ty),
+                RuleStep::Call { .. } | RuleStep::Assume(_) => false,
+            })
     }) || c
         .functions
         .iter()

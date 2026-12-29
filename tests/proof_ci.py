@@ -119,7 +119,7 @@ def previous():
 def reports():
     counts = {}
     for path in Path("target/verification").glob("*/report.json"):
-        report = json.loads(path.read_text())
+        report = json.loads(path.read_text(), object_pairs_hook=unique)
         if report["contract"] != path.parent.name:
             raise ValueError(f"wrong contract in {path}")
         counts[report["contract"]] = len(report["certora"]["rules"])

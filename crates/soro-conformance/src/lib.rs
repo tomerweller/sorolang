@@ -9,8 +9,8 @@ use soro::harness::{
     Call, CallMode, Code, Entries, Entry, Inputs, Nested, Program, RawLedger, Storage, Stored,
     Test, XDR_LIMITS, address, callback_resources, compile_contract, contract, default_contract_id,
     default_deployer, default_preimage, err, format_scval, format_scvals, frame_identity,
-    instance_key, invocation_costs as costs, nested, nested_observed, object, read_suite, snapshot,
-    symbol, values, vector, xdr,
+    instance_key, invocation_costs as costs, nested, object, read_suite, snapshot, symbol, values,
+    vector, xdr,
 };
 #[cfg(test)]
 use soro_compiler::{
@@ -167,6 +167,32 @@ fn only_direct_calls_inherit_the_asserted_value() {
     assert_eq!(length.expectation.1, "success");
     assert_eq!(index.expectation.1, "success");
     assert_eq!(direct.expectation.1, xdr(&direct.outcome));
+}
+
+#[test]
+fn paired_failures_require_identical_physical_ttls() {
+    let root = Path::new(".");
+    let suite = syntax::SuiteSource::inline(
+        r#"contract C { pub fn reject() { check false else trap } }
+        test "archived" {
+            ttl_limits(5, 5, 100)
+            ledger(1, 1u64)
+            init()
+            ledger(10, 10u64)
+            assert fails(reject()) != unit
+        }"#
+        .into(),
+    )
+    .parse(root)
+    .unwrap();
+    let p = compile_contract(suite.contract).unwrap();
+    let Err(error) = measure(&p.wasm, root, "c", &p.schema, &suite.tests[0].checks) else {
+        panic!("unexpected rollback credit for changed TTLs");
+    };
+    assert!(
+        error.contains("reject: failed invocation changed storage"),
+        "{error}"
+    );
 }
 
 #[test]

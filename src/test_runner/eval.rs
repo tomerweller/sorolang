@@ -603,9 +603,8 @@ impl Test<'_> {
 
     fn call_current(&mut self, name: &str, args: &[ScVal], mode: CallMode) -> Result<Binding> {
         let id = self.current.clone();
-        if !self.deployed {
+        if !self.has_instance(&id)? {
             self.invoke(&id, None, &[], CallMode::Normal)?;
-            self.deployed = true;
         }
         self.call_at(&id, name, args, mode)
     }
@@ -794,12 +793,7 @@ impl Test<'_> {
         let id = self.eval(target)?;
         let args = self.eval_all(raw_args)?;
         let response = raw_response.map(|v| self.eval(v)).transpose()?;
-        if args.len() != f.params.len()
-            || args
-                .iter()
-                .zip(&f.params)
-                .any(|(v, (_, t))| !matches_type(self.schema, v, t))
-        {
+        if !valid_args(self.schema, &args, &f.params) {
             return Err(format!("invalid arguments for {method}"));
         }
         let unit = Type::Unit;
@@ -909,11 +903,15 @@ impl Test<'_> {
             (helper::logs, []) => {
                 let topic = symbol("log")?;
                 let mut logs = std::vec::Vec::new();
-                for event in h.get_diagnostic_events().map_err(err)?.0 {
-                    let ContractEventBody::V0(body) = event.event.body;
+                for event in &self.diagnostics {
+                    let ContractEventBody::V0(body) = &event.event.body;
                     if body.topics.as_slice() == std::slice::from_ref(&topic) {
-                        let emitter = event.event.contract_id.ok_or("missing log emitter")?;
-                        logs.push(vector(vec![address(&emitter), body.data])?);
+                        let emitter = event
+                            .event
+                            .contract_id
+                            .as_ref()
+                            .ok_or("missing log emitter")?;
+                        logs.push(vector(vec![address(emitter), body.data.clone()])?);
                     }
                 }
                 vector(logs)
@@ -925,9 +923,7 @@ impl Test<'_> {
             (helper::diagnostic, [String(needle)]) => {
                 let needle = needle.to_utf8_string_lossy();
                 Ok(Bool(
-                    h.get_diagnostic_events()
-                        .map_err(err)?
-                        .0
+                    self.diagnostics
                         .iter()
                         .any(|event| event.to_string().contains(&needle)),
                 ))
@@ -949,7 +945,7 @@ impl Test<'_> {
                     });
                 self.finish_invocation("@env::ttl", result, mode)
             }
-            (helper::observed, [Symbol(field)]) => self.calls[self.calls_at_reset..]
+            (helper::observed, [Symbol(field)]) => self.calls[self.observation_start..]
                 .last()
                 .ok_or("no recorded invocation")?
                 .observed(&field.to_utf8_string_lossy()),
@@ -1001,7 +997,6 @@ impl Test<'_> {
             (helper::target, [id]) => {
                 let id = contract_address("env::target", id)?;
                 self.current = id.clone();
-                self.deployed = self.has_instance(id)?;
                 Ok(Void)
             }
             (helper::wasm_hash, [String(path)]) => {
@@ -1028,22 +1023,18 @@ impl Test<'_> {
             }
             (helper::init_at, [id, rest @ ..]) => {
                 let id = contract_address("env::init_at", id)?;
-                self.current = id.clone();
-                let val = self.invoke(id, None, rest, mode)?;
-                self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
-                Ok(val)
+                let previous = std::mem::replace(&mut self.current, id.clone());
+                let result = self.invoke(id, None, rest, mode);
+                if !matches!(result, Ok(Void)) {
+                    self.current = previous;
+                }
+                result
             }
             (helper::invoke_at, [id, Symbol(method), rest @ ..]) => {
                 let id = contract_address("env::invoke_at", id)?;
                 return self.call_at(id, &method.to_utf8_string_lossy(), rest, mode);
             }
-            (helper::init, _) => {
-                let v = self.invoke(&self.current.clone(), None, &args, mode)?;
-                if mode == CallMode::Normal {
-                    self.deployed = true;
-                }
-                Ok(v)
-            }
+            (helper::init, _) => self.invoke(&self.current.clone(), None, &args, mode),
             _ => Err(format!(
                 "unknown helper or invalid arguments for @env::{name}"
             )),
@@ -1163,13 +1154,8 @@ impl Test<'_> {
         self.h = Self::observed_host(&self.tracker)?;
         self.root_hash = None;
         self.current = default_contract_id(&self.h)?;
-        self.deployed = false;
-        self.local_call = None;
-        self.events.clear();
-        self.auth.clear();
-        self.calls_at_reset = self.calls.len();
+        self.clear_observations();
         self.mocks.clear();
-        self.resources = None;
         Ok(ScVal::Void)
     }
 
@@ -1187,9 +1173,7 @@ impl Test<'_> {
                 calls: Default::default(),
                 failure: self.mock_failure.clone(),
             });
-            self.h
-                .register_test_contract(object(&self.h, id)?, mock.clone())
-                .map_err(err)?;
+            self.register_test_contract(id, mock.clone())?;
             self.mocks.insert(id.clone(), mock);
         }
         self.mocks[id].calls.borrow_mut().push_back(Expected {
@@ -1277,22 +1261,16 @@ impl Test<'_> {
             if id != &self.current {
                 return Err("package deployment is not the selected target".into());
             }
-            let result = self.invoke(id, None, rest, mode)?;
-            self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
-            return Ok(result);
+            return self.invoke(id, None, rest, mode);
         }
         let dependency = (source != "self")
             .then(|| self.dependency(&source))
             .transpose()?;
         let wasm = dependency.as_deref().unwrap_or(self.wasm);
-        let result = if !self.paired_meter && wasm == self.wasm {
-            self.invoke(id, None, rest, mode)?
+        if !self.paired_meter && wasm == self.wasm {
+            self.invoke(id, None, rest, mode)
         } else {
-            self.deploy_dependency(id, wasm, rest, mode)?
-        };
-        if *id == self.current {
-            self.deployed = mode == CallMode::Normal || self.has_instance(id)?;
+            self.deploy_dependency(id, wasm, rest, mode)
         }
-        Ok(result)
     }
 }

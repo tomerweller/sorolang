@@ -8,10 +8,95 @@ pub use super::harness::Stored;
 pub type Stored = Storage;
 pub type Code = BTreeMap<Option<Hash>, Option<u32>>;
 
+#[derive(PartialEq)]
 pub struct Snapshot {
     pub implementation: Option<Hash>,
     pub storage: Stored,
     pub code: Code,
+}
+
+impl Snapshot {
+    // The recording host loads the instance and code before entering the call
+    // frame. Its meter also reads the footprint after rollback. Both can restore
+    // archived entries to the ledger minimum. Keep the actual TTLs in the trace.
+    pub(super) fn only_restored(
+        &self,
+        after: &Self,
+        ledger: &soroban_env_host::LedgerInfo,
+        root: Option<&Hash>,
+        mut disk_reads: u32,
+    ) -> bool {
+        if self.implementation != after.implementation
+            || self.code.len() != after.code.len()
+            || self.storage.len() != after.storage.len()
+        {
+            return false;
+        }
+        let Some(end) = ledger.min_live_until_ledger_checked(ContractDataDurability::Persistent)
+        else {
+            return false;
+        };
+        let mut restored = |old: Option<u32>, new: Option<u32>| {
+            if disk_reads == 0
+                || old.is_none_or(|t| t >= ledger.sequence_number)
+                || new != Some(end)
+            {
+                return false;
+            }
+            disk_reads -= 1;
+            true
+        };
+        for ((a, old), (b, new)) in self.code.iter().zip(&after.code) {
+            // A shared WASM has two logical roles but only one disk read.
+            let alias = a.is_some()
+                && a.as_ref() == root
+                && self.code.get(&None) == Some(old)
+                && after.code.get(&None) == Some(new);
+            if a != b || (old != new && !alias && !restored(*old, *new)) {
+                return false;
+            }
+        }
+        self.storage
+            .iter()
+            .zip(after.storage.iter())
+            .all(|((a, (v, old)), (b, (w, new)))| {
+                let persistent = matches!(a, LedgerKey::ContractData(d)
+                    if d.durability == ContractDataDurability::Persistent);
+                a == b && v == w && (old == new || (persistent && restored(*old, *new)))
+            })
+    }
+}
+
+#[test]
+fn restoration_cannot_hide_changes_to_dependencies_or_live_entries() {
+    let ledger = soroban_env_host::LedgerInfo {
+        sequence_number: 10,
+        min_persistent_entry_ttl: 5,
+        ..Default::default()
+    };
+    let child = Hash([1; 32]);
+    let key = (*instance_key(&contract([2; 32]))).clone();
+    let state = |ttl| {
+        let storage = Storage::from([(key.clone(), (ScVal::U32(7), Some(ttl)))]);
+        #[cfg(feature = "meter-harness")]
+        let storage = Stored::Raw(storage);
+        Snapshot {
+            implementation: Some(Hash([3; 32])),
+            storage,
+            code: Code::from([(Some(child.clone()), Some(ttl))]),
+        }
+    };
+    let before = state(9);
+    let mut after = state(14);
+    assert!(before.only_restored(&after, &ledger, None, 2));
+    assert!(!before.only_restored(&after, &ledger, None, 1));
+    assert!(!state(10).only_restored(&after, &ledger, None, 2));
+    assert!(!before.only_restored(&state(15), &ledger, None, 2));
+    after.code.insert(Some(child.clone()), Some(15));
+    assert!(!before.only_restored(&after, &ledger, None, 2));
+    after.code.insert(Some(child), Some(14));
+    after.storage.get_mut(&key).unwrap().0 = ScVal::U32(8);
+    assert!(!before.only_restored(&after, &ledger, None, 2));
 }
 
 pub struct Call {
@@ -29,6 +114,7 @@ pub struct Call {
     pub resources: Option<soroban_env_host::InvocationResources>,
     pub id: ContractId,
     pub deployment: bool,
+    pub deny_auth: bool,
     pub before: Stored,
     pub before_code: Code,
     pub code: Code,

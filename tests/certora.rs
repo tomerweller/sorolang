@@ -13,12 +13,55 @@ use wasm_encoder::{
     Instruction as I, Module, TypeSection, ValType,
 };
 
+#[track_caller]
+fn assert_refuted(err: &soro::certora::ProveError, failed: &[&str], vacuous: &[&str]) {
+    let mut expected = std::collections::BTreeMap::new();
+    for (names, verdict) in [(failed, "FAIL"), (vacuous, "SUCCESS")] {
+        for &name in names {
+            let previous = expected.insert(name.to_owned(), verdict.to_owned());
+            assert!(previous.is_none(), "duplicate expected rule: {name}");
+        }
+    }
+    assert!(!expected.is_empty());
+    assert_eq!(err.mismatches, expected, "{err}");
+    if !vacuous.is_empty() {
+        assert!(err.to_string().contains("vacuous/unreachable"), "{err}");
+    }
+}
+
 fn bundle_for(path: &str) -> Bundle {
     let p = Path::new(path);
     let src = std::fs::read_to_string(p).unwrap();
     Source::new(&src, p.parent().unwrap())
         .emit_certora()
         .unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+#[test]
+fn release_binds_every_invariant_step_to_the_host_program() {
+    use sha2::{Digest, Sha256};
+    use soro_compiler::{certora::Release, ir, syntax};
+
+    let src = "contract Counter {
+        instance n: u32
+        pub fn reset() { write n = 0 }
+        pub fn increment() { write n = (read n ?? 0) + 1 }
+        spec { invariant (read n ?? 0) == 0 }
+    }";
+    let ir = ir::check(syntax::parse(src, Path::new(".")).unwrap()).unwrap();
+    let release = Release::new(ir, false).unwrap();
+    let bundle = release.bundle().unwrap();
+    let (wasm, _, mut guarantees) = release.into_parts();
+    assert_eq!(wasm, soro::compile(src).unwrap());
+    assert_eq!(bundle.release_sha256(), hex::encode(Sha256::digest(&wasm)));
+    // Mutating a detached report cannot remove the violating entry's step.
+    guarantees.methods.remove("increment").unwrap();
+    for method in ["increment", "reset"] {
+        assert!(bundle.rules().iter().any(|r| {
+            r.name == format!("__certora_inv_0_step_{method}")
+                && r.claims.contains(&guarantees.invariants[0].id())
+        }));
+    }
 }
 
 #[test]
@@ -75,6 +118,133 @@ fn unsupported_indices_fail_at_the_source_clause() {
         if ty == "i64" {
             soro::emit_certora(&src.replace(index, "-36028797018963968")).unwrap();
         }
+    }
+}
+
+// (literal, supported at full width, supported in the bounded domain)
+fn i128_storage_limits() -> [(i128, bool, bool); 8] {
+    let bound = 1i128 << 48;
+    let top = 1i128 << 55;
+    [
+        (-top - 1, false, false),
+        (-top, true, false),
+        (-bound - 1, true, false),
+        (-bound, true, true),
+        (bound, true, true),
+        (bound + 1, true, false),
+        (top - 1, true, false),
+        (top, false, false),
+    ]
+}
+
+#[test]
+fn i128_storage_literals_respect_proof_and_immediate_limits() {
+    for (n, full, bounded) in i128_storage_limits() {
+        for (read, reason) in [
+            (format!("read n[{n}i128] ?? 0"), "storage index literal"),
+            (format!("read n[0] ?? {n}i128"), "storage fallback"),
+        ] {
+            let src = format!(
+                "contract Limits {{
+                persistent n[id: i128]: i128 key ['N', id]
+                pub fn get() -> i128 {{ return {read} }}
+                spec {{ get() {{ ensures result == ({read}) }} }}
+            }}"
+            );
+            for (mode, accepted) in [(false, full), (true, bounded)] {
+                let result = Source::new(&src, Path::new(".")).certora_domain(mode);
+                if accepted {
+                    let (bundle, _) = result.unwrap();
+                    assert!(bundle.skipped().is_empty(), "{read}, bounded={mode}");
+                    assert!(
+                        bundle
+                            .rules()
+                            .iter()
+                            .any(|r| r.name == "__certora_method_get")
+                    );
+                } else {
+                    let err = result.expect_err("unsupported literal accepted");
+                    assert!(err.contains(reason), "{read}, bounded={mode}: {err}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inferred_i128_fallbacks_use_the_selected_domain_in_rules_reports_and_locks() {
+    use soro::guarantees::Channel;
+    for (n, full, bounded) in i128_storage_limits() {
+        let src = format!(
+            "contract Limits {{
+                instance n: i128
+                pub fn get() -> i128 {{ return read n ?? {n}i128 }}
+            }}"
+        );
+        let source = Source::new(&src, Path::new("."));
+        for (mode, formal) in [(false, full), (true, bounded)] {
+            let (bundle, guarantees) = source.certora_domain(mode).unwrap();
+            let row = guarantees
+                .report_claims()
+                .into_iter()
+                .find(|r| r.id.statement().starts_with("ensures result =="))
+                .unwrap();
+            assert_eq!(
+                row.channel,
+                if formal {
+                    Channel::Formal
+                } else {
+                    Channel::Runtime
+                }
+            );
+            assert_eq!(
+                row.reason.is_some_and(|r| r.contains("storage fallback")),
+                !formal
+            );
+            assert_eq!(
+                bundle.requirements().iter().any(|r| r.id == row.id),
+                !formal
+            );
+            assert!(bundle.skipped().is_empty());
+            for name in ["__certora_method_get", "__certora_reach_get"] {
+                let rule = bundle.rules().iter().find(|r| r.name == name).unwrap();
+                assert_eq!(rule.claims.contains(&row.id), formal, "{n}, bounded={mode}");
+            }
+            let lock = guarantees.render_lock_with_coverage(
+                bundle.lock_metadata(),
+                &Default::default(),
+                &Default::default(),
+            );
+            let statement = row.id.statement();
+            assert_eq!(lock.contains(&format!("runtime get: {statement}")), !formal);
+            assert_eq!(
+                lock.contains(&format!("        {statement} // unmodeled")),
+                formal
+            );
+        }
+    }
+}
+
+#[test]
+fn i128_storage_literals_use_the_same_domain_in_invariants_and_rules() {
+    for clause in [
+        "invariant (read n[0] ?? 281474976710657i128) >= 0",
+        "rule lookup() { call ping(); assert !exists n[281474976710657i128] }",
+    ] {
+        let src = format!(
+            "contract Limits {{
+            persistent n[id: i128]: i128 key ['N', id]
+            pub fn ping() -> u32 {{ return 1 }}
+            spec {{ {clause} }}
+        }}"
+        );
+        let source = Source::new(&src, Path::new("."));
+        source.certora_domain(false).unwrap();
+        let err = source.certora_domain(true).err().unwrap();
+        assert!(
+            err.contains("storage fallback") || err.contains("storage index literal"),
+            "{err}"
+        );
     }
 }
 
@@ -170,10 +340,100 @@ fn literal_indices_detect_mutations_at_the_declared_tag() {
     let prove = |s: &str| prove_bundle(&soro::emit_certora(s).unwrap(), &ProveOptions::default());
     prove(&src.replace("write n[0]", "write n[1]")).unwrap();
     let err = prove(src).unwrap_err();
-    assert!(
-        err.contains("__certora_method_put (put) failed: expected SUCCESS, got FAIL"),
-        "{err}"
+    assert_refuted(&err, &["__certora_method_put"], &[]);
+    // No typed old() premise: the initial entry can have any host tag.
+    let wide = r#"contract Limit {
+        persistent n[id: i128]: i128 key ['N', id]
+        pub fn get() -> i128 { return read n[-36028797018963968i128] ?? 36028797018963967i128 }
+        spec { get() { ensures result == (read n[-36028797018963968i128] ?? 36028797018963967i128) } }
+    }"#;
+    prove(wide).unwrap();
+    prove(&wide.replace("== (read", "== old(read")).unwrap();
+    let getters = r#"contract Readers {
+        persistent n[id: u32]: i128 key ['N', id]
+        persistent a[id: u32]: i64 key ['A', id]
+        persistent b[id: u32]: u64 key ['B', id]
+        instance copy: u64
+        instance s: Symbol
+        pub fn get() -> i128 { return read n[1] ?? 2 }
+        pub fn signed(k: u32) -> i64 { return read a[k] ?? 2 }
+        pub fn unsigned(k: u32) -> u64 { return read b[k] ?? 2 }
+        pub fn save(k: u32) { write copy = read b[k] ?? 2 }
+        fn load(x: u32) -> i128 { return read n[x] else trap }
+        pub fn required(k: u32) -> i128 { let id = k; return load(id) }
+        pub fn symbol_value() -> Symbol { return read s else trap }
+        pub fn ping() {}
+        spec {
+            invariant read copy ?? 0 >= 0
+            get() { ensures result == (read n[1] ?? 2) }
+            signed(k) { ensures result == (read a[k] ?? 2) }
+            unsigned(k) { ensures result == (read b[k] ?? 2) }
+            required(k) { ensures result == result }
+            rule returned(k: u32) { call required(k); assert result == result }
+            rule second(k: u32) { call ping(); call required(k); assert result == result }
+            rule later_alias(j: u32) {
+                call ping()
+                let first = j
+                let k = first
+                call unsigned(k)
+                assert result == result
+            }
+            rule later_literal() {
+                call ping()
+                let k = 7u32
+                call signed(k)
+                assert result == result
+            }
+            rule later_symbolic() {
+                call ping()
+                let k = symbolic<u32>()
+                call required(k)
+                assert result == result
+            }
+            rule symbolic_slot(x: Symbol) {
+                call symbol_value()
+                let after = read s ?? x
+                assert true
+            }
+            rule lookup() { call get(); assert result == (read n[1] ?? 2) }
+            rule argument(k: u32) { call signed(k); assert result == (read a[k] ?? 2) }
+            rule symbol() {
+                let k = symbolic<u32>()
+                call signed(k)
+                assert result == (read a[k] ?? 2)
+            }
+            rule alias(j: u32) {
+                let k = j
+                call unsigned(k)
+                assert result == (read b[k] ?? 2)
+            }
+            rule observed(j: u32) {
+                let k = j
+                call unsigned(k)
+                let after = read b[k] ?? 2
+                assert result == after
+            }
+        }
+    }"#;
+    prove(getters).unwrap();
+    // Even a tautology requires the post-state value to have the declared
+    // type. If the method never decodes it, a valid but wrong tag refutes it.
+    let unchecked = getters
+        .replace("return read n[1] ?? 2", "return 2")
+        .replace("result == (read n[1]", "(read n[1] ?? 2) == (read n[1]");
+    let error = prove(&unchecked).unwrap_err();
+    assert_refuted(
+        &error,
+        &["__certora_method_get", "__certora_rule_lookup"],
+        &[],
     );
+    for changed in [
+        wide.replacen("-36028797018963968", "-36028797018963967", 1),
+        wide.replacen("36028797018963967", "36028797018963966", 1),
+    ] {
+        let err = prove(&changed).unwrap_err();
+        assert_refuted(&err, &["__certora_method_get"], &[]);
+    }
 }
 
 #[test]
@@ -266,10 +526,7 @@ fn audit_domain_counterexamples() {
         vector.replace("[1u32,2u32]", "[1u32,1u32,1u32,1u32,2u32]"),
     ] {
         let error = prove_bundle(&soro::emit_certora(&src).unwrap(), &opts).unwrap_err();
-        assert!(
-            error.contains("__certora_method_hit") && error.contains("got FAIL"),
-            "{error}"
-        );
+        assert_refuted(&error, &["__certora_method_hit"], &[]);
     }
     for (src, rule) in [
         (
@@ -309,10 +566,7 @@ fn audit_domain_counterexamples() {
         ),
     ] {
         let err = prove_bundle(&soro::emit_certora(src).unwrap(), &opts).unwrap_err();
-        assert!(
-            err.contains(rule) && err.contains("expected SUCCESS, got FAIL"),
-            "{err}"
-        );
+        assert_refuted(&err, &[rule], &[]);
     }
     for src in [
         r#"contract Large {
@@ -527,7 +781,10 @@ fn invariant_uncovered_entry_is_reported_and_required_fails_closed() {
     )
     .unwrap_err();
     assert!(
-        err.contains("required specification claims are not supported"),
+        err.mismatches.is_empty()
+            && err
+                .to_string()
+                .contains("required specification claims are not supported"),
         "{err}"
     );
 }
@@ -548,7 +805,10 @@ fn all_skipped_bundle_fails_closed_and_quick_preserves_host_report() {
         },
     )
     .unwrap_err();
-    assert!(err.contains("zero Certora safety rules"), "{err}");
+    assert!(
+        err.mismatches.is_empty() && err.to_string().contains("zero Certora safety rules"),
+        "{err}"
+    );
 
     // Arena contract (local record + indexed storage) fails closed on rule memory
     // isolation without breaking `--quick` or losing host results in full `verify`.
@@ -708,10 +968,7 @@ fn word_comparison_limits_preserve_independent_proofs_and_authored_goals() {
     }
     prove(&WORD_COMPARISONS.replace("ensures x >= 0", "ensures x <= 10")).unwrap();
     let err = prove(&WORD_COMPARISONS.replace("ensures x >= 0", "ensures x < 10")).unwrap_err();
-    assert!(
-        err.contains("__certora_method_cap") && err.contains("got FAIL"),
-        "{err}"
-    );
+    assert_refuted(&err, &["__certora_method_cap"], &[]);
 }
 
 #[test]
@@ -774,9 +1031,11 @@ fn prove_authored_siblings_and_refute_false_versions() {
         .replace("== old", "!= old")
         .replace("a != b", "a == b");
     let err = prove(&wrong).unwrap_err();
-    for method in ["bump", "ordered"] {
-        assert!(err.contains(&format!("__certora_method_{method}")), "{err}");
-    }
+    assert_refuted(
+        &err,
+        &["__certora_method_bump", "__certora_method_ordered"],
+        &[],
+    );
 }
 
 #[test]
@@ -1503,10 +1762,7 @@ fn certora_prover_discharges_generated_rules() {
         .emit_certora()
         .unwrap();
     let err = prove_bundle(&false_inv_bundle, &opts).unwrap_err();
-    assert!(
-        err.contains("__certora_inv_0_init") && err.contains("__certora_inv_0_sat"),
-        "{err}"
-    );
+    assert_refuted(&err, &["__certora_inv_0_init"], &["__certora_inv_0_sat"]);
 
     // Negative control 5: a vacuous policy guard (`blocked()` always false) MUST fail.
     let dead_root = std::env::temp_dir().join(format!("soro-dead-policy-{}", std::process::id()));
@@ -1526,10 +1782,7 @@ fn certora_prover_discharges_generated_rules() {
     }"#;
     let dead_bundle = Source::new(dead_policy, &dead_root).emit_certora().unwrap();
     let err = prove_bundle(&dead_bundle, &opts).unwrap_err();
-    assert!(
-        err.contains("__certora_policy_sat_blocked_neg") && err.contains("vacuous"),
-        "{err}"
-    );
+    assert_refuted(&err, &[], &["__certora_policy_sat_blocked_neg"]);
     std::fs::remove_dir_all(dead_root).unwrap();
 
     // Negative control 1: a deliberately false explicit spec MUST fail verification.
@@ -1549,7 +1802,7 @@ fn certora_prover_discharges_generated_rules() {
     }"#;
     let bad_bundle = Source::new(broken, Path::new(".")).emit_certora().unwrap();
     let err = prove_bundle(&bad_bundle, &opts).unwrap_err();
-    assert!(err.contains("__certora_method_inc"), "{err}");
+    assert_refuted(&err, &["__certora_method_inc"], &[]);
 
     // Negative control 2: a broken invariant MUST fail verification.
     let bad_inv = r#"
@@ -1564,7 +1817,7 @@ fn certora_prover_discharges_generated_rules() {
     }"#;
     let bad_inv_bundle = Source::new(bad_inv, Path::new(".")).emit_certora().unwrap();
     let err = prove_bundle(&bad_inv_bundle, &opts).unwrap_err();
-    assert!(err.contains("__certora_inv_0_step_sub"), "{err}");
+    assert_refuted(&err, &["__certora_inv_0_step_sub"], &[]);
 
     // Negative control 3: a missing authorization check MUST fail verification.
     let missing_auth = r#"
@@ -1583,7 +1836,7 @@ fn certora_prover_discharges_generated_rules() {
         .emit_certora()
         .unwrap();
     let err = prove_bundle(&missing_auth_bundle, &opts).unwrap_err();
-    assert!(err.contains("__certora_method_set_owner"), "{err}");
+    assert_refuted(&err, &["__certora_method_set_owner"], &[]);
 }
 
 #[test]
@@ -1792,26 +2045,12 @@ fn swap_transfer_journal() {
     };
     run(src, false).unwrap();
     let reach = run(src, true).unwrap_err();
-    for rule in ["settled", "rolled_back"] {
-        assert!(
-            reach.contains(&format!(
-                "{rule} ({rule}) failed: expected SUCCESS, got FAIL"
-            )),
-            "{reach}"
-        );
-    }
+    assert_refuted(&reach, &["settled", "rolled_back"], &[]);
     let mutant = src.replace("settle(token_b, b, a,", "settle(token_b, b, b,");
     let error = run(&mutant, false).unwrap_err();
     // Even when rollback masks the balance difference, the request trace
     // must expose the changed recipient in the attempted batch.
-    for rule in ["settled", "rolled_back"] {
-        assert!(
-            error.contains(&format!(
-                "{rule} ({rule}) failed: expected SUCCESS, got FAIL"
-            )),
-            "{error}"
-        );
-    }
+    assert_refuted(&error, &["settled", "rolled_back"], &[]);
 }
 
 const STORED_PRINCIPAL: &str = r#"contract Transfer {
@@ -1891,17 +2130,10 @@ fn stored_permission_requires_a_present_address() {
         |src: &str| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     prove(&STORED_PRINCIPAL.replace("delete owner", "write owner = who")).unwrap();
     let error = prove(STORED_PRINCIPAL).unwrap_err();
-    for rule in ["__certora_method_assign", "__certora_rule_check"] {
-        assert!(
-            error
-                .lines()
-                .any(|l| l.contains(rule) && l.contains("expected SUCCESS, got FAIL")),
-            "{error}"
-        );
-    }
-    assert!(
-        !error.contains("__certora_reach_") && !error.contains("__certora_witness_"),
-        "{error}"
+    assert_refuted(
+        &error,
+        &["__certora_method_assign", "__certora_rule_check"],
+        &[],
     );
 }
 
@@ -1965,10 +2197,10 @@ fn prove_conditional_snapshots_and_refute_reversed_selection() {
     let prove = |src| prove_bundle(&soro::emit_certora(src).unwrap(), &ProveOptions::default());
     prove(CONDITIONAL_SPEC).unwrap();
     let wrong = CONDITIONAL_SPEC.replace("old(exists n)", "!old(exists n)");
-    assert!(
-        prove(&wrong)
-            .unwrap_err()
-            .contains("__certora_method_invariant")
+    assert_refuted(
+        &prove(&wrong).unwrap_err(),
+        &["__certora_method_invariant"],
+        &[],
     );
 }
 
@@ -2019,12 +2251,7 @@ fn stored_record_permissions_survive_local_record_allocation() {
         .replace("let row =", "write state = [none as u32?]; let row =");
     for src in [wrong.as_str(), branch, &explicit, &stale] {
         let err = prove(src).unwrap_err();
-        assert!(
-            err.contains(
-                "__certora_method_check_owner (check_owner) failed: expected SUCCESS, got FAIL"
-            ) && !err.contains("__certora_reach_check_owner"),
-            "{err}"
-        );
+        assert_refuted(&err, &["__certora_method_check_owner"], &[]);
     }
 }
 
@@ -2042,11 +2269,7 @@ fn stored_permission_cannot_be_supplied_by_the_new_seller() {
     );
     let bundle = soro::emit_certora(&source).unwrap();
     let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
-    assert!(
-        err.contains("__certora_method_updt_price (updt_price) failed: expected SUCCESS, got FAIL")
-            && !err.contains("__certora_reach_updt_price"),
-        "{err}"
-    );
+    assert_refuted(&err, &["__certora_method_updt_price"], &[]);
     // The same mutant satisfies the different requirement that *the new*
     // seller approved the change. Keep the withdrawal obligation on the old seller.
     let (prefix, suffix) = source.rsplit_once("old(current.seller)").unwrap();
@@ -2093,12 +2316,7 @@ fn exchange_negative_controls() {
     ] {
         let bundle = soro::emit_certora(&source).unwrap();
         let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
-        assert!(
-            err.contains(&format!(
-                "__certora_method_{method} ({method}) failed: expected SUCCESS, got FAIL"
-            )),
-            "{err}"
-        );
+        assert_refuted(&err, &[&format!("__certora_method_{method}")], &[]);
     }
 }
 
@@ -2384,10 +2602,18 @@ fn guards_and_upgrade_authority_are_checked_independently() {
     let upgrade = include_str!("../examples/soroban-examples/upgrade/old_contract.soro");
     let bad = upgrade.replace("auth admin", "");
     let out = verify(&bad);
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    let (_, failure) = stderr
+        .split_once("verification incomplete: Certora Prover reported rule failures:\n")
+        .unwrap_or_else(|| panic!("{stderr}"));
     assert!(
-        !out.status.success()
-            && String::from_utf8_lossy(&out.stderr).contains("verification incomplete"),
-        "{out:?}"
+        failure.lines().count() == 1
+            && failure.starts_with(
+                "  __certora_method_upgrade (upgrade) failed: expected SUCCESS, got FAIL ["
+            )
+            && failure.contains("ensures authorized(old(owner))"),
+        "{stderr}"
     );
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -2431,7 +2657,11 @@ fn native_verification_rejects_mutations_and_stale_locks() {
             .args(mode)
             .output()
             .unwrap();
-        assert_eq!(output.status.success(), expected, "{output:?}");
+        assert_eq!(
+            output.status.code(),
+            Some(if expected { 0 } else { 1 }),
+            "{output:?}"
+        );
         let diagnostics = String::from_utf8_lossy(&output.stderr);
         if !expected && !text.contains("spec {") {
             assert!(
@@ -2458,7 +2688,21 @@ fn native_verification_rejects_mutations_and_stale_locks() {
         "{}\n    spec {{ increment(user, value) {{ ensures result == old(total(user)) + value + 1 }} }}\n}}\n",
         src.trim_end().strip_suffix('}').unwrap()
     );
-    assert!(verify(&broken_spec, &[], false).contains("verification incomplete"));
+    let stderr = verify(&broken_spec, &[], false);
+    let (_, failure) = stderr
+        .split_once("verification incomplete: Certora Prover reported rule failures:\n")
+        .unwrap_or_else(|| panic!("{stderr}"));
+    let mut lines = failure.lines();
+    assert!(
+        lines.next().is_some_and(|line| line.starts_with(
+            "  __certora_method_increment (increment) failed: expected SUCCESS, got FAIL ["
+        ))
+            && lines.next().is_some_and(
+                |line| line.starts_with("Arithmetic failures include definedness checks:")
+            )
+            && lines.next().is_none(),
+        "{stderr}"
+    );
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -2574,14 +2818,11 @@ fn typed_points_check_branches_frames_and_argument_definedness() {
         }
     }
     let err = prove(&POINTS.replace("write n[k]", "write n[0]")).unwrap_err();
-    for name in ["frame", "snapshot"] {
-        assert!(
-            err.contains(&format!(
-                "__certora_rule_{name} (*) failed: expected SUCCESS, got FAIL"
-            )),
-            "{err}"
-        );
-    }
+    assert_refuted(
+        &err,
+        &["__certora_rule_frame", "__certora_rule_snapshot"],
+        &[],
+    );
     let (prefix, _) = POINTS.split_once("assume x < 100").unwrap();
     let invalid = format!(
         "{} assume x == 4294967295; call put(x + 1, x); rejects }}
@@ -2589,18 +2830,17 @@ fn typed_points_check_branches_frames_and_argument_definedness() {
         prefix.replace("{ 7 }", "{ x - 1 }")
     );
     let err = prove(&invalid).unwrap_err();
-    for name in [
-        "rule_frame",
-        "rule_snapshot",
-        "witness_snapshot",
-        "rule_high",
-        "witness_high",
-    ] {
-        assert!(
-            err.contains(&format!("__certora_{name} (*) failed")),
-            "{err}"
-        );
-    }
+    assert_refuted(
+        &err,
+        &[
+            "__certora_rule_frame",
+            "__certora_rule_snapshot",
+            "__certora_witness_snapshot",
+            "__certora_rule_high",
+            "__certora_witness_high",
+        ],
+        &[],
+    );
 }
 
 #[test]
@@ -2711,10 +2951,7 @@ fn stored_muxed_addresses_accept_both_wire_tags() {
         assert_eq!(result.results["__certora_rule_observe"], "SUCCESS");
     }
     let error = prove(&FORWARDED_SLOT.replace("write slot = x", "delete slot")).unwrap_err();
-    assert!(
-        error.contains("__certora_rule_observe (*) failed: expected SUCCESS, got FAIL"),
-        "{error}"
-    );
+    assert_refuted(&error, &["__certora_rule_observe"], &[]);
 }
 
 #[test]
@@ -2784,9 +3021,13 @@ fn pre_call_storage_is_typed_after_bindings_and_in_branches() {
     }
     let err =
         prove(&source.replace("write balances[id] = 0", "write balances[id] = 1")).unwrap_err();
-    assert!(
-        err.contains("__certora_rule_reset_nonzero (*) failed: expected SUCCESS, got FAIL"),
-        "{err}"
+    assert_refuted(
+        &err,
+        &[
+            "__certora_rule_reset_nonzero",
+            "__certora_rule_choose__then",
+        ],
+        &[],
     );
 }
 
@@ -2806,10 +3047,7 @@ fn named_boolean_binding_is_not_a_literal() {
     )
     .unwrap();
     let err = prove_bundle(&bundle, &ProveOptions::default()).unwrap_err();
-    assert!(
-        err.contains("__certora_rule_must_be_true (*) failed: expected SUCCESS, got FAIL"),
-        "{err}"
-    );
+    assert_refuted(&err, &["__certora_rule_must_be_true"], &[]);
 }
 
 const BRANCHES: &str = r#"contract Branches {
@@ -2952,22 +3190,25 @@ fn prove_rule_paths_and_reject_unreachable_or_incorrect_branches() {
     for (change, expected) in [
         (
             BRANCHES.replace("tag == 4", "tag == 5"),
-            "rule_choose__then",
+            &["__certora_rule_choose__then"][..],
         ),
         (
             BRANCHES.replace("amount <= first", "amount > 0"),
-            "witness_choose__else",
+            &[
+                "__certora_rule_choose__then",
+                "__certora_witness_choose__else",
+            ][..],
         ),
         (
             BRANCHES.replace(
                 "call positive(amount)\n                rejects",
                 "call echo(amount)\n                rejects",
             ),
-            "rule_choose__else",
+            &["__certora_rule_choose__else"][..],
         ),
     ] {
         let error = prove(&change).unwrap_err();
-        assert!(error.contains(expected), "{error}");
+        assert_refuted(&error, expected, &[]);
     }
 }
 
@@ -3021,13 +3262,20 @@ fn named_rules_check_each_goal_and_its_reachability() {
         .replace("== 42", "< 0")
         .replace("4294967295", "1");
     let err = prove(&broken).unwrap_err();
-    for name in ["rule_twice", "witness_possible", "rule_overflow"] {
-        assert!(err.contains(&format!("__certora_{name} ")), "{err}");
-    }
+    assert_refuted(
+        &err,
+        &[
+            "__certora_rule_twice",
+            "__certora_witness_possible",
+            "__certora_rule_overflow",
+        ],
+        &[],
+    );
     let err = prove(&SCENARIO.replace("x > 0", "x < 0")).unwrap_err();
-    assert!(
-        err.contains("__certora_witness_twice") && err.contains("__certora_witness_overflow"),
-        "{err}"
+    assert_refuted(
+        &err,
+        &["__certora_witness_twice", "__certora_witness_overflow"],
+        &[],
     );
 }
 
@@ -3089,7 +3337,7 @@ fn deployment_rules_and_raw_sunbeam_harnesses() {
         if ok {
             result.unwrap();
         } else {
-            assert!(result.unwrap_err().contains("expected SUCCESS, got FAIL"));
+            assert_refuted(&result.unwrap_err(), &["raw_identity"], &[]);
         }
     }
 }
@@ -3154,8 +3402,43 @@ fn invariant_bounds_apply_even_while_a_field_is_hidden() {
             .replace("} else { true }", "");
         for invariant in [source, disjunction] {
             let error = check(&invariant).unwrap_err();
-            assert!(error.contains(rule) && error.contains("FAIL"), "{error}");
+            assert_refuted(&error, &[rule], &[]);
             check(&invariant.replace("281474976710657", "281474976710656")).unwrap();
+        }
+    }
+}
+
+#[test]
+fn constructor_freshness_respects_literal_key_limits() {
+    let numbers = i128_storage_limits()
+        .into_iter()
+        .map(|(n, full, bounded)| ("i128", format!("{n}i128"), full, bounded));
+    for (ty, key, full, bounded) in numbers.chain([
+        ("Symbol", "'Open'".into(), true, true),
+        ("Symbol", "'123456789'".into(), true, true),
+        ("Symbol", "'1234567890'".into(), false, false),
+    ]) {
+        let src = format!(
+            "contract Init {{
+            persistent gates[id: {ty}]: u32 key ['G', id]
+            instance n: u32
+            init() {{ let k = {key}; write n = read gates[k] ?? 0 }}
+            pub fn get() -> u32 {{ return read n ?? 0 }}
+            spec {{ invariant read n ?? 0 >= 0 }}
+        }}"
+        );
+        for (mode, supported) in [(false, full), (true, bounded)] {
+            let (bundle, _) = Source::new(&src, Path::new("."))
+                .certora_domain(mode)
+                .unwrap();
+            for name in ["__certora_inv_0_init", "__certora_inv_0_init_reach"] {
+                assert_eq!(
+                    bundle.rules().iter().any(|r| r.name == name),
+                    supported,
+                    "{key}, bounded={mode}"
+                );
+            }
+            assert_eq!(bundle.skipped().iter().any(|s| s.required), !supported);
         }
     }
 }
@@ -3256,7 +3539,14 @@ fn constructor_computed_storage_reads_fail_closed() {
     let b = soro::emit_certora(computed).unwrap();
     assert!(!b.rules().iter().any(|r| r.name == "__certora_inv_0_init"));
     assert!(b.skipped().iter().any(|s| s.required));
-    assert!(prove_bundle(&b, &ProveOptions::default()).is_err());
+    let err = prove_bundle(&b, &ProveOptions::default()).unwrap_err();
+    assert!(
+        err.mismatches.is_empty()
+            && err
+                .to_string()
+                .contains("required specification claims are not supported"),
+        "{err}"
+    );
 
     // The constructor witness must account for reads on every path.
     let nested = computed.replace(
@@ -3324,10 +3614,7 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
         &ProveOptions::default(),
     )
     .unwrap_err();
-    assert!(
-        err.contains("__certora_inv_0_init_reach") && err.contains("vacuous/unreachable"),
-        "{err}"
-    );
+    assert_refuted(&err, &[], &["__certora_inv_0_init_reach"]);
 
     let with_method_claim = r#"contract ImpossibleMethod {
         persistent gates[account: Address]: u32 key ['G', account]
@@ -3341,13 +3628,14 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
         &ProveOptions::default(),
     )
     .unwrap_err();
-    assert!(
-        err.contains("__certora_reach___constructor")
-            && err.contains("__certora_inv_0_init_reach")
-            && err.contains("vacuous/unreachable"),
-        "{err}"
+    assert_refuted(
+        &err,
+        &[],
+        &[
+            "__certora_reach___constructor",
+            "__certora_inv_0_init_reach",
+        ],
     );
-
     let literal_helper = r#"contract ImpossibleLiteral {
         persistent gates[id: u32]: u32 key ['G', id]
         instance n: u32 key 'N'
@@ -3356,15 +3644,18 @@ fn impossible_constructors_cannot_use_preexisting_storage_witnesses() {
         pub view fn value() -> u32 { return read n ?? 0 }
         spec { invariant read n ?? 0 >= 0 }
     }"#;
-    let err = prove_bundle(
-        &soro::emit_certora(literal_helper).unwrap(),
-        &ProveOptions::default(),
-    )
-    .unwrap_err();
-    assert!(
-        err.contains("__certora_inv_0_init_reach") && err.contains("vacuous/unreachable"),
-        "{err}"
-    );
+    let symbol = literal_helper
+        .replace("id: u32", "id: Symbol")
+        .replace("slot: u32", "slot: Symbol")
+        .replace("slot = 0", "slot = 'Open'");
+    for source in [literal_helper, &symbol] {
+        let err = prove_bundle(
+            &soro::emit_certora(source).unwrap(),
+            &ProveOptions::default(),
+        )
+        .unwrap_err();
+        assert_refuted(&err, &[], &["__certora_inv_0_init_reach"]);
+    }
 
     let write_then_read = r#"contract FreshWrite {
         persistent gates[id: u32]: u32 key ['G', id]

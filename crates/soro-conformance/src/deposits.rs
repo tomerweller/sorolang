@@ -206,6 +206,7 @@ fn compare_one(soro: &Program, sdk: &[u8], root: &Path, checks: &[Expr]) -> Comp
         exceeded,
         id,
         deployment: false,
+        deny_auth: false,
         name: METHOD.into(),
         args: x.args.clone(),
         success: false,

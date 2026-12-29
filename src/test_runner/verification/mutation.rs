@@ -150,7 +150,7 @@ pub(super) struct Row {
     reason: String,
 }
 
-#[derive(Serialize, Clone, Copy)]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
 #[serde(into = "Verdict")]
 pub(super) enum Outcome {
     Test,
@@ -325,7 +325,7 @@ fn evaluate(
     // an authored failure on the same call or later in the suite.
     let mut p = Program {
         wasm,
-        schema: ir.contract,
+        schema: ir.into_contract(),
         checks: s.program.checks.native_only(),
     };
     let evidence = || Evidence {
@@ -336,13 +336,11 @@ fn evaluate(
     };
     let mut e = evidence();
     if let Err(msg) = s.examples(&mut e, Some(&p)) {
-        if e.refuted.is_some() {
-            return Ok((Outcome::Spec, msg));
-        }
-        if e.expectation_failed {
-            return Ok((Outcome::Test, msg));
-        }
-        return Err(msg);
+        return match e.example_failure {
+            Some(ExampleFailure::Expectation) => Ok((Outcome::Test, msg)),
+            None if e.refuted.is_some() => Ok((Outcome::Spec, msg)),
+            _ => Err(msg),
+        };
     }
     if !p.checks.is_empty()
         && let Err(msg) = explore::replay(s, &p, corpus, &mut e)
@@ -366,6 +364,35 @@ fn evaluate(
 }
 
 #[test]
+fn simultaneous_refutation_preserves_test_and_evaluator_attribution() {
+    let root = Path::new(".");
+    for (assertion, expected) in [
+        ("next(1) == 2", Outcome::Test),
+        ("2 / next(1) == 1", Outcome::Inconclusive),
+        ("next(1) <= 2", Outcome::Spec),
+    ] {
+        let input = syntax::SuiteSource::inline(format!(
+            r#"contract C {{
+                pub fn next(x: u32) -> u32 {{ return x + 1 }}
+                spec {{ next(x) {{ ensures result == 2 }} }}
+            }}
+            test "next" {{ assert {assertion} }}"#
+        ));
+        let ast = input.parse(root).unwrap();
+        let options = Options {
+            mode: Mode::Deep,
+            ..Default::default()
+        };
+        let (suite, _, ()) = Suite::compile(root, &input, ast, &options, |_, _| ()).unwrap();
+        let mut baseline = Evidence::default();
+        suite.examples(&mut baseline, None).unwrap();
+        let data = run(&suite, &[], &baseline).unwrap();
+        let row = &data.rows[0];
+        assert_eq!(row.outcome, expected, "{assertion}: {}", row.reason);
+    }
+}
+
+#[test]
 fn mutations_use_the_compiled_import_and_skip_fixture_cases() {
     let root = PathBuf::from(format!("target/mutation-import-{}", std::process::id()));
     fs::create_dir_all(&root).unwrap();
@@ -384,11 +411,21 @@ test "release" { assert next(2) == 3 }"#,
         ),
     );
     let ast = input.parse(&root).unwrap();
-    let (suite, _, ()) = Suite::compile(&root, &input, ast, true, |_, _| ()).unwrap();
+    let options = Options {
+        mode: Mode::Deep,
+        ..Default::default()
+    };
+    let (suite, _, ()) = Suite::compile(&root, &input, ast, &options, |_, _| ()).unwrap();
     let mut baseline = Evidence::default();
     suite.examples(&mut baseline, None).unwrap();
     assert_eq!(baseline.examples, 2);
-    assert_eq!(suite.cases(Some(&suite.program)).count(), 1);
+    assert_eq!(
+        suite
+            .case_results(&mut Evidence::default(), Some(&suite.program))
+            .collect::<Result<Vec<_>>>()
+            .unwrap(),
+        ["release"]
+    );
     fs::remove_file(module).unwrap();
     let data = run(&suite, &[], &baseline).unwrap();
     fs::remove_dir(root).unwrap();

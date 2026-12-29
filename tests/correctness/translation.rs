@@ -1,4 +1,4 @@
-//! Fail-closed translation checker for a two-program source grammar.
+//! Exact translation check for two arithmetic fixtures.
 //! Independent of Soro's parser, IR, emitter and wasm-encoder.
 use soroban_env_common::{
     meta,
@@ -8,11 +8,6 @@ use wasmparser::{Parser, Payload, Validator};
 
 const ADD: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a + b } }";
 const SUB: &str = "contract Arithmetic { pub fn calc(a: u32, b: u32) -> u32 { return a - b } }";
-
-pub(super) fn validate(source: &str, wasm: &[u8]) -> Option<bool> {
-    let source = source.trim();
-    matches!(source, ADD | SUB).then(|| accepts(source, wasm))
-}
 
 fn accepts(source: &str, wasm: &[u8]) -> bool {
     // Addition wrapped if the result is below the left operand, subtraction
@@ -87,9 +82,9 @@ fn accepts(source: &str, wasm: &[u8]) -> bool {
 }
 
 #[test]
-fn translation() {
+fn checked_u32_arithmetic() {
     for src in [ADD, SUB] {
-        let mut wasm = crate::compile(src).unwrap();
+        let mut wasm = soro::compile(src).unwrap();
         assert!(accepts(src, &wasm), "{wasm:02x?}");
         assert!(!accepts(if src == ADD { SUB } else { ADD }, &wasm));
         for i in 0..wasm.len() {

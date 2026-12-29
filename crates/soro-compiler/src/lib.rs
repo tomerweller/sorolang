@@ -67,7 +67,7 @@ impl<'a> Source<'a> {
     }
     /// Compile this contract for protocol 30, excluding tests.
     pub fn compile(&self) -> std::result::Result<Vec<u8>, String> {
-        self.process(|ir, _| backend::emit(ir))
+        self.process(|ir, _| backend::emit(&ir))
     }
     /// Report effects after expanding imports and checking the contract.
     pub fn analyze(&self) -> std::result::Result<String, String> {
@@ -79,12 +79,11 @@ impl<'a> Source<'a> {
     }
     /// Return the human review and the location-independent static baseline.
     pub fn audit_with_baseline(&self) -> std::result::Result<(String, String), String> {
-        self.process(|ir, sources| Ok(audit::report(ir, sources)))
+        self.process(|ir, sources| Ok(audit::report(&ir, sources)))
     }
-    /// Extract backend-independent contract guarantees (authored specs, profiles,
-    /// module policies, and inferred straight-line summaries).
+    /// Extract contract guarantees with full-width proof support classification.
     pub fn guarantees(&self) -> std::result::Result<guarantees::Guarantees, String> {
-        self.process(|ir, _| Ok(guarantees::extract(ir)))
+        self.process(|ir, _| Ok(guarantees::extract(&ir, false)))
     }
     /// Emit a Certora verification WASM bundle targeting the unmodified release module.
     pub fn emit_certora(&self) -> std::result::Result<certora::Bundle, String> {
@@ -105,22 +104,21 @@ impl<'a> Source<'a> {
         bounded_i128: bool,
     ) -> std::result::Result<(certora::Bundle, guarantees::Guarantees), String> {
         self.process(|ir, _| {
-            let release = backend::emit(ir)?;
-            let guarantees = guarantees::extract(ir);
-            let bundle = certora::build_bundle(&ir.contract, &guarantees, &release, bounded_i128)
-                .map_err(|msg| (0, msg))?;
+            let release = certora::Release::new(ir, bounded_i128)?;
+            let bundle = release.bundle().map_err(|msg| (0, msg))?;
+            let (_, _, guarantees) = release.into_parts();
             Ok((bundle, guarantees))
         })
     }
     fn process<T>(
         &self,
-        f: impl FnOnce(&ir::Typed, &diagnostic::SourceMap) -> Result<T>,
+        f: impl FnOnce(ir::Typed, &diagnostic::SourceMap) -> Result<T>,
     ) -> std::result::Result<T, String> {
         let (contract, sources) = syntax::parse_with_sources(self.text, self.dir)
             .map_err(|(sources, (at, msg))| sources.format(at, &msg))?;
         modules::expand(contract)
             .and_then(ir::check)
-            .and_then(|ir| f(&ir, &sources))
+            .and_then(|ir| f(ir, &sources))
             .map_err(|(at, msg)| sources.format(at, &msg))
     }
 }

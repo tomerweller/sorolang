@@ -13,7 +13,7 @@ pub(super) const REFUTED: &str = "refuted";
 pub(super) const NOT_OBSERVED: &str = "not observed";
 pub(super) const OUTSIDE_PROOF: &str = "not applicable";
 pub(super) const UNMODELED: &str = "unmodeled";
-const HOST_SCOPE: &str = "Host observations use recording authorization to record requested principals and argument shapes; they do not prove signature, nonce, or credential rejection.";
+const HOST_SCOPE: &str = "Host tests can enforce credentials or use recording authorization. Recorded requests show principals and arguments; they do not prove signature, nonce, or credential rejection.";
 
 pub(super) struct Report<'a> {
     pub suite: &'a Suite<'a>,
@@ -358,7 +358,7 @@ impl Report<'_> {
             "seed": e.seed, "cases": e.cases, "mode": self.mode,
             "suite_sha256": self.suite_sha256, "compiled_sha256": compiled,
             "audit": self.audit, "audit_lock": self.audit_lock, "spec_lock": self.spec_lock, "errors": self.errors,
-            "host": self.host.status, "host_auth": "recording", "host_observation_scope": HOST_SCOPE,
+            "host": self.host.status, "host_observation_scope": HOST_SCOPE,
             "reference": reference, "unsupported": e.unsupported,
             "exploration": {"reused_prefixes": e.feedback_rows, "sequences_with_adversaries": e.adversaries},
             "runs": {

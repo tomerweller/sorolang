@@ -121,9 +121,11 @@ Try `soro verify examples/tallies/tallies.soro --infer` from the repository root
 
 ## Explore sequences and adversarial calls
 
-The first six sequences visit supported entries in declaration order with boundary inputs such as zero, one and integer extremes, including a round without credentials. Later sequences choose methods, vary argument and address relationships, switch authorization and advance the ledger. They try five transactions each, or twelve in deep mode. For each method they can reuse arguments from its first successful example call. The runner also uses a successful example initialization when available. A rejected constructor ends that sequence. Supply a realistic deployment example if calls never get past initialization.
+The runner first tries the arguments from the first successful example initialization, if available. If that example needs a different ledger or mocks and deployment fails, the runner resumes sampling. It tries one and nonempty collections, then zero and empty collections, then other boundary inputs. Each rejected deployment uses one sequence and ends it before any method calls. The runner reuses the first inputs that succeed in the generated environment, with occasional fresh inputs during randomized exploration. Supply a realistic deployment example if calls never get past initialization.
 
-The stateful fuzzer keeps sequences that expose a new method success or error. Later attempts can reuse a prefix, change authorization and try a fresh suffix. `exploration` in the report counts reused prefixes and sequences that installed alternative contracts.
+The first six sequences visit supported entries in declaration order with boundary inputs such as zero, one and integer extremes, including a round without credentials. Later sequences choose methods, vary argument and address relationships, switch authorization and advance the ledger. They try five transactions each, or twelve in deep mode. For each method they can reuse arguments from its first successful example call.
+
+The stateful fuzzer keeps sequences that expose a new method success or error. Later attempts can reuse a prefix, change authorization and try a fresh suffix. `exploration` in the report counts executed prefixes and sequences that installed alternative contracts. Rejected deployments have no method calls to reuse. Deep mode keeps these attempts for mutation replay.
 
 For contracts with interfaces, longer profiles also put alternative contracts at generated addresses 1–4. Use `helper:adversary` in an example for a specific dependency: `adversary(feed, 'reject')` returns contract error 1. Other modes are `'noop'` (unit without effects), `'trap'` and `'malformed'` (false, which may be valid for a Boolean interface). Assert what your caller should do in each case. Use the [multiple-contract helpers](/test-reference/#multiple-contracts-and-mocks) for realistic implementations and the [authorization helpers](/test-reference/#authorization-and-diagnostics) for signed credentials. A dependency that returns success without settling a transfer illustrates why a caller proof needs explicit assumptions about its counterparties.
 
@@ -168,10 +170,15 @@ For example, Tallies has 18 proven formal claims and two runtime requirements: r
 
 The first guard can prove its named error directly. Later guards have separate rows for non-return and error identity because an earlier guard may reject the same call.
 
-- **Observation counts** count each invocation at most once per claim, even when the same condition appears in several clauses or also follows from inference. Every applicable clause is evaluated.
+- **Observation counts** count each invocation at most once per claim, even when the same condition appears in several clauses or also follows from inference. If an assertion fails, completed calls can still refute a claim. A case discarded by `assume` contributes no observations.
 - **Coverage** records successful calls, errors and peak observed instruction and memory use by entry. A partial summary, unsupported generator or missing success is a gap to review. These are neither branch coverage nor worst-case resource bounds. Fixture tests count as examples but don't supply production witnesses.
 - **Static review** lists possible effects and security questions. Use `soro analyze` for a compact summary or `soro audit` for details. Findings are advisory. `soro audit --lock` optionally saves `NAME.audit.lock`; both audit and unified runs fail if it drifts. Proof-only commands ignore it.
 - **Observation limits:** `authorized(a)` checks a matching principal, contract and method. Even a scoped argument check cannot distinguish a full invocation from an identical custom tuple. Inferred unchanged-key checks skip indexed instance storage, raw keys and untagged tuple keys. They compare values, not TTL.
+
+In an audit, `stored(admin)@1` marks a read after a possible change to `admin`.
+An earlier authorization still applies to an immutable local holding the old
+value. It cannot establish the identity of a fresh read. A write or deletion
+can affect any index of the same storage field.
 
 ### Interpret contract mutations
 
@@ -198,6 +205,10 @@ These advisory results never update source or locks. [Compiler mutation tests](/
 `soro test` shrinks a failing property and prints bindings to standard error. Save the values yourself. Only unified `soro verify` writes replay files.
 
 On a generated failure, look for `counterexample.test.soro` next to the report. Soro tries simpler inputs and removes steps while retaining the failure. Copy the test into the companion **before rerunning**.
+
+For a failed assertion, shrinking preserves the ordered methods and errors of rejected calls up to and including the assertion. This covers errors bound earlier or used inside collections and Boolean expressions. Direct `==` and `!=` assertions on errors also preserve the error codes on both sides.
+
+If a property fails an assertion and a contract check on the same run, shrinking keeps both failures. For an invariant, the same method must still violate it. If Soro cannot evaluate a check, it keeps the original inputs.
 
 For a differential mismatch, shrinking keeps the same method and the complete observations from both sides of the failing call, including errors and ledger state before and after the call. This can retain extra setup steps. Soro checks that the generated assertions pass on the reference WASM and fail on the candidate. You can run the test with `soro test` without the reference. The test checks outcomes, authorizations and events throughout the history. A state mismatch adds a [ledger observation](/test-reference/#storage-and-ledger) at the failing step. This catches changes such as a missing deletion, a different expiry ledger or an upgrade to a different WASM, even when both calls return `unit`.
 

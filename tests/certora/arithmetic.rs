@@ -127,19 +127,18 @@ fn prove_integer_controls() {
         "x - debit + credit == result + credit * 2",
     );
     let err = prove(&overflow).unwrap_err();
-    assert!(
-        err.contains("__certora_rule_conditional_sum") && err.contains("got FAIL"),
-        "{err}"
-    );
+    assert_refuted(&err, &["__certora_rule_conditional_sum"], &[]);
     let err = prove(&false_claims()).unwrap_err();
-    for method in ["unsigned", "signed", "high", "low"] {
-        assert!(
-            err.contains(&format!(
-                "__certora_method_{method} ({method}) failed: expected SUCCESS, got FAIL"
-            )),
-            "{err}"
-        );
-    }
+    assert_refuted(
+        &err,
+        &[
+            "__certora_method_unsigned",
+            "__certora_method_signed",
+            "__certora_method_high",
+            "__certora_method_low",
+        ],
+        &[],
+    );
 }
 
 const OVERFLOW: &str = r#"contract Outside {
@@ -218,21 +217,17 @@ fn overflow_is_not_a_path_filter() {
         &ProveOptions::default(),
     )
     .unwrap_err();
-    for rule in [
-        "method_id",
-        "rule_premise",
-        "rule_borrow",
-        "rule_product",
-        "rule_upper",
-        "rule_conjunction",
-    ] {
-        assert!(
-            err.lines()
-                .any(|l| l.contains(&format!("__certora_{rule} "))
-                    && l.contains("expected SUCCESS, got FAIL")),
-            "{err}"
-        );
-    }
-    assert!(!err.contains("__certora_witness_"), "{err}");
-    assert!(err.contains("intermediate magnitude"), "{err}");
+    assert_refuted(
+        &err,
+        &[
+            "__certora_method_id",
+            "__certora_rule_premise",
+            "__certora_rule_borrow",
+            "__certora_rule_product",
+            "__certora_rule_upper",
+            "__certora_rule_conjunction",
+        ],
+        &[],
+    );
+    assert!(err.to_string().contains("intermediate magnitude"), "{err}");
 }

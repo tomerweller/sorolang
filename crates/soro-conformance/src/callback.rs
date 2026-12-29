@@ -67,14 +67,14 @@ fn a_shared_probe_is_not_evidence_of_a_specific_callback() {
     let account = test.current.clone();
     let supplied = call.inputs.auth_entries.clone();
     let entry = SorobanAuthorizationEntry::from_xdr_base64(&supplied[0], XDR_LIMITS).unwrap();
-    test.enforce_auth(vec![entry]).unwrap();
+    test.enforce_auth(vec![entry.clone()]).unwrap();
     test.invoke(&account, Some("__constructor"), &[], CallMode::ExpectFail)
         .unwrap();
     let rejected = test.calls.last().unwrap();
     assert!(!rejected.deployment && rejected.callback.is_none());
     assert!(rejected.auth.is_empty());
     assert_eq!(rejected.inputs.auth_entries, supplied);
-    assert_eq!(*test.tracker.entries.borrow(), supplied);
+    assert_eq!(*test.tracker.entries.borrow(), [entry]);
     assert_eq!(
         rejected.outcome,
         ScVal::Error(ScError::Context(ScErrorCode::InvalidAction))

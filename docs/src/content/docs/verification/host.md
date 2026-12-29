@@ -26,14 +26,41 @@ soro emit-certora examples/swap/swap.soro --out target/swap.certora.wasm
 
 Soro checks full-width `i128` arguments and snapshots by default. For a
 smaller search, `--bounded-i128` restricts symbolic inputs and pre-state
-reads to `[-2^48, 2^48]`. The lock records the domain used to generate the
-rules. A bounded invariant step needs a separate closure check to establish
+reads to `[-2^48, 2^48]`. Rule-local `i128` bindings must also fit that
+range. The lock records the domain even when only a rule uses `i128`.
+A bounded invariant step needs a separate closure check to establish
 that every next state remains in range.
 
-Host observations use recording authorization. They check principal and
-argument membership in the recorded tree. The tree cannot distinguish a full
+For a storage read in a proof condition, a literal `i128` key or fallback
+must fit a Soroban immediate: `-2^55` through `2^55 - 1`. With
+`--bounded-i128`, these literals must fit `[-2^48, 2^48]` as well.
+An unsupported inferred condition becomes a runtime requirement. An
+unsupported explicit condition blocks proof.
+
+`old` snapshots assume the declared type when an entry is present. For
+`i64`, `u64`, `i128` and `Symbol` slots read by the contract or a proof condition, the rule can
+bound the initial tag below the protocol's upper limit of 80 when the
+key is available before the first call. The rule still checks the exact
+type of the result and the stored value after the call. For computed
+keys available only later, the symbolic host can produce impossible
+initial tags and a spurious counterexample.
+
+Host tests start with an empty authorization list. Tests can supply entries,
+deny authorization or switch to recording with `mock auth`. Generated histories
+use recording for setup and can enforce an empty list on subsequent calls.
+Authorization observations check the signer, contract, method and requested
+arguments. When the deployer also authorizes the constructor, the host records
+that request as a child of the deployment. The tree cannot distinguish a full
 invocation from a custom tuple with identical arguments. The prover checks
-request order and scope directly from the call trace. Exercise signature,
+request order and scope directly from the call trace.
+
+An inferred `rejects Unauthorized` requirement applies only when the arguments
+match the declared types and the host enforces an empty authorization list.
+The call must fail with `Auth(InvalidAction)`. A successful call or a different
+error refutes the requirement. Calls with supplied credentials or recorded
+authorization do not count. Deployments are excluded: source accounts use
+recording, and `init_at` can report `Context(InvalidAction)` for several
+different constructor errors. Exercise signature,
 nonce and credential rejection with explicit signed or negative host scenarios.
 
 For object arguments such as `Address` and `Bytes32`, the rule constrains the

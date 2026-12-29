@@ -191,14 +191,7 @@ fn compiled_token_leg() {
     };
     prove_harness(&bundle, &["leg", "short"], &opts).unwrap();
     let reach = prove_harness(&bundle, &["reach_leg", "reach_short"], &opts).unwrap_err();
-    for rule in ["reach_leg", "reach_short"] {
-        assert!(
-            reach.contains(&format!(
-                "{rule} ({rule}) failed: expected SUCCESS, got FAIL"
-            )),
-            "{reach}"
-        );
-    }
+    assert_refuted(&reach, &["reach_leg", "reach_short"], &[]);
 }
 
 /// Run the actual caller and two independently deployed token instances in one

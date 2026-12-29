@@ -359,6 +359,9 @@ use soro::resources;
 #[path = "correctness/amm.rs"]
 mod amm;
 
+#[path = "correctness/translation.rs"]
+mod translation;
+
 #[test]
 #[ignore = "requires conformance/protocols.py"]
 fn protocol_interfaces() {

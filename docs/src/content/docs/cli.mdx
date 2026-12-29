@@ -38,7 +38,7 @@ Audit locks start with `// soro-audit-lock v3`. Both `audit` and unified `verify
 `soro new DIR` fails if the directory already exists. Project dependencies are [local files](/language/modules/#package-imports).
 Pass the contract file to `soro test`. [No test blocks](/test-reference/#test-discovery) is an error.
 
-`soro fmt` reindents the file and splits semicolon-separated statements onto separate lines. For buildable contracts it compares WASM bytes before writing. For fragments it checks that the tokens match. If a contract fails to compile but parses as a suite, the formatter checks the tokens and parses the result again. Formatting replaces a changed file atomically, leaves other hard links untouched and refuses to write through a symbolic link.
+`soro fmt` reindents the file and splits semicolon-separated statements onto separate lines. It checks that the complete token sequence is unchanged, including inline tests. For buildable contracts it also compares WASM bytes before writing. If a contract fails to compile but parses as a suite, the formatter parses the result again. Formatting replaces a changed file atomically, leaves other hard links untouched and refuses to write through a symbolic link.
 
 ## Formal verification
 
@@ -46,7 +46,7 @@ Use `soro --help verify` for profile budgets and verdicts. `soro --help model` l
 
 `soro verify examples/tallies/tallies.soro` runs examples, generated transactions, static review and [Certora Prover 8.22.0-soro.3 proofs](/verification/). Set `SORO_CERTORA_JAR` to the pinned JAR or place it at `target/certora-prover-8.22.0-soro.3.jar`. `--quick` skips proofs; `--deep` adds mutation testing. The [testing guide](/testing/) covers seed and case budgets, reports, comparison WASMs and deployment snapshots.
 
-`--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
+`--infer` prints `guarantees Tallies`; `--lock` saves or replaces the matching `.spec.lock` baseline. Both require the same prover setup, skip host tests and static audit (including `.audit.lock`), and produce no HTML or JSON report. They validate the [companion path](/test-reference/#test-discovery) without reading the test file. Write independent requirements in a [source `spec` block](/language/syntax/#native-specifications). See [reviewing a change](/testing/review/) before replacing either baseline.
 
 Soro uses full-width `i128` inputs and snapshots by default. `--bounded-i128` selects the [smaller domain](/verification/host/#domain-bounds-and-unmodeled-host-functions) `[-2^48, 2^48]`. Locks record which domain was used.
 

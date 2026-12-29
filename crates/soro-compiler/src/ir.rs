@@ -178,11 +178,16 @@ impl Contract {
     }
 }
 pub struct Typed {
-    pub contract: Contract,
-    pub spec: crate::spec::Checked,
-    pub effects: Map<String, Set<Effect>>,
+    pub(crate) contract: Contract,
+    pub(crate) spec: crate::spec::Checked,
+    pub(crate) effects: Map<String, Set<Effect>>,
 }
 impl Typed {
+    /// Consume the checked program to use its schema for host execution.
+    pub fn into_contract(self) -> Contract {
+        self.contract
+    }
+
     // Stable report order, independent of enum declaration order. Sort on
     // checked names before the audit substitutes module-qualified paths.
     pub fn sorted_effects(&self, name: &str) -> Vec<&Effect> {
