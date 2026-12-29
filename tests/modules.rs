@@ -1,40 +1,16 @@
 use soroban_sdk::{Address, Env, Symbol, testutils::Address as _, token::TokenClient};
 const HARBOR: &str = include_str!("../examples/harbor/harbor.soro");
 
-struct Project(std::path::PathBuf);
-
-impl Project {
-    fn new() -> Self {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        loop {
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!("soro-module-{}-{id}", std::process::id()));
-            match std::fs::create_dir(&dir) {
-                Ok(()) => return Self(dir),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(e) => panic!("creating {}: {e}", dir.display()),
-            }
-        }
-    }
-}
-
-impl std::ops::Deref for Project {
-    type Target = std::path::Path;
-    fn deref(&self) -> &Self::Target {
-        &self.0
-    }
-}
-
-impl Drop for Project {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+#[path = "support/spec.rs"]
+mod spec;
+use spec::spec_entries;
 
 #[test]
 fn branching_module_imports_have_a_shared_limit() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(root.join("m0.soro"), "contract Leaf {}").unwrap();
     for i in 1..=9 {
         let child = i - 1;
@@ -55,7 +31,7 @@ fn branching_module_imports_have_a_shared_limit() {
 
 #[test]
 fn scoped_authorization_resolves_constants_in_the_declaring_module() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     let parent = r#"contract Parent {
         const LIMIT = 9
         module child = "./child"()
@@ -84,7 +60,7 @@ fn scoped_authorization_resolves_constants_in_the_declaring_module() {
 
 #[test]
 fn fungible_profile_requires_the_complete_transfer_signature() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     let parent = r#"contract Parent {
         module token = "./token"()
         policy token { always: transfer }
@@ -122,7 +98,7 @@ fn fungible_profile_requires_the_complete_transfer_signature() {
 
 #[test]
 fn imported_parameter_names_are_local_to_their_method() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(
         root.join("child.soro"),
         "contract Child { pub fn pay(current: Address) { auth current } }",
@@ -164,7 +140,7 @@ fn module_claims_use_source_paths() {
 
 #[test]
 fn underscores_in_module_names_do_not_alias_members() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     let source = r#"contract Parent {
         module a = "./left"()
         module a_b = "./right"()
@@ -207,7 +183,7 @@ fn underscores_in_module_names_do_not_alias_members() {
 
 #[test]
 fn local_bindings_cannot_turn_collection_updates_into_module_calls() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(
         root.join("child.soro"),
         "contract Child { pub view fn append(x: u32) -> [u32] { return [99] } }",
@@ -231,7 +207,7 @@ fn local_bindings_cannot_turn_collection_updates_into_module_calls() {
 
 #[test]
 fn module_aliases_cannot_hide_a_type_from_any_import() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(
         root.join("methods.soro"),
         "contract Methods { pub view fn V(n: u32) -> u32 { return n } }",
@@ -264,7 +240,7 @@ fn module_aliases_cannot_hide_a_type_from_any_import() {
 
 #[test]
 fn parent_docs_win_when_a_module_shares_a_type() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     let source = r#"contract Parent {
         module child = "./child"()
         /// Public record.
@@ -294,7 +270,7 @@ fn parent_docs_win_when_a_module_shares_a_type() {
 
 #[test]
 fn groups_cannot_shadow_reexported_methods() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(
         root.join("child.soro"),
         "contract Child { pub view fn read() -> u32 { return 1 } }",
@@ -317,7 +293,7 @@ fn groups_cannot_shadow_reexported_methods() {
 
 #[test]
 fn events_and_error_groups_cannot_publish_the_same_type_name() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     let errors = "errors Clash { Bad = 1 }";
     let event = "event Clash() { x: u32 }";
     std::fs::write(
@@ -351,9 +327,9 @@ fn events_and_error_groups_cannot_publish_the_same_type_name() {
 
 #[test]
 fn export_docs_are_scoped_to_the_published_spec() {
-    use soroban_env_host::xdr::{Limited, Limits, ReadXdr, ScSpecEntry};
+    use soroban_env_host::xdr::ScSpecEntry;
     use wasmparser::{Parser, Payload};
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(
         root.join("child.soro"),
         r#"contract Child {
@@ -392,23 +368,15 @@ fn export_docs_are_scoped_to_the_published_spec() {
     let inspect = |module: &str, exports: &str, read: &str, other: &str, error: &str| {
         let wasm = compile(module, exports).unwrap();
         let mut sections = vec![];
-        let mut entries = vec![];
         for payload in Parser::new(0).parse_all(&wasm) {
             let payload = payload.unwrap();
-            if let Payload::CustomSection(s) = payload {
-                if s.name() == "contractspecv0" {
-                    let mut data = s.data();
-                    while !data.is_empty() {
-                        entries.push(
-                            ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
-                                .unwrap(),
-                        );
-                    }
-                }
-            } else if let Some((id, range)) = payload.as_section() {
+            if !matches!(payload, Payload::CustomSection(_))
+                && let Some((id, range)) = payload.as_section()
+            {
                 sections.push((id, wasm[range.start as usize..range.end as usize].to_vec()));
             }
         }
+        let entries = spec_entries(&wasm);
         let [
             ScSpecEntry::UdtErrorEnumV0(errors),
             ScSpecEntry::FunctionV0(first),
@@ -585,7 +553,7 @@ fn reject_incomplete_policies_and_hidden_access() {
 
 #[test]
 fn qualified_calls_resolve_nested_arguments_and_check_each_initializer_once() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(
         root.join("child.soro"),
         "contract Child {
@@ -643,7 +611,7 @@ fn qualified_calls_resolve_nested_arguments_and_check_each_initializer_once() {
 
 #[test]
 fn init_names_only_the_constructor_in_a_module() {
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(
         root.join("child.soro"),
         "contract Child { pub fn init() {} }",
@@ -676,7 +644,7 @@ fn existing_modules_require_constructorless_contracts() {
     let upgrade = include_str!("../examples/openzeppelin/upgradeable/lazy_v2.soro");
     assert!(soro::compile(&upgrade.replace("(existing)", "()")).is_err());
     assert!(soro::compile(&upgrade.replace("struct Score", "init() {} struct Score")).is_err());
-    let root = Project::new();
+    let root = Scratch::new("module");
     std::fs::write(
         root.join("child.soro"),
         "contract Child {
@@ -749,7 +717,7 @@ fn delegated_roles_survive_admin_renunciation_and_reindex_members() {
 #[test]
 fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
     use std::fs;
-    let root = Project::new();
+    let root = Scratch::new("module");
     fs::write(
         root.join("child.soro"),
         r#"contract Child {
@@ -828,7 +796,7 @@ fn qualified_policy_errors_bind_host_and_lock_in_the_defining_scope() {
 #[test]
 fn throws_checks_defining_scope_and_reexported_policy() {
     use std::fs;
-    let root = Project::new();
+    let root = Scratch::new("module");
     let child = root.join("child.soro");
     let inner = "contract Child {
         errors Inner { Denied = 301 }
@@ -947,7 +915,7 @@ fn extensions_share_hooks_but_reject_collisions() {
 #[test]
 fn project_sources_resolve_from_entry_and_importer_without_registration() {
     use std::{fs, process::Command};
-    let root = Project::new();
+    let root = Scratch::new("module");
     let lib = root.join("packages/local-math");
     let app = root.join("src");
     fs::create_dir_all(&lib).unwrap();
@@ -1084,7 +1052,7 @@ fn project_sources_resolve_from_entry_and_importer_without_registration() {
 #[test]
 fn deployment_calls_bind_in_the_defining_module() {
     use std::fs;
-    let dir = Project::new();
+    let dir = Scratch::new("module");
     let child = dir.join("child.soro");
     let parent = r#"contract Parent {
         module child = "./child"()
@@ -1146,7 +1114,7 @@ fn deployment_calls_bind_in_the_defining_module() {
 #[test]
 fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
     use std::fs;
-    let dir = Project::new();
+    let dir = Scratch::new("module");
     fs::write(
         dir.join("child.soro"),
         r#"contract Child {
@@ -1193,7 +1161,7 @@ fn collection_syntax_cannot_bind_to_module_or_parent_helpers() {
 #[test]
 fn qualified_calls_use_the_exported_signature_even_for_builtin_names() {
     use std::fs;
-    let dir = Project::new();
+    let dir = Scratch::new("module");
     let child = dir.join("child.soro");
     let src = r#"contract Child {
         group API { len, some }
@@ -1230,7 +1198,7 @@ fn qualified_calls_use_the_exported_signature_even_for_builtin_names() {
 #[test]
 fn module_hygiene_shared_imports_and_32_char_vector_keys() {
     use std::fs;
-    let root = Project::new();
+    let root = Scratch::new("module");
     fs::write(
         root.join("child.soro"),
         r#"contract Child {
@@ -1309,7 +1277,7 @@ fn module_hygiene_shared_imports_and_32_char_vector_keys() {
 #[test]
 fn imported_file_diagnostics_preserve_exact_locations() {
     use std::fs;
-    let dir = Project::new();
+    let dir = Scratch::new("module");
 
     // 1. Root-file errors keep the exact "{line}:{col}: {msg}" format.
     let root_err = soro::compile(

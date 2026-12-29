@@ -1,3 +1,6 @@
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 use soroban_env_host::xdr::{
     AccountId, AlphaNum4, AlphaNum12, Asset, AssetCode4, AssetCode12, ClaimableBalanceId,
     ContractId, Hash, Limits, MuxedContract, MuxedEd25519Account, PoolId, PublicKey, ScAddress,
@@ -389,9 +392,7 @@ fn readable_strkey_diagnostics_and_replays_for_assertions_mocks_and_differential
     assert!(err.contains(&format!("Account({g})")), "{err}");
 
     // Readable StrKey in differential mismatch diagnostic and counterexample replay.
-    let dir = std::env::temp_dir().join(format!("soro-strkey-diff-{}", std::process::id()));
-    let _ = fs::remove_dir_all(&dir);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("strkey-diff");
     let candidate = r#"contract Example {
         pub fn target(x: MuxedAddress) -> MuxedAddress { return x }
     }"#;
@@ -433,7 +434,6 @@ fn readable_strkey_diagnostics_and_replays_for_assertions_mocks_and_differential
         soro::run_tests(&format!("{reference}\n{replay}")).unwrap(),
         1
     );
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

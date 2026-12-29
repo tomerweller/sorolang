@@ -19,7 +19,7 @@ class ProofSelection(unittest.TestCase):
                      "examples/aquarius/soro.build.json", "src/test_runner.rs",
                      "crates/soro-compiler/src/backend.rs", "crates/soro-conformance/src/lib.rs",
                      "stdlib/stellar/token.soro",
-                     "tests/certora/arithmetic.rs", "tests/verify_ci.py", "rust-toolchain.toml",
+                     "tests/certora/arithmetic.rs", "tests/support/scratch.rs", "tests/verify_ci.py", "rust-toolchain.toml",
                      ".github/workflows/ci.yml", ".github/actions/install-stellar-tools/action.yml",
                      "tests/changes_ci.py", "tests/test_changes_ci.py"]:
             self.assertTrue(needs_proofs(path), path)

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from paired import NATIVE, SUPPLEMENTAL, meter_env, read_runs, report
+from paired import NATIVE, SUITES, SUPPLEMENTAL, check_suite, check_supplemental, meter_env
 from upstream import ROOT, STELLAR_MODULES
 
 
@@ -108,11 +108,13 @@ def run_tests(expected, *args, env=None, runner=None, cwd=None):
     return passed
 
 
-def run_meter(path, selection=None, *, runner=None, cwd=None, test="paired_invocations"):
+def run_meter(path, case=None, local=None, *, runner=None, cwd=None, test="paired_invocations", release=False):
     env = meter_env(path)
-    if selection is not None:
-        env["SORO_METER_CASE"], env["SORO_METER_LOCAL"] = selection
-    args = () if runner else ("-p", "soro-conformance", "--lib", "--")
+    if case:
+        env["SORO_METER_CASE"] = case
+    if local:
+        env["SORO_METER_LOCAL"] = local
+    args = () if runner else (*(["--release"] if release else []), "-p", "soro-conformance", "--lib", "--")
     run_tests([test], *args, "--exact", "--ignored", "--show-output", "--test-threads=1", test,
               env=env, runner=runner, cwd=cwd)
 
@@ -123,15 +125,23 @@ def native_journal():
     return path
 
 
+def measure(suite):
+    """Record one suite's paired calls, then check the journal."""
+    profiles, case = SUITES[suite]
+    optimized = profiles != NATIVE  # Share the release build with the other pinned SDK 30 suites.
+    test = f"{profiles[0]}_invocations" if optimized else "paired_invocations"
+    with evidence_path(suite, f"{suite}-costs.jsonl") as path:
+        run_meter(path, case, test=test, release=optimized)
+        check_suite(suite, path, details=not optimized)
+
+
 def supplemental():
     failures = []
     with evidence_path("supplemental") as directory:
-        for name, (case, label) in SUPPLEMENTAL.items():
-            path = directory / f"{name}.jsonl"
+        for name, selection in SUPPLEMENTAL.items():
             with attempt(failures, name):
-                run_meter(path, (case, label))
-                run, = read_runs(path, NATIVE, case, local=label)
-                report(run)
+                run_meter(directory / f"{name}.jsonl", *selection)
+                check_supplemental(name, directory)
     if failures:
         raise ExceptionGroup("failed supplemental comparisons", failures)
 
@@ -146,6 +156,8 @@ def missing_builds(required):
 def check(suite):
     if suite == "supplemental":
         return supplemental()
+    if suite in SUITES:
+        return measure(suite)
     missing = set()
     if suite == "graphs":
         tests = ["children::paired_child_roles", "children::sibling::paired_sdk_sibling"]
@@ -156,7 +168,7 @@ def check(suite):
         missing = missing_builds(required)
         tests = [f"abi::metadata::{name}_metadata" for name in required if name not in missing]
     else:
-        raise SystemExit("expected matched, differential, graphs or supplemental")
+        raise SystemExit(f"expected matched, differential, graphs, supplemental, {', '.join(SUITES)}")
     if tests:
         env = dict(os.environ, SORO_STELLAR_MODULES=" ".join(STELLAR_MODULES))
         env.pop("SORO_METER_CASE", None)

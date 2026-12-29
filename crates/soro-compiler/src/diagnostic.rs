@@ -1,10 +1,5 @@
 //! Virtual-offset source map and structured compiler diagnostics.
 
-/// Identifier for a source file tracked by a [`SourceMap`].
-/// `FileId(0)` is always the root source; imported files receive sequential IDs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct FileId(pub u32);
-
 #[derive(Clone, Debug)]
 struct SourceFile {
     label: Option<String>,
@@ -50,13 +45,11 @@ impl SourceMap {
         base
     }
 
-    /// Return the [`FileId`] whose virtual offset range contains `at`.
-    pub fn file(&self, at: usize) -> FileId {
-        let idx = self
-            .files
+    // Index of the file whose virtual offset range contains `at`; 0 is the root.
+    fn file(&self, at: usize) -> usize {
+        self.files
             .partition_point(|f| f.base <= at)
-            .saturating_sub(1);
-        FileId(idx as u32)
+            .saturating_sub(1)
     }
 
     /// Render a diagnostic at `at`, delegating root-file formatting to `format_root`.
@@ -69,7 +62,7 @@ impl SourceMap {
         let mut chain = Vec::new();
         let mut cur = at;
         loop {
-            let file = &self.files[self.file(cur).0 as usize];
+            let file = &self.files[self.file(cur)];
             match &file.label {
                 Some(label) => {
                     let (line, col) = line_col(&file.text, cur - file.base);
@@ -131,12 +124,12 @@ mod tests {
         let base_a = map.add("./a.soro".into(), a.into(), import_a);
         let base_b = map.add("./b.soro".into(), b.into(), base_a);
 
-        assert_eq!(map.file(0), FileId(0));
-        assert_eq!(map.file(root.len()), FileId(0));
-        assert_eq!(map.file(base_a), FileId(1));
-        assert_eq!(map.file(base_a + a.len()), FileId(1));
-        assert_eq!(map.file(base_b), FileId(2));
-        assert_eq!(map.file(base_b + b.len()), FileId(2));
+        assert_eq!(map.file(0), 0);
+        assert_eq!(map.file(root.len()), 0);
+        assert_eq!(map.file(base_a), 1);
+        assert_eq!(map.file(base_a + a.len()), 1);
+        assert_eq!(map.file(base_b), 2);
+        assert_eq!(map.file(base_b + b.len()), 2);
 
         assert_eq!(map.format(import_a, "root error"), "2:5: root error");
         let bad_in_b = base_b + b.find("bad").unwrap();
@@ -151,9 +144,9 @@ mod tests {
         let mut map = SourceMap::new("");
         let base_a = map.add("./a.soro".into(), "".into(), 0);
         let base_b = map.add("./b.soro".into(), "x".into(), base_a);
-        assert_eq!(map.file(0), FileId(0));
-        assert_eq!(map.file(base_a), FileId(1));
-        assert_eq!(map.file(base_b), FileId(2));
+        assert_eq!(map.file(0), 0);
+        assert_eq!(map.file(base_a), 1);
+        assert_eq!(map.file(base_b), 2);
         assert_eq!(
             map.format(base_b, "boom"),
             "1:1: ./a.soro:1:1: ./b.soro:1:1: boom"

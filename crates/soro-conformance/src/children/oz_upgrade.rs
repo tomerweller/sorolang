@@ -1,5 +1,6 @@
 //! Pinned OZ registry: canonical comparison and separate historical diagnostics.
 use super::*;
+use crate::ultrahonk::{bytes, fixture};
 mod boundaries;
 mod coverage;
 mod evidence;
@@ -60,28 +61,6 @@ fn stock(host: &Host) {
 fn artifact(path: &str) -> Vec<u8> {
     let root = std::env::var_os("OZ_OUT").unwrap_or_else(|| "target/oz-upgrade".into());
     std::fs::read(repo_path(root).join(path)).unwrap()
-}
-
-fn fixture(name: &str, file: &str) -> Vec<u8> {
-    let output = std::process::Command::new("git")
-        .arg("--no-replace-objects")
-        .arg("-C")
-        .arg(repo_path("target/nethermind"))
-        .args([
-            "show",
-            &format!(
-                "{}:circuits/{name}/fixtures/{file}",
-                pins::revision("nethermind")
-            ),
-        ])
-        .output()
-        .unwrap();
-    assert!(output.status.success());
-    output.stdout
-}
-
-fn bytes(data: &[u8]) -> ScVal {
-    ScVal::Bytes(data.to_vec().try_into().unwrap())
 }
 
 fn addr(n: u8) -> ScVal {
@@ -201,7 +180,7 @@ impl Audit {
 
     fn deploy(&self, label: &str) -> RegistryHosts<'_> {
         let mut hosts = self.fresh_hosts();
-        hosts.call(label, "", &[addr(1), addr(2)], Some(ScVal::Void));
+        hosts.call(label, "", &[addr(1), addr(2)], ScVal::Void);
         hosts
     }
 
@@ -244,7 +223,7 @@ fn summary(v: &ScVal) -> String {
 }
 
 impl RegistryHosts<'_> {
-    fn call(&mut self, label: &str, method: &str, args: &[ScVal], expected: Option<ScVal>) {
+    fn call(&mut self, label: &str, method: &str, args: &[ScVal], expected: ScVal) {
         let calls = self.invoke_registry(method, args);
         self.compare(label, calls, expected);
     }
@@ -280,14 +259,13 @@ impl RegistryHosts<'_> {
         })
     }
 
-    fn compare(&self, label: &str, calls: [Call; 4], expected: Option<ScVal>) {
+    fn compare(&self, label: &str, calls: [Call; 4], expected: ScVal) {
         let mut findings = Findings::default();
-        let want = expected.as_ref().expect("missing expected result");
         let outcomes = self
             .audit
             .evidence
             .borrow()
-            .expectations(label, &calls, want);
+            .expectations(label, &calls, &expected);
         let counters = calls
             .each_ref()
             .map(|c| costs(c.resources.as_ref().unwrap()));
@@ -414,22 +392,12 @@ impl RegistryHosts<'_> {
     }
 
     fn key(&mut self, label: &str, method: &str, vk: &[u8]) {
-        self.call(
-            label,
-            method,
-            &[CIRCUIT, bytes(vk), addr(2)],
-            Some(ScVal::Void),
-        );
-        self.call(label, GET, &[CIRCUIT], Some(bytes(vk)));
+        self.call(label, method, &[CIRCUIT, bytes(vk), addr(2)], ScVal::Void);
+        self.call(label, GET, &[CIRCUIT], bytes(vk));
     }
 
     fn verify(&mut self, label: &str, pi: &[u8], proof: &[u8], expected: ScVal) {
-        self.call(
-            label,
-            VERIFY,
-            &[CIRCUIT, bytes(pi), bytes(proof)],
-            Some(expected),
-        );
+        self.call(label, VERIFY, &[CIRCUIT, bytes(pi), bytes(proof)], expected);
     }
 }
 
@@ -510,15 +478,15 @@ fn registry_lifecycle() {
     let key = fixture("simple_circuit", "vk");
     let next = fixture("tornado", "vk");
     let args = [CIRCUIT, bytes(&key), addr(2)];
-    t.call("absent", GET, &[CIRCUIT], Some(error(3401)));
+    t.call("absent", GET, &[CIRCUIT], error(3401));
     t.verify("absent", &[], &[], error(3401));
-    t.call("absent", UPDATE, &args, Some(error(3401)));
+    t.call("absent", UPDATE, &args, error(3401));
     for method in [REGISTER, UPDATE] {
         t.call(
             "not-manager",
             method,
             &[CIRCUIT, bytes(&next), addr(1)],
-            Some(error(2000)),
+            error(2000),
         );
         for h in &t.hosts {
             h.enforce_auth(vec![]).unwrap();
@@ -527,7 +495,7 @@ fn registry_lifecycle() {
             "unsigned",
             method,
             &[CIRCUIT, bytes(&next), addr(2)],
-            Some(ScVal::Error(ScError::Auth(ScErrorCode::InvalidAction))),
+            ScVal::Error(ScError::Auth(ScErrorCode::InvalidAction)),
         );
         for h in &t.hosts {
             h.mock_auth().unwrap();
@@ -537,7 +505,7 @@ fn registry_lifecycle() {
             method,
             if method == REGISTER { &key } else { &next },
         );
-        t.call("duplicate", REGISTER, &args, Some(error(3400)));
+        t.call("duplicate", REGISTER, &args, error(3400));
     }
     t.verify(
         "replacement",
@@ -546,13 +514,8 @@ fn registry_lifecycle() {
         ScVal::Bool(true),
     );
     let invalid = ScVal::Error(ScError::WasmVm(ScErrorCode::InvalidAction));
-    t.call(
-        "invalid-type",
-        GET,
-        &[ScVal::U32(99)],
-        Some(invalid.clone()),
-    );
-    t.call("bad-argument", GET, &[ScVal::Void], Some(invalid));
+    t.call("invalid-type", GET, &[ScVal::U32(99)], invalid.clone());
+    t.call("bad-argument", GET, &[ScVal::Void], invalid);
     audit.finish("e47561199c33672b7ebfff514c6754125616931e2ac26f40e33424e3f53d3f22");
 }
 
@@ -668,12 +631,7 @@ fn registry_stock_depths() {
         assert_eq!((key.len(), proof.len()), (1760, 14592));
         t.key(&label, REGISTER, &key);
         t.verify(&label, &pi, &proof, ScVal::Bool(false));
-        t.call(
-            &format!("{label}-after"),
-            GET,
-            &[CIRCUIT],
-            Some(bytes(&key)),
-        );
+        t.call(&format!("{label}-after"), GET, &[CIRCUIT], bytes(&key));
     }
     audit.finish("5b732ec1e0f125b45f165fc5f8ac86637af33c9d2b0c6cee86e18e818c62c4ea");
 }
@@ -834,7 +792,7 @@ fn oz_circuits_direct() {
             &format!("oz-{name}-vk"),
             REGISTER,
             &[ScVal::U32(ctype), bytes(&vk), addr(2)],
-            Some(ScVal::Void),
+            ScVal::Void,
         );
     }
     for (name, ctype, pi_fields, wrong_ctype) in circuits {
@@ -849,7 +807,7 @@ fn oz_circuits_direct() {
             &format!("oz-{name}-valid"),
             VERIFY,
             &[ScVal::U32(ctype), bytes(&pi), bytes(&proof)],
-            Some(ScVal::Bool(true)),
+            ScVal::Bool(true),
         );
         let mut bad_proof = proof.clone();
         bad_proof[0] ^= 1;
@@ -857,7 +815,7 @@ fn oz_circuits_direct() {
             &format!("oz-{name}-tampered-proof"),
             VERIFY,
             &[ScVal::U32(ctype), bytes(&pi), bytes(&bad_proof)],
-            Some(ScVal::Bool(false)),
+            ScVal::Bool(false),
         );
         let mut bad_pi = pi.clone();
         bad_pi[31] ^= 1;
@@ -865,13 +823,13 @@ fn oz_circuits_direct() {
             &format!("oz-{name}-tampered-pi"),
             VERIFY,
             &[ScVal::U32(ctype), bytes(&bad_pi), bytes(&proof)],
-            Some(ScVal::Bool(false)),
+            ScVal::Bool(false),
         );
         t.call(
             &format!("oz-{name}-wrong-circuit"),
             VERIFY,
             &[ScVal::U32(wrong_ctype), bytes(&pi), bytes(&proof)],
-            Some(ScVal::Bool(false)),
+            ScVal::Bool(false),
         );
     }
     audit.finish("35350a47627a1c11ee2651870e366fa045a428a05091bf1f6d1c2c09a3c2d177");
@@ -1000,13 +958,13 @@ fn token_graph(expanded: bool) {
         "verifier-register-vk-0",
         REGISTER,
         &[ScVal::U32(0), bytes(&reg_vk), manager.clone()],
-        Some(ScVal::Void),
+        ScVal::Void,
     );
     t.call(
         "verifier-register-vk-1",
         REGISTER,
         &[ScVal::U32(1), bytes(&wd_vk), manager.clone()],
-        Some(ScVal::Void),
+        ScVal::Void,
     );
     let extra = [
         ("transfer", 2),
@@ -1023,7 +981,7 @@ fn token_graph(expanded: bool) {
                 bytes(&oz_vk_committed(name)),
                 manager.clone(),
             ],
-            Some(ScVal::Void),
+            ScVal::Void,
         );
     }
 
@@ -1099,7 +1057,7 @@ fn token_graph(expanded: bool) {
                       expected_impl: Option<&Hash>,
                       method: &str,
                       args: &[ScVal],
-                      expected: Option<ScVal>| {
+                      expected: ScVal| {
         let before = t.hosts.each_ref().map(|h| classic(&h.h));
         let mut calls = std::array::from_fn(|i| {
             let host = &mut t.hosts[i];
@@ -1197,7 +1155,7 @@ fn token_graph(expanded: bool) {
         Some(&auditor_hash),
         "",
         &[admin.clone(), manager.clone()],
-        Some(ScVal::Void),
+        ScVal::Void,
     );
     run_op(
         "auditor-register",
@@ -1205,7 +1163,7 @@ fn token_graph(expanded: bool) {
         Some(&auditor_hash),
         "register_key",
         &[ScVal::U32(0), bytes(&k_aud_s), manager.clone()],
-        Some(ScVal::Void),
+        ScVal::Void,
     );
     let compliance = sc_map(vec![
         ("policy", ScVal::Void),
@@ -1223,7 +1181,7 @@ fn token_graph(expanded: bool) {
             address(&auditor_id_contract),
             compliance,
         ],
-        Some(ScVal::Void),
+        ScVal::Void,
     );
     run_op(
         "auditor-get-key",
@@ -1231,7 +1189,7 @@ fn token_graph(expanded: bool) {
         Some(&auditor_hash),
         "get_key",
         &[ScVal::U32(0)],
-        Some(bytes(&k_aud_s)),
+        bytes(&k_aud_s),
     );
 
     // Build real RegisterData XDR from register_token public_inputs (Y = [0..64], PVK = [64..128]).
@@ -1256,7 +1214,7 @@ fn token_graph(expanded: bool) {
         Some(&token_hash),
         "register",
         &[user.clone(), ScVal::U32(0), bad_reg_data],
-        Some(error(3506)),
+        error(3506),
     );
     run_op(
         "token-register-replay-other-account",
@@ -1264,7 +1222,7 @@ fn token_graph(expanded: bool) {
         Some(&token_hash),
         "register",
         &[other_user.clone(), ScVal::U32(0), reg_data.clone()],
-        Some(error(3506)),
+        error(3506),
     );
     run_op(
         "token-register-missing-auditor",
@@ -1272,7 +1230,7 @@ fn token_graph(expanded: bool) {
         Some(&token_hash),
         "register",
         &[user.clone(), ScVal::U32(99), reg_data.clone()],
-        Some(error(3301)),
+        error(3301),
     );
 
     // Genuine OZ register proof through real ConfidentialCompliantToken -> real Auditor -> real Verifier!
@@ -1282,7 +1240,7 @@ fn token_graph(expanded: bool) {
         Some(&token_hash),
         "register",
         &[user.clone(), ScVal::U32(0), reg_data],
-        Some(ScVal::Void),
+        ScVal::Void,
     );
 
     // Deposit 1000 real SAC tokens and merge into spendable commitment = 1000 * G.
@@ -1291,12 +1249,8 @@ fn token_graph(expanded: bool) {
         &token_id,
         Some(&token_hash),
         "deposit",
-        &[
-            user.clone(),
-            user.clone(),
-            ScVal::I128(Int128Parts { hi: 0, lo: 1000 }),
-        ],
-        Some(ScVal::Void),
+        &[user.clone(), user.clone(), amount(1000)],
+        ScVal::Void,
     );
     run_op(
         "token-merge",
@@ -1304,7 +1258,7 @@ fn token_graph(expanded: bool) {
         Some(&token_hash),
         "merge",
         std::slice::from_ref(&user),
-        Some(ScVal::Void),
+        ScVal::Void,
     );
 
     // Build real WithdrawData XDR from withdraw_token public_inputs:
@@ -1344,13 +1298,8 @@ fn token_graph(expanded: bool) {
         &token_id,
         Some(&token_hash),
         "withdraw",
-        &[
-            user.clone(),
-            user.clone(),
-            ScVal::I128(Int128Parts { hi: 0, lo: 300 }),
-            bad_wd_data,
-        ],
-        Some(error(3506)),
+        &[user.clone(), user.clone(), amount(300), bad_wd_data],
+        error(3506),
     );
 
     // Genuine OZ withdraw proof through real ConfidentialCompliantToken -> real Auditor -> real Verifier -> real SAC!
@@ -1359,13 +1308,8 @@ fn token_graph(expanded: bool) {
         &token_id,
         Some(&token_hash),
         "withdraw",
-        &[
-            user.clone(),
-            user.clone(),
-            ScVal::I128(Int128Parts { hi: 0, lo: 300 }),
-            wd_data,
-        ],
-        Some(ScVal::Void),
+        &[user.clone(), user.clone(), amount(300), wd_data],
+        ScVal::Void,
     );
 
     // Check post-withdraw SAC balances (user = 300, token contract = 700).
@@ -1375,7 +1319,7 @@ fn token_graph(expanded: bool) {
         None,
         "balance",
         std::slice::from_ref(&user),
-        Some(ScVal::I128(Int128Parts { hi: 0, lo: 300 })),
+        amount(300),
     );
     run_op(
         "sac-balance-token",
@@ -1383,7 +1327,7 @@ fn token_graph(expanded: bool) {
         None,
         "balance",
         &[address(&token_id)],
-        Some(ScVal::I128(Int128Parts { hi: 0, lo: 700 })),
+        amount(700),
     );
     if !expanded {
         // Fourteen original roots, plus auditor deployment/registration and
@@ -1396,14 +1340,7 @@ fn token_graph(expanded: bool) {
 
     let zero = &[0; 64];
     let mut token = |label: &str, method: &str, args: &[ScVal], expected: ScVal| {
-        run_op(
-            label,
-            &token_id,
-            Some(&token_hash),
-            method,
-            args,
-            Some(expected),
-        );
+        run_op(label, &token_id, Some(&token_hash), method, args, expected);
     };
     let owner = std::slice::from_ref(&user);
     token(
@@ -1580,21 +1517,14 @@ fn token_graph(expanded: bool) {
         owner,
         account_state(&reg_pi, &final_point, zero),
     );
-    run_op(
-        "final-user",
-        &sac_id,
-        None,
-        "balance",
-        owner,
-        Some(amount(500)),
-    );
+    run_op("final-user", &sac_id, None, "balance", owner, amount(500));
     run_op(
         "final-token",
         &sac_id,
         None,
         "balance",
         &[address(&token_id)],
-        Some(amount(500)),
+        amount(500),
     );
     audit.finish("1e9a88f811bcc39a8808170801b74827ca9f9d560f8f6b425d02034612855b1a");
 }

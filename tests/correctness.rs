@@ -369,6 +369,9 @@ mod blend;
 
 #[path = "support/benchmark.rs"]
 mod benchmark;
+#[path = "support/spec.rs"]
+mod spec;
+use spec::spec_entries;
 
 use soro::resources;
 

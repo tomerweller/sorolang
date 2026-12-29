@@ -1,5 +1,8 @@
 use serde_json::Value;
-use std::{fs, process::Command};
+use std::{fs, path::Path, process::Command};
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 fn deep(name: &str, source: &str) -> Value {
     deep_with_files(name, source, "2", &[])
@@ -7,9 +10,8 @@ fn deep(name: &str, source: &str) -> Value {
 
 fn deep_with_files(name: &str, source: &str, cases: &str, files: &[(&str, &str)]) -> Value {
     // Keep the repository's packages/ discoverable from the scratch project.
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("target/mutation-{name}-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap();
+    let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    let dir = Scratch::new_in(&target, &format!("mutation-{name}"));
     fs::write(dir.join("main.soro"), source).unwrap();
     for (path, content) in files {
         fs::write(dir.join(path), content).unwrap();
@@ -18,7 +20,7 @@ fn deep_with_files(name: &str, source: &str, cases: &str, files: &[(&str, &str)]
     // With an empty PATH, the separate proof stage must fail closed.
     let out = Command::new(env!("CARGO_BIN_EXE_soro"))
         .current_dir(&dir)
-        .env("PATH", &dir)
+        .env("PATH", &*dir)
         .args(["verify", "--deep", "--cases", cases])
         .output()
         .unwrap();
@@ -29,7 +31,6 @@ fn deep_with_files(name: &str, source: &str, cases: &str, files: &[(&str, &str)]
     )
     .unwrap();
     let html = fs::read_to_string(base.join("report.html")).unwrap();
-    fs::remove_dir_all(dir).unwrap();
     assert_eq!(data["mutation_status"], "completed", "{out:?}");
     let summary = &data["mutation_summary"];
     assert_eq!(summary["spec_lock"], data["spec_lock"]);

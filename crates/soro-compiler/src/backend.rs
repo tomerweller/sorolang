@@ -115,7 +115,6 @@ type Fields = Option<BTreeSet<u32>>;
 
 struct Lower<'a> {
     contract: &'a Contract,
-    exact_records: &'a BTreeSet<String>,
     validators: &'a mut Vec<Type>,
     /// Build host aggregates from linear memory. The module has some anyway.
     bulk: bool,
@@ -998,7 +997,6 @@ struct Plan {
     arithmetic: Operations,
     hot: BTreeSet<FuncId>,
     record_params: bool,
-    exact_records: BTreeSet<String>,
     records: BTreeMap<String, usize>,
 }
 
@@ -1067,11 +1065,7 @@ fn plan(c: &Contract) -> Result<(Plan, Option<Contract>)> {
             .is_some_and(|fields| (4..=32).contains(&fields.len()))
             && constructors.get(name.as_str()).is_some_and(|&n| n >= 3)
     });
-    // Host comparison and key lookup observe the entire encoded value.
-    // Every validation path shares the checked contract's classification.
-    let exact_records = c.exact_records().clone();
     let plan = Plan {
-        exact_records,
         specs,
         arithmetic,
         hot,
@@ -1137,7 +1131,6 @@ fn emit_module(
         ($arity:expr, $hot:expr) => {
             Lower {
                 contract: c,
-                exact_records: &plan.exact_records,
                 validators: &mut validators,
                 bulk,
                 locals: BTreeMap::new(),

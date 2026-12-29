@@ -1,13 +1,16 @@
 use sha2::{Digest, Sha256};
 use soro::verification::{Deployment, MAX_CASES, Mode, Options, infer_lock, verify};
 use soroban_env_common::xdr::*;
-use std::{fs, path::PathBuf, process::Command};
+use std::{fs, process::Command};
 
-struct Project(PathBuf);
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
+struct Project(Scratch);
 impl Project {
     fn new(name: &str, source: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("soro-{name}-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = Scratch::new(name);
         fs::write(dir.join("main.soro"), source).unwrap();
         Self(dir)
     }
@@ -39,11 +42,6 @@ impl Project {
         )
         .unwrap();
         soro::run_tests(&format!("{src}\n{test}")).unwrap_err()
-    }
-}
-impl Drop for Project {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 

@@ -706,37 +706,46 @@ SUPPLEMENTAL = {
 }
 
 
+# Profiles and case filter for each suite recorded in a single journal.
+SUITES = {
+    "aquarius": (("amm",), "aquarius_"),
+    "governor": (("protocol",), "governor_"),
+    "native": (NATIVE, ""),
+    "oz": (NATIVE, "examples/"),
+    "reflector": (("protocol",), "reflector"),
+    **{name: (NATIVE, case) for name, case in STELLAR.items()},
+}
+
+
+def check_suite(suite, path, details=False):
+    run, = read_runs(path, *SUITES[suite])
+    if suite == "reflector":
+        reflector(run)
+    elif suite == "governor":
+        require(run.summary.constructors == 7 and run.summary.calls == 70, "missing Governor calls")
+    elif suite == "aquarius":
+        require(run.summary.constructors >= 38 and run.summary.calls - run.summary.constructors >= 283,
+                "missing Aquarius calls")
+    report(run, details)
+
+
+def check_supplemental(name, directory, details=False):
+    case, label = SUPPLEMENTAL[name]
+    run, = read_runs(directory / f"{name}.jsonl", NATIVE, case, local=label)
+    report(run, details)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", choices=["reflector", "governor", "oz", *STELLAR, "deposits", "aquarius",
-                                         "native", "supplemental"])
+    parser.add_argument("suite", choices=[*SUITES, "supplemental"])
     parser.add_argument("path", type=Path)
     parser.add_argument("--details", action="store_true")
     args = parser.parse_args()
     if args.suite == "supplemental":
-        for name, (case, label) in SUPPLEMENTAL.items():
-            run, = read_runs(args.path / f"{name}.jsonl", NATIVE, case, local=label)
-            report(run, args.details)
-        return
-    if args.suite == "reflector":
-        run, = read_runs(args.path, ("protocol",), "reflector")
-        reflector(run)
-    elif args.suite == "governor":
-        run, = read_runs(args.path, ("protocol",), "governor_")
-        require(run.summary.constructors == 7 and run.summary.calls == 70, "missing Governor calls")
-    elif args.suite == "oz":
-        run, = read_runs(args.path, NATIVE, "examples/")
-    elif args.suite in STELLAR:
-        run, = read_runs(args.path, NATIVE, STELLAR[args.suite])
-    elif args.suite == "deposits":
-        run, = read_runs(args.path, NATIVE, DEPOSIT[0], local=DEPOSIT[1])
-    elif args.suite == "aquarius":
-        run, = read_runs(args.path, ("amm",), "aquarius_")
-        require(run.summary.constructors >= 38 and run.summary.calls - run.summary.constructors >= 283,
-                "missing Aquarius calls")
+        for name in SUPPLEMENTAL:
+            check_supplemental(name, args.path, args.details)
     else:
-        run, = read_runs(args.path, NATIVE, "")
-    report(run, args.details)
+        check_suite(args.suite, args.path, args.details)
 
 
 if __name__ == "__main__":

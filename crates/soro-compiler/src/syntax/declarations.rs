@@ -21,9 +21,9 @@ impl Parser<'_> {
         }
         Self::checked_doc(&decoded, offset).map(Some)
     }
-    fn event(&mut self, c: &mut Contract, at: usize, doc: usize) -> Result<()> {
+    fn event(&mut self, c: &mut Contract, at: usize) -> Result<()> {
         let name = self.ident()?;
-        self.document(c, doc, format!("event {name}"))?;
+        self.document(c, at, format!("event {name}"))?;
         self.need("(")?;
         let mut prefix = vec![];
         if !self.eat(")") {
@@ -60,7 +60,6 @@ impl Parser<'_> {
         let mut topics = 0;
         while !self.eat("}") {
             let pos = self.at();
-            let doc = self.at();
             if self.eat("topic") {
                 if topics != fields.len() {
                     return Err((pos, "event topics must precede data fields".into()));
@@ -71,7 +70,7 @@ impl Parser<'_> {
             if field.len() > 30 || fields.iter().any(|(n, _)| n == &field) {
                 return Err((pos, "invalid or duplicate event field".into()));
             }
-            self.document(c, doc, format!("event {name}.{field}"))?;
+            self.document(c, pos, format!("event {name}.{field}"))?;
             self.need(":")?;
             fields.push((field, self.type_name()?));
             if !self.eat(",") {
@@ -441,7 +440,6 @@ impl Parser<'_> {
     ) -> Result<()> {
         while !matches!(self.token(), "}" | "") {
             let at = self.at();
-            let doc = self.at();
             if let Some(base) = profile.as_deref_mut()
                 && self.eat("expose")
             {
@@ -481,7 +479,7 @@ impl Parser<'_> {
                 ));
             }
             if self.eat("event") {
-                self.event(c, at, doc)?;
+                self.event(c, at)?;
                 continue;
             }
             if self.eat("module") {
@@ -495,7 +493,7 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat("export") {
-                self.parse_export(c, at, doc)?;
+                self.parse_export(c, at)?;
                 continue;
             }
             if self.eat("policy") {
@@ -507,7 +505,7 @@ impl Parser<'_> {
                 continue;
             }
             if self.eat("errors") {
-                self.parse_errors(c, at, doc)?;
+                self.parse_errors(c, at)?;
                 continue;
             }
             let published = self.eat("pub");
@@ -519,7 +517,7 @@ impl Parser<'_> {
                 return Err((at, "expected `local struct`".into()));
             }
             if matches!(self.token(), "record" | "struct" | "enum" | "union") {
-                self.parse_type_decl(c, at, doc, published, local_record)?;
+                self.parse_type_decl(c, at, published, local_record)?;
                 continue;
             }
             let class = match self.token() {
@@ -533,7 +531,7 @@ impl Parser<'_> {
                 self.parse_storage(c, at, class)?;
                 continue;
             }
-            self.parse_function(c, at, doc, published)?;
+            self.parse_function(c, at, published)?;
         }
         Ok(())
     }
@@ -579,8 +577,8 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn parse_export(&mut self, c: &mut Contract, at: usize, doc: usize) -> Result<()> {
-        let doc = self.export_doc(doc)?;
+    fn parse_export(&mut self, c: &mut Contract, at: usize) -> Result<()> {
+        let doc = self.export_doc(at)?;
         if self.token() == "error" && !matches!(self.tokens[self.pos + 1].0, "from" | ",") {
             self.pos += 1;
             let group = self.ident()?;
@@ -681,7 +679,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn parse_errors(&mut self, c: &mut Contract, at: usize, doc: usize) -> Result<()> {
+    fn parse_errors(&mut self, c: &mut Contract, at: usize) -> Result<()> {
         let group = if self.token() == "{" {
             "Error".to_string()
         } else {
@@ -692,7 +690,7 @@ impl Parser<'_> {
         if c.error_groups.contains_key(&group) {
             return Err((at, "duplicate errors block".into()));
         }
-        self.document(c, doc, format!("errors {group}"))?;
+        self.document(c, at, format!("errors {group}"))?;
         self.need("{")?;
         let mut names = vec![];
         loop {
@@ -725,7 +723,6 @@ impl Parser<'_> {
         &mut self,
         c: &mut Contract,
         at: usize,
-        doc: usize,
         published: bool,
         local_record: bool,
     ) -> Result<()> {
@@ -743,7 +740,7 @@ impl Parser<'_> {
             }
             c.local_records.insert(n.clone());
         }
-        self.document(c, doc, format!("type {n}"))?;
+        self.document(c, at, format!("type {n}"))?;
         Self::check_type_name(c, &n, at)?;
         c.type_positions.insert(n.clone(), at);
         if record && self.token() == "(" {
@@ -908,13 +905,7 @@ impl Parser<'_> {
         Ok(())
     }
 
-    fn parse_function(
-        &mut self,
-        c: &mut Contract,
-        at: usize,
-        doc: usize,
-        published: bool,
-    ) -> Result<()> {
+    fn parse_function(&mut self, c: &mut Contract, at: usize, published: bool) -> Result<()> {
         let init = self.eat("init");
         let (name, public, view) = if init {
             ("__constructor".into(), true, false)
@@ -951,7 +942,7 @@ impl Parser<'_> {
         if c.functions.iter().any(|f| f.name == name) {
             return Err((at, "duplicate function name".into()));
         }
-        self.document(c, doc, format!("fn {name}"))?;
+        self.document(c, at, format!("fn {name}"))?;
         let params = self.params(c, &name)?;
         let output = if self.eat("->") {
             if init {

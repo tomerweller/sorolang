@@ -1,10 +1,12 @@
 use soro::Source;
 use std::path::Path;
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 
 #[test]
 fn audit_lock_is_optional_and_independent_of_proofs() {
-    let dir = std::env::temp_dir().join(format!("soro-audit-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("audit");
     let src = include_str!("../examples/soroban-examples/counter/counter.soro");
     let run = |text: &str, flags: &[&str]| {
         std::fs::write(dir.join("main.soro"), text).unwrap();
@@ -54,7 +56,6 @@ fn audit_lock_is_optional_and_independent_of_proofs() {
         assert!(String::from_utf8_lossy(&result.stderr).contains("static effects changed"));
     }
     assert!(run(keyed, &[]).status.success());
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 fn audit(src: &str) -> String {

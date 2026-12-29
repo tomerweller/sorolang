@@ -27,7 +27,7 @@ mutants = [
     ("backend/calls.rs", sign, sign.replace("ShrS", "ShrU"), "critical", "critical sign"),
     ("backend/native.rs", limb_sign, limb_sign.replace("ShrS", "ShrU"), "critical", "critical limb sign"),
     ("backend/native.rs", sqrt_bit, sqrt_bit.replace("GeU", "GtU"), "square_root_covers_small_and_object_boundaries", "sqrt("),
-    ("backend/data.rs", "Comparison::Ge => I::I64GeU", "Comparison::Ge => I::I64GtU", "critical", "critical branch"),
+    ("backend/data.rs", "(I::I64GeS, I::I64GeU)", "(I::I64GeS, I::I64GtU)", "critical", "critical branch"),
     ("backend.rs", 'self.host("require_auth")', '', "authorization_is_scoped_and_state_is_per_address", 'call("increment"'),
     ("backend.rs", "self.vector_of(args)?", "self.vector_of(&args.iter().rev().cloned().collect::<Vec<_>>())?", "signed_swaps", "swap authorization trees differ"),
     ("backend.rs", "self.vector_of(topics)?", "self.vector_of(&topics.iter().rev().cloned().collect::<Vec<_>>())?", "trace_examples", "events events"),

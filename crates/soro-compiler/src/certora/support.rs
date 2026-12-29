@@ -43,7 +43,7 @@ pub(crate) fn method_support(
     c: &Contract,
     f: &Func,
     claim: &Claim,
-    comparisons: &[(Term, Type)],
+    address_orderings: &[Term],
     bounded_i128: bool,
 ) -> std::result::Result<(), &'static str> {
     if f.params.iter().any(|(_, ty)| unsupported_integer(ty)) {
@@ -55,17 +55,11 @@ pub(crate) fn method_support(
         }
         // Only an inferred restatement of a host comparison needs this
         // fallback. Keep explicit goals and arithmetic growth rules formal.
-        if claim.origin == ClaimOrigin::Inferred && claim.facet == ClaimFacet::Whole {
-            for (expr, ty) in comparisons {
-                let reason = match (ty, expr) {
-                    (Type::Address, Term::Binary(BinaryOp::Eq | BinaryOp::Ne, ..)) => continue,
-                    (Type::Address, _) => "Address ordering requires host tests",
-                    _ => continue,
-                };
-                if term.any(&|t| t == expr) {
-                    return Err(reason);
-                }
-            }
+        if claim.origin == ClaimOrigin::Inferred
+            && claim.facet == ClaimFacet::Whole
+            && term.any(&|t| address_orderings.contains(t))
+        {
+            return Err("Address ordering requires host tests");
         }
         term_support(c, term, bounded_i128)
     };
@@ -121,8 +115,8 @@ pub(crate) fn method_support(
         | ClaimKind::EventCount(_)
         | ClaimKind::SingleEventTopics(_)
         | ClaimKind::ExternalCallsZero
+        | ClaimKind::TokenEvent { .. }
         | ClaimKind::Upgrade(_) => Ok(()),
-        ClaimKind::TokenEvent { .. } => Ok(()),
         ClaimKind::Allowance(_) => Err(ALLOWANCE.1),
     }
 }
@@ -131,10 +125,6 @@ pub(super) fn key_shape_support(st: &Storage) -> std::result::Result<(), &'stati
     if matches!(st.key, StorageKey::String(_)) || !st.key.valid() {
         return Err("storage key shape not supported in Certora rule");
     }
-    key_capacity(st)
-}
-
-fn key_capacity(st: &Storage) -> std::result::Result<(), &'static str> {
     if matches!(st.key, StorageKey::Tagged(_)) && st.indices.len() >= super::RULE_KEY_CAPACITY {
         return Err("Certora storage key vectors fit at most 31 indices plus the symbol tag");
     }

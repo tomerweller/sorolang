@@ -118,7 +118,7 @@ fn paired_allocation_limits() {
             assert_ne!(x.implementation, y.implementation);
             let left = costs(x.resources.as_ref().unwrap());
             let right = costs(y.resources.as_ref().unwrap());
-            if left.iter().zip(right).any(|(&s, r)| s > r) {
+            if higher(&left, &right) {
                 gaps.push(format!("{case} #{i} costs: {left:?} vs {right:?}"));
             }
             for (call, cliff) in [(x, CLIFFS[0]), (y, CLIFFS[1])] {

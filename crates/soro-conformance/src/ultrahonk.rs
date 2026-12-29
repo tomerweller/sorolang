@@ -7,7 +7,7 @@ const STOCK_CPU: i64 = 100_000_000;
 const STOCK_MEMORY: u64 = 40 * 1024 * 1024;
 // SHA-256 of the deployed VK || public inputs || proof. The VK and proof
 // lengths are fixed. Never apply a rejection policy based on depth alone.
-const STOCK: [(&str, &str); 4] = [
+pub(super) const STOCK: [(&str, &str); 4] = [
     (
         "log=27/public=0/offset=1",
         "f3b224f8162bf33a142aacd8e49199796fefd2181672dd783f0dfd12d793b223",
@@ -37,9 +37,10 @@ const CIRCUITS: &[&str] = &[
     "recursive",
 ];
 
-fn fixture(circuit: &str, file: &str) -> Vec<u8> {
+pub(super) fn fixture(circuit: &str, file: &str) -> Vec<u8> {
     // Read the pinned objects, never a local prover's modified working tree.
     let output = std::process::Command::new("git")
+        .arg("--no-replace-objects")
         .arg("-C")
         .arg(repo_path("target/nethermind"))
         .args([
@@ -55,7 +56,7 @@ fn fixture(circuit: &str, file: &str) -> Vec<u8> {
     output.stdout
 }
 
-fn bytes(b: &[u8]) -> ScVal {
+pub(super) fn bytes(b: &[u8]) -> ScVal {
     ScVal::Bytes(b.to_vec().try_into().unwrap())
 }
 
@@ -261,7 +262,7 @@ impl<'a> Pair<'a> {
             && y.success == success
             && x.outcome == *expected
             && y.outcome == *reference_expected
-            && a.iter().zip(b).all(|(v, limit)| *v <= limit);
+            && !higher(&a, &b);
         let disposition = if !matches {
             "MISMATCH"
         } else if let Some((_, digest)) = stock {
@@ -287,7 +288,7 @@ impl<'a> Pair<'a> {
             || x.exceeded != [false; 4]
             || z.exceeded != [stock.is_some(), false, false, false]
             || (z.cpu > STOCK_CPU) != stock.is_some()
-            || !a.iter().zip(timing_costs).all(|(v, limit)| *v <= limit)
+            || higher(&a, &timing_costs)
         {
             "MISMATCH"
         } else if stock.is_some() {

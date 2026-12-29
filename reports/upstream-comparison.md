@@ -1,6 +1,6 @@
-# Upstream and Soroban toolchain comparison
+# Security audit and upstream comparison
 
-This report compares every finding in the security audit against the exact pinned upstream revisions and the pinned Soroban SDK/toolchain sources. No production code was changed.
+This report lists every finding in the security audit and compares it against the exact pinned upstream revisions and the pinned Soroban SDK/toolchain sources. No production code was changed.
 
 ## Sources compared
 
@@ -23,6 +23,38 @@ Local test-only modifications in the Reflector and Governor checkouts were ignor
 - **6 findings are Soro-specific:** `M-06`, `M-07`, `M-08`, `L-01`, `L-02`, `L-03`.
 - **No finding was found to be already fixed in the pinned upstream revisions.**
 - **No analogous bug was found in `soroban-sdk` / `stellar-xdr` itself.** The tooling findings are in Soro code. For `M-07`, Soro bypasses the host's bounded XDR decoder. For `M-08`, Soro's fixed-shape validation is weaker than the SDK's generated recursive `TryFromVal`. For `L-03`, recording auth is an intended SDK test feature, mislabeled only in Soro's verification reporting.
+
+## Findings
+
+The summaries describe the audited code, before the fixes under [Resolution](#resolution).
+
+| ID | Severity | Finding | Summary |
+| --- | --- | --- | --- |
+| C-01 | Critical | Unauthenticated mint in capped token example | The example Capped contract's mint function has no auth or role check, and the underlying OzFungible issue method intentionally performs no authorization. Any address can mint to the cap. |
+| H-01 | High | Merkle voting accepts proof from anyone and does not commit vote direction | VoteData commits only (index, account, voting\_power). vote() neither authenticates vote\_data.account nor includes approve in the Merkle leaf, so any holder of a valid proof can submit either direction and permanently claim the index. |
+| H-02 | High | Permissionless governor queue accepts unbounded caller-supplied eta | queue() is permissionless but takes caller-controlled eta and passes wait = eta - ledger\_sequence to TimelockController.schedule. A huge eta saturates the timelock ready ledger at u32::MAX while moving the proposal to Queued. |
+| H-03 | High | Fee-token allowlist becomes allow-all when empty | forward() only checks the fee-token allowlist when count != 0. Initially, or after the manager disables the last allowed token, any fee\_token is accepted. |
+| M-01 | Medium | Unauthenticated one-time initializers and configuration front-running | Several deployed examples set admin/owner/factory/registry state through public one-shot initializers rather than constructors. In reflector/oracle config, the auth principal is config.admin taken from the caller-supplied struct, so an attacker can authorize themselves as admin. |
+| M-02 | Medium | Public unauthenticated Aquarius reward/boost configuration | initialize\_rewards\_config and initialize\_boost\_config are public and have no authorization. They become public entry points of LiquidityPool/StableSwap through use "aquarius/pool". initialize\_all configures them atomically, but the separate initialize path does not call configure. |
+| M-03 | Medium | Identity verifier accepts accounts when a required topic has no trusted issuers | check\_topic uses `check len(issuers) == 0 \|\| result.valid`. A configured required topic with an empty issuer list passes without verifying any claim; an empty topics map also passes everyone. |
+| M-04 | Medium | RWA token pause checks are inconsistent across burn and privileged paths | create and standard transfers check !paused(), but destroy/burn/batch\_burn and privileged/force/recover paths do not. burn also does not apply the frozen-account checks used by standard transfers. |
+| M-05 | Medium | Aquarius LP token direct burn bypasses pool supply and reward accounting | The LP token imports soroswap/token, exposing public burn/burn\_from. Aquarius token makes reduce(amount) a no-op and destroy does not call before\_move/after\_move, so direct burns do not update the pool's stored supply or reward checkpoints. |
+| M-06 | Medium | Test dependency path traversal and arbitrary file read | dependency() joins a test-provided path onto self.root without validation. Absolute paths, .. segments, and symlinks escape the project. env::wasm\_hash and env::deploy feed test string literals into this helper. |
+| M-07 | Medium | Unbounded recursive XDR decoding in test helpers | env::xdr, env::auth\_entries, and env::asset deserialize attacker-controlled hex/bytes with Limits::none(), which sets depth to u32::MAX and disables length bounds. |
+| M-08 | Medium | Incomplete recursive validation for unpack, storage, and cross-contract results | New public-argument validation recursively validates fixed-shape values before body execution. However validate() checks only outer tags for records/enums/unions; unpack(record) validates fields with shallow validate(), and storage reads/cross-contract results validate only the outer shape. |
+| L-01 | Low | Verification reports follow pre-existing symlinks and write non-atomically | target/verification/&lt;contract-name> is created/used directly, and report files are removed/written with plain fs calls rather than src/output.rs::publish. Existing symlinks or races can redirect writes. |
+| L-02 | Low | Certora i128 proofs are bounded-domain but per-claim status can read as fully checked | Rule inputs and snapshots for i128 are assumed to be small immediates in [-2^48, 2^48]. The assumption is listed in assumptions metadata, but a claim with no skipped markers can still be reported as Checked and verification can exit success. |
+| L-03 | Low | Generated host observations use recording auth, not credential validation | Generated verification sequences switch the host to recording auth; require\_auth is recorded and assumed successful. Observations prove which principals/argument shapes a contract requests, not that invalid signatures/credentials are rejected. |
+| L-04 | Low | Claim issuer nonce and revocation storage is never updated | is\_claim\_valid reads nonces and revoked entries, but no function writes nonces or revoked. All signatures use nonce 0 and there is no claim-revocation API. |
+| L-05 | Low | Missing compliance-hook authorization and unauthenticated countries module mutators | compliance\_transfer\_allow.on\_transfer and the country allow/restrict wrapper hooks lack auth get\_compliance\_address(token). countries.soro's set\_controller/set\_registry/allow/disallow/restrict/unrestrict are public and unauthenticated in the package (wrappers do authenticate and do not export them). |
+| L-06 | Low | Blocklist token supply counter remains zero | Initialization uses issue\_untracked and burn/burn\_from use burn\_untracked. OzFungible's internal supply counter is never updated and total\_supply is not exported. |
+| L-07 | Low | Soroswap pair optimistic deposit/withdraw/skim have no caller binding | The pair uses the transfer-tokens-first then call pair pattern without authenticating the caller. skim(to), deposit(to), and withdraw(to) act on excess balances or LP tokens held by the pair and send results to caller-chosen to. |
+| L-08 | Low | Soroswap router optimal() skips minimum checks on the limiting side | In the q &lt;= b branch it returns (a, q) but checks q > b \|\| q >= min\_b and q &lt;= b \|\| p >= min\_a; the short-circuits skip p >= min\_a. In the q > b branch it skips q >= min\_b for the returned limiting b. |
+| L-09 | Low | Compliance time-transfer limit allows zero duration | configure validates limit\_value >= 0 but not limit\_duration > 0. With duration 0, deadline becomes now and restart is always true, so the counter resets on every transfer. |
+| L-10 | Low | Leaderboard upgrade examples allow anyone to set any user's score | set\_score has no auth/role check and writes scores[user] for caller-supplied user. |
+| L-11 | Low | Pausable example emergency\_reset has no authorization | emergency\_reset only checks paused(), not admin/owner auth; any address can reset the counter to zero while paused. |
+| L-12 | Low | Blend backstop timestamp subtraction can underflow | recent() computes ledger\_timestamp - 3600u64; checked subtraction traps if the ledger timestamp is below 3600. |
+| L-13 | Low | Confidential token register computes auditor\_key without binding it | register() computes auditor\_key = key(auditor\_id) but does not include it in the register proof inputs (other circuits bind auditor keys). |
 
 ## Contract and library findings
 
@@ -70,7 +102,7 @@ The Soro-specific findings were fixed with regression tests:
 - `L-02`: bounded `i128` Certora claims are reported as partial unless `--bounded-i128` is passed explicitly; existing locked-contract checks opt in explicitly.
 - `L-03`: verification JSON and HTML clearly label host observations as recording-auth authorization requests rather than credential-rejection evidence.
 
-Findings that exist in the pinned upstream projects remain at upstream parity and are documented in the audit dashboard and this report rather than changed in Soro. The mixed findings (`L-04`, `L-05`, `L-06`) likewise retain upstream parity; their Soro-side differences are recorded above for follow-up decisions.
+Findings that exist in the pinned upstream projects remain at upstream parity and are documented in this report rather than changed in Soro. The mixed findings (`L-04`, `L-05`, `L-06`) likewise retain upstream parity; their Soro-side differences are recorded above for follow-up decisions.
 
 ## Recommended handling before disclosure
 

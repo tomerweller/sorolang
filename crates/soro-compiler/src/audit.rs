@@ -1,8 +1,8 @@
 //! The checked call graph supplies the conservative effect set. A separate,
 //! bounded traversal explains individual sites; it never certifies authority.
 use crate::{
-    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Op, Stmt, Type, Typed},
-    syntax::{Schema, StmtKind, StorageClass},
+    ir::{Arithmetic, Contract, Effect, Expr, Func, Kind, LocalId, Logic, Op, Stmt, Type, Typed},
+    syntax::{BinaryOp, Schema, StmtKind, StorageClass},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -155,9 +155,8 @@ impl Review<'_> {
             ctx.vars.remove(&id);
             return result;
         }
-        if let Kind::Builtin(
-            operation @ (Op::Fold | Op::Repeat | Op::RepeatWhile | Op::BufferedRange),
-        ) = e.kind
+        if let Kind::Builtin(operation) = e.kind
+            && operation.is_loop()
         {
             let op = operation.label();
             let (n, facts) = self.expr(&e.args[0], ctx);
@@ -236,13 +235,7 @@ impl Review<'_> {
             Kind::Literal(ref v) => v.to_string(),
             // Bound the quoted argument before allocating its hex encoding.
             Kind::Bytes(ref bytes) if bytes.len() > (MAX_LABEL - 2) / 2 => {
-                return (
-                    "hex(?)".into(),
-                    Facts {
-                        unknown: true,
-                        number: None,
-                    },
-                );
+                return ("hex(?)".into(), unknown().1);
             }
             Kind::Bytes(ref bytes) => format!("hex(\"{}\")", hex::encode(bytes)),
             Kind::Read { ref name, ref slot } => {
@@ -363,7 +356,7 @@ impl Review<'_> {
                 "deployed_address".into()
             }
             Kind::Checked(op) => {
-                let op = op.token();
+                let op = BinaryOp::from(op).token();
                 if e.kind == Kind::Checked(Arithmetic::Mul)
                     && args.iter().any(|x| x.contains(" / "))
                 {
@@ -374,9 +367,13 @@ impl Review<'_> {
                 }
                 format!("({} {op} {})", args[0], args[1])
             }
-            Kind::Compare(op) => format!("({} {} {})", args[0], op.token(), args[1]),
+            Kind::Compare(op) => {
+                format!("({} {} {})", args[0], BinaryOp::from(op).token(), args[1])
+            }
             Kind::Builtin(Op::In) => format!("({} in {})", args[0], args[1]),
-            Kind::Logic(op) => format!("{}({joined})", op.token()),
+            Kind::Logic(Logic::Not) => format!("!({joined})"),
+            Kind::Logic(Logic::And) => format!("&&({joined})"),
+            Kind::Logic(Logic::Or) => format!("||({joined})"),
             Kind::Builtin(op) => format!("{}({joined})", op.label()),
             Kind::Fail(ref error) => format!("fail:{error}()"),
             Kind::Construct if matches!(e.ty, Type::Tuple(_)) => {

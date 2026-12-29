@@ -1,3 +1,9 @@
+#[path = "support/spec.rs"]
+mod spec;
+use spec::spec_entries;
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
 use soroban_env_host::{
     Env, Host, Symbol, TryFromVal,
     xdr::{Limits, ReadXdr, ScSpecEntry, ScSpecTypeDef},
@@ -6,7 +12,7 @@ use wasmparser::{BlockType, Operator, Parser, Payload};
 
 #[test]
 fn published_storage_types_reach_xdr_without_changing_code() {
-    use soroban_env_host::xdr::{Limited, ScSpecUdtUnionCaseV0};
+    use soroban_env_host::xdr::ScSpecUdtUnionCaseV0;
 
     let source = r#"contract Registry {
         struct Entry { owner: Address }
@@ -22,22 +28,14 @@ fn published_storage_types_reach_xdr_without_changing_code() {
         .replace("pub enum", "enum");
     let inspect = |text: &str| {
         let wasm = soro::compile(text).unwrap();
-        let mut types = Vec::new();
+        let mut types = spec_entries(&wasm);
+        types.retain(|entry| !matches!(entry, ScSpecEntry::FunctionV0(_)));
         let mut sections = Vec::new();
         for payload in Parser::new(0).parse_all(&wasm) {
             let payload = payload.unwrap();
-            if let Payload::CustomSection(s) = &payload
-                && s.name() == "contractspecv0"
+            if !matches!(&payload, Payload::CustomSection(s) if s.name() == "contractspecv0")
+                && let Some((id, range)) = payload.as_section()
             {
-                let mut data = s.data();
-                while !data.is_empty() {
-                    let entry = ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none()))
-                        .unwrap();
-                    if !matches!(entry, ScSpecEntry::FunctionV0(_)) {
-                        types.push(entry);
-                    }
-                }
-            } else if let Some((id, range)) = payload.as_section() {
                 let range = range.start as usize..range.end as usize;
                 sections.push((id, wasm[range].to_vec()));
             }
@@ -763,7 +761,7 @@ fn required_read_uses_diagnostic_only_on_absence() {
 
 #[test]
 fn throws_exports_sdk_results_but_returns_raw_values_and_host_errors() {
-    use soroban_env_host::{Error, Val, xdr::Limited};
+    use soroban_env_host::{Error, Val};
     let src = r#"contract Limits {
         errors LimitError { TooHigh = 17 }
         struct Row { value: u32 }
@@ -775,19 +773,7 @@ fn throws_exports_sdk_results_but_returns_raw_values_and_host_errors() {
         pub fn plain() {}
     }"#;
     let wasm = soro::compile(src).unwrap();
-    let mut entries = vec![];
-    for payload in Parser::new(0).parse_all(&wasm) {
-        if let Payload::CustomSection(s) = payload.unwrap()
-            && s.name() == "contractspecv0"
-        {
-            let mut data = s.data();
-            while !data.is_empty() {
-                entries.push(
-                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap(),
-                );
-            }
-        }
-    }
+    let entries = spec_entries(&wasm);
     assert_eq!(entries.len(), 6);
     assert!(
         entries
@@ -856,7 +842,7 @@ fn throws_exports_sdk_results_but_returns_raw_values_and_host_errors() {
 
 #[test]
 fn account_results_distinguish_host_errors_from_named_contract_errors() {
-    use soroban_env_host::xdr::{Limited, WriteXdr};
+    use soroban_env_host::xdr::WriteXdr;
 
     let src = r#"contract Account {
         use "stellar/auth"
@@ -868,22 +854,14 @@ fn account_results_distinguish_host_errors_from_named_contract_errors() {
     }"#;
     let result = |src: &str| {
         let wasm = soro::compile(src).unwrap();
-        for payload in Parser::new(0).parse_all(&wasm) {
-            if let Payload::CustomSection(s) = payload.unwrap()
-                && s.name() == "contractspecv0"
+        for entry in spec_entries(&wasm) {
+            if let ScSpecEntry::FunctionV0(f) = entry
+                && matches!(f.name.0.as_slice(), b"__check_auth" | b"__constructor")
             {
-                let mut data = s.data();
-                while !data.is_empty() {
-                    if let ScSpecEntry::FunctionV0(f) =
-                        ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap()
-                        && matches!(f.name.0.as_slice(), b"__check_auth" | b"__constructor")
-                    {
-                        let [ScSpecTypeDef::Result(r)] = f.outputs.as_slice() else {
-                            panic!("expected one Result output")
-                        };
-                        return *r.clone();
-                    }
-                }
+                let [ScSpecTypeDef::Result(r)] = f.outputs.as_slice() else {
+                    panic!("expected one Result output")
+                };
+                return *r.clone();
             }
         }
         panic!("missing fallible entry point")
@@ -1069,27 +1047,17 @@ fn error_enums_share_codes_and_cannot_shadow_wire_types() {
 }
 
 fn published_errors(src: &str) -> Vec<(String, String, u32, String)> {
-    use soroban_env_host::xdr::Limited;
     let wasm = soro::compile(src).unwrap();
     let mut published = vec![];
-    for payload in Parser::new(0).parse_all(&wasm) {
-        if let Payload::CustomSection(s) = payload.unwrap()
-            && s.name() == "contractspecv0"
-        {
-            let mut data = s.data();
-            while !data.is_empty() {
-                if let ScSpecEntry::UdtErrorEnumV0(group) =
-                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap()
-                {
-                    for case in group.cases.iter() {
-                        published.push((
-                            group.name.to_string(),
-                            case.name.to_string(),
-                            case.value,
-                            case.doc.to_string(),
-                        ));
-                    }
-                }
+    for entry in spec_entries(&wasm) {
+        if let ScSpecEntry::UdtErrorEnumV0(group) = entry {
+            for case in group.cases.iter() {
+                published.push((
+                    group.name.to_string(),
+                    case.name.to_string(),
+                    case.value,
+                    case.doc.to_string(),
+                ));
             }
         }
     }
@@ -1098,7 +1066,6 @@ fn published_errors(src: &str) -> Vec<(String, String, u32, String)> {
 
 #[test]
 fn long_type_names_reach_constructors_and_xdr_without_widening_symbols() {
-    use soroban_env_host::xdr::Limited;
     let name = "R".repeat(60);
     let src = r#"contract C {
         struct RecordName { value: u32 }
@@ -1116,19 +1083,12 @@ fn long_type_names_reach_constructors_and_xdr_without_widening_symbols() {
     assert_eq!(soro::run_tests(&src).unwrap(), 1);
     let wasm = soro::compile(&src).unwrap();
     let mut names = vec![];
-    for payload in Parser::new(0).parse_all(&wasm) {
-        if let Payload::CustomSection(s) = payload.unwrap()
-            && s.name() == "contractspecv0"
-        {
-            let mut data = s.data();
-            while !data.is_empty() {
-                match ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap() {
-                    ScSpecEntry::UdtStructV0(t) => names.push(t.name.to_string()),
-                    ScSpecEntry::UdtUnionV0(t) => names.push(t.name.to_string()),
-                    ScSpecEntry::UdtEnumV0(t) => names.push(t.name.to_string()),
-                    _ => {}
-                }
-            }
+    for entry in spec_entries(&wasm) {
+        match entry {
+            ScSpecEntry::UdtStructV0(t) => names.push(t.name.to_string()),
+            ScSpecEntry::UdtUnionV0(t) => names.push(t.name.to_string()),
+            ScSpecEntry::UdtEnumV0(t) => names.push(t.name.to_string()),
+            _ => {}
         }
     }
     names.sort();
@@ -1286,7 +1246,7 @@ fn qualified_errors_keep_distinct_host_codes_and_published_cases() {
 
 #[test]
 fn documentation_and_event_only_types_reach_the_wasm_spec() {
-    use soroban_env_host::xdr::{Limited, ScSpecEventDataFormat, ScSpecEventParamLocationV0};
+    use soroban_env_host::xdr::{ScSpecEventDataFormat, ScSpecEventParamLocationV0};
     let source = r#"
     contract Changes {
         /** Saved state. */
@@ -1331,19 +1291,7 @@ fn documentation_and_event_only_types_reach_the_wasm_spec() {
     }"#;
     let wasm = soro::compile(source).unwrap();
     assert_eq!(soro::run_tests(source).unwrap(), 1);
-    let mut entries = vec![];
-    for payload in Parser::new(0).parse_all(&wasm) {
-        if let Payload::CustomSection(s) = payload.unwrap()
-            && s.name() == "contractspecv0"
-        {
-            let mut data = s.data();
-            while !data.is_empty() {
-                entries.push(
-                    ScSpecEntry::read_xdr(&mut Limited::new(&mut data, Limits::none())).unwrap(),
-                );
-            }
-        }
-    }
+    let entries = spec_entries(&wasm);
     let [
         ScSpecEntry::UdtStructV0(record),
         ScSpecEntry::UdtErrorEnumV0(access),
@@ -1590,16 +1538,8 @@ fn packing_folded_casts_uses_only_word_and_object_imports() {
 #[test]
 fn client_can_read_the_exported_signature() {
     let wasm = soro::constant_contract("answer", 42).unwrap();
-    let spec = Parser::new(0)
-        .parse_all(&wasm)
-        .find_map(|payload| match payload.unwrap() {
-            Payload::CustomSection(s) if s.name() == "contractspecv0" => {
-                Some(ScSpecEntry::from_xdr(s.data(), Limits::none()).unwrap())
-            }
-            _ => None,
-        });
-    let Some(ScSpecEntry::FunctionV0(f)) = spec else {
-        panic!("missing function specification");
+    let [ScSpecEntry::FunctionV0(f)] = &spec_entries(&wasm)[..] else {
+        panic!("expected one function specification");
     };
     assert_eq!(f.name.0.as_slice(), b"answer");
     assert!(f.inputs.is_empty());
@@ -1609,8 +1549,7 @@ fn client_can_read_the_exported_signature() {
 #[test]
 fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
     use soroban_env_host::xdr::{ScErrorCode, ScErrorType};
-    let dir = std::env::temp_dir().join(format!("soro-marker-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("marker");
     std::fs::write(dir.join("soro.build.json"), r#"{"linker_marker":["C"]}"#).unwrap();
     let source = "contract C { pub fn answer() -> u32 { return 42 } }";
     let wasm = soro::Source::new(source, &dir).compile().unwrap();
@@ -1672,7 +1611,6 @@ fn sdk_linker_is_a_local_no_result_anchor_outside_the_spec() {
             .unwrap_err()
             .contains("conflicts")
     );
-    std::fs::remove_dir_all(dir).unwrap();
     let callable = soro::compile(&real).unwrap();
     assert_eq!(
         u32::try_from_val(&host, &call(&callable).unwrap()).unwrap(),

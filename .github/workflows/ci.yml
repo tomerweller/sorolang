@@ -379,52 +379,37 @@ jobs:
             conformance/soroswap-markers.txt
             conformance/soroswap-sdk30.txt
             conformance/soroswap-limits.json
-      - name: Measure pinned Aquarius calls and linker probes
-        if: ${{ !cancelled() && steps.aquarius.outcome == 'success' }}
-        env:
-          SORO_METER_CASE: aquarius_
-          SORO_METER_EVIDENCE: target/aquarius.jsonl
-        run: cargo test --locked --release -p soro-conformance --lib amm_invocations -- --exact --ignored --nocapture
       - name: Compare pinned Aquarius deployments, calls and linker probes
         if: ${{ !cancelled() && steps.aquarius.outcome == 'success' }}
-        run: python3 conformance/paired.py aquarius target/aquarius.jsonl
+        id: aquarius-costs
+        run: python3 conformance/suites.py aquarius
       - uses: *upload
-        if: always() && hashFiles('target/aquarius.jsonl') != ''
+        if: always() && steps.aquarius-costs.outputs.aquarius != ''
         with:
           name: aquarius-costs
-          path: target/aquarius.jsonl
-      - name: Measure Reflector specs, behavior and every resource field
+          path: ${{ steps.aquarius-costs.outputs.aquarius }}
+      - name: Compare Reflector specs, behavior and every resource field
         if: ${{ !cancelled() && steps.reflector.outcome == 'success' }}
-        env:
-          SORO_METER_CASE: reflector
-          SORO_METER_EVIDENCE: target/reflector-costs.jsonl
-        run: cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture
-      - name: Check Reflector evidence
-        if: ${{ !cancelled() && steps.reflector.outcome == 'success' }}
-        run: python3 conformance/paired.py reflector target/reflector-costs.jsonl
+        id: reflector-costs
+        run: python3 conformance/suites.py reflector
       - uses: *upload
-        if: always() && hashFiles('target/reflector-costs.jsonl') != ''
+        if: always() && steps.reflector-costs.outputs.reflector != ''
         with:
           name: reflector-costs
           path: |
-            target/reflector-costs.jsonl
+            ${{ steps.reflector-costs.outputs.reflector }}
             target/reference/matched/reflector_*/*.revision
             conformance/reflector-sdk30.txt
-      - name: Measure Governor interfaces, effects and per-call costs
+      - name: Compare Governor interfaces, effects and per-call costs
         if: ${{ !cancelled() && steps.governor.outcome == 'success' }}
-        env:
-          SORO_METER_CASE: governor_
-          SORO_METER_EVIDENCE: target/governor.jsonl
-        run: cargo test --locked --release -p soro-conformance --lib protocol_invocations -- --exact --ignored --nocapture --test-threads=1
-      - name: Check Governor evidence
-        if: ${{ !cancelled() && steps.governor.outcome == 'success' }}
-        run: python3 conformance/paired.py governor target/governor.jsonl
+        id: governor-costs
+        run: python3 conformance/suites.py governor
       - uses: *upload
-        if: always() && hashFiles('target/governor.jsonl') != ''
+        if: always() && steps.governor-costs.outputs.governor != ''
         with:
           name: governor-costs
           path: |
-            target/governor.jsonl
+            ${{ steps.governor-costs.outputs.governor }}
             target/reference/matched/governor_*/*.revision
             conformance/governor-sdk30.txt
       - name: Check Stellar benchmark snapshots

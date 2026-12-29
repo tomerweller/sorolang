@@ -1,9 +1,12 @@
+#[path = "support/scratch.rs"]
+mod scratch;
+use scratch::Scratch;
+
 #[cfg(unix)]
 #[test]
 fn generated_files_never_truncate_the_source_through_an_alias() {
     use std::{fs, process::Command};
-    let root = std::env::temp_dir().join(format!("soro-output-{}", std::process::id()));
-    fs::create_dir(&root).unwrap();
+    let root = Scratch::new("output");
     let input = root.join("main.soro");
     let source = "contract Example { pub fn value(n: u32) -> u32 { return n } }";
     fs::write(&input, source).unwrap();
@@ -46,5 +49,4 @@ fn generated_files_never_truncate_the_source_through_an_alias() {
     assert!(result.status.success(), "{result:?}");
     assert_eq!(fs::read_to_string(alias).unwrap(), format!("{source}\n"));
     assert_eq!(fs::read_to_string(input).unwrap(), source);
-    fs::remove_dir_all(root).unwrap();
 }

@@ -102,9 +102,9 @@ pub struct ProveReport {
     pub status: ProofStatus,
     /// Per-rule verdict reported by Certora (`"SUCCESS"`, `"FAIL"`, etc.).
     pub results: BTreeMap<String, String>,
-    /// `(method, claim)` pairs fully discharged by Certora (`"*"` for policies and invariants).
+    /// Claims fully discharged by Certora.
     pub checked_claims: BTreeSet<ClaimId>,
-    /// `(method, claim)` pairs with partial Certora coverage (e.g. invariant proven
+    /// Claims with partial Certora coverage (e.g. invariant proven
     /// on some entries while other entries were unsupported).
     pub partial_claims: BTreeSet<ClaimId>,
     /// Human-readable summary of verification assumptions and skipped claims.

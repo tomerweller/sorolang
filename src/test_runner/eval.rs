@@ -176,27 +176,12 @@ pub(super) fn eval_int(lit: &IntLit) -> Result<ScVal> {
 }
 
 impl Test<'_> {
-    fn stored_instance_entry(&self) -> Result<Option<(Rc<LedgerEntry>, Option<u32>)>> {
-        let key = instance_key(&self.current);
-        let entries = self.h.get_stored_entries().map_err(err)?;
-        Ok(entries
-            .into_iter()
-            .find_map(|(k, entry)| (k == key).then_some(entry).flatten()))
-    }
-
-    fn stored_persistent_entry(
-        &self,
-        key: &ScVal,
-    ) -> Result<Option<(Rc<LedgerEntry>, Option<u32>)>> {
-        let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
+    fn data_key(&self, key: &ScVal, durability: ContractDataDurability) -> LedgerKey {
+        LedgerKey::ContractData(LedgerKeyContractData {
             contract: ScAddress::Contract(self.current.clone()),
             key: key.clone(),
-            durability: ContractDataDurability::Persistent,
-        }));
-        let entries = self.h.get_stored_entries().map_err(err)?;
-        Ok(entries
-            .into_iter()
-            .find_map(|(k, entry)| (k == target).then_some(entry).flatten()))
+            durability,
+        })
     }
 
     fn stored_value(
@@ -204,48 +189,47 @@ impl Test<'_> {
         key: &ScVal,
         class: StorageClass,
     ) -> Result<Option<(ScVal, Option<u32>)>> {
-        let entries = self.h.get_stored_entries().map_err(err)?;
         let sequence: u32 = self.h.get_ledger_sequence().map_err(err)?.into();
-        if class == StorageClass::Instance {
-            let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
-                contract: ScAddress::Contract(self.current.clone()),
-                key: ScVal::LedgerKeyContractInstance,
-                durability: ContractDataDurability::Persistent,
-            }));
-            return Ok(entries.into_iter().find_map(|(k, entry)| {
-                if k != target {
-                    return None;
-                }
-                let (entry, ttl) = entry?;
-                let LedgerEntryData::ContractData(data) = &entry.data else {
-                    return None;
-                };
-                let ScVal::ContractInstance(instance) = &data.val else {
-                    return None;
-                };
-                let map = instance.storage.as_deref()?;
-                let item = map.iter().find(|item| &item.key == key)?;
-                Some((item.val.clone(), ttl))
-            }));
-        }
-        let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
-            contract: ScAddress::Contract(self.current.clone()),
-            key: key.clone(),
-            durability: ContractDataDurability::try_from(class).map_err(err)?,
-        }));
-        Ok(entries.into_iter().find_map(|(k, entry)| {
-            if k != target {
-                return None;
-            }
-            let (entry, ttl) = entry?;
+        let instance = class == StorageClass::Instance;
+        let stored = if instance {
+            self.stored_entry(&instance_key(&self.current))?
+        } else {
+            let durability = ContractDataDurability::try_from(class).map_err(err)?;
+            self.stored_entry(&self.data_key(key, durability))?
+        };
+        Ok(stored.and_then(|(entry, ttl)| {
             if class == StorageClass::Temporary && ttl.is_some_and(|end| end < sequence) {
                 return None;
             }
             let LedgerEntryData::ContractData(data) = &entry.data else {
                 return None;
             };
-            Some((data.val.clone(), ttl))
+            if !instance {
+                return Some((data.val.clone(), ttl));
+            }
+            let ScVal::ContractInstance(instance) = &data.val else {
+                return None;
+            };
+            let map = instance.storage.as_deref()?;
+            let item = map.iter().find(|item| &item.key == key)?;
+            Some((item.val.clone(), ttl))
         }))
+    }
+
+    // The remaining lifetime of an entry, given its live-until ledger.
+    fn remaining_ttl(
+        &self,
+        stored: Option<Option<u32>>,
+    ) -> Result<std::result::Result<Val, HostError>> {
+        let sequence: u32 = self.h.get_ledger_sequence().map_err(err)?.into();
+        Ok(match stored {
+            Some(Some(live)) => {
+                let value = ScVal::U32(live.saturating_sub(sequence));
+                Ok(Val::try_from_val(&self.h, &value).map_err(err)?)
+            }
+            Some(None) => Err(Self::missing_storage(ScErrorCode::InternalError)),
+            None => Err(Self::missing_storage(ScErrorCode::MissingValue)),
+        })
     }
 
     fn missing_storage(code: ScErrorCode) -> HostError {
@@ -265,7 +249,6 @@ impl Test<'_> {
         // an existing key can hold Void (e.g. a stored `none`).
         let mut present = true;
         if matches!(op, helper::read | helper::has | helper::ttl) {
-            let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
             let stored = self.stored_value(key, class)?;
             let result = match op {
                 helper::has => {
@@ -277,14 +260,7 @@ impl Test<'_> {
                     let value = stored.map_or(ScVal::Void, |(value, _)| value);
                     Ok(Val::try_from_val(h, &value).map_err(err)?)
                 }
-                helper::ttl => match stored {
-                    Some((_, Some(live))) => {
-                        let value = ScVal::U32(live.saturating_sub(sequence));
-                        Ok(Val::try_from_val(h, &value).map_err(err)?)
-                    }
-                    Some((_, None)) => Err(Self::missing_storage(ScErrorCode::InternalError)),
-                    None => Err(Self::missing_storage(ScErrorCode::MissingValue)),
-                },
+                helper::ttl => self.remaining_ttl(stored.map(|(_, live)| live))?,
                 _ => unreachable!(),
             };
             return self
@@ -296,19 +272,16 @@ impl Test<'_> {
             .map(|v| Val::try_from_val(h, v))
             .transpose()
             .map_err(err)?;
-        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
-        let pending = self.tracker.entries.take();
-        let result = h.with_test_contract_frame(
-            self.current.clone(),
-            Symbol::try_from_val(h, &"fixture").map_err(err)?,
-            || match (op, value) {
-                (helper::store, Some(v)) => h.put_contract_data(key, v, class).map(Into::into),
-                (helper::erase, _) => h.del_contract_data(key, class).map(Into::into),
-                _ => unreachable!(),
-            },
-        );
-        h.set_auth_manager(prev_auth).map_err(err)?;
-        self.tracker.entries.replace(pending);
+        let result = self.preserving_auth(|h| {
+            let name = Symbol::try_from_val(h, &"fixture").map_err(err)?;
+            Ok(
+                h.with_test_contract_frame(self.current.clone(), name, || match (op, value) {
+                    (helper::store, Some(v)) => h.put_contract_data(key, v, class).map(Into::into),
+                    (helper::erase, _) => h.del_contract_data(key, class).map(Into::into),
+                    _ => unreachable!(),
+                }),
+            )
+        })?;
         self.finish_invocation(&format!("@env::{op}"), result, mode)
             .map(|v| present.then_some(v))
     }
@@ -980,7 +953,7 @@ impl Test<'_> {
             }
             (helper::entry_bytes, [key]) => {
                 let (entry, _) = self
-                    .stored_persistent_entry(key)?
+                    .stored_entry(&self.data_key(key, ContractDataDurability::Persistent))?
                     .ok_or("missing persistent entry")?;
                 Ok(U32(entry.to_xdr(XDR_LIMITS).map_err(err)?.len() as u32))
             }
@@ -1041,15 +1014,8 @@ impl Test<'_> {
                 Ok(Void)
             }
             (helper::ttl, []) => {
-                let sequence: u32 = h.get_ledger_sequence().map_err(err)?.into();
-                let result = match self.stored_instance_entry()? {
-                    Some((_, Some(live))) => {
-                        let value = ScVal::U32(live.saturating_sub(sequence));
-                        Ok(Val::try_from_val(h, &value).map_err(err)?)
-                    }
-                    Some((_, None)) => Err(Self::missing_storage(ScErrorCode::InternalError)),
-                    None => Err(Self::missing_storage(ScErrorCode::MissingValue)),
-                };
+                let stored = self.stored_entry(&instance_key(&self.current))?;
+                let result = self.remaining_ttl(stored.map(|(_, live)| live))?;
                 self.finish_invocation("@env::ttl", result, mode)
             }
             (helper::observed, [Symbol(field)]) => self.calls[self.observation_start..]
@@ -1235,10 +1201,7 @@ impl Test<'_> {
         let ExprKind::Ident(index_name) = &index.kind else {
             return Err("duplicate or invalid index".into());
         };
-        if syntax::TestCase::reserved(index_name)
-            || self.schema.constants.contains_key(index_name)
-            || self.vars.contains_key(index_name)
-        {
+        if self.binding_taken(index_name) {
             return Err("duplicate or invalid index".into());
         }
         let ScVal::U32(n @ 0..=10000) = self.eval(count)? else {
@@ -1322,10 +1285,7 @@ impl Test<'_> {
                 None
             }
         };
-        let h = &self.h;
-        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
-        let pending = self.tracker.entries.take();
-        let result = (|| -> Result<ScVal> {
+        self.preserving_auth(|h| {
             if let Some(account_id) = issuer {
                 let key = LedgerKey::Account(LedgerKeyAccount {
                     account_id: account_id.clone(),
@@ -1354,11 +1314,7 @@ impl Test<'_> {
                 .create_asset_contract(h.bytes_new_from_slice(bytes).map_err(err)?)
                 .map_err(err)?;
             ScVal::try_from_val(h, &a.to_val()).map_err(err)
-        })();
-        let restored = h.set_auth_manager(prev_auth).map_err(err);
-        self.tracker.entries.replace(pending);
-        restored?;
-        result
+        })
     }
 
     fn eval_env_deploy(
@@ -1369,7 +1325,6 @@ impl Test<'_> {
         mode: CallMode,
     ) -> Result<ScVal> {
         let source = path.to_utf8_string_lossy();
-        #[cfg(feature = "meter-harness")]
         if self.paired_deployment == Some(source.as_str()) {
             if id != &self.current {
                 return Err("package deployment is not the selected target".into());

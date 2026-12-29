@@ -7,7 +7,7 @@ publish = false
 
 [dev-dependencies]
 hex.workspace = true
-soro = { path = "../..", features = ["meter-harness"] }
+soro = { path = "../.." }
 soro-compiler.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json.workspace = true

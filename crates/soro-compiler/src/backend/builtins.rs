@@ -112,7 +112,7 @@ impl Lower<'_> {
             return Ok(());
         }
         match op {
-            B::Fold | B::Repeat | B::RepeatWhile | B::BufferedRange => self.builtin_loop(op, a),
+            _ if op.is_loop() => self.builtin_loop(op, a),
             _ => self.builtin_host_call(op, e),
         }
     }

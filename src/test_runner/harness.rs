@@ -1,17 +1,15 @@
-//! Host instrumentation exposed to `soro-conformance` under `meter-harness`.
-#![allow(missing_docs)]
+//! Host instrumentation for the paired comparisons in `soro-conformance`.
 
-use super::resources::costs;
 use super::*;
 use serde::Serialize;
 use std::sync::Arc;
 
-pub use super::resources::costs as invocation_costs;
+pub use super::resources::costs;
 pub use super::trace::{Call, Code, Snapshot, Storage, snapshot};
 pub use super::{
-    CallMode, InvocationTracker, Program, Test, XDR_LIMITS, address, compile_contract, contract,
-    default_contract_id, default_deployer, default_preimage, err, format_scval, format_scvals,
-    fresh, instance_key, object, read_suite, symbol, values, vector,
+    CallMode, Program, Test, XDR_LIMITS, address, compile_contract, contract, default_contract_id,
+    default_deployer, default_preimage, err, format_scval, format_scvals, fresh, instance_key,
+    object, read_suite, symbol, values, vector,
 };
 
 // Optional evidence at the same two snapshot boundaries as the paired meter.

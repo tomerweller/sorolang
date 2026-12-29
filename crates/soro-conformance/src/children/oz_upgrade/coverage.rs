@@ -270,7 +270,7 @@ pub(super) fn run() {
                     assert_eq!(c.before_code, c.code, "{label} changed code TTL");
                 }
             }
-            t.compare(&label, calls, Some(expected));
+            t.compare(&label, calls, expected);
         }
     }
     assert_eq!(audit.scenario.borrow().lines().count(), 116);

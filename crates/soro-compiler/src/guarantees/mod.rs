@@ -606,9 +606,9 @@ pub(crate) fn extract(ir: &Typed, bounded_i128: bool) -> Guarantees {
             }
         });
         let partial = summary.is_none();
-        let comparisons = if let Some(summary) = summary {
+        let address_orderings = if let Some(summary) = summary {
             claims.extend(summary.claims);
-            summary.comparisons
+            summary.address_orderings
         } else {
             vec![]
         };
@@ -626,9 +626,14 @@ pub(crate) fn extract(ir: &Typed, bounded_i128: bool) -> Guarantees {
             }
         }
         for claim in &mut unique {
-            claim.unsupported =
-                crate::certora::support::method_support(c, f, claim, &comparisons, bounded_i128)
-                    .err();
+            claim.unsupported = crate::certora::support::method_support(
+                c,
+                f,
+                claim,
+                &address_orderings,
+                bounded_i128,
+            )
+            .err();
         }
         methods.insert(
             f.name.clone(),
