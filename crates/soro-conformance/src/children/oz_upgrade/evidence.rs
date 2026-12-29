@@ -101,25 +101,15 @@ impl Journal {
         if self.suite != "registry_stock_depths" {
             return same();
         }
-        let (scenario, digest) = match self.ordinal {
-            23 => (
-                "depth-27-0-1",
-                "f3b224f8162bf33a142aacd8e49199796fefd2181672dd783f0dfd12d793b223",
-            ),
-            28 => (
-                "depth-28-0-1",
-                "a02ff2d8fc80c5fdbc509599ce4af0e35ae5ee9c634608845ee4542a28f32521",
-            ),
-            33 => (
-                "depth-28-0-268435456",
-                "99d5842235b947b3728972d29aaa10419448a85e749bb293e10e20e3b81252c3",
-            ),
-            38 => (
-                "depth-28-128-1",
-                "bc3d6da9d44b1b7fc88ae4ebd4cebe6cdc5744c58ef78f2febe9b2e088f3774f",
-            ),
+        // The same four vectors as the direct verifier gate, in order.
+        let (scenario, stock) = match self.ordinal {
+            23 => ("depth-27-0-1", 0),
+            28 => ("depth-28-0-1", 1),
+            33 => ("depth-28-0-268435456", 2),
+            38 => ("depth-28-128-1", 3),
             _ => return same(),
         };
+        let (_, digest) = crate::ultrahonk::STOCK[stock];
         assert_eq!(label, scenario);
         assert_eq!(*want, ScVal::Bool(false));
         for c in calls {

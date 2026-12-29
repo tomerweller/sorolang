@@ -1,10 +1,9 @@
 //! Run production entry points on isolated hosts with the same native
 //! test setup. Fixture profiles have no corresponding upstream artifact.
-#[cfg(test)]
+#![cfg(test)]
+
 use hex::decode as hex;
-#[cfg(test)]
 use sha2::{Digest, Sha256};
-#[cfg(test)]
 use soro::harness::{
     Call, CallMode, Code, Entries, Entry, Inputs, Nested, Program, RawLedger, Storage, Stored,
     Test, XDR_LIMITS, address, callback_resources, compile_contract, contract, costs,
@@ -12,15 +11,12 @@ use soro::harness::{
     frame_identity, instance_key, nested, object, read_suite, snapshot, symbol, values, vector,
     xdr,
 };
-#[cfg(test)]
 use soro_compiler::{
     format_error, ir,
     syntax::{self, Expr, test_helpers::helper},
     wasm_bytes::{self, protocol as wasm_protocol},
 };
-#[cfg(test)]
 use soroban_env_host::{Env, EnvBase, Host, Symbol, TryFromVal, Val, xdr::*};
-#[cfg(test)]
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -29,14 +25,12 @@ use std::{
     sync::OnceLock,
 };
 
-#[cfg(test)]
 type Result<T> = std::result::Result<T, String>;
 
 // When invoked via `cargo test -p soro-conformance`, Cargo sets CWD to this
 // crate's manifest directory. When an external harness (such as
 // `examples/pagebook/compare.py` or `conformance/oz_checkpoints.py`) runs the
 // prebuilt test binary inside a scratch workspace, CWD is that workspace.
-#[cfg(test)]
 fn work_root() -> &'static Path {
     static ROOT: OnceLock<PathBuf> = OnceLock::new();
     ROOT.get_or_init(|| {
@@ -50,7 +44,6 @@ fn work_root() -> &'static Path {
     })
 }
 
-#[cfg(test)]
 fn repo_path(path: impl AsRef<Path>) -> PathBuf {
     let path = path.as_ref();
     if path.is_absolute() {
@@ -60,39 +53,23 @@ fn repo_path(path: impl AsRef<Path>) -> PathBuf {
     }
 }
 
-#[cfg(test)]
 mod allocation;
-#[cfg(test)]
 mod callback;
-#[cfg(test)]
 pub(crate) mod children;
-#[cfg(test)]
 mod deposits;
-#[cfg(test)]
 pub(crate) mod evidence;
-#[cfg(test)]
-use evidence::{Comparison, Costs, Disposition, Journal, Record, Row};
-#[cfg(test)]
+use evidence::{Comparison, Costs, Disposition, Journal, Record, Row, higher};
 mod liquidity;
-#[cfg(test)]
 mod pins;
-#[cfg(test)]
 mod roles;
-#[cfg(test)]
 use roles::{Implementations, Side};
-#[cfg(test)]
 mod stock;
-#[cfg(test)]
 mod ultrahonk;
-#[cfg(test)]
 mod upgrades;
 
-#[cfg(test)]
 const NUMBERED_SWAP: &str = "examples/swap/swap.soro";
-#[cfg(test)]
 const SDK_SWAP: &str = "examples/soroban-examples/atomic_swap/sdk_swap.soro";
 
-#[cfg(test)]
 fn measure(
     wasm: &[u8],
     root: &Path,
@@ -505,7 +482,6 @@ fn failed_comparisons_keep_earlier_and_later_journal_rows() {
 
 // Model an older SDK reference without building any Soro code for an old
 // protocol. ping() returns the Soroban Val for U32(1).
-#[cfg(test)]
 fn pre22_reference() -> Vec<u8> {
     use wasm_encoder::{
         CodeSection, CustomSection, ExportKind, ExportSection, Function, FunctionSection,
@@ -1005,7 +981,6 @@ fn direct_constructor_symbol_calls_are_rejected_and_distinct_from_deployments() 
     );
 }
 
-#[cfg(test)]
 const NATIVE: &[&str] = &["oz", "stellar"];
 
 #[test]
@@ -1026,14 +1001,11 @@ fn protocol_invocations() {
     compare(&["protocol"]);
 }
 
-#[cfg(test)]
 mod abi;
-#[cfg(test)]
 mod factory;
 
 // This is the interface of the pinned reference, never a compiler or ledger
 // setting. In particular the host dispatches constructors using this metadata.
-#[cfg(test)]
 fn upstream_protocol(case: &str) -> u32 {
     match case {
         "examples/upgradeable/v1" => 26,
@@ -1057,7 +1029,6 @@ fn upstream_protocol(case: &str) -> u32 {
     }
 }
 
-#[cfg(test)]
 fn sdk_protocol(case: &str, wasm: &[u8]) -> Result<u32> {
     let expected = upstream_protocol(case);
     let actual = wasm_protocol(wasm)?;
@@ -1069,7 +1040,6 @@ fn sdk_protocol(case: &str, wasm: &[u8]) -> Result<u32> {
     Ok(actual)
 }
 
-#[cfg(test)]
 fn upstream_wasm(case: &str, profile: &str, sdk: &[u8]) -> Vec<u8> {
     assert_eq!(wasm_protocol(sdk), Ok(30), "{case}/{profile}");
     if upstream_protocol(case) == 30 {
@@ -1090,7 +1060,6 @@ fn upstream_wasm(case: &str, profile: &str, sdk: &[u8]) -> Vec<u8> {
     wasm
 }
 
-#[cfg(test)]
 fn check_rebuild(case: &str, name: &str, original: &[Call], rebuilt: &[Call]) {
     assert_eq!(
         original.len(),
@@ -1108,7 +1077,6 @@ fn check_rebuild(case: &str, name: &str, original: &[Call], rebuilt: &[Call]) {
     }
 }
 
-#[cfg(test)]
 fn effect_errors(case: &str, name: &str, i: usize, x: &Call, y: &Call) -> Vec<String> {
     let mut errors = call_state_errors(case, name, i, x, y);
     if x.outcome != y.outcome {
@@ -1123,19 +1091,16 @@ fn effect_errors(case: &str, name: &str, i: usize, x: &Call, y: &Call) -> Vec<St
     errors
 }
 
-#[cfg(test)]
 fn assert_effects(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     let errors = effect_errors(case, name, i, x, y);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
-#[cfg(test)]
 fn assert_call_state(case: &str, name: &str, i: usize, x: &Call, y: &Call) {
     let errors = call_state_errors(case, name, i, x, y);
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
-#[cfg(test)]
 fn call_state_errors(case: &str, name: &str, i: usize, x: &Call, y: &Call) -> Vec<String> {
     let mut errors = vec![];
     macro_rules! check {
@@ -1224,7 +1189,6 @@ fn call_state_errors(case: &str, name: &str, i: usize, x: &Call, y: &Call) -> Ve
     errors
 }
 
-#[cfg(test)]
 fn verify_decision(original: Comparison, mut rebuilt: Comparison) -> Comparison {
     assert_eq!(original.0.len(), rebuilt.0.len());
     rebuilt.2.extend(original.2);
@@ -1240,12 +1204,10 @@ fn verify_decision(original: Comparison, mut rebuilt: Comparison) -> Comparison 
     rebuilt
 }
 
-#[cfg(test)]
 fn compare_trace(case: &str, name: &str, a: &[Call], b: &[Call]) -> Comparison {
     compare_trace_at(case, name, a, b, 0)
 }
 
-#[cfg(test)]
 fn compare_trace_at(case: &str, name: &str, a: &[Call], b: &[Call], start: usize) -> Comparison {
     assert_eq!(a.len(), b.len());
     let mut rows = vec![];
@@ -1303,7 +1265,6 @@ fn compare_trace_at(case: &str, name: &str, a: &[Call], b: &[Call], start: usize
     (rows, regressions, missing)
 }
 
-#[cfg(test)]
 fn compare(inventories: &[&str]) {
     let filter = std::env::var("SORO_METER_CASE").unwrap_or_default();
     let mut journal = Journal::open();
@@ -1324,7 +1285,6 @@ fn compare(inventories: &[&str]) {
 
 // Every comparison creates fresh hosts. Keep any diagnostics already written
 // on a panic, fail the suite, and let independent profiles and scenarios run.
-#[cfg(test)]
 fn independently(label: &str, failures: &mut Vec<String>, check: impl FnOnce(&mut Vec<String>)) {
     let mut gaps = vec![];
     if let Err(payload) =
@@ -1337,7 +1297,6 @@ fn independently(label: &str, failures: &mut Vec<String>, check: impl FnOnce(&mu
 
 // An invalid companion or a missing WASM affects just one root. Keep all
 // earlier diagnostics and prepare the remaining roots in inventory order.
-#[cfg(test)]
 fn each_case(
     inventory: &str,
     filter: &str,
@@ -1400,7 +1359,6 @@ fn preparation_failures_keep_earlier_errors_and_later_cases() {
     );
 }
 
-#[cfg(test)]
 fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
     payload
         .downcast_ref::<String>()
@@ -1410,7 +1368,6 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
         .to_owned()
 }
 
-#[cfg(test)]
 fn ordered<T: Send>(
     count: usize,
     workers: usize,
@@ -1488,7 +1445,6 @@ fn failed_scenarios_preserve_ordered_siblings_and_prevent_completion() {
     );
 }
 
-#[cfg(test)]
 fn compare_inventory(
     inventories: &[&str],
     filter: &str,

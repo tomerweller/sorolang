@@ -413,10 +413,6 @@ impl Graph<'_> {
     }
 }
 
-fn higher(a: &[i64; 16], b: &[i64; 16]) -> bool {
-    a.iter().zip(b).any(|(v, limit)| v > limit)
-}
-
 #[test]
 fn graph_shadow_failure_is_not_a_contract_failure() {
     let root = Path::new(".");

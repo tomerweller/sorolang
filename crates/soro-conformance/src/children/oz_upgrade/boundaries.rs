@@ -31,7 +31,7 @@ fn change(t: &mut RegistryHosts<'_>, n: u32, grant: bool, overflow: bool) {
         }
     }
     let expected = if overflow { error(2010) } else { ScVal::Void };
-    t.compare(&format!("{method}-{n}"), calls, Some(expected));
+    t.compare(&format!("{method}-{n}"), calls, expected);
 }
 
 fn enumerate(t: &mut RegistryHosts<'_>, label: &str, expected: &[ScVal]) {
@@ -40,7 +40,7 @@ fn enumerate(t: &mut RegistryHosts<'_>, label: &str, expected: &[ScVal]) {
         check_auth(c, "-");
         assert!(c.events.is_empty());
     }
-    t.compare(label, calls, Some(vector(expected.to_vec()).unwrap()));
+    t.compare(label, calls, vector(expected.to_vec()).unwrap());
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn registry_renounce() {
                     )
                 );
             }
-            t.compare(label, calls, Some(ScVal::Void));
+            t.compare(label, calls, ScVal::Void);
             sequence(&t, 1);
             let calls = t.invoke_registry("renounce_admin", &[]);
             for c in &calls {
@@ -117,7 +117,7 @@ fn registry_renounce() {
                 assert!(c.events.is_empty());
                 assert_eq!(c.storage[&pending(&c.id)].1, Some(15));
             }
-            t.compare("still-active", calls, Some(error(2009)));
+            t.compare("still-active", calls, error(2009));
             sequence(&t, 2);
         }
         let calls = t.invoke_registry("renounce_admin", &[]);
@@ -128,8 +128,8 @@ fn registry_renounce() {
             check_auth(c, "@1");
             assert_eq!(c.events, events(&c.id, "admin_renounced,@1", None));
         }
-        t.compare(label, calls, Some(ScVal::Void));
-        t.call(label, "get_admin", &[], Some(ScVal::Void));
+        t.compare(label, calls, ScVal::Void);
+        t.call(label, "get_admin", &[], ScVal::Void);
     }
     assert_eq!(audit.evidence.borrow().ordinal, 8);
     assert_eq!(audit.evidence.borrow().frames, 2);
@@ -152,12 +152,7 @@ fn registry_ttl() {
             h.h.with_mut_ledger_info(|l| l.min_persistent_entry_ttl = THRESHOLD + 2)
                 .unwrap();
         }
-        t.call(
-            &format!("ttl-{seq}"),
-            "",
-            &[addr(1), addr(2)],
-            Some(ScVal::Void),
-        );
+        t.call(&format!("ttl-{seq}"), "", &[addr(1), addr(2)], ScVal::Void);
         let calls = t.invoke_registry("set_role_admin", &[writer.clone(), manager.clone()]);
         for c in &calls {
             check_auth(c, "@1");
@@ -170,7 +165,7 @@ fn registry_ttl() {
                 )
             );
         }
-        t.compare(&format!("admin-{seq}"), calls, Some(ScVal::Void));
+        t.compare(&format!("admin-{seq}"), calls, ScVal::Void);
         sequence(&t, seq);
         let rank = vec![addr(2), manager.clone()];
         let member = sc_map(vec![("index", ScVal::U32(0)), ("role", manager.clone())]);
@@ -227,7 +222,7 @@ fn registry_ttl() {
                 assert_eq!(c.storage, expected);
                 assert_eq!(c.before_code, c.code);
             }
-            t.compare(&format!("{method}-{seq}"), calls, Some(want));
+            t.compare(&format!("{method}-{seq}"), calls, want);
         }
     }
     // Distinguish the explicit acceptance deadline from physical expiry.
@@ -253,7 +248,7 @@ fn registry_ttl() {
             let k = pending(&c.id);
             assert_eq!(c.storage[&k].1, Some(deadline.max(15)));
         }
-        t.compare(&label, calls, Some(ScVal::Void));
+        t.compare(&label, calls, ScVal::Void);
         sequence(&t, seq);
         let calls = t.invoke_registry("accept_admin_transfer", &[]);
         for c in &calls {
@@ -272,7 +267,7 @@ fn registry_ttl() {
                 assert!(c.events.is_empty());
             }
         }
-        t.compare(&label, calls, Some(outcome));
+        t.compare(&label, calls, outcome);
     }
     assert_eq!(audit.scenario.borrow().lines().count(), 33);
     assert_eq!(audit.evidence.borrow().frames, 7);

@@ -188,10 +188,7 @@ fn compare_one(soro: &Program, sdk: &[u8], root: &Path, checks: &[Expr]) -> Comp
         evidence::measured(x.resources.as_ref().unwrap()),
         evidence::measured(y.resources.as_ref().unwrap()),
     );
-    assert!(
-        left.iter().zip(right).all(|(&s, r)| s <= r),
-        "{left:?} vs {right:?}"
-    );
+    assert!(!higher(&left, &right), "{left:?} vs {right:?}");
     // The answer itself comes from the reference, not from Soro.
     let raised = run(sdk, root, &soro.schema, checks, 4 * LIMITS[0], false);
     assert_eq!((raised[3].success, &raised[3].outcome), (true, &answer));

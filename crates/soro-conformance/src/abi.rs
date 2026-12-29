@@ -341,7 +341,7 @@ fn probe_pair(
             .as_ref()
             .ok_or("missing reference linker meter")?,
     );
-    if x.iter().zip(y).any(|(&v, limit)| v > limit) {
+    if higher(&x, &y) {
         return Err(format!("linker cost regression {x:?} vs {y:?}"));
     }
     Ok(evidence::Linker {

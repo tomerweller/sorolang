@@ -148,6 +148,11 @@ pub(super) fn measured(resources: &soroban_env_host::InvocationResources) -> [i6
     values
 }
 
+/// Whether any metered dimension exceeds its limit.
+pub(super) fn higher(costs: &[i64; 16], limits: &[i64; 16]) -> bool {
+    costs.iter().zip(limits).any(|(v, limit)| v > limit)
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Costs {
     pub soro: [i64; 16],
@@ -156,7 +161,7 @@ pub(super) struct Costs {
 
 impl Costs {
     pub fn higher(&self) -> bool {
-        self.soro.iter().zip(self.sdk).any(|(&v, limit)| v > limit)
+        higher(&self.soro, &self.sdk)
     }
 }
 
@@ -348,7 +353,6 @@ impl Journal {
         Self { file, sequence: 0 }
     }
 
-    #[cfg(test)]
     pub(super) fn recording(path: &Path) -> Self {
         let file = BufWriter::new(std::fs::File::create_new(path).unwrap());
         Self {
