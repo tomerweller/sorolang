@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from paired import decode, records, require
+from suites import attempt
 from ultrahonk import REV, WASM
 from upstream import SHA256
 
@@ -203,15 +204,22 @@ def negative_controls(name, journal):
             reject(rows)
 
 
-if __name__ == "__main__":
-    directory = Path(sys.argv[1])
+def validate(directory):
     require({p.stem for p in directory.glob("*.jsonl")} == SUITES.keys(), "unexpected UltraKeccak inventory")
     gaps = []
+    failures = []
     for name in SUITES:
-        journal = list(records(directory / f"{name}.jsonl"))
-        gaps.extend(check(name, journal))
-        negative_controls(name, journal)
-    print("Original UltraKeccak: 97 EXACT, 4 APPROVED_DIFFERENCE; negative controls passed")
+        with attempt(failures, name):
+            journal = list(records(directory / f"{name}.jsonl"))
+            gaps.extend(check(name, journal))
+            negative_controls(name, journal)
     if gaps:
-        sys.exit("SDK30 mismatches:\n" + "\n".join(gaps))
+        failures.append(ValueError("SDK30 mismatches:\n" + "\n".join(gaps)))
+    if failures:
+        raise ExceptionGroup("UltraKeccak evidence failed", failures)
+    print("Original UltraKeccak: 97 EXACT, 4 APPROVED_DIFFERENCE; negative controls passed")
     print("SDK30 UltraKeccak: 97 EXACT, 4 APPROVED_DIFFERENCE; negative controls passed")
+
+
+if __name__ == "__main__":
+    validate(Path(sys.argv[1]))

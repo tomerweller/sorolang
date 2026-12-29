@@ -3,6 +3,7 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest import mock
 
 from adapters import sdk30
 import oz_stock
@@ -56,6 +57,38 @@ class PinsManifest(unittest.TestCase):
         self.assertTrue(digests)
         for key, digest in digests.items():
             self.assertRegex(digest, HEX64, key)
+
+    def test_ultrahonk_validation_keeps_independent_suites_and_gaps(self):
+        with TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            for name in ultrahonk_evidence.SUITES:
+                (directory / f"{name}.jsonl").write_text("")
+            with self.assertRaises(ExceptionGroup) as caught:
+                ultrahonk_evidence.validate(directory)
+            attempted = {
+                note
+                for error in caught.exception.exceptions
+                for note in getattr(error, "__notes__", [])
+            }
+            self.assertEqual(attempted, set(ultrahonk_evidence.SUITES))
+            gaps = []
+            def check(name, journal):
+                gaps.append(f"gap {name}")
+                if name == "nethermind_proof_controls":
+                    raise ValueError("broken proof controls")
+                return [gaps[-1]] if name == "nethermind_vectors" else []
+            def controls(name, journal):
+                if name == "nethermind_round_limits":
+                    raise ValueError("broken round controls")
+            with mock.patch.object(ultrahonk_evidence, "records", return_value=[]), \
+                 mock.patch.object(ultrahonk_evidence, "check", side_effect=check), \
+                 mock.patch.object(ultrahonk_evidence, "negative_controls", side_effect=controls):
+                with self.assertRaises(ExceptionGroup) as caught:
+                    ultrahonk_evidence.validate(directory)
+            messages = [str(error) for error in caught.exception.exceptions]
+            self.assertTrue(any("broken proof controls" in text for text in messages))
+            self.assertTrue(any("broken round controls" in text for text in messages))
+            self.assertTrue(any("gap nethermind_vectors" in text for text in messages))
 
     def test_python_consumers_bind_to_manifest(self):
         self.assertEqual(stock.REVISION, PINS["stellar"][1])
