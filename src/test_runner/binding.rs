@@ -264,17 +264,9 @@ impl Binding {
             && let Some(fields) = c.records.get(name)
         {
             for (key, _) in entries {
-                let value = key.clone().value()?;
-                let ScVal::Symbol(symbol) = value else {
-                    return Err(format!(
-                        "expected {name}, found {}",
-                        format_scval(&self.clone().value()?)
-                    ));
-                };
-                if !fields
-                    .iter()
-                    .any(|(field, _)| field.as_bytes() == symbol.0.as_slice())
-                {
+                let known = matches!(key.clone().value()?, ScVal::Symbol(symbol)
+                    if fields.iter().any(|(field, _)| field.as_bytes() == symbol.0.as_slice()));
+                if !known {
                     return Err(format!(
                         "expected {name}, found {}",
                         format_scval(&self.clone().value()?)

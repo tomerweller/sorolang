@@ -352,6 +352,16 @@ fn record(fields: &[(&str, &ScVal)]) -> Result<ScVal> {
     Ok(ScVal::Map(Some(entries.try_into().map_err(err)?)))
 }
 impl Frame<'_> {
+    fn own_events(&self) -> impl Iterator<Item = &ScVec> {
+        let emitter = address(&self.call.id);
+        self.call
+            .events
+            .iter()
+            .filter_map(move |event| match event {
+                ScVal::Vec(Some(xs)) if xs.first() == Some(&emitter) => Some(xs),
+                _ => None,
+            })
+    }
     fn authorized(&self, signer: Value, args: Option<&[ScVal]>) -> bool {
         let Value::Address(Some(principal)) = signer else {
             return false;
@@ -427,10 +437,7 @@ impl Frame<'_> {
                         .map(|label| symbol(label.trim_matches('\'')))
                         .collect::<Result<Vec<_>>>()?,
                 )?;
-                let mut own = call.events.iter().filter_map(|event| match event {
-                    ScVal::Vec(Some(xs)) if xs.first() == Some(&address(&call.id)) => Some(xs),
-                    _ => None,
-                });
+                let mut own = self.own_events();
                 own.next()
                     .is_some_and(|event| event.get(1) == Some(&topics))
                     && own.next().is_none()
@@ -475,14 +482,7 @@ impl Frame<'_> {
                     _ => amount.clone(),
                 };
                 let topics = vector(topics)?;
-                let own = call
-                    .events
-                    .iter()
-                    .filter_map(|v| match v {
-                        ScVal::Vec(Some(xs)) if xs.first() == Some(&address(&call.id)) => Some(xs),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>();
+                let own = self.own_events().collect::<Vec<_>>();
                 matches!(own.as_slice(),[event] if event[1]==topics && (!payload||event[2]==data))
             }
             ClaimKind::Allowance(name) => {
@@ -542,14 +542,7 @@ impl Frame<'_> {
                 let value = read(&call.storage, &call.id, st, indices)?;
                 value == Some(&self.eval(t)?.wire(&st.ty)?)
             }
-            ClaimKind::EventCount(n) => call
-                .events
-                .iter()
-                .filter(
-                    |v| matches!(v,ScVal::Vec(Some(xs)) if xs.first()==Some(&address(&call.id))),
-                )
-                .count()
-                == *n,
+            ClaimKind::EventCount(n) => self.own_events().count() == *n,
             ClaimKind::Authorized {
                 principal: who,
                 scoped: scope,

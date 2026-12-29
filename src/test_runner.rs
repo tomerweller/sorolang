@@ -568,6 +568,42 @@ fn duplicate_custom_deployment_preserves_the_occupied_instance_and_code_roles() 
     assert_eq!(t.calls.len(), 1);
 }
 
+#[test]
+fn failed_fixture_setup_preserves_queued_authorization() {
+    let root = Path::new(".");
+    let source = "contract C { pub fn guarded(who: Address) { auth(who) } }";
+    let p = compile_contract(syntax::parse(source, root).unwrap()).unwrap();
+    let mut t = Test::new(&p.wasm, &p.schema, root).unwrap();
+    let id = t.current.clone();
+    t.invoke(&id, None, &[], CallMode::Normal).unwrap();
+    let entry = SorobanAuthorizationEntry {
+        credentials: SorobanCredentials::SourceAccount,
+        root_invocation: SorobanAuthorizedInvocation {
+            function: SorobanAuthorizedFunction::ContractFn(InvokeContractArgs {
+                contract_address: ScAddress::Contract(id.clone()),
+                function_name: "guarded".try_into().unwrap(),
+                args: Default::default(),
+            }),
+            sub_invocations: Default::default(),
+        },
+    };
+    t.h.set_source_account(default_deployer()).unwrap();
+    t.enforce_auth(vec![entry.clone()]).unwrap();
+    let setup = t.preserving_auth(|h| -> Result<()> {
+        h.switch_to_recording_auth(false).map_err(err)?;
+        Err("setup failed".into())
+    });
+    assert_eq!(setup.unwrap_err(), "setup failed");
+    assert_eq!(*t.tracker.entries.borrow(), [entry]);
+    // Recording mode would accept this unsigned address.
+    let other = address(&fixture_contract(9));
+    assert!(matches!(
+        t.invoke(&id, Some("guarded"), &[other], CallMode::Try)
+            .unwrap(),
+        ScVal::Error(ScError::Auth(_))
+    ));
+}
+
 // A shrink may change inputs, but cannot move a caught error to another call.
 type Rejection = (usize, String, soroban_env_common::Error);
 
@@ -650,14 +686,19 @@ impl<'a> Test<'a> {
         if self.has_instance(id)? {
             return Err(format!("contract address already occupied: {id}"));
         }
-        let h = &self.h;
-        let prev_auth = h.snapshot_auth_manager().map_err(err)?;
-        let pending = self.tracker.entries.take();
-        let result = h
-            .register_test_contract(object(h, id)?, contract)
-            .map_err(err);
-        let restored = h.set_auth_manager(prev_auth).map_err(err);
-        self.tracker.entries.replace(pending);
+        self.preserving_auth(|h| {
+            h.register_test_contract(object(h, id)?, contract)
+                .map_err(err)
+        })
+    }
+    // Fixture setup must not consume or replace the credentials queued for
+    // the next call, whether or not it succeeds.
+    fn preserving_auth<T>(&self, run: impl FnOnce(&Host) -> Result<T>) -> Result<T> {
+        let auth = self.h.snapshot_auth_manager().map_err(err)?;
+        let entries = self.tracker.entries.take();
+        let result = run(&self.h);
+        let restored = self.h.set_auth_manager(auth).map_err(err);
+        self.tracker.entries.replace(entries);
         restored?;
         result
     }
@@ -733,17 +774,15 @@ impl<'a> Test<'a> {
         self.tracker.entries.replace(entries);
         Ok(())
     }
-    fn stored_instance(&self, id: &ContractId) -> Result<Option<Rc<LedgerEntry>>> {
-        // A ledger read can restore an archived instance and change its TTL.
-        let key = instance_key(id);
+    // A ledger read can restore an archived entry and change its TTL.
+    fn stored_entry(&self, key: &LedgerKey) -> Result<Option<(Rc<LedgerEntry>, Option<u32>)>> {
         let entries = self.h.get_stored_entries().map_err(err)?;
         Ok(entries
             .into_iter()
-            .find(|(k, _)| *k == key)
-            .and_then(|(_, entry)| entry.map(|(value, _)| value)))
+            .find_map(|(k, entry)| if *k == *key { entry } else { None }))
     }
     pub fn has_instance(&self, id: &ContractId) -> Result<bool> {
-        Ok(self.stored_instance(id)?.is_some())
+        Ok(self.stored_entry(&instance_key(id))?.is_some())
     }
     fn upload(&self, name: &str, wasm: &[u8]) -> Result<Hash> {
         let h = &self.h;
@@ -775,16 +814,16 @@ impl<'a> Test<'a> {
                 constructor_args: args.to_vec().try_into().map_err(err)?,
             });
             h.set_source_account(default_deployer()).map_err(err)?;
-            let prev_auth = h.snapshot_auth_manager().map_err(err)?;
-            h.switch_to_recording_auth_inherited_from_snapshot(&prev_auth)
-                .map_err(err)?;
             inputs.source_deployment();
-            let pending = self.tracker.entries.take();
             let upload = h.get_detailed_last_invocation_resources();
-            let outcome = h.invoke_function(create);
-            h.set_auth_manager(prev_auth).map_err(err)?;
-            self.tracker.entries.replace(pending);
+            let outcome = self.preserving_auth(|h| {
+                let caller = h.snapshot_auth_manager().map_err(err)?;
+                h.switch_to_recording_auth_inherited_from_snapshot(&caller)
+                    .map_err(err)?;
+                Ok(h.invoke_function(create))
+            });
             h.remove_source_account().map_err(err)?;
+            let outcome = outcome?;
             self.resources = match (upload, h.get_detailed_last_invocation_resources()) {
                 (Some(previous), Some(last))
                     if previous.invocation != last.invocation
@@ -917,8 +956,8 @@ impl<'a> Test<'a> {
     // the receiver. Inspect the stored code without restoring expired state.
     fn installed_code(&self, id: &ContractId) -> Result<Option<Hash>> {
         Ok(self
-            .stored_instance(id)?
-            .and_then(|entry| match &entry.data {
+            .stored_entry(&instance_key(id))?
+            .and_then(|(entry, _)| match &entry.data {
                 LedgerEntryData::ContractData(ContractDataEntry {
                     val:
                         ScVal::ContractInstance(ScContractInstance {
@@ -1225,6 +1264,11 @@ impl<'a> Test<'a> {
             message,
         )
     }
+    fn binding_taken(&self, name: &str) -> bool {
+        syntax::TestCase::reserved(name)
+            || self.schema.constants.contains_key(name)
+            || self.vars.contains_key(name)
+    }
     pub fn step(&mut self, s: &Expr) -> Result<()> {
         use syntax::{BinaryOp, ExprKind};
         // Recursive loop steps have their own source offsets, even on one line.
@@ -1234,10 +1278,7 @@ impl<'a> Test<'a> {
         }
         match &s.kind {
             ExprKind::For { index, count, body } => {
-                if syntax::TestCase::reserved(index)
-                    || self.schema.constants.contains_key(index)
-                    || self.vars.contains_key(index)
-                {
+                if self.binding_taken(index) {
                     return Err(format!("duplicate or reserved binding {index}"));
                 }
                 let ScVal::U32(n @ 1..=10000) = self.eval(count)? else {
@@ -1341,12 +1382,10 @@ impl<'a> Test<'a> {
                 let binding = self
                     .binding(value)?
                     .checked(self.schema, annotation.as_deref())?;
-                if syntax::TestCase::reserved(name)
-                    || self.schema.constants.contains_key(name)
-                    || self.vars.insert(name.clone(), binding).is_some()
-                {
+                if self.binding_taken(name) {
                     return Err(format!("duplicate or reserved binding {name}"));
                 }
+                self.vars.insert(name.clone(), binding);
             }
             _ => return Err("unexpected test step".into()),
         }
