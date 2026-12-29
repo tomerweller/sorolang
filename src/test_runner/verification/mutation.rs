@@ -1,5 +1,6 @@
 //! Single-site mutations of the expanded contract, before type checking.
 use super::*;
+use std::collections::BTreeSet;
 use syntax::{BinaryOp, ExprKind, Stmt, StmtKind};
 
 pub(super) const LIMIT: usize = 24;
@@ -185,9 +186,15 @@ struct Candidates {
     sites: Vec<Site>,
 }
 
-fn candidates(source: &syntax::Contract) -> [Candidates; SCOPES.len()] {
+fn candidates(
+    source: &syntax::Contract,
+    reachable: &BTreeSet<String>,
+) -> [Candidates; SCOPES.len()] {
     let mut groups = SCOPES.map(|_| Candidates::default());
     for (i, f) in source.functions.iter().enumerate() {
+        if !reachable.contains(&f.name) {
+            continue;
+        }
         // Expansion prepends one check per guarded boundary, outermost first.
         let guards = source
             .boundaries
@@ -238,7 +245,8 @@ fn count_all_sites_but_keep_only_the_first_budget_per_scope() {
     );
     let mut source = syntax::parse(&src, std::path::Path::new(".")).unwrap();
     source.functions[2].imported = true;
-    let [root, imported, guards] = candidates(&source);
+    let reachable = source.functions.iter().map(|f| f.name.clone()).collect();
+    let [root, imported, guards] = candidates(&source, &reachable);
     assert_eq!(root.eligible, LIMIT + 6);
     assert_eq!(imported.eligible, LIMIT + 5);
     assert_eq!(guards.eligible, 0);
@@ -251,12 +259,39 @@ fn count_all_sites_but_keep_only_the_first_budget_per_scope() {
     }
 }
 
+#[test]
+fn candidates_skip_dead_expanded_functions() {
+    let writes = "write n = 1; ".repeat(LIMIT + 5);
+    let src = format!(
+        "contract C {{
+        instance n: u32
+        fn dead() {{ {writes} }}
+        pub fn live() {{ write n = 2 }}
+    }}"
+    );
+    let source = syntax::parse(&src, std::path::Path::new(".")).unwrap();
+    let reachable = BTreeSet::from(["live".to_string()]);
+    let [root, imported, guards] = candidates(&source, &reachable);
+    assert_eq!(root.eligible, 1);
+    assert_eq!(imported.eligible, 0);
+    assert_eq!(guards.eligible, 0);
+    assert_eq!(root.sites.len(), 1);
+    assert_eq!(source.functions[root.sites[0].function].name, "live");
+}
+
 pub(super) fn run(s: &Suite, corpus: &[explore::Sequence], baseline: &Evidence) -> Result<Run> {
     let source = s
         .expanded
         .as_ref()
         .ok_or("missing expanded mutation source")?;
-    let groups = candidates(source);
+    let reachable = s
+        .program
+        .schema
+        .functions
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    let groups = candidates(source, &reachable);
 
     // Share the budget so a large wrapper cannot crowd out its dependencies.
     let mut rows = vec![];

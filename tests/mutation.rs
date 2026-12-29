@@ -248,6 +248,27 @@ fn fungible_requirements_detect_each_transfer_edit_as_a_spec_violation() {
 }
 
 #[test]
+fn unreachable_helpers_do_not_spend_the_mutation_budget() {
+    let checks = "check true else trap; ".repeat(25);
+    let source = format!(
+        "contract Reach {{
+            fn dead() {{ {checks} }}
+            pub fn live(n: u32) -> u32 {{ return n + 1 }}
+        }}
+        test \"live\" {{ assert live(2) == 3 }}"
+    );
+    let data = deep("Reach", &source);
+    let summary = &data["mutation_summary"];
+    assert_eq!(summary["eligible"], 1);
+    assert_eq!(summary["attempted"], 1);
+    let rows = data["mutations"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["method"], "live");
+    assert_eq!(rows[0]["status"], "detected");
+    assert_eq!(rows[0]["source"], "test");
+}
+
+#[test]
 fn composed_contract_shares_the_budget_with_guards_and_module_bodies() {
     let data = deep_with_files(
         "PausableToken",

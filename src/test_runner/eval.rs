@@ -186,6 +186,7 @@ impl Test<'_> {
     ) -> Result<Option<ScVal>> {
         let h = &self.h;
         let key = Val::try_from_val(h, key).map_err(err)?;
+        let current = object(h, &self.current)?;
         let value = value
             .map(|v| Val::try_from_val(h, v))
             .transpose()
@@ -200,6 +201,12 @@ impl Test<'_> {
                 (helper::store, Some(v)) => h.put_contract_data(key, v, class).map(Into::into),
                 (helper::erase, _) => h.del_contract_data(key, class).map(Into::into),
                 (helper::has, _) => h.has_contract_data(key, class).map(Into::into),
+                (helper::ttl, _) if class == StorageClass::Instance => {
+                    let _ = h.get_contract_data(key, class)?;
+                    Ok(h.get_contract_instance_live_until_ledger(current)?
+                        .saturating_sub(h.get_ledger_sequence()?.into())
+                        .into())
+                }
                 (helper::ttl, _) => Ok(h
                     .get_contract_data_live_until_ledger(key, class)?
                     .saturating_sub(h.get_ledger_sequence()?.into())

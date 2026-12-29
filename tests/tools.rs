@@ -111,6 +111,23 @@ fn instance_ttl_is_a_catchable_storage_operation() {
 }
 
 #[test]
+fn instance_entry_ttl_uses_the_instance_lifetime() {
+    let source = r#"contract Live {
+        instance n: u32 key 'n'
+        init() { write n = 1; extend instance to 100 threshold 50 }
+        pub fn ping() {}
+    }
+    test "instance entry ttl" {
+        assert env::fails(env::ttl('Instance', 'n')) != unit
+        init()
+        assert env::ttl('Instance', 'n') == env::ttl()
+        assert env::ttl('Instance', 'n') > 0
+        assert env::fails(env::ttl('Instance', 'missing')) != unit
+    }"#;
+    assert_eq!(soro::run_tests(source).unwrap(), 1);
+}
+
+#[test]
 fn failed_expectations_cannot_pass_as_contract_errors() {
     let src = include_str!("../examples/soroban-examples/counter/counter.soro");
     for check in [
