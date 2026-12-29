@@ -205,6 +205,7 @@ impl Test<'_> {
         class: StorageClass,
     ) -> Result<Option<(ScVal, Option<u32>)>> {
         let entries = self.h.get_stored_entries().map_err(err)?;
+        let sequence: u32 = self.h.get_ledger_sequence().map_err(err)?.into();
         if class == StorageClass::Instance {
             let target = Rc::new(LedgerKey::ContractData(LedgerKeyContractData {
                 contract: ScAddress::Contract(self.current.clone()),
@@ -237,6 +238,9 @@ impl Test<'_> {
                 return None;
             }
             let (entry, ttl) = entry?;
+            if class == StorageClass::Temporary && ttl.is_some_and(|end| end < sequence) {
+                return None;
+            }
             let LedgerEntryData::ContractData(data) = &entry.data else {
                 return None;
             };
