@@ -184,18 +184,23 @@ fn check_pair(rust: &[u8], soro: &[u8]) {
 }
 
 struct Builds {
-    release: Vec<u8>,
-    rust: Vec<u8>,
-    soro: Vec<u8>,
+    release: Option<Vec<u8>>,
+    rust: Option<Vec<u8>>,
+    soro: Option<Vec<u8>>,
     failures: Vec<String>,
 }
 
 impl Builds {
     fn new(name: &str) -> Self {
-        let release = reference(name, true);
-        let rust = reference(name, false);
-        let soro = compile_blend(name);
-        benchmark::artifact(name, &soro, &rust);
+        // A missing or unpinned artifact leaves its history empty. Replay
+        // still records both other hosts and rejects the missing calls.
+        use std::panic::catch_unwind;
+        let release = catch_unwind(|| reference(name, true)).ok();
+        let rust = catch_unwind(|| reference(name, false)).ok();
+        let soro = catch_unwind(|| compile_blend(name)).ok();
+        if let (Some(soro), Some(rust)) = (&soro, &rust) {
+            benchmark::artifact(name, soro, rust);
+        }
         Self {
             release,
             rust,
@@ -205,25 +210,38 @@ impl Builds {
     }
 
     fn finish(self) {
-        check_pair(&self.release, &self.soro);
-        assert!(self.soro.len() <= self.rust.len());
-        assert_eq!(api(&self.release).0, api(&self.rust).0, "SDK migration");
+        if let (Some(release), Some(soro)) = (&self.release, &self.soro) {
+            check_pair(release, soro);
+        }
+        if let (Some(soro), Some(rust)) = (&self.soro, &self.rust) {
+            assert!(soro.len() <= rust.len());
+        }
+        if let (Some(release), Some(rust)) = (&self.release, &self.rust) {
+            assert_eq!(api(release).0, api(rust).0, "SDK migration");
+        }
         assert!(self.failures.is_empty(), "{}", self.failures.join("\n"));
     }
 
-    fn replay(&mut self, case: &str, run: impl Fn(&[u8]) -> Vec<Step>) {
-        let release = run(&self.release);
-        let rust = run(&self.rust);
-        let soro = run(&self.soro);
+    fn replay(&mut self, case: &str, run: impl Fn(&[u8], &mut Vec<Step>)) {
+        let [soro, rust, _] = integration::replay(
+            &format!("blend/{case}"),
+            "reference",
+            &mut self.failures,
+            |role, log| {
+                let wasm = match role {
+                    "soro" => &self.soro,
+                    "reference" => &self.rust,
+                    "upstream" => &self.release,
+                    _ => unreachable!(),
+                };
+                if let Some(wasm) = wasm {
+                    run(wasm, log);
+                }
+            },
+        );
         if std::env::var_os("SORO_BENCHMARK_EVIDENCE").is_some() {
             record_benchmark(case, &rust, &soro);
         }
-        integration::compare(
-            &format!("blend/{case}"),
-            "reference",
-            [soro, rust, release],
-            &mut self.failures,
-        );
     }
 }
 
@@ -235,7 +253,7 @@ struct PoolInitMeta {
     blnd_id: Address,
 }
 
-fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
+fn factory(wasm: &[u8], pool: &[u8], log: &mut Vec<Step>) {
     let e = env();
     e.host().enable_debug().unwrap();
     let meta = PoolInitMeta {
@@ -243,8 +261,7 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
         backstop: Address::generate(&e),
         blnd_id: Address::generate(&e),
     };
-    let mut log = vec![];
-    let id = Step::register(&e, &mut log, wasm, (meta,));
+    let id = Step::register(&e, log, wasm, (meta,));
     let admin = Address::generate(&e);
     let oracle = Address::generate(&e);
     let deploy = |rate: u32, positions: u32, min: i128, salt: u8| {
@@ -264,31 +281,20 @@ fn factory(wasm: &[u8], pool: &[u8]) -> Vec<Step> {
                 .into_val(&e),
         )
     };
-    let unknown = Step::invoke(&e, &id, "is_pool", (&oracle,).into_val(&e));
-    assert_eq!(unknown.trace.result, Ok(ScVal::Bool(false)));
-    log.push(unknown);
+    log.push(Step::invoke(&e, &id, "is_pool", (&oracle,).into_val(&e)));
     e.set_auths(&[]);
-    let denied = deploy(0, 2, 0, 0);
-    assert!(denied.trace.result.is_err());
-    log.push(denied);
+    log.push(deploy(0, 2, 0, 0));
     e.mock_all_auths();
     for (r, n, m) in [(10_000_000, 2, 0), (0, 1, 0), (0, 61, 0), (0, 2, -1)] {
-        let t = deploy(r, n, m, 0);
-        assert_eq!(t.trace.result, Err(xdr::ScError::Contract(1300)));
-        log.push(t);
+        log.push(deploy(r, n, m, 0));
     }
     for (r, n, m, s) in [(0, 2, 0, 0), (9_999_999, 60, i128::MAX, 1)] {
-        let t = deploy(r, n, m, s);
-        let child = Address::try_from_val(&e, t.trace.result.as_ref().unwrap()).unwrap();
-        log.push(t);
-        let found = Step::invoke(&e, &id, "is_pool", (&child,).into_val(&e));
-        assert_eq!(found.trace.result, Ok(ScVal::Bool(true)));
-        log.push(found);
-        let duplicate = deploy(r, n, m, s);
-        assert!(duplicate.trace.result.is_err());
-        log.push(duplicate);
+        log.push(deploy(r, n, m, s));
+        let child =
+            Address::try_from_val(&e, log.last().unwrap().trace.result.as_ref().unwrap()).unwrap();
+        log.push(Step::invoke(&e, &id, "is_pool", (&child,).into_val(&e)));
+        log.push(deploy(r, n, m, s));
     }
-    log
 }
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
@@ -296,7 +302,7 @@ fn factory_parity() {
     // Keep the original constructor input (including the pool hash) on all sides.
     let pool = reference("pool", true);
     let mut builds = Builds::new("factory");
-    builds.replay("factory", |wasm| factory(wasm, &pool));
+    builds.replay("factory", |wasm, log| factory(wasm, &pool, log));
     builds.finish();
 }
 fn record_benchmark(case: &str, rust: &[Step], soro: &[Step]) {
@@ -458,7 +464,7 @@ impl Market {
         })
     }
 }
-fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
+fn pool(wasm: &[u8], test_caps: bool, log: &mut Vec<Step>) {
     let e = env();
     e.mock_all_auths_allowing_non_root_auth();
     e.host().enable_debug().unwrap();
@@ -472,10 +478,9 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
         .register_stellar_asset_contract_v2(admin.clone())
         .address();
     StellarAssetClient::new(&e, &asset).mint(&admin, &2_000_000_000);
-    let mut log = vec![];
     let id = Step::register(
         &e,
-        &mut log,
+        log,
         wasm,
         (
             &admin,
@@ -488,27 +493,19 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
             &blnd,
         ),
     );
-    let mut call = |name, args, err: Option<u32>| {
-        let t = Step::invoke(&e, &id, name, args);
-        assert_eq!(
-            t.trace.result.as_ref().err(),
-            err.map(xdr::ScError::Contract).as_ref(),
-            "{name}"
-        );
-        log.push(t);
-    };
+    let mut call = |name, args| log.push(Step::invoke(&e, &id, name, args));
     let empty = || soroban_sdk::vec![&e];
-    call("get_config", empty(), None);
-    call("get_admin", empty(), None);
-    call("accept_admin", empty(), Some(1200));
-    call("propose_admin", (&next,).into_val(&e), None);
-    call("accept_admin", empty(), None);
-    call("get_admin", empty(), None);
-    call("update_pool", (0u32, 1u32, 0i128).into_val(&e), Some(1201));
-    call("update_pool", (100u32, 60u32, 1i128).into_val(&e), None);
-    call("get_config", empty(), None);
-    call("get_positions", (&admin,).into_val(&e), None);
-    call("get_reserve_list", empty(), None);
+    call("get_config", empty());
+    call("get_admin", empty());
+    call("accept_admin", empty());
+    call("propose_admin", (&next,).into_val(&e));
+    call("accept_admin", empty());
+    call("get_admin", empty());
+    call("update_pool", (0u32, 1u32, 0i128).into_val(&e));
+    call("update_pool", (100u32, 60u32, 1i128).into_val(&e));
+    call("get_config", empty());
+    call("get_positions", (&admin,).into_val(&e));
+    call("get_reserve_list", empty());
     let mut m = ReserveConfig {
         index: 9,
         decimals: 19,
@@ -524,16 +521,16 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
         supply_cap: 1_000_000_000,
         enabled: true,
     };
-    call("queue_set_reserve", (&asset, &m).into_val(&e), Some(1202));
+    call("queue_set_reserve", (&asset, &m).into_val(&e));
     m.decimals = 7;
-    call("queue_set_reserve", (&asset, &m).into_val(&e), None);
-    call("queue_set_reserve", (&asset, &m).into_val(&e), Some(1200));
-    call("cancel_set_reserve", (&asset,).into_val(&e), None);
+    call("queue_set_reserve", (&asset, &m).into_val(&e));
+    call("queue_set_reserve", (&asset, &m).into_val(&e));
+    call("cancel_set_reserve", (&asset,).into_val(&e));
     for _ in 0..2 {
-        call("queue_set_reserve", (&asset, &m).into_val(&e), None);
-        call("set_reserve", (&asset,).into_val(&e), None);
-        call("get_reserve", (&asset,).into_val(&e), None);
-        call("get_reserve_list", empty(), None);
+        call("queue_set_reserve", (&asset, &m).into_val(&e));
+        call("set_reserve", (&asset,).into_val(&e));
+        call("get_reserve", (&asset,).into_val(&e));
+        call("get_reserve_list", empty());
     }
     let requests = |steps: &[(u32, i128)]| {
         let mut list = soroban_sdk::Vec::new(&e);
@@ -546,58 +543,48 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
         }
         (&admin, &admin, &admin, list).into_val(&e)
     };
-    call("submit", requests(&[(0, 1)]), Some(1206));
-    call("update_status", empty(), Some(1204));
-    call("set_status", (0u32,).into_val(&e), None);
-    call("update_status", empty(), None);
-    call("submit", requests(&[(0, -1)]), Some(8));
-    call("submit", requests(&[(0, 0)]), Some(1216));
-    call("submit", requests(&[(0, 1_000_000_001)]), Some(1220));
-    call(
-        "submit",
-        requests(&[(0, 500_000_000), (2, 300_000_000)]),
-        None,
-    );
-    call("submit", requests(&[(4, 790_000_000)]), Some(1207));
-    call("submit", requests(&[(4, 250_000_000)]), Some(1205));
-    call("submit", requests(&[(4, 100_000_000)]), None);
-    call("get_positions", (&admin,).into_val(&e), None);
+    call("submit", requests(&[(0, 1)]));
+    call("update_status", empty());
+    call("set_status", (0u32,).into_val(&e));
+    call("update_status", empty());
+    call("submit", requests(&[(0, -1)]));
+    call("submit", requests(&[(0, 0)]));
+    call("submit", requests(&[(0, 1_000_000_001)]));
+    call("submit", requests(&[(0, 500_000_000), (2, 300_000_000)]));
+    call("submit", requests(&[(4, 790_000_000)]));
+    call("submit", requests(&[(4, 250_000_000)]));
+    call("submit", requests(&[(4, 100_000_000)]));
+    call("get_positions", (&admin,).into_val(&e));
     if test_caps {
         // Both rates are still 1:1. A second burn against the emptied position
         // must roll back the first. Then burn just below, exactly and just above.
-        for (burn, mint, balance, error) in [(1, 0, 500_000_000, 1217), (5, 4, 100_000_000, 1219)] {
-            call(
-                "submit",
-                requests(&[(burn, balance + 1), (burn, 1)]),
-                Some(error),
-            );
-            call("submit", requests(&[(burn, balance - 1)]), None);
-            call("submit", requests(&[(burn, 1)]), None);
-            call("submit", requests(&[(mint, balance)]), None);
-            call("submit", requests(&[(burn, balance + 1)]), None);
+        for (burn, mint, balance) in [(1, 0, 500_000_000), (5, 4, 100_000_000)] {
+            call("submit", requests(&[(burn, balance + 1), (burn, 1)]));
+            call("submit", requests(&[(burn, balance - 1)]));
+            call("submit", requests(&[(burn, 1)]));
+            call("submit", requests(&[(mint, balance)]));
+            call("submit", requests(&[(burn, balance + 1)]));
         }
-        return log;
+        return;
     }
-    call("submit", requests(&[(3, 300_000_000)]), Some(1205));
+    call("submit", requests(&[(3, 300_000_000)]));
     e.ledger().set_timestamp(86400);
-    call("get_reserve", (&asset,).into_val(&e), None);
-    call("submit", requests(&[(5, 110_000_000)]), None);
+    call("get_reserve", (&asset,).into_val(&e));
+    call("submit", requests(&[(5, 110_000_000)]));
     call(
         "submit",
         requests(&[(1, 1_000_000_000), (3, 1_000_000_000)]),
-        None,
     );
-    call("get_positions", (&admin,).into_val(&e), None);
+    call("get_positions", (&admin,).into_val(&e));
     soroban_sdk::token::TokenClient::new(&e, &asset).approve(&admin, &id, &10_000_000, &100);
     call(
         "submit_with_allowance",
         requests(&[(0, 10_000_000), (1, 1_000_000)]),
-        None,
     );
-    call("gulp", (&asset,).into_val(&e), None);
-    call("bad_debt", (&admin,).into_val(&e), Some(1200));
-    call("del_auction", (0u32, &admin).into_val(&e), Some(1200));
-    call("submit", requests(&[(9, 0)]), Some(1200));
+    call("gulp", (&asset,).into_val(&e));
+    call("bad_debt", (&admin,).into_val(&e));
+    call("del_auction", (0u32, &admin).into_val(&e));
+    call("submit", requests(&[(9, 0)]));
     let loan = FlashLoan {
         contract: oracle.clone(),
         asset: asset.clone(),
@@ -611,7 +598,7 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
             amount: 500_001
         }
     ];
-    call("flash_loan", (&admin, loan, repay).into_val(&e), None);
+    call("flash_loan", (&admin, loan, repay).into_val(&e));
     let config = |share: u64| {
         (soroban_sdk::vec![
             &e,
@@ -624,44 +611,42 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
             .into_val(&e)
     };
     let claim = |i: u32| (&admin, soroban_sdk::vec![&e, i], &admin).into_val(&e);
-    call("get_reserve_emissions", (1u32,).into_val(&e), None);
-    call("get_user_emissions", (&admin, 1u32).into_val(&e), None);
-    call("claim", claim(2), Some(1200));
-    call("claim", claim(1), None);
-    call("set_emissions_config", config(0), Some(1200));
-    call("set_emissions_config", config(u64::MAX), None);
-    call("gulp_emissions", empty(), None);
-    call("get_reserve_emissions", (1u32,).into_val(&e), None);
+    call("get_reserve_emissions", (1u32,).into_val(&e));
+    call("get_user_emissions", (&admin, 1u32).into_val(&e));
+    call("claim", claim(2));
+    call("claim", claim(1));
+    call("set_emissions_config", config(0));
+    call("set_emissions_config", config(u64::MAX));
+    call("gulp_emissions", empty());
+    call("get_reserve_emissions", (1u32,).into_val(&e));
     e.ledger().set_timestamp(86_500);
-    call("submit", requests(&[(0, 10_000_000)]), None);
-    call("get_user_emissions", (&admin, 1u32).into_val(&e), None);
-    call("gulp_emissions", empty(), None);
+    call("submit", requests(&[(0, 10_000_000)]));
+    call("get_user_emissions", (&admin, 1u32).into_val(&e));
+    call("gulp_emissions", empty());
     StellarAssetClient::new(&e, &blnd).mint(&bstop, &2_000_000_000_000);
     soroban_sdk::token::TokenClient::new(&e, &blnd).approve(&bstop, &id, &2_000_000_000_000, &100);
     e.ledger().set_timestamp(800_000);
-    call("claim", claim(1), None);
-    call("claim", claim(1), None);
-    call("get_user_emissions", (&admin, 1u32).into_val(&e), None);
+    call("claim", claim(1));
+    call("claim", claim(1));
+    call("get_user_emissions", (&admin, 1u32).into_val(&e));
     let lot = soroban_sdk::vec![&e, asset.clone()];
     let bid = soroban_sdk::vec![&e, bstop.clone()];
     let interest = || (2u32, &bstop, &bid, &lot, 100u32).into_val(&e);
     call(
         "new_auction",
         (0u32, &admin, &lot, &lot, 50u32).into_val(&e),
-        Some(1211),
     );
     call(
         "new_auction",
         (1u32, &bstop, &lot, &bid, 100u32).into_val(&e),
-        Some(1221),
     );
     StellarAssetClient::new(&e, &asset).mint(&id, &3_000_000_000);
-    call("gulp", (&asset,).into_val(&e), None);
-    call("new_auction", interest(), None);
-    call("new_auction", interest(), Some(1212));
+    call("gulp", (&asset,).into_val(&e));
+    call("new_auction", interest());
+    call("new_auction", interest());
     let key = || (2u32, &bstop).into_val(&e);
-    call("get_auction", key(), None);
-    call("del_auction", key(), Some(1200));
+    call("get_auction", key());
+    call("del_auction", key());
     let block = e.ledger().sequence() + 1;
     let fill = |amount: i128| {
         (
@@ -680,30 +665,25 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
             .into_val(&e)
     };
     e.ledger().set_sequence_number(block + 100);
-    call("submit", fill(101), Some(1200));
-    call("submit", fill(50), None);
-    call("get_auction", key(), None);
+    call("submit", fill(101));
+    call("submit", fill(50));
+    call("get_auction", key());
     e.ledger().set_sequence_number(block + 300);
-    call("submit", fill(100), None);
-    call("get_reserve", (&asset,).into_val(&e), None);
+    call("submit", fill(100));
+    call("get_reserve", (&asset,).into_val(&e));
     // Lower the collateral factor after the timelock. A late fill takes
     // the collateral for zero bid, leaving the debt with the backstop.
-    call(
-        "submit",
-        requests(&[(2, 100_000_000), (4, 60_000_000)]),
-        None,
-    );
+    call("submit", requests(&[(2, 100_000_000), (4, 60_000_000)]));
     m.c_factor = 1_000_000;
-    call("queue_set_reserve", (&asset, &m).into_val(&e), None);
-    call("set_reserve", (&asset,).into_val(&e), Some(1203));
+    call("queue_set_reserve", (&asset, &m).into_val(&e));
+    call("set_reserve", (&asset,).into_val(&e));
     e.ledger().set_timestamp(1_404_800);
-    call("set_reserve", (&asset,).into_val(&e), None);
+    call("set_reserve", (&asset,).into_val(&e));
     call(
         "new_auction",
         (0u32, &admin, &lot, &lot, 100u32).into_val(&e),
-        None,
     );
-    call("submit", requests(&[]), Some(1212));
+    call("submit", requests(&[]));
     let take = |kind: u32, user: &Address| {
         (
             &next,
@@ -721,24 +701,23 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
             .into_val(&e)
     };
     e.ledger().set_sequence_number(block + 701);
-    call("submit", take(6, &admin), None);
-    call("get_positions", (&bstop,).into_val(&e), None);
+    call("submit", take(6, &admin));
+    call("get_positions", (&bstop,).into_val(&e));
     call(
         "new_auction",
         (1u32, &bstop, &lot, &bid, 100u32).into_val(&e),
-        None,
     );
     e.ledger().set_sequence_number(block + 1102);
-    call("submit", take(7, &bstop), None);
+    call("submit", take(7, &bstop));
     // Revisit a pending reserve after touching a second one. A failed final
     // request must not persist either balance or acquire reserve writes.
     let other = e
         .register_stellar_asset_contract_v2(admin.clone())
         .address();
     StellarAssetClient::new(&e, &other).mint(&admin, &100_000_000);
-    call("queue_set_reserve", (&other, &m).into_val(&e), None);
+    call("queue_set_reserve", (&other, &m).into_val(&e));
     e.ledger().set_timestamp(2_009_600);
-    call("set_reserve", (&other,).into_val(&e), None);
+    call("set_reserve", (&other,).into_val(&e));
     let batch = |last| {
         let mut list = soroban_sdk::Vec::new(&e);
         for (address, amount) in [(&other, 10_000_000), (&asset, 1_000_000), (&other, last)] {
@@ -750,16 +729,16 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
         }
         (&admin, &admin, &admin, list).into_val(&e)
     };
-    call("submit", batch(1_000_000_000), Some(1220));
-    call("submit", batch(20_000_000), None);
-    call("get_reserve", (&asset,).into_val(&e), None);
-    call("get_reserve", (&other,).into_val(&e), None);
-    call("get_positions", (&admin,).into_val(&e), None);
+    call("submit", batch(1_000_000_000));
+    call("submit", batch(20_000_000));
+    call("get_reserve", (&asset,).into_val(&e));
+    call("get_reserve", (&other,).into_val(&e));
+    call("get_positions", (&admin,).into_val(&e));
     // Fill between two supplies. The over-cap final request must roll
     // back the auction, token transfer and pending reserve updates.
     StellarAssetClient::new(&e, &asset).mint(&id, &3_000_000_000);
-    call("gulp", (&asset,).into_val(&e), None);
-    call("new_auction", interest(), None);
+    call("gulp", (&asset,).into_val(&e));
+    call("new_auction", interest());
     e.ledger().set_sequence_number(block + 1303);
     let mixed = |buyer: &Address, kind, seller: &Address, last| {
         let mut list = soroban_sdk::Vec::new(&e);
@@ -776,54 +755,43 @@ fn pool(wasm: &[u8], test_caps: bool) -> Vec<Step> {
         }
         (buyer, buyer, buyer, list).into_val(&e)
     };
-    call(
-        "submit",
-        mixed(&admin, 8, &bstop, 1_000_000_000),
-        Some(1220),
-    );
-    call("get_auction", key(), None);
-    call("submit", mixed(&admin, 8, &bstop, 1_000_000), None);
-    call("get_reserve", (&asset,).into_val(&e), None);
+    call("submit", mixed(&admin, 8, &bstop, 1_000_000_000));
+    call("get_auction", key());
+    call("submit", mixed(&admin, 8, &bstop, 1_000_000));
+    call("get_reserve", (&asset,).into_val(&e));
     // Repeat with liquidation and a transfer of residual debt.
     m.c_factor = 8_000_000;
-    call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+    call("queue_set_reserve", (&asset, &m).into_val(&e));
     e.ledger().set_timestamp(2_614_400);
-    call("set_reserve", (&asset,).into_val(&e), None);
-    call(
-        "submit",
-        requests(&[(2, 200_000_000), (4, 120_000_000)]),
-        None,
-    );
+    call("set_reserve", (&asset,).into_val(&e));
+    call("submit", requests(&[(2, 200_000_000), (4, 120_000_000)]));
     m.c_factor = 1_000_000;
-    call("queue_set_reserve", (&asset, &m).into_val(&e), None);
+    call("queue_set_reserve", (&asset, &m).into_val(&e));
     e.ledger().set_timestamp(3_219_200);
-    call("set_reserve", (&asset,).into_val(&e), None);
+    call("set_reserve", (&asset,).into_val(&e));
     call(
         "new_auction",
         (0u32, &admin, &lot, &lot, 100u32).into_val(&e),
-        None,
     );
     StellarAssetClient::new(&e, &asset).mint(&next, &10_000_000);
     e.ledger().set_sequence_number(block + 1704);
-    call("submit", mixed(&next, 6, &admin, 1_000_000_000), Some(1220));
-    call("get_auction", (0u32, &admin).into_val(&e), None);
-    call("submit", mixed(&next, 6, &admin, 1_000_000), None);
-    call("get_reserve", (&asset,).into_val(&e), None);
-    call("get_positions", (&bstop,).into_val(&e), None);
-    log
+    call("submit", mixed(&next, 6, &admin, 1_000_000_000));
+    call("get_auction", (0u32, &admin).into_val(&e));
+    call("submit", mixed(&next, 6, &admin, 1_000_000));
+    call("get_reserve", (&asset,).into_val(&e));
+    call("get_positions", (&bstop,).into_val(&e));
 }
 
-fn rewards(wasm: &[u8]) -> Vec<Step> {
+fn rewards(wasm: &[u8], log: &mut Vec<Step>) {
     let e = env();
     e.mock_all_auths();
     e.host().enable_debug().unwrap();
     let [user, pool, usdc] = std::array::from_fn(|_| Address::generate(&e));
     let token = e.register(Market, ());
     let blnd = e.register_stellar_asset_contract_v2(user.clone()).address();
-    let mut log = vec![];
     let id = Step::register(
         &e,
-        &mut log,
+        log,
         wasm,
         (
             &token,
@@ -834,54 +802,43 @@ fn rewards(wasm: &[u8]) -> Vec<Step> {
             soroban_sdk::Vec::<(Address, i128)>::new(&e),
         ),
     );
-    let mut call = |name, args, err: Option<u32>| {
-        let t = Step::invoke(&e, &id, name, args);
-        assert_eq!(
-            t.trace.result.as_ref().err(),
-            err.map(xdr::ScError::Contract).as_ref(),
-            "{name}"
-        );
-        log.push(t);
-    };
+    let mut call = |name, args| log.push(Step::invoke(&e, &id, name, args));
     let empty = || soroban_sdk::vec![&e];
     let add = || (&pool, None::<Address>).into_val(&e);
     let claim = || (&user, soroban_sdk::vec![&e, pool.clone()], 1i128).into_val(&e);
     e.ledger().set_timestamp(90_000);
-    call("add_reward", add(), Some(1002));
-    call("claim", claim(), Some(1000));
+    call("add_reward", add());
+    call("claim", claim());
     call(
         "deposit",
         (&user, &pool, 2_000_000_000_000i128).into_val(&e),
-        None,
     );
-    call("pool_data", (&pool,).into_val(&e), None);
-    call("add_reward", add(), None);
-    call("add_reward", add(), Some(1000));
-    call("remove_reward", (&pool,).into_val(&e), Some(1000));
-    call("reward_zone", empty(), None);
-    call("distribute", empty(), None);
-    call("distribute", empty(), Some(1000));
+    call("pool_data", (&pool,).into_val(&e));
+    call("add_reward", add());
+    call("add_reward", add());
+    call("remove_reward", (&pool,).into_val(&e));
+    call("reward_zone", empty());
+    call("distribute", empty());
+    call("distribute", empty());
     e.ledger().set_timestamp(190_000);
-    call("distribute", empty(), None);
-    call("drop", empty(), None);
-    call("gulp_emissions", (&pool,).into_val(&e), None);
-    call("gulp_emissions", (&pool,).into_val(&e), Some(1000));
+    call("distribute", empty());
+    call("drop", empty());
+    call("gulp_emissions", (&pool,).into_val(&e));
+    call("gulp_emissions", (&pool,).into_val(&e));
     e.ledger().set_timestamp(200_000);
-    call("distribute", empty(), None);
+    call("distribute", empty());
     call(
         "queue_withdrawal",
         (&user, &pool, 500_000_000_000i128).into_val(&e),
-        None,
     );
     e.ledger().set_timestamp(300_000);
-    call("distribute", empty(), None);
-    call("gulp_emissions", (&pool,).into_val(&e), None);
-    call("claim", claim(), None);
-    call("claim", claim(), None);
-    call("user_balance", (&pool, &user).into_val(&e), None);
-    log
+    call("distribute", empty());
+    call("gulp_emissions", (&pool,).into_val(&e));
+    call("claim", claim());
+    call("claim", claim());
+    call("user_balance", (&pool, &user).into_val(&e));
 }
-fn backstop(wasm: &[u8]) -> Vec<Step> {
+fn backstop(wasm: &[u8], log: &mut Vec<Step>) {
     let e = env();
     e.mock_all_auths();
     e.host().enable_debug().unwrap();
@@ -914,7 +871,7 @@ fn backstop(wasm: &[u8]) -> Vec<Step> {
             (&token, &emitter, &blnd, &usdc, &factory, list)
         )
     );
-    let mut log = vec![Step::deployed(&e, wasm, &id, before)];
+    log.push(Step::deployed(&e, wasm, &id, before));
     let child: Address = e.invoke_contract(
         &factory,
         &Symbol::new(&e, "deploy"),
@@ -929,45 +886,36 @@ fn backstop(wasm: &[u8]) -> Vec<Step> {
         )
             .into_val(&e),
     );
-    let mut call = |name, args, err: Option<u32>| {
-        let t = Step::invoke(&e, &id, name, args);
-        assert_eq!(
-            t.trace.result.as_ref().err(),
-            err.map(xdr::ScError::Contract).as_ref(),
-            "{name}"
-        );
-        log.push(t);
-    };
-    call("backstop_token", soroban_sdk::vec![&e], None);
-    call("reward_zone", soroban_sdk::vec![&e], None);
-    call("user_balance", (&child, &user).into_val(&e), None);
-    call("deposit", (&user, &admin, 100i128).into_val(&e), Some(1004));
+    let mut call = |name, args| log.push(Step::invoke(&e, &id, name, args));
+    call("backstop_token", soroban_sdk::vec![&e]);
+    call("reward_zone", soroban_sdk::vec![&e]);
+    call("user_balance", (&child, &user).into_val(&e));
+    call("deposit", (&user, &admin, 100i128).into_val(&e));
     let args = |n: i128| (&user, &child, n).into_val(&e);
-    call("deposit", args(-1), Some(8));
-    call("deposit", args(1000), None);
-    call("deposit", args(500), None);
-    call("queue_withdrawal", args(1501), Some(10));
-    call("queue_withdrawal", args(900), None);
-    call("queue_withdrawal", args(100), None);
-    call("dequeue_withdrawal", args(150), None);
-    call("user_balance", (&child, &user).into_val(&e), None);
-    call("withdraw", args(1), Some(1001));
+    call("deposit", args(-1));
+    call("deposit", args(1000));
+    call("deposit", args(500));
+    call("queue_withdrawal", args(1501));
+    call("queue_withdrawal", args(900));
+    call("queue_withdrawal", args(100));
+    call("dequeue_withdrawal", args(150));
+    call("user_balance", (&child, &user).into_val(&e));
+    call("withdraw", args(1));
     e.ledger().set_timestamp(1_468_800);
-    call("withdraw", args(350), None);
-    call("withdraw", args(500), None);
-    call("user_balance", (&child, &user).into_val(&e), None);
+    call("withdraw", args(350));
+    call("withdraw", args(500));
+    call("user_balance", (&child, &user).into_val(&e));
     soroban_sdk::token::TokenClient::new(&e, &token).approve(&user, &id, &100, &100);
-    call("donate", args(100), None);
-    call("draw", (&child, 751i128, &user).into_val(&e), Some(1003));
-    call("draw", (&child, 100i128, &user).into_val(&e), None);
-    log
+    call("donate", args(100));
+    call("draw", (&child, 751i128, &user).into_val(&e));
+    call("draw", (&child, 100i128, &user).into_val(&e));
 }
 #[test]
 #[ignore = "requires python3 conformance/blend.py"]
 fn pool_setup() {
     let mut builds = Builds::new("pool");
-    builds.replay("pool", |wasm| pool(wasm, false));
-    builds.replay("pool_caps", |wasm| pool(wasm, true));
+    builds.replay("pool", |wasm, log| pool(wasm, false, log));
+    builds.replay("pool_caps", |wasm, log| pool(wasm, true, log));
     builds.finish();
 }
 #[test]

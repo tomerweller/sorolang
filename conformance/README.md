@@ -800,8 +800,10 @@ SORO_INTEGRATION_EVIDENCE="$dir/integration.jsonl" \
 python3 conformance/integration.py "$dir/integration.jsonl"
 ```
 
-The [reader](integration.py) checks each test's sequence independently
-because libtest can interleave tests. It verifies the physical instance
+Each scenario records its completed calls even if a later deployment or
+invocation stops one host. An unavailable observation is `null` and the
+comparison fails. The [reader](integration.py) checks each test's sequence
+independently because libtest can interleave tests. It verifies the physical instance
 hashes, module protocols, revisions, host and mainnet limits, then compares
 each of the 16 counters with the [SDK 30 performance reference](PARITY.md#decision-of-27-december-2026-sdk-30-performance-references).
 The original releases supply an additional ceiling on calls they dispatch.

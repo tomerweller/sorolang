@@ -13,67 +13,42 @@ struct TradeChildren<'a> {
     count: usize,
 }
 
-fn setup(
-    e: &Env,
-    log: &mut Vec<Step>,
-    id: &Address,
-    name: &'static str,
-    args: soroban_sdk::Vec<Val>,
-) {
-    let step = Step::invoke(e, id, name, args);
-    assert_eq!(step.trace.result, Ok(ScVal::Void), "{name}");
-    log.push(step);
-}
-
-fn soroswap(code: &Modules) -> (Vec<Step>, xdr::Hash, usize) {
+fn soroswap(code: &Modules, log: &mut Vec<Step>) -> (xdr::Hash, usize) {
     let e = env();
     e.mock_all_auths();
     let admin = Address::generate(&e);
     let user = Address::generate(&e);
-    let mut log = vec![];
     let [a, b, c] = ["AAA", "BBB", "CCC"].map(|symbol| {
-        let id = Step::register(&e, &mut log, &code["token"], ());
+        let id = Step::register(&e, log, &code["token"], ());
         let name = soroban_sdk::String::from_str(&e, symbol);
-        setup(
+        log.push(Step::invoke(
             &e,
-            &mut log,
             &id,
             "initialize",
             (&admin, 7u32, &name, &name).into_val(&e),
-        );
-        setup(
+        ));
+        log.push(Step::invoke(
             &e,
-            &mut log,
             &id,
             "mint",
             (&user, 100_000_000i128).into_val(&e),
-        );
+        ));
         id
     });
-    let factory = Step::register(&e, &mut log, &code["factory"], ());
+    let factory = Step::register(&e, log, &code["factory"], ());
     let pair = e.deployer().upload_contract_wasm(code["pair"].as_slice());
     let expected = xdr::Hash(pair.to_array());
     let uploaded = log.len();
-    setup(
+    log.push(Step::invoke(
         &e,
-        &mut log,
         &factory,
         "initialize",
         (&admin, pair).into_val(&e),
-    );
-    let router = Step::register(&e, &mut log, &code["router"], ());
+    ));
+    let router = Step::register(&e, log, &code["router"], ());
     let trade = log.len();
-    let mut run = |id, name, args, success| {
-        let step = Step::invoke(&e, id, name, args);
-        assert_eq!(
-            step.trace.result.is_ok(),
-            success,
-            "{name}: {:?}",
-            step.trace.result
-        );
-        log.push(step);
-    };
-    run(&router, "initialize", (&factory,).into_val(&e), true);
+    let mut run = |id, name, args| log.push(Step::invoke(&e, id, name, args));
+    run(&router, "initialize", (&factory,).into_val(&e));
     for (x, y) in [(&a, &b), (&c, &b)] {
         run(
             &router,
@@ -89,31 +64,24 @@ fn soroswap(code: &Modules) -> (Vec<Step>, xdr::Hash, usize) {
                 100u64,
             )
                 .into_val(&e),
-            true,
         );
     }
-    run(&factory, "set_fees_enabled", (true,).into_val(&e), true);
+    run(&factory, "set_fees_enabled", (true,).into_val(&e));
     for tokens in [[&a, &b, &c], [&c, &b, &a]] {
         let path = soroban_sdk::Vec::from_array(&e, tokens.map(Clone::clone));
-        for (method, amount, limit, success) in [
-            (
-                "swap_exact_tokens_for_tokens",
-                10_000i128,
-                100_000i128,
-                false,
-            ),
-            ("swap_exact_tokens_for_tokens", 10_000, 1, true),
-            ("swap_tokens_for_exact_tokens", 5_000, 1, false),
-            ("swap_tokens_for_exact_tokens", 5_000, 20_000, true),
+        for (method, amount, limit) in [
+            ("swap_exact_tokens_for_tokens", 10_000i128, 100_000i128),
+            ("swap_exact_tokens_for_tokens", 10_000, 1),
+            ("swap_tokens_for_exact_tokens", 5_000, 1),
+            ("swap_tokens_for_exact_tokens", 5_000, 20_000),
         ] {
             run(
                 &router,
                 method,
                 (amount, limit, &path, &user, 100u64).into_val(&e),
-                success,
             );
             for token in [&a, &b, &c] {
-                run(token, "balance", (&user,).into_val(&e), true);
+                run(token, "balance", (&user,).into_val(&e));
             }
         }
     }
@@ -122,16 +90,15 @@ fn soroswap(code: &Modules) -> (Vec<Step>, xdr::Hash, usize) {
             &router,
             "remove_liquidity",
             (x, y, 100_000i128, 0i128, 0i128, &user, 100u64).into_val(&e),
-            true,
         );
-        run(&router, "get_reserves", (&factory, x, y).into_val(&e), true);
+        run(&router, "get_reserves", (&factory, x, y).into_val(&e));
     }
     // Resolve the factory's two children after recording the trade, so these
     // reads cannot affect any measured invocation or its expiry.
     let pairs = [(&a, &b), (&b, &c)].map(|(x, y)| {
-        let step = Step::invoke(&e, &factory, "get_pair", (x, y).into_val(&e));
-        let id = Address::try_from_val(&e, step.trace.result.as_ref().unwrap()).unwrap();
-        log.push(step);
+        log.push(Step::invoke(&e, &factory, "get_pair", (x, y).into_val(&e)));
+        let id =
+            Address::try_from_val(&e, log.last().unwrap().trace.result.as_ref().unwrap()).unwrap();
         xdr::ScAddress::from(&id)
     });
     assert_ne!(pairs[0], pairs[1]);
@@ -144,7 +111,7 @@ fn soroswap(code: &Modules) -> (Vec<Step>, xdr::Hash, usize) {
             );
         }
     }
-    (log, expected, pairs.len())
+    (expected, pairs.len())
 }
 
 // Check physical hashes and both expiry records before normalize_trade
@@ -198,8 +165,8 @@ fn soroswap_round_trip() {
         compare_trades(
             "soroswap",
             profile,
-            |role, code| {
-                let (log, pair, count) = soroswap(code);
+            |role, code, log| {
+                let (pair, count) = soroswap(code, log);
                 if role == "soro" || role == profile {
                     children.push(TradeChildren {
                         version: 1,
@@ -209,7 +176,6 @@ fn soroswap_round_trip() {
                         count,
                     });
                 }
-                log
             },
             &mut failures,
         );
@@ -346,11 +312,11 @@ fn trade_comparison_preserves_dependency_expiry_and_unrelated_bytes() {
 fn compare_trades(
     suite: &str,
     profile: &str,
-    mut run: impl FnMut(&str, &Modules) -> Vec<Step>,
+    mut run: impl FnMut(&str, &Modules, &mut Vec<Step>),
     failures: &mut Vec<String>,
 ) {
     let mut canonical = BTreeMap::new();
-    let logs = integration::roles(profile).map(|role| {
+    integration::replay(suite, profile, failures, |role, log| {
         let mut modules = Modules::new();
         let mut hashes = CodeHashes::new();
         for row in include_str!("../../conformance/amm-tests.txt").lines() {
@@ -373,8 +339,8 @@ fn compare_trades(
             );
             assert!(modules.insert(name, wasm).is_none());
         }
-        let mut log = run(role, &modules);
-        for step in &mut log {
+        run(role, &modules, log);
+        for step in log {
             normalize_setup(step, &hashes);
             normalize_trade(&mut step.before, &hashes);
             normalize_trade(&mut step.trace.ledger, &hashes);
@@ -384,12 +350,10 @@ fn compare_trades(
                 .events
                 .retain(|(event, _)| event.type_ != xdr::ContractEventType::Diagnostic);
         }
-        log
     });
-    integration::compare(suite, profile, logs, failures);
 }
 
-fn aquarius(code: &Modules) -> Vec<Step> {
+fn aquarius(code: &Modules, log: &mut Vec<Step>) {
     let e = env();
     // Recording the two-pool strict-receive authorization tree can exhaust
     // the SDK's shadow budget. Keep the stock transaction limits in force.
@@ -408,64 +372,56 @@ fn aquarius(code: &Modules) -> Vec<Step> {
     });
     assets.sort();
     let [a, b, c] = assets;
-    let mut log = vec![];
-    let plane = Step::register(&e, &mut log, &code["plane"], ());
-    let calculator = Step::register(&e, &mut log, &code["calculator"], ());
-    setup(
+    let plane = Step::register(&e, log, &code["plane"], ());
+    let calculator = Step::register(&e, log, &code["calculator"], ());
+    log.push(Step::invoke(
         &e,
-        &mut log,
         &calculator,
         "init_admin",
         (&admin,).into_val(&e),
-    );
-    setup(
+    ));
+    log.push(Step::invoke(
         &e,
-        &mut log,
         &calculator,
         "set_pools_plane",
         (&admin, &plane).into_val(&e),
-    );
-    let feed = Step::register(&e, &mut log, &code["locker_feed"], (&admin, &admin, &admin));
-    let router = Step::register(&e, &mut log, &code["router"], ());
-    let mut setup = |name, args| setup(&e, &mut log, &router, name, args);
-    setup("init_admin", (&admin,).into_val(&e));
+    ));
+    let feed = Step::register(&e, log, &code["locker_feed"], (&admin, &admin, &admin));
+    let router = Step::register(&e, log, &code["router"], ());
+    let mut run = |name, args| {
+        let step = Step::invoke(&e, &router, name, args);
+        let value = step.trace.result.clone().ok();
+        log.push(step);
+        value
+    };
+    run("init_admin", (&admin,).into_val(&e));
     for (method, case) in [
         ("set_pool_hash", "pool"),
         ("set_stableswap_pool_hash", "stableswap"),
         ("set_token_hash", "token"),
     ] {
         let hash = e.deployer().upload_contract_wasm(code[case].as_slice());
-        setup(method, (&admin, hash).into_val(&e));
+        run(method, (&admin, hash).into_val(&e));
     }
-    setup("set_pools_plane", (&admin, &plane).into_val(&e));
-    setup(
+    run("set_pools_plane", (&admin, &plane).into_val(&e));
+    run(
         "set_liquidity_calculator",
         (&admin, &calculator).into_val(&e),
     );
     StellarAssetClient::new(&e, &a).mint(&router, &100_000);
-    setup("set_reward_token", (&admin, &a).into_val(&e));
-    setup("set_reward_boost_config", (&admin, &b, &feed).into_val(&e));
-    setup(
+    run("set_reward_token", (&admin, &a).into_val(&e));
+    run("set_reward_boost_config", (&admin, &b, &feed).into_val(&e));
+    run(
         "configure_init_pool_payment",
         (&admin, &a, 10u128, 20u128, &admin).into_val(&e),
     );
-    let mut run = |name, args| {
-        let step = Step::invoke(&e, &router, name, args);
-        let value = step
-            .trace
-            .result
-            .clone()
-            .unwrap_or_else(|err| panic!("{name}: {err:?}"));
-        log.push(step);
-        value
-    };
     let mut chain = soroban_sdk::Vec::new(&e);
     for (method, x, y) in [
         ("init_standard_pool", &a, &b),
         ("init_stableswap_pool", &b, &c),
     ] {
         let tokens = soroban_sdk::vec![&e, x.clone(), y.clone()];
-        let result = run(method, (&user, &tokens, 30u32).into_val(&e));
+        let result = run(method, (&user, &tokens, 30u32).into_val(&e)).expect("pool address");
         let (index, _): (BytesN<32>, Address) =
             TryFromVal::try_from_val(&e, &Val::try_from_val(&e, &result).unwrap()).unwrap();
         let amounts = soroban_sdk::vec![&e, 1_000_000u128, 1_000_000u128];
@@ -517,7 +473,6 @@ fn aquarius(code: &Modules) -> Vec<Step> {
         run("get_reserves", (&tokens, &index).into_val(&e));
         run("get_total_shares", (&tokens, &index).into_val(&e));
     }
-    log
 }
 
 #[test]
@@ -527,7 +482,7 @@ fn aquarius_round_trip() {
     compare_trades(
         "aquarius",
         "reference",
-        |_, code| aquarius(code),
+        |_, code, log| aquarius(code, log),
         &mut failures,
     );
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -610,7 +565,7 @@ pub(super) fn check_interfaces(path: &str, prefix: &str, count: usize) {
 
 // The audit fork repeats the same test_permissions.rs scenarios across
 // contracts. Exercise the actual entry points, including constructor variants.
-fn permissions(case: &str, wasm: &[u8]) -> Vec<Step> {
+fn permissions(case: &str, wasm: &[u8], log: &mut Vec<Step>) {
     let e = env();
     e.mock_all_auths();
     e.ledger().set_timestamp(1);
@@ -619,26 +574,16 @@ fn permissions(case: &str, wasm: &[u8]) -> Vec<Step> {
         .deployer()
         .upload_contract_wasm(example("token/token.soro").as_slice());
     let pool = matches!(case, "aquarius_pool" | "aquarius_stableswap");
-    let mut log = vec![];
     let id = match case {
-        "aquarius_locker_feed" => Step::register(&e, &mut log, wasm, (&admin, &other, &emergency)),
+        "aquarius_locker_feed" => Step::register(&e, log, wasm, (&admin, &other, &emergency)),
         "aquarius_provider_factory" => {
-            Step::register(&e, &mut log, wasm, (&admin, &emergency, &other, &hash))
+            Step::register(&e, log, wasm, (&admin, &emergency, &other, &hash))
         }
-        _ => Step::register(&e, &mut log, wasm, ()),
-    };
-    let mut invoke = |name, args, error: Option<u32>| {
-        let step = Step::invoke(&e, &id, name, args);
-        assert_eq!(
-            step.trace.result.as_ref().err(),
-            error.map(xdr::ScError::Contract).as_ref(),
-            "{case}.{name}"
-        );
-        log.push(step);
+        _ => Step::register(&e, log, wasm, ()),
     };
     macro_rules! call {
-        ($name:literal, $args:expr $(, $err:literal)?) => {
-            invoke($name, $args.into_val(&e), None$(.or(Some($err)))?)
+        ($name:literal, $args:expr) => {
+            log.push(Step::invoke(&e, &id, $name, $args.into_val(&e)))
         };
     }
     let owner = Symbol::new(&e, "Admin");
@@ -673,53 +618,52 @@ fn permissions(case: &str, wasm: &[u8]) -> Vec<Step> {
         }
     } else if !matches!(case, "aquarius_locker_feed" | "aquarius_provider_factory") {
         call!("init_admin", (&admin,));
-        call!("get_future_address", (&rescue,), 101);
+        call!("get_future_address", (&rescue,));
         call!("commit_transfer_ownership", (&admin, &rescue, &emergency));
         call!("apply_transfer_ownership", (&admin, &rescue));
     }
     for role in [&owner, &rescue] {
-        call!("apply_transfer_ownership", (&admin, role), 2907);
-        call!("commit_transfer_ownership", (&other, role, &next), 102);
+        call!("apply_transfer_ownership", (&admin, role));
+        call!("commit_transfer_ownership", (&other, role, &next));
         call!("commit_transfer_ownership", (&admin, role, &next));
         call!("get_future_address", (role,));
-        call!("commit_transfer_ownership", (&admin, role, &other), 2906);
-        call!("apply_transfer_ownership", (&admin, role), 2908);
+        call!("commit_transfer_ownership", (&admin, role, &other));
+        call!("apply_transfer_ownership", (&admin, role));
         call!("revert_transfer_ownership", (&admin, role));
-        call!("apply_transfer_ownership", (&admin, role), 2907);
+        call!("apply_transfer_ownership", (&admin, role));
         call!("get_future_address", (role,));
     }
     for user in [&other, &admin] {
-        call!("set_emergency_mode", (user, true), 102);
+        call!("set_emergency_mode", (user, true));
     }
     call!("set_emergency_mode", (&emergency, true));
     call!("get_emergency_mode", ());
     call!("set_emergency_mode", (&emergency, false));
     for user in [&other, &emergency] {
         if pool {
-            call!("commit_upgrade", (user, &hash, &hash), 102);
+            call!("commit_upgrade", (user, &hash, &hash));
         } else {
-            call!("commit_upgrade", (user, &hash), 102);
+            call!("commit_upgrade", (user, &hash));
         }
-        call!("apply_upgrade", (user,), 102);
+        call!("apply_upgrade", (user,));
     }
     if pool {
         call!("commit_upgrade", (&admin, &hash, &hash));
     } else {
         call!("commit_upgrade", (&admin, &hash));
     }
-    call!("apply_upgrade", (&admin,), 2908);
+    call!("apply_upgrade", (&admin,));
     call!("revert_upgrade", (&admin,));
     call!("commit_transfer_ownership", (&admin, &owner, &next));
     e.ledger().set_timestamp(2);
     call!("commit_transfer_ownership", (&admin, &rescue, &other));
     e.ledger().set_timestamp(259201);
     call!("apply_transfer_ownership", (&admin, &owner));
-    call!("apply_transfer_ownership", (&admin, &rescue), 102);
-    call!("apply_transfer_ownership", (&next, &rescue), 2908);
+    call!("apply_transfer_ownership", (&admin, &rescue));
+    call!("apply_transfer_ownership", (&next, &rescue));
     e.ledger().set_timestamp(259202);
     call!("apply_transfer_ownership", (&next, &rescue));
     call!("set_emergency_mode", (&other, true));
-    log
 }
 
 #[test]
@@ -739,15 +683,14 @@ fn aquarius_permissions() {
     assert_eq!(rows.len(), 8);
     let mut failures = vec![];
     for (case, file) in rows {
-        let logs = integration::roles("reference").map(|role| {
+        integration::replay(case, "reference", &mut failures, |role, log| {
             let wasm = if role == "soro" {
                 example(file)
             } else {
                 inventory_wasm(case, role)
             };
-            permissions(case, &wasm)
+            permissions(case, &wasm, log)
         });
-        integration::compare(case, "reference", logs, &mut failures);
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }

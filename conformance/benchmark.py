@@ -152,8 +152,8 @@ def blend_measurements(path):
         calls[name] = []
         for scenario, count in scenarios:
             sequence = []
-            # trace() samples the active implementation and meter before capture().
-            rust, local = ([journal.take(test, "trace", Trace) for _ in range(count - 1)]
+            # Step::invoke samples the active implementation and meter before capture().
+            local, rust = ([journal.take(test, "trace", Trace) for _ in range(count - 1)]
                            for _ in range(2))
             for i in range(count):
                 label = f"blend/{scenario} #{i}"

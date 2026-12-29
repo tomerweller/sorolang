@@ -17,6 +17,7 @@ LOCAL = [
     "critical", "translation::checked_u32_arithmetic",
     "amm::trade_comparison_preserves_dependency_expiry_and_unrelated_bytes",
     "blend::callable_types_require_transitive_definitions",
+    "integration::stopped_host_preserves_observations_and_runs_other_builds",
 ]
 BY_BUILD = {
     "stellar": [*OPERATIONS, "trace_examples", "signed_swaps", "token_model", "stateful"],

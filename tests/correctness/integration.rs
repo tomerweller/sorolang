@@ -2,7 +2,11 @@
 use super::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeMap, sync::LazyLock};
+use std::{
+    collections::BTreeMap,
+    panic::{AssertUnwindSafe, catch_unwind},
+    sync::LazyLock,
+};
 use xdr::{Limits, WriteXdr};
 
 #[derive(serde::Deserialize)]
@@ -15,7 +19,7 @@ static SCENARIOS: LazyLock<BTreeMap<String, Scenario>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../conformance/integration.json")).unwrap()
 });
 
-pub(super) fn roles(profile: &str) -> [&str; 3] {
+fn roles(profile: &str) -> [&str; 3] {
     let release = match profile {
         "reference" => "upstream",
         "first" => "upstream-first",
@@ -94,13 +98,56 @@ fn observation(role: &str, step: &Step) -> Value {
     })
 }
 
-pub(super) fn compare(case: &str, profile: &str, logs: [Vec<Step>; 3], failures: &mut Vec<String>) {
+// Each execution owns its host. A missing artifact, rejected deployment or
+// unusable child address stops that host alone. Retain the completed prefix.
+fn executions(
+    case: &str,
+    profile: &str,
+    failures: &mut Vec<String>,
+    mut run: impl FnMut(&str, &mut Vec<Step>),
+) -> [Vec<Step>; 3] {
+    roles(profile).map(|role| {
+        let mut log = vec![];
+        if catch_unwind(AssertUnwindSafe(|| run(role, &mut log))).is_err() {
+            failures.push(format!(
+                "{case} {profile}: {role} stopped after {} calls",
+                log.len()
+            ));
+        }
+        log
+    })
+}
+
+#[test]
+fn stopped_host_preserves_observations_and_runs_other_builds() {
+    let wasm = soro::compile(
+        "contract C { errors { Bad = 1 } init(ok: bool) { check ok else Bad } pub fn ping() {} }",
+    )
+    .unwrap();
+    let mut failures = vec![];
+    let logs = executions("sample", "first", &mut failures, |role, log| {
+        let e = env();
+        let id = Step::register(&e, log, &wasm, (true,));
+        Step::register(&e, log, &wasm, (role != "first",));
+        log.push(Step::invoke(&e, &id, "ping", soroban_sdk::vec![&e]));
+    });
+    assert_eq!(logs.each_ref().map(Vec::len), [3, 1, 3]);
+    assert_eq!(failures, ["sample first: first stopped after 1 calls"]);
+}
+
+pub(super) fn replay(
+    case: &str,
+    profile: &str,
+    failures: &mut Vec<String>,
+    run: impl FnMut(&str, &mut Vec<Step>),
+) -> [Vec<Step>; 3] {
+    let start = failures.len();
+    let logs = executions(case, profile, failures, run);
     let expected = &SCENARIOS[case];
     let suite = case.split(['/', '_']).next().unwrap();
     let pins: Value = serde_json::from_str(include_str!("../../conformance/pins.json")).unwrap();
     let limits = InvocationResourceLimits::mainnet();
     let roles = roles(profile);
-    let mut complete = true;
     for (role, log) in roles.into_iter().zip(&logs) {
         let key = if role == "soro" && !expected.histories.contains_key(role) {
             "reference"
@@ -112,65 +159,71 @@ pub(super) fn compare(case: &str, profile: &str, logs: [Vec<Step>; 3], failures:
                 "{case} {role}: unexpected invocation history ({} calls)",
                 log.len()
             ));
-            complete = false;
         }
     }
+    let complete = start == failures.len();
+    let release_protocol = if suite == "soroswap" { 20 } else { 22 };
     for (i, (module, method, ok, result)) in expected.calls.iter().enumerate() {
         let label = format!("{case} #{i} {method}");
-        let [Some(local), Some(sdk), Some(release)] = logs.each_ref().map(|log| log.get(i)) else {
+        let steps = logs.each_ref().map(|log| log.get(i));
+        if steps.iter().all(Option::is_none) {
             continue;
-        };
-        let steps = [local, sdk, release];
-        let start = failures.len();
-        let release_protocol = if suite == "soroswap" { 20 } else { 22 };
-        if [local.protocol, sdk.protocol, release.protocol] != [30, 30, release_protocol] {
-            failures.push(format!("{label}: unexpected WASM protocol"));
         }
-        for (role, step) in roles.into_iter().zip(steps) {
+        let start = failures.len();
+        let mut release_excess = vec![];
+        for ((role, step), protocol) in roles.into_iter().zip(steps).zip([30, 30, release_protocol])
+        {
+            let Some(step) = step else { continue };
+            if step.protocol != protocol || step.input.method != method {
+                failures.push(format!(
+                    "{label}: {role} unexpected WASM protocol or method"
+                ));
+            }
+            if step.trace.result.is_ok() != *ok || outcome(step) != *result {
+                failures.push(format!(
+                    "{label}: {role} unexpected result {:?}",
+                    step.trace.result
+                ));
+            }
+            if step.rollback != step.trace.result.is_err() {
+                failures.push(format!("{label}: {role} rollback mismatch"));
+            }
+            let Some(local) = steps[0] else { continue };
+            if role == "soro" {
+                continue;
+            }
             for (field, matches) in [
-                (
-                    "input",
-                    step.input == local.input && step.input.method == method,
-                ),
-                (
-                    "result",
-                    step.trace.result.is_ok() == *ok && outcome(step) == *result,
-                ),
+                ("input", step.input == local.input),
                 ("initial ledger", step.before == local.before),
                 ("final ledger", step.trace.ledger == local.trace.ledger),
                 ("auth", step.trace.auth == local.trace.auth),
                 ("events", step.trace.events == local.trace.events),
-                ("rollback", step.rollback == step.trace.result.is_err()),
             ] {
                 if !matches {
                     failures.push(format!("{label}: {role} {field} mismatch"));
                 }
             }
-        }
-        // SDK 30 supplies every performance ceiling (PARITY.md, 27 December).
-        // Also enforce the original release's costs for calls it dispatches.
-        let excess = |other: &Step| {
-            (0..local.costs.len())
-                .filter(|&j| local.costs[j] > other.costs[j])
-                .collect::<Vec<_>>()
-        };
-        let mut check = |role: &str, other: &Step, fields: &[usize]| {
-            for &j in fields {
-                failures.push(format!(
-                    "{label} cost[{j}]: {} > {} ({role})",
-                    local.costs[j], other.costs[j]
-                ));
+            // SDK 30 supplies every ceiling. Also enforce the original release's
+            // costs for calls it dispatches (PARITY.md, 27 December).
+            for (j, (a, b)) in local.costs.into_iter().zip(step.costs).enumerate() {
+                if a <= b {
+                    continue;
+                }
+                let message = format!("{label} cost[{j}]: {a} > {b} ({role})");
+                if role == roles[2] {
+                    release_excess.push(j);
+                    if protocol < 22 && method == "__constructor" {
+                        eprintln!("pre-constructor release: {message}");
+                        continue;
+                    }
+                }
+                failures.push(message);
             }
-        };
-        check(profile, sdk, &excess(sdk));
-        let release_excess = excess(release);
-        if release_protocol >= 22 || method != "__constructor" {
-            check(roles[2], release, &release_excess);
-        } else if !release_excess.is_empty() {
-            eprintln!("{label} pre-constructor release: higher Soro counters {release_excess:?}");
         }
         if std::env::var_os("SORO_INTEGRATION_EVIDENCE").is_some() {
             let matched = complete && start == failures.len();
+            let [local, sdk, release] =
+                std::array::from_fn(|j| steps[j].map(|s| observation(roles[j], s)));
             benchmark::record(
                 "integration",
                 json!({
@@ -178,11 +231,11 @@ pub(super) fn compare(case: &str, profile: &str, logs: [Vec<Step>; 3], failures:
                     "revision": pins["repos"][suite][1], "host": soroban_env_host::VERSION.pkg,
                     "protocol": soro::PROTOCOL, "limits": [limits.instructions, limits.mem_bytes],
                     "method": method, "expected": [ok, result],
-                    "soro": observation(roles[0], local), "sdk": observation(roles[1], sdk),
-                    "release": observation(roles[2], release), "release_excess": release_excess,
+                    "soro": local, "sdk": sdk, "release": release, "release_excess": release_excess,
                     "disposition": if matched { "EXACT" } else { "MISMATCH" },
                 }),
             );
         }
     }
+    logs
 }

@@ -395,13 +395,13 @@ class CostGates(unittest.TestCase):
         trace = dict(kind="trace", method="submit", ok=False, cpu=10, memory=10)
         call = dict(kind="call", scenario="pool", input="c"*64, soro=[1]*16, sdk=[10]*16)
         rows = [self.artifact | dict(case="pool"),
-                trace | dict(implementation="b"*64),
                 trace | dict(implementation="a"*64, cpu=1, memory=1),
+                trace | dict(implementation="b"*64),
                 call | dict(ordinal=0, method="__constructor", outcome="ok:" + "d"*64),
                 call | dict(ordinal=1, method="submit", outcome="error:Contract(1)")]
         _, calls = blend_measurements(self.write(rows, "blend::pool_setup"))
         self.assertEqual(calls[1]["sdk"], [10]*16)
-        for index, change in ((1, dict(implementation="a"*64)), (2, dict(ok=True)),
+        for index, change in ((1, dict(implementation="b"*64)), (2, dict(ok=True)),
                               (2, dict(method="swap")), (2, dict(cpu=2)), (3, dict(ordinal=1)),
                               (3, dict(soro=[1]*15 + [11])), (4, dict(soro=[1, 11] + [1]*14)),
                               (4, dict(scenario="other")), (4, dict(input="bad"))):

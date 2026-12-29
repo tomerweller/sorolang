@@ -9,6 +9,7 @@ from benchmark import BLEND
 from measurements import RESOURCE_FIELDS
 from paired import Costs, check_costs, decode, digest, host_batch, records, require, u32, xdr
 from paired_artifacts import PROFILES, marker_hashes, rows, sdk_hashes, soro_hashes, unique
+from suites import attempt
 from upstream import PINS, ROOT
 
 
@@ -61,7 +62,7 @@ class Observation:
     rollback: bool
     costs: list[int]
 
-    def check(self, label, add, history, costs):
+    def record(self, label, add, history, costs):
         target = xdr(self.target)
         require(len(target) == 36 and target[:4] == u32(1) and self.ledger < 2**32, f"bad inputs: {label}")
         method = self.method.encode("ascii")
@@ -98,15 +99,16 @@ class Call:
     disposition: str
 
     def check(self, label, builds, add):
+        entries = (self.soro, self.sdk, self.release)
+        for obs, (role, _, _, history, costs) in zip(entries, builds, strict=True):
+            obs.record(f"{label} {role}", add, history, costs)
         require(self.revision == PINS[self.suite][1] and self.host == "30.0.1"
                 and self.protocol == 30 and self.limits == LIMITS, f"wrong execution environment: {label}")
-        for obs, (role, protocol, hashes, history, costs) in zip(
-                (self.soro, self.sdk, self.release), builds, strict=True):
+        for obs, (role, protocol, hashes, _, _) in zip(entries, builds, strict=True):
             require((obs.role, obs.protocol, digest(obs.implementation)) == (role, protocol, hashes[self.module]),
                     f"wrong {role} implementation: {label}")
             require(obs.method == self.method and (obs.ok, obs.outcome) == self.expected,
                     f"unexpected {role} outcome: {label}")
-            obs.check(f"{label} {role}", add, history, costs)
             require(obs.effects() == self.soro.effects(), f"{role} effects mismatch: {label}")
         Costs(self.soro.costs, self.sdk.costs).check(label)
         # Only the published protocol-20 deployments predate constructor
@@ -117,57 +119,74 @@ class Call:
         require(self.disposition == "EXACT", f"failed comparison: {label}")
 
 
-def expected(suite, scenarios, fixture, local):
-    """Stream each test in order and check its digests at each scenario boundary."""
-    local_costs = {}
-    for scenario, profile, n in scenarios:
+class Scenario:
+    """Each scenario owns its digests, so one failure cannot shift the next scenario's inputs."""
+    def __init__(self, suite, scenario, profile, n, fixture, local):
+        self.name = scenario
+        self.suite = suite
+        self.ref = fixture[scenario]
+        self.calls = decode(list[tuple[str, str, bool, str]], self.ref["calls"])
+        require(len(self.calls) == n, f"incomplete fixture: {scenario}")
         release = "upstream" if profile == "reference" else "upstream-" + profile
         sdk, original = pins(suite, profile)
-        builds = [("soro", 30, local, sha256(), sha256()),
-                  (profile, 30, sdk, sha256(), sha256()),
-                  (release, 20 if suite == "soroswap" else 22, original, sha256(), sha256())]
-        ref = fixture[scenario]
-        calls = decode(list[tuple[str, str, bool, str]], ref["calls"])
-        require(len(calls) == n, f"incomplete fixture: {scenario}")
-        effects = sha256()
-        for i, (module, method, ok, outcome) in enumerate(calls):
-            yield (suite, scenario, profile, i, module, method, (ok, outcome)), builds, effects
-        require(effects.hexdigest() == ref["effects"], f"changed {scenario} effects")
-        for role, _, _, history, costs in builds:
-            key = "reference" if role == "soro" and "soro" not in ref["histories"] else role
-            require(history.hexdigest() == ref["histories"][key], f"changed {scenario} {role} history")
-            # The Soro host must measure the same program across all three
-            # Soroswap profiles. Both Rust baselines come from the original run.
-            baseline = local_costs.setdefault(scenario, costs.hexdigest()) if role == "soro" else ref["costs"][role]
-            require(costs.hexdigest() == baseline, f"changed {scenario} {role} costs")
+        self.builds = [("soro", 30, local, sha256(), sha256()),
+                       (profile, 30, sdk, sha256(), sha256()),
+                       (release, 20 if suite == "soroswap" else 22, original, sha256(), sha256())]
+        self.effects = sha256()
+
+    def check(self, row, add):
+        label = f"{self.name} {row.profile} #{row.ordinal} {row.method}"
+        require(row.suite == self.suite and row.ordinal < len(self.calls)
+                and (row.module, row.method, *row.expected) == self.calls[row.ordinal],
+                f"unexpected integration call: {label}")
+        self.effects.update(json.dumps(row.sdk.effects(), separators=(",", ":")).encode() + b"\n")
+        row.check(label, self.builds, add)
+        for j in row.release_excess:
+            print(f"{label} {RESOURCE_FIELDS[j]}: Soro {row.soro.costs[j]}, "
+                  f"SDK 30 {row.sdk.costs[j]}, pre-constructor release {row.release.costs[j]}")
+
+    def finish(self, local_costs):
+        require(self.effects.hexdigest() == self.ref["effects"], f"changed {self.name} effects")
+        histories = self.ref["histories"]
+        for role, _, _, history, costs in self.builds:
+            key = "reference" if role == "soro" and "soro" not in histories else role
+            require(history.hexdigest() == histories[key], f"changed {self.name} {role} history")
+            # Soro must be identical across all Soroswap profiles.
+            baseline = local_costs.setdefault(self.name, costs.hexdigest()) if role == "soro" else self.ref["costs"][role]
+            require(costs.hexdigest() == baseline, f"changed {self.name} {role} costs")
 
 
 def check(path, suites=SUITES):
     fixture = json.loads((DIRECTORY / "integration.json").read_text(), object_pairs_hook=unique)
     local = soro_hashes(DIRECTORY)
-    counts = {}
-    with host_batch() as add:
-        tests = {test: expected(suite, scenarios, fixture, local)
-                 for test, suite, scenarios in inventory() if suite in suites}
+    runs, expected, observed, counts = {}, {}, {}, {}
+    for test, suite, scenarios in inventory():
+        if suite not in suites:
+            continue
+        expected[test], observed[test] = [], []
+        for name, profile, n in scenarios:
+            runs[test, name, profile] = Scenario(suite, name, profile, n, fixture, local)
+            expected[test].extend((name, profile, i) for i in range(n))
+    failures = []
+    with attempt(failures, "host costs"), host_batch() as add, attempt(failures, "read integration journal"):
         for i, raw in enumerate(records(path)):
-            name = decode(str, raw.pop("test", None))
-            require(decode(int, raw.pop("sequence", None)) == i and raw.pop("kind", None) == "integration"
-                    and name in tests, f"unexpected integration record {i}: {name}")
-            want = next(tests[name], None)
-            require(want is not None, f"extra integration record {i}: {name}")
-            identity, builds, effects = want
-            row = decode(Call, raw)
-            require((row.suite, row.scenario, row.profile, row.ordinal, row.module, row.method, row.expected)
-                    == identity, f"expected integration {identity} at record {i}")
-            label = f"{row.scenario} {row.profile} #{row.ordinal} {row.method}"
-            row.check(label, builds, add)
-            effects.update(json.dumps(row.sdk.effects(), separators=(",", ":")).encode() + b"\n")
-            for j in row.release_excess:
-                print(f"{label} {RESOURCE_FIELDS[j]}: Soro {row.soro.costs[j]}, "
-                      f"SDK 30 {row.sdk.costs[j]}, pre-constructor release {row.release.costs[j]}")
-            counts[row.suite] = counts.get(row.suite, 0) + 1
-        missing = [name for name, test in tests.items() if next(test, None) is not None]
-        require(not missing, f"missing integration records: {missing}")
+            with attempt(failures, f"integration record {i}"):
+                test = decode(str, raw.pop("test", None))
+                require(decode(int, raw.pop("sequence", None)) == i and raw.pop("kind", None) == "integration"
+                        and test in expected, f"unexpected integration record {i}: {test}")
+                row = decode(Call, raw)
+                observed[test].append((row.scenario, row.profile, row.ordinal))
+                runs[test, row.scenario, row.profile].check(row, add)
+                counts[row.suite] = counts.get(row.suite, 0) + 1
+    for test, order in expected.items():
+        with attempt(failures, test):
+            require(observed[test] == order, f"missing, extra or misordered records: {test}")
+    local_costs = {}
+    for (test, name, profile), run in runs.items():
+        with attempt(failures, f"{test} {name} {profile}"):
+            run.finish(local_costs)
+    if failures:
+        raise ExceptionGroup("invalid integration evidence", failures)
     print(f"SDK 30 integration comparisons: {counts}")
     return counts
 

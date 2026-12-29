@@ -50,7 +50,7 @@ class IntegrationEvidence(unittest.TestCase):
                 sdk=dict(obs, role="reference", implementation=sdk[module]),
                 release=dict(obs, role="upstream", implementation=original[module], protocol=20),
                 release_excess=[], disposition="EXACT"))
-        roles = ("reference", "upstream")
+        roles = ("reference", "upstream", "first", "upstream-first")
         fixture = dict(calls=calls, histories=dict.fromkeys(roles, history.hexdigest()),
                        costs=dict.fromkeys(roles, meters.hexdigest()), effects=effects.hexdigest())
         (directory / "integration.json").write_text(json.dumps({"soroswap": fixture}))
@@ -59,13 +59,17 @@ class IntegrationEvidence(unittest.TestCase):
         self.path.write_text("".join(json.dumps(row) + "\n" for row in rows))
         return integration.check(self.path, {"soroswap"})
 
+    def rejected(self, rows, reason):
+        with self.assertRaises(ExceptionGroup) as failure:
+            self.check(rows)
+        self.assertRegex("\n".join(map(str, failure.exception.exceptions)), reason)
+
     def test_complete_ordered_journal(self):
         self.assertEqual(self.check(self.rows), {"soroswap": 2})
         first, last = self.rows
         for rows in [[], [first], [first, last, last | dict(sequence=2)], [first, last | dict(sequence=0)],
                      [last | dict(sequence=0), first | dict(sequence=1)], [first, last | dict(test="extra")]]:
-            with self.assertRaises(ValueError):
-                self.check(rows)
+            self.rejected(rows, "misordered|unexpected integration record")
 
     def test_physical_identity_limits_rollback_and_outcomes(self):
         first, last = self.rows
@@ -75,8 +79,8 @@ class IntegrationEvidence(unittest.TestCase):
             dict(sdk=last["sdk"] | dict(protocol=20)), dict(soro=last["soro"] | dict(ok=True)),
             dict(release=last["release"] | dict(rollback=False)), dict(disposition="MISMATCH"),
         ]:
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                self.check([first, last | change])
+            with self.subTest(change=change):
+                self.rejected([first, last | change], "environment|implementation|outcome|rollback|failed comparison")
 
     def test_shared_drift_is_rejected(self):
         for change in [dict(timestamp=1), dict(args=encoded(vec(addr(2)))), dict(auth=[[]]),
@@ -84,17 +88,32 @@ class IntegrationEvidence(unittest.TestCase):
             rows = deepcopy(self.rows)
             for role in ("soro", "sdk", "release"):
                 rows[0][role].update(change)
-            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "effects|history"):
-                self.check(rows)
+            with self.subTest(change=change):
+                self.rejected(rows, "effects|history")
 
     def test_all_deployment_costs_use_sdk30_and_reference_meters_are_pinned(self):
         for j in range(16):
             rows = deepcopy(self.rows)
             rows[0]["soro"]["costs"][j] = rows[0]["sdk"]["costs"][j] + 1
-            with self.subTest(counter=j), self.assertRaisesRegex(ValueError, "exceeds"):
-                self.check(rows)
+            with self.subTest(counter=j):
+                self.rejected(rows, "exceeds")
         for role in ("sdk", "release"):
             rows = deepcopy(self.rows)
             rows[0][role]["costs"] = [n + 1 for n in rows[0][role]["costs"]]
-            with self.subTest(role=role), self.assertRaisesRegex(ValueError, "changed .* costs"):
-                self.check(rows)
+            with self.subTest(role=role):
+                self.rejected(rows, "changed .* costs")
+
+    def test_independent_failures_and_host_batch_survive_a_missing_observation(self):
+        first, last = self.rows
+        scenarios = [("soroswap", "reference", 2), ("soroswap", "first", 2)]
+        other = [row | dict(profile="first", sequence=i + 2,
+                            sdk=row["sdk"] | dict(role="first"),
+                            release=row["release"] | dict(role="upstream-first"))
+                 for i, row in enumerate(self.rows)]
+        other[1]["disposition"] = "MISMATCH"
+        with patch.object(integration, "inventory", return_value=[(first["test"], "soroswap", scenarios)]), \
+                patch("paired.cargo_executable", return_value="paired_evidence"), \
+                patch("paired.subprocess.run") as host:
+            host.return_value.returncode = 0
+            self.rejected([first | dict(sdk=None), last, *other], "failed comparison: soroswap first #1 mint")
+            host.assert_called_once()
