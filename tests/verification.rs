@@ -2375,6 +2375,37 @@ fn property_shrinking_preserves_nested_and_previously_bound_rejections() {
 }
 
 #[test]
+fn shrinking_keeps_rejections_at_the_same_call_site() {
+    let source = "contract Example {
+        errors { Bad = 1 }
+        pub fn f(n: u32) -> u32 { check n == 0 else Bad; return n }
+    }";
+    let p = Project::new("rejection-site", source);
+    for body in [
+        "let first = try_call('f', a); let second = try_call('f', 1 - a)
+         assert [first, second] == [0, 0]",
+        "assert [try_call('f', a), try_call('f', 1 - a)] == [0, 0]",
+    ] {
+        fs::write(
+            p.0.join("main.test.soro"),
+            format!(
+                r#"test "same method" (a: u32, b: u32, c: u32) {{
+                assume b == 1
+                {body}
+            }}"#
+            ),
+        )
+        .unwrap();
+        let report = p.check(&[], false);
+        let message = report["errors"][0].as_str().unwrap();
+        assert!(message.contains("let a: u32 = 1"), "{message}");
+        assert!(message.contains("let c: u32 = 0"), "{message}");
+        let replay = p.replay(source);
+        assert!(replay.contains("Error(Contract(1)), U32(0)"), "{replay}");
+    }
+}
+
+#[test]
 fn property_shrinking_preserves_claim_status_alongside_a_failed_assertion() {
     for (op, status) in [("!=", "refuted"), ("==", "tested")] {
         let claim = format!("ensures result {op} 4294967295");

@@ -417,6 +417,63 @@ fn distinguish_handover_from_self_appointment() {
 }
 
 #[test]
+fn sibling_branches_share_only_the_incoming_authorization() {
+    let source = "contract C {
+        instance owner: Address
+        fn change(next: Address) -> bool {
+            auth next
+            write owner = next
+            return true
+        }
+        pub fn set(a: Address, b: Address, flag: bool) {
+            auth read owner else trap
+            CHOICE
+        }
+    }";
+    for choice in [
+        "if flag { auth a; write owner = a } else { auth b; write owner = b }",
+        "_ = if flag { change(a) } else { change(b) }",
+        "_ = match some(flag) { Some(v) => change(a), None => change(b) }",
+    ] {
+        let report = audit(&source.replace("CHOICE", choice));
+        assert!(!report.contains("admin-authority"), "{choice}: {report}");
+        let after = audit(&source.replace("CHOICE", &format!("{choice}; _ = change(a)")));
+        assert!(after.contains("admin-authority"), "{choice}: {after}");
+    }
+    for choice in [
+        "if flag { _ = change(a) } else { _ = false }",
+        "if flag { _ = false } else { _ = change(a) }",
+    ] {
+        let report = audit(&source.replace("CHOICE", &format!("{choice}; _ = change(b)")));
+        assert!(report.contains("admin-authority"), "{choice}: {report}");
+    }
+    let early = "contract C {
+        instance owner: Address
+        fn swap(a: Address, b: Address, flag: bool) -> bool {
+            auth read owner else trap
+            if flag { auth a; write owner = a; return true }
+            auth b; write owner = b
+            return false
+        }
+        pub fn set(a: Address, b: Address, flag: bool) { _ = swap(a,b,flag) }
+    }";
+    let report = audit(early);
+    assert!(!report.contains("admin-authority"), "{report}");
+    let nested = early.replace(
+        "write owner = a; return true",
+        "write owner = a; if a == b { return true } else { return false }",
+    );
+    let report = audit(&nested);
+    assert!(!report.contains("admin-authority"), "{report}");
+    let caller = early.replace("auth b; write owner = b", "").replace(
+        "_ = swap(a,b,flag)",
+        "_ = swap(a,b,flag); auth b; write owner = b",
+    );
+    let report = audit(&caller);
+    assert!(report.contains("admin-authority"), "{report}");
+}
+
+#[test]
 fn handover_distinguishes_snapshots_from_reads_after_possible_writes() {
     let source = "contract C {
         instance pending: Address

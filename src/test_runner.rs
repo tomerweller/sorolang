@@ -546,11 +546,14 @@ fn duplicate_custom_deployment_preserves_the_occupied_instance_and_code_roles() 
     }
 }
 
+// A shrink may change inputs, but cannot move a caught error to another call.
+type Rejection = (usize, String, soroban_env_common::Error);
+
 #[derive(PartialEq)]
 enum ExpectationFailure {
     Assertion {
         operands: [Option<ScError>; 2],
-        rejections: Vec<(String, soroban_env_common::Error)>,
+        rejections: Vec<Rejection>,
     },
     Rejected(String, soroban_env_common::Error),
     Succeeded(String),
@@ -587,7 +590,7 @@ pub struct Test<'a> {
     discarded: bool,
     site: usize,
     expectation_failed: Option<ExpectationFailure>,
-    rejections: Vec<(String, soroban_env_common::Error)>,
+    rejections: Vec<Rejection>,
     pub calls: Vec<trace::Call>,
     observation_start: usize,
     #[cfg(feature = "meter-harness")]
@@ -1200,7 +1203,7 @@ impl<'a> Test<'a> {
                 // A caught error can reach an assertion through a binding or
                 // Boolean expression. Some rejections, including an occupied
                 // custom address, happen before a host trace exists.
-                self.rejections.push((name.into(), e.error));
+                self.rejections.push((self.site, name.into(), e.error));
                 ScVal::try_from_val(&self.h, &Val::from(e.error)).map_err(err)
             }
             (Err(e), CallMode::Normal) => self.failed(
