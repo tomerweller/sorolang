@@ -216,6 +216,15 @@ impl Review<'_> {
         if let Some(next) = joined {
             *ctx = next;
         }
+        // Map keys are observable, including on records used in raw events.
+        // Match each value to the same checked field as the WASM encoder.
+        if e.kind == Kind::Construct
+            && let Some(fields) = self.ir.contract.record(&e.ty)
+        {
+            for ((key, _), value) in fields.iter().zip(&mut args) {
+                *value = format!("{key}: {value}");
+            }
+        }
         let joined = args.join(", ");
         let result = match e.kind {
             Kind::Local(id) => return ctx.vars.get(&id).cloned().unwrap_or_else(unknown),
@@ -361,7 +370,15 @@ impl Review<'_> {
             Kind::Construct if matches!(e.ty, Type::Tuple(_)) => {
                 format!("tuple:({joined})")
             }
-            Kind::Construct => format!("{}({joined})", e.ty),
+            Kind::Construct => {
+                let name = e.ty.name().unwrap();
+                if let Some(event) = name.strip_prefix("$event_") {
+                    // An event payload is only used at this emit site. Keep all
+                    // keys even when the individually bounded values add up.
+                    return (format!("{event}({joined})"), Facts::default());
+                }
+                format!("{name}({joined})")
+            }
             Kind::Variant(ref label) => format!("{}.{}({joined})", e.ty, label.name()),
             Kind::Branch => format!("if:({joined})"),
             Kind::Match => format!("match:({joined})"),

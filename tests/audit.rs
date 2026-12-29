@@ -107,6 +107,46 @@ fn audit_locks_include_only_named_layouts_reachable_from_storage() {
 }
 
 #[test]
+fn audit_maps_event_values_to_their_wire_keys() {
+    let src = "contract Timelock {
+        event Changed('changed') { topic id: u32, old_delay: u32, new_delay: u32 }
+        pub fn update(id: u32, old: u32, delay: u32) { emit Changed(id, old, delay) }
+    }";
+    let inspect = |text: &str| {
+        Source::new(text, Path::new("."))
+            .audit_with_baseline()
+            .unwrap()
+    };
+    let (report, before) = inspect(src);
+    for text in [&report, &before] {
+        assert!(text.contains("emit ('changed', id, Changed(old_delay: old, new_delay: delay))"));
+    }
+    let swapped = src.replace(
+        "old_delay: u32, new_delay: u32",
+        "new_delay: u32, old_delay: u32",
+    );
+    let (_, after) = inspect(&swapped);
+    assert_ne!(before, after);
+    assert!(after.contains("Changed(new_delay: old, old_delay: delay)"));
+    let long = "old + ".repeat(17) + "old";
+    let wide = src.replace("id, old, delay", &format!("id, {long}, {long}"));
+    let (_, baseline) = inspect(&wide);
+    assert!(baseline.contains("old_delay:") && baseline.contains("new_delay:"));
+    let raw = audit(
+        "contract Raw {
+            struct Amount { value: u32 }
+            struct Pair(u32, u32)
+            pub fn update(n: u32) {
+                emit(topics: ['amount'], data: Amount(value: n))
+                emit(topics: ['pair'], data: Pair(n, n))
+            }
+        }",
+    );
+    assert!(raw.contains("Amount(value: n)"));
+    assert!(raw.contains("Pair(n, n)"));
+}
+
+#[test]
 fn audit_tracks_ttl_literals_through_helpers_and_bindings() {
     let report = audit(
         r#"contract Renewal {
